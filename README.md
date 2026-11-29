@@ -271,7 +271,7 @@ CI-tested recipes. Its two reviewed scientific-contract mappings evaluate
 preserving `passed`/`failed`/`inapplicable`/`indeterminate` status, Finding codes,
 input hashes, checked dimensions, and unassessed dimensions.
 
-The same interface exposes parse-only intake inventories, deterministic case
+Case inputs may be BMOPF JSON or OpenDSS decks. The same interface exposes parse-only intake inventories, deterministic case
 analysis, solution verification, and offline Finding-code explanation. Parse
 completion is not a schema-validity or solver-readiness claim. The generated
 [Finding registry](generated/finding-registry.json) explains code classes

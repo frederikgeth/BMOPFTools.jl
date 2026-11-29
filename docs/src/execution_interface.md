@@ -22,6 +22,28 @@ operation ran, not that the case is clean, valid, solver-ready or feasible: the
 Findings and contract statuses in the response carry that information (see the
 [response contract](#Response-contract)).
 
+## OpenDSS input
+
+Every case argument (`--input`, `--case`, `--source`, `--target`, and the MCP
+`path`, `case_path`, `source_path` and `target_path`) accepts either a BMOPF
+JSON file or an OpenDSS deck. A file ending in `.dss` is read with
+[`from_dss`](@ref); anything else with [`parse_bmopf`](@ref). Both give the same
+network, so every operation runs unchanged, and `analyze-case` reports the
+conversion diagnostics (`EMIT.*`, `READ.*`) alongside the other Findings:
+
+```sh
+bin/bmopf analyze-case --input test/data/SWER/Master.dss --detail summary --pretty
+```
+
+Files the deck refers to (`redirect` and `compile` scripts, coordinate files,
+and `file=` data such as load shapes) are hashed into the response `inputs`
+with role `case_include` (`source_include`, `target_include`). The scan that
+finds them is lexical and best-effort: it does not interpret `set datapath`.
+PowerIO itself refuses an include that leaves the deck's directory
+(`READ.DSS.INCLUDE_REFUSED`). A failed conversion is an `error` response with
+code `dss_conversion_error` whose message carries PowerIO's code and failure
+diagnostics. Solver results (`--result`, `result_path`) remain JSON.
+
 ## Parse and inventory one case
 
 The parse-only route decodes a BMOPF JSON document, applies the same supported
@@ -294,8 +316,13 @@ execution layer: every successful tool call returns the `0.6.0` execution
 envelope as `structuredContent`, while tool failures return a schema-valid
 execution error with MCP `isError = true`.
 
-The server also exposes `bmopf://execution/manifest` and
-`bmopf://execution/response-schema` as read-only resources. Every tool is
+The server also exposes three read-only resources:
+`bmopf://execution/manifest`, `bmopf://execution/response-schema`, and
+`bmopf://examples`, which lists the bundled BMOPF and OpenDSS cases with
+ready-to-use arguments for every tool, so a new user can try each one without
+knowing any paths. Case tools accept OpenDSS decks as described in
+[OpenDSS input](#OpenDSS-input); a deck whose files resolve (through symlinks)
+outside the allowed roots is refused before it is read. Every tool is
 annotated `readOnlyHint: true`, `destructiveHint: false` and
 `openWorldHint: false`, carries a human-readable title, and documents each
 argument in its input schema.
@@ -306,8 +333,10 @@ every Finding, without the per-section analysis data (see
 specific sections with `result_sections`, or all of them with
 `"detail": "full"`.
 
-The server never runs a solver, so `bmopf_verify_solution` needs a result file
-produced elsewhere, for example by [`solve_opf`](@ref) and [`write_result`](@ref).
+The server never runs a power-flow or OPF solver, and its instructions and
+tool descriptions tell the assistant so. `bmopf_verify_solution` therefore
+needs a result file produced elsewhere, for example by [`solve_opf`](@ref) and
+[`write_result`](@ref).
 
 ### Start the server
 
@@ -350,7 +379,9 @@ server with exit code 1 instead of failing every later tool call.
 ### Startup time
 
 With current precompile caches the server answers `initialize` in about a
-second, and the first `bmopf_analyze` in a few seconds. After installing or
+second, and analyzes the bundled cases, BMOPF or OpenDSS, in well under a
+second from the first call; larger networks take as long as the analysis
+itself. After installing or
 updating the package, the first launch precompiles it, which can take a minute
 and exceed a client's connection timeout. Warm it once from a terminal; the
 server exits as soon as its input closes:

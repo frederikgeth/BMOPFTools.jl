@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "d298c82571aef3125f7d17c8ca07f2c469597b633400f329b8f84b012096e7b2",
+  "corpus_sha256": "18c3a399e0b84af59c9a24b0c2d715d3f9ebdfb39a8d684aa59cb5dbf45e5cf5",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -326,7 +326,7 @@
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "ea57355731aa7539935a70722655255fdd45e2dd8a9d7e6b925a0cb62bcec072"
+      "sha256": "6119669cae42aa7b5e6c670bc903a8fc4f4f97a357d83b337316627f40c4cdfe"
     },
     {
       "path": "recipes/README.md",
@@ -342,7 +342,7 @@
     },
     {
       "path": "recipes/analyze_case/metadata.toml",
-      "sha256": "91243052bd2769f65ea303076b28dfaef373631f244a819ca98e500502e841c9"
+      "sha256": "920ad3ff625f100976cc61a4789bbb954f337969ff97ae5b7a2bfabfc627cdb6"
     },
     {
       "path": "recipes/analyze_case/recipe.jl",
@@ -354,7 +354,7 @@
     },
     {
       "path": "recipes/explain_finding/metadata.toml",
-      "sha256": "8ecb2f5e75eb1db04e16c6f89228d8484eb8da3eec5e9c8603aeca038667c8c0"
+      "sha256": "690afb4235ddfab018794735e1601d9ef53504e38fe8b812f994145ec3ccb3d3"
     },
     {
       "path": "recipes/explain_finding/recipe.jl",
@@ -366,7 +366,7 @@
     },
     {
       "path": "recipes/neutral_ground_reference/metadata.toml",
-      "sha256": "022135b7d9c8c341cc4a14ad5ae05d4f504c01bfddb0dd2433752af6c92422b9"
+      "sha256": "fc95b1898a4fb091558f901b7c39e92e906c22fb34a302fcaa5a5273c70897d7"
     },
     {
       "path": "recipes/neutral_ground_reference/recipe.jl",
@@ -378,7 +378,7 @@
     },
     {
       "path": "recipes/parallel_member_limits/metadata.toml",
-      "sha256": "e714506b8c6cc88ed30058d6ef26d3ed6cc04bbc1097f98111e5cc1382dec86b"
+      "sha256": "c9f2c7811e436ca95977eec8423beddc750eefb171135b47059a7ba01715e316"
     },
     {
       "path": "recipes/parallel_member_limits/recipe.jl",
@@ -394,7 +394,7 @@
     },
     {
       "path": "recipes/parse_case/metadata.toml",
-      "sha256": "22561e803448a2835ed574d6149ca15bc18450b7a291761bf4a51aa18fda5b50"
+      "sha256": "5816e5101f8ab953884c6dad8e5dc71c6e13b3128fa649d4d1afa57548d413ba"
     },
     {
       "path": "recipes/parse_case/recipe.jl",
@@ -406,7 +406,7 @@
     },
     {
       "path": "recipes/verify_solution/metadata.toml",
-      "sha256": "2ffa826de26d5c955c41a634898e838c1601ce53912f186d8b566efef0388793"
+      "sha256": "d381cb1aeb6b84dbdf73e2af3e368016215642a1685bad342be697514c944f18"
     },
     {
       "path": "recipes/verify_solution/recipe.jl",
@@ -430,7 +430,7 @@
     },
     {
       "path": "scripts/bmopf_cli.jl",
-      "sha256": "9d039ab9609d2d7d960e12da7d49ba64fbc4f1cf55167ed34923227ed58c6eeb"
+      "sha256": "de3764f074b661d7eb2184708fe5e7484ce3b5b8aab7f7104e62a7fc536055e3"
     },
     {
       "path": "scripts/bmopf_mcp.jl",
@@ -446,7 +446,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "e9817cfbe6401b4269b03fec3b40572db1576081501714217861c2a65259988e"
+      "sha256": "06b505aff2c9c3b5a186a222ccb1f9777ffc3f580b9850958218428df7c54ff6"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -581,6 +581,10 @@
       "sha256": "67b052da634adeef3591c528f2d734f1e5d6e5240f1cda3c126cba8344bdb42c"
     },
     {
+      "path": "src/execution/case_input.jl",
+      "sha256": "fb517492a06cbcd0809348ba8f506da4fe83b51f86b710daf53aa9bc35e93e1b"
+    },
+    {
       "path": "src/execution/interface.jl",
       "sha256": "2e0cd6505574e0af7e8570ca307972d0866a52dc4c6dc2bf50bb95d3cee41d5a"
     },
@@ -662,7 +666,7 @@
     },
     {
       "path": "src/mcp/server.jl",
-      "sha256": "21e1175fd3b2dff0742a8534a08b00ea79bb42060f0e0afb3c0bde4456a757ae"
+      "sha256": "47ec82bb69f422afc925e80dfdc5370ca7672496bb58c54f5cc1ae1854efc159"
     },
     {
       "path": "src/network/simplify.jl",
@@ -1158,7 +1162,7 @@
     },
     {
       "path": "test/execution_interface_tests.jl",
-      "sha256": "f81f25ea425c1d85549eea1d5d978a632322bc8b8ae72f37816581f48e28db79"
+      "sha256": "66e59ebb565472d3115d27cc698355c892dcba08c2eaac1acde04d6f1b111d2e"
     },
     {
       "path": "test/fixtures/delta_wye_secondary_leakage.json",
@@ -1534,7 +1538,7 @@
     },
     {
       "path": "test/mcp_execution_tests.jl",
-      "sha256": "ab8baf414f3539c9e0ae5f9cecc427237ad1bd16f2ab908f7732460d87bfca48"
+      "sha256": "b55553e9079e6329b5976ebdd077eb92fc3c7a477b90ad4da85b3bd701554956"
     },
     {
       "path": "test/neutral_only_bus_graph_tests.jl",

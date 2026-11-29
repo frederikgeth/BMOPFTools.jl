@@ -26,6 +26,9 @@ Usage:
 
   bmopf explain-finding FINDING_CODE [--pretty]
 
+CASE, SOURCE and TARGET may be BMOPF JSON or an OpenDSS deck (`.dss`); a deck's
+redirected and data files are hashed into the response inputs.
+
 The command writes one execution-response JSON object to stdout. Diagnostics
 and usage errors are written to stderr. Exit codes are 0 for a completed
 operation, 2 for an invalid request, and 1 for an input or execution failure. A
@@ -310,6 +313,13 @@ function _cli_input(role::String, path::String)
     )
 end
 
+# A case input plus, for an OpenDSS deck, every file it refers to.
+function _cli_case_inputs(role::String, path::String)
+    main = _cli_input(role, path)
+    [main; [_cli_input("$(role)_include", ref)
+            for ref in BMOPFTools._execution_case_references(path)]]
+end
+
 function _cli_write(io::IO, payload::AbstractDict; pretty::Bool=false)
     if pretty
         JSON3.pretty(io, payload, JSON3.AlignmentContext(; indent=UInt16(2)))
@@ -337,11 +347,11 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
 
     inputs = try
         if parsed.operation == "check_contract"
-            [_cli_input("source", parsed.source), _cli_input("target", parsed.target)]
+            [_cli_case_inputs("source", parsed.source); _cli_case_inputs("target", parsed.target)]
         elseif parsed.operation in ("parse_case", "analyze_case")
-            [_cli_input("case", parsed.input)]
+            _cli_case_inputs("case", parsed.input)
         elseif parsed.operation == "verify_solution"
-            [_cli_input("case", parsed.case_path), _cli_input("result", parsed.result_path)]
+            [_cli_case_inputs("case", parsed.case_path); _cli_input("result", parsed.result_path)]
         else
             Dict{String,Any}[]
         end
@@ -359,8 +369,8 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
 
     payload = try
         if parsed.operation == "check_contract"
-            source = parse_bmopf(parsed.source)
-            target = parse_bmopf(parsed.target)
+            source = BMOPFTools._execution_load_case(parsed.source)
+            target = BMOPFTools._execution_load_case(parsed.target)
             execute_contract(
                 parsed.contract_id,
                 source,
@@ -369,10 +379,10 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 inputs=inputs,
             )
         elseif parsed.operation == "parse_case"
-            execute_case_parse(parse_bmopf(parsed.input); inputs=inputs)
+            execute_case_parse(BMOPFTools._execution_load_case(parsed.input); inputs=inputs)
         elseif parsed.operation == "analyze_case"
             execute_analysis(
-                parse_bmopf(parsed.input);
+                BMOPFTools._execution_load_case(parsed.input);
                 t_index=parsed.t_index,
                 spatial_enabled=parsed.spatial_enabled,
                 result_sections=parsed.result_sections,
@@ -380,7 +390,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
             )
         elseif parsed.operation == "verify_solution"
             execute_solution_verification(
-                parse_bmopf(parsed.case_path),
+                BMOPFTools._execution_load_case(parsed.case_path),
                 read_result(parsed.result_path);
                 t_index=parsed.t_index,
                 inputs=inputs,
@@ -389,10 +399,8 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
             execute_finding_explanation(parsed.code)
         end
     catch exception
-        message = sprint(showerror, exception)
-        println(err, message)
-        error_code = exception isa BMOPFTools.UnknownFindingCode ?
-                     "unknown_finding_code" : "execution_error"
+        println(err, sprint(showerror, exception))
+        error_code, message = BMOPFTools._execution_error_summary(exception)
         _cli_write(out, execution_error_response(
             message;
             code=error_code,

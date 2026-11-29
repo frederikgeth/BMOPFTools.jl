@@ -46,6 +46,7 @@ using TOML
         @test Set(resource["uri"] for resource in resources["result"]["resources"]) == Set([
             "bmopf://execution/manifest",
             "bmopf://execution/response-schema",
+            "bmopf://examples",
         ])
         manifest = mcp.mcp_handle_request(request(
             4, "resources/read", Dict("uri" => "bmopf://execution/manifest")))
@@ -246,6 +247,114 @@ using TOML
         @test responses[3].result.structuredContent.operation == "parse_case"
         @test responses[4].error.code == -32700
         @test responses[5].error.code == -32600
+    end
+
+    # OpenDSS decks: every referenced file must be inside an allowed root
+    # before from_dss reads it, and each one is hashed into the inputs.
+    swer_dir = joinpath(root, "test", "data", "SWER")
+    withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => root) do
+        swer = mcp.mcp_handle_request(tool_call(30, "bmopf_analyze",
+            Dict("path" => joinpath(swer_dir, "Master.dss"))))["result"]
+        @test get(swer, "isError", false) === false
+        payload = swer["structuredContent"]
+        @test payload["status"] == "completed"
+        @test payload["result"]["network_name"] == joinpath("test", "data", "SWER", "Master")
+        @test [input["role"] for input in payload["inputs"]] == ["case"; fill("case_include", 5)]
+        @test any(f -> startswith(f["code"], "EMIT."), payload["result"]["findings"])
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(payload))) === nothing
+        parsed_dss = mcp.mcp_handle_request(tool_call(31, "bmopf_parse",
+            Dict("path" => "test/data/SWER/Master.dss")))["result"]["structuredContent"]
+        @test parsed_dss["status"] == "completed"
+        @test parsed_dss["result"]["component_counts"]["load"] >= 1
+    end
+    mktempdir() do scratch
+        inside = mkpath(joinpath(scratch, "inside"))
+        outside = mkpath(joinpath(scratch, "outside"))
+        for file in readdir(swer_dir)
+            endswith(file, ".dss") && cp(joinpath(swer_dir, file), joinpath(inside, file))
+        end
+        # A symlink inside the deck folder that resolves outside the allowed
+        # roots is refused before from_dss opens anything.
+        mv(joinpath(inside, "Loads.dss"), joinpath(outside, "Loads.dss"))
+        symlink(joinpath(outside, "Loads.dss"), joinpath(inside, "Loads.dss"))
+        arguments = Dict("path" => joinpath(inside, "Master.dss"))
+        withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => inside) do
+            rejected = mcp.mcp_handle_request(tool_call(32, "bmopf_analyze", arguments))["result"]
+            @test rejected["isError"] === true
+            message = rejected["structuredContent"]["error"]["message"]
+            @test occursin("outside BMOPFTOOLS_MCP_ALLOWED_ROOTS", message)
+            @test occursin(realpath(joinpath(outside, "Loads.dss")), message)
+        end
+        # With both roots allowed, PowerIO itself still refuses an include that
+        # escapes the deck's directory; the error carries its diagnostic code.
+        separator = Sys.iswindows() ? ";" : ":"
+        withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => inside * separator * outside) do
+            refused = mcp.mcp_handle_request(tool_call(33, "bmopf_analyze", arguments))["result"]
+            @test refused["isError"] === true
+            @test refused["structuredContent"]["error"]["code"] == "dss_conversion_error"
+            @test occursin("READ.DSS.INCLUDE_REFUSED", refused["structuredContent"]["error"]["message"])
+            @test JSONSchema.validate(schema,
+                JSON3.read(JSON3.write(refused["structuredContent"]))) === nothing
+        end
+    end
+
+    # Every bundled example runs as advertised from the examples resource.
+    withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => nothing) do
+        listing = mcp.mcp_handle_request(request(40, "resources/read",
+            Dict("uri" => "bmopf://examples")))
+        examples = JSON3.read(only(listing["result"]["contents"])["text"], Dict{String,Any})
+        @test examples["package_directory"] == pkgdir(BMOPFTools)
+        @test length(examples["examples"]) == length(mcp.MCP_EXAMPLES)
+        tool_names = Set(tool["name"] for tool in mcp.mcp_tool_definitions())
+        for (index, example) in enumerate(examples["examples"])
+            @test example["tool"] in tool_names
+            response = mcp.mcp_handle_request(tool_call(40 + index, example["tool"],
+                example["arguments"]))["result"]
+            @test get(response, "isError", false) === false
+            status = response["structuredContent"]["status"]
+            @test status == (startswith(example["tool"], "bmopf_check_") ? "failed" : "completed")
+        end
+    end
+
+    instructions = mcp.mcp_handle_request(request(50, "initialize"))["result"]["instructions"]
+    @test occursin("never run a power-flow or OPF solver", instructions)
+    @test occursin("OpenDSS", instructions)
+
+    # A real child process: stdout carries only JSON-RPC lines, startup goes to
+    # stderr, and relative paths do not depend on the launch directory.
+    function run_server(cmd, messages)
+        stderr_buffer = IOBuffer()
+        input = join(JSON3.write.(messages), "\n") * "\n"
+        stdout_text = cd(tempdir()) do
+            read(pipeline(cmd; stdin=IOBuffer(input), stderr=stderr_buffer), String)
+        end
+        lines = filter(!isempty, split(stdout_text, '\n'))
+        JSON3.read.(lines), String(take!(stderr_buffer))
+    end
+    smoke_messages = [
+        request(1, "initialize", Dict("protocolVersion" => "2025-11-25")),
+        Dict{String,Any}("jsonrpc" => "2.0", "method" => "notifications/initialized"),
+        request(2, "tools/list"),
+        tool_call(3, "bmopf_analyze", Dict("path" => "recipes/analyze_case/input.json")),
+    ]
+    function check_smoke(responses, log)
+        @test length(responses) == 3
+        @test responses[1].result.serverInfo.name == "bmopftools"
+        @test length(responses[2].result.tools) == 6
+        @test responses[3].result.structuredContent.status == "completed"
+        @test occursin("allowed roots:", log)
+    end
+    julia = joinpath(Sys.BINDIR, Base.julia_exename())
+    project = something(Base.active_project(), joinpath(root, "Project.toml"))
+    module_cmd = addenv(
+        `$julia --startup-file=no --project=$project -e "using BMOPFTools; exit(BMOPFTools.MCPServer.main())"`,
+        "BMOPFTOOLS_MCP_ALLOWED_ROOTS" => root)
+    check_smoke(run_server(module_cmd, smoke_messages)...)
+    # The shell launcher needs an instantiated checkout environment.
+    if !Sys.iswindows() && isfile(joinpath(root, "Manifest.toml"))
+        launcher_cmd = addenv(`$(joinpath(root, "bin", "bmopf-mcp"))`,
+            "JULIA" => julia, "BMOPFTOOLS_MCP_ALLOWED_ROOTS" => root)
+        check_smoke(run_server(launcher_cmd, smoke_messages)...)
     end
 
     # A misconfigured allowlist fails at startup instead of on every call.

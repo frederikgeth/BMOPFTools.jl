@@ -505,4 +505,46 @@ using SHA
     @test parse_recipe_response.status == "completed"
     @test parse_recipe_response.result.component_counts.load == 1
     @test JSONSchema.validate(schema, parse_recipe_response) === nothing
+    @testset "OpenDSS case input" begin
+        references = BMOPFTools._dss_file_references("""
+            Redirect "a b.dss" ! trailing comment
+            New Loadshape.x npts=2 mult=(file=shape.csv)
+            compile (sub/x.dss)
+            /* redirect hidden.dss */
+            Buscoords [coords.csv]
+            New Line.l bus1=a // redirect commented.dss
+            redirect file=named.dss
+            """)
+        @test references == [("a b.dss", true), ("shape.csv", false),
+                             ("sub/x.dss", true), ("coords.csv", false), ("named.dss", true)]
+
+        mktempdir() do dir
+            mkpath(joinpath(dir, "sub"))
+            write(joinpath(dir, "Master.dss"), "Redirect sub/lines.dss\nRedirect missing.dss\n")
+            write(joinpath(dir, "sub", "lines.dss"),
+                  "New Loadshape.s npts=1 mult=(file=shape.csv)\nRedirect ../Master.dss\n")
+            write(joinpath(dir, "sub", "shape.csv"), "1.0\n")
+            # Nested references resolve against the referring file; missing
+            # files and cycles back to the master are skipped.
+            @test BMOPFTools._dss_referenced_files(joinpath(dir, "Master.dss")) ==
+                  realpath.([joinpath(dir, "sub", "lines.dss"), joinpath(dir, "sub", "shape.csv")])
+        end
+
+        swer = joinpath(@__DIR__, "data", "SWER", "Master.dss")
+        @test BMOPFTools._execution_case_format(swer) === :dss
+        @test BMOPFTools._execution_case_format(analysis_path) === :bmopf
+        @test isempty(BMOPFTools._execution_case_references(analysis_path))
+        @test basename.(BMOPFTools._execution_case_references(swer)) ==
+              ["Linecodes.dss", "Lines.dss", "Transformers.dss", "Groundings.dss", "Loads.dss"]
+        @test BMOPFTools._execution_load_case(swer)["name"] == "Master"
+
+        dss_out = IOBuffer(); dss_err = IOBuffer()
+        @test cli_module.main(["analyze-case", "--input", swer, "--detail", "summary"];
+            out=dss_out, err=dss_err) == 0
+        dss_cli = JSON3.read(String(take!(dss_out)))
+        @test dss_cli.status == "completed"
+        @test [input.role for input in dss_cli.inputs] == ["case"; fill("case_include", 5)]
+        @test any(f -> startswith(f.code, "EMIT."), dss_cli.result.findings)
+        @test JSONSchema.validate(schema, dss_cli) === nothing
+    end
 end

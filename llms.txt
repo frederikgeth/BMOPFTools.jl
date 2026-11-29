@@ -67,7 +67,9 @@ The read-only MCP adapter exposes the same six reviewed operations as
 envelope as structured content. Input paths are restricted to the checkout by
 default; use `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to declare additional roots. Pass
 absolute paths: relative paths resolve against the first allowed root.
-`bmopf_analyze` returns the summary and every Finding by default; request
+Case arguments accept BMOPF JSON or an OpenDSS `.dss` deck. The
+`bmopf://examples` resource lists bundled cases with ready tool arguments. No
+tool runs a solver. `bmopf_analyze` returns the summary and every Finding by default; request
 per-section analysis data with `result_sections` or `"detail": "full"`.
 
 Treat `passed`, `failed`, `inapplicable`, and `indeterminate` as distinct

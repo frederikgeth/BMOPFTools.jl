@@ -1006,6 +1006,7 @@ include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
 include("execution/interface.jl")
+include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
 

@@ -44,8 +44,10 @@ launch routes, ready-to-paste client configurations, startup timeouts, and the
 Use MCP when the assistant has no shell, or when you want its tool calls
 restricted to these reviewed, read-only operations on declared folders. An
 assistant with a terminal can run the same operations through `bin/bmopf`.
-The MCP analysis tool returns the Findings without the bulky per-section data
-by default, and relative paths resolve against the first allowed root, so pass
+The case tools accept BMOPF JSON or an OpenDSS deck (`Master.dss`), and the
+`bmopf://examples` resource lists bundled cases to try first. The server never
+runs a solver. The MCP analysis tool returns the Findings without the bulky
+per-section data by default, and relative paths resolve against the first allowed root, so pass
 absolute paths for case files elsewhere.
 
 The server exposes package execution, not scientific retrieval. Keep the

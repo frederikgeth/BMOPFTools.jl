@@ -18,7 +18,7 @@ source-to-target mappings.
 """
 module MCPServer
 
-using ..BMOPFTools: BMOPFTools, parse_bmopf, read_result, execute_case_parse,
+using ..BMOPFTools: BMOPFTools, read_result, execute_case_parse,
     execute_analysis, execute_solution_verification, execute_finding_explanation,
     execute_contract, execution_error_response
 using JSON3
@@ -29,6 +29,61 @@ const MCP_SUPPORTED_PROTOCOL_VERSIONS = Set([MCP_PROTOCOL_VERSION, "2025-06-18"]
 const MCP_SERVER_NAME = "bmopftools"
 const MCP_MANIFEST_URI = "bmopf://execution/manifest"
 const MCP_RESPONSE_SCHEMA_URI = "bmopf://execution/response-schema"
+const MCP_EXAMPLES_URI = "bmopf://examples"
+
+# Bundled cases a first-time user can run, with ready tool arguments. Paths are
+# relative to the package directory; entries whose files are missing (for
+# example in a trimmed installation) are left out.
+const MCP_EXAMPLES = [
+    (id="analyze_small_network", tool="bmopf_analyze",
+     description="Validate a small synthetic BMOPF network; the analysis completes with WARNING and INFO Findings to triage.",
+     paths=Dict("path" => "recipes/analyze_case/input.json"), extra=Dict{String,Any}()),
+    (id="analyze_opendss_swer", tool="bmopf_analyze",
+     description="Import and validate an OpenDSS deck: an isolated single-wire earth-return feeder whose Master.dss redirects to five files.",
+     paths=Dict("path" => "test/data/SWER/Master.dss"), extra=Dict{String,Any}()),
+    (id="parse_incomplete_document", tool="bmopf_parse",
+     description="Inventory a deliberately incomplete document: parsing completes although the document is not schema-valid.",
+     paths=Dict("path" => "recipes/parse_case/input.json"), extra=Dict{String,Any}()),
+    (id="verify_claimed_solution", tool="bmopf_verify_solution",
+     description="Profile a result labeled LOCALLY_SOLVED that violates its case's voltage bounds.",
+     paths=Dict("case_path" => "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
+                "result_path" => "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json"),
+     extra=Dict{String,Any}()),
+    (id="check_parallel_member_limits", tool="bmopf_check_parallel_member_limits",
+     description="Merging two parallel lines into one aggregate loses their individual limits; the contract fails (PSK-000001).",
+     paths=Dict("source_path" => "test/fixtures/negative/parallel-rating-outer-relaxation/source.json",
+                "target_path" => "test/fixtures/negative/parallel-rating-outer-relaxation/transformed.json"),
+     extra=Dict{String,Any}("member_ids" => ["l1", "l2"], "aggregate_id" => "leq")),
+    (id="check_neutral_ground_reference", tool="bmopf_check_neutral_ground_reference",
+     description="A transformation conflates neutral, ground and reference; the contract fails (PSK-000002).",
+     paths=Dict("source_path" => "test/fixtures/negative/neutral-ground-reference-conflation/source.json",
+                "target_path" => "test/fixtures/negative/neutral-ground-reference-conflation/transformed.json"),
+     extra=Dict{String,Any}("bus_mapping" => Dict("source" => "source", "load" => "load"))),
+    (id="explain_voltage_violation", tool="bmopf_explain_finding",
+     description="Look up what the E.SOL.VOLT_VIOLATION code means.",
+     paths=Dict{String,String}(), extra=Dict{String,Any}("code" => "E.SOL.VOLT_VIOLATION")),
+]
+
+function _mcp_examples()
+    root = _mcp_root()
+    examples = Dict{String,Any}[]
+    for example in MCP_EXAMPLES
+        files = Dict(key => joinpath(root, value) for (key, value) in example.paths)
+        all(isfile, values(files)) || continue
+        push!(examples, Dict{String,Any}(
+            "id" => example.id,
+            "tool" => example.tool,
+            "description" => example.description,
+            "arguments" => merge(Dict{String,Any}(files), example.extra),
+        ))
+    end
+    Dict{String,Any}(
+        "package_directory" => root,
+        "note" => "Example paths lie in the package directory, which tools may read only " *
+            "when BMOPFTOOLS_MCP_ALLOWED_ROOTS is unset or includes it.",
+        "examples" => examples,
+    )
+end
 
 # Resolved at run time, not precompile time, so an installed package that is
 # moved or relocated still finds its own files.
@@ -74,10 +129,13 @@ function _mcp_tool(name, title, description, properties, required)
 end
 
 function mcp_tool_definitions()
-    path_property(what) = Dict{String,Any}(
+    path_property(what; dss::Bool=true) = Dict{String,Any}(
         "type" => "string",
         "minLength" => 1,
-        "description" => "Path to the $what JSON file. Prefer an absolute path; a relative " *
+        "description" => "Path to the $what: " *
+            (dss ? "a BMOPF JSON file, or an OpenDSS deck (`.dss`, e.g. Master.dss; files it " *
+                "redirects to or reads must also lie inside an allowed root). " : "a JSON file. ") *
+            "Prefer an absolute path; a relative " *
             "path is resolved against the first allowed root (the BMOPFTools checkout " *
             "unless BMOPFTOOLS_MCP_ALLOWED_ROOTS is set). The file must lie inside an allowed root.",
     )
@@ -98,25 +156,25 @@ function mcp_tool_definitions()
         _mcp_tool(
             "bmopf_parse",
             "Parse and inventory a BMOPF case",
-            "Decode one BMOPF JSON case, apply supported migrations and terminal " *
+            "Decode one case (BMOPF JSON, or an OpenDSS deck converted with from_dss), apply supported migrations and terminal " *
             "normalization, and return component counts, time-series detection, and " *
             "migration notes. Runs no schema, domain, or readiness checks: a completed " *
             "parse does not mean the case is valid. Use bmopf_analyze for validation.",
-            Dict{String,Any}("path" => path_property("BMOPF case")),
+            Dict{String,Any}("path" => path_property("case")),
             ("path",),
         ),
         _mcp_tool(
             "bmopf_analyze",
             "Validate and analyze a BMOPF case",
-            "Run the full BMOPFTools validation and analysis battery on one BMOPF JSON " *
-            "case and return the severity summary plus every Finding (stable code, " *
+            "Run the full BMOPFTools validation and analysis battery on one case (BMOPF " *
+            "JSON, or an OpenDSS deck, whose conversion diagnostics become Findings) and return the severity summary plus every Finding (stable code, " *
             "severity, component, message, detail). Status `completed` means the " *
             "analysis ran; ERROR and WARNING Findings still describe problems in the case. " *
             "By default (detail=summary) the bulky per-section analysis data is omitted; " *
             "request specific sections with result_sections, or detail=full for all of them. " *
-            "Runs no solver.",
+            "Never runs a power-flow or OPF solver and cannot solve a case.",
             Dict{String,Any}(
-                "path" => path_property("BMOPF case"),
+                "path" => path_property("case"),
                 "time_index" => time_index,
                 "spatial_enabled" => Dict{String,Any}("type" => "boolean", "default" => true,
                     "description" => "Set false to skip all geospatial analysis; other diagnostics still run."),
@@ -145,8 +203,8 @@ function mcp_tool_definitions()
             "Findings: an `optimal` label is not proof of validity. This server cannot " *
             "produce a result file; it must come from a prior solve.",
             Dict{String,Any}(
-                "case_path" => path_property("BMOPF case"),
-                "result_path" => path_property("solver result"),
+                "case_path" => path_property("case"),
+                "result_path" => path_property("solver result"; dss=false),
                 "time_index" => time_index,
             ),
             ("case_path", "result_path"),
@@ -171,8 +229,8 @@ function mcp_tool_definitions()
             "(PSK-000001): whether merging the declared source member lines into one target " *
             "aggregate line preserves their individual limits." * contract_note,
             merge(Dict{String,Any}(
-                "source_path" => path_property("source BMOPF case"),
-                "target_path" => path_property("transformed target BMOPF case"),
+                "source_path" => path_property("source case"),
+                "target_path" => path_property("transformed target case"),
                 "member_ids" => Dict{String,Any}(
                     "type" => "array", "minItems" => 1, "uniqueItems" => true,
                     "items" => Dict{String,Any}("type" => "string", "minLength" => 1),
@@ -191,8 +249,8 @@ function mcp_tool_definitions()
             "continuity, perfect and finite grounding, and source-reference relations " *
             "under an explicit bus mapping." * contract_note,
             merge(Dict{String,Any}(
-                "source_path" => path_property("source BMOPF case"),
-                "target_path" => path_property("transformed target BMOPF case"),
+                "source_path" => path_property("source case"),
+                "target_path" => path_property("transformed target case"),
                 "bus_mapping" => Dict{String,Any}(
                     "type" => "object", "minProperties" => 1,
                     "additionalProperties" => Dict{String,Any}("type" => "string", "minLength" => 1),
@@ -233,6 +291,11 @@ function mcp_resources()
             MCP_RESPONSE_SCHEMA_URI,
             "BMOPFTools execution-response schema",
             "JSON Schema for every structured MCP tool result.",
+        ),
+        _mcp_resource(
+            MCP_EXAMPLES_URI,
+            "BMOPFTools example cases",
+            "Bundled BMOPF and OpenDSS cases with ready-to-use tool arguments, for trying each tool.",
         ),
     ]
 end
@@ -280,6 +343,23 @@ function _mcp_existing_file(value, label::String)
             "$label is outside BMOPFTOOLS_MCP_ALLOWED_ROOTS: $value " *
             "(allowed roots: $(join(roots, ", ")))"))
     path
+end
+
+# Read a case file (BMOPF JSON or OpenDSS deck). For a deck, every file it
+# refers to must lie inside an allowed root *before* `from_dss` opens them; the
+# referenced files are hashed into the response inputs as `<role>_include`.
+function _mcp_case(path::String, role::String)
+    roots = _mcp_allowed_roots()
+    references = BMOPFTools._execution_case_references(path)
+    outside = filter(ref -> !any(root -> _mcp_path_is_within(ref, root), roots), references)
+    isempty(outside) || throw(ArgumentError(
+        "$role deck refers to file(s) outside BMOPFTOOLS_MCP_ALLOWED_ROOTS: " *
+        join(outside, ", ")))
+    containing = first(filter(root -> _mcp_path_is_within(path, root), roots))
+    name = splitext(relpath(path, containing))[1]
+    net = BMOPFTools._execution_load_case(path; name=name)
+    inputs = [_mcp_input(role, path); [_mcp_input("$(role)_include", ref) for ref in references]]
+    net, inputs
 end
 
 function _mcp_input(role::String, path::String)
@@ -369,7 +449,8 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
     if name == "bmopf_parse"
         _mcp_require_keys(arguments, ("path",))
         path = _mcp_existing_file(_mcp_string(arguments, "path"), "case path")
-        return execute_case_parse(parse_bmopf(path); inputs=[_mcp_input("case", path)])
+        net, inputs = _mcp_case(path, "case")
+        return execute_case_parse(net; inputs=inputs)
     elseif name == "bmopf_analyze"
         _mcp_require_keys(arguments, ("path",),
             ("time_index", "spatial_enabled", "detail", "result_sections"))
@@ -377,22 +458,24 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
         spatial_enabled isa Bool || throw(ArgumentError("spatial_enabled must be a boolean"))
         result_sections = _mcp_result_sections(arguments)
         path = _mcp_existing_file(_mcp_string(arguments, "path"), "case path")
+        net, inputs = _mcp_case(path, "case")
         return execute_analysis(
-            parse_bmopf(path);
+            net;
             t_index=_mcp_time_index(arguments),
             spatial_enabled=spatial_enabled,
             result_sections=result_sections,
-            inputs=[_mcp_input("case", path)],
+            inputs=inputs,
         )
     elseif name == "bmopf_verify_solution"
         _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index",))
         case_path = _mcp_existing_file(_mcp_string(arguments, "case_path"), "case path")
         result_path = _mcp_existing_file(_mcp_string(arguments, "result_path"), "result path")
+        net, inputs = _mcp_case(case_path, "case")
         return execute_solution_verification(
-            parse_bmopf(case_path),
+            net,
             read_result(result_path);
             t_index=_mcp_time_index(arguments),
-            inputs=[_mcp_input("case", case_path), _mcp_input("result", result_path)],
+            inputs=[inputs; _mcp_input("result", result_path)],
         )
     elseif name == "bmopf_explain_finding"
         _mcp_require_keys(arguments, ("code",))
@@ -405,17 +488,19 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
         )
         source_path = _mcp_existing_file(_mcp_string(arguments, "source_path"), "source path")
         target_path = _mcp_existing_file(_mcp_string(arguments, "target_path"), "target path")
+        source, source_inputs = _mcp_case(source_path, "source")
+        target, target_inputs = _mcp_case(target_path, "target")
         return execute_contract(
             "parallel_member_limit_preservation",
-            parse_bmopf(source_path),
-            parse_bmopf(target_path);
+            source,
+            target;
             parameters=Dict{String,Any}(
                 "member_ids" => _mcp_string_vector(arguments, "member_ids"),
                 "aggregate_id" => _mcp_string(arguments, "aggregate_id"),
                 "atol" => _mcp_tolerance(arguments, "atol", 1e-9),
                 "rtol" => _mcp_tolerance(arguments, "rtol", 1e-8),
             ),
-            inputs=[_mcp_input("source", source_path), _mcp_input("target", target_path)],
+            inputs=[source_inputs; target_inputs],
         )
     elseif name == "bmopf_check_neutral_ground_reference"
         _mcp_require_keys(
@@ -425,16 +510,18 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
         )
         source_path = _mcp_existing_file(_mcp_string(arguments, "source_path"), "source path")
         target_path = _mcp_existing_file(_mcp_string(arguments, "target_path"), "target path")
+        source, source_inputs = _mcp_case(source_path, "source")
+        target, target_inputs = _mcp_case(target_path, "target")
         return execute_contract(
             "neutral_ground_reference_preservation",
-            parse_bmopf(source_path),
-            parse_bmopf(target_path);
+            source,
+            target;
             parameters=Dict{String,Any}(
                 "bus_mapping" => _mcp_string_mapping(arguments, "bus_mapping"),
                 "atol" => _mcp_tolerance(arguments, "atol", 1e-9),
                 "rtol" => _mcp_tolerance(arguments, "rtol", 1e-8),
             ),
-            inputs=[_mcp_input("source", source_path), _mcp_input("target", target_path)],
+            inputs=[source_inputs; target_inputs],
         )
     end
     throw(ArgumentError("unknown tool: $name"))
@@ -457,6 +544,8 @@ function _mcp_read_resource(uri)
         return mcp_resources()[1], read(joinpath(_mcp_root(), "generated", "executable-knowledge-manifest.json"), String)
     elseif uri == MCP_RESPONSE_SCHEMA_URI
         return mcp_resources()[2], read(joinpath(_mcp_root(), "schemas", "execution-response.schema.json"), String)
+    elseif uri == MCP_EXAMPLES_URI
+        return mcp_resources()[3], JSON3.write(_mcp_examples())
     end
     nothing
 end
@@ -464,9 +553,10 @@ end
 # Keep only the first line: parser errors otherwise echo the start of the
 # offending file into the response.
 function _mcp_error_message(exception)
-    message = first(split(sprint(showerror, exception), '\n'))
-    length(message) > 1000 ? first(message, 1000) * "…" : String(message)
+    _mcp_truncate(first(split(sprint(showerror, exception), '\n')))
 end
+
+_mcp_truncate(message) = length(message) > 2000 ? first(message, 2000) * "…" : String(message)
 
 function _mcp_handle_request(request::AbstractDict)
     method = get(request, "method", nothing)
@@ -485,7 +575,10 @@ function _mcp_handle_request(request::AbstractDict)
             ),
             "serverInfo" => Dict("name" => MCP_SERVER_NAME, "version" => _mcp_server_version()),
             "instructions" => (
-                "Use BMOPFTools tools for case-specific execution on local BMOPF JSON files. " *
+                "Use BMOPFTools tools for case-specific execution on local BMOPF JSON files or OpenDSS decks. " *
+                "These tools never run a power-flow or OPF solver: they validate cases, check supplied " *
+                "results and evaluate preservation contracts. Say so if asked to solve. " *
+                "The bmopf://examples resource lists bundled cases with ready tool arguments. " *
                 "Pass absolute paths inside the allowed roots; relative paths resolve against the first root. " *
                 "Parse completion is not validation; " *
                 "Finding severity, solver termination, execution status, and scientific-contract status are distinct. " *
@@ -520,7 +613,8 @@ function _mcp_handle_request(request::AbstractDict)
             payload = mcp_execute_tool(String(name), arguments)
             return mcp_response(request_id, _mcp_tool_result(payload))
         catch exception
-            message = _mcp_error_message(exception)
+            summary_code, summary = BMOPFTools._execution_error_summary(exception)
+            message = _mcp_truncate(summary)
             operation = MCP_TOOL_OPERATIONS[String(name)]
             contract_id = if name == "bmopf_check_parallel_member_limits"
                 "parallel_member_limit_preservation"
@@ -529,8 +623,7 @@ function _mcp_handle_request(request::AbstractDict)
             else
                 nothing
             end
-            code = exception isa BMOPFTools.UnknownFindingCode ?
-                "unknown_finding_code" : "mcp_tool_error"
+            code = summary_code == "execution_error" ? "mcp_tool_error" : summary_code
             payload = execution_error_response(
                 message;
                 code=code,
