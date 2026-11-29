@@ -11,6 +11,7 @@ interface_paths = [
   "bin/bmopf",
   "bin/bmopf-mcp",
   "scripts/bmopf_mcp.jl",
+  "src/mcp/server.jl",
   "scripts/bmopf_cli.jl",
   "schemas/execution-response.schema.json",
   "src/execution/interface.jl",

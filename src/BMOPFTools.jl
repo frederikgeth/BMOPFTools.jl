@@ -3403,4 +3403,7 @@ cold re-solve. Remaining keywords are passed to `JuMP.optimize!`.
 function resolve_opf! end
 export resolve_opf!
 
+include("mcp/server.jl")
+include("precompile.jl")
+
 end # module BMOPFTools

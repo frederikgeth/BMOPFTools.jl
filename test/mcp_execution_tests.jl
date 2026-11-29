@@ -1,10 +1,10 @@
 using JSON3
 using JSONSchema
+using TOML
 
 @testset "MCP execution adapter" begin
     root = normpath(joinpath(@__DIR__, ".."))
-    mcp = Module(:BMOPFMCPExecutionTest)
-    Base.include(mcp, joinpath(root, "scripts", "bmopf_mcp.jl"))
+    mcp = BMOPFTools.MCPServer
 
     schema = JSONSchema.Schema(JSON3.read(
         read(joinpath(root, "schemas", "execution-response.schema.json"), String)))
@@ -31,6 +31,16 @@ using JSONSchema
         ])
         @test all(tool -> tool["inputSchema"]["additionalProperties"] === false,
                   tools["result"]["tools"])
+        for tool in tools["result"]["tools"]
+            @test !isempty(tool["title"])
+            @test tool["annotations"]["readOnlyHint"] === true
+            @test tool["annotations"]["destructiveHint"] === false
+            @test tool["annotations"]["openWorldHint"] === false
+            @test occursin("bmopf://execution/response-schema", tool["description"])
+            for (property, definition) in tool["inputSchema"]["properties"]
+                @test !isempty(get(definition, "description", ""))
+            end
+        end
 
         resources = mcp.mcp_handle_request(request(3, "resources/list"))
         @test Set(resource["uri"] for resource in resources["result"]["resources"]) == Set([
@@ -62,11 +72,38 @@ using JSONSchema
         @test JSONSchema.validate(schema, JSON3.read(JSON3.write(analysis_payload))) === nothing
 
         @test analysis_payload["request"]["parameters"]["spatial_enabled"] === true
+        # MCP defaults to the compact form: summary and every Finding, no sections.
+        @test analysis_payload["request"]["parameters"]["result_sections"] == String[]
+        @test isempty(analysis_payload["result"]["results"])
         analysis_tool = only(filter(t -> t["name"] == "bmopf_analyze", tools["result"]["tools"]))
         @test analysis_tool["inputSchema"]["properties"]["spatial_enabled"]["type"] == "boolean"
+        @test analysis_tool["inputSchema"]["properties"]["detail"]["enum"] == ["summary", "full"]
         spatial_path = joinpath(root, "test", "data", "spatial_shared_infrastructure.json")
+        full = mcp.mcp_handle_request(tool_call(61, "bmopf_analyze",
+            Dict("path" => spatial_path, "detail" => "full")))["result"]["structuredContent"]
+        compact = mcp.mcp_handle_request(tool_call(62, "bmopf_analyze",
+            Dict("path" => spatial_path)))["result"]["structuredContent"]
+        @test full["request"]["parameters"]["result_sections"] === nothing
+        @test haskey(full["result"]["results"], "connectivity")
+        @test compact["result"]["summary"] == full["result"]["summary"]
+        @test length(compact["result"]["findings"]) == length(full["result"]["findings"])
+        @test length(JSON3.write(compact)) < length(JSON3.write(full)) / 2
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(full))) === nothing
+        bad_section = mcp.mcp_handle_request(tool_call(63, "bmopf_analyze",
+            Dict("path" => spatial_path, "result_sections" => ["nope"])))["result"]
+        @test bad_section["isError"] === true
+        @test occursin("available sections:", bad_section["structuredContent"]["error"]["message"])
+        for invalid in (Dict("detail" => "brief"),
+                        Dict("detail" => "full", "result_sections" => ["connectivity"]),
+                        Dict("result_sections" => "connectivity"),
+                        Dict("result_sections" => ["connectivity", "connectivity"]))
+            @test_throws ArgumentError mcp.mcp_execute_tool("bmopf_analyze",
+                merge(Dict{String,Any}("path" => spatial_path), invalid))
+        end
         disabled = mcp.mcp_handle_request(tool_call(60, "bmopf_analyze",
-            Dict("path" => spatial_path, "spatial_enabled" => false)))["result"]["structuredContent"]
+            Dict("path" => spatial_path, "spatial_enabled" => false,
+                 "result_sections" => ["connectivity"])))["result"]["structuredContent"]
+        @test collect(keys(disabled["result"]["results"])) == ["connectivity"]
         @test disabled["request"]["parameters"]["spatial_enabled"] === false
         @test disabled["result"]["results"]["connectivity"]["spatial"]["reason"] == "disabled"
         @test JSONSchema.validate(schema, JSON3.read(JSON3.write(disabled))) === nothing
@@ -160,6 +197,27 @@ using JSONSchema
             rm(outside_path; force=true)
         end
 
+        # Relative paths resolve against the first allowed root, not the
+        # process working directory chosen by the MCP client.
+        relative = cd(tempdir()) do
+            mcp.mcp_handle_request(tool_call(
+                17, "bmopf_parse", Dict("path" => "recipes/parse_case/input.json")))
+        end
+        @test get(relative["result"], "isError", false) === false
+        @test relative["result"]["structuredContent"]["inputs"][1]["path"] == realpath(parse_path)
+        missing_relative = mcp.mcp_handle_request(tool_call(
+            18, "bmopf_parse", Dict("path" => "no/such/case.json")))["result"]
+        @test missing_relative["isError"] === true
+        @test occursin("relative paths resolve against the first allowed root",
+            missing_relative["structuredContent"]["error"]["message"])
+
+        # Parser errors keep only the first line instead of echoing file contents.
+        not_json = mcp.mcp_handle_request(tool_call(
+            19, "bmopf_parse", Dict("path" => joinpath(root, "README.md"))))["result"]
+        @test not_json["isError"] === true
+        @test !occursin('\n', not_json["structuredContent"]["error"]["message"])
+        @test !occursin("<p align", not_json["structuredContent"]["error"]["message"])
+
         unknown_tool = mcp.mcp_handle_request(tool_call(13, "bmopf_solve", Dict()))
         @test unknown_tool["error"]["code"] == -32602
 
@@ -177,14 +235,49 @@ using JSONSchema
             request(15, "tools/list"),
             tool_call(16, "bmopf_parse", Dict("path" => parse_path)),
         ]
-        input = IOBuffer(join(JSON3.write.(messages), "\n") * "\n")
+        input = IOBuffer(join(vcat(JSON3.write.(messages),
+            ["{not json", "[" * JSON3.write(request(20, "ping")) * "]"]), "\n") * "\n")
         output = IOBuffer()
-        @test mcp.main(; input=input, output=output) == 0
+        log = IOBuffer()
+        @test mcp.main(; input=input, output=output, log=log) == 0
+        @test occursin("allowed roots: " * realpath(root), String(take!(log)))
         responses = JSON3.read.(filter(!isempty, split(String(take!(output)), '\n')))
-        @test length(responses) == 3
+        @test length(responses) == 5
         @test responses[3].result.structuredContent.operation == "parse_case"
+        @test responses[4].error.code == -32700
+        @test responses[5].error.code == -32600
+    end
+
+    # A misconfigured allowlist fails at startup instead of on every call.
+    withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => joinpath(root, "no-such-directory")) do
+        log = IOBuffer()
+        @test mcp.main(; input=IOBuffer(""), output=IOBuffer(), log=log) == 1
+        @test occursin("not a directory", String(take!(log)))
     end
 
     @test isfile(joinpath(root, "bin", "bmopf-mcp"))
     @test (uperm(joinpath(root, "bin", "bmopf-mcp")) & 0o1) == 0o1
+
+    # Launch surfaces: the thin script, the Pkg app entry, `julia -m`, and the
+    # project-scoped Claude Code registration all reach the same server.
+    @test occursin("BMOPFTools.MCPServer.main()",
+        read(joinpath(root, "scripts", "bmopf_mcp.jl"), String))
+    project = TOML.parsefile(joinpath(root, "Project.toml"))
+    @test project["apps"]["bmopf-mcp"]["submodule"] == "MCPServer"
+    @test isdefined(BMOPFTools, :MCPServer)
+    if isdefined(Base, Symbol("@main"))
+        @test hasmethod(mcp.main, Tuple{Vector{String}})
+    end
+    mcp_json = JSON3.read(read(joinpath(root, ".mcp.json"), String))
+    server = mcp_json.mcpServers.bmopftools
+    @test server.type == "stdio"
+    @test server.command == "\${CLAUDE_PROJECT_DIR:-.}/bin/bmopf-mcp"
+    @test isempty(server.args)
+
+    # Resources and the default root come from the package directory at run
+    # time, not from the precompile-time location of this file.
+    @test mcp._mcp_root() == pkgdir(BMOPFTools)
+    withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => nothing) do
+        @test mcp._mcp_allowed_roots() == [realpath(pkgdir(BMOPFTools))]
+    end
 end

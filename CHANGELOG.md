@@ -4,6 +4,37 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- MCP adapter (`bin/bmopf-mcp`):
+  - Relative tool paths resolved against the server process's working
+    directory, which the MCP client chooses, so a path such as
+    `recipes/analyze_case/input.json` failed unless the client happened to
+    launch the server in the checkout. They now resolve against the first
+    allowed root, and a missing file reports where it looked.
+  - `bmopf_analyze` returns the severity summary and every Finding without the
+    per-section analysis data by default (`"detail": "summary"`), because that
+    data is tens of kilobytes even for toy cases and enters the model's
+    context. `result_sections` selects sections and `"detail": "full"` restores
+    all of them. The underlying `execute_analysis` gains `result_sections`
+    (default: all) and the CLI `analyze-case --detail full|summary` and
+    repeatable `--section NAME`.
+  - Tools carry titles, read-only/non-destructive annotations, and a
+    description for every argument. Tool error messages keep only their first
+    line (parser errors echoed file contents), batch arrays get JSON-RPC
+    `-32600` instead of a parse error, and a misconfigured
+    `BMOPFTOOLS_MCP_ALLOWED_ROOTS` stops the server at startup with a message
+    on stderr instead of failing every call.
+  - The server moved from `scripts/bmopf_mcp.jl` into the package as
+    `BMOPFTools.MCPServer`, with a PrecompileTools workload over the MCP and
+    analysis paths. `initialize` now answers in about 1 s instead of 7 s and
+    the first `bmopf_analyze` in about 3 s instead of 20 s; package
+    precompilation takes about 20 s longer. `bin/bmopf-mcp` is unchanged for
+    users and honors a `JULIA` override for clients without `julia` on `PATH`.
+  - Installable without a checkout as the `bmopf-mcp` Pkg app (Julia 1.12+,
+    `pkg> app add`), or runnable as `julia -m BMOPFTools.MCPServer`.
+  - A committed `.mcp.json` registers the server for Claude Code opened in
+    the checkout. The docs give ready-to-paste Claude Desktop and Codex
+    configurations and startup-timeout advice, and no longer claim that the
+    ChatGPT desktop app can launch local stdio servers.
 - Terminal roles: with declared `terminal_conventions`, a conductor declared as
   a phase is no longer treated as a bus neutral because it is named `n` (#494).
   Ingest now stamps every bus with its declared neutral, or with an explicit

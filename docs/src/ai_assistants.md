@@ -31,11 +31,22 @@ these structured outputs rather than scrape documentation or diagnostic prose.
 
 ## Connect an MCP client
 
-The repository ships a read-only local MCP stdio server, `bin/bmopf-mcp`. Any MCP
-client (Claude Code, Claude Desktop, Codex, ChatGPT desktop, or others) registers
-it as a stdio command; the [MCP adapter section](execution_interface.md#MCP-stdio-adapter)
-gives the command, example registrations, and the `BMOPFTOOLS_MCP_ALLOWED_ROOTS`
-allowlist for case files outside the checkout.
+BMOPFTools ships a read-only local MCP stdio server. Start it with
+`bin/bmopf-mcp` from a checkout, or install it as the `bmopf-mcp` Pkg app
+(Julia 1.12+) without one. Claude Code opened in the checkout offers it
+automatically through the committed `.mcp.json`. Other stdio clients (Claude
+Desktop, Codex, and others) register the command themselves; ChatGPT's
+connectors need a remote HTTP server and cannot launch it. The
+[MCP adapter section](execution_interface.md#MCP-stdio-adapter) gives the
+launch routes, ready-to-paste client configurations, startup timeouts, and the
+`BMOPFTOOLS_MCP_ALLOWED_ROOTS` allowlist for case files outside the package.
+
+Use MCP when the assistant has no shell, or when you want its tool calls
+restricted to these reviewed, read-only operations on declared folders. An
+assistant with a terminal can run the same operations through `bin/bmopf`.
+The MCP analysis tool returns the Findings without the bulky per-section data
+by default, and relative paths resolve against the first allowed root, so pass
+absolute paths for case files elsewhere.
 
 The server exposes package execution, not scientific retrieval. Keep the
 book's `multi-graph-book` MCP server connected when the task also requires
@@ -171,6 +182,12 @@ overload does not accept them. The recorded context is already present in the
 JSON report, while the code-only lookup supplies the catalog explanation.
 
 ### Evaluate a scientific contract
+
+Only `parallel_member_limit_preservation` and
+`neutral_ground_reference_preservation` are available through the CLI and MCP.
+The transformer tap-domain, winding-convention, decision-manifest and Kron
+contracts below are Julia API calls; an assistant without a Julia session
+cannot run them.
 
 The same reporting rule applies to every contract below: report the status,
 checked and unassessed dimensions, Findings, tolerances and witness; never convert

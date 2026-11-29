@@ -37,7 +37,7 @@ claims, evidence status, misconceptions, and stable PSK identities.
 - Offline Finding registry: generated/finding-registry.json
 - Finding registry schema: schemas/finding-registry.schema.json
 - Execution response schema: schemas/execution-response.schema.json
-- MCP stdio adapter: bin/bmopf-mcp
+- MCP stdio adapter: bin/bmopf-mcp (checkout), `bmopf-mcp` Pkg app, or `julia -m BMOPFTools.MCPServer`; Claude Code project registration: .mcp.json
 - Recipes: recipes/README.md
 
 ## Curated JSON execution operations
@@ -65,7 +65,10 @@ The read-only MCP adapter exposes the same six reviewed operations as
 `bmopf_explain_finding`, `bmopf_check_parallel_member_limits`, and
 `bmopf_check_neutral_ground_reference`. It returns the existing execution
 envelope as structured content. Input paths are restricted to the checkout by
-default; use `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to declare additional roots.
+default; use `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to declare additional roots. Pass
+absolute paths: relative paths resolve against the first allowed root.
+`bmopf_analyze` returns the summary and every Finding by default; request
+per-section analysis data with `result_sections` or `"detail": "full"`.
 
 Treat `passed`, `failed`, `inapplicable`, and `indeterminate` as distinct
 scientific-contract outcomes. An `error` response means no contract evaluation

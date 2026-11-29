@@ -76,7 +76,8 @@ using SHA
     @test analysis["operation"] == "analyze_case"
     @test analysis["status"] == "completed"
     @test analysis["request"]["contract_id"] === nothing
-    @test analysis["request"]["parameters"] == Dict("t_index" => 1, "spatial_enabled" => true)
+    @test analysis["request"]["parameters"] == Dict(
+        "t_index" => 1, "spatial_enabled" => true, "result_sections" => nothing)
     @test analysis["result"]["summary"]["errors"] == 0
     @test Set(finding["code"] for finding in analysis["result"]["findings"]) >= Set([
         "W.CONN.DANGLING",
@@ -97,6 +98,29 @@ using SHA
     @test JSONSchema.validate(schema, JSON3.read(JSON3.write(suppressed))) === nothing
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled="false")
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled=0)
+
+    # result_sections trims result.results only; summary and Findings are unchanged.
+    trimmed = execute_analysis(spatial_net; result_sections=["connectivity"])
+    @test collect(keys(trimmed["result"]["results"])) == ["connectivity"]
+    @test trimmed["request"]["parameters"]["result_sections"] == ["connectivity"]
+    @test trimmed["result"]["summary"] == default_spatial["result"]["summary"]
+    @test [f["code"] for f in trimmed["result"]["findings"]] ==
+          [f["code"] for f in default_spatial["result"]["findings"]]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(trimmed))) === nothing
+    findings_only = execute_analysis(spatial_net; result_sections=String[])
+    @test isempty(findings_only["result"]["results"])
+    @test findings_only["request"]["parameters"]["result_sections"] == String[]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(findings_only))) === nothing
+    unknown_section = try
+        execute_analysis(spatial_net; result_sections=["connectivity", "no_such_section"])
+        nothing
+    catch exception
+        exception
+    end
+    @test unknown_section isa ArgumentError
+    @test occursin("no_such_section", unknown_section.msg)
+    @test occursin("available sections:", unknown_section.msg)
+    @test occursin("connectivity", unknown_section.msg)
 
     solution_fixture = joinpath(root, "test", "fixtures", "negative",
                                 "claimed-feasible-invalid-solution")
@@ -273,6 +297,26 @@ using SHA
         ["analyze-case", "--input", spatial_path, "--no-spatial", "--no-spatial"])
     @test_throws ArgumentError cli_module._cli_parse_analysis(
         ["analyze-case", "--input", spatial_path, "--no-spatial", "false"])
+
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path]).result_sections === nothing
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "full"]).result_sections === nothing
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "summary"]).result_sections == String[]
+    @test cli_module._cli_parse_analysis(["analyze-case", "--input", spatial_path,
+        "--section", "connectivity", "--section", "assessment"]).result_sections ==
+          ["connectivity", "assessment"]
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "brief"])
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "full", "--section", "connectivity"])
+    sectioned_out = IOBuffer(); sectioned_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", spatial_path, "--section", "connectivity"];
+        out=sectioned_out, err=sectioned_err) == 0
+    sectioned_cli = JSON3.read(String(take!(sectioned_out)))
+    @test collect(String.(keys(sectioned_cli.result.results))) == ["connectivity"]
+    @test JSONSchema.validate(schema, sectioned_cli) === nothing
 
     parse_cli_out = IOBuffer()
     parse_cli_err = IOBuffer()

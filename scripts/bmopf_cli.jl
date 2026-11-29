@@ -16,7 +16,8 @@ Usage:
     --bus-map SOURCE_BUS=TARGET_BUS --bus-map SOURCE_BUS=TARGET_BUS \\
     [--atol VALUE] [--rtol VALUE] [--pretty]
 
-  bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial] [--pretty]
+  bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial] \\
+    [--detail full|summary] [--section NAME ...] [--pretty]
 
   bmopf parse-case --input CASE.json [--pretty]
 
@@ -133,6 +134,8 @@ function _cli_parse_analysis(args::Vector{String})
     input = nothing
     t_index = 1
     spatial_enabled = true
+    detail = nothing
+    sections = String[]
     pretty = false
     index = 2
     while index <= length(args)
@@ -158,13 +161,25 @@ function _cli_parse_analysis(args::Vector{String})
             parsed_index !== nothing && parsed_index >= 1 || throw(ArgumentError(
                 "--time-index must be an integer of at least 1"))
             t_index = parsed_index
+        elseif flag == "--detail"
+            detail === nothing || throw(ArgumentError("--detail may be supplied only once"))
+            value in ("full", "summary") || throw(ArgumentError(
+                "--detail must be full or summary"))
+            detail = value
+        elseif flag == "--section"
+            isempty(value) && throw(ArgumentError("--section requires a nonempty name"))
+            push!(sections, value)
         else
             throw(ArgumentError("unknown option '$flag'"))
         end
         index += 2
     end
     input === nothing && throw(ArgumentError("--input is required"))
-    (operation="analyze_case", input=String(input), t_index=t_index, spatial_enabled=spatial_enabled, pretty=pretty)
+    detail === "full" && !isempty(sections) && throw(ArgumentError(
+        "--section applies only with --detail summary"))
+    result_sections = (detail === "summary" || !isempty(sections)) ? sections : nothing
+    (operation="analyze_case", input=String(input), t_index=t_index,
+     spatial_enabled=spatial_enabled, result_sections=result_sections, pretty=pretty)
 end
 
 function _cli_parse_case(args::Vector{String})
@@ -360,6 +375,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 parse_bmopf(parsed.input);
                 t_index=parsed.t_index,
                 spatial_enabled=parsed.spatial_enabled,
+                result_sections=parsed.result_sections,
                 inputs=inputs,
             )
         elseif parsed.operation == "verify_solution"

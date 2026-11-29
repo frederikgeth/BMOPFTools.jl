@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
 
+# Set JULIA to an absolute julia path when the MCP client's PATH lacks julia
+# (desktop apps often do not inherit the login shell's PATH).
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec julia --startup-file=no --project="$script_dir/.." "$script_dir/../scripts/bmopf_mcp.jl"
+exec "${JULIA:-julia}" --startup-file=no --project="$script_dir/.." "$script_dir/../scripts/bmopf_mcp.jl"

@@ -226,7 +226,7 @@ function execute_contract(
 end
 
 """
-    execute_analysis(net; t_index=1, spatial_enabled=true, inputs=[])
+    execute_analysis(net; t_index=1, spatial_enabled=true, result_sections=nothing, inputs=[])
 
 Run BMOPFTools' standard case analysis through the stable, JSON-ready execution
 interface. A completed operation has status `completed` even when the report
@@ -237,16 +237,35 @@ the envelope status describes whether the requested operation ran.
 networks. `spatial_enabled=false` skips all geospatial analysis with an explicit
 disabled status; other diagnostics still run. Optional input records bind the response to caller-supplied file
 hashes in the same way as [`execute_contract`](@ref).
+
+`result_sections` controls the size of `result.results`. The default `nothing`
+returns every analysis section. A vector of section names (for example
+`["connectivity"]`) returns only those sections, and an empty vector returns
+none. The analysis itself, the severity summary, and the complete `findings`
+array are unaffected. An unknown section name throws an `ArgumentError` that
+lists the available names. The request parameters record the selection, with
+`null` meaning all sections.
 """
 function execute_analysis(
         net::Dict{String,Any};
         t_index::Int=1,
         spatial_enabled::Bool=true,
+        result_sections::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
+    sections = result_sections === nothing ? nothing : unique(String.(result_sections))
     config = load_config()
     config["spatial"]["enabled"] = spatial_enabled
     report = analyze(net; t_index=t_index, config=config)
+    result = _report_to_json(report)
+    if sections !== nothing
+        available = result["results"]
+        unknown = sort!(setdiff(sections, collect(keys(available))))
+        isempty(unknown) || throw(ArgumentError(
+            "unknown analysis result section(s): " * join(unknown, ", ") *
+            "; available sections: " * join(sort!(collect(keys(available))), ", ")))
+        result["results"] = Dict{String,Any}(name => available[name] for name in sections)
+    end
     Dict{String,Any}(
         "schema_version" => _EXECUTION_RESPONSE_SCHEMA_VERSION,
         "operation" => "analyze_case",
@@ -254,10 +273,14 @@ function execute_analysis(
         "package" => _execution_package_identity(),
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
-            "parameters" => Dict{String,Any}("t_index" => t_index, "spatial_enabled" => spatial_enabled),
+            "parameters" => Dict{String,Any}(
+                "t_index" => t_index,
+                "spatial_enabled" => spatial_enabled,
+                "result_sections" => sections,
+            ),
         ),
         "inputs" => _execution_inputs(inputs),
-        "result" => _report_to_json(report),
+        "result" => result,
     )
 end
 
