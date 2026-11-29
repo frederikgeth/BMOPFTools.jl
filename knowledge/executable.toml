@@ -25,6 +25,14 @@
 # package-local presentation APIs; source declarations do not certify provenance.
 # The curated analysis API, CLI and MCP expose a Boolean spatial opt-out; the
 # analyze_case recipe tests the disabled status without arbitrary config dispatch.
+# execute_analysis result_sections (CLI --detail/--section, MCP detail/result_sections)
+# trims only result.results; Findings and summary are unchanged. MCP defaults to the
+# compact form and resolves relative paths against the first allowed root. No new
+# operation, Finding, PSK claim or schema change.
+# The MCP server lives in src/mcp/server.jl as BMOPFTools.MCPServer (Pkg app
+# bmopf-mcp, julia -m); scripts/bmopf_mcp.jl is a thin launcher. Same six tools.
+# Adapters accept OpenDSS decks via from_dss (src/execution/case_input.jl); deck
+# includes are hashed as <role>_include inputs; bmopf://examples lists bundled cases.
 # Spatial analysis is automatic with bus coordinates; spatial.enabled=false skips
 # all spatial work and emits explicit inapplicable/disabled report status.
 # Shared-infrastructure context uses voltage labels without inferring poles or circuit identity.

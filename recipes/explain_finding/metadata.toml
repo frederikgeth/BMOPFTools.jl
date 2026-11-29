@@ -16,6 +16,8 @@ interface_paths = [
   "schemas/finding-registry.schema.json",
   "scripts/bmopf_cli.jl",
   "scripts/bmopf_mcp.jl",
+  "src/mcp/server.jl",
+  "src/execution/case_input.jl",
   "scripts/generate_finding_registry.py",
   "src/execution/interface.jl",
   "src/report/finding_registry.jl",

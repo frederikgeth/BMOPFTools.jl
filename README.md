@@ -271,13 +271,15 @@ CI-tested recipes. Its two reviewed scientific-contract mappings evaluate
 preserving `passed`/`failed`/`inapplicable`/`indeterminate` status, Finding codes,
 input hashes, checked dimensions, and unassessed dimensions.
 
-The same interface exposes parse-only intake inventories, deterministic case
+Case inputs may be BMOPF JSON or OpenDSS decks. The same interface exposes parse-only intake inventories, deterministic case
 analysis, solution verification, and offline Finding-code explanation. Parse
 completion is not a schema-validity or solver-readiness claim. The generated
 [Finding registry](generated/finding-registry.json) explains code classes
 without diagnosing a particular observation or guessing a repair.
 
-Local MCP clients can launch the curated surface through `bin/bmopf-mcp`.
+Local MCP clients can launch the curated surface through `bin/bmopf-mcp` or the
+installable `bmopf-mcp` Pkg app; Claude Code opened in the checkout picks it up
+from the committed `.mcp.json`.
 The read-only stdio adapter returns the same versioned execution envelopes,
 restricts file access to declared roots, and leaves scientific retrieval to the
 companion book. See [JSON execution & recipes](https://frederikgeth.github.io/BMOPFTools.jl/dev/execution_interface/)
@@ -426,8 +428,9 @@ julia --project=docs docs/make.jl
 
 See [RELEASING.md](RELEASING.md) for release gates, schema provenance,
 registration steps, and outstanding first-release decisions. Julia package
-installation does not install `bin/bmopf` or `bin/bmopf-mcp` into your shell's
-PATH; those launchers are tools for an instantiated checkout.
+installation does not install `bin/bmopf` into your shell's PATH; that launcher
+is a tool for an instantiated checkout. The MCP server can be installed without
+a checkout as the `bmopf-mcp` Pkg app (Julia 1.12+, `pkg> app add`).
 
 Codex has assisted with release preparation, fixture relocation, tests, and
 documentation. Maintainers review contributions and own the package's behavior;

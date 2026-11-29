@@ -1006,6 +1006,7 @@ include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
 include("execution/interface.jl")
+include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
 
@@ -3402,5 +3403,8 @@ cold re-solve. Remaining keywords are passed to `JuMP.optimize!`.
 """
 function resolve_opf! end
 export resolve_opf!
+
+include("mcp/server.jl")
+include("precompile.jl")
 
 end # module BMOPFTools

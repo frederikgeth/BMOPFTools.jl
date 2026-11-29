@@ -98,6 +98,8 @@ BMOPFTools.execute_analysis
 BMOPFTools.execute_solution_verification
 BMOPFTools.execute_finding_explanation
 BMOPFTools.execution_error_response
+BMOPFTools.MCPServer
+BMOPFTools.MCPServer.main
 ```
 
 ## Finding lookup and consolidation

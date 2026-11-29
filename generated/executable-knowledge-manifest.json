@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "2d69aba81e804fdabafd97be380399994186b280498635d836126bd4666f7d85",
+  "corpus_sha256": "18c3a399e0b84af59c9a24b0c2d715d3f9ebdfb39a8d684aa59cb5dbf45e5cf5",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -50,7 +50,7 @@
   "source_files": [
     {
       "path": "Project.toml",
-      "sha256": "0adc49978f87c2a50c75f94d8b893a3e90d3c15edf7afc8bcfc670d68b3f8a7d"
+      "sha256": "82f78576a383173e6ed180646564ffca8106fe9da28067967652e4ccd19e6546"
     },
     {
       "path": "bench/ipopt_barrier.jl",
@@ -70,7 +70,7 @@
     },
     {
       "path": "bin/bmopf-mcp",
-      "sha256": "51ee85df44b0de0fcde84db4673a08aecfc8ffb7dbf38c02fa1f7750d88144a7"
+      "sha256": "4a417043fca7886a81b0912a7f20e0f8ba64c21ecc337c0f940655a85f644117"
     },
     {
       "path": "config/default.toml",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "c65ce500701d259af28b84aa9d22894c4b3048c5d69822df8424a3679973baec"
+      "sha256": "830081d9556dd8b47f3ceedafb35321a88b1b5dbb427ca854711791d276acdbb"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -326,7 +326,7 @@
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "3d2936d482944fa3bb3776d34f5392cc59b8761a02759bc492b17fe0f67233cb"
+      "sha256": "6119669cae42aa7b5e6c670bc903a8fc4f4f97a357d83b337316627f40c4cdfe"
     },
     {
       "path": "recipes/README.md",
@@ -342,7 +342,7 @@
     },
     {
       "path": "recipes/analyze_case/metadata.toml",
-      "sha256": "6016688e9b4074e96ef0e8c2cee88639b423c2d8a834006934fbbe71e0ddb901"
+      "sha256": "920ad3ff625f100976cc61a4789bbb954f337969ff97ae5b7a2bfabfc627cdb6"
     },
     {
       "path": "recipes/analyze_case/recipe.jl",
@@ -354,7 +354,7 @@
     },
     {
       "path": "recipes/explain_finding/metadata.toml",
-      "sha256": "68000af9f1649b4829543f9f206b847611d3b2d4d22ebe42117cdbafa36c3d65"
+      "sha256": "690afb4235ddfab018794735e1601d9ef53504e38fe8b812f994145ec3ccb3d3"
     },
     {
       "path": "recipes/explain_finding/recipe.jl",
@@ -366,7 +366,7 @@
     },
     {
       "path": "recipes/neutral_ground_reference/metadata.toml",
-      "sha256": "e1f2f17fb9e690aecc897bcae880937e3da1d68596fcf5b09907da3515cabc57"
+      "sha256": "fc95b1898a4fb091558f901b7c39e92e906c22fb34a302fcaa5a5273c70897d7"
     },
     {
       "path": "recipes/neutral_ground_reference/recipe.jl",
@@ -378,7 +378,7 @@
     },
     {
       "path": "recipes/parallel_member_limits/metadata.toml",
-      "sha256": "13fd52da92d1f98a458a6cc5f71821de1fc175a8ac44186cd14f8bf935a64072"
+      "sha256": "c9f2c7811e436ca95977eec8423beddc750eefb171135b47059a7ba01715e316"
     },
     {
       "path": "recipes/parallel_member_limits/recipe.jl",
@@ -394,7 +394,7 @@
     },
     {
       "path": "recipes/parse_case/metadata.toml",
-      "sha256": "8eb1733ecb75ba918792b43cb2aff32bf629230eb7add4e8096f76dfc9d4f21d"
+      "sha256": "5816e5101f8ab953884c6dad8e5dc71c6e13b3128fa649d4d1afa57548d413ba"
     },
     {
       "path": "recipes/parse_case/recipe.jl",
@@ -406,7 +406,7 @@
     },
     {
       "path": "recipes/verify_solution/metadata.toml",
-      "sha256": "234339da46ffbfa8e2efb2ae62858c4695ba602a10979f0bed48c7d58acff50c"
+      "sha256": "d381cb1aeb6b84dbdf73e2af3e368016215642a1685bad342be697514c944f18"
     },
     {
       "path": "recipes/verify_solution/recipe.jl",
@@ -430,11 +430,11 @@
     },
     {
       "path": "scripts/bmopf_cli.jl",
-      "sha256": "31a152c931469ea7d3df589c8909080113b3206d9a2c08a11a8db802aa501c80"
+      "sha256": "de3764f074b661d7eb2184708fe5e7484ce3b5b8aab7f7104e62a7fc536055e3"
     },
     {
       "path": "scripts/bmopf_mcp.jl",
-      "sha256": "4b89028c1486855fa0c8d07bc2ef6fd49659cc260318953f0d961c7888f506cd"
+      "sha256": "434171e26f4d273c463d8b11f0c5ce25c6e1f08b8405274fa2b085297f51df86"
     },
     {
       "path": "scripts/generate_finding_registry.py",
@@ -446,7 +446,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "9992251709c8d5a1c22d083c04e2144254563e44c52c9368fc9a6c0e4505489b"
+      "sha256": "06b505aff2c9c3b5a186a222ccb1f9777ffc3f580b9850958218428df7c54ff6"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -581,8 +581,12 @@
       "sha256": "67b052da634adeef3591c528f2d734f1e5d6e5240f1cda3c126cba8344bdb42c"
     },
     {
+      "path": "src/execution/case_input.jl",
+      "sha256": "fb517492a06cbcd0809348ba8f506da4fe83b51f86b710daf53aa9bc35e93e1b"
+    },
+    {
       "path": "src/execution/interface.jl",
-      "sha256": "9c1d99db7f06522ed690900aa2b4096c164e1b7fc11273a0d1ea49244b3308df"
+      "sha256": "2e0cd6505574e0af7e8570ca307972d0866a52dc4c6dc2bf50bb95d3cee41d5a"
     },
     {
       "path": "src/infeasibility/preflight.jl",
@@ -659,6 +663,10 @@
     {
       "path": "src/knowledge/contracts.jl",
       "sha256": "1e2305203ce5196073f63e688520a374b81e3147de8111b014e8976fab3b4e4f"
+    },
+    {
+      "path": "src/mcp/server.jl",
+      "sha256": "47ec82bb69f422afc925e80dfdc5370ca7672496bb58c54f5cc1ae1854efc159"
     },
     {
       "path": "src/network/simplify.jl",
@@ -1154,7 +1162,7 @@
     },
     {
       "path": "test/execution_interface_tests.jl",
-      "sha256": "745a0fe2e5fcbc2841c7f3c0f857006c1288f63b8eadf463dca6c14fd5309fac"
+      "sha256": "66e59ebb565472d3115d27cc698355c892dcba08c2eaac1acde04d6f1b111d2e"
     },
     {
       "path": "test/fixtures/delta_wye_secondary_leakage.json",
@@ -1530,7 +1538,7 @@
     },
     {
       "path": "test/mcp_execution_tests.jl",
-      "sha256": "bcf5c9a2e3dbba84361a5c0cadd33356b07b0b68bad1246584fe9287df98b69a"
+      "sha256": "b55553e9079e6329b5976ebdd077eb92fc3c7a477b90ad4da85b3bd701554956"
     },
     {
       "path": "test/neutral_only_bus_graph_tests.jl",
