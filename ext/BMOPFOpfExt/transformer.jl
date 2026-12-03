@@ -623,10 +623,9 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # ill-conditioned neighborhood, take the T-model branch too.
     star_singular = false
     if arm1 && arm2
-        y1_ref = N0^2 / (R1 + im * X1)
-        y2_ref = 1.0 / (current_from_factor * (R2 + im * X2))
-        star_singular = abs(y1_ref + 2 * y2_ref) <=
-            1e-8 * (abs(y1_ref) + 2 * abs(y2_ref))
+        zh = (R1 + im * X1) / N0^2
+        zl = current_from_factor * (R2 + im * X2)
+        star_singular = abs(2zh + zl) <= 1e-8 * (2abs(zh) + abs(zl))
     end
     if arm1 && arm2 && !star_singular && tap === nothing
         Z1 = (N / N0)^2 * (R1 + im * X1)  # nominal HV ohms, turns-scaled
@@ -767,7 +766,8 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         elseif !arm2
             _record_ideal_coupling_row!(model, owner,
                 Any[(l1, 1.0), (ln, -2.0), (l2, 1.0)])
-        elseif star_singular
+        elseif star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
+                                    xfmr, "_exact_star_cancellation")
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N) / 2), (l2, Float64(N) / 2)])
         end

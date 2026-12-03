@@ -120,30 +120,70 @@ winding 1):
 
 This captures the leakage **exactly for any n** — `ZB` has `n(n-1)/2` independent
 entries, one per pairwise reactance, and reconstructs them all (no approximation;
-for `n ≤ 3` it equals the star/T model). A diagonal entry can be negative for
-`n ≥ 3`, which is physical.
+for `n ≤ 3` it equals the star/T model). A star arm can be negative even
+when the reactance matrix is positive semidefinite.
 
 `r_winding[k]` is referred from winding k's own base to winding 1 via `/N_k²`
 (`N_k = v_nom[k]/v_nom[1]`); `x_sc` is already on winding 1's base.
 """
-function _nw_zb_matrix(xfmr::Dict{String,Any})::Matrix{ComplexF64}
+function _nw_zb_matrix(xfmr::Dict{String,Any}, ::Type{T}=Float64) where {T<:Real}
     ws = _nw_windings(xfmr)
     n  = length(ws)
-    n < 2 && return zeros(ComplexF64, 0, 0)
-    N   = _nw_turns_ratios(xfmr)
+    n < 2 && return zeros(Complex{T}, 0, 0)
+    v1 = T(ws[1].v_nom)
+    N = iszero(v1) ? ones(T, n) : [T(w.v_nom) / v1 for w in ws]
     xsc = get(xfmr, "x_sc", Dict{String,Any}())
 
     # Per-winding resistance referred to winding 1, and pairwise impedance Z_{a,b}.
-    r1(k) = ws[k].r_winding / N[k]^2
-    xpair(a, b) = Float64(get(xsc, "$(min(a,b))_$(max(a,b))", 0.0))
+    r1(k) = T(ws[k].r_winding) / N[k]^2
+    xpair(a, b) = T(get(xsc, "$(min(a,b))_$(max(a,b))", 0.0))
     Z(a, b) = (r1(a) + r1(b)) + im * xpair(a, b)
 
-    ZB = zeros(ComplexF64, n - 1, n - 1)
+    ZB = zeros(Complex{T}, n - 1, n - 1)
     for i in 1:n-1, j in 1:n-1
         ZB[i, j] = i == j ? Z(1, i + 1) :
-                   0.5 * (Z(1, i + 1) + Z(1, j + 1) - Z(i + 1, j + 1))
+                   (Z(1, i + 1) + Z(1, j + 1) - Z(i + 1, j + 1)) / 2
     end
     ZB
+end
+
+# A numerical rank test can select a stable formulation, but cannot establish
+# an ideal voltage relation. Certify candidate modes on the original SI inputs
+# before any per-unit scaling or subtraction of nearly equal pairwise values.
+function _nw_ideal_modes(xfmr, ZB)
+    n = size(ZB, 2)
+    if all(iszero, values(get(xfmr, "x_sc", Dict()))) &&
+            all(w -> iszero(w.r_winding), _nw_windings(xfmr))
+        return Matrix{Float64}(I, n, n)
+    end
+    rank(vcat(real.(ZB), imag.(ZB)); rtol=1e-10) == n && return zeros(n, 0)
+
+    Z = _nw_zb_matrix(xfmr, Rational{BigInt})
+    A = vcat(real.(Z), imag.(Z))
+    # Reduced row echelon form of the stacked real and imaginary equations.
+    pivots = Int[]
+    for col in axes(A, 2)
+        row = length(pivots) + 1
+        pivot = findfirst(i -> !iszero(A[i, col]), row:size(A, 1))
+        isnothing(pivot) && continue
+        i = row + pivot - 1
+        A[row, :], A[i, :] = A[i, :], A[row, :]
+        A[row, :] ./= A[row, col]
+        for j in axes(A, 1)
+            j == row && continue
+            A[j, :] .-= A[j, col] .* A[row, :]
+        end
+        push!(pivots, col)
+    end
+    free = setdiff(1:n, pivots)
+    modes = zeros(n, length(free))
+    for (k, col) in enumerate(free)
+        w = zeros(eltype(A), n)
+        w[col] = 1
+        w[pivots] = -A[1:length(pivots), col]
+        modes[:, k] = w ./ maximum(abs, w)
+    end
+    modes
 end
 
 """
@@ -161,9 +201,8 @@ are mutually inconsistent.
 
 This is the multi-winding generalization of "each pairwise short-circuit
 reactance is inductive", and it is the CORRECT discriminator — deliberately *not*
-"every ZB diagonal is positive". A ZB diagonal (star/T branch) entry may be
-negative and still perfectly physical (see [`_nw_zb_matrix`](@ref)); only the
-matrix-level PSD property is invariant. For `n = 3` the PSD condition reduces
+"every ZB diagonal is positive". A negative equivalent star arm is admissible; the diagonal
+of a positive semidefinite reactance matrix is always nonnegative. For `n = 3` the PSD condition reduces
 exactly to the realizability triangle inequality
 `X₁₂·X₁₃ ≥ ¼(X₁₂ + X₁₃ − X₂₃)²`.
 """

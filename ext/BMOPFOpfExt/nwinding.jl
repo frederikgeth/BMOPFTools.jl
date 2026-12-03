@@ -168,10 +168,8 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
         # rows are dependent because the mode circulates between two delta
         # windings (the coil voltages around a delta sum to zero). A singular
         # Z_B alone proves nothing either way; the row test decides.
-        ideal_modes = if all(iszero, ZB)
-            Matrix{Float64}(LinearAlgebra.I, n - 1, n - 1)
-        else
-            LinearAlgebra.nullspace(vcat(real.(ZB), imag.(ZB)); rtol=1e-10)
+        ideal_modes = get(xfmr, "_ideal_modes") do
+            BMOPFTools._nw_ideal_modes(xfmr, ZB)
         end
 
         for pk in 1:nph

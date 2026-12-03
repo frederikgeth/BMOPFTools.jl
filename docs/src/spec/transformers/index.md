@@ -42,16 +42,19 @@ not exist. The current–voltage form keeps **one current variable per coil** an
 writes Ohm's law across each leakage impedance, so every equation stays finite
 when an impedance is zero. All lossless cases on these pages are therefore
 ordinary members of each model, not special cases that need another formulation.
-At a fixed tap every equation is linear in the voltages and currents.
+At a fixed tap the constitutive equalities are linear in the voltages and
+currents. Power balances and thermal limits can still be nonlinear.
 
 Two words are kept apart on these pages. A transformer is **lossless** when it
 dissipates no active power: all resistances, the core-loss conductance and the
 conductance of any internal neutral grounding are zero, while leakage reactance
 and magnetizing susceptance may remain (the
 [power balance](#Power-balance) makes this precise). It is **ideal**
-when, in addition, all leakage impedance is zero, so the voltage relation is
-exact. An ideal transformer may still carry a stated no-load shunt. Only the
-ideal case removes the admittance form.
+in its **series coupling** when all leakage impedances vanish, giving exact
+coil-voltage ratios. Excitation and neutral grounding are separate branches and
+may still dissipate power. A partially ideal unit can also lack a terminal
+admittance. A single zero-leakage mode suffices when it imposes an exact
+relation on the terminal voltages.
 
 ### Assumptions
 

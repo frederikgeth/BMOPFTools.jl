@@ -9,10 +9,11 @@ equations contradictory.
 
 "Lossless" and "ideal" are used as defined in
 [Foundations §1](index.md#1.-Why-current–voltage-form): lossless means no
-dissipation ($R=0$, $G_0=0$); ideal means no leakage impedance at all. A
-lossless unit with leakage reactance has an ordinary admittance form and none
-of the difficulties below. Every case on this page is about the **ideal** limit
-or about a missing reference.
+active-power dissipation in any branch. Ideal series coupling means zero
+leakage impedance. A lossless unit can have finite reactance in every leakage
+mode, or it can have a mixture of finite and zero modes. The examples below
+show which modes constrain terminal voltages and which leave an internal
+current undetermined.
 
 ## 1. Zero loss elements
 
@@ -26,8 +27,8 @@ or about a missing reference.
 | all n-winding leakage, $\textcolor{brown}{\mathbf{Z}_B}=0$ | all referred coil voltages equal | **no** |
 | $\textcolor{brown}{\mathbf{Z}_B}$ singular but nonzero | some combination of windings rigidly coupled | **no** |
 | all leakage of a regulating pair | ideal ratio; at ratio one, a zero-impedance connection | **no** |
-| resistances only ($R=0$, $X\neq0$) | lossless, not ideal; ordinary model | yes |
-| no-load shunt $\textcolor{brown}{Y_0}$ | terminal current equals coil current | unaffected |
+| all resistances zero, reactance full rank on the leakage ports | reactive voltage drop; active losses can still arise in shunts | yes |
+| no-load shunt $\textcolor{brown}{Y_0}$ | excitation contributes zero to terminal current; the winding incidence still maps coil currents to terminals | unaffected |
 | neutral grounding $\textcolor{brown}{y^{\text{n}}}$ (absent) | no internal earth path at that neutral | unaffected |
 
 The center-tap star and the singular $\textcolor{brown}{\mathbf{Z}_B}$ show
@@ -78,22 +79,25 @@ already implied or contradicts it:
 - **unequal ratios in parallel**: together the two rows force
   $(\textcolor{red}{N_a}-\textcolor{red}{N_b})\textcolor{blue}{V^{\text{to}}}=0$,
   which contradicts any energized network, so the model is infeasible;
-- **equal ratios in parallel**, or one ideal unit bridged by a closed switch:
+- **equal ratios in parallel**, or a unity-ratio ideal unit bridged by a switch with matching polarity:
   the equations are consistent but the current can split in any proportion
   between the paths; the solution is not unique.
 
 Neither situation is visible from one transformer alone; both are properties of
-the case. Supplying the leakage of each unit restores a unique solution (in a
-real substation the leakages set the sharing).
+the case. Finite leakage around the parallel paths sets their current sharing.
 
 ### An ideal grounded-wye/delta unit on a voltage source
 
-One ideal unit can be undetermined on its own. Connect an ideal grounded-wye /
-delta transformer directly to a voltage source: the delta lets a zero-sequence
-current circulate, it returns through the grounded wye neutral, and with the wye
-voltages fixed by the source nothing opposes it (zero volts across zero ohms).
-Any impedance between the source and the transformer, or the transformer's own
-leakage, removes the ambiguity.
+Consider a fixed-ratio ideal grounded-wye/delta unit with equal ratios on
+the three legs. The oriented delta coil voltages telescope around the closed
+loop. The ideal ratios therefore require the three phase-to-neutral voltages
+on the wye to satisfy $\sum_k V^{\mathrm{w}}_k=0$. A voltage source that fixes
+an incompatible triplet makes the equations infeasible. For a compatible
+triplet, equal increments in all three delta coil currents cancel at every
+delta terminal. The corresponding primary currents return through the grounded
+neutral, and the ideal source supplies them at its prescribed voltages. The
+circulating current is undetermined. A finite impedance in this zero-sequence
+path supplies the missing voltage-drop equation.
 
 ### An ideal delta–delta unit
 
@@ -109,8 +113,7 @@ no terminal current and no voltage. With leakage the sum of the rows reads
 $0=\textcolor{brown}{Z}\sum_\ell\textcolor{blue}{J_\ell}$ and sets the
 circulating current to zero. The ideal delta–delta unit is thus the one
 subtype combination that is not well posed in isolation: its terminal behavior
-is determined, its coil currents are not. Any leakage, however small, removes
-the ambiguity.
+is determined, its coil currents are not. A finite impedance in the circulating mode removes this ambiguity.
 
 The same happens whenever two delta windings on the same legs are coupled
 without leakage **between them**, even if the unit as a whole has leakage. A
@@ -174,7 +177,7 @@ The engine checks the following situations.
 | the same for `wye_delta`, `delta_wye` and the regulator subtypes, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
 | `center_tap` at a fixed tap: both arms zero, the LV arm zero, or the singular star, in parallel with another ideal path | model build | `E.INT.IDEAL_LOOP` |
 | `n_winding`: a real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ whose voltage relation is already implied (two delta windings coupled without leakage; ideal units in parallel) | model build | `E.INT.IDEAL_LOOP` |
-| n-winding reactances not physically realizable | validation | `W.DOM.XFMR_X_NOT_PSD` |
+| center-tap or n-winding leakage reactance matrix with a negative eigenvalue | validation | `W.DOM.XFMR_X_NOT_PSD` |
 | downstream neutral of an open-delta bank with no explicit path | provenance analysis | `E.PROV.FLOATING_NEUTRAL` |
 
 The check is **sufficient, at model build, for the rows listed**; it is not a

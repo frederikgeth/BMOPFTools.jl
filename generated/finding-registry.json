@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "7ad4b9c635dd5caf4dbce69ddd07895902cf32bf3ab21b7c4b64364ffde25b14"
+    "sha256": "afe8d5f75a7fa520e03fb4afe44f04d723b893900436cfc2730afc9975ce1ff3"
   },
   "finding_count": 395,
   "findings": [
@@ -777,7 +777,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "An isolating power transformer (`single_phase`/`center_tap`/`wye_delta`/`delta_wye`/`n_winding`) has **zero leakage reactance** (total series X ≤ `xfmr_z_min_ohm`, default 1e-6 Ω) — modeled as an ideal transformer with no series voltage drop. The IVR OPF represents the series impedance as a *coefficient* in the winding voltage-drop equation, not an inverted admittance, so zero impedance collapses cleanly to the exact voltage-ratio constraint `V_fr = N·V_to` and is **well-posed, not degenerate**. Informational because `%Z` was most likely omitted: supply realistic leakage (x ≈ 4–10 % on the rating base) if regulation across the winding matters. A lossless unit (R≈0 with finite X) is normal here and is **not** flagged. Regulators/autotransformers are excluded. Well-posed applies to one ideal unit on its path: two ideal units in parallel, one bridged by a closed switch, or an ideal grounded-wye/delta unit directly on a voltage source, have no impedance to settle a current by and are rejected as `E.INT.IDEAL_LOOP`.",
+      "meaning": "The sum of the magnitudes of the declared leakage reactances of an isolating transformer is at or below `xfmr_z_min_ohm` (default 1e-6 Ω). The current–voltage equations retain all supplied resistances and reactances. Exactly zero series impedance gives ideal coupling. Core loss, excitation and grounding are separate. Inspect the winding data if a measured leakage was expected.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -797,7 +797,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A **measurable** transformer short-circuit reactance is negative. For `n_winding` this is a pairwise `x_sc[\"i_j\"]` entry; for two-bus subtypes it is the *total* series reactance `x_series_from + x_series_to` (the individual legs are a fictitious star/T split and *may* be negative — only their sum is measurable). A real short-circuit test is inductive by construction, so a negative value is almost always a sign flip or an X↔B (reactance/susceptance) confusion in the source data. The transformer analogue of `W.PROV.X_NONINDUCTIVE`.",
+      "meaning": "A pairwise `x_sc` entry of an `n_winding` transformer is negative, or the sum of the supplied series reactance fields for a `single_phase`, `wye_delta` or `delta_wye` transformer is negative. For the latter check, the sum uses the supplied ohms on each side. Refer both sides to a common coil base before interpreting it as a measured short-circuit reactance. Center-tap realizability is checked by `W.DOM.XFMR_X_NOT_PSD`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -807,7 +807,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "An `n_winding` transformer's short-circuit reactance matrix `imag(ZB)` has a negative eigenvalue — the pairwise `x_sc` values are mutually inconsistent and cannot arise from any passive coupled-coil model (energy argument). Distinct from a negative *diagonal* ZB / star-branch entry, which is physical for `n ≥ 3` and **not** flagged; only the matrix-level PSD property is invariant. For `n = 3` this is the realizability triangle inequality `X₁₂·X₁₃ ≥ ¼(X₁₂+X₁₃−X₂₃)²`. The transformer analogue of `W.PROV.X_NOT_PSD`.",
+      "meaning": "The leakage reactance matrix has a materially negative eigenvalue, which violates nonnegative magnetic energy. For `n_winding` the matrix is `imag(ZB)` on winding 1. For `center_tap` the two eigenvalues on the LV coil base are `X_to` and `X_to + 2 X_from/N₀²`. A fitted star arm can be negative while the matrix remains positive semidefinite.",
       "contract_id": null,
       "knowledge_ids": []
     },

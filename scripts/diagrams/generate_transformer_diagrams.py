@@ -254,7 +254,7 @@ def _math_tspans(s: str, size: float) -> str:
 # ── Reusable sub-drawings ─────────────────────────────────────────────────────
 def winding_pair(g: Svg, *, x0=60, x1=640, ytop=80, ybot=240, xc=None,
                  left=("p", "q"), right=("p", "q"), zfr="Z^{fr}", zto="Z^{to}",
-                 shunt="right", yn=False, labels=True, jfr="J^{fr}", jto="J^{to}",
+                 shunt="right", shunt_label="Y_{0}", yn=False, labels=True, jfr="J^{fr}", jto="J^{to}",
                  efr="E^{fr}", eto="E^{to}", vfr="V^{fr}", vto="V^{to}",
                  ifr="I^{fr}", ito="I^{to}", ratio="N : 1", bumps=4):
     """A dressed winding pair: series leakage on each coil about an ideal core,
@@ -291,12 +291,12 @@ def winding_pair(g: Svg, *, x0=60, x1=640, ytop=80, ybot=240, xc=None,
     g.terminal(x1, ytop, right[0], side="right")
     g.terminal(x1, ybot, right[1], side="right")
     if shunt == "right":
-        g.zbox_v(xs, ytop, ybot, "Y_{0}", label_side="left")
+        g.zbox_v(xs, ytop, ybot, shunt_label, label_side="left")
         g.node(xs, ytop)
         g.node(xs, ybot)
     elif shunt == "left":
         xsl = x0 + 84
-        g.zbox_v(xsl, ytop, ybot, "Y_{0}", label_side="right")
+        g.zbox_v(xsl, ytop, ybot, shunt_label, label_side="right")
         g.node(xsl, ytop)
         g.node(xsl, ybot)
     if yn:
@@ -568,9 +568,9 @@ def fig_yd_leg() -> Svg:
                  zto="Z^{d}_{coil}", left=("k", "n"), right=("k", "k'"),
                  jfr="J^{w}_{k}", jto="J^{d}_{k}", efr="E^{w}_{k}", eto="E^{d}_{k}",
                  vfr="V^{w}_{k}", vto="V^{d}_{k}", ifr="I^{w}_{k}", ito="",
-                 ratio="1 : n_{eff}")
-    g.text(350, 290, "delta terminal current I(k) = J(k) − J(k″) is not the coil "
-           "current", size=12, anchor="middle")
+                 ratio="1 : n_{eff}", shunt_label="Y_{0}/3")
+    g.text(350, 290, "Delta terminal k receives J(k) − J(k″) from the series coils "
+           "plus the excitation current", size=12, anchor="middle")
     return g
 
 

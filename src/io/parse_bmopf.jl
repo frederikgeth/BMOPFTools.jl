@@ -443,7 +443,7 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
             if subtype == "n_winding"
                 w = transformer["windings"][winding]
                 bus, terminals = string(w["bus"]), string.(w["terminal_map"])
-                delta = get(w, "configuration", "WYE") == "DELTA"
+                delta = uppercase(string(get(w, "configuration", "WYE"))) == "DELTA"
             else
                 bus, terminals = string(transformer["bus_" * side]), string.(transformer["terminal_map_" * side])
                 delta = subtype == "wye_delta" && winding == 2 || subtype == "delta_wye" && winding == 1
@@ -456,11 +456,17 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
                     throw(ArgumentError("open delta regulator requires a supported connection"))
                 end)
             elseif delta
-                length(terminals) == 2 ? [(1, 2)] : [(i, mod1(i + 1, length(terminals))) for i in eachindex(terminals)]
+                roll = subtype == "n_winding" ? Int(get(w, "delta_roll", 1)) : 1
+                [(i, _nw_delta_other(i, length(terminals), roll)) for i in eachindex(terminals)]
             else
                 neutral = _neutral_terminal(get(get(net, "bus", Dict()), bus, Dict{String,Any}()))
                 labels = neutral === nothing ? neutral_labels : Set([neutral])
-                _xfmr_winding_pairs(terminals, labels)
+                np = _neutral_pos(terminals, labels)
+                if subtype in ("n_winding", "wye_delta", "delta_wye")
+                    [(i, np) for i in eachindex(terminals) if i != np]
+                else
+                    _xfmr_winding_pairs(terminals, np)
+                end
             end
             isempty(pairs) && throw(ArgumentError("transformer $name: no-load winding has no coils"))
             matrix = zeros(Float64, length(terminals), length(terminals))

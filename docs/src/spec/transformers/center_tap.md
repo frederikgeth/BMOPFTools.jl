@@ -57,7 +57,10 @@ half-windings are placed symmetrically about the HV coil, $X_{HL}=X_{HT}$. Then
 
 each converted to ohms on its own side's base. The HV arm can be zero
 ($X_{LT}=2X_{HL}$) or negative ($X_{LT}>2X_{HL}$, for example with interleaved
-half-windings); a negative arm is not unphysical. The LV arm is zero only when
+half-windings). On the LV coil base the two reactance eigenvalues are
+$X_2$ and $X_2+2X_1/N_0^2$. Both must be nonnegative for a passive
+inductive leakage model. The second reaches zero when the negative HV arm
+cancels the two LV arms in parallel. The LV arm is zero only when
 the half-windings have no leakage between them, $X_{LT}=0$. A unit with
 $X_{HL}\neq X_{HT}$ has unequal LV arms and is outside this subtype. It is
 **not** expressible as an [`n_winding`](n_winding.md) unit either: that needs
@@ -189,14 +192,14 @@ current and spreads the leg voltages apart under unbalanced load.
 | $\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}/\textcolor{red}{N}^2+\textcolor{brown}{Z_{2,x}}/2=0$ | the full secondary is rigidly coupled to the HV coil: $\textcolor{blue}{u_{1,x}}+\textcolor{blue}{u_{2,x}}=2\textcolor{blue}{U^{\text{hv}}_x}/\textcolor{red}{N}$. No admittance form, although both arms are nonzero |
 | $\textcolor{brown}{Y_{0,x}}=0$ | $\textcolor{blue}{I_{1,x}}=\textcolor{blue}{J_{1,x}}$ |
 
-The last row is a **negative** HV arm that cancels the two LV arms in
+The singular-star row describes a **negative** HV arm that cancels the two LV arms in
 parallel, so the short-circuit impedance from the HV coil to the two legs in
 parallel is zero. Adding the two leg equations and using the ampere-turn
 balance gives
 $\textcolor{red}{N}(\textcolor{blue}{u_{1,x}}+\textcolor{blue}{u_{2,x}})-2\textcolor{blue}{U^{\text{hv}}_x}
 =-2\bigl(\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}+\textcolor{red}{N}^2\textcolor{brown}{Z_{2,x}}/2\bigr)\textcolor{blue}{I_{s,x}}$,
 which is zero at this boundary whatever the load. It is passive data: with
-$\textcolor{red}{N}=2$, $\textcolor{brown}{Z_{1,x}}=-2\textcolor{brown}{j}\ \Omega$
+$\textcolor{red}{N_0}=2$, $\textcolor{brown}{Z_{1,x}}=-2\textcolor{brown}{j}\ \Omega$
 and $\textcolor{brown}{Z_{2,x}}=\textcolor{brown}{j}\ \Omega$, the pairwise
 reactances on the LV base are $(0.5,\,0.5,\,2)\ \Omega$, exactly on the
 realizability boundary of [`n_winding`](n_winding.md#4.-Equality-constraints).
@@ -239,7 +242,7 @@ implied by the circles above.
 both arms nonzero and a star whose arm admittances do not sum to (nearly) zero,
 it stamps the 5×5 primitive admittance built from the same star, which matches
 OpenDSS's `Yprim` to machine precision. A free tap, either arm equal to zero,
-or the singular star of the last row of the lossless table switches to the
+or a singular or numerically ill-conditioned star switches to the
 eliminated form above, which needs no inversion. Both stamps expose the same
 terminal-current variables, so ratings and results do not depend on the path
 taken. At a fixed tap the exact voltage relations of the lossless table (both

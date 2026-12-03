@@ -29,6 +29,7 @@ An entry under `transformer.open_delta_regulator`.
 | `regulator_type` | string | – | | `"B"` (default) or `"A"`, shared |
 | `r/x_series_from`, `r/x_series_to` | number | Ω | | per-regulator equivalent leakage |
 | `g_no_load`, `b_no_load` | number | S | | per-regulator no-load admittance across its from pair |
+| `no_load_shunt` | object | – | | alternative `{winding, g, b}`; one shunt on each regulating pair on side 1 (from) or 2 (to) |
 | `s_rating` | number | VA | | through rating of **each** regulator |
 | `i_max_from`, `i_max_to` | number[] | A | | $[m=1, m=2]$, the two regulator currents |
 

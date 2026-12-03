@@ -394,6 +394,16 @@ end
             N0 = x["v_nom_from"] / x["v_nom_to"]; z1 = -2.0im; z2 = 1.0im
             @test z1 / N0^2 + z2 / 2 == 0
             _spec_set_leakage!(x, z1, z2); x["tap"] = tau
+            net = parse_bmopf(JSON3.write(net); from_string=true)
+            @test BMOPFTools.schema_check(net, Finding[])["jsonschema_valid"]
+            findings = Finding[]
+            BMOPFTools.domain_rules_check(net, findings)
+            @test all(f -> !(f.code in ("W.DOM.XFMR_X_NONINDUCTIVE", "W.DOM.XFMR_X_NOT_PSD")), findings)
+            @test_throws ArgumentError transformer_yprim(x, "center_tap")
+            bordered = ybus_augmented(net)
+            @test length(bordered.couplings) == 2
+            @test all(isfinite, bordered.K)
+            @test Matrix(bordered.K[end-1:end, end-1:end]) ≈ -[0.5im -0.5im; -0.5im 0.5im]
             r = _spec_solve(net)
             N = N0 * tau
             Uhv = _spec_v(r, "f", "p") - _spec_v(r, "f", "n")
@@ -423,6 +433,22 @@ end
             net["transformer"]["center_tap"]["tx2"] = deepcopy(x)
             @test rejected(net)                        # two in parallel are not
         end
+        # The common mode is small but finite. The IV formulation must build
+        # both units and the bordered export must retain the nonzero drop.
+        near = _spec_case("center_tap")
+        x = near["transformer"]["center_tap"]["tx"]
+        _spec_set_leakage!(x, (-2 + 1e-9)im, 1im)
+        K = ybus_augmented(near).K
+        @test real(sum(K[end-1:end, end-1:end]) / im) ≈ -1e-9 rtol=1e-6
+        near["transformer"]["center_tap"]["tx2"] = deepcopy(x)
+        for pu in (false, true)
+            @test build_opf_model(near; per_unit=pu) !== nothing
+        end
+        x["x_series_from"] = -2.1
+        findings = Finding[]
+        BMOPFTools.domain_rules_check(near, findings)
+        @test any(f -> f.code == "W.DOM.XFMR_X_NOT_PSD", findings)
+
         # A leaky pair in parallel shares by its impedances and solves.
         net = _spec_case("center_tap")
         net["transformer"]["center_tap"]["tx2"] = deepcopy(net["transformer"]["center_tap"]["tx"])
@@ -455,6 +481,19 @@ end
             net
         end
         @test rejected(ydd(0.0))
+        for pu in (false, true)
+            @test_throws "E.INT.IDEAL_LOOP" build_opf_model(ydd(0.0); per_unit=pu)
+            @test build_opf_model(ydd(1e-10); per_unit=pu) !== nothing
+        end
+        rated = ydd(0.5)
+        w = rated["transformer"]["n_winding"]["tx"]["windings"][2]
+        w["s_max"] = 10000.0
+        @test BMOPFTools.schema_check(rated, Finding[])["jsonschema_valid"]
+        w["s_max"] = -1.0
+        @test !BMOPFTools.schema_check(rated, Finding[])["jsonschema_valid"]
+        sp = _spec_case("single_phase")
+        sp["transformer"]["single_phase"]["tx"]["x_series_from"] = -1.0
+        @test !BMOPFTools.schema_check(sp, Finding[])["jsonschema_valid"]
         _spec_solve(ydd(0.5))        # leakage between the deltas: well posed
         # A singular Z_B is not in itself a defect: the same (1, 1, 0) data on
         # wye-wye-wye couples two wye windings rigidly, and the network sets
@@ -483,6 +522,23 @@ end
         # KCL at t_2: the transformer current excludes the excitation, which is
         # a separate bus shunt drawing y·u2 from t_n to t_2.
         @test abs(I2 - y * u2 + Il2) < 1e-7 * abs(Il2)
+        # Two phase terminals support two grounded-wye coils or two opposite
+        # delta coils. An ordinary single-phase winding has one line-line coil.
+        for (configuration, incidence) in (("WYE", [1 0; 0 1]), ("DELTA", [2 -2; -2 2]))
+            nw = JSON3.read(read(joinpath(@__DIR__, "data", "ideal_nwinding.json"), String), Dict{String,Any})
+            t = only(values(nw["transformer"]["n_winding"]))
+            for w in t["windings"]
+                w["terminal_map"] = ["a", "b"]
+                nw["bus"][w["bus"]]["terminal_names"] = ["a", "b"]
+            end
+            t["windings"][2]["configuration"] = configuration
+            delete!(t, "g_no_load"); delete!(t, "b_no_load")
+            t["no_load_shunt"] = Dict("winding" => 2, "g" => real(y), "b" => imag(y))
+            parsed = parse_bmopf(JSON3.write(nw); from_string=true)
+            sh = only(values(parsed["shunt"]))
+            Y = [complex(sh["G_$(i)_$(j)"], sh["B_$(i)_$(j)"]) for i in 1:2, j in 1:2]
+            @test Y ≈ y .* incidence
+        end
         # Both representations together are rejected.
         bad = _spec_case("center_tap")
         xb = bad["transformer"]["center_tap"]["tx"]

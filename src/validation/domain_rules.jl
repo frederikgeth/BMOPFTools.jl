@@ -1323,16 +1323,12 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
             R = isempty(rvals) ? 0.0 : sum(abs, rvals)
 
             if X <= ztol
-                kind = R <= ztol ? "ideal (lossless, zero-impedance)" :
-                                   "zero-leakage (purely resistive)"
                 push!(findings, Finding(INFO, "I.DOM.XFMR_IDEAL", :domain_rules,
                     :transformer, id,
-                    "Transformer '$id' ($subtype) has zero leakage reactance (X≈$(X) Ω, " *
-                    "R≈$(R) Ω) — modeled as an $kind transformer with no series voltage " *
-                    "drop. The IVR OPF represents this as the exact voltage-ratio " *
-                    "constraint V_fr = N·V_to (well-posed, not degenerate), but `%Z` was " *
-                    "most likely omitted — supply realistic leakage (x ≈ 4–10 % on the " *
-                    "rating base) if regulation across the winding matters.",
+                    "Transformer '$id' ($subtype) has zero or small declared leakage " *
+                    "reactance (sum of magnitudes $X Ω, threshold $ztol Ω). The " *
+                    "current–voltage equations retain the supplied leakage, including " *
+                    "winding resistances (sum of magnitudes $R Ω).",
                     Dict{String,Any}("subtype" => subtype, "x_series_total" => X,
                                      "r_series_total" => R)))
                 continue
@@ -1365,7 +1361,7 @@ end
 # reactance is NOT automatically an error. Transformer leakage is fitted to an
 # equivalent-circuit topology (a star/T split for the two-bus subtypes, the ZB
 # short-circuit matrix for `n_winding`), and the *internal* branches of such a
-# topology are fictitious — an individual star/T leg or a ZB diagonal can be
+# topology are fictitious — an individual star/T leg can be
 # negative and still perfectly physical. What physics does force is:
 #
 #   • every *measurable* pairwise short-circuit reactance is inductive (≥ 0) —
@@ -1375,13 +1371,10 @@ end
 #
 # So we flag violations of those invariants, never a negative element per se:
 #   W.DOM.XFMR_X_NONINDUCTIVE — a measurable short-circuit reactance is negative
-#                               (sign flip / X↔B confusion). For two-bus subtypes
-#                               the measurable quantity is the *total* series
-#                               reactance X_from + X_to, not the individual legs.
-#   W.DOM.XFMR_X_NOT_PSD       — the `n_winding` reactance matrix `imag(ZB)` has a
-#                               materially negative eigenvalue: the pairwise `x_sc`
-#                               values are mutually inconsistent (no passive
-#                               coupled-coil model reproduces them).
+#                               for n_winding; for ordinary two-bus units the
+#                               legacy check uses the supplied series sum.
+#   W.DOM.XFMR_X_NOT_PSD       — negative leakage reactance eigenvalue for an
+#                               n_winding or center_tap transformer.
 # Mirrors the linecode passivity checks (`W.PROV.X_NONINDUCTIVE` /
 # `W.PROV.X_NOT_PSD` in analysis/provenance/linecodes.jl), applied to transformers.
 function _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1431,12 +1424,27 @@ function _check_transformer_leakage_physical(net, findings, n_checks)
                             "matrix is not positive semidefinite (min eigenvalue " *
                             "$(round(emin, sigdigits=3)) Ω < 0) — the pairwise x_sc " *
                             "values are mutually inconsistent and cannot arise from " *
-                            "any passive coupled-coil model. (A negative *diagonal* " *
-                            "ZB / star-branch entry alone is physical; a negative " *
-                            "*eigenvalue* is not.)",
+                            "any passive coupled-coil model. (An equivalent star branch may be negative.)",
                             Dict{String,Any}("subtype" => subtype,
                                              "x_eigenvalues" => collect(evx))))
                     end
+                end
+            elseif subtype == "center_tap"
+                # The two LV-referred leakage modes are X_l and X_l + 2 X_h/N₀².
+                # Their signs determine magnetic-energy realizability.
+                any(k -> haskey(t, k), ("x_series_from", "x_series_to")) || continue
+                ratio = _xfmr_turns_ratio(t)
+                isfinite(ratio) && ratio > 0 || continue
+                n_checks[] += 1
+                xl = Float64(get(t, "x_series_to", 0.0))
+                xh = Float64(get(t, "x_series_from", 0.0)) / ratio^2
+                modes = [xl, xl + 2xh]
+                if minimum(modes) < negtol(maximum(abs, modes))
+                    push!(findings, Finding(WARNING, "W.DOM.XFMR_X_NOT_PSD",
+                        :domain_rules, :transformer, id,
+                        "Transformer '$id' (center_tap) has a negative leakage " *
+                        "reactance eigenvalue on the LV coil base (modes = $modes Ω).",
+                        Dict{String,Any}("subtype" => subtype, "x_eigenvalues" => modes)))
                 end
             else
                 # Two-bus subtypes: leakage is split into star/T legs

@@ -182,8 +182,9 @@ below it selects a bordered representation, **not an approximation to zero**.
 For ordinary two-winding units, the test uses the primitive's effective series
 impedance: tapped from-coil base for single-phase, wye-coil base for Yd/Dy with
 the delta-base and tap referral of the primitive. Regulators use each from-referred core
-impedance. Center-tap uses each LV-referred star arm (primary tap scaling cancels
-against the effective turns ratio). N-winding uses the smallest singular value
+impedance. Center-tap checks both LV-referred star arms and the common-mode
+impedance $2Z_1/N_0^2+Z_2$. The differential-mode impedance is $Z_2$.
+Primary tap scaling cancels against the effective turns ratio. N-winding uses the smallest singular value
 of the winding-1 coil-base `ZB`, including partly singular matrices.
 
 `ybus_augmented` supports small/zero leakage for `single_phase`,

@@ -696,7 +696,9 @@ function _pu_scale_transformers!(net, bases)
             xfmr["_s_base_from"] = sb_fr
             xfmr["_s_base_to"] = sb_to
             xfmr["_current_coupling_from_factor"] = sb_fr / sb_to
-            if subtype == "wye_delta"
+            if subtype == "center_tap"
+                xfmr["_exact_star_cancellation"] = BMOPFTools._center_tap_exact_cancellation(xfmr)
+            elseif subtype == "wye_delta"
                 xfmr["_delta_to_wye_power_factor"] = sb_to / sb_fr
                 xfmr["_wye_to_delta_power_factor"] = sb_fr / sb_to
             elseif subtype == "delta_wye"
@@ -771,6 +773,7 @@ function _pu_scale_nwinding!(net, bases)
         ]
         ZB  = BMOPFTools._nw_zb_matrix(xfmr)                     # SI, ref-1 base
         zb1 = get(bases.z_base, ws[1].bus, 1.0)
+        xfmr["_ideal_modes"] = BMOPFTools._nw_ideal_modes(xfmr, ZB)
         ZBpu = ZB ./ zb1
         m = size(ZBpu, 1)
         xfmr["_zb_re"] = [[real(ZBpu[i, j]) for j in 1:m] for i in 1:m]

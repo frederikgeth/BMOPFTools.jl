@@ -33,7 +33,7 @@
   <line x1="560" y1="80" x2="560" y2="140" stroke="#1f2328" stroke-width="1.6"/>
   <line x1="560" y1="180" x2="560" y2="240" stroke="#1f2328" stroke-width="1.6"/>
   <rect x="552" y="140" width="16" height="40" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
-  <text x="546" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">Y</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">0</tspan></text>
+  <text x="546" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">Y</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">0</tspan><tspan dy="-4.80" font-size="16" font-style="normal">/3</tspan></text>
   <circle cx="560" cy="80" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
   <circle cx="560" cy="240" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
   <polygon points="111.00,80.00 97.00,84.34 97.00,75.66" fill="#1a47c8"/>
@@ -55,5 +55,5 @@
   <text x="410" y="119" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
   <text x="410" y="211" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
   <text x="418" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">d</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
-  <text x="350" y="290" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">delta terminal current I(k) = J(k) − J(k″) is not the coil current</text>
+  <text x="350" y="290" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">Delta terminal k receives J(k) − J(k″) from the series coils plus the excitation current</text>
 </svg>

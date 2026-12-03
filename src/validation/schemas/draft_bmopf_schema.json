@@ -1056,7 +1056,10 @@
             "type": "object",
             "properties": {
                 "single_phase": {
-                    "$ref": "#/$defs/single_phase_or_center_tap_transformer",
+                    "allOf": [
+                        { "$ref": "#/$defs/single_phase_or_center_tap_transformer" },
+                        { "additionalProperties": { "properties": { "x_series_from": { "$ref": "#/$defs/nonnegative_number" } } } }
+                    ],
                     "description": "Single phase transformer object"
                 },
                 "center_tap": {
@@ -1081,7 +1084,7 @@
                 },
                 "n_winding": {
                     "$ref": "#/$defs/n_winding_transformer",
-                    "description": "General n-winding (3+) transformer as a winding-indexed list with pairwise short-circuit reactances. Winding 1 is the reference; the OPF/Ybus build a star/T-equivalent. WYE and DELTA windings are supported (a DELTA winding's v_nom is its line-to-line coil voltage; delta_roll selects the vector-group rotation)."
+                    "description": "General transformer with two or more windings and pairwise short-circuit reactances. The leakage matrix is referred to winding 1. WYE and DELTA windings are supported (a DELTA winding's v_nom is its line-to-line coil voltage; delta_roll selects the vector-group rotation)."
                 }
             }
         },
@@ -1377,6 +1380,10 @@
                 "i_max": {
                     "$ref": "#/$defs/nonnegative_number",
                     "description": "Optional per-winding current-magnitude limit [A], applied to each phase coil current of this winding"
+                },
+                "s_max": {
+                    "$ref": "#/$defs/nonnegative_number",
+                    "description": "Optional total apparent-power rating [VA] of this winding, shared equally among its phase coils"
                 }
             },
             "required": ["bus", "terminal_map", "v_nom", "configuration"]
@@ -1443,8 +1450,8 @@
                         "description": "Transformer series resistance on the 'from' side [Ohm]"
                     },
                     "x_series_from": {
-                        "$ref": "#/$defs/nonnegative_number",
-                        "description": "Transformer series reactance on the 'from' side [Ohm]"
+                        "type": "number",
+                        "description": "From-side series reactance [Ohm]. A center-tap equivalent can have a negative HV star arm when its leakage reactance matrix is positive semidefinite."
                     },
                     "r_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
