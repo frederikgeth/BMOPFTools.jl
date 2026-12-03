@@ -1,6 +1,6 @@
 # BMOPF Network Summary: case_development_example
 
-**Generated:** 2026-12-03 23:07:57  
+**Generated:** 2026-12-03 23:27:27  
 **Findings:** 0 errors · 1 warnings · 11 info  
 **Convention:** LV_230V: 4-wire; 1 grounding point(s); series-only line model
 
@@ -93,8 +93,8 @@ inapplicable: No switch records.
 |-----------|-----|-----|----|---|
 | length | 60.0 | 80.0 | 0.173 | 3 |
 
-> 🔵 **[I.DIV.LOAD_IMBALANCE]** Load 'near' has phase imbalance of 69.2%.
-> 🔵 **[I.DIV.LOAD_IMBALANCE]** Load 'far' has phase imbalance of 69.2%.
+> 🔵 **[I.DIV.LOAD_IMBALANCE]** Load 'near' has an active-power setpoint spread of 900.0 W across its phases, 69.2% of the mean setpoint magnitude.
+> 🔵 **[I.DIV.LOAD_IMBALANCE]** Load 'far' has an active-power setpoint spread of 900.0 W across its phases, 69.2% of the mean setpoint magnitude.
 
 ## 5. Loading & Operational Summary
 
@@ -209,10 +209,10 @@ Farthest bus from the nearest supply boundary (declared line lengths; up to 10 z
 ### 🔵 Info
 
 - **[I.DIV.LOAD_IMBALANCE]** `near`  
-  Load 'near' has phase imbalance of 69.2%.
+  Load 'near' has an active-power setpoint spread of 900.0 W across its phases, 69.2% of the mean setpoint magnitude.
 
 - **[I.DIV.LOAD_IMBALANCE]** `far`  
-  Load 'far' has phase imbalance of 69.2%.
+  Load 'far' has an active-power setpoint spread of 900.0 W across its phases, 69.2% of the mean setpoint magnitude.
 
 - **[I.PROV.SEQ_DERIVED]** `linecode`  
   1 linecode(s) have a balanced phase block and an explicit extra conductor. Sequence input materialized by a converter, separately supplied neutral parameters, transposition or physical symmetry can explain this. Inspect that conductor's coupling and grounding: cable.
