@@ -7,6 +7,13 @@ question. This page catalogs both: what each zero does to the device, and which
 network configurations then leave a voltage or current undetermined or make the
 equations contradictory.
 
+"Lossless" and "ideal" are used as defined in
+[Foundations §1](index.md#1.-Why-current–voltage-form): lossless means no
+dissipation ($R=0$, $G_0=0$); ideal means no leakage impedance at all. A
+lossless unit with leakage reactance has an ordinary admittance form and none
+of the difficulties below. Every case on this page is about the **ideal** limit
+or about a missing reference.
+
 ## 1. Zero loss elements
 
 | Element set to zero | Device equations become | Admittance form? |
@@ -17,6 +24,8 @@ equations contradictory.
 | center-tap LV arm $\textcolor{brown}{Z_2}$ | half-windings rigidly coupled, $\textcolor{blue}{u_1}=\textcolor{blue}{u_2}$ | **no**, even with $\textcolor{brown}{Z_1}\neq0$ |
 | all n-winding leakage, $\textcolor{brown}{\mathbf{Z}_B}=0$ | all referred coil voltages equal | **no** |
 | $\textcolor{brown}{\mathbf{Z}_B}$ singular but nonzero | some windings rigidly coupled | **no** |
+| all leakage of a regulating pair | ideal ratio; at ratio one, a zero-impedance connection | **no** |
+| resistances only ($R=0$, $X\neq0$) | lossless, not ideal; ordinary model | yes |
 | no-load shunt $\textcolor{brown}{Y_0}$ | terminal current equals coil current | unaffected |
 | neutral grounding $\textcolor{brown}{y^{\text{n}}}$ (absent) | no internal earth path at that neutral | unaffected |
 
@@ -50,6 +59,9 @@ OpenDSS's negative-resistance open-neutral marker to *absent*.
     The engine currently treats `r_neutral = x_neutral = 0` as **absent** (no
     branch). Express a solid neutral earth as bus or terminal grounding, not as a
     zero neutral impedance, until the engine adopts the proposal.
+    The engine also holds the neutral terminal of a **voltage-source bus** at
+    zero volts, so a wye winding connected directly to a source bus is never
+    ungrounded there.
 
 A wye winding whose terminal map lists **no neutral** is a third case: its coils
 return to ground, so the star point is solidly grounded by construction. An
@@ -86,6 +98,40 @@ voltages fixed by the source nothing opposes it (zero volts across zero ohms).
 Any impedance between the source and the transformer, or the transformer's own
 leakage, removes the ambiguity.
 
+### An ideal delta–delta unit
+
+A second single-unit case needs no source. Take an ideal unit with a delta
+winding on both sides (an [`n_winding`](n_winding.md) unit with two `DELTA`
+windings and $\textcolor{brown}{\mathbf{Z}_B}=0$). Around each delta the coil
+voltages sum to zero, so the three rows
+$\textcolor{blue}{V_{1,\ell}}=\textcolor{red}{N}\textcolor{blue}{V_{2,\ell}}$ sum to
+$0=0$: one row repeats the other two. Correspondingly one current is free. The
+bus sees only differences of delta coil currents, so adding the same current to
+all three coils of one delta, and the balancing current to the other, changes
+no terminal current and no voltage. With leakage the sum of the rows reads
+$0=\textcolor{brown}{Z}\sum_\ell\textcolor{blue}{J_\ell}$ and sets the
+circulating current to zero. The ideal delta–delta unit is thus the one
+subtype combination that is not well posed in isolation: its terminal behavior
+is determined, its coil currents are not. Any leakage, however small, removes
+the ambiguity.
+
+### An unloaded unit with a floating neutral
+
+Take a wye–wye bank with **no** no-load shunt, an unearthed from-side neutral
+terminal and nothing connected to the to side. All coil currents are zero, so
+the neutral's current balance holds for **any** neutral voltage: the neutral
+voltage is undetermined, with or without leakage.
+
+A no-load shunt removes the ambiguity. The excitation current of each to coil
+is supplied through its leg, so the from coil currents are
+$\textcolor{blue}{J^{\text{fr}}_{k}}=\textcolor{brown}{Y_{0,k}}\textcolor{blue}{V^{\text{to}}_{k}}/\textcolor{red}{N}$,
+and their sum must vanish at the unearthed neutral. For equal shunts and an
+ideal unit this places the neutral at the centroid of the phase voltages. The
+same holds in a physical bank, where the magnetizing branches set the neutral.
+Earthing the neutral, a delta winding on the same legs (see the
+[ungrounded wye](wye_delta.md#Lossless-limit) of a wye–delta unit), or a load
+also fixes it.
+
 ### Missing ground reference
 
 The voltage equations of a transformer fix only voltage **differences** on each
@@ -108,8 +154,12 @@ zero-sequence load current has no path at all.
 |---|---|---|
 | an isolating transformer with zero leakage reactance (informational: well posed on its own) | validation | `I.DOM.XFMR_IDEAL` |
 | ideal transformer row implied by other ideal elements or fixed voltages | validation for `single_phase`; model build for every subtype | `E.INT.IDEAL_LOOP` |
+| ideal delta–delta `n_winding` unit (circulating current undetermined) | model build | `E.INT.IDEAL_LOOP` |
 | n-winding reactances not physically realizable | validation | `W.DOM.XFMR_X_NOT_PSD` |
 | downstream neutral of an open-delta bank with no explicit path | provenance analysis | `E.PROV.FLOATING_NEUTRAL` |
+
+The unloaded floating-neutral case and a missing ground reference have no
+row in this table.
 
 The admittance exporters (`transformer_yprim`, `nwinding_yprim`) are the one
 place that inverts a leakage, so they reject ideal couplings; `ybus_augmented`

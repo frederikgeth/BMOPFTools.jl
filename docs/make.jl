@@ -83,6 +83,7 @@ makedocs(
                     "n-winding" => "spec/transformers/n_winding.md",
                     "Step-voltage regulator" => "spec/transformers/single_phase_autotransformer.md",
                     "Open-delta regulator" => "spec/transformers/open_delta_regulator.md",
+                    "Banks & composed connections" => "spec/transformers/compositions.md",
                     "Lossless & degenerate cases" => "spec/transformers/edge_cases.md",
                 ],
                 "Regulators" => "spec/regulator.md",

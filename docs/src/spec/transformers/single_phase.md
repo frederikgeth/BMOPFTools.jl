@@ -20,7 +20,7 @@ An entry under `transformer.single_phase`, keyed by its ID $x$.
 | `s_rating` | number | VA | ✔ | Nameplate of the whole unit |
 | `r_series_from`, `x_series_from` | number | Ω | | From-coil leakage, from-side ohms |
 | `r_series_to`, `x_series_to` | number | Ω | | To-coil leakage, to-side ohms |
-| `g_no_load`, `b_no_load` | number | S | | Total no-load admittance, split equally over the to coils |
+| `g_no_load`, `b_no_load` | number | S | | No-load admittance: the sum over the to coils, each coil carrying an equal share |
 | `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | | Internal neutral grounding of that side |
 | `tap`, `tap_min`, `tap_max` | number | – | | From-side tap multiplier; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | Current limits, indexed by coil pair |
@@ -39,7 +39,7 @@ The number of pairs is the smaller coil count of the two sides.
 | `tap` | $\textcolor{red}{\tau_x}$ (or $\tau_x$) | $\textcolor{red}{N}=\textcolor{red}{N_0}\,\textcolor{red}{\tau_x}$ |
 | `r/x_series_from` | $\textcolor{brown}{Z^{\text{fr}}_x}$ | at nominal turns |
 | `r/x_series_to` | $\textcolor{brown}{Z^{\text{to}}_x}$ | |
-| `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | total; $\textcolor{red}{n_c}$ pairs share it |
+| `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | sum over the $\textcolor{red}{n_c}$ to coils; each carries $\textcolor{brown}{Y_{0,x}}/\textcolor{red}{n_c}$ |
 | `r/x_neutral_σ` | $\textcolor{brown}{y^{\text{n}}_{x,\sigma}}$ | $1/(R+\textcolor{brown}{j}X)$ |
 | `s_rating` | $\textcolor{red}{S^{\max}_x}$ | |
 
@@ -131,15 +131,40 @@ An ideal pair still determines both currents from the rest of the network. It
 fails only in network configurations that leave a current or a voltage
 undetermined; see [Lossless and degenerate cases](edge_cases.md).
 
+**Polarity.** Both coils are dotted at their first terminal $p_k$, which gives
+the in-phase (subtractive) unit. Reversing the terminal order of one side's map
+reverses that coil and gives the 180° unit; the ratio stays positive.
+
+**Wye–wye and other banks.** A three-phase wye–wye bank is this subtype with
+three pairs. Open wye–open delta banks are built from two single-pair units;
+see [Banks and composed connections](compositions.md).
+
 ## 5. Inequality constraints
 
-- `i_max_from[k]` caps $|\textcolor{blue}{J^{\text{fr}}_{x,k}}|$.
-- `i_max_to[k]` caps the to-side terminal current of pair $k$, which includes the
-  excitation current when $\textcolor{brown}{Y_{0,x}}\neq0$.
-- Nameplate: $|\textcolor{blue}{V^{\text{fr}}_{x,k}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}}^{*}|\le\textcolor{red}{S^{\max}_x}/\textcolor{red}{n_c}$.
+### Engineering bounds
+
+Per coil pair $k$: a current circle on the from coil current, a current circle
+on the to-side terminal current of the pair (which includes the excitation
+current when $\textcolor{brown}{Y_{0,x}}\neq0$), and the nameplate share on the
+from coil.
+
+```math
+\textcolor{blue}{J^{\text{fr}}_{x,k}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{fr},k}})^2,
+\qquad
+\textcolor{blue}{I^{\text{to}}_{x,k}}\,\textcolor{blue}{I^{\text{to}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{to},k}})^2,
+```
+
+```math
+\bigl|\textcolor{blue}{V^{\text{fr}}_{x,k}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}}^{*}\bigr|\le\textcolor{red}{S^{\max}_x}/\textcolor{red}{n_c}.
+```
 
 The index enumerates coil pairs, not terminals: a shared neutral does not get its
 own rating from a trailing array entry.
+
+### Cartesian variable bounds
+
+Optional boxes on the real and imaginary parts of
+$\textcolor{blue}{J^{\text{fr}}_{x,k}}$, implied by its circle.
 
 ## Implementation in BMOPFTools
 

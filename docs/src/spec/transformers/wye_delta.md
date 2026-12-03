@@ -23,7 +23,7 @@ An entry under `transformer.wye_delta`.
 | `r/x_series_from` | number | Ω | | wye-coil leakage, wye-side ohms |
 | `r/x_series_to` | number | Ω | | delta leakage, delta-side **per-phase equivalent** ohms |
 | `r_series`, `x_series` | number | Ω | | legacy lumped leakage, read as the wye coil's (`r/x_series_from`) with zero delta leakage |
-| `g_no_load`, `b_no_load` | number | S | | total no-load admittance, split over the three delta coils |
+| `g_no_load`, `b_no_load` | number | S | | no-load admittance: the sum over the three delta coils, each carrying one third, at phase-to-phase voltage |
 | `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the wye neutral (delta side: rejected) |
 | `tap`, `tap_min`, `tap_max` | number | – | | tap multiplier on the wye (from) winding |
 | `i_max_from`, `i_max_to` | number[] | A | | limits indexed by terminal-map position |
@@ -39,7 +39,8 @@ Phase $k$ of the wye map pairs with phase $k$ of the delta map on the same leg.
 | `tap` | $\textcolor{red}{\tau_x}$ | $\textcolor{red}{n^{\text{eff}}}=\textcolor{red}{n^{\text{eff}}_0}/\textcolor{red}{\tau_x}$ |
 | `r/x_series_from` | $\textcolor{brown}{Z^{\text{w}}_x}$ | per wye coil |
 | `r/x_series_to` | $\textcolor{brown}{Z^{\text{d}}_x}$ | per-phase equivalent; a delta **coil** carries $3\textcolor{brown}{Z^{\text{d}}_x}$ |
-| `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | total |
+| `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | sum over the delta coils; each carries $\textcolor{brown}{Y_{0,x}}/3$ |
+| `s_rating` | $\textcolor{red}{S^{\max}_x}$ | |
 | `r/x_neutral_from` | $\textcolor{brown}{y^{\text{n}}_x}$ | |
 
 The factor $\sqrt3$ is the ratio of a delta coil's voltage (phase-to-phase) to a
@@ -137,7 +138,7 @@ $\textcolor{brown}{Y_{0,x}}/3$ across the delta coils.
 |---|---|
 | $\textcolor{brown}{Z^{\text{d}}_x}=0$ | the specification's lumped model: all leakage on the wye coils |
 | $\textcolor{brown}{Z^{\text{w}}_x}=\textcolor{brown}{Z^{\text{d}}_x}=0$ | ideal: $\textcolor{blue}{U_{j,k}}-\textcolor{blue}{U_{j,k^+}}=\textcolor{red}{n^{\text{eff}}}\textcolor{blue}{V^{\text{w}}_{x,k}}$ |
-| $\textcolor{brown}{Y_{0,x}}=0$ | no circulating excitation in the delta |
+| $\textcolor{brown}{Y_{0,x}}=0$ | no excitation current at the delta terminals |
 
 In the ideal limit the three delta voltage rows fix only phase-to-phase
 differences. The delta side's common-mode voltage is set by the rest of the
@@ -145,14 +146,49 @@ network, and a delta side with no other ground reference leaves it
 undetermined (see [Lossless and degenerate cases](edge_cases.md)). This holds
 with leakage too: no delta winding ever references ground.
 
+**Ungrounded wye.** With a neutral terminal that is not earthed, the neutral
+current is zero, so $\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=0$. Summing the
+three voltage rows, whose left sides add to zero around the delta, then gives
+$\textcolor{red}{n^{\text{eff}}}\sum_k\textcolor{blue}{V^{\text{w}}_{x,k}}=\textcolor{brown}{Z^{\text{eff}}_x}\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=0$:
+the delta holds the wye neutral at the centroid of the three phase voltages,
+$\textcolor{blue}{U_{i,n}}=\tfrac13\sum_k\textcolor{blue}{U_{i,k}}$, with or
+without leakage. With a grounded star point instead, the same sum determines
+the zero-sequence current, $\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=\textcolor{red}{n^{\text{eff}}}\sum_k\textcolor{blue}{V^{\text{w}}_{x,k}}/\textcolor{brown}{Z^{\text{eff}}_x}$,
+which is undefined in the ideal limit (see
+[the ideal grounded-wye/delta case](edge_cases.md#An-ideal-grounded-wye/delta-unit-on-a-voltage-source)).
+
 ## 5. Inequality constraints
 
-- Wye side, by terminal-map position: the phase coil currents
-  $|\textcolor{blue}{J^{\text{w}}_{x,k}}|$ and, when present, the neutral return.
-- Delta side, by terminal-map position: the delta **line** currents
-  $|\textcolor{blue}{I_{x,j,k}}|$ (without excitation), not the coil currents.
-- Nameplate on each wye coil:
-  $|\textcolor{blue}{V^{\text{w}}_{x,k}}\textcolor{blue}{J^{\text{w}}_{x,k}}^{*}|\le\textcolor{red}{S^{\max}_x}/3$.
+### Engineering bounds
+
+`i_max_from` and `i_max_to` are indexed by terminal-map position. On the wye
+side they cap the phase coil currents and, when the map lists a neutral, the
+neutral return $\textcolor{blue}{I^{\text{ret}}_{x,n}}=-\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}$
+(without the internal grounding current). On the delta side they cap the
+**line** currents of the coils, without excitation, not the coil currents:
+
+```math
+\textcolor{blue}{J^{\text{w}}_{x,k}}\,\textcolor{blue}{J^{\text{w}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{fr},k}})^2,
+\qquad
+\textcolor{blue}{I^{\text{ret}}_{x,n}}\,\textcolor{blue}{I^{\text{ret}}_{x,n}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{fr},n}})^2,
+```
+
+```math
+\textcolor{blue}{I^{\text{line}}_{x,k}}=\textcolor{blue}{J^{\text{d}}_{x,k}}-\textcolor{blue}{J^{\text{d}}_{x,k^-}},
+\qquad
+\textcolor{blue}{I^{\text{line}}_{x,k}}\,\textcolor{blue}{I^{\text{line}}_{x,k}}^{*}\le(\textcolor{red}{I^{\max}_{x,\text{to},k}})^2 .
+```
+
+Nameplate share on each wye coil:
+
+```math
+\bigl|\textcolor{blue}{V^{\text{w}}_{x,k}}\,\textcolor{blue}{J^{\text{w}}_{x,k}}^{*}\bigr|\le\textcolor{red}{S^{\max}_x}/3 .
+```
+
+### Cartesian variable bounds
+
+Optional boxes on the real and imaginary parts of the rated current variables,
+implied by the circles above.
 
 ## Implementation in BMOPFTools
 

@@ -146,6 +146,19 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
             (ur, ui)
         end
 
+        # The real-part voltage variables (dotted end, other end) of a coil; the
+        # other end is `nothing` for a WYE coil that returns to ground.
+        coil_voltage_refs(k, pk) = begin
+            w = ws[k]; phs, neu = BMOPFTools._nw_phase_terminals(w.terminal_map)
+            if w.connection == "DELTA"
+                po = BMOPFTools._nw_delta_other(pk, length(phs), w.delta_roll)
+                (vr[(w.bus, phs[pk])], vr[(w.bus, phs[po])])
+            else
+                (vr[(w.bus, phs[pk])], neu === nothing ? nothing : vr[(w.bus, neu)])
+            end
+        end
+        ideal_unit = all(iszero, ZB)
+
         for pk in 1:nph
             # Referred winding currents in winding-1 current coordinates:
             # I_k^r = N_k (S_k/S_1) I_k. The explicit power factor is unity in
@@ -167,6 +180,19 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
             # the equivalent star form U_j − N_j V_core = Z_j I_j).
             u1r, u1i = upn(1, pk)                      # V_1^r (N_1 = 1)
             for i in 1:n-1
+                # An ideal unit (Z_B = 0) states exact voltage relations. Record
+                # each with the shared ideal-row detector so a dependent row is
+                # rejected (E.INT.IDEAL_LOOP) instead of leaving a current to the
+                # solver: parallel ideal units, or one ideal unit whose own rows
+                # are dependent, such as a delta-delta pair (the three coil rows
+                # sum to zero, so the circulating current is undetermined).
+                if ideal_unit
+                    p1, q1 = coil_voltage_refs(1, pk)
+                    pk2, qk2 = coil_voltage_refs(i + 1, pk)
+                    _record_ideal_transformer_row!(model,
+                        "Transformer '$tid' winding $(i + 1) leg $pk",
+                        p1, q1, pk2, qk2, 1.0 / N[i+1])
+                end
                 uir, uii = upn(i + 1, pk)
                 lhs_r = @expression(model, u1r - uir / N[i+1])
                 lhs_i = @expression(model, u1i - uii / N[i+1])

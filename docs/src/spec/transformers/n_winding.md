@@ -21,7 +21,7 @@ An entry under `transformer.n_winding`.
 |---|---|:--:|:--:|---|
 | `windings` | object[] | – | ✔ | ordered windings, $n\ge2$; winding 1 is the reference |
 | `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1 |
-| `s_rating` | number | VA | ✔ | transformer power base |
+| `s_rating` | number | VA | ✔ | transformer power base (not a limit) |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance **per coil of winding 2**, at its coil voltage |
 
 Each winding:
@@ -34,9 +34,16 @@ Each winding:
 | `r_winding` | number | Ω | | coil resistance on the winding's own coil base |
 | `delta_roll` | number | – | | `DELTA` only: $+1$, coil $k$ spans $(k,k^+)$; $-1$, it spans $(k,k^-)$ |
 | `i_max` | number | A | | limit on each coil current of this winding |
+| `s_max` | number | VA | | apparent-power rating of this winding (all its coils together) |
 
 Taps are not supported: any tap field on the transformer or on a winding is
-rejected.
+rejected. There is no internal neutral-impedance field either; a winding
+neutral is earthed through the bus or an explicit shunt. Both differ from the
+0.2.0 proposal, whose windings also carry a tap and a neutral impedance.
+
+The no-load field is **per coil** here, unlike the two-winding subtypes, where
+it is the sum over the coils (see
+[Foundations §4](index.md#4.-Loss-elements)).
 
 ## 2. Input symbols
 
@@ -131,16 +138,44 @@ factor.
 
 None of these needs $\textcolor{brown}{\mathbf{Z}_B}^{-1}$.
 
+**Two delta windings.** Around a delta the coil voltages sum to zero, so for
+two `DELTA` windings $a$, $b$ the three legs' rows add to
+$0=\sum_\ell(\text{leakage drop})$. With leakage this fixes the current that
+circulates in the deltas. In the ideal limit the sum reads $0=0$: one row is
+redundant and the circulating current is undetermined by this unit alone. An
+ideal delta–delta unit is therefore not well posed, unlike an ideal wye–wye or
+wye–delta unit; see
+[Lossless and degenerate cases](edge_cases.md#An-ideal-delta–delta-unit).
+
 ## 5. Inequality constraints
 
-- `windings[k].i_max` caps every coil current $|\textcolor{blue}{J_{x,k,\ell}}|$
-  of winding $k$: the phase coil for `WYE`, the phase-pair coil for `DELTA`.
-- `s_rating` is a power base here and is **not** enforced as a cap.
+### Engineering bounds
+
+Per winding $k$ and leg $\ell$, a current circle on the coil current (the phase
+coil for `WYE`, the phase-pair coil for `DELTA`) from `windings[k].i_max`, and
+an apparent-power cap on the coil from `windings[k].s_max`, shared equally by
+the winding's $\textcolor{red}{n_\varphi}$ coils:
+
+```math
+\textcolor{blue}{J_{x,k,\ell}}\,\textcolor{blue}{J_{x,k,\ell}}^{*}\le(\textcolor{red}{I^{\max}_{x,k}})^2,
+\qquad
+\bigl|\textcolor{blue}{V_{x,k,\ell}}\,\textcolor{blue}{J_{x,k,\ell}}^{*}\bigr|\le\textcolor{red}{S^{\max}_{x,k}}/\textcolor{red}{n_\varphi}.
+```
+
+Both are optional per winding. The transformer-level `s_rating` is the power
+base for the impedance data and is **not** enforced as a cap.
+
+### Cartesian variable bounds
+
+Optional boxes on the real and imaginary parts of
+$\textcolor{blue}{J_{x,k,\ell}}$, implied by its circle.
 
 ## Implementation in BMOPFTools
 
 `_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`, independent of
-the two-winding builders. It is validated against OpenDSS three- and
+the two-winding builders. With $\textcolor{brown}{\mathbf{Z}_B}=0$ each voltage
+row is registered with the ideal-loop check, so an ideal delta–delta unit, or
+ideal units in parallel, raise `E.INT.IDEAL_LOOP` at model build. It is validated against OpenDSS three- and
 four-winding solves, including `Dyn` and `Dyyn` configurations. With
 winding-local power bases the referred currents carry the ratio
 $S_k/S_1$, which is one in SI and system-base per unit.

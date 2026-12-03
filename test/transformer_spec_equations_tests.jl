@@ -135,6 +135,24 @@ end
                 @test abs(Idel[k] + (Jw[k] - Jw[kc]) / neff) < 1e-8 * maximum(abs, Jw)
             end
             @test abs(sum(Idel)) < 1e-8 * maximum(abs, Jw)
+            # No-load shunt rows: Y0/3 across each to-side coil, outside the
+            # reported currents. KCL at the to-bus phase terminals closes with it.
+            if yd
+                Vdc = [_spec_v(r, "t", ph[k]) - _spec_v(r, "t", ph[nxt(k)]) for k in 1:3]
+                # Loads l1 (a-b), l2 (b-c), l3 (c-a) report the current at their
+                # first terminal; it returns at the second.
+                Il = [_spec_iload(r, "l$k", ph[k]) for k in 1:3]
+                for k in 1:2      # terminal c is the earthed reference of the fixture
+                    Iterm = Idel[k] + y0 / 3 * (Vdc[k] - Vdc[prv(k)])
+                    Iload = Il[k] - Il[prv(k)]
+                    @test abs(Iterm + Iload) < 1e-7 * abs(Iload)
+                end
+            else
+                for k in 1:3
+                    Iload = _spec_iload(r, "l$k", ph[k])
+                    @test abs(Jw[k] + y0 / 3 * Vw[k] + Iload) < 1e-7 * abs(Iload)
+                end
+            end
             @test _spec_i(r, "tx", wside, 4) ≈ -sum(Jw) atol=1e-8 * maximum(abs, Jw)
             if !yd && zw == 0 && zd == 0
                 # 30° shift: positive sequence makes the wye (to) side lag.
@@ -148,7 +166,11 @@ end
 
     @testset "n_winding (n_winding.md §4)" begin
         # Three wye windings built on the single-phase fixture: HV, LV, LV2.
-        for xsc in ((0.3, 0.5, 0.4), (0.0, 0.0, 0.0), (0.3, 0.3, 0.0))
+        for (xsc, r_w) in (((0.3, 0.5, 0.4), (0.02, 0.01, 0.015)),
+                           ((0.0, 0.0, 0.0), (0.02, 0.01, 0.015)),
+                           ((0.3, 0.3, 0.0), (0.02, 0.01, 0.015)),
+                           # fully ideal wye unit: well posed, must still solve
+                           ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
             # native n_winding uses a/b/c phase labels: relabel phase "p" as "a"
             raw = replace(read(joinpath(_SPEC_FIXTURES, "single_phase.json"), String),
                           "\"p\"" => "\"a\"")
@@ -158,7 +180,6 @@ end
             net["load"]["l2"] = Dict{String,Any}("bus" => "t2", "terminal_map" => ["a", "n"],
                 "configuration" => "SINGLE_PHASE", "model" => "constant_power",
                 "p_nom" => [400.0], "q_nom" => [120.0])
-            r_w = (0.02, 0.01, 0.015)
             ws = [Dict{String,Any}("bus" => b, "terminal_map" => ["a", "n"], "v_nom" => v,
                     "configuration" => "WYE", "r_winding" => rw)
                   for (b, v, rw) in zip(("f", "t", "t2"), (240.0, 120.0, 60.0), r_w)]
@@ -204,6 +225,162 @@ end
             if zfr == 0 && zto == 0 && rt == "B"
                 @test Vto ≈ a * Vfr rtol=1e-8
             end
+        end
+    end
+
+    @testset "ungrounded wye of wye_delta (wye_delta.md, lossless limit)" begin
+        # Fed from the delta side, so the wye bus is not a source bus (the engine
+        # holds a source bus's neutral at zero). Phase-to-phase loads leave the
+        # wye neutral with no connection but the transformer.
+        for (zw, zd) in _SPEC_Z
+            net = _spec_case("wye_delta"); x = net["transformer"]["wye_delta"]["tx"]
+            _spec_set_leakage!(x, zw, zd); x["tap"] = 1.0
+            net["bus"]["f"]["perfectly_grounded_terminals"] = ["c"]
+            net["bus"]["t"]["perfectly_grounded_terminals"] = String[]
+            src = net["voltage_source"]["s"]
+            src["bus"] = "t"; src["terminal_map"] = ["a", "b", "c"]
+            src["v_magnitude"] = fill(200 / sqrt(3), 3); src["v_angle"] = src["v_angle"][1:3]
+            for l in values(net["load"]); l["bus"] = "f"; end
+            r = _spec_solve(net)       # also the ideal unit is well posed here
+            U = [_spec_v(r, "f", t) for t in ("a", "b", "c")]
+            # The delta holds the neutral at the centroid of the phase voltages.
+            @test abs(_spec_v(r, "f", "n") - sum(U) / 3) < 1e-7 * abs(U[1] - U[2])
+            @test abs(_spec_i(r, "tx", "fr", 4)) < 1e-7 * abs(_spec_i(r, "tx", "fr", 1))
+            if zw == 0 && zd == 0
+                # 30 degree shift: the delta (to) side lags for positive sequence.
+                lag = angle(_spec_v(r, "t", "a")) - angle(U[1] - _spec_v(r, "f", "n"))
+                @test mod(lag + pi, 2pi) - pi ≈ -pi / 6 atol=1e-7
+            end
+        end
+    end
+
+    @testset "center_tap neutral grounding (center_tap.md §4)" begin
+        net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+        # Earth leg 2 at the bus, so the internal grounding branch at the center
+        # tap is a second earth path and carries current.
+        net["bus"]["t"]["perfectly_grounded_terminals"] = ["x2"]
+        x["r_neutral_to"] = 40.0; x["x_neutral_to"] = 30.0
+        r = _spec_solve(net)
+        yn = 1 / (40.0 + 30.0im)
+        I1 = _spec_i(r, "tx", "to", 1); In = _spec_i(r, "tx", "to", 2)
+        I2 = _spec_i(r, "tx", "to", 3)
+        Un = _spec_v(r, "t", "n")
+        # I_n is the coil-and-excitation current; the grounding current is extra.
+        @test abs(In + I1 + I2) < 1e-8 * abs(I2)
+        # Each load reports the current at its phase terminal; it returns at n.
+        Iload_n = -(_spec_iload(r, "l1", "x1") + _spec_iload(r, "l2", "x2"))
+        @test abs(In + yn * Un + Iload_n) < 1e-7 * abs(Iload_n)
+        @test abs(yn * Un) > 1.0    # the grounding branch carries current
+    end
+
+    @testset "n_winding delta-delta (compositions.md §2, edge_cases.md §3)" begin
+        function dd_net(x12, y0)
+            net = _spec_case("delta_wye"); x = pop!(net["transformer"], "delta_wye")["tx"]
+            ws = [Dict{String,Any}("bus" => b, "terminal_map" => ["a", "b", "c"], "v_nom" => v,
+                    "configuration" => "DELTA", "delta_roll" => 1)
+                  for (b, v) in (("f", 400.0), ("t", 200.0))]
+            net["transformer"]["n_winding"] = Dict{String,Any}("tx" => Dict{String,Any}(
+                "windings" => ws, "s_rating" => x["s_rating"],
+                "x_sc" => Dict{String,Any}("1_2" => x12),
+                "g_no_load" => real(y0), "b_no_load" => imag(y0)))
+            net
+        end
+        ph = ["a", "b", "c"]; nxt(k) = mod1(k + 1, 3); prv(k) = mod1(k - 1, 3)
+        for y0 in (0.0im, 2e-4 - 3e-4im)
+            r = _spec_solve(dd_net(0.5, y0))
+            N2 = 0.5
+            J = [(c = r["transformer"]["tx"]["w$k"][string(l)]; complex(c["cr"], c["ci"]))
+                 for k in 1:2, l in 1:3]
+            V(b, l) = _spec_v(r, b, ph[l]) - _spec_v(r, b, ph[nxt(l)])
+            for l in 1:3
+                @test abs(J[1, l] + N2 * J[2, l]) < 1e-8 * maximum(abs, J)
+                @test abs(V("f", l) - V("t", l) / N2 - 0.5im * J[1, l]) < 1e-8 * abs(V("f", l))
+            end
+            # With leakage no current circulates in the deltas.
+            @test abs(sum(J[1, :])) < 1e-8 * maximum(abs, J)
+            # No-load shunt: per coil of winding 2, across the coil terminals.
+            Iterm = J[2, 1] - J[2, prv(1)] + y0 * (V("t", 1) - V("t", prv(1)))
+            @test abs(Iterm + _spec_iload(r, "l1", "a")) < 1e-7 * abs(Iterm)
+        end
+        # Ideal delta-delta: the three rows are dependent and the circulating
+        # current is undetermined, so the model is rejected.
+        err = try
+            solve_pf(dd_net(0.0, 0.0im); per_unit=false, solver_options=_SPEC_TOL); nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError && occursin("E.INT.IDEAL_LOOP", sprint(showerror, err))
+    end
+
+    @testset "open wye-open delta from two single_phase units (compositions.md §3)" begin
+        for (zfr, zto) in _SPEC_Z
+            net = _spec_case("wye_delta"); delete!(net["transformer"], "wye_delta")
+            vln = net["voltage_source"]["s"]["v_magnitude"][1]
+            units = Dict{String,Any}()
+            for (id, pfr, pto) in (("u1", "a", ["a", "b"]), ("u2", "b", ["b", "c"]))
+                u = Dict{String,Any}("bus_from" => "f", "bus_to" => "t",
+                    "terminal_map_from" => [pfr, "n"], "terminal_map_to" => pto,
+                    "v_nom_from" => vln, "v_nom_to" => 200.0, "s_rating" => 10000.0)
+                _spec_set_leakage!(u, zfr, zto); units[id] = u
+            end
+            net["transformer"]["single_phase"] = units
+            r = _spec_solve(net)
+            N = vln / 200.0
+            for (id, pfr, pto) in (("u1", "a", ("a", "b")), ("u2", "b", ("b", "c")))
+                Vfr = _spec_v(r, "f", pfr) - _spec_v(r, "f", "n")
+                Vto = _spec_v(r, "t", pto[1]) - _spec_v(r, "t", pto[2])
+                Jfr = _spec_i(r, id, "fr", 1); Jto = _spec_i(r, id, "to", 1)
+                @test abs(N * Jfr + Jto) < 1e-8 * abs(Jto)
+                @test abs(Vfr - N * Vto - (zfr + N^2 * zto) * Jfr) < 1e-8 * abs(Vfr)
+            end
+            # Two coils deliver a three-phase set: the third phase-to-phase
+            # voltage has no coil and is exactly balanced only for ideal units.
+            Vca = _spec_v(r, "t", "c") - _spec_v(r, "t", "a")
+            @test isapprox(abs(Vca), 200.0; rtol=0.05)
+            zfr == 0 && zto == 0 && @test abs(Vca) ≈ 200.0 rtol=1e-8
+            # The supply neutral is loaded even though the load is on the phases.
+            J1 = _spec_i(r, "u1", "fr", 1); J2 = _spec_i(r, "u2", "fr", 1)
+            @test abs(J1 + J2) > 0.1 * abs(J1)
+        end
+    end
+
+    @testset "open_delta_regulator (open_delta_regulator.md §4)" begin
+        pairs = Dict("ABBC" => ((1, 2), (2, 3), 2), "BCAC" => ((2, 3), (1, 3), 3),
+                     "CABA" => ((3, 1), (2, 1), 1))
+        for (zfr, zto) in ((0.3 + 0.6im, 0.1 + 0.2im), (0.0im, 0.0im)), rt in ("A", "B"),
+                conn in ("ABBC", "BCAC", "CABA"), y0 in (0.0im, 2e-5 - 3e-5im)
+            a = [1.05, 0.975]
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}(b => Dict{String,Any}(
+                    "terminal_names" => ["1", "2", "3", "n"],
+                    "perfectly_grounded_terminals" => ["n"]) for b in ("src", "reg")),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src",
+                    "terminal_map" => ["1", "2", "3"], "v_magnitude" => fill(2400.0, 3),
+                    "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+                "load" => Dict{String,Any}("l$k" => Dict{String,Any}("bus" => "reg",
+                    "terminal_map" => [string(k), "n"], "configuration" => "SINGLE_PHASE",
+                    "model" => "constant_power", "p_nom" => [20e3 * k], "q_nom" => [5e3 * k])
+                    for k in 1:3),
+                "transformer" => Dict{String,Any}("open_delta_regulator" => Dict{String,Any}(
+                    "od" => Dict{String,Any}("bus_from" => "src", "bus_to" => "reg",
+                        "terminal_map_from" => ["1", "2", "3", "n"],
+                        "terminal_map_to" => ["1", "2", "3", "n"], "connection" => conn,
+                        "tap_ratio" => a, "regulator_type" => rt, "s_rating" => 500e3,
+                        "r_series_from" => real(zfr), "x_series_from" => imag(zfr),
+                        "r_series_to" => real(zto), "x_series_to" => imag(zto),
+                        "g_no_load" => real(y0), "b_no_load" => imag(y0)))))
+            r = _spec_solve(net)
+            (pq1, pq2, s) = pairs[conn]
+            for (m, (p, q)) in enumerate((pq1, pq2))
+                ne = rt == "B" ? 1 / a[m] : a[m]
+                Vfr = _spec_v(r, "src", string(p)) - _spec_v(r, "src", string(q))
+                Vto = _spec_v(r, "reg", string(p)) - _spec_v(r, "reg", string(q))
+                Jfr = _spec_i(r, "od", "fr", m); Jto = _spec_i(r, "od", "to", m)
+                @test abs(ne * Jfr + Jto) < 1e-8 * abs(Jto)
+                @test abs(Vfr - ne * Vto - (zfr * Jfr - ne * zto * Jto)) < 1e-8 * abs(Vfr)
+            end
+            # Straight-through phase; the neutral is not part of the bank.
+            @test abs(_spec_v(r, "src", string(s)) - _spec_v(r, "reg", string(s))) < 1e-5
         end
     end
 end

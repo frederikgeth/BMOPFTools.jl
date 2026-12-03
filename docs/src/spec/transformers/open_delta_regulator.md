@@ -4,7 +4,9 @@ A three-phase regulator bank built from two single-phase step-voltage
 regulators connected **line-to-line**. The phase common to both regulators
 passes straight through; the third line-to-line voltage follows. Each regulator
 is the regulating pair of [`single_phase_autotransformer`](single_phase_autotransformer.md)
-on a phase-to-phase coil.
+on a phase-to-phase coil. A **closed-delta** bank (three regulators) is not
+covered by this subtype. A wye-connected bank is three independent
+`single_phase_autotransformer` units.
 
 !!! note "Not in the specification"
     BMOPFTools extension, recorded here in the staged format.
@@ -25,6 +27,7 @@ An entry under `transformer.open_delta_regulator`.
 | `regulator_type` | string | – | | `"B"` (default) or `"A"`, shared |
 | `r/x_series_from`, `r/x_series_to` | number | Ω | | per-regulator equivalent leakage |
 | `g_no_load`, `b_no_load` | number | S | | per-regulator no-load admittance across its from pair |
+| `s_rating` | number | VA | | through rating of **each** regulator |
 | `i_max_from`, `i_max_to` | number[] | A | | $[m=1, m=2]$, the two regulator currents |
 
 | `connection` | regulator 1 spans | regulator 2 spans | straight-through |
@@ -90,10 +93,22 @@ phase voltages relative to the source, so the per-phase reference does not float
 
 ## 5. Inequality constraints
 
-- `i_max_from[m]` and `i_max_to[m]` cap the bare coil currents of regulator $m$
-  (excitation excluded). The straight-through current has no rating.
-- Nameplate per regulator on its from-side through power:
-  $|\textcolor{blue}{V^{\text{fr}}_{x,m}}\textcolor{blue}{J^{\text{fr}}_{x,m}}^{*}|\le\textcolor{red}{S^{\max}_x}$.
+### Engineering bounds
+
+Per regulator $m$: current circles on its two coil currents (excitation
+excluded) and the nameplate on its from-side through power. The
+straight-through current has no rating.
+
+```math
+\textcolor{blue}{J^{\sigma}_{x,m}}\,\textcolor{blue}{J^{\sigma}_{x,m}}^{*}\le(\textcolor{red}{I^{\max}_{x,\sigma,m}})^2\ (\sigma\in\{\text{fr},\text{to}\}),
+\qquad
+\bigl|\textcolor{blue}{V^{\text{fr}}_{x,m}}\,\textcolor{blue}{J^{\text{fr}}_{x,m}}^{*}\bigr|\le\textcolor{red}{S^{\max}_x}.
+```
+
+### Cartesian variable bounds
+
+Optional boxes on the real and imaginary parts of the coil currents, implied by
+their circles.
 
 ## Implementation in BMOPFTools
 

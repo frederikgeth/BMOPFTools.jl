@@ -7,7 +7,10 @@
     form an optimization model stamps, rather than as a nodal admittance. Where
     a page and the engine disagree, the engine and its tests are authoritative
     until the draft is reviewed. Sections headed *Implementation in BMOPFTools*
-    are local notes and are not proposed for the specification.
+    are local notes and are not proposed for the specification. The pages use
+    this repository's American spelling; the specification's spelling is applied
+    when a page is upstreamed. Points that need a Task Force decision are
+    collected in [§9](#9.-Open-points-for-Task-Force-review).
 
 This page defines the building blocks every subtype page uses: the coil, the
 ideal core, the three loss elements, the tap, and the incidence that connects
@@ -25,7 +28,8 @@ real variables, red for real parameters, and brown for complex parameters.
 | [n-winding](n_winding.md) | `n_winding` | $n$ coils per leg, wye or delta |
 | [Step-voltage regulator](single_phase_autotransformer.md) | `single_phase_autotransformer` | one regulating pair, galvanic bond |
 | [Open-delta regulator](open_delta_regulator.md) | `open_delta_regulator` | two line-to-line pairs, shared phase |
-| [Lossless and degenerate cases](edge_cases.md) | all | — |
+| [Banks and composed connections](compositions.md) | built from the subtypes above | delta–delta, open wye–open delta, three-winding |
+| [Lossless and degenerate cases](edge_cases.md) | all subtypes | not applicable |
 
 ## 1. Why current–voltage form
 
@@ -38,6 +42,31 @@ writes Ohm's law across each leakage impedance, so every equation stays finite
 when an impedance is zero. All lossless cases on these pages are therefore
 ordinary members of each model, not special cases that need another formulation.
 At a fixed tap every equation is linear in the voltages and currents.
+
+Two words are kept apart on these pages. A transformer is **lossless** when it
+dissipates no power: all resistances and the core-loss conductance are zero,
+while leakage reactance and magnetizing susceptance may remain. It is **ideal**
+when, in addition, all leakage impedance is zero, so the voltage relation is
+exact. An ideal transformer may still carry a stated no-load shunt. Only the
+ideal case removes the admittance form.
+
+### Assumptions
+
+The models on these pages share the following assumptions. Anything outside
+them is out of scope, not approximated.
+
+- **Linear core.** No saturation, hysteresis or inrush; the no-load branch is a
+  constant admittance.
+- **Magnetically independent legs.** Each core leg has its own flux and its own
+  ampere-turn balance. This is exact for a bank of single-phase units and for
+  shell and five-limb cores, and it is what OpenDSS assumes. A three-limb core
+  forces the three leg fluxes to sum to nearly zero, which gives a low
+  zero-sequence magnetizing impedance; that coupling is not modeled.
+- **No capacitance.** Winding and bushing capacitances are neglected.
+- **Positive real ratios.** Nominal voltages and taps are positive. A reversed
+  (additive instead of subtractive) polarity is expressed by reversing the
+  order of one coil's terminal pair in the terminal map, never by a negative
+  ratio.
 
 ## 2. Coils, terminals and incidence
 
@@ -84,7 +113,8 @@ The connection itself is lossless.
 Three incidence patterns cover every subtype:
 
 - **wye coil** $(k,n)$: phase $k$ to the winding neutral $n$, or to ground when
-  the terminal map lists no neutral;
+  the terminal map lists no neutral (an implicit solid ground; see
+  [§9](#9.-Open-points-for-Task-Force-review));
 - **delta coil** $(k,k')$: phase $k$ to a neighboring phase $k'$, where the
   subtype or the `delta_roll` field fixes whether $k'$ is the next or the
   previous phase;
@@ -122,6 +152,12 @@ The leg variable $\textcolor{blue}{e_{x,\ell}}$ is a modeling device. It can be
 eliminated, and the subtype pages show the eliminated form, which is what an
 implementation stamps.
 
+**Which form is the reference.** The coil-and-core form (one EMF relation per
+coil, one ampere-turn balance per leg) is the reference statement of each
+model. The eliminated forms on the subtype pages are algebraically equivalent
+rewrites of it, given because they have fewer variables; where a page shows two
+eliminated forms, either may be implemented.
+
 ## 4. Loss elements
 
 Three loss elements dress the ideal core. Each is optional, and each may be
@@ -145,11 +181,10 @@ coils on a leg a per-coil star is not always enough, and the
 [n-winding page](n_winding.md) uses the general short-circuit matrix
 $\textcolor{brown}{\mathbf{Z}_B}$.
 
-**No-load (magnetizing) shunt.** A core-loss conductance and a magnetizing
-susceptance, $\textcolor{brown}{Y_{0,x}}=\textcolor{red}{G_{0,x}}+\textcolor{brown}{j}\textcolor{red}{B_{0,x}}$.
-The draft places it, as OpenDSS does, across the **terminals** of the coils of
-one winding (winding 2, the to side, unless a subtype page says otherwise). It
-adds a terminal current, not a coil current:
+**No-load (magnetizing) shunt.** Each coil $c$ of one winding, the **excited
+winding**, carries a core-loss conductance and a magnetizing susceptance
+$\textcolor{brown}{Y_{0,x,c}}=\textcolor{red}{G_{0,x,c}}+\textcolor{brown}{j}\textcolor{red}{B_{0,x,c}}$
+across its **terminals**. It adds a terminal current, not a coil current:
 
 ```math
 \textcolor{blue}{I^{\text{sh}}}\ \text{at}\ (p_c,q_c):\quad
@@ -158,7 +193,33 @@ adds a terminal current, not a coil current:
 
 $+$ at $p_c$ and $-$ at $q_c$. Because it sits outside the coil leakage, it is
 driven by the terminal coil voltage $\textcolor{blue}{V_{x,c}}$, not by the EMF.
-These are different circuits whenever $\textcolor{brown}{Z_{x,c}}\neq0$.
+These are different circuits whenever $\textcolor{brown}{Z_{x,c}}\neq0$. A
+negative $\textcolor{red}{B_{0}}$ is a lagging (inductive) magnetizing current.
+The no-load power drawn by the unit is
+
+```math
+\textcolor{blue}{S_{0,x}}=\sum_{c}\textcolor{brown}{Y_{0,x,c}}^{*}\,\bigl|\textcolor{blue}{V_{x,c}}\bigr|^{2}.
+```
+
+The fields `g_no_load`, `b_no_load` map to the per-coil admittance differently
+per subtype, and the excited winding differs too:
+
+| Subtype | Excited winding | Per-coil admittance $\textcolor{brown}{Y_{0,x,c}}$ |
+|---|---|---|
+| `single_phase` | to coils | field value divided by the number of coil pairs |
+| `center_tap` | leg 1 only | field value |
+| `wye_delta` | delta (to) coils, phase-to-phase | field value divided by 3 |
+| `delta_wye` | wye (to) coils, phase-to-neutral | field value divided by 3 |
+| `n_winding` | coils of winding 2 | field value (already per coil) |
+| regulators | from coil of each regulator | field value |
+
+For the two-winding subtypes the field is therefore the **sum of the coil
+admittances** of the excited winding, on that winding's coil-voltage base. It
+is not a per-phase equivalent: the same field value draws three times the power
+on a delta winding as on a wye winding of equal phase-to-phase voltage. The
+isolating subtypes follow OpenDSS, which places the exciting branch on
+winding 2. The different field semantics, and the difference from the 0.2.0
+proposal, are listed in [§9](#9.-Open-points-for-Task-Force-review).
 
 **Neutral grounding.** A wye winding whose shared neutral terminal $n$ is
 earthed inside the transformer draws
@@ -187,7 +248,15 @@ products stay quadratic in $(\tau_x,\textcolor{blue}{\mathbf{U}},\textcolor{blue
 
 ## 6. Ratings
 
-Two kinds of limits apply, with indices fixed per subtype on each page:
+Each subtype page states its limits under the specification's two headings.
+**Engineering bounds** are the physical limits below. **Cartesian variable
+bounds** are boxes on the real and imaginary parts of a current variable,
+$|\mathfrak{R}(\cdot)|,|\mathfrak{I}(\cdot)|\le\textcolor{red}{I^{\max}}$; they
+are implied by the current circle and exist only to help a solver, so they are
+placed only on a bare current variable that the circle already bounds.
+
+Two kinds of engineering bounds apply, with indices fixed per subtype on each
+page:
 
 ```math
 \textcolor{blue}{J_{x,c}}\,\textcolor{blue}{J_{x,c}}^{*}\le(\textcolor{red}{I^{\max}_{x,c}})^2,
@@ -209,6 +278,61 @@ Every subtype page is the same four steps:
 3. place the leakage, the no-load shunt and any neutral grounding;
 4. eliminate the leg variables and state the resulting equations, then the
    lossless limit.
+
+## 8. Symbols introduced by this draft
+
+These symbols are not yet on the specification's [Notation](../notation.md)
+page and would be added there, with glossary entries for *coil*, *leg*,
+*excited winding*, *tapped winding*, *lossless* and *ideal*.
+
+| Symbol | Type | Meaning |
+|:--:|---|---|
+| $\mathcal{C}_x$, $\mathcal{C}_\ell$ | set | coils of transformer $x$; coils on leg $\ell$ |
+| $\textcolor{blue}{J_{x,c}}$ | complex variable | coil current into the dotted end |
+| $\textcolor{blue}{V_{x,c}}$, $\textcolor{blue}{E_{x,c}}$ | complex variable | coil terminal voltage; coil EMF |
+| $\textcolor{blue}{e_{x,\ell}}$ | complex variable | leg EMF per nominal volt |
+| $\textcolor{red}{\mathbf{A}_x}$ | real parameter | coil–terminal incidence matrix |
+| $\textcolor{red}{U^{\text{nom}}_{x,c}}$ | real parameter | nominal coil voltage |
+| $\textcolor{red}{N_0}$, $\textcolor{red}{N}$, $\textcolor{red}{n^{\text{eff}}}$ | real parameter | nominal ratio; tapped ratio; effective coil ratio |
+| $\textcolor{red}{\tau_x}$ / $\tau_x$ | real parameter / variable | tap multiplier, fixed or free |
+| $\textcolor{brown}{Z_{x,c}}$, $\textcolor{brown}{\mathbf{Z}_B}$ | complex parameter | coil leakage; short-circuit matrix |
+| $\textcolor{brown}{Y_{0,x,c}}$ | complex parameter | no-load admittance of coil $c$ |
+| $\textcolor{brown}{y^{\text{n}}_x}$ | complex parameter | internal neutral-grounding admittance |
+
+## 9. Open points for Task Force review
+
+These pages change the specification's contract (fields, equations, supported
+subtypes), so upstreaming starts as an issue, not as a pull request. The points
+below are where this draft differs from the current specification or the 0.2.0
+proposal, or where it records a choice that has not been reviewed.
+
+1. **Side of `g_no_load`/`b_no_load`.** The draft excites winding 2 (the to
+   side) of the isolating subtypes, as OpenDSS does. The 0.2.0 proposal reads
+   the same fields as a **from-side** shunt and adds a `no_load_shunt` object
+   `{winding, g, b}` with a per-coil value. The draft's placement is that
+   object with `winding = 2`. One of the two readings of the plain fields has
+   to be chosen.
+2. **Meaning of the no-load field value.** Sum over coils for the two-winding
+   subtypes, per coil for `n_winding`, one leg for `center_tap` (table in
+   [§4](#4.-Loss-elements)). A single meaning (per coil) would remove the
+   factor of three between wye and delta.
+3. **Zero versus absent neutral impedance.** See
+   [Lossless and degenerate cases §2](edge_cases.md#2.-Absent-versus-zero).
+4. **Implicit ground.** A wye coil whose terminal map lists no neutral returns
+   to ground. The specification has the same rule, but its modeling principles
+   ask for grounding to be explicit. An alternative is to require a neutral
+   terminal on every wye winding.
+5. **Regulator ratio convention.** `tap_ratio` is the regulated-to-source
+   ratio for type B and its reciprocal for type A (see the
+   [regulator page](single_phase_autotransformer.md#From-the-two-coils)).
+6. **Subtype name.** `single_phase_autotransformer` names a step-voltage
+   regulator. A general autotransformer (for example a 132/66 kV unit with a
+   tertiary) is a different device and is not covered.
+7. **Shapes without a page.** Zig-zag and grounding transformers, closed-delta
+   regulator banks, to-side taps, and taps or internal neutral impedance on
+   `n_winding` are not covered. Delta–delta, open wye–open delta and
+   three-winding units need no new subtype; see
+   [Banks and composed connections](compositions.md).
 
 ## Implementation in BMOPFTools
 
