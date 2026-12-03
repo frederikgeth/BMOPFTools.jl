@@ -1,7 +1,7 @@
 # BMOPF Network Summary: eu_tn_four_wire
 
-**Generated:** 2026-12-03 22:16:57  
-**Findings:** 0 errors · 0 warnings · 8 info  
+**Generated:** 2026-12-03 23:09:22  
+**Findings:** 0 errors · 0 warnings · 7 info  
 **Convention:** MV_5.8kV: no branch conductors represented; LV_231V: 4-wire; 1 grounding point(s); series-only line model
 
 ---
@@ -131,7 +131,7 @@ Supply-boundary distance unassessed for 1 zone(s): unresolved boundary (1). Supp
 | Import dependent | true |
 | Constraint conflicts | 0 |
 | Buses without voltage bounds | 4 |
-| Single point of failure | true |
+| Modeled voltage sources | 1 |
 | TPIA status | not_run |
 
 **Nominal transformer coil headroom (estimate):**
@@ -142,9 +142,8 @@ At each load's nominal voltage; losses, mutual coupling and neutral displacement
 |---|---|---:|---:|---:|
 | sub | unassessed: unsupported_transformer_subtype | — | — | — |
 
-> 🔵 **[I.PRE.XFMR_COIL_UNASSESSED]** Transformer 'sub' nominal coil headroom is unassessed: unsupported_transformer_subtype.
+> 🔵 **[I.PRE.XFMR_COIL_UNASSESSED]** Nominal coil headroom is unassessed for 1 transformer(s): unsupported_transformer_subtype. The screen covers a single single-phase transformer bank.
 > 🔵 **[I.PRE.NO_VOLT_BOUNDS]** 4 bus(es) have no voltage magnitude bounds — voltage will be unconstrained at these buses.
-> 🔵 **[I.PRE.SINGLE_SOURCE]** Network has a single voltage source — single point of failure. Infeasibility of the source makes the entire network infeasible.
 
 ## 7. Provenance & Model Conventions
 
@@ -224,7 +223,7 @@ At each load's nominal voltage; losses, mutual coupling and neutral displacement
 
 ## 9. Data Quality Summary
 
-**Total findings:** 8 (0 errors, 0 warnings, 8 info)
+**Total findings:** 7 (0 errors, 0 warnings, 7 info)
 
 ### 🔵 Info
 
@@ -264,14 +263,11 @@ At each load's nominal voltage; losses, mutual coupling and neutral displacement
 - **[I.PROV.LINE_MODEL_UNIFORM]** `linecode`  
   All 1 line-model definition(s) use a single, consistent model: pure series impedance. Shunt charging is neglected network-wide — expected for LV / short-cable networks, but worth confirming for feeders with long MV/HV overhead or underground-cable sections.
 
-- **[I.PRE.XFMR_COIL_UNASSESSED]** `sub`  
-  Transformer 'sub' nominal coil headroom is unassessed: unsupported_transformer_subtype.
+- **[I.PRE.XFMR_COIL_UNASSESSED]** `transformer`  
+  Nominal coil headroom is unassessed for 1 transformer(s): unsupported_transformer_subtype. The screen covers a single single-phase transformer bank.
 
 - **[I.PRE.NO_VOLT_BOUNDS]** `bus`  
   4 bus(es) have no voltage magnitude bounds — voltage will be unconstrained at these buses.
-
-- **[I.PRE.SINGLE_SOURCE]** `network`  
-  Network has a single voltage source — single point of failure. Infeasibility of the source makes the entire network infeasible.
 
 - **[I.SCHEMA.VERSION_UNKNOWN]** `network`  
   Spec version 'unknown' has no bundled JSON Schema; structural validation skipped. Unknown-field catalog still runs.
