@@ -530,9 +530,14 @@ function integrity_check(net::Dict{String,Any},
                 push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
                     :integrity, Symbol(comp_type), id,
                     "$comp_type '$id' is wye-configured at bus '$b' which has " *
-                    "no identifiable neutral — implies an undeclared ground " *
-                    "return (in 3-wire sections only delta connections are " *
-                    "expected).", nothing))
+                    "no identifiable neutral. The solver then applies each coil " *
+                    "between its phase terminal and the 0 V reference. Confirm " *
+                    "which connection was intended: an earth-referenced or " *
+                    "neutral-reduced wye (as modeled), a wye with its own " *
+                    "floating star point (declare that terminal), or a delta " *
+                    "device (use DELTA).",
+                    Dict{String,Any}("bus" => b,
+                        "modeled_reference" => "phase_to_reference")))
             end
         end
     end

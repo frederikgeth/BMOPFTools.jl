@@ -608,6 +608,7 @@ function _transform_message(candidate, ids, context, balanced)
     n_unused = count(==("unused"), kinds)
     n_mv = count(==("mv_hv_only"), kinds)
     n_other_lv = count(==("lv_with_neutral"), kinds)
+    n_delta = count(k -> k in ("lv_delta_fed", "native_three_wire"), kinds)
     n_unknown = count(id -> _kron_context_kind(context[id]) == "unassessed" ||
         get(context[id], "n_unassessed_lines", 0) > 0, ids)
     parts = ["$n three-wire linecode(s) match neither phase-to-neutral pattern: a weak hint of Kron reduction."]
@@ -615,6 +616,9 @@ function _transform_message(candidate, ids, context, balanced)
         push!(parts, "$n_lv of $n are used on LV lines without a represented neutral; review possible neutral rise.")
     elseif n_unknown > 0 || n_other_lv > 0
         push!(parts, "Use is mixed, unassessed or LV with a represented neutral; inspect voltage and conductor data.")
+    elseif n_delta > 0
+        push!(parts, "LV use is on delta-fed levels, which are three-wire by construction (any other use is " *
+            "known MV/HV), so this is context only.")
     elseif n_mv > 0
         push!(parts, "Known MV/HV use only; three-wire is normal there, so this is context only.")
     end
