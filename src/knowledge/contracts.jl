@@ -996,6 +996,17 @@ function check_terminal_permutation_invariance(
         "I.CONTRACT.PERMUTATION_NOT_APPLICABLE", INFO,
         "Terminal permutation is not applicable: target conductor count differs.",
         mapping, "source and target matrix dimensions must match")
+    # Every endpoint map must name one terminal per matrix coordinate before it
+    # can be permuted or compared; anything else leaves the relation unresolved.
+    for (side, line) in (("source", source_line), ("target", target_line)),
+            field in ("terminal_map_from", "terminal_map_to")
+        tm = get(line, field, nothing)
+        tm isa AbstractVector && length(tm) == n && all(t -> t isa AbstractString, tm) ||
+            return _permutation_refusal(:indeterminate,
+                "W.CONTRACT.PERMUTATION_INDETERMINATE", WARNING,
+                "Terminal permutation cannot resolve the $side line's $field.", mapping,
+                "$side $field must list one terminal label per matrix coordinate")
+    end
     src_from = string.(get(source_line, "terminal_map_from", String[]))
     src_to = string.(get(source_line, "terminal_map_to", String[]))
     dst_from = string.(get(target_line, "terminal_map_from", String[]))

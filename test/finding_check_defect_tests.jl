@@ -61,4 +61,40 @@ using Test, BMOPFTools
         @test isempty(hits(1300.0, 1400.0))
         @test isempty(hits(1800.0, 1900.0))
     end
+
+    @testset "terminal permutation contract returns indeterminate on unresolved maps" begin
+        net(; from=["a", "b"], to=["a", "b"]) = begin
+            line = Dict{String,Any}("bus_from" => "x", "bus_to" => "y",
+                "linecode" => "lc", "length" => 1.0)
+            from === nothing || (line["terminal_map_from"] = from)
+            to === nothing || (line["terminal_map_to"] = to)
+            Dict{String,Any}(
+                "bus" => Dict{String,Any}("x" => Dict{String,Any}("terminal_names" => ["a", "b"]),
+                    "y" => Dict{String,Any}("terminal_names" => ["a", "b"])),
+                "linecode" => Dict{String,Any}("lc" => Dict{String,Any}(
+                    "R_series_1_1" => 1.0, "R_series_2_2" => 1.0,
+                    "R_series_1_2" => 0.1, "R_series_2_1" => 0.1,
+                    "X_series_1_1" => 1.0, "X_series_2_2" => 1.0,
+                    "X_series_1_2" => 0.1, "X_series_2_1" => 0.1)),
+                "line" => Dict{String,Any}("l" => line))
+        end
+        check(s, t) = check_terminal_permutation_invariance(s, t;
+            source_line_id="l", target_line_id="l", permutation=[2, 1])
+        swapped = net(from=["b", "a"], to=["b", "a"])
+        @test check(net(), swapped).status == :passed
+        # These threw a BoundsError before the fix.
+        for source in (net(from=nothing), net(to=["a"]), net(from=nothing, to=nothing),
+                       net(from=["a", 2]))
+            r = check(source, swapped)
+            @test r.status == :indeterminate
+            @test only(r.findings).code == "W.CONTRACT.PERMUTATION_INDETERMINATE"
+        end
+        # A missing target map is unresolved too, not a declared-order mismatch.
+        r = check(net(), net(from=nothing, to=nothing))
+        @test r.status == :indeterminate
+        @test only(r.findings).code == "W.CONTRACT.PERMUTATION_INDETERMINATE"
+        # Complete maps in the wrong order remain a mismatch.
+        r = check(net(), net())
+        @test only(r.findings).code == "E.CONTRACT.TERMINAL_ORDER_MISMATCH"
+    end
 end
