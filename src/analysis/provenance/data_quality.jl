@@ -685,16 +685,6 @@ function _check_opendss_defaults(net::Dict{String,Any},
             end
         end
     end
-    if !isempty(kv_hits)
-        n_hits += length(kv_hits)
-        push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_KV", :provenance,
-            :network, nothing,
-            "$(length(kv_hits)) component(s) sit exactly at an OpenDSS default " *
-            "voltage (115 kV / 12.47 kV) — suspicious outside US test feeders: " *
-            "$(join(sort(kv_hits), ", ")).",
-            Dict{String,Any}("components" => sort(kv_hits))))
-    end
-
     # --- default source impedance (MVAsc3 = 2000, X1R1 = 4) ---
     srcz_hits = String[]
     for (id, vs) in get(net, "voltage_source", Dict())
@@ -750,8 +740,40 @@ function _check_opendss_defaults(net::Dict{String,Any},
             nothing))
     end
 
+    # --- default voltages, decided last ---
+    # 115 kV and 12.47 kV are also real North American system voltages, so the
+    # value alone says nothing about where it came from. It becomes a default
+    # fingerprint only with a reason to suspect OpenDSS: the case records an
+    # OpenDSS import, or another OpenDSS default was matched above.
+    kv_reason = _has_opendss_lineage(net) ? "opendss_lineage" :
+        n_hits > 0 ? "other_default_fingerprint" : nothing
+    res["default_voltage_matches"] = sort(kv_hits)
+    res["default_voltage_reported"] = !isempty(kv_hits) && kv_reason !== nothing
+    if !isempty(kv_hits) && kv_reason !== nothing
+        n_hits += length(kv_hits)
+        push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_KV", :provenance,
+            :network, nothing,
+            "$(length(kv_hits)) component(s) sit exactly at an OpenDSS default " *
+            "voltage (115 kV / 12.47 kV). Both are also real North American " *
+            "system voltages, so confirm the value was set deliberately: " *
+            "$(join(sort(kv_hits), ", ")).",
+            Dict{String,Any}("components" => sort(kv_hits),
+                             "corroboration" => kv_reason)))
+    end
+
     res["n_default_hits"] = n_hits
     res
+end
+
+# Whether the case records an OpenDSS import (PowerIO source metadata kept by
+# `from_dss`). Absence is not evidence of another origin.
+function _has_opendss_lineage(net)::Bool
+    m = get(net, "_meta", nothing)
+    m isa AbstractDict || return false
+    haskey(m, "opendss_ground_references") && return true
+    src = get(m, "powerio_source", nothing)
+    src isa AbstractDict || return false
+    occursin("dss", lowercase(string(get(src, "source_format", ""))))
 end
 
 # ---------------------------------------------------------------------------

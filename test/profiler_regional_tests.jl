@@ -47,4 +47,73 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         g = report.results[:provenance]["grounding"]
         @test g["n_floating"] == 0 && g["n_grounding_points"] >= 4
     end
+
+    # Practices that are standard somewhere must not be reported as defects
+    # merely because they are unusual elsewhere.
+    @testset "a real system voltage alone is not an OpenDSS default fingerprint" begin
+        _codes(r) = [f.code for f in r.findings]
+        for name in ("na_mgn_split_phase", "na_high_leg_open_delta")
+            report = _pg_analyze(_pg_sys(name))
+            # 12.47 kV is the design primary voltage of these hand-authored cases.
+            @test !("I.PROV.DSS_DEFAULT_KV" in _codes(report))
+            d = report.results[:provenance]["opendss_defaults"]
+            @test !isempty(d["default_voltage_matches"]) && !d["default_voltage_reported"]
+        end
+        # Another OpenDSS default in the same case corroborates the suspicion.
+        net = _pg_sys("na_mgn_split_phase")
+        l = first(values(net["load"]))
+        l["q_nom"] = l["p_nom"] .* tan(acos(0.88))
+        kv = only(f for f in _pg_analyze(net).findings if f.code == "I.PROV.DSS_DEFAULT_KV")
+        @test kv.detail["corroboration"] == "other_default_fingerprint"
+        # So does a recorded OpenDSS import.
+        net = _pg_sys("na_mgn_split_phase")
+        get!(net, "_meta", Dict{String,Any}())["powerio_source"] = Dict{String,Any}("source_format" => "dss")
+        kv = only(f for f in _pg_analyze(net).findings if f.code == "I.PROV.DSS_DEFAULT_KV")
+        @test kv.detail["corroboration"] == "opendss_lineage"
+        @test !isempty(kv.detail["components"])
+        # A real import keeps the fingerprint without any hand-set marker.
+        deck = _pg_analyze(_pg_dss("pf_combined_3ph_split.dss"))
+        kv = only(f for f in deck.findings if f.code == "I.PROV.DSS_DEFAULT_KV")
+        @test kv.detail["corroboration"] == "opendss_lineage"
+    end
+
+    @testset "a delta-fed LV level is three-wire by construction" begin
+        report = _pg_analyze(_pg_sys("it_delta_island_capacitive"))
+        kr = only(f for f in report.findings if f.code == "I.PROV.IMPEDANCE_TRANSFORM_KR")
+        guide = kr.detail["interpretation"]
+        @test [h["id"] for h in guide["implications"]] == ["delta_fed_three_wire_context"]
+        c = guide["supporting_context"]["cable"]
+        @test c["n_lv_delta_fed_lines"] == 1 && c["lv_delta_fed_line_ids"] == ["run"]
+        @test c["n_lv_without_neutral_lines"] == 0
+        @test !("I.PROV.KRON_LIKELY" in [f.code for f in report.findings])
+        # The same feeder behind a wye secondary keeps the neutral-rise reading.
+        net = _pg_sys("it_delta_island_capacitive")
+        net["transformer"]["delta_wye"] = pop!(net["transformer"], "wye_delta")
+        ctx = BMOPFTools._linecode_use_context(net, voltage_level_analysis(net, Finding[]))
+        @test ctx["cable"]["n_lv_delta_fed_lines"] == 0
+        @test ctx["cable"]["n_lv_without_neutral_lines"] == 1
+        @test BMOPFTools._kron_context_kind(ctx["cable"]) == "lv_without_neutral"
+    end
+
+    @testset "a SWER isolating transformer may step up" begin
+        swer() = redirect_stderr(devnull) do
+            from_dss(joinpath(@__DIR__, "data", "SWER", "Master.dss"))
+        end
+        step_up(net) = [f.component_id for f in _pg_analyze(net).findings if f.code == "W.DOM.XFMR_STEP_UP"]
+        # 11 kV line-to-line onto the 12.7 kV earth-return line.
+        net = swer()
+        net["transformer"]["single_phase"]["iso"]["v_nom_from"] = 11000.0
+        for vs in values(net["voltage_source"])
+            vs["v_magnitude"] = vs["v_magnitude"] .* 0.5
+        end
+        report = _pg_analyze(net)
+        @test any(f -> f.code == "I.PROV.SWER_ZONE", report.findings)
+        @test isempty(step_up(net))
+        # A swapped nameplate on a transformer feeding an ordinary LV service
+        # is still reported.
+        net = swer()
+        dx1 = net["transformer"]["single_phase"]["dx1"]
+        dx1["v_nom_from"], dx1["v_nom_to"] = dx1["v_nom_to"], dx1["v_nom_from"]
+        @test step_up(net) == ["dx1"]
+    end
 end

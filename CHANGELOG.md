@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Findings, regional practice: three triggers no longer report a standard
+  practice as suspect. `I.PROV.DSS_DEFAULT_KV` needs a recorded OpenDSS import
+  or another OpenDSS default fingerprint, because 115 kV and 12.47 kV are also
+  real North American system voltages (`detail["corroboration"]`; unreported
+  matches stay in `opendss_defaults["default_voltage_matches"]`).
+  `W.DOM.XFMR_STEP_UP` skips a transformer whose downstream side is a
+  single-wire earth-return zone. `I.PROV.IMPEDANCE_TRANSFORM_KR` reads LV use
+  on a delta-fed level as three-wire by construction
+  (`delta_fed_three_wire_context`, `n_lv_delta_fed_lines`) instead of advising
+  a neutral-rise review. The `W.INT.WYE_WITHOUT_NEUTRAL` message no longer says
+  only delta connections are expected in three-wire sections.
 - Terminal roles: with declared `terminal_conventions`, a conductor declared as
   a phase is no longer treated as a bus neutral because it is named `n` (#494).
   Ingest now stamps every bus with its declared neutral, or with an explicit

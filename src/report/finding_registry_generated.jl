@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "fc858a6d4fa99af1866fbd13e14174e69e90bd1f07efcc537c67eeffa5f995c6"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "78d15f95957b596fb1eb1333579dccfc4036f5c421fb53afe204443bdc55c90f"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -684,7 +684,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DOM",
         section_title="domain plausibility",
-        meaning="An isolating two-bus transformer boosts voltage *away* from the source: its upstream-side `v_nom` is strictly below its downstream-side `v_nom` (using source-distance BFS). The transformer must be a graph bridge; alternate paths make the direction ambiguous. Distribution step transformers normally step down toward the load; inspect swapped `v_nom_from`/`v_nom_to` or a genuine boost transformer. Regulators/autotransformers and `n_winding` are excluded.",
+        meaning="An isolating two-bus transformer boosts voltage *away* from the source: its upstream-side `v_nom` is strictly below its downstream-side `v_nom` (using source-distance BFS). The transformer must be a graph bridge; alternate paths make the direction ambiguous. Distribution step transformers normally step down toward the load; inspect swapped `v_nom_from`/`v_nom_to` or a genuine boost transformer. Regulators/autotransformers and `n_winding` are excluded. A transformer whose downstream side is a single-wire earth-return zone (`I.PROV.SWER_ZONE`) is not flagged: SWER isolating transformers commonly step up, for example from 11 kV line-to-line to a 12.7 kV or 19.1 kV earth-return line, so swapped `v_nom` values on such a unit are not detected by this check.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -1629,7 +1629,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="A finite three-wire matrix with phase coupling matches neither PN/MPN pattern: a weak matrix-only hint of Kron reduction. LV use without a represented neutral strengthens it; positively known MV/HV-only or unused cases receive context-specific guidance. Missing or mixed voltage/map evidence remains unassessed and retains conditional neutral-related implications. Diagonal cases use the per-phase simplification hint with origin unresolved; Schur corrections can cancel original mutuals. **Why it matters:** a zero-neutral-voltage approximation cannot show actual neutral rise, while dissipation remains represented under the exact boundary relation. Separate attribution needs source blocks or a recovery map. **Check:** original conductors and grounding. **Alternatives:** native three-wire construction or other equivalents. Converter source equivalents are not flagged.",
+        meaning="A finite three-wire matrix with phase coupling matches neither PN/MPN pattern: a weak matrix-only hint of Kron reduction. LV use without a represented neutral strengthens it; positively known MV/HV-only, delta-fed LV (every transformer supplying the level is a wye-delta unit, so it is three-wire by construction) or unused cases receive context-specific guidance. Missing or mixed voltage/map evidence remains unassessed and retains conditional neutral-related implications. Diagonal cases use the per-phase simplification hint with origin unresolved; Schur corrections can cancel original mutuals. **Why it matters:** a zero-neutral-voltage approximation cannot show actual neutral rise, while dissipation remains represented under the exact boundary relation. Separate attribution needs source blocks or a recovery map. **Check:** original conductors and grounding. **Alternatives:** native three-wire construction or other equivalents. Converter source equivalents are not flagged.",
         contract_id=nothing,
         knowledge_ids=String["PSK-000008", "PSK-000009"],
     ),
@@ -1737,7 +1737,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="Components sitting exactly at 115 kV or 12.47 kV — US defaults, glaring outside US test feeders.",
+        meaning="Components sitting exactly at 115 kV or 12.47 kV, the OpenDSS `basekv`/`kv` defaults. Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -1980,7 +1980,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="INT",
         section_title="structural integrity",
-        meaning="A wye-configured load/generator at a bus with no identifiable neutral — implies an undeclared ground return; in 3-wire sections only delta connections are expected.",
+        meaning="A wye-configured load/generator at a bus with no identifiable neutral, so its return path is undeclared. Usual after neutral elimination (Kron reduction) of a grounded-wye system, as in many North American primary models; in a genuinely three-wire section the element should be delta, or the neutral declared.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

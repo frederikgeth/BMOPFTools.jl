@@ -1811,6 +1811,13 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         net5["transformer"]["single_phase"]["workshop_transformer"]["v_nom_from"] = 12470.0
         f5 = Finding[]
         provenance_analysis(net5, f5)
+        # 12.47 kV alone is a real system voltage, not a fingerprint ...
+        @test !any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
+        # ... until the case records an OpenDSS import.
+        net5["_meta"] = merge(get(net5, "_meta", Dict{String,Any}()),
+            Dict{String,Any}("powerio_source" => Dict{String,Any}("source_format" => "dss")))
+        f5 = Finding[]
+        provenance_analysis(net5, f5)
         @test any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
 
         # scattered length 1.0 → leak; universal → convention

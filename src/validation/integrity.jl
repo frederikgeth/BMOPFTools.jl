@@ -530,9 +530,10 @@ function integrity_check(net::Dict{String,Any},
                 push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
                     :integrity, Symbol(comp_type), id,
                     "$comp_type '$id' is wye-configured at bus '$b' which has " *
-                    "no identifiable neutral — implies an undeclared ground " *
-                    "return (in 3-wire sections only delta connections are " *
-                    "expected).", nothing))
+                    "no identifiable neutral, so its return path is undeclared. " *
+                    "This is usual after neutral elimination (Kron reduction) of " *
+                    "a grounded-wye system; in a genuinely three-wire section " *
+                    "model the element as delta, or declare the neutral.", nothing))
             end
         end
     end

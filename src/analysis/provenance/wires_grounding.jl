@@ -8,6 +8,29 @@
 # 2. Wires per voltage level — Kron-reduction likelihood
 # ---------------------------------------------------------------------------
 
+# A voltage level is delta-fed when EVERY transformer landing a secondary in it
+# is a wye-delta unit: the supply brings out no neutral that could have been
+# removed, so the level is three-wire by construction. One such unit does not
+# vouch for feeders at the same nominal voltage that a wye secondary supplies.
+function _delta_fed_level(net, level_set)::Bool
+    n_delta = 0; n_other = 0
+    all_xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
+        group isa AbstractDict || continue
+        for (_, t) in group
+            t isa AbstractDict || continue
+            lands = subtype in WINDING_LIST_SUBTYPES ?
+                any(w -> w.bus in level_set, _nw_windings(t)[2:end]) :
+                get(t, "bus_to", nothing) in level_set &&
+                    !(get(t, "bus_from", nothing) in level_set)
+            lands || continue
+            subtype == "wye_delta" ? (n_delta += 1) : (n_other += 1)
+        end
+    end
+    n_delta > 0 && n_other == 0
+end
+
 function _wires_by_level(net::Dict{String,Any},
                           findings::Vector{Finding},
                           vl::Dict{String,Any})::Dict{String,Any}
@@ -55,25 +78,7 @@ function _wires_by_level(net::Dict{String,Any},
         # supplied by a delta secondary winding is three-wire by construction:
         # the transformer brings out no neutral that could have been removed.
         has_branch = wires != "no branch conductors represented"
-        # Delta-fed means EVERY transformer landing a secondary in this level
-        # is a wye-delta unit; one such unit does not vouch for feeders at the
-        # same nominal voltage that a wye secondary supplies.
-        n_delta = 0; n_other = 0
-        all_xfmr = get(net, "transformer", Dict())
-        for subtype in TRANSFORMER_SUBTYPES
-            group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
-            group isa AbstractDict || continue
-            for (_, t) in group
-                t isa AbstractDict || continue
-                lands = subtype in WINDING_LIST_SUBTYPES ?
-                    any(w -> w.bus in level_set, _nw_windings(t)[2:end]) :
-                    get(t, "bus_to", nothing) in level_set &&
-                        !(get(t, "bus_from", nothing) in level_set)
-                lands || continue
-                subtype == "wye_delta" ? (n_delta += 1) : (n_other += 1)
-            end
-        end
-        delta_fed = n_delta > 0 && n_other == 0
+        delta_fed = _delta_fed_level(net, level_set)
         out[label]["delta_fed"] = delta_fed
         if is_lv && n_with_n == 0 && length(ids) > 1 && has_branch && !delta_fed
             extra = isempty(implicit_loads) ? "" :
