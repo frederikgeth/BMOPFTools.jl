@@ -493,7 +493,7 @@ flagged; the report counts them. The interpretation fields are described in
 | `constraint_conflicts` | Dict | `n_conflicts` and `conflicts`: lower bounds above upper bounds (v/vpn/vpp/vpos, p, q) |
 | `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside their bus bounds |
 | `source_bus_generators` | Dict | Generators on a source bus, counted as bounded and unbounded, with `generators` |
-| `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` (at most one source) and switch counts |
+| `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` and switch counts. The reports show the source count. `single_point_of_failure` is a legacy count predicate, true when at most one source is modeled (including none); it is the normal case, raises no Finding, and says nothing about physical redundancy, since one modeled source often stands for an upstream equivalent |
 | `transformer_coil_headroom` | Dict | Nominal per-coil headroom of a single-phase bank ([below](#Qualified-nominal-transformer-coil-headroom)) |
 | `tpia_status` | String | Always `not_run`; reserved |
 
@@ -545,7 +545,9 @@ For example, a 100 kVA three-coil bank has a 33.3 kVA cap per coil. With 40 kW
 on coil 1 alone, nominal bank utilization is 40 %, but coil 1 is at 120 % with
 headroom −6.667 kVA.
 `W.PRE.XFMR_COIL_HEADROOM` flags negative nominal headroom;
-`I.PRE.XFMR_COIL_UNASSESSED` explains unsupported or incomplete cases.
+`I.PRE.XFMR_COIL_UNASSESSED` explains unsupported or incomplete cases: once per
+reason for transformers outside the screen's domain, and per transformer for
+missing or invalid data.
 `W.OPS.XFMR_OVERLOADED` is the separate aggregate nominal-load warning above
 90 %.
 
