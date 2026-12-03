@@ -225,8 +225,7 @@ cc = pre["constraint_conflicts"]
 println("Constraint conflicts: ", cc["n_conflicts"])
 
 tr = pre["topological_risk"]
-println("Single point of failure: ", tr["single_point_of_failure"],
-        "  (", tr["n_voltage_sources"], " source(s))")
+println("Modeled voltage sources: ", tr["n_voltage_sources"])
 
 # ---------------------------------------------------------------------------
 # 9. Findings summary across all steps above
