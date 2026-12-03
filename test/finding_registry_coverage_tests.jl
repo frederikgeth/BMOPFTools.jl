@@ -12,7 +12,6 @@ using JSON3
 # Codes with no test, each with the reason. Keep this empty where possible;
 # an entry is a debt, not an exemption.
 const _FINDING_CODES_WITHOUT_TEST = Dict{String,String}(
-    "I.PRE.SINGLE_SOURCE" => "being removed from the registry; delete this entry with it",
 )
 
 @testset "Finding registry: every code is named in a test" begin
