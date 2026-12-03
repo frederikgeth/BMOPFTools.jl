@@ -288,6 +288,11 @@ function _check_topological_risk(net::Dict{String,Any},
     # One source is what the specification requires and what a distribution
     # feeder normally has, so it is a reported fact, not a Finding. Any other
     # count is `W.SPEC.N_SOURCES`.
+    #
+    # `single_point_of_failure` is kept for compatibility and is only the count
+    # predicate "at most one modeled source", true for zero sources too. It
+    # says nothing about physical redundancy: one modeled source is often an
+    # upstream equivalent of a supply whose redundancy the case does not carry.
     spof = n_vsrc <= 1
 
     Dict{String,Any}(

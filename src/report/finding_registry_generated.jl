@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "9840e31c2c2254294eadd9abba8cea42ccf3f0ea9b173db0c74862accfbed84a"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "1bf326d92df4cc0373c562e398d43518686d6d711f938e152c0e352a6419c6f0"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -477,7 +477,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRE",
         catalogue_section="PRE",
         section_title="infeasibility pre-flight",
-        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`; missing or invalid data is reported per transformer.",
+        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`. It has the roll-up shape, so [`expand_findings`](@ref) restores one Finding per transformer. Missing or invalid data is reported per transformer.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

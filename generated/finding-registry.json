@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "9840e31c2c2254294eadd9abba8cea42ccf3f0ea9b173db0c74862accfbed84a"
+    "sha256": "1bf326d92df4cc0373c562e398d43518686d6d711f938e152c0e352a6419c6f0"
   },
   "finding_count": 394,
   "findings": [
@@ -537,7 +537,7 @@
       "namespace": "PRE",
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
-      "meaning": "Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`; missing or invalid data is reported per transformer.",
+      "meaning": "Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`. It has the roll-up shape, so [`expand_findings`](@ref) restores one Finding per transformer. Missing or invalid data is reported per transformer.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -186,12 +186,20 @@ function _transformer_headroom_preflight(net, findings)
         end
         push!(entries,entry)
     end
+    # One Finding per reason, in the roll-up shape, so that `expand_findings`
+    # restores the per-transformer Findings a component ledger matches on.
     for reason in sort!(collect(keys(out_of_domain)))
         ids=sort!(out_of_domain[reason])
+        by_component=Dict{String,Any}(tid=>Dict{String,Any}(
+            "message"=>"Transformer '$tid' nominal coil headroom is unassessed: $reason.",
+            "detail"=>Dict{String,Any}("status"=>"inapplicable","reason"=>reason,
+                "context"=>Dict{String,Any}())) for tid in ids)
         push!(findings,Finding(INFO,"I.PRE.XFMR_COIL_UNASSESSED",:preflight,:transformer,nothing,
             "Nominal coil headroom is unassessed for $(length(ids)) transformer(s): $reason. " *
             "The screen covers a single single-phase transformer bank.",
-            Dict{String,Any}("status"=>"inapplicable","reason"=>reason,"transformers"=>ids)))
+            Dict{String,Any}("status"=>"inapplicable","reason"=>reason,"transformers"=>ids,
+                _ROLLUP_DETAIL_KEY=>true,"count"=>length(ids),
+                "components"=>ids,"by_component"=>by_component)))
     end
     Dict{String,Any}("evidence"=>"nominal_demand_estimate","knowledge_ids"=>["PSK-000013"],
         "scope"=>"connected_radial_single_source_single_phase_bank",

@@ -10,7 +10,11 @@ Initial General release candidate. Registration has not yet been requested.
   `W.SPEC.N_SOURCES`. `I.PRE.XFMR_COIL_UNASSESSED` is raised once per reason,
   listing the transformers in `detail["transformers"]`, when they are outside
   the coil-headroom screen's domain by subtype or bank count, instead of once
-  per transformer. Missing or invalid data is still reported per transformer.
+  per transformer; it has the roll-up shape, so `expand_findings` restores the
+  per-transformer Findings. Missing or invalid data is still reported per
+  transformer. The reports show the modeled voltage-source count instead of a
+  "Single point of failure" row; the `single_point_of_failure` result key
+  stays as a count predicate.
 - Terminal roles: with declared `terminal_conventions`, a conductor declared as
   a phase is no longer treated as a bus neutral because it is named `n` (#494).
   Ingest now stamps every bus with its declared neutral, or with an explicit

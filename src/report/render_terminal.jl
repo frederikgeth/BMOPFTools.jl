@@ -283,8 +283,7 @@ function _render_preflight(r::SummaryReport, io::IO; color::Bool=false)
     tr = get(d, "topological_risk", Dict())
     if !isempty(tr)
         println(io, "  Topological risk:")
-        _kv_row(io, "Voltage sources", get(tr,"n_voltage_sources","?"); indent=4)
-        _kv_row(io, "Single point of failure", get(tr,"single_point_of_failure","?"); indent=4)
+        _kv_row(io, "Modeled voltage sources", get(tr,"n_voltage_sources","?"); indent=4)
     end
 
     println(io, "\n  TPIA module: $(get(d,"tpia_status","not_run"))")

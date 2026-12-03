@@ -110,7 +110,10 @@ println("new codes: ", sort(collect(setdiff(Set(f.code for f in later.findings),
 ## Roll-ups and per-component decisions
 
 A [roll-up](analysis.md#Report-consolidation) Finding has `component_id`
-`nothing`, so a per-component ledger cannot match it. Expand the report first:
+`nothing`, so a per-component ledger cannot match it. The same holds for
+`I.PRE.XFMR_COIL_UNASSESSED` when transformers are outside the coil-headroom
+screen's domain: it is raised once per reason in the roll-up shape, whatever
+the number of transformers. Expand the report first:
 
 ```julia
 per_component = expand_findings(report)       # one Finding per component
