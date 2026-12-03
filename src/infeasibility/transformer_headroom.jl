@@ -158,7 +158,8 @@ function _transformer_headroom_preflight(net, findings)
     entries=Dict{String,Any}[]
     transformers=get(net,"transformer",Dict())
     count=sum(length(devices) for devices in values(transformers);init=0)
-    out_of_domain=Dict{String,Vector{String}}()
+    # (subtype, id) per reason: an id is unique only within its subtype.
+    out_of_domain=Dict{String,Vector{Tuple{String,String}}}()
     for subtype in sort!(collect(keys(transformers))), tid in sort!(collect(keys(transformers[subtype])))
         reason = count!=1 ? "requires_one_transformer_bank" :
             subtype!="single_phase" ? "unsupported_transformer_subtype" : nothing
@@ -171,35 +172,40 @@ function _transformer_headroom_preflight(net, findings)
                 push!(findings,Finding(WARNING,"W.PRE.XFMR_COIL_HEADROOM",:preflight,:transformer,tid,
                     "Transformer '$tid' coil $(row["coil"]) has negative nominal-demand headroom; this is a screening warning, not an infeasibility certificate.",
                     Dict{String,Any}("evidence"=>"nominal_demand_estimate","coil"=>row["coil"],
-                        "side"=>"fr","s_nom_VA"=>row["s_nom_VA"],"cap_VA"=>row["cap_VA"],
+                        "subtype"=>subtype,"side"=>"fr","s_nom_VA"=>row["s_nom_VA"],"cap_VA"=>row["cap_VA"],
                         "headroom_VA"=>row["headroom_VA"])))
             end
         elseif reason!==nothing
             # Out of the screen's domain by subtype or bank count: a property of
             # the screen, not of this transformer. Reported once per reason below.
-            push!(get!(out_of_domain,reason,String[]),tid)
+            push!(get!(out_of_domain,reason,Tuple{String,String}[]),(subtype,tid))
         else
             push!(findings,Finding(INFO,"I.PRE.XFMR_COIL_UNASSESSED",:preflight,:transformer,tid,
                 "Transformer '$tid' nominal coil headroom is unassessed: $(entry["reason"]).",
                 Dict{String,Any}("status"=>entry["status"],"reason"=>entry["reason"],
-                    "context"=>get(entry,"context",Dict{String,Any}()))))
+                    "subtype"=>subtype,"context"=>get(entry,"context",Dict{String,Any}()))))
         end
         push!(entries,entry)
     end
     # One Finding per reason, in the roll-up shape, so that `expand_findings`
     # restores the per-transformer Findings a component ledger matches on.
+    # Records are keyed by "subtype/id", because two subtypes can reuse an id;
+    # each record carries the transformer's own id and its subtype.
     for reason in sort!(collect(keys(out_of_domain)))
-        ids=sort!(out_of_domain[reason])
-        by_component=Dict{String,Any}(tid=>Dict{String,Any}(
-            "message"=>"Transformer '$tid' nominal coil headroom is unassessed: $reason.",
+        units=sort!(out_of_domain[reason])
+        keys_=["$subtype/$tid" for (subtype,tid) in units]
+        by_component=Dict{String,Any}("$subtype/$tid"=>Dict{String,Any}(
+            "component_id"=>tid,
+            "message"=>"Transformer '$tid' ($subtype) nominal coil headroom is unassessed: $reason.",
             "detail"=>Dict{String,Any}("status"=>"inapplicable","reason"=>reason,
-                "context"=>Dict{String,Any}())) for tid in ids)
+                "subtype"=>subtype,"context"=>Dict{String,Any}())) for (subtype,tid) in units)
         push!(findings,Finding(INFO,"I.PRE.XFMR_COIL_UNASSESSED",:preflight,:transformer,nothing,
-            "Nominal coil headroom is unassessed for $(length(ids)) transformer(s): $reason. " *
+            "Nominal coil headroom is unassessed for $(length(units)) transformer(s): $reason. " *
             "The screen covers a single single-phase transformer bank.",
-            Dict{String,Any}("status"=>"inapplicable","reason"=>reason,"transformers"=>ids,
-                _ROLLUP_DETAIL_KEY=>true,"count"=>length(ids),
-                "components"=>ids,"by_component"=>by_component)))
+            Dict{String,Any}("status"=>"inapplicable","reason"=>reason,
+                "transformers"=>[Dict{String,Any}("subtype"=>subtype,"id"=>tid) for (subtype,tid) in units],
+                _ROLLUP_DETAIL_KEY=>true,"count"=>length(units),
+                "components"=>keys_,"by_component"=>by_component)))
     end
     Dict{String,Any}("evidence"=>"nominal_demand_estimate","knowledge_ids"=>["PSK-000013"],
         "scope"=>"connected_radial_single_source_single_phase_bank",

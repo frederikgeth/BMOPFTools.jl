@@ -146,6 +146,19 @@ function _kron_boundary_matrix(net::Dict{String,Any}, line_id::String)
     line isa Dict{String,Any} || return (nothing, nothing, :indeterminate,
         "line '$line_id' does not resolve to a BMOPF line record")
     linecodes = get(net, "linecode", Dict())
+    # The resistance and reactance blocks are combined entry by entry, so they
+    # must have one dimension. A block that is absent altogether is the
+    # supported lossless (or purely resistive) case; two blocks of different
+    # size are a malformed primitive, which broadcasting would otherwise hide.
+    series = _line_has_inline_z(line) ? line : get(linecodes, get(line, "linecode", nothing), nothing)
+    if series isa AbstractDict
+        R = _pattern_keys_to_matrix(series, "R_series_")
+        X = _pattern_keys_to_matrix(series, "X_series_")
+        R !== nothing && X !== nothing && size(R) != size(X) &&
+            return (nothing, line, :indeterminate,
+                "line '$line_id' has series resistance and reactance blocks of different " *
+                "dimensions ($(size(R, 1)) and $(size(X, 1)))")
+    end
     Z, n = _line_z_complex(line, linecodes)
     Z isa AbstractMatrix || return (nothing, line, :indeterminate,
         "line '$line_id' has no resolvable series impedance")

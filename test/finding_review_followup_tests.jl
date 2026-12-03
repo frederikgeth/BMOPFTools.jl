@@ -49,6 +49,56 @@ using Test, BMOPFTools
         @test has(g, "W.CONV.MULTIPLE_NEUTRALS")
     end
 
+    @testset "contracts refuse a primitive whose R and X blocks differ in size" begin
+        labels = ["a", "b", "c"]
+        net(x_size) = begin
+            line = Dict{String,Any}("bus_from" => "x", "bus_to" => "y", "length" => 1.0,
+                "terminal_map_from" => labels, "terminal_map_to" => labels)
+            for i in 1:3, j in 1:3
+                line["R_series_$(i)_$(j)"] = i == j ? 1.0 : 0.1
+            end
+            for i in 1:x_size, j in 1:x_size
+                line["X_series_$(i)_$(j)"] = i == j ? 2.0 : 0.2
+            end
+            Dict{String,Any}(
+                "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => labels) for b in ("x", "y")),
+                "line" => Dict{String,Any}("l" => line))
+        end
+        permute(n) = check_terminal_permutation_invariance(n, deepcopy(n);
+            source_line_id="l", target_line_id="l", permutation=[1, 2, 3])
+        # Matching blocks, and a block that is absent altogether, are supported.
+        @test permute(net(3)).status == :passed
+        @test permute(net(0)).status == :passed
+        @test BMOPFTools._kron_boundary_matrix(net(0), "l")[3] == :applicable
+        # A 1x1 reactance used to broadcast across the 3x3 resistance and pass;
+        # a 2x2 one used to throw a DimensionMismatch.
+        for x_size in (1, 2)
+            r = permute(net(x_size))
+            @test r.status == :indeterminate
+            @test only(r.findings).code == "W.CONTRACT.PERMUTATION_INDETERMINATE"
+            Z, _, status, reason = BMOPFTools._kron_boundary_matrix(net(x_size), "l")
+            @test Z === nothing && status == :indeterminate
+            # The other contracts read the primitive the same way.
+            s = check_positive_sequence_collapse(net(x_size), net(x_size);
+                source_line_id="l", target_line_id="l", phase_terminals=labels,
+                declarations=Dict{String,Any}())
+            @test s.status == :indeterminate
+            @test only(s.findings).code == "W.CONTRACT.SEQUENCE_INDETERMINATE"
+            @test s.evidence["reason"] == reason
+        end
+        # One malformed side is enough.
+        mixed = check_terminal_permutation_invariance(net(3), net(1);
+            source_line_id="l", target_line_id="l", permutation=[1, 2, 3])
+        @test mixed.status == :indeterminate
+        # The same holds for a linecode.
+        coded = net(1)
+        line = coded["line"]["l"]
+        coded["linecode"] = Dict{String,Any}("lc" => Dict{String,Any}(
+            k => pop!(line, k) for k in collect(keys(line)) if occursin("_series_", k)))
+        line["linecode"] = "lc"
+        @test BMOPFTools._kron_boundary_matrix(coded, "l")[3] == :indeterminate
+    end
+
     # Each code below was named in the tests only in an assertion that it is
     # absent, so deleting its emitter would have left the suite green.
     @testset "positive witnesses for codes only asserted absent" begin

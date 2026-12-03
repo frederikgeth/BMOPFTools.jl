@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "3252c9c32862c308fa9eb2b1eb877eec9250c5b3df5e052ee7e22d297b986597",
+  "corpus_sha256": "a476aa28f91fc54b8041dedf494bde482a3cc318ed085dfcd55cbee371869ac2",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -78,7 +78,7 @@
     },
     {
       "path": "docs/src/analysis.md",
-      "sha256": "9cba963da3d89f8da3f6813b371f0606b8dc7c843491cfcbe90357cd5280de55"
+      "sha256": "f1786916f2242042fd18ffcb362fc303472c44ef77dded6c179846c7f1720544"
     },
     {
       "path": "docs/src/api.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "27d00b133caed231ab6d1490aeb0b63e18ad8eac05289ddb3fdad2439b4329b7"
+      "sha256": "27898124fcb6dca6d8c21c80135b4b120a2447dfa850ffb122a05aac2d70cb03"
     },
     {
       "path": "docs/src/first_case.md",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "56f51fda8ccf5b9c5f521a828f7d130255b3f0281b1d640d83c804bc71e2522d"
+      "sha256": "99af9f57f8dfb3fc223884d8de6bb0724d585a8e98e082bc236fffd48040b8f4"
     },
     {
       "path": "knowledge/executable.toml",
@@ -590,7 +590,7 @@
     },
     {
       "path": "src/infeasibility/transformer_headroom.jl",
-      "sha256": "addf0a909b5200556b0ce3d0804521efc0be52185bb9e68dd8026eb9dbb44ded"
+      "sha256": "050bcddf4ad7bf696d5cfb3fb61fe76271bf5ce3b6c5224fc2e2f18dac3f7216"
     },
     {
       "path": "src/io/dss_conversion_error.jl",
@@ -658,7 +658,7 @@
     },
     {
       "path": "src/knowledge/contracts.jl",
-      "sha256": "1e2305203ce5196073f63e688520a374b81e3147de8111b014e8976fab3b4e4f"
+      "sha256": "d2bf9d696428260986cb2d6241428a83523f7a820086970a212781a9ed14ec3e"
     },
     {
       "path": "src/network/simplify.jl",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "a1fd81a08dd35d377bc2d0eeeb80e6021a414483069b20b637185cc8f393b76e"
+      "sha256": "163094f547fac756b34fe88053be6c5f76361e74dc1cc05e91bebc4cb31b60ea"
     },
     {
       "path": "src/report/formatting.jl",
@@ -1746,7 +1746,7 @@
     },
     {
       "path": "test/transformer_headroom_tests.jl",
-      "sha256": "174c5f765a00ae52674883c96cc4d1de5e181e19c6993855f83f95c909370c4a"
+      "sha256": "2f41f302698bff5511d27c6a99d27c5e8e51481a1c734931aa01be75f404a4b0"
     },
     {
       "path": "test/transformer_impedance_basis_tests.jl",

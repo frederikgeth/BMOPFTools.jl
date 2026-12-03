@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "27d00b133caed231ab6d1490aeb0b63e18ad8eac05289ddb3fdad2439b4329b7"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "27898124fcb6dca6d8c21c80135b4b120a2447dfa850ffb122a05aac2d70cb03"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -477,7 +477,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRE",
         catalogue_section="PRE",
         section_title="infeasibility pre-flight",
-        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`. It has the roll-up shape, so [`expand_findings`](@ref) restores one Finding per transformer. Missing or invalid data is reported per transformer.",
+        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data is reported per transformer.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

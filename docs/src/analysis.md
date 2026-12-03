@@ -113,7 +113,9 @@ number of distinct problems:
   from one pass, becomes one Finding with the same code and severity. Its
   `component_id` is `nothing`, `detail["components"]` lists the component ids,
   `detail["count"]` their number and `detail["by_component"]` each original
-  message and detail.
+  message and detail. Where an id alone is not unique, as for transformers of
+  different subtypes, the keys are wider (`"subtype/id"`) and each record
+  carries its own `component_id`, which [`expand_findings`](@ref) restores.
 - **Subsumption.** A Finding is dropped when a stronger one states the same
   fact about the same component: `I.PROV.LINE_SWITCH_LIKE` on a line that also
   raises `W.DOM.LINE_LOW_IMPEDANCE`, and `W.OPS.LINE_UNCONSTRAINED` when
