@@ -164,6 +164,23 @@ end
     transformer = Dict{String,Any}("windings" => [Dict("bus" => "bus$i", "terminal_map" => ["a", "n"], "configuration" => "WYE") for i in 1:4],
         "no_load_shunt" => Dict("winding" => 4, "g" => 0.001, "b" => 0))
     net = Dict{String,Any}("transformer" => Dict("n_winding" => Dict("t" => transformer)))
+    # The conventional "n" can be declared a phase. A per-bus override
+    # can name a return or explicitly declare that the bus has none.
+    for (declared, override, has_return) in (
+        (["n"], Dict(), true),
+        (String[], Dict(), false),
+        (String[], Dict("neutral_terminal" => "n"), true),
+        (["n"], Dict("neutral_terminal" => nothing), false),
+    )
+        case = deepcopy(net)
+        case["terminal_conventions"] = Dict("neutral" => declared,
+            "phase" => isempty(declared) ? ["a", "n"] : ["a"])
+        case["bus"] = Dict("bus4" => merge(Dict{String,Any}("terminal_names" => ["a", "n"]), override))
+        BMOPFTools._materialize_transformer_core_shunts!(case)
+        Y = BMOPFTools._shunt_yprim(only(values(case["shunt"])))[2]
+        @test Y ≈ 0.001 .* (has_return ? [1 -1; -1 1] : [1 0; 0 1])
+    end
+
     BMOPFTools._materialize_transformer_core_shunts!(net)
     shunt = only(values(net["shunt"]))
     @test shunt["bus"] == "bus4"
