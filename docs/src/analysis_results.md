@@ -467,8 +467,8 @@ in `detail["interpretation"]`; how to read each pattern is in
   `n_unassessed_lines` sum to `n_other_or_unassessed_lines`, each with bounded
   line-ID examples. Its `implications` carry the id `known_mv_hv_context` when
   every referenced use is a positively identified MV/HV line,
-  `delta_fed_three_wire_context` when the LV uses are all on levels that only
-  delta secondaries supply, `unused_linecode_context` when no line
+  `delta_fed_three_wire_context` when the LV uses are all in electrically
+  connected sections that only delta secondary windings supply, `unused_linecode_context` when no line
   uses the linecode, and `unassessed_use_context` when some uses have
   incomplete or mixed voltage or map evidence.
 

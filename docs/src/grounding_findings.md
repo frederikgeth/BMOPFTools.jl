@@ -261,8 +261,11 @@ println(codes(report, "KRON", "IMPLICIT"))
 println(report.results[:provenance]["wires_by_level"]["LV_231V"]["delta_fed"])
 ```
 
-A level supplied by a delta secondary is recognized as three-wire and not
-flagged. The check considers only levels below 1 kV and never flags an MV
+A section supplied only by delta secondary windings is recognized as three-wire
+and not flagged. The test is per electrically connected section, so a
+separately sourced feeder at the same nominal voltage is still assessed, and
+`delta_fed` is true for a level only when all of its buses are in such
+sections. The check considers only levels below 1 kV and never flags an MV
 level: three-wire MV is common in some regions (much of Europe and Australia)
 and four-wire multigrounded MV in others (North America), so a missing MV
 neutral is no evidence of a reduction.

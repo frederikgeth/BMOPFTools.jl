@@ -1621,6 +1621,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         integrity_check(net6, f6)
         @test any(x -> x.code == "W.INT.WYE_WITHOUT_NEUTRAL" &&
                        x.component_id == "wye3w", f6)
+        # The Finding states the reference the solver applies.
+        w6 = only(x for x in f6 if x.code == "W.INT.WYE_WITHOUT_NEUTRAL" && x.component_id == "wye3w")
+        @test w6.detail["modeled_reference"] == "phase_to_reference" && w6.detail["bus"] == "3wire"
 
         # low-impedance line: near-zero length vs the others
         net7 = deepcopy(base)
@@ -1815,7 +1818,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test !any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
         # ... until the case records an OpenDSS import.
         net5["_meta"] = merge(get(net5, "_meta", Dict{String,Any}()),
-            Dict{String,Any}("powerio_source" => Dict{String,Any}("source_format" => "dss")))
+            Dict{String,Any}("powerio_source_metadata" => Dict{String,Any}("source_format" => "dss")))
         f5 = Finding[]
         provenance_analysis(net5, f5)
         @test any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)

@@ -1273,7 +1273,9 @@ function _check_transformer_orientation(net, findings, n_checks)
             (vf_f > 0 && vt_f > 0) || continue       # XFMR_VREF_INVALID covers this
             v_up, v_dn = reversed ? (vt_f, vf_f) : (vf_f, vt_f)
             # A SWER isolating transformer legitimately steps up (for example
-            # 11 kV line-to-line to a 12.7 kV or 19.1 kV earth-return line).
+            # 11 kV line-to-line to a 12.7 kV or 19.1 kV earth-return line). The
+            # zone class is a modeled single-wire topology; it cannot tell SWER
+            # from a metallic neutral that the data omit.
             if v_up < v_dn && !((reversed ? fb : tb) in swer_buses())
                 push!(findings, Finding(WARNING, "W.DOM.XFMR_STEP_UP", :domain_rules,
                     :transformer, id,
@@ -1282,7 +1284,7 @@ function _check_transformer_orientation(net, findings, n_checks)
                     "v_nom=$(round(v_dn, digits=1)) V. Distribution step transformers " *
                     "normally step down toward the load; this is usually swapped " *
                     "`v_nom_from`/`v_nom_to` (or a genuine boost transformer, if intended). " *
-                    "A transformer supplying a single-wire earth-return zone is not flagged.",
+                    "A transformer supplying a zone modeled as single-wire (consistent with SWER) is not flagged.",
                     Dict{String,Any}("v_nom_upstream" => v_up, "v_nom_downstream" => v_dn,
                                      "reversed" => reversed)))
             end
