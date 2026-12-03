@@ -1,8 +1,10 @@
 # Every stable Finding code is named in at least one test file.
 #
 # This is a naming guard, not a behavioral test: it fails when a code is added
-# to the registry without a test that mentions it. The tests that exercise the
-# codes live in the files this guard scans.
+# to the registry without a test that mentions it. A mention is weaker than an
+# observation: a code named only in an assertion that it is absent satisfies
+# this guard, and deleting its emitter would not fail it. The tests that
+# exercise the codes live in the files this guard scans.
 
 using Test
 using JSON3
@@ -19,7 +21,10 @@ const _FINDING_CODES_WITHOUT_TEST = Dict{String,String}(
     codes = Set(String(f.code) for f in registry.findings)
     @test length(codes) == registry.finding_count
 
-    pattern = r"[EWI]\.[A-Z0-9_]+\.[A-Z0-9_]+"
+    # The registry schema's code grammar: a severity letter and two or more
+    # dot-separated segments.
+    pattern = r"[EWI]\.[A-Z0-9_]+(?:\.[A-Z0-9_]+)+"
+    @test all(c -> occursin(Regex("^" * pattern.pattern * "\$"), c), codes)
     named = Set{String}()
     for (dir, _, files) in walkdir(@__DIR__), file in files
         # The guard itself names codes only in its debt list.
