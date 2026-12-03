@@ -387,7 +387,12 @@ tests; it does not replace them.
 
 [`check_terminal_permutation_invariance`](@ref) checks a fixed linear series primitive under relabeling. It requires an explicit one-based bijection, endpoint terminal maps that
 follow it, and a target matrix formed by the corresponding source row/column
-permutation.
+permutation. Each endpoint map is first resolved against its own bus: one
+distinct terminal per matrix coordinate, each declared in that bus's
+`terminal_names`. A map that is missing, repeats a label or names an
+undeclared terminal returns `W.CONTRACT.PERMUTATION_INDETERMINATE` on either
+side, so two maps malformed in the same way cannot certify an alignment; valid
+maps in the wrong order return `E.CONTRACT.TERMINAL_ORDER_MISMATCH`.
 
 ```julia
 fixture = joinpath(pkgdir(BMOPFTools), "test", "fixtures", "negative",

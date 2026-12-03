@@ -77,6 +77,30 @@ Initial General release candidate. Registration has not yet been requested.
     before). Near-bound phases in a bus's `voltage_violations` are labeled
     `at_lower_bound:`/`at_upper_bound:` with the bound, instead of
     `undervoltage:`/`overvoltage:` with a `<`/`>` that held at equality.
+- Finding checks, four defects found by new code-coverage tests:
+  - JSON Schema Findings (`E.SCHEMA.*`, `I.SCHEMA.OTHER`) carried the path
+    brackets in `component_type` and `component_id` (`Symbol("[load]")`,
+    `"[l]"`); they are now `:load` and `"l"`. For a transformer the id is the
+    unit, with its subtype in `detail["subtype"]`, not the subtype itself.
+  - `I.DIV.LOAD_IMBALANCE` was never raised on a case with a single load, and
+    diverged when a load's phases mixed import and export. The spread is now
+    referred to the mean setpoint magnitude, `(max − min) / mean(|p|)`, which
+    equals the previous value for setpoints of one sign; `detail` adds
+    `spread_w`, `mean_abs_setpoint_w`, `p_nom` and `mixed_sign`.
+  - `W.DOM.DC_VBOUND_INCONSISTENT` compared `vdc_ll_max` with twice the largest
+    `|v_dc_min|`, which is the negative pole's ceiling, and so reported
+    feasible bipoles. It now compares the line-to-line band with the
+    pole-to-pole interval the line-to-ground bounds allow, in both directions,
+    and `detail` carries `ll_reachable_min`/`ll_reachable_max` in place of
+    `lg_floor`.
+  - `check_terminal_permutation_invariance` threw a `BoundsError` when a source
+    line's terminal map was missing or shorter than its matrix, reported a
+    missing target map as `E.CONTRACT.TERMINAL_ORDER_MISMATCH`, and returned
+    `:passed` when both sides repeated a label or named a terminal their bus
+    does not declare. Each endpoint map is now resolved against its own bus
+    (one distinct, declared terminal per matrix coordinate); anything else
+    returns `W.CONTRACT.PERMUTATION_INDETERMINATE`. Inputs therefore need a
+    `bus` table with `terminal_names`.
 - Objectives: the smoothing scale of a `:magnitude` voltage or current term at
   a bus with no `v_max`/`v_min` was 1 V in an SI model (`per_unit=false`) but
   the bus voltage base in per-unit, so one `eps_rel` smoothed differently in
