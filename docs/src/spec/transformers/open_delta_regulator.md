@@ -5,8 +5,9 @@ regulators connected **line-to-line**. The phase common to both regulators
 passes straight through; the third line-to-line voltage follows. Each regulator
 is the regulating pair of [`single_phase_autotransformer`](single_phase_autotransformer.md)
 on a phase-to-phase coil. A **closed-delta** bank (three regulators) is not
-covered by this subtype. A wye-connected bank is three independent
-`single_phase_autotransformer` units.
+covered by this subtype. A wye-connected bank is built from three
+`single_phase_autotransformer` units; see
+[the bank construction](single_phase_autotransformer.md#Wye-connected-bank).
 
 !!! note "Not in the specification"
     BMOPFTools extension, recorded here in the staged format.

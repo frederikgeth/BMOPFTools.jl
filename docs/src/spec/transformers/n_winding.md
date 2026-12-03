@@ -23,6 +23,7 @@ An entry under `transformer.n_winding`.
 | `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1 |
 | `s_rating` | number | VA | ✔ | transformer power base (not a limit) |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance **per coil of winding 2**, at its coil voltage |
+| `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of any winding; see [Foundations §4](index.md#4.-Loss-elements) |
 
 Each winding:
 
@@ -64,8 +65,13 @@ $\textcolor{brown}{Z_{ab}}=\textcolor{red}{r_a}/\textcolor{red}{N_a}^2+\textcolo
 \qquad i,j=1,\dots,n-1 .
 ```
 
-$\textcolor{brown}{\mathbf{Z}_B}$ is the impedance seen from winding 1 with all
-other windings shorted, one row per non-reference winding.
+$\textcolor{brown}{\mathbf{Z}_B}$ is an $(n-1)\times(n-1)$ matrix that maps the
+$n-1$ independent referred currents of the non-reference windings to the $n-1$
+referred voltage differences from winding 1 (the leakage equation of §4). It is
+not one driving-point impedance. Its diagonal entry $\textcolor{brown}{Z_{B,ii}}$
+is the short-circuit impedance between winding 1 and winding $i+1$ with every
+other winding open; an off-diagonal entry is the part of that drop caused by
+current in a third winding.
 
 ## 3. Variables
 
@@ -132,19 +138,36 @@ factor.
 | Data | Result |
 |---|---|
 | $\textcolor{brown}{\mathbf{Z}_B}=0$ (all `r_winding`, `x_sc` zero) | ideal: $\textcolor{blue}{V^{\text{r}}_{x,1,\ell}}=\textcolor{blue}{V^{\text{r}}_{x,k,\ell}}$ for every $k$ |
-| $\textcolor{brown}{\mathbf{Z}_B}$ singular, nonzero | partly ideal: some combination of windings is rigidly coupled; still well posed in this form |
+| $\textcolor{brown}{\mathbf{Z}_B}$ singular, nonzero | partly ideal: some combination of windings is rigidly coupled. The equations stay finite; whether the unit is well posed depends on the connection (below) |
 | one winding with a zero star arm | that winding's referred voltage equals the core node voltage |
 | $\textcolor{brown}{Y_{0,x}}=0$ | no excitation current |
 
 None of these needs $\textcolor{brown}{\mathbf{Z}_B}^{-1}$.
 
-**Two delta windings.** Around a delta the coil voltages sum to zero, so for
-two `DELTA` windings $a$, $b$ the three legs' rows add to
-$0=\sum_\ell(\text{leakage drop})$. With leakage this fixes the current that
-circulates in the deltas. In the ideal limit the sum reads $0=0$: one row is
-redundant and the circulating current is undetermined by this unit alone. An
-ideal delta–delta unit is therefore not well posed, unlike an ideal wye–wye or
-wye–delta unit; see
+**Zero-leakage current modes.** A vector $\textcolor{red}{\mathbf{w}}$ with
+$\textcolor{brown}{\mathbf{Z}_B}\textcolor{red}{\mathbf{w}}=0$ is a pattern of
+referred currents that causes no leakage drop, and gives the exact relation
+$\sum_i \textcolor{red}{w_i}\,(\textcolor{blue}{V^{\text{r}}_{x,1,\ell}}-\textcolor{blue}{V^{\text{r}}_{x,i+1,\ell}})=0$
+on every leg. $\textcolor{brown}{\mathbf{Z}_B}=0$ has every such mode; a
+singular nonzero $\textcolor{brown}{\mathbf{Z}_B}$ has some. A mode is harmless
+when the network determines its current. It is **not** when the current is
+invisible at the terminals, and that depends on the connection, not on
+$\textcolor{brown}{\mathbf{Z}_B}$ alone:
+
+- between two `DELTA` windings, the mode can circulate equally in all three
+  legs. Around a delta the coil voltages sum to zero and a delta's terminals
+  see only differences of its coil currents, so that circulation changes no
+  voltage and no terminal current. An ideal delta–delta unit is the simplest
+  case. A wye–delta–delta unit with
+  $(x_{12},x_{13},x_{23})=(1,1,0)\ \Omega$ on equal coil voltages is another:
+  $\textcolor{brown}{\mathbf{Z}_B}=\textcolor{brown}{j}\bigl[\begin{smallmatrix}1&1\\1&1\end{smallmatrix}\bigr]$,
+  the two deltas are rigidly coupled to each other, and current can circulate
+  between them although the unit as a whole has leakage;
+- between two wye windings, or a wye and a delta, the same mode is visible at
+  the wye terminals and the network sets it.
+
+A singular $\textcolor{brown}{\mathbf{Z}_B}$ therefore neither proves nor rules
+out an undetermined current; see
 [Lossless and degenerate cases](edge_cases.md#An-ideal-delta–delta-unit).
 
 ## 5. Inequality constraints
@@ -173,9 +196,11 @@ $\textcolor{blue}{J_{x,k,\ell}}$, implied by its circle.
 ## Implementation in BMOPFTools
 
 `_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`, independent of
-the two-winding builders. With $\textcolor{brown}{\mathbf{Z}_B}=0$ each voltage
-row is registered with the ideal-loop check, so an ideal delta–delta unit, or
-ideal units in parallel, raise `E.INT.IDEAL_LOOP` at model build. It is validated against OpenDSS three- and
+the two-winding builders. The exact voltage relation
+of every real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ is
+registered with the ideal-loop check on every leg. A relation that is already
+implied (two delta windings coupled without leakage, or ideal units in
+parallel) raises `E.INT.IDEAL_LOOP` at model build. It is validated against OpenDSS three- and
 four-winding solves, including `Dyn` and `Dyyn` configurations. With
 winding-local power bases the referred currents carry the ratio
 $S_k/S_1$, which is one in SI and system-base per unit.

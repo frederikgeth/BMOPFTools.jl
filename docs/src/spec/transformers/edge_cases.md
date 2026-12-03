@@ -22,12 +22,17 @@ or about a missing reference.
 | both leakages of a two-coil leg | ideal ratio $\textcolor{blue}{V^{\text{fr}}}=\textcolor{red}{N}\textcolor{blue}{V^{\text{to}}}$ | **no** |
 | center-tap HV arm $\textcolor{brown}{Z_1}$ | no shared HV drop; legs independent | yes |
 | center-tap LV arm $\textcolor{brown}{Z_2}$ | half-windings rigidly coupled, $\textcolor{blue}{u_1}=\textcolor{blue}{u_2}$ | **no**, even with $\textcolor{brown}{Z_1}\neq0$ |
+| center-tap star with $\textcolor{brown}{Z_1}/\textcolor{red}{N_0}^2+\textcolor{brown}{Z_2}/2=0$ (nothing is zero) | full secondary rigidly coupled, $\textcolor{blue}{u_1}+\textcolor{blue}{u_2}=2\textcolor{blue}{U^{\text{hv}}}/\textcolor{red}{N}$ | **no**, although both arms are nonzero |
 | all n-winding leakage, $\textcolor{brown}{\mathbf{Z}_B}=0$ | all referred coil voltages equal | **no** |
-| $\textcolor{brown}{\mathbf{Z}_B}$ singular but nonzero | some windings rigidly coupled | **no** |
+| $\textcolor{brown}{\mathbf{Z}_B}$ singular but nonzero | some combination of windings rigidly coupled | **no** |
 | all leakage of a regulating pair | ideal ratio; at ratio one, a zero-impedance connection | **no** |
 | resistances only ($R=0$, $X\neq0$) | lossless, not ideal; ordinary model | yes |
 | no-load shunt $\textcolor{brown}{Y_0}$ | terminal current equals coil current | unaffected |
 | neutral grounding $\textcolor{brown}{y^{\text{n}}}$ (absent) | no internal earth path at that neutral | unaffected |
+
+The center-tap star and the singular $\textcolor{brown}{\mathbf{Z}_B}$ show
+that the admittance form can be lost with **no element equal to zero**: what
+matters is whether some pattern of currents causes no leakage drop.
 
 "No admittance form" means the device has no $\textcolor{brown}{\mathbf{Y}}$
 with $\textcolor{blue}{\mathbf{I}}=\textcolor{brown}{\mathbf{Y}}\textcolor{blue}{\mathbf{U}}$:
@@ -115,10 +120,22 @@ subtype combination that is not well posed in isolation: its terminal behavior
 is determined, its coil currents are not. Any leakage, however small, removes
 the ambiguity.
 
+The same happens whenever two delta windings on the same legs are coupled
+without leakage **between them**, even if the unit as a whole has leakage. A
+wye–delta–delta unit with pairwise reactances
+$(x_{12},x_{13},x_{23})=(1,1,0)\ \Omega$ on equal coil voltages has leakage from
+the wye to each delta and none between the deltas: a current can circulate
+through the two deltas, equal and opposite in ampere-turns, without any drop
+and without appearing at any terminal. The general criterion is on the
+[n-winding page](n_winding.md#Lossless-limit): a zero-leakage current mode
+that is invisible at the terminals. A singular
+$\textcolor{brown}{\mathbf{Z}_B}$ alone neither proves nor rules it out.
+
 ### An unloaded unit with a floating neutral
 
 Take a wye–wye bank with **no** no-load shunt, an unearthed from-side neutral
-terminal and nothing connected to the to side. All coil currents are zero, so
+terminal that no other device is connected to, and nothing connected to the to
+side. All coil currents are zero, so
 the neutral's current balance holds for **any** neutral voltage: the neutral
 voltage is undetermined, with or without leakage.
 
@@ -153,13 +170,19 @@ zero-sequence load current has no path at all.
 | Situation | Where it is caught | Code |
 |---|---|---|
 | an isolating transformer with zero leakage reactance (informational: well posed on its own) | validation | `I.DOM.XFMR_IDEAL` |
-| ideal transformer row implied by other ideal elements or fixed voltages | validation for `single_phase`; model build for every subtype | `E.INT.IDEAL_LOOP` |
-| ideal delta–delta `n_winding` unit (circulating current undetermined) | model build | `E.INT.IDEAL_LOOP` |
+| ideal `single_phase` row implied by other ideal elements or fixed voltages | validation and model build | `E.INT.IDEAL_LOOP` |
+| the same for `wye_delta`, `delta_wye` and the regulator subtypes, at a fixed tap | model build | `E.INT.IDEAL_LOOP` |
+| `center_tap` at a fixed tap: both arms zero, the LV arm zero, or the singular star, in parallel with another ideal path | model build | `E.INT.IDEAL_LOOP` |
+| `n_winding`: a real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ whose voltage relation is already implied (two delta windings coupled without leakage; ideal units in parallel) | model build | `E.INT.IDEAL_LOOP` |
 | n-winding reactances not physically realizable | validation | `W.DOM.XFMR_X_NOT_PSD` |
 | downstream neutral of an open-delta bank with no explicit path | provenance analysis | `E.PROV.FLOATING_NEUTRAL` |
 
-The unloaded floating-neutral case and a missing ground reference have no
-row in this table.
+The check is **sufficient, at model build, for the rows listed**; it is not a
+general test of well-posedness. It does not cover a free tap (a ratio that is a
+decision variable is not a structural relation), zero-leakage modes of
+$\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
+the neutral bonds of regulators (parallel bonds, or a bond between two earthed
+neutrals), the unloaded floating-neutral case, or a missing ground reference.
 
 The admittance exporters (`transformer_yprim`, `nwinding_yprim`) are the one
 place that inverts a leakage, so they reject ideal couplings; `ybus_augmented`

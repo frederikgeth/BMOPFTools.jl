@@ -1680,7 +1680,7 @@
         },
         "regulator_type": {
             "type": "string",
-            "description": "ANSI step-voltage-regulator connection: A (series winding on the regulated/output side; n_eff = 1/tap_ratio) or B (series winding on the source side, standard SVR; n_eff = tap_ratio)",
+            "description": "ANSI step-voltage-regulator connection: A (common winding across the source, series winding on the regulated/output side; n_eff = tap_ratio) or B (common winding across the regulated side, series winding on the source side, standard SVR; n_eff = 1/tap_ratio), with V_from = n_eff * V_to",
             "enum": ["A", "B"]
         },
         "open_delta_connection_type": {
@@ -1749,7 +1749,7 @@
                     },
                     "tap_ratio": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Regulation ratio (regulated/source), e.g. in [0.9, 1.1]. Default 1.0. Start value when free."
+                        "description": "Regulation ratio, e.g. in [0.9, 1.1]: regulated/source voltage for regulator_type B, source/regulated for type A. Default 1.0. Start value when free."
                     },
                     "tap_ratio_min": {
                         "$ref": "#/$defs/nonnegative_number",

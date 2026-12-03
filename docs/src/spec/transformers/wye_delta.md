@@ -24,6 +24,7 @@ An entry under `transformer.wye_delta`.
 | `r/x_series_to` | number | Ω | | delta leakage, delta-side **per-phase equivalent** ohms |
 | `r_series`, `x_series` | number | Ω | | legacy lumped leakage, read as the wye coil's (`r/x_series_from`) with zero delta leakage |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance: the sum over the three delta coils, each carrying one third, at phase-to-phase voltage |
+| `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of winding 1 (wye) or 2 (delta); see [Foundations §4](index.md#4.-Loss-elements) |
 | `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the wye neutral (delta side: rejected) |
 | `tap`, `tap_min`, `tap_max` | number | – | | tap multiplier on the wye (from) winding |
 | `i_max_from`, `i_max_to` | number[] | A | | limits indexed by terminal-map position |
@@ -128,9 +129,12 @@ $\textcolor{brown}{Y_{0,x}}/3$ across the delta coils.
   so the delta side passes no zero-sequence current. A zero-sequence wye current
   (possible only with a wye neutral or a grounded star point) circulates inside
   the delta.
-- **Phase shift.** For a positive-sequence set the equations give delta-side
-  phase voltages that lag the wye-side ones by 30°, because
+- **Phase shift.** The **ideal transformation** displaces a positive-sequence
+  set by 30°, the delta-side phase voltages lagging the wye-side ones, because
   $\textcolor{blue}{U_{j,k}}-\textcolor{blue}{U_{j,k^+}}=\sqrt3\,\textcolor{blue}{U_{j,k}}\angle 30°$.
+  For a negative-sequence set the displacement is 30° leading. Under load the
+  leakage drop adds its own angle to the terminal voltages, so the measured
+  displacement of a loaded unit is not exactly 30°.
 
 ### Lossless limit
 
@@ -146,8 +150,11 @@ network, and a delta side with no other ground reference leaves it
 undetermined (see [Lossless and degenerate cases](edge_cases.md)). This holds
 with leakage too: no delta winding ever references ground.
 
-**Ungrounded wye.** With a neutral terminal that is not earthed, the neutral
-current is zero, so $\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=0$. Summing the
+**Ungrounded wye.** Suppose the wye neutral terminal is not earthed **and
+nothing else injects current into it**: no load, line or other winding is
+connected to that terminal. Then $\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=0$.
+(An unearthed neutral that another device shares can carry current, and the
+result below does not hold for it.) Summing the
 three voltage rows, whose left sides add to zero around the delta, then gives
 $\textcolor{red}{n^{\text{eff}}}\sum_k\textcolor{blue}{V^{\text{w}}_{x,k}}=\textcolor{brown}{Z^{\text{eff}}_x}\sum_k\textcolor{blue}{J^{\text{w}}_{x,k}}=0$:
 the delta holds the wye neutral at the centroid of the three phase voltages,

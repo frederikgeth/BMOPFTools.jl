@@ -15,7 +15,7 @@
 # and referred coil voltages `V_k^r = U_k / N_k`:
 #
 #   Ampere-turn (ideal core):   Σ_k N_k I_k = 0
-#   Leakage (i = 1..n-1):       V_1^r − V_{i+1}^r = Σ_{j=1}^{n-1} ZB[i,j] I_{j+1}^r
+#   Leakage (i = 1..n-1):       V_1^r − V_{i+1}^r = −Σ_{j=1}^{n-1} ZB[i,j] I_{j+1}^r
 #
 # The per-leg leakage/ampere-turn structure is identical for WYE and DELTA; only
 # the coil↔terminal incidence differs. The coil voltage U_k is phase-to-neutral
@@ -157,7 +157,22 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
                 (vr[(w.bus, phs[pk])], neu === nothing ? nothing : vr[(w.bus, neu)])
             end
         end
-        ideal_unit = all(iszero, ZB)
+        # Zero-leakage current modes. A real vector w with Z_B·w = 0 is a pattern
+        # of referred currents that causes no leakage drop, and (Z_B symmetric)
+        # the same w gives an exact voltage relation per leg,
+        #   Σ_i w_i (V_1^r − V_{i+1}^r) = 0.
+        # Z_B = 0 is the fully ideal unit (every w); a singular nonzero Z_B has
+        # some. Each relation is recorded with the shared ideal-row detector, so
+        # a dependent one is rejected (E.INT.IDEAL_LOOP) instead of leaving a
+        # current to the solver: ideal units in parallel, or one unit whose own
+        # rows are dependent because the mode circulates between two delta
+        # windings (the coil voltages around a delta sum to zero). A singular
+        # Z_B alone proves nothing either way; the row test decides.
+        ideal_modes = if all(iszero, ZB)
+            Matrix{Float64}(LinearAlgebra.I, n - 1, n - 1)
+        else
+            LinearAlgebra.nullspace(vcat(real.(ZB), imag.(ZB)); rtol=1e-10)
+        end
 
         for pk in 1:nph
             # Referred winding currents in winding-1 current coordinates:
@@ -178,21 +193,25 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
             # Leakage: V_1^r − V_{i+1}^r = −Σ_j ZB[i,j] I_{j+1}^r  (i = 1..n-1).
             # The minus sign is the current-into-element convention (derived from
             # the equivalent star form U_j − N_j V_core = Z_j I_j).
+            for m in axes(ideal_modes, 2)
+                w = ideal_modes[:, m]
+                terms = Any[]
+                addcoil(k, coefficient) = begin
+                    iszero(coefficient) && return
+                    p, q = coil_voltage_refs(k, pk)
+                    push!(terms, (p, coefficient))
+                    q === nothing || push!(terms, (q, -coefficient))
+                end
+                addcoil(1, sum(w))
+                for i in 1:n-1
+                    addcoil(i + 1, -w[i] / N[i+1])
+                end
+                _record_ideal_coupling_row!(model,
+                    "Transformer '$tid' leg $pk", terms)
+            end
+
             u1r, u1i = upn(1, pk)                      # V_1^r (N_1 = 1)
             for i in 1:n-1
-                # An ideal unit (Z_B = 0) states exact voltage relations. Record
-                # each with the shared ideal-row detector so a dependent row is
-                # rejected (E.INT.IDEAL_LOOP) instead of leaving a current to the
-                # solver: parallel ideal units, or one ideal unit whose own rows
-                # are dependent, such as a delta-delta pair (the three coil rows
-                # sum to zero, so the circulating current is undetermined).
-                if ideal_unit
-                    p1, q1 = coil_voltage_refs(1, pk)
-                    pk2, qk2 = coil_voltage_refs(i + 1, pk)
-                    _record_ideal_transformer_row!(model,
-                        "Transformer '$tid' winding $(i + 1) leg $pk",
-                        p1, q1, pk2, qk2, 1.0 / N[i+1])
-                end
                 uir, uii = upn(i + 1, pk)
                 lhs_r = @expression(model, u1r - uir / N[i+1])
                 lhs_i = @expression(model, u1i - uii / N[i+1])

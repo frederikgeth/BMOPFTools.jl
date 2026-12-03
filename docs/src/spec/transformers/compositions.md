@@ -85,7 +85,11 @@ A wye–wye–delta or wye–delta–delta service transformer is one
 [`n_winding`](n_winding.md) object with three windings and the three pairwise
 short-circuit reactances `x_sc["1_2"]`, `x_sc["1_3"]`, `x_sc["2_3"]`. Pairwise
 data must be used as given; a chain of two-winding transformers does not
-reproduce it. A delta tertiary with nothing connected still matters: it lets
+reproduce it. With two delta windings the pairwise data must include leakage
+**between the deltas** ($x_{23}>0$ for wye–delta–delta); without it a current
+can circulate between them undetermined (see
+[the zero-leakage modes](n_winding.md#Lossless-limit)). A delta tertiary with
+nothing connected still matters: it lets
 zero-sequence current circulate and holds an unearthed wye neutral in place
 (see the [ungrounded wye](wye_delta.md#Lossless-limit)). It needs a bus of its
 own, with a ground reference on one terminal or through the rest of the case.
@@ -101,5 +105,5 @@ fixed large ratio or a tertiary. They are listed as
 ## Implementation in BMOPFTools
 
 `test/transformer_spec_equations_tests.jl` solves a delta–delta `n_winding`
-unit and an open wye–open delta pair of `single_phase` units and checks the
-relations on this page.
+unit, a wye–delta–delta unit and an open wye–open delta pair of `single_phase`
+units and checks the relations on this page.

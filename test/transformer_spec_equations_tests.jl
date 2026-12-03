@@ -383,4 +383,185 @@ end
             @test abs(_spec_v(r, "src", string(s)) - _spec_v(r, "reg", string(s))) < 1e-5
         end
     end
+
+    @testset "center_tap singular star (center_tap.md, lossless limit)" begin
+        # Passive, lossless data on the realizability boundary: a negative HV arm
+        # that cancels the two LV arms in parallel, Z1/N0² + Z2/2 = 0. The star's
+        # arm admittances sum to zero, so no admittance exists; the
+        # current-voltage equations stay finite.
+        for tau in (1.0, 1.06)
+            net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+            N0 = x["v_nom_from"] / x["v_nom_to"]; z1 = -2.0im; z2 = 1.0im
+            @test z1 / N0^2 + z2 / 2 == 0
+            _spec_set_leakage!(x, z1, z2); x["tap"] = tau
+            r = _spec_solve(net)
+            N = N0 * tau
+            Uhv = _spec_v(r, "f", "p") - _spec_v(r, "f", "n")
+            u1 = _spec_v(r, "t", "x1") - _spec_v(r, "t", "n")
+            u2 = _spec_v(r, "t", "n") - _spec_v(r, "t", "x2")
+            Is = _spec_i(r, "tx", "fr", 1)
+            J1 = _spec_i(r, "tx", "to", 1); I2 = _spec_i(r, "tx", "to", 3)
+            @test all(isfinite, (real(u1), imag(u1), real(Is), imag(Is)))
+            @test abs(u1 + u2 - 2Uhv / N) < 1e-8 * abs(Uhv)          # rigid coupling
+            @test abs(Uhv - N * u1 - (tau^2 * z1 * Is - N * z2 * J1)) < 1e-8 * abs(Uhv)
+            @test abs(Uhv - N * u2 - (tau^2 * z1 * Is + N * z2 * I2)) < 1e-8 * abs(Uhv)
+            @test abs(u1 - u2) > 1e-6 * abs(u1)       # the legs still differ under load
+        end
+    end
+
+    @testset "ideal couplings in parallel are rejected (edge_cases.md §4)" begin
+        rejected(net) = try
+            solve_pf(net; per_unit=false, solver_options=_SPEC_TOL); false
+        catch e
+            e isa ArgumentError && occursin("E.INT.IDEAL_LOOP", sprint(showerror, e))
+        end
+        # center_tap: both arms zero, the LV arm zero, the singular star.
+        for (z1, z2) in ((0.0im, 0.0im), (0.1 + 0.08im, 0.0im), (-2.0im, 1.0im))
+            net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+            _spec_set_leakage!(x, z1, z2); x["tap"] = 1.0
+            _spec_solve(deepcopy(net))                 # one unit is well posed
+            net["transformer"]["center_tap"]["tx2"] = deepcopy(x)
+            @test rejected(net)                        # two in parallel are not
+        end
+        # A leaky pair in parallel shares by its impedances and solves.
+        net = _spec_case("center_tap")
+        net["transformer"]["center_tap"]["tx2"] = deepcopy(net["transformer"]["center_tap"]["tx"])
+        _spec_solve(net)
+
+        # n_winding wye-delta-delta. x = (1, 1, 0): leakage from the wye to each
+        # delta, none between the deltas. Z_B is singular and nonzero, and a
+        # current can circulate between the deltas unseen at any terminal.
+        function ydd(x23)
+            net = _spec_case("delta_wye"); pop!(net["transformer"], "delta_wye")
+            net["bus"]["m"] = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            for b in ("d2", "d3")
+                net["bus"][b] = Dict{String,Any}("terminal_names" => ["a", "b", "c"],
+                    "perfectly_grounded_terminals" => ["c"])
+            end
+            src = net["voltage_source"]["s"]; src["bus"] = "m"; src["v_magnitude"] = fill(200.0, 3)
+            for (l, b) in (("l1", "d2"), ("l2", "d3"), ("l3", "d2"))
+                net["load"][l]["bus"] = b; net["load"][l]["terminal_map"] = ["a", "b"]
+            end
+            ws = Dict{String,Any}[Dict{String,Any}("bus" => "m",
+                "terminal_map" => ["a", "b", "c", "n"], "v_nom" => 200.0, "configuration" => "WYE")]
+            for b in ("d2", "d3")
+                push!(ws, Dict{String,Any}("bus" => b, "terminal_map" => ["a", "b", "c"],
+                    "v_nom" => 200.0, "configuration" => "DELTA", "delta_roll" => 1))
+            end
+            net["transformer"]["n_winding"] = Dict{String,Any}("tx" => Dict{String,Any}(
+                "windings" => ws, "s_rating" => 1e4,
+                "x_sc" => Dict{String,Any}("1_2" => 1.0, "1_3" => 1.0, "2_3" => x23)))
+            net
+        end
+        @test rejected(ydd(0.0))
+        _spec_solve(ydd(0.5))        # leakage between the deltas: well posed
+        # A singular Z_B is not in itself a defect: the same (1, 1, 0) data on
+        # wye-wye-wye couples two wye windings rigidly, and the network sets
+        # their currents.
+        net = ydd(0.0)
+        for (k, b) in ((2, "d2"), (3, "d3"))
+            net["bus"][b] = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                "perfectly_grounded_terminals" => ["n"])
+            w = net["transformer"]["n_winding"]["tx"]["windings"][k]
+            w["terminal_map"] = ["a", "b", "c", "n"]; w["configuration"] = "WYE"; delete!(w, "delta_roll")
+        end
+        for l in values(net["load"]); l["terminal_map"] = ["a", "n"]; end
+        _spec_solve(net)
+    end
+
+    @testset "explicit no_load_shunt (index.md §4)" begin
+        # Per coil of the selected winding. On a center-tap unit, winding 3 is
+        # the second half-winding, t_n to t_2.
+        y = 2e-3 - 3e-3im
+        net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+        x["no_load_shunt"] = Dict{String,Any}("winding" => 3, "g" => real(y), "b" => imag(y))
+        net = parse_bmopf(JSON3.write(net); from_string=true)
+        r = _spec_solve(net)
+        u2 = _spec_v(r, "t", "n") - _spec_v(r, "t", "x2")
+        I2 = _spec_i(r, "tx", "to", 3); Il2 = _spec_iload(r, "l2", "x2")
+        # KCL at t_2: the transformer current excludes the excitation, which is
+        # a separate bus shunt drawing y·u2 from t_n to t_2.
+        @test abs(I2 - y * u2 + Il2) < 1e-7 * abs(Il2)
+        # Both representations together are rejected.
+        bad = _spec_case("center_tap")
+        xb = bad["transformer"]["center_tap"]["tx"]
+        xb["no_load_shunt"] = Dict{String,Any}("winding" => 2, "g" => 1e-3, "b" => 0.0)
+        xb["g_no_load"] = 1e-3
+        @test_throws ArgumentError parse_bmopf(JSON3.write(bad); from_string=true)
+    end
+
+    @testset "polarity and coil pairing (single_phase.md §1)" begin
+        base = _spec_case("single_phase"); xb = base["transformer"]["single_phase"]["tx"]
+        _spec_set_leakage!(xb, 0.0im, 0.0im); xb["tap"] = 1.0
+        vto(net) = (r = _spec_solve(net); _spec_v(r, "t", "p") - _spec_v(r, "t", "n"))
+        ref = vto(deepcopy(base))
+        # A neutral-referenced coil has one orientation: [p, n] and [n, p] agree.
+        swapped = deepcopy(base)
+        swapped["transformer"]["single_phase"]["tx"]["terminal_map_to"] = ["n", "p"]
+        @test vto(swapped) ≈ ref rtol=1e-8
+        # Unequal coil counts are rejected, not truncated.
+        bad = deepcopy(base)
+        bad["bus"]["t"]["terminal_names"] = ["p", "q", "n"]
+        bad["transformer"]["single_phase"]["tx"]["terminal_map_to"] = ["p", "q", "n"]
+        @test_throws ArgumentError solve_pf(bad; per_unit=false, solver_options=_SPEC_TOL)
+    end
+
+    @testset "wye regulator bank with one neutral bond (single_phase_autotransformer.md)" begin
+        function bank(to_maps)
+            net = Dict{String,Any}(
+                "bus" => Dict{String,Any}(
+                    "src" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
+                        "perfectly_grounded_terminals" => ["n"]),
+                    "reg" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
+                        "perfectly_grounded_terminals" => String[])),
+                "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src",
+                    "terminal_map" => ["1", "2", "3"], "v_magnitude" => fill(2400.0, 3),
+                    "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+                "load" => Dict{String,Any}("l$k" => Dict{String,Any}("bus" => "reg",
+                    "terminal_map" => [string(k), "n"], "configuration" => "SINGLE_PHASE",
+                    "model" => "constant_power", "p_nom" => [20e3 * k], "q_nom" => [5e3 * k])
+                    for k in 1:3),
+                "transformer" => Dict{String,Any}("single_phase_autotransformer" =>
+                    Dict{String,Any}("r$k" => Dict{String,Any}("bus_from" => "src",
+                        "bus_to" => "reg", "terminal_map_from" => [string(k), "n"],
+                        "terminal_map_to" => to_maps[k], "tap_ratio" => 1.0 + 0.02k,
+                        "regulator_type" => "B", "s_rating" => 500e3) for k in 1:3)))
+            net
+        end
+        # Three full bonds are three ideal conductors in parallel: only the sum
+        # of the three bond currents is determined. The engine does not detect
+        # this; the terminal voltages are still unique.
+        r3 = _spec_solve(bank([["1", "n"], ["2", "n"], ["3", "n"]]))
+        # One bond: well posed, and each phase is regulated by its own ratio.
+        r = _spec_solve(bank([["1", "n"], ["2"], ["3"]]))
+        @test abs(_spec_v(r, "reg", "n")) < 1e-6
+        for k in 1:3
+            Vfr = _spec_v(r, "src", string(k)) - _spec_v(r, "src", "n")
+            Vto = _spec_v(r, "reg", string(k)) - _spec_v(r, "reg", "n")
+            @test Vto ≈ (1.0 + 0.02k) * Vfr rtol=1e-8
+            @test _spec_v(r3, "reg", string(k)) ≈ _spec_v(r, "reg", string(k)) rtol=1e-7
+        end
+    end
+
+    @testset "power balance (index.md §4)" begin
+        # Σ_t U_t·conj(I_t) = Σ Z|J|² + Σ conj(Y0)|V|² for a single-phase pair,
+        # with and without resistance: lossless means zero active dissipation.
+        for (zfr, zto, y0) in ((0.1 + 0.08im, 0.025 + 0.02im, 2e-3 - 3e-3im),
+                               (0.08im, 0.02im, -3e-3im), (0.0im, 0.0im, 2e-3 + 0.0im))
+            net = _spec_case("single_phase"); x = net["transformer"]["single_phase"]["tx"]
+            _spec_set_leakage!(x, zfr, zto); tau = 1.06
+            x["tap"] = tau; x["g_no_load"] = real(y0); x["b_no_load"] = imag(y0)
+            r = _spec_solve(net)
+            Vfr = _spec_v(r, "f", "p") - _spec_v(r, "f", "n")
+            Vto = _spec_v(r, "t", "p") - _spec_v(r, "t", "n")
+            Jfr = _spec_i(r, "tx", "fr", 1); Jto = _spec_i(r, "tx", "to", 1)
+            S = Vfr * conj(Jfr) + Vto * conj(Jto + y0 * Vto)
+            rhs = tau^2 * zfr * abs2(Jfr) + zto * abs2(Jto) + conj(y0) * abs2(Vto)
+            @test abs(S - rhs) < 1e-8 * abs(Vfr * Jfr)
+            real(zfr) == 0 && real(zto) == 0 && real(y0) == 0 &&
+                @test abs(real(S)) < 1e-8 * abs(Vfr * Jfr)      # lossless device
+            zfr == 0 && zto == 0 && @test real(S) > 0            # ideal coupling, core loss
+        end
+    end
 end

@@ -30,6 +30,7 @@ An entry under `transformer.single_phase_autotransformer`.
 | `regulator_type` | string | – | | `"B"` (default, standard) or `"A"` |
 | `r/x_series_from`, `r/x_series_to` | number | Ω | | equivalent leakage, from- and to-side ohms |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance across the from (source-side) terminals |
+| `no_load_shunt` | object | – | | alternative: `{winding, g, b}` on winding 1 (from) or 2 (to); see [Foundations §4](index.md#4.-Loss-elements) |
 | `s_rating` | number | VA | | through rating |
 | `i_max_from`, `i_max_to` | number[] | A | | first entry used |
 
@@ -119,7 +120,8 @@ above, with the two coils eliminated. Three consequences follow.
   terminals for both types. That is where the common coil sits for type A. For
   type B the common coil is on the regulated side, so the from-side placement
   moves the shunt across the ratio and the leakage: exact for an ideal unit at
-  $\textcolor{red}{a_x}=1$, an approximation otherwise.
+  $\textcolor{red}{a_x}=1$, an approximation otherwise. `no_load_shunt` with
+  `winding = 2` places it on the regulated side.
 - **Leakage.** The series-coil leakage physically grows with the turns in use.
   The model keeps the equivalent leakages
   $\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$
@@ -154,6 +156,35 @@ Each coil returns at its own reference terminal and the bond carries what passes
 between the buses on the shared conductor. If only one side lists a reference
 terminal, both returns close there and there is no bond variable. The four
 terminal currents sum to zero.
+
+### Wye-connected bank
+
+Three line-to-neutral regulators on a four-wire feeder share **one** neutral
+conductor. Writing all three units with `[phase, neutral]` on both sides
+states the bond $\textcolor{blue}{U_{i,n}}=\textcolor{blue}{U_{j,n}}$ three
+times: three ideal conductors in parallel between the same two terminals. The
+terminal voltages and the total neutral through-current are still unique, but
+the three bond currents are determined only in total; how the total divides
+between them is arbitrary (see the
+[ideal-loop rule](edge_cases.md#Ideal-elements-in-a-loop)).
+
+A bank needs **one** neutral bond. The supported construction applies where the
+source-side neutral is solidly earthed, as at a substation:
+
+| Unit | `terminal_map_from` | `terminal_map_to` |
+|---|---|---|
+| phase 1 | `[1, n]` | `[1, n]` (carries the bond) |
+| phase 2 | `[2, n]` | `[2]` |
+| phase 3 | `[3, n]` | `[3]` |
+
+A to map without a neutral is a coil to ground. Because the one bond holds the
+regulated neutral at the earthed source neutral, that coil sees the same
+voltage as a phase-to-neutral coil, and its return closes at the from-side
+neutral, which the bond joins to the regulated neutral. The regulated-side
+neutral terminal must not be perfectly grounded as well, since the bond would
+then lie between two earthed terminals. If the shared neutral is **not** at
+earth potential, a to coil referenced to ground is a different circuit, and
+the three-unit bank has no supported encoding.
 
 ### Lossless limit
 
@@ -192,5 +223,7 @@ $\textcolor{blue}{J^{\text{fr}}_x}$, implied by their circles.
 ## Implementation in BMOPFTools
 
 `_add_autotransformer!` with the shared `_add_regulating_winding!`. The bond
+is not registered with the ideal-loop check, so three units with three bonds
+build and solve; their individual bond currents are then not meaningful. The bond
 current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself.

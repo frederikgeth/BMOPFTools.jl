@@ -26,6 +26,7 @@ center-tap meanings:
 | `r_series_from`, `x_series_from` | number | Ω | | HV star arm $\textcolor{brown}{Z_{1,x}}$, HV ohms |
 | `r_series_to`, `x_series_to` | number | Ω | | star arm of **each** LV half-winding $\textcolor{brown}{Z_{2,x}}$, LV ohms |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance, entirely across leg 1 $(t_1,t_n)$ |
+| `no_load_shunt` | object | – | | alternative: `{winding, g, b}` with winding 1 (HV coil), 2 (leg 1) or 3 (leg 2); see [Foundations §4](index.md#4.-Loss-elements) |
 | `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the HV return terminal |
 | `r_neutral_to`, `x_neutral_to` | number | Ω | | internal grounding of the center tap |
 | `tap`, `tap_min`, `tap_max` | number | – | | HV tap multiplier; free when `tap_min < tap_max` |
@@ -58,9 +59,12 @@ each converted to ohms on its own side's base. The HV arm can be zero
 ($X_{LT}=2X_{HL}$) or negative ($X_{LT}>2X_{HL}$, for example with interleaved
 half-windings); a negative arm is not unphysical. The LV arm is zero only when
 the half-windings have no leakage between them, $X_{LT}=0$. A unit with
-$X_{HL}\neq X_{HT}$ has unequal LV arms and is outside this subtype; it is an
-[`n_winding`](n_winding.md) unit with three single-coil windings. Storing the
-full $X_{HL}$ on the HV side with no LV leakage drops the leg-to-leg leakage.
+$X_{HL}\neq X_{HT}$ has unequal LV arms and is outside this subtype. It is
+**not** expressible as an [`n_winding`](n_winding.md) unit either: that needs
+the second half-winding as a coil dotted at the shared neutral, and an
+`n_winding` wye coil is always oriented phase minus neutral. Such a unit is
+currently unsupported. Storing the full $X_{HL}$ on the HV side with no LV
+leakage drops the leg-to-leg leakage.
 
 ## 2. Input symbols
 
@@ -182,7 +186,22 @@ current and spreads the leg voltages apart under unbalanced load.
 | $\textcolor{brown}{Z_{1,x}}=0$ | no shared HV drop: each leg voltage depends only on its own arm current, $\textcolor{red}{N}\textcolor{blue}{u_{1,x}}=\textcolor{blue}{U^{\text{hv}}_x}+\textcolor{red}{N}\textcolor{brown}{Z_{2,x}}\textcolor{blue}{J_{1,x}}$ |
 | $\textcolor{brown}{Z_{2,x}}=0$ | the half-windings are ideally coupled to each other: $\textcolor{blue}{u_{1,x}}=\textcolor{blue}{u_{2,x}}$ under any load, although the HV arm still drops voltage. There is no admittance form even with $\textcolor{brown}{Z_{1,x}}\neq0$ |
 | both zero | ideal: $\textcolor{blue}{U^{\text{hv}}_x}=\textcolor{red}{N}\textcolor{blue}{u_{1,x}}=\textcolor{red}{N}\textcolor{blue}{u_{2,x}}$ |
+| $\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}/\textcolor{red}{N}^2+\textcolor{brown}{Z_{2,x}}/2=0$ | the full secondary is rigidly coupled to the HV coil: $\textcolor{blue}{u_{1,x}}+\textcolor{blue}{u_{2,x}}=2\textcolor{blue}{U^{\text{hv}}_x}/\textcolor{red}{N}$. No admittance form, although both arms are nonzero |
 | $\textcolor{brown}{Y_{0,x}}=0$ | $\textcolor{blue}{I_{1,x}}=\textcolor{blue}{J_{1,x}}$ |
+
+The last row is a **negative** HV arm that cancels the two LV arms in
+parallel, so the short-circuit impedance from the HV coil to the two legs in
+parallel is zero. Adding the two leg equations and using the ampere-turn
+balance gives
+$\textcolor{red}{N}(\textcolor{blue}{u_{1,x}}+\textcolor{blue}{u_{2,x}})-2\textcolor{blue}{U^{\text{hv}}_x}
+=-2\bigl(\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}+\textcolor{red}{N}^2\textcolor{brown}{Z_{2,x}}/2\bigr)\textcolor{blue}{I_{s,x}}$,
+which is zero at this boundary whatever the load. It is passive data: with
+$\textcolor{red}{N}=2$, $\textcolor{brown}{Z_{1,x}}=-2\textcolor{brown}{j}\ \Omega$
+and $\textcolor{brown}{Z_{2,x}}=\textcolor{brown}{j}\ \Omega$, the pairwise
+reactances on the LV base are $(0.5,\,0.5,\,2)\ \Omega$, exactly on the
+realizability boundary of [`n_winding`](n_winding.md#4.-Equality-constraints).
+The current–voltage equations above stay finite there; an admittance built by
+inverting the star does not exist.
 
 An exactly zero arm is legitimate data. $X_{LT}=2X_{HL}$ gives
 $\textcolor{red}{X_{1}}=0$ with nonzero LV arms. $\textcolor{red}{X_{2}}=0$
@@ -216,9 +235,13 @@ implied by the circles above.
 
 ## Implementation in BMOPFTools
 
-`_add_center_tap_transformer!` has two equivalent stamps. With a fixed tap and
-both arms nonzero it stamps the 5×5 primitive admittance built from the same
-star, which matches OpenDSS's `Yprim` to machine precision. A free tap, or
-either arm equal to zero, switches to the eliminated form above, which needs no
-inversion. Both stamps expose the same terminal-current variables, so ratings
-and results do not depend on the path taken.
+`_add_center_tap_transformer!` has two equivalent stamps. With a fixed tap,
+both arms nonzero and a star whose arm admittances do not sum to (nearly) zero,
+it stamps the 5×5 primitive admittance built from the same star, which matches
+OpenDSS's `Yprim` to machine precision. A free tap, either arm equal to zero,
+or the singular star of the last row of the lossless table switches to the
+eliminated form above, which needs no inversion. Both stamps expose the same
+terminal-current variables, so ratings and results do not depend on the path
+taken. At a fixed tap the exact voltage relations of the lossless table (both
+arms zero, the LV arm zero, the singular star) are registered with the
+ideal-loop check, so such units in parallel raise `E.INT.IDEAL_LOOP`.

@@ -21,6 +21,7 @@ An entry under `transformer.single_phase`, keyed by its ID $x$.
 | `r_series_from`, `x_series_from` | number | Ω | | From-coil leakage, from-side ohms |
 | `r_series_to`, `x_series_to` | number | Ω | | To-coil leakage, to-side ohms |
 | `g_no_load`, `b_no_load` | number | S | | No-load admittance: the sum over the to coils, each coil carrying an equal share |
+| `no_load_shunt` | object | – | | Alternative: `{winding, g, b}`, per coil of winding 1 (from) or 2 (to); see [Foundations §4](index.md#4.-Loss-elements) |
 | `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | | Internal neutral grounding of that side |
 | `tap`, `tap_min`, `tap_max` | number | – | | From-side tap multiplier; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | Current limits, indexed by coil pair |
@@ -29,7 +30,10 @@ An entry under `transformer.single_phase`, keyed by its ID $x$.
 neutral terminal $n$, coil $k$ spans $(p_k,n)$ for every phase terminal $p_k$.
 If the map has exactly two terminals and no neutral, there is one coil across
 them (phase-to-phase). Otherwise each phase terminal $p_k$ has a coil to ground.
-The number of pairs is the smaller coil count of the two sides.
+Both sides must give the same number of coils; a case where they differ is
+rejected. Pair $k$ joins the $k$-th coil of each side. A neutral-referenced
+coil is oriented phase minus neutral wherever the neutral stands in the map; a
+two-terminal map without a neutral is oriented first terminal minus second.
 
 ## 2. Input symbols
 
@@ -131,9 +135,11 @@ An ideal pair still determines both currents from the rest of the network. It
 fails only in network configurations that leave a current or a voltage
 undetermined; see [Lossless and degenerate cases](edge_cases.md).
 
-**Polarity.** Both coils are dotted at their first terminal $p_k$, which gives
-the in-phase (subtractive) unit. Reversing the terminal order of one side's map
-reverses that coil and gives the 180° unit; the ratio stays positive.
+**Polarity.** Both coils are dotted at their terminal $p_k$, which gives the
+in-phase unit. A **phase-to-phase** coil is reversed by swapping its two
+terminals in the map (`[a, b]` to `[b, a]`), which gives the 180° unit; the
+ratio stays positive. A phase-to-neutral coil cannot be reversed this way:
+`[a, n]` and `[n, a]` describe the same coil, $\textcolor{blue}{U_a}-\textcolor{blue}{U_n}$.
 
 **Wye–wye and other banks.** A three-phase wye–wye bank is this subtype with
 three pairs. Open wye–open delta banks are built from two single-pair units;

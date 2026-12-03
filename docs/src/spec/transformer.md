@@ -257,9 +257,12 @@ winding 2's coil. It generalizes the [two-winding picture](#The-loss-equivalent-
 two arms in series *are* the single short-circuit impedance — to $n$ windings, where each
 unordered pair $(i,j)$ has
 its own short-circuit reactance $\textcolor{brown}{x_{\text{sc}}}[i,j]$ (the field `x_sc`
-keyed `"i_j"`), and the star arms are recovered from that matrix
-($\textcolor{brown}{x_{\text{sc}}}[i,j]=\textcolor{red}{X_i}+\textcolor{red}{X_j}$ for a
-symmetric star):
+keyed `"i_j"`). The star is a picture of the **star-realizable** case only,
+$\textcolor{brown}{x_{\text{sc}}}[i,j]=\textcolor{red}{X_i}+\textcolor{red}{X_j}$
+for every pair: three windings always have such arms, four or more generally
+do not. The equations above use the short-circuit matrix
+$\textcolor{brown}{\mathbf{Z}_B}$ built from the pairwise data, which needs no
+star. The figure shows the star-realizable case:
 
 ![n-winding star (leakage) equivalent, referred to winding 1: each winding contributes a leakage arm to a common core node, the no-load shunt is modeled across winding 2's coil (the figure draws it at the core node), and each winding pair (i,j) has its own short-circuit reactance x_sc[i,j] = X_i + X_j.](assets/nwinding_loss.svg)
 

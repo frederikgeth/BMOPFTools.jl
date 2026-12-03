@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "6f1b5a4e64662ee089ecc8458ff371edc5e9c01b47cda5ec4abe81f71cc11c96",
+  "corpus_sha256": "cf2700f50fff3e99e3c0dd510ebfaa8a322df44ccc71843411d2cadac9920e8d",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "5201b0e508bae4604d6c022a15ff5aad0e79e6582602f2ae7e2053cc0d98fdaa"
+      "sha256": "7ad4b9c635dd5caf4dbce69ddd07895902cf32bf3ab21b7c4b64364ffde25b14"
     },
     {
       "path": "docs/src/first_case.md",
@@ -258,7 +258,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/branch.jl",
-      "sha256": "3484c52dc2b8280b57fdf004095bd61823fe08ee0cc4e54c187b92c56d2c33d8"
+      "sha256": "0b7db8c28d20f77653a1041b06c264c24a68e8776dac1d585ba6c8326a3ffb3d"
     },
     {
       "path": "ext/BMOPFOpfExt/bus.jl",
@@ -286,7 +286,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/nwinding.jl",
-      "sha256": "1266140aa2823247761da8fab692044c447e8c65b5c0d026c59e21d957868c2d"
+      "sha256": "695c401aa357296896fe58ecbcbdd6f3328b6a2a8f8d2265b0c1fb032d0da087"
     },
     {
       "path": "ext/BMOPFOpfExt/objective.jl",
@@ -314,7 +314,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/transformer.jl",
-      "sha256": "9f0086b26be2ac5256257a665f2d28f13ba9a296f1b334d457664026b2cd15f1"
+      "sha256": "78c894d96e79a245c381e8801492755b98ad7cb6f9c68087a8eeaf413c2f9113"
     },
     {
       "path": "ext/BMOPFOpfExt/variables.jl",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "a6ec90b5e172166962d93b93a5be4cf0f6dbbc9b1b56dbfc02f9b96c14da41b4"
+      "sha256": "e01ef3803af3af5e677b322d8aca7e135e7be160c7f5cc8d4d9eda4225e3d963"
     },
     {
       "path": "knowledge/executable.toml",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "21ae624c489a212ed6f92419c0f53a4e9b457c3af72991b8d4d152cfd079ee76"
+      "sha256": "f3c87b74ecc704c2898feb14d8b0df03f06e46c2a85faebcf1d5e81118df1555"
     },
     {
       "path": "src/report/formatting.jl",
@@ -734,7 +734,7 @@
     },
     {
       "path": "src/validation/schemas/draft_bmopf_schema.json",
-      "sha256": "ec44d30c924a105fa3889978d6c86ebe8dc88a6329450ff8d4c6e09b1cfea72c"
+      "sha256": "8320e9521bd78a6356f01f2a81678753b70fa00583b84ef3a5fe7eaaf30eb75b"
     },
     {
       "path": "src/validation/solution.jl",

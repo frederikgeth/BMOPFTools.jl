@@ -23,6 +23,7 @@ with the sides swapped:
 | `r_series_to`, `x_series_to` | number | Ω | | wye-coil leakage, wye-side ohms |
 | `r_series`, `x_series` | number | Ω | | legacy lumped leakage, read as the wye coil's (`r/x_series_to`) with zero delta leakage |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance: the sum over the three wye coils, each carrying one third, at phase-to-neutral voltage |
+| `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of winding 1 (delta) or 2 (wye); see [Foundations §4](index.md#4.-Loss-elements) |
 | `r_neutral_to`, `x_neutral_to` | number | Ω | | internal grounding of the wye neutral (delta side: rejected) |
 | `tap`, `tap_min`, `tap_max` | number | – | | tap multiplier on the **delta** (from) winding; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | limits indexed by terminal-map position |
@@ -108,10 +109,12 @@ $k^+$; the no-load shunt is three phase-to-neutral branches on the wye
 - **Zero sequence.** The delta (from) terminal currents sum to zero; a
   zero-sequence load current on the grounded wye circulates in the delta and
   does not reach the from bus.
-- **Phase shift.** For a positive-sequence set the equations give wye-side phase
-  voltages that lag the delta-side ones by 30°, because
+- **Phase shift.** The **ideal transformation** displaces a positive-sequence
+  set by 30°, the wye-side phase voltages lagging the delta-side ones, because
   $\textcolor{blue}{U_{i,k}}-\textcolor{blue}{U_{i,k^-}}=\sqrt3\,\textcolor{blue}{U_{i,k}}\angle{-30°}$.
-  Both `wye_delta` and `delta_wye` therefore make the to side lag by 30°.
+  Both `wye_delta` and `delta_wye` therefore make the to side lag by 30° for
+  positive sequence (lead for negative sequence). Under load the leakage drop
+  adds its own angle to the terminal voltages.
 
 ### Lossless limit
 
