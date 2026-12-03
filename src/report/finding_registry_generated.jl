@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "fc858a6d4fa99af1866fbd13e14174e69e90bd1f07efcc537c67eeffa5f995c6"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "9840e31c2c2254294eadd9abba8cea42ccf3f0ea9b173db0c74862accfbed84a"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -477,7 +477,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRE",
         catalogue_section="PRE",
         section_title="infeasibility pre-flight",
-        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated.",
+        meaning="Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`; missing or invalid data is reported per transformer.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -514,15 +514,6 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRE",
         section_title="infeasibility pre-flight",
         meaning="Buses with no voltage-magnitude bound of any kind (`v_min`/`v_max`, `vpn_min`/`vpn_max`, `vpp_min`/`vpp_max` or `vpos_min`/`vpos_max`) — voltages are unconstrained there (spec semantics for absent optional bounds). This is a coverage screen: a `vpp_*` bound leaves the common-mode (neutral-shift) component free, and a `vpos_*` bound alone does not bound each phase magnitude under unbalance, but both still count as declared coverage. Unbalance and neutral-shift limits (`vneg_max`, `vzero_max`, `vuf_max`, `vn_max`) do not bound the phase voltage magnitude and do not count.",
-        contract_id=nothing,
-        knowledge_ids=String[],
-    ),
-    "I.PRE.SINGLE_SOURCE" => (
-        severity="INFO",
-        namespace="PRE",
-        catalogue_section="PRE",
-        section_title="infeasibility pre-flight",
-        meaning="At most one voltage source. The spec requires exactly one; operationally a single source is a single point of failure worth knowing about.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

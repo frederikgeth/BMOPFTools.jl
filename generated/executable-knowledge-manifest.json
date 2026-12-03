@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "2d69aba81e804fdabafd97be380399994186b280498635d836126bd4666f7d85",
+  "corpus_sha256": "e3e3525df4ee0cdfdf2f4e320b7e83a270da96feac22b59b860a0747da39f5c1",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "fc858a6d4fa99af1866fbd13e14174e69e90bd1f07efcc537c67eeffa5f995c6"
+      "sha256": "9840e31c2c2254294eadd9abba8cea42ccf3f0ea9b173db0c74862accfbed84a"
     },
     {
       "path": "docs/src/first_case.md",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "3fb5dc2dd6c600770a8f8f2ba22ca7346f6bb9ced87e0702bd5eccd10adc364d"
+      "sha256": "a719a1b18862b9ba85d021f593324226fb31412b0b320c28eee559b6427ce142"
     },
     {
       "path": "knowledge/executable.toml",
@@ -586,11 +586,11 @@
     },
     {
       "path": "src/infeasibility/preflight.jl",
-      "sha256": "7c6dfe7e3b530a2c9c12f900ce3d37478c836946a2a936165f13b586184c23eb"
+      "sha256": "fdd46eb1ad73fd8ecc3fec1b544c137118bd972fae04a4a0d4cfef0170f4bd3f"
     },
     {
       "path": "src/infeasibility/transformer_headroom.jl",
-      "sha256": "4a28d7f53e4f08b25d70cbcea4416c3645bccd1d89dca40f70bd65f8748e250f"
+      "sha256": "60d3e9be565071437b4f8ee274f187acb28e0844539fae0b8b3d13a558ae7693"
     },
     {
       "path": "src/io/dss_conversion_error.jl",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "e4088561ce16a395cc0f17235a96b894ad69d84b874c74301249fc9a2371de80"
+      "sha256": "53afd0f4565f03c5f5a65c9c1fb2a3432c83de03610463812e99f22933b790c7"
     },
     {
       "path": "src/report/formatting.jl",
@@ -1746,7 +1746,7 @@
     },
     {
       "path": "test/transformer_headroom_tests.jl",
-      "sha256": "ae371e29b9fd16fd3f3a0aa9c872eb279ee6dbaaac1a15db27b7c38e7d66eaa6"
+      "sha256": "ce00aec9976a98726db0f51f912fe826c32301ae08b6b5593cf4ade1c4648484"
     },
     {
       "path": "test/transformer_impedance_basis_tests.jl",

@@ -4,6 +4,13 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Findings, report noise: `I.PRE.SINGLE_SOURCE` is removed. It fired on the
+  one-source condition the specification requires; the fact stays in
+  `results[:preflight]["topological_risk"]`, and any other source count is
+  `W.SPEC.N_SOURCES`. `I.PRE.XFMR_COIL_UNASSESSED` is raised once per reason,
+  listing the transformers in `detail["transformers"]`, when they are outside
+  the coil-headroom screen's domain by subtype or bank count, instead of once
+  per transformer. Missing or invalid data is still reported per transformer.
 - Terminal roles: with declared `terminal_conventions`, a conductor declared as
   a phase is no longer treated as a bus neutral because it is named `n` (#494).
   Ingest now stamps every bus with its declared neutral, or with an explicit

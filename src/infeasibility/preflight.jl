@@ -285,13 +285,10 @@ function _check_topological_risk(net::Dict{String,Any},
     n_sw    = length(get(net, "switch", Dict()))
     n_open  = count(sw -> get(sw, "open_switch", false), values(get(net, "switch", Dict())))
 
+    # One source is what the specification requires and what a distribution
+    # feeder normally has, so it is a reported fact, not a Finding. Any other
+    # count is `W.SPEC.N_SOURCES`.
     spof = n_vsrc <= 1
-    if spof
-        push!(findings, Finding(INFO, "I.PRE.SINGLE_SOURCE", :preflight, :network, nothing,
-            "Network has a single voltage source — single point of failure. " *
-            "Infeasibility of the source makes the entire network infeasible.",
-            nothing))
-    end
 
     Dict{String,Any}(
         "n_voltage_sources"     => n_vsrc,
