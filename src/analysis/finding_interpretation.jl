@@ -187,6 +187,9 @@ function _kron_context_kind(context)
     n == 0 && return "unused"
     get(context, "n_lv_without_neutral_lines", 0) > 0 && return "lv_without_neutral"
     get(context, "n_mv_hv_lines", 0) == n && return "mv_hv_only"
+    n_delta = get(context, "n_lv_delta_fed_lines", 0)
+    n_delta == n && return "lv_delta_fed"
+    n_delta > 0 && n_delta + get(context, "n_mv_hv_lines", 0) == n && return "native_three_wire"
     get(context, "n_lv_with_neutral_lines", 0) == n && return "lv_with_neutral"
     "unassessed"
 end
@@ -236,6 +239,11 @@ function _finding_interpretation(code, observations; supporting_context=Dict{Str
             implications = _hints("known_mv_hv_context" => "All referenced uses are on known MV/HV lines. " *
                 "Three-wire construction is common there; review neutral-related consequences if the original " *
                 "conductor data show an eliminated neutral.")
+        elseif !isempty(kinds) && all(k -> k in ("mv_hv_only", "lv_delta_fed", "native_three_wire", "unused"), kinds)
+            implications = _hints("delta_fed_three_wire_context" => "All referenced LV uses are on levels supplied " *
+                "only by delta secondary windings, which bring out no neutral: three-wire by construction " *
+                "(for example an IT or delta-supplied LV system). Any other use is on known MV/HV lines. " *
+                "A matrix can still hide an eliminated earth wire or sheath; neutral voltage rise is not the concern here.")
         elseif any(==("unassessed"), kinds) || any(c -> get(c, "n_unassessed_lines", 0) > 0, contexts)
             append!(implications, _hints("unassessed_use_context" => "Some uses have incomplete or mixed voltage/map " *
                 "evidence. This does not establish MV/HV use or absence of a physical neutral. Check the nominal " *

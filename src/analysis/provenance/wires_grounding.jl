@@ -8,6 +8,66 @@
 # 2. Wires per voltage level — Kron-reduction likelihood
 # ---------------------------------------------------------------------------
 
+# How each electrically connected section is supplied, by bus.
+#
+# A section (galvanic zone: buses joined by phase-carrying lines, closed
+# switches and regulators) is `:delta_fed` when every isolating transformer
+# winding that lands a secondary in it is delta-connected and it holds no
+# voltage source: the supply brings out no neutral that could have been removed,
+# so the section is three-wire by construction. Any other landing winding, or a
+# source in the section, makes it `:other`. A section with neither is
+# `:unresolved`; nothing is concluded about it.
+#
+# The test is per section, not per nominal voltage: two feeders at the same
+# voltage do not vouch for each other.
+function _section_supply(net)::Dict{String,Symbol}
+    zones = _galvanic_zones(net)
+    zone_of = Dict{String,Int}()
+    for (k, zone) in enumerate(zones), b in zone
+        zone_of[b] = k
+    end
+    n_delta = zeros(Int, length(zones)); n_other = zeros(Int, length(zones))
+    land!(bus, from_bus, delta) = begin
+        k = get(zone_of, bus, 0)
+        k == 0 && return
+        get(zone_of, from_bus, 0) == k && return      # not a supply into the section
+        delta ? (n_delta[k] += 1) : (n_other[k] += 1)
+    end
+    all_xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
+        group isa AbstractDict || continue
+        for (_, t) in group
+            t isa AbstractDict || continue
+            if subtype in WINDING_LIST_SUBTYPES
+                ws = _nw_windings(t)
+                isempty(ws) && continue
+                for w in ws[2:end]
+                    land!(w.bus, ws[1].bus, w.connection == "DELTA")
+                end
+            else
+                bt = get(t, "bus_to", nothing); bf = get(t, "bus_from", nothing)
+                bt isa AbstractString && bf isa AbstractString || continue
+                land!(string(bt), string(bf), subtype == "wye_delta")
+            end
+        end
+    end
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        k = get(zone_of, string(get(vs, "bus", "")), 0)
+        k == 0 || (n_other[k] += 1)
+    end
+    out = Dict{String,Symbol}()
+    for (k, zone) in enumerate(zones)
+        status = n_other[k] > 0 ? :other : n_delta[k] > 0 ? :delta_fed : :unresolved
+        for b in zone
+            out[b] = status
+        end
+    end
+    out
+end
+
 function _wires_by_level(net::Dict{String,Any},
                           findings::Vector{Finding},
                           vl::Dict{String,Any})::Dict{String,Any}
@@ -19,6 +79,7 @@ function _wires_by_level(net::Dict{String,Any},
 
     neutral_of = _bus_neutral_map(buses, _case_neutral_labels(net))
     carried = _neutral_branch_buses(net)
+    supply = _section_supply(net)
 
     for (label, info) in levels
         ids = get(info, "buses", String[])
@@ -51,31 +112,16 @@ function _wires_by_level(net::Dict{String,Any},
         )
 
         # The suspicion needs a branch to be about: service buses that merely
-        # share a nominal voltage carry no conductors between them. And a level
-        # supplied by a delta secondary winding is three-wire by construction:
-        # the transformer brings out no neutral that could have been removed.
-        has_branch = wires != "no branch conductors represented"
-        # Delta-fed means EVERY transformer landing a secondary in this level
-        # is a wye-delta unit; one such unit does not vouch for feeders at the
-        # same nominal voltage that a wye secondary supplies.
-        n_delta = 0; n_other = 0
-        all_xfmr = get(net, "transformer", Dict())
-        for subtype in TRANSFORMER_SUBTYPES
-            group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
-            group isa AbstractDict || continue
-            for (_, t) in group
-                t isa AbstractDict || continue
-                lands = subtype in WINDING_LIST_SUBTYPES ?
-                    any(w -> w.bus in level_set, _nw_windings(t)[2:end]) :
-                    get(t, "bus_to", nothing) in level_set &&
-                        !(get(t, "bus_from", nothing) in level_set)
-                lands || continue
-                subtype == "wye_delta" ? (n_delta += 1) : (n_other += 1)
-            end
-        end
-        delta_fed = n_delta > 0 && n_other == 0
+        # share a nominal voltage carry no conductors between them. And a
+        # section supplied only by delta secondary windings is three-wire by
+        # construction, so only the other sections of the level are candidates.
+        candidates = [b for b in ids if get(supply, b, :unresolved) != :delta_fed]
+        delta_fed = isempty(candidates)
         out[label]["delta_fed"] = delta_fed
-        if is_lv && n_with_n == 0 && length(ids) > 1 && has_branch && !delta_fed
+        out[label]["n_delta_fed_buses"] = length(ids) - length(candidates)
+        has_branch = !delta_fed &&
+            _branch_wire_description(net, candidates; carried) != "no branch conductors represented"
+        if is_lv && n_with_n == 0 && length(candidates) > 1 && has_branch
             extra = isempty(implicit_loads) ? "" :
                 " $(length(implicit_loads)) load(s) connect phase-to-ground, " *
                 "corroborating an implicit neutral."

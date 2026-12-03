@@ -1621,6 +1621,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         integrity_check(net6, f6)
         @test any(x -> x.code == "W.INT.WYE_WITHOUT_NEUTRAL" &&
                        x.component_id == "wye3w", f6)
+        # The Finding states the reference the solver applies.
+        w6 = only(x for x in f6 if x.code == "W.INT.WYE_WITHOUT_NEUTRAL" && x.component_id == "wye3w")
+        @test w6.detail["modeled_reference"] == "phase_to_reference" && w6.detail["bus"] == "3wire"
 
         # low-impedance line: near-zero length vs the others
         net7 = deepcopy(base)
@@ -1809,6 +1812,13 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         # default kv = 12.47
         net5 = deepcopy(base)
         net5["transformer"]["single_phase"]["workshop_transformer"]["v_nom_from"] = 12470.0
+        f5 = Finding[]
+        provenance_analysis(net5, f5)
+        # 12.47 kV alone is a real system voltage, not a fingerprint ...
+        @test !any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
+        # ... until the case records an OpenDSS import.
+        net5["_meta"] = merge(get(net5, "_meta", Dict{String,Any}()),
+            Dict{String,Any}("powerio_source_metadata" => Dict{String,Any}("source_format" => "dss")))
         f5 = Finding[]
         provenance_analysis(net5, f5)
         @test any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
@@ -3889,6 +3899,11 @@ include("mcp_execution_tests.jl")
     include("profiler_consolidation_tests.jl")
     include("profiler_dc_link_tests.jl")
     include("profiler_regional_tests.jl")
+    include("finding_coverage_domain_tests.jl")
+    include("finding_coverage_structure_tests.jl")
+    include("finding_coverage_analysis_tests.jl")
+    include("finding_coverage_contract_solution_tests.jl")
+    include("finding_registry_coverage_tests.jl")
     _HAS_JUMP_IPOPT && include("profiler_generalization_pf_tests.jl")
     _HAS_JUMP && Base.find_package("HiGHS") !== nothing && include("ibr_rules_tests.jl")
 

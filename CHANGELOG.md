@@ -4,6 +4,24 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Findings, regional practice: three triggers no longer report a standard
+  practice as suspect. `I.PROV.DSS_DEFAULT_KV` needs a recorded OpenDSS import
+  or another OpenDSS default fingerprint, because 115 kV and 12.47 kV are also
+  real North American system voltages (`detail["corroboration"]`; unreported
+  matches stay in `opendss_defaults["default_voltage_matches"]`), and its
+  message and `detail["matched_voltage_v"]` give the configured fingerprint
+  voltage that matched. `W.DOM.XFMR_STEP_UP` skips a transformer whose
+  downstream side is modeled as a single-wire zone consistent with SWER.
+  `I.PROV.IMPEDANCE_TRANSFORM_KR` reads LV use in a delta-fed section as
+  three-wire by construction (`delta_fed_three_wire_context`,
+  `n_lv_delta_fed_lines`) instead of advising a neutral-rise review.
+  Delta-fed is now decided per electrically connected section from the
+  connection of the winding that lands there, including `n_winding`
+  secondaries, for this hint and for `I.PROV.KRON_LIKELY`; it was decided per
+  nominal voltage from `wye_delta` units only, so a separately sourced feeder
+  could inherit a neighbor's delta supply. The `W.INT.WYE_WITHOUT_NEUTRAL`
+  message states the reference the solver uses and asks which connection was
+  intended, and `detail` carries `modeled_reference`.
 - Findings, report noise: `I.PRE.SINGLE_SOURCE` is removed. It fired on the
   one-source condition the specification requires; the fact stays in
   `results[:preflight]["topological_risk"]`, and any other source count is
