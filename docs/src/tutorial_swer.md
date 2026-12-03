@@ -78,7 +78,10 @@ println("lv_1 nominal (V)   : ",
 
 [`analyze`](@ref) recognizes the topology directly: the transformer-isolated
 backbone, whose spans carry one conductor and no neutral, is flagged
-`I.PROV.SWER_ZONE`, and the center-tap-fed section as split-phase. The other
+`I.PROV.SWER_ZONE`, and the center-tap-fed section as split-phase. The Finding
+reads the modeled conductors: here the deck really is an earth-return line, but
+a two-wire line whose metallic neutral was left out of the data would be
+flagged the same way, so it is a prompt to confirm the return path. The other
 customer bus, `lv_1`, is an ordinary two-wire 240 V service behind its own
 transformer: no branch there uses the earth as a return, so it is a
 `single_phase` zone, not SWER.

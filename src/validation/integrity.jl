@@ -518,6 +518,11 @@ function integrity_check(net::Dict{String,Any},
     end
 
     # --- wye without neutral ---
+    # Decided from the device map with the helper the solver uses: when the map
+    # holds no neutral-role terminal, each coil is applied between its phase
+    # terminal and the 0 V reference. Whether the bus has a neutral does not
+    # change that; it only changes what the reader should check.
+    neutral_labels = _neutral_labels(net)
     case_roles = _index_roles(net)
     neutral_of = Dict(id => _index_bus_neutral(net,id,case_roles) for id in keys(buses))
     for comp_type in ("load", "generator")
@@ -526,19 +531,27 @@ function integrity_check(net::Dict{String,Any},
             get(c, "configuration", "") == "WYE" || continue
             b = get(c, "bus", nothing)
             b isa AbstractString && b in busset || continue
-            if get(neutral_of, b, nothing) === nothing
-                push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
-                    :integrity, Symbol(comp_type), id,
-                    "$comp_type '$id' is wye-configured at bus '$b' which has " *
-                    "no identifiable neutral. The solver then applies each coil " *
-                    "between its phase terminal and the 0 V reference. Confirm " *
-                    "which connection was intended: an earth-referenced or " *
-                    "neutral-reduced wye (as modeled), a wye with its own " *
-                    "floating star point (declare that terminal), or a delta " *
-                    "device (use DELTA).",
-                    Dict{String,Any}("bus" => b,
-                        "modeled_reference" => "phase_to_reference")))
-            end
+            tm = get(c, "terminal_map", nothing)
+            _index_strings(tm) && !isempty(tm) || continue
+            _neutral_pos(tm, neutral_labels) === nothing || continue
+            names = get(buses[b], "terminal_names", String[])
+            bus_neutrals = names isa AbstractVector ?
+                sort!([string(t) for t in names if string(t) in neutral_labels]) : String[]
+            where = isempty(bus_neutrals) ?
+                "at bus '$b', which has no neutral terminal" :
+                "with no neutral in its terminal map, although bus '$b' has " *
+                    "$(join(bus_neutrals, ", "))"
+            push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
+                :integrity, Symbol(comp_type), id,
+                "$comp_type '$id' is wye-configured $where. The solver then " *
+                "applies each coil between its phase terminal and the 0 V " *
+                "reference. Confirm which connection was intended: an " *
+                "earth-referenced or neutral-reduced wye (as modeled), a wye " *
+                "whose star point is a terminal (add it to the map), or a " *
+                "delta device (use DELTA).",
+                Dict{String,Any}("bus" => b, "terminal_map" => string.(tm),
+                    "bus_neutral_terminals" => bus_neutrals,
+                    "modeled_reference" => "phase_to_reference")))
         end
     end
 

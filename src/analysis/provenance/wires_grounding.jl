@@ -10,29 +10,33 @@
 
 # How each electrically connected section is supplied, by bus.
 #
-# A section (galvanic zone: buses joined by phase-carrying lines, closed
-# switches and regulators) is `:delta_fed` when every isolating transformer
-# winding that lands a secondary in it is delta-connected and it holds no
-# voltage source: the supply brings out no neutral that could have been removed,
-# so the section is three-wire by construction. Any other landing winding, or a
-# source in the section, makes it `:other`. A section with neither is
-# `:unresolved`; nothing is concluded about it.
+# A section is a galvanic zone: buses joined by phase-carrying lines, closed
+# switches and regulators. Isolating transformers join sections, and the supply
+# side of a unit is the side nearer a voltage source, counted in transformers
+# crossed. It is not read from the record: `bus_from` and winding 1 are
+# parameter references, and a unit can be entered in either order.
+#
+# - A section holding a voltage source is `:other`.
+# - A section reached from a nearer one is `:delta_fed` when every winding
+#   that lands in it from the supply side is delta-connected: the supply brings
+#   out no neutral that could have been removed, so the section is three-wire
+#   by construction. Any other landing winding makes it `:other`.
+# - A section with no path to a source, or tied by a transformer to another
+#   section at the same distance (so the direction is not established), is
+#   `:unresolved`; nothing is concluded about it.
 #
 # The test is per section, not per nominal voltage: two feeders at the same
 # voltage do not vouch for each other.
 function _section_supply(net)::Dict{String,Symbol}
     zones = _galvanic_zones(net)
+    nz = length(zones)
     zone_of = Dict{String,Int}()
     for (k, zone) in enumerate(zones), b in zone
         zone_of[b] = k
     end
-    n_delta = zeros(Int, length(zones)); n_other = zeros(Int, length(zones))
-    land!(bus, from_bus, delta) = begin
-        k = get(zone_of, bus, 0)
-        k == 0 && return
-        get(zone_of, from_bus, 0) == k && return      # not a supply into the section
-        delta ? (n_delta[k] += 1) : (n_other[k] += 1)
-    end
+
+    # Each isolating unit as its windings: (section, is_delta).
+    units = Vector{Vector{Tuple{Int,Bool}}}()
     all_xfmr = get(net, "transformer", Dict())
     for subtype in TRANSFORMER_SUBTYPES
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
@@ -40,27 +44,61 @@ function _section_supply(net)::Dict{String,Symbol}
         group isa AbstractDict || continue
         for (_, t) in group
             t isa AbstractDict || continue
+            windings = Tuple{Int,Bool}[]
             if subtype in WINDING_LIST_SUBTYPES
-                ws = _nw_windings(t)
-                isempty(ws) && continue
-                for w in ws[2:end]
-                    land!(w.bus, ws[1].bus, w.connection == "DELTA")
+                for w in _nw_windings(t)
+                    k = get(zone_of, w.bus, 0)
+                    k == 0 || push!(windings, (k, w.connection == "DELTA"))
                 end
             else
-                bt = get(t, "bus_to", nothing); bf = get(t, "bus_from", nothing)
-                bt isa AbstractString && bf isa AbstractString || continue
-                land!(string(bt), string(bf), subtype == "wye_delta")
+                for (field, delta) in (("bus_from", subtype == "delta_wye"),
+                                       ("bus_to", subtype == "wye_delta"))
+                    bus = get(t, field, nothing)
+                    k = bus isa AbstractString ? get(zone_of, string(bus), 0) : 0
+                    k == 0 || push!(windings, (k, delta))
+                end
             end
+            length(unique(first.(windings))) > 1 && push!(units, windings)
         end
     end
+
+    # Distance of each section from a source, in transformers crossed.
+    dist = fill(-1, nz)
+    queue = Int[]
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa AbstractDict || continue
         k = get(zone_of, string(get(vs, "bus", "")), 0)
-        k == 0 || (n_other[k] += 1)
+        (k == 0 || dist[k] == 0) && continue
+        dist[k] = 0; push!(queue, k)
     end
+    neighbors = [Int[] for _ in 1:nz]
+    for windings in units, (k, _) in windings, (j, _) in windings
+        j == k || push!(neighbors[k], j)
+    end
+    while !isempty(queue)
+        k = popfirst!(queue)
+        for j in neighbors[k]
+            dist[j] == -1 || continue
+            dist[j] = dist[k] + 1; push!(queue, j)
+        end
+    end
+
+    n_delta = zeros(Int, nz); n_other = zeros(Int, nz); tied = falses(nz)
+    for windings in units, (k, delta) in windings
+        dist[k] > 0 || continue
+        nearest = minimum(dist[j] for (j, _) in windings if j != k)
+        if nearest < dist[k]
+            delta ? (n_delta[k] += 1) : (n_other[k] += 1)
+        elseif nearest == dist[k]
+            tied[k] = true
+        end
+    end
+
     out = Dict{String,Symbol}()
     for (k, zone) in enumerate(zones)
-        status = n_other[k] > 0 ? :other : n_delta[k] > 0 ? :delta_fed : :unresolved
+        status = dist[k] == 0 ? :other :
+            (dist[k] < 0 || tied[k]) ? :unresolved :
+            n_other[k] > 0 ? :other : n_delta[k] > 0 ? :delta_fed : :unresolved
         for b in zone
             out[b] = status
         end
@@ -115,28 +153,42 @@ function _wires_by_level(net::Dict{String,Any},
         # share a nominal voltage carry no conductors between them. And a
         # section supplied only by delta secondary windings is three-wire by
         # construction, so only the other sections of the level are candidates.
-        candidates = [b for b in ids if get(supply, b, :unresolved) != :delta_fed]
-        delta_fed = isempty(candidates)
+        not_delta = [b for b in ids if get(supply, b, :unresolved) == :other]
+        unresolved = [b for b in ids if get(supply, b, :unresolved) == :unresolved]
+        delta_fed = isempty(not_delta) && isempty(unresolved)
         out[label]["delta_fed"] = delta_fed
-        out[label]["n_delta_fed_buses"] = length(ids) - length(candidates)
-        has_branch = !delta_fed &&
-            _branch_wire_description(net, candidates; carried) != "no branch conductors represented"
-        if is_lv && n_with_n == 0 && length(candidates) > 1 && has_branch
+        out[label]["n_delta_fed_buses"] = length(ids) - length(not_delta) - length(unresolved)
+        out[label]["n_supply_unresolved_buses"] = length(unresolved)
+        branched(set) = length(set) > 1 &&
+            _branch_wire_description(net, set; carried) != "no branch conductors represented"
+        # A section whose supply is established as not delta-fed supports the
+        # usual reading. One whose supply is not established supports only a
+        # conditional one: the missing neutral may be eliminated or absent by
+        # construction, and the data do not say which.
+        supply_status = branched(not_delta) ? "not_delta_fed" :
+            branched(unresolved) ? "unresolved" : nothing
+        if is_lv && n_with_n == 0 && supply_status !== nothing
             extra = isempty(implicit_loads) ? "" :
                 " $(length(implicit_loads)) load(s) connect phase-to-ground, " *
                 "corroborating an implicit neutral."
-            push!(findings, Finding(INFO, "I.PROV.KRON_LIKELY", :provenance,
-                :network, nothing,
+            message = supply_status == "not_delta_fed" ?
                 "Voltage level $label has no neutral conductor on any branch. LV is usually four-wire, so the " *
                 "neutral was probably eliminated (e.g. Kron reduction), which assumes 0 V neutral at every bus and " *
-                "cannot show neutral voltage rise. Check the source data; some LV systems are genuinely three-wire.$extra",
+                "cannot show neutral voltage rise. Check the source data; some LV systems are genuinely three-wire.$extra" :
+                "Voltage level $label has no neutral conductor on any branch, and how it is supplied could not be " *
+                "established. If a wye winding supplies it, the neutral was probably eliminated (e.g. Kron reduction); " *
+                "if only delta windings do, it is three-wire by construction. Establish the supplying winding first.$extra"
+            push!(findings, Finding(INFO, "I.PROV.KRON_LIKELY", :provenance,
+                :network, nothing, message,
                 Dict{String,Any}("level" => label,
                     "implicit_ground_loads" => sort(implicit_loads),
+                    "supply_status" => supply_status,
                     "evidence_kind" => "heuristic_candidate", "history_verified" => false,
                     "knowledge_ids" => ["PSK-000008"],
                     "interpretation" => _finding_interpretation("I.PROV.KRON_LIKELY",
                         Dict{String,Any}("level" => label, "nominal_v" => nominal_v,
-                             "n_buses" => length(ids), "n_with_neutral" => n_with_n),
+                             "n_buses" => length(ids), "n_with_neutral" => n_with_n,
+                             "supply_status" => supply_status),
                         supporting_context=isempty(implicit_loads) ? Dict{String,Any}() :
                             Dict{String,Any}("implicit_ground_loads" => sort(implicit_loads))))))
         end

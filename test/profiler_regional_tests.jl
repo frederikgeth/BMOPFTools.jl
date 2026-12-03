@@ -170,10 +170,63 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         level = found.results[:provenance]["wires_by_level"]["LV_231V"]
         @test !level["delta_fed"] && level["n_delta_fed_buses"] == 2
 
-        # With no landing winding and no source, nothing is concluded.
+        # The supply side is the side nearer a source, not the first winding
+        # or `bus_from`: entering the same unit in the other order changes
+        # neither the classification nor the Findings.
+        reversed = nwinding("DELTA")
+        reverse!(reversed["transformer"]["n_winding"]["iso"]["windings"])
+        @test BMOPFTools._section_supply(reversed)["it1"] == :delta_fed
+        @test context(reversed)["n_lv_delta_fed_lines"] == 1
+        @test !("I.PROV.KRON_LIKELY" in codes(reversed))
+        reversed = nwinding("WYE")
+        reverse!(reversed["transformer"]["n_winding"]["iso"]["windings"])
+        @test BMOPFTools._section_supply(reversed)["it1"] == :other
+        # A wye_delta unit fed from its delta side supplies through its wye
+        # winding, so the far section is not delta-fed.
+        net = it()
+        unit = net["transformer"]["wye_delta"]["iso"]
+        net["voltage_source"]["grid"]["bus"] = "it0"
+        supply = BMOPFTools._section_supply(net)
+        @test supply["it0"] == :other && supply["mv"] == :other
+        net["transformer"]["delta_wye"] = Dict{String,Any}("iso" => merge(unit,
+            Dict{String,Any}("bus_from" => unit["bus_to"], "bus_to" => unit["bus_from"])))
+        delete!(net["transformer"], "wye_delta")
+        @test BMOPFTools._section_supply(net)["mv"] == :other
+
+        # With no path to a source, nothing is concluded, and both hints say so
+        # instead of one going quiet while the other asserts a reduction.
         net = it()
         empty!(net["transformer"])
         @test BMOPFTools._section_supply(net)["it0"] == :unresolved
+        net = it()
+        delete!(net["voltage_source"], "grid")
+        net["bus"]["it0"]["v_declared"] = 230.0; net["bus"]["it1"]["v_declared"] = 230.0
+        @test all(==(:unresolved), values(BMOPFTools._section_supply(net)))
+        f = Finding[]
+        wires = BMOPFTools._wires_by_level(net, f,
+            Dict{String,Any}("levels" => Dict{String,Any}("LV" => Dict{String,Any}(
+                "buses" => ["it0", "it1"], "nominal_v" => 230.0))))
+        likely = only(x for x in f if x.code == "I.PROV.KRON_LIKELY")
+        @test likely.detail["supply_status"] == "unresolved"
+        @test [h["id"] for h in likely.detail["interpretation"]["implications"]] == ["supply_unresolved"]
+        @test wires["LV"]["n_supply_unresolved_buses"] == 2 && !wires["LV"]["delta_fed"]
+        # An established non-delta supply keeps the usual reading.
+        net = it()
+        net["transformer"]["delta_wye"] = pop!(net["transformer"], "wye_delta")
+        likely = only(x for x in _pg_analyze(net).findings if x.code == "I.PROV.KRON_LIKELY")
+        @test likely.detail["supply_status"] == "not_delta_fed"
+        @test "neutral_assumed_grounded" in [h["id"] for h in likely.detail["interpretation"]["implications"]]
+        # Two sections tied by a transformer at the same distance from the
+        # source have no established direction between them.
+        net = it()
+        net["bus"]["it2"] = deepcopy(net["bus"]["it0"])
+        net["transformer"]["wye_delta"]["second"] = merge(deepcopy(net["transformer"]["wye_delta"]["iso"]),
+            Dict{String,Any}("bus_to" => "it2"))
+        net["transformer"]["delta_wye"] = Dict{String,Any}("tie" => merge(
+            deepcopy(net["transformer"]["wye_delta"]["iso"]),
+            Dict{String,Any}("bus_from" => "it1", "bus_to" => "it2")))
+        supply = BMOPFTools._section_supply(net)
+        @test supply["it0"] == :unresolved && supply["it2"] == :unresolved
     end
 
     @testset "a SWER isolating transformer may step up" begin
@@ -188,7 +241,9 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
             vs["v_magnitude"] = vs["v_magnitude"] .* 0.5
         end
         report = _pg_analyze(net)
-        @test any(f -> f.code == "I.PROV.SWER_ZONE", report.findings)
+        zone = only(f for f in report.findings if f.code == "I.PROV.SWER_ZONE")
+        # The evidence is the modeled topology, not an established return path.
+        @test zone.detail["evidence"] == "modeled_single_wire_topology"
         @test isempty(step_up(net))
         # A swapped nameplate on a transformer feeding an ordinary LV service
         # is still reported.
