@@ -868,7 +868,7 @@ entrypoint = "check_terminal_permutation_invariance"
 scope = "Fixed linear series primitives with ordered endpoint terminal maps and an explicit one-based permutation."
 applicability = [
   "The declared permutation is a nonempty bijection over the source matrix coordinates.",
-  "Both endpoint terminal maps are available and the target maps follow the same permutation.",
+  "Both endpoint terminal maps of each line list one distinct terminal per matrix coordinate, each declared by the endpoint's own bus, and the target maps follow the same permutation.",
   "Source and target series primitives are square matrices of the declared conductor count.",
 ]
 checked_dimensions = ["permutation_bijection", "endpoint_terminal_map_alignment", "series_matrix_permutation_relation"]

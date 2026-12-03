@@ -51,7 +51,12 @@ function _permutation_network(matrix::Matrix{ComplexF64}, from_labels, to_labels
         line["R_series_$(i)_$(j)"] = real(matrix[i, j])
         line["X_series_$(i)_$(j)"] = imag(matrix[i, j])
     end
-    Dict{String,Any}("line" => Dict{String,Any}("generated" => line))
+    # Each endpoint map is resolved against its own bus, so both are declared.
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "source" => Dict{String,Any}("terminal_names" => String.(from_labels)),
+            "target" => Dict{String,Any}("terminal_names" => String.(to_labels))),
+        "line" => Dict{String,Any}("generated" => line))
 end
 
 function _draw_permutation_case!(rng::_SplitMix64, dimension_min::Int, dimension_max::Int)

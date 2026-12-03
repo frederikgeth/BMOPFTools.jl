@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "4f8e141b87e3f422cf67e748c0f347303e29f79929f67fa766497a696883b3c6"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "f83bd8088f94c61aaad08abb3b95c3b2a69e9476626090c9bee15487c00d5219"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -342,7 +342,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DIV",
         catalogue_section="DIV",
         section_title="diversity & symmetry",
-        meaning="A multi-phase load with >20 % spread between its phase setpoints — noteworthy unbalance (often intended; this is context, not criticism).",
+        meaning="Active-power setpoint spread: a multi-phase load whose `p_nom` entries differ by more than 20 % of their mean magnitude, `(max − min) / mean(|p|)`. It describes the declared setpoints, not voltage or current unbalance (often intended; this is context, not criticism). The mean of magnitudes keeps the ratio defined when phases mix import and export; `detail` carries the spread in watts, the setpoints and `mixed_sign`. Assessed per load, including on a case with a single load.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2952,7 +2952,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding (e.g. `vdc_ll_max < 2 ×` the line-to-ground floor on a midpoint-grounded symmetric bipole).",
+        meaning="The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding the line-to-ground bounds confine the pole-to-pole voltage to `[v_dc_min(+) − v_dc_max(−), v_dc_max(+) − v_dc_min(−)]`, and the `vdc_ll_min`/`vdc_ll_max` band does not overlap that interval. Needs exactly one POSITIVE and one NEGATIVE pole role; `detail` carries the reachable interval.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
