@@ -29,11 +29,49 @@ end
 # Per-category analyses
 # ---------------------------------------------------------------------------
 
+# Spread of the active-power setpoints across the phases of each multi-phase
+# load: (max - min) relative to the mean setpoint magnitude. This is a statement
+# about the declared setpoints, not about voltage or current unbalance.
+#
+# The reference is the mean of |p|, not |mean(p)|: with import on one phase and
+# export on another the signed mean cancels toward zero and the ratio would
+# diverge. For setpoints of one sign the two references are equal.
+function _load_phase_imbalance!(r::Dict{String,Any}, loads, findings::Vector{Finding})
+    imbalances = Float64[]
+    for (id, l) in loads
+        _profile_valid_pq(l) || continue
+        p = Float64.(get(l, "p_nom", Float64[]))
+        length(p) < 2 && continue
+        reference = mean(abs.(p))
+        reference > 0 || continue            # every setpoint is zero: no spread to report
+        spread = maximum(p) - minimum(p)
+        imb = spread / reference
+        push!(imbalances, imb)
+        if imb > 0.20
+            mixed = minimum(p) < 0 < maximum(p)
+            push!(findings, Finding(INFO, "I.DIV.LOAD_IMBALANCE", :diversity, :load, id,
+                "Load '$id' has an active-power setpoint spread of $(round(spread, digits=1)) W " *
+                "across its phases, $(round(imb*100, digits=1))% of the mean setpoint magnitude" *
+                (mixed ? "; its phases mix import and export." : "."),
+                Dict{String,Any}("imbalance_pct" => round(imb*100, digits=1),
+                    "spread_w" => spread, "mean_abs_setpoint_w" => reference,
+                    "p_nom" => p, "mixed_sign" => mixed)))
+        end
+    end
+    isempty(imbalances) || (r["phase_imbalance"] = _scalar_stats(imbalances))
+    r
+end
+
 function _load_diversity(net::Dict{String,Any},
                           findings::Vector{Finding})::Dict{String,Any}
     loads = get(net, "load", Dict())
     r = Dict{String,Any}("analysed" => false)
-    length(loads) < 2 && return r
+    # Imbalance is a property of each load, so it is assessed even when there
+    # are too few loads to compare with one another.
+    if length(loads) < 2
+        _load_phase_imbalance!(r, loads, findings)
+        return r
+    end
     r["analysed"] = true
 
     p_vals = Float64[]
@@ -100,23 +138,7 @@ function _load_diversity(net::Dict{String,Any},
         end
     end
 
-    # Phase imbalance for multi-phase loads
-    imbalances = Float64[]
-    for (id, l) in loads
-        _profile_valid_pq(l) || continue
-        p = Float64.(get(l, "p_nom", Float64[]))
-        length(p) < 2 && continue
-        # Normalize the spread by the mean MAGNITUDE; a negative mean (embedded
-        # generation) otherwise hit the 1e-9 floor and exploded the imbalance %.
-        imb = (maximum(p) - minimum(p)) / max(abs(mean(p)), 1e-9)
-        push!(imbalances, imb)
-        if imb > 0.20
-            push!(findings, Finding(INFO, "I.DIV.LOAD_IMBALANCE", :diversity, :load, id,
-                "Load '$id' has phase imbalance of $(round(imb*100, digits=1))%.",
-                Dict{String,Any}("imbalance_pct" => round(imb*100, digits=1))))
-        end
-    end
-    isempty(imbalances) || (r["phase_imbalance"] = _scalar_stats(imbalances))
+    _load_phase_imbalance!(r, loads, findings)
 
     # config + model breakdown
     cfg_counts = Dict{String,Int}()

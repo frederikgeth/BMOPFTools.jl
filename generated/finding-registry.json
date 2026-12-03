@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "19558c0ec75d2114d97248acefc13460be56d3744a7dc2872c3b9b72aa03eaf3"
+    "sha256": "65eb7322a67b1c968ffe8777b9b057e2a9acc3f83f895ed18ae8da613962476a"
   },
   "finding_count": 394,
   "findings": [
@@ -385,7 +385,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "A multi-phase load with >20 % spread between its phase setpoints — noteworthy unbalance (often intended; this is context, not criticism).",
+      "meaning": "Active-power setpoint spread: a multi-phase load whose `p_nom` entries differ by more than 20 % of their mean magnitude, `(max − min) / mean(|p|)`. It describes the declared setpoints, not voltage or current unbalance (often intended; this is context, not criticism). The mean of magnitudes keeps the ratio defined when phases mix import and export; `detail` carries the spread in watts, the setpoints and `mixed_sign`. Assessed per load, including on a case with a single load.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3308,7 +3308,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding (e.g. `vdc_ll_max < 2 ×` the line-to-ground floor on a midpoint-grounded symmetric bipole).",
+      "meaning": "The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding the line-to-ground bounds confine the pole-to-pole voltage to `[v_dc_min(+) − v_dc_max(−), v_dc_max(+) − v_dc_min(−)]`, and the `vdc_ll_min`/`vdc_ll_max` band does not overlap that interval. Needs exactly one POSITIVE and one NEGATIVE pole role; `detail` carries the reachable interval.",
       "contract_id": null,
       "knowledge_ids": []
     },

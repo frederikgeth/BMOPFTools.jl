@@ -312,6 +312,11 @@ across many components suggest synthetic or allocated data.
 Each category Dict carries `analysed` (whether it had data to assess) and, when
 assessed, `symmetry_flag`.
 
+`load["phase_imbalance"]` summarizes the active-power setpoint spread of each
+multi-phase load, `(max − min) / mean(|p|)`. It is a per-load quantity, so it
+is present whenever such a load exists, including on a case with a single load,
+where `analysed` is `false` because there is nothing to compare between loads.
+
 Load repetition counts identical ordered `(p_nom, q_nom)` declarations in
 `results[:diversity]["load"]`: `n_total_loads`, `n_distinct_pq_tuples`,
 `n_excess_repetitions`, `n_repeated_groups`, `n_members_of_repeated_groups`,

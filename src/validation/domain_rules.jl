@@ -234,17 +234,30 @@ function _check_dc_network(net, findings, n_checks)
                 "no return/neutral conductor.",
                 Dict{String,Any}("wires" => nwire)))
         end
-        # families that cannot hold simultaneously: a symmetric bipole has
-        # V_ll ≈ 2·V_lg, so an L-L ceiling below twice the L-G floor is infeasible.
-        if has_ll && llhi !== nothing && vmin isa AbstractVector && !isempty(vmin)
-            lg_floor = maximum(abs.(Float64.(vmin)))
-            if Float64(llhi) < 2 * lg_floor - 1e-6
-                push!(findings, Finding(WARNING, "W.DOM.DC_VBOUND_INCONSISTENT",
-                    :domain_rules, :dc_bus, id,
-                    "dc_bus '$id': vdc_ll_max ($llhi V) < 2 × line-to-ground floor " *
-                    "($(round(lg_floor; digits=1)) V); line-to-line and " *
-                    "line-to-ground bounds cannot hold simultaneously for a bipole.",
-                    Dict{String,Any}("vdc_ll_max" => llhi, "lg_floor" => lg_floor)))
+        # Families that cannot hold simultaneously. The pole-to-pole voltage is
+        # v(POSITIVE) - v(NEGATIVE), so the line-to-ground bounds confine it to
+        # [min(pos) - max(neg), max(pos) - min(neg)]. A line-to-line band that
+        # misses that interval leaves no operating point.
+        if has_ll && pole isa Dict && vmin isa AbstractVector && vmax isa AbstractVector &&
+           length(vmin) == length(vmax)
+            kp = findall(k -> get(pole, terms[k], nothing) == "POSITIVE", 1:min(nwire, length(vmin)))
+            kn = findall(k -> get(pole, terms[k], nothing) == "NEGATIVE", 1:min(nwire, length(vmin)))
+            if length(kp) == 1 && length(kn) == 1
+                p, n = kp[1], kn[1]
+                reach_lo = Float64(vmin[p]) - Float64(vmax[n])
+                reach_hi = Float64(vmax[p]) - Float64(vmin[n])
+                above = llhi !== nothing && Float64(llhi) < reach_lo - 1e-6
+                below = lllo !== nothing && Float64(lllo) > reach_hi + 1e-6
+                if reach_lo <= reach_hi && (above || below)
+                    push!(findings, Finding(WARNING, "W.DOM.DC_VBOUND_INCONSISTENT",
+                        :domain_rules, :dc_bus, id,
+                        "dc_bus '$id': the line-to-ground bounds allow a pole-to-pole voltage of " *
+                        "$(round(reach_lo; digits=1)) to $(round(reach_hi; digits=1)) V, which the " *
+                        "line-to-line band ($(something(lllo, "-")) to $(something(llhi, "-")) V) " *
+                        "does not overlap; the two bound families cannot hold together.",
+                        Dict{String,Any}("vdc_ll_min" => lllo, "vdc_ll_max" => llhi,
+                            "ll_reachable_min" => reach_lo, "ll_reachable_max" => reach_hi)))
+                end
             end
         end
     end
