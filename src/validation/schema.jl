@@ -94,7 +94,7 @@ function _single_issue_to_finding!(findings::Vector{Finding}, issue)
     # Format is "[comp_type][comp_id][field]", e.g. "[bus][306][vpn_min]".
     comp_type = :network
     comp_id   = nothing
-    segments  = [m.match for m in eachmatch(r"\[([^\]]+)\]", path)]
+    segments  = [String(m.captures[1]) for m in eachmatch(r"\[([^\]]+)\]", path)]
     if length(segments) >= 2
         comp_type = Symbol(segments[1])
         comp_id   = segments[2]

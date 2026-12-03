@@ -3897,6 +3897,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
     include("voltage_bound_coverage_tests.jl")
+    include("finding_check_defect_tests.jl")
 
     # -----------------------------------------------------------------------
     # Phase relabeling — static TMAP detection (no solver) + gated OPF invariance

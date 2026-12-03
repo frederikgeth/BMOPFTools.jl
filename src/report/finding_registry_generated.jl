@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "fc858a6d4fa99af1866fbd13e14174e69e90bd1f07efcc537c67eeffa5f995c6"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "212b4a341bae2189dc71ec9c5cc19470460f8531620e88c76bf6ea82baf70142"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -342,7 +342,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DIV",
         catalogue_section="DIV",
         section_title="diversity & symmetry",
-        meaning="A multi-phase load with >20 % spread between its phase setpoints — noteworthy unbalance (often intended; this is context, not criticism).",
+        meaning="A multi-phase load with >20 % spread between its phase setpoints — noteworthy unbalance (often intended; this is context, not criticism). Assessed per load, including on a case with a single load.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2961,7 +2961,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding (e.g. `vdc_ll_max < 2 ×` the line-to-ground floor on a midpoint-grounded symmetric bipole).",
+        meaning="The line-to-ground / line-to-neutral / line-to-line bound families cannot hold simultaneously given the topology + grounding the line-to-ground bounds confine the pole-to-pole voltage to `[v_dc_min(+) − v_dc_max(−), v_dc_max(+) − v_dc_min(−)]`, and the `vdc_ll_min`/`vdc_ll_max` band does not overlap that interval. Needs exactly one POSITIVE and one NEGATIVE pole role; `detail` carries the reachable interval.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

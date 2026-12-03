@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "2d69aba81e804fdabafd97be380399994186b280498635d836126bd4666f7d85",
+  "corpus_sha256": "318464920df8366940a680360121c5bf5c29e8ee87fe583966d2c1d42d47785c",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "fc858a6d4fa99af1866fbd13e14174e69e90bd1f07efcc537c67eeffa5f995c6"
+      "sha256": "212b4a341bae2189dc71ec9c5cc19470460f8531620e88c76bf6ea82baf70142"
     },
     {
       "path": "docs/src/first_case.md",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "3fb5dc2dd6c600770a8f8f2ba22ca7346f6bb9ced87e0702bd5eccd10adc364d"
+      "sha256": "cf6634e0cc622c67fd61bce2d54c3f12da4d1d500621089bc7bb8b61875ed9f0"
     },
     {
       "path": "knowledge/executable.toml",
@@ -458,7 +458,7 @@
     },
     {
       "path": "src/analysis/diversity.jl",
-      "sha256": "a7767c0b818ae16b6108f57b67fe0172887f4ac4c3b043bada616bd69b4c6812"
+      "sha256": "458118fedaf465d0b5095e6dacb3e79d20262c1878aa4397548a535d3b9a373b"
     },
     {
       "path": "src/analysis/feeder_reach.jl",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "e4088561ce16a395cc0f17235a96b894ad69d84b874c74301249fc9a2371de80"
+      "sha256": "a6c05f8325e765dfd57fb3d8c8e5e2bd78de0608b071aac9fb6c425599d5ad93"
     },
     {
       "path": "src/report/formatting.jl",
@@ -710,7 +710,7 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "ca04d992de3f19d5c7096e5e50c28bf41d84a7aff32d745953e9c1b86d25f948"
+      "sha256": "0df1299988312ff7ae732e2e4dde7c7ba9c7d0cdef6ce5e8bbcae4ae2cea2434"
     },
     {
       "path": "src/validation/ideal_topology.jl",
@@ -730,7 +730,7 @@
     },
     {
       "path": "src/validation/schema.jl",
-      "sha256": "b7be56af2d3bfb11b6640e08fc5a54de0e18f7bbb938c6db8f8c6354e93d67c0"
+      "sha256": "ef9d8368443943237e5bbb1b2d87518b54a0e00f7e7912000ddcf7d3e1208951"
     },
     {
       "path": "src/validation/schemas/draft_bmopf_schema.json",
