@@ -961,6 +961,14 @@ Check that a target series primitive is exactly the source primitive under an
 explicit bijective terminal permutation. The permutation is a
 one-based vector whose target coordinate `i` takes source coordinate
 `permutation[i]`; both endpoint terminal maps must transform accordingly.
+
+Each endpoint map is first resolved against its own bus: it must list one
+distinct terminal per matrix coordinate, each declared in that bus's
+`terminal_names`. A map that is missing, repeats a label, or names an
+undeclared terminal returns `:indeterminate`
+(`W.CONTRACT.PERMUTATION_INDETERMINATE`), on the source or the target, so two
+maps malformed in the same way cannot certify an alignment. Valid maps in the
+wrong order return `:failed` (`E.CONTRACT.TERMINAL_ORDER_MISMATCH`).
 """
 function check_terminal_permutation_invariance(
         source::Dict{String,Any}, target::Dict{String,Any};
@@ -996,16 +1004,27 @@ function check_terminal_permutation_invariance(
         "I.CONTRACT.PERMUTATION_NOT_APPLICABLE", INFO,
         "Terminal permutation is not applicable: target conductor count differs.",
         mapping, "source and target matrix dimensions must match")
-    # Every endpoint map must name one terminal per matrix coordinate before it
-    # can be permuted or compared; anything else leaves the relation unresolved.
-    for (side, line) in (("source", source_line), ("target", target_line)),
-            field in ("terminal_map_from", "terminal_map_to")
+    # Each endpoint map is resolved against its own bus before it is permuted
+    # or compared: one distinct, declared terminal per matrix coordinate. Two
+    # maps that are malformed in the same way would otherwise agree with each
+    # other and certify an alignment that neither establishes.
+    for (side, net, line) in (("source", source, source_line), ("target", target, target_line)),
+            (field, bus_field) in (("terminal_map_from", "bus_from"), ("terminal_map_to", "bus_to"))
+        unresolved(reason) = _permutation_refusal(:indeterminate,
+            "W.CONTRACT.PERMUTATION_INDETERMINATE", WARNING,
+            "Terminal permutation cannot resolve the $side line's $field.", mapping,
+            "$side $field $reason")
         tm = get(line, field, nothing)
         tm isa AbstractVector && length(tm) == n && all(t -> t isa AbstractString, tm) ||
-            return _permutation_refusal(:indeterminate,
-                "W.CONTRACT.PERMUTATION_INDETERMINATE", WARNING,
-                "Terminal permutation cannot resolve the $side line's $field.", mapping,
-                "$side $field must list one terminal label per matrix coordinate")
+            return unresolved("must list one terminal label per matrix coordinate")
+        length(unique(tm)) == n || return unresolved("repeats a terminal label")
+        bus_id = get(line, bus_field, nothing)
+        bus = bus_id isa AbstractString ? get(get(net, "bus", Dict()), bus_id, nothing) : nothing
+        declared = bus isa AbstractDict ? get(bus, "terminal_names", nothing) : nothing
+        declared isa AbstractVector ||
+            return unresolved("refers to a bus with no declared terminals")
+        all(t -> t in declared, tm) ||
+            return unresolved("names a terminal its bus does not declare")
     end
     src_from = string.(get(source_line, "terminal_map_from", String[]))
     src_to = string.(get(source_line, "terminal_map_to", String[]))

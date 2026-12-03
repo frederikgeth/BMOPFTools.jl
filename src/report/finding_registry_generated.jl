@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "212b4a341bae2189dc71ec9c5cc19470460f8531620e88c76bf6ea82baf70142"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "586503038911922397f7a63b037b503c00ae8e31fa368577cf6c691d7860de72"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -342,7 +342,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DIV",
         catalogue_section="DIV",
         section_title="diversity & symmetry",
-        meaning="A multi-phase load with >20 % spread between its phase setpoints — noteworthy unbalance (often intended; this is context, not criticism). Assessed per load, including on a case with a single load.",
+        meaning="Active-power setpoint spread: a multi-phase load whose `p_nom` entries differ by more than 20 % of their mean magnitude, `(max − min) / mean(|p|)`. It describes the declared setpoints, not voltage or current unbalance (often intended; this is context, not criticism). The mean of magnitudes keeps the ratio defined when phases mix import and export; `detail` carries the spread in watts, the setpoints and `mixed_sign`. Assessed per load, including on a case with a single load.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

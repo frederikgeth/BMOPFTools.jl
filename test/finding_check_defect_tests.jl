@@ -15,6 +15,22 @@ using Test, BMOPFTools
         @test h.component_id == "l"
         # The full path keeps its bracketed form.
         @test h.detail["path"] == "[load][l][p_nom]"
+        @test !haskey(h.detail, "subtype")
+
+        # Transformers nest one level deeper, by subtype: the id is the unit,
+        # not the subtype every unit of that kind shares.
+        net = parse_bmopf(fixture)
+        net["bus"]["b2"] = deepcopy(net["bus"]["b"])
+        net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+            "T1" => Dict{String,Any}("bus_from" => "b", "bus_to" => "b2",
+                "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+                "v_nom_from" => 230.0, "v_nom_to" => 230.0, "s_rating" => "large")))
+        findings = Finding[]
+        schema_check(net, findings)
+        h = only(f for f in findings if f.section == :schema && f.component_type === :transformer)
+        @test h.component_id == "T1"
+        @test h.detail["subtype"] == "single_phase"
+        @test startswith(h.detail["path"], "[transformer][single_phase][T1]")
     end
 
     @testset "load imbalance is assessed on a single-load case" begin
@@ -35,6 +51,22 @@ using Test, BMOPFTools
         # Exactly 20 % is not flagged (mean 1000 W, spread 200 W).
         f, _ = run([1100.0, 1000.0, 900.0])
         @test !any(x -> x.code == "I.DIV.LOAD_IMBALANCE", f)
+        # Import on one phase and export on another: the signed mean is zero,
+        # so the spread is referred to the mean magnitude and stays finite.
+        f, r = run([1000.0, -1000.0, 0.0])
+        h = only(x for x in f if x.code == "I.DIV.LOAD_IMBALANCE")
+        @test h.detail["spread_w"] == 2000.0
+        @test h.detail["mean_abs_setpoint_w"] ≈ 2000 / 3
+        @test h.detail["imbalance_pct"] == 300.0
+        @test h.detail["mixed_sign"] && h.detail["p_nom"] == [1000.0, -1000.0, 0.0]
+        @test r["load"]["phase_imbalance"]["max"] ≈ 3.0
+        # Setpoints of one sign give the value the signed mean gave, export included.
+        f, _ = run([-3000.0, -1000.0, -1000.0])
+        h = only(x for x in f if x.code == "I.DIV.LOAD_IMBALANCE")
+        @test h.detail["imbalance_pct"] == 120.0 && !h.detail["mixed_sign"]
+        # All-zero setpoints have no spread to report.
+        f, r = run([0.0, 0.0, 0.0])
+        @test isempty(f) && !haskey(r["load"], "phase_imbalance")
     end
 
     @testset "DC line-to-line band is compared with the reachable pole-to-pole voltage" begin
@@ -96,5 +128,27 @@ using Test, BMOPFTools
         # Complete maps in the wrong order remain a mismatch.
         r = check(net(), net())
         @test only(r.findings).code == "E.CONTRACT.TERMINAL_ORDER_MISMATCH"
+
+        # Maps malformed in the same way on both sides must not certify an
+        # alignment: each is resolved against its own bus first.
+        identity(s, t) = check_terminal_permutation_invariance(s, t;
+            source_line_id="l", target_line_id="l", permutation=[1, 2])
+        @test identity(net(), net()).status == :passed
+        for bad in (net(from=["a", "a"]), net(to=["b", "b"]),            # repeated label
+                    net(from=["a", "missing"]), net(to=["a", "missing"]))  # undeclared label
+            r = identity(bad, deepcopy(bad))
+            @test r.status == :indeterminate
+            @test only(r.findings).code == "W.CONTRACT.PERMUTATION_INDETERMINATE"
+            # One malformed side is enough.
+            @test identity(net(), bad).status == :indeterminate
+            @test identity(bad, net()).status == :indeterminate
+        end
+        # So does an endpoint whose bus is missing or declares no terminals.
+        for break! in (n -> delete!(n["bus"], "y"), n -> delete!(n["bus"]["x"], "terminal_names"),
+                       n -> delete!(n["line"]["l"], "bus_to"))
+            bad = net(); break!(bad)
+            @test identity(bad, net()).status == :indeterminate
+            @test identity(net(), bad).status == :indeterminate
+        end
     end
 end
