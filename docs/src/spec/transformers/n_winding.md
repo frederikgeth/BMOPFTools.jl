@@ -6,10 +6,11 @@ winding, so a three-phase $n$-winding unit has $3n$ coils. Its leakage is the
 short-circuit matrix $\textcolor{brown}{\mathbf{Z}_B}$ referred to winding 1,
 which covers leakage sets that no per-coil star can represent.
 
-!!! note "Not in the specification"
-    `n_winding` is a BMOPFTools extension. It is proposed for the specification
-    in the 0.2.0 proposal; this page is the current-voltage statement of the
-    model BMOPFTools implements.
+!!! note "Staging note"
+    `n_winding` is not on the published specification page. It is proposed in
+    the 0.2.0 proposal, whose windings also carry a tap and a neutral
+    impedance; this page states the model BMOPFTools implements, which has
+    neither.
 
 ![Leakage star referred to winding 1: one arm per winding meeting at the core node. A star exists only for star-realizable short-circuit sets; the general model uses Z_B.](assets/nwinding_star.svg)
 
@@ -37,10 +38,9 @@ Each winding:
 | `i_max` | number | A | | limit on each coil current of this winding |
 | `s_max` | number | VA | | apparent-power rating of this winding (all its coils together) |
 
-Taps are not supported: any tap field on the transformer or on a winding is
-rejected. There is no internal neutral-impedance field either; a winding
-neutral is earthed through the bus or an explicit shunt. Both differ from the
-0.2.0 proposal, whose windings also carry a tap and a neutral impedance.
+This subtype has no tap: a tap field on the transformer or on a winding is
+invalid. It has no internal neutral-impedance field either; a winding neutral
+is earthed through the bus or an explicit shunt.
 
 The no-load field is **per coil** here, unlike the two-winding subtypes, where
 it is the sum over the coils (see
@@ -117,8 +117,8 @@ make the set unphysical.
 **Realizability.** A passive set of coupled coils stores non-negative magnetic
 energy, so $\mathfrak{I}(\textcolor{brown}{\mathbf{Z}_B})$ must be positive
 semidefinite. For $n=3$ this is
-$x_{12}x_{13}\ge\tfrac14(x_{12}+x_{13}-x_{23})^2$. Validation reports a violation
-as `W.DOM.XFMR_X_NOT_PSD`.
+$x_{12}x_{13}\ge\tfrac14(x_{12}+x_{13}-x_{23})^2$. Data that violates it is not
+physically realizable.
 
 ### Terminal currents
 
@@ -196,7 +196,8 @@ $\textcolor{blue}{J_{x,k,\ell}}$, implied by its circle.
 ## Implementation in BMOPFTools
 
 `_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`, independent of
-the two-winding builders. The exact voltage relation
+the two-winding builders. Validation reports reactances that violate the
+realizability condition as `W.DOM.XFMR_X_NOT_PSD`. The exact voltage relation
 of every real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ is
 registered with the ideal-loop check on every leg. A relation that is already
 implied (two delta windings coupled without leakage, or ideal units in

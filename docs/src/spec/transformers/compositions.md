@@ -99,8 +99,7 @@ own, with a ground reference on one terminal or through the rest of the case.
 These connections are not expressible with the current subtypes and have no
 page: zig-zag and grounding transformers (two coils of different legs in
 series per phase), closed-delta regulator banks, and autotransformers with a
-fixed large ratio or a tertiary. They are listed as
-[open points](index.md#9.-Open-points-for-Task-Force-review).
+fixed large ratio or a tertiary.
 
 ## Implementation in BMOPFTools
 

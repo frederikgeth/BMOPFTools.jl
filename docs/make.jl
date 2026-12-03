@@ -85,6 +85,7 @@ makedocs(
                     "Open-delta regulator" => "spec/transformers/open_delta_regulator.md",
                     "Banks & composed connections" => "spec/transformers/compositions.md",
                     "Lossless & degenerate cases" => "spec/transformers/edge_cases.md",
+                    "Staging notes & open points" => "spec/transformers/staging.md",
                 ],
                 "Regulators" => "spec/regulator.md",
                 "DC networks" => "spec/dc.md",

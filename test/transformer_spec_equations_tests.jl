@@ -409,7 +409,7 @@ end
         end
     end
 
-    @testset "ideal couplings in parallel are rejected (edge_cases.md §4)" begin
+    @testset "ideal couplings in parallel are rejected (edge_cases.md)" begin
         rejected(net) = try
             solve_pf(net; per_unit=false, solver_options=_SPEC_TOL); false
         catch e
@@ -562,6 +562,40 @@ end
             real(zfr) == 0 && real(zto) == 0 && real(y0) == 0 &&
                 @test abs(real(S)) < 1e-8 * abs(Vfr * Jfr)      # lossless device
             zfr == 0 && zto == 0 && @test real(S) > 0            # ideal coupling, core loss
+        end
+    end
+
+    @testset "staged pages carve out cleanly (staging.md)" begin
+        # Proposed specification text must not depend on BMOPFTools. Local
+        # content lives in exactly three removable places: staging.md, the final
+        # "Implementation in BMOPFTools" section of a page, and admonitions
+        # titled "Staging note". After removing them, nothing local may remain.
+        dir = joinpath(@__DIR__, "..", "docs", "src", "spec", "transformers")
+        pages = filter(f -> endswith(f, ".md") && f != "staging.md", readdir(dir))
+        @test length(pages) == 10
+        local_marker = r"BMOPFTools|staging\.md|\b[EWI]\.[A-Z]+\.[A-Z_]+\b|\bengine\b|0\.2\.0|\.jl\b|\btest/|_add_[a-z_]+!|Task Force"
+        for page in pages
+            lines = readlines(joinpath(dir, page))
+            kept = String[]; in_impl = false; in_note = false
+            for line in lines
+                if startswith(line, "## ")
+                    in_impl = line == "## Implementation in BMOPFTools"
+                end
+                if line == "!!! note \"Staging note\""
+                    in_note = true; continue
+                elseif in_note
+                    (startswith(line, "    ") || isempty(line)) && continue
+                    in_note = false
+                end
+                in_impl || push!(kept, line)
+            end
+            # The implementation section, when present, is the last section.
+            idx = findall(==("## Implementation in BMOPFTools"), lines)
+            @test length(idx) <= 1
+            isempty(idx) || @test !any(l -> startswith(l, "## "), lines[idx[1]+1:end])
+            leaks = [l for l in kept if occursin(local_marker, l)]
+            isempty(leaks) || @info "local content outside the removable blocks" page leaks
+            @test isempty(leaks)
         end
     end
 end

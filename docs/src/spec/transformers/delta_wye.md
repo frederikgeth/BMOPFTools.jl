@@ -24,7 +24,7 @@ with the sides swapped:
 | `r_series`, `x_series` | number | Ω | | legacy lumped leakage, read as the wye coil's (`r/x_series_to`) with zero delta leakage |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance: the sum over the three wye coils, each carrying one third, at phase-to-neutral voltage |
 | `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of winding 1 (delta) or 2 (wye); see [Foundations §4](index.md#4.-Loss-elements) |
-| `r_neutral_to`, `x_neutral_to` | number | Ω | | internal grounding of the wye neutral (delta side: rejected) |
+| `r_neutral_to`, `x_neutral_to` | number | Ω | | internal grounding of the wye neutral (not permitted on the delta side) |
 | `tap`, `tap_min`, `tap_max` | number | – | | tap multiplier on the **delta** (from) winding; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | limits indexed by terminal-map position |
 

@@ -9,8 +9,9 @@ covered by this subtype. A wye-connected bank is built from three
 `single_phase_autotransformer` units; see
 [the bank construction](single_phase_autotransformer.md#Wye-connected-bank).
 
-!!! note "Not in the specification"
-    BMOPFTools extension, recorded here in the staged format.
+!!! note "Staging note"
+    The published specification does not cover regulators. This page records
+    the BMOPFTools model.
 
 ![Open-delta bank, ABBC connection: regulator 1 in phase A referenced to B, regulator 2 in phase C referenced to B, phase B straight through, no neutral connection.](assets/open_delta.svg)
 

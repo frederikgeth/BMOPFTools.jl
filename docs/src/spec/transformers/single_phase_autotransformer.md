@@ -11,9 +11,10 @@ effect is in the ratio and the equivalent leakage.
 The subtype name is historical: it describes a regulator, not a general
 autotransformer with a fixed large ratio or a tertiary winding.
 
-!!! note "Not in the specification"
-    The specification does not yet cover regulators; this page records the
-    BMOPFTools model in the staged format.
+!!! note "Staging note"
+    The published specification does not cover regulators. This page records
+    the BMOPFTools model. The ratio convention follows the 0.2.0 proposal and
+    is listed among the [open points](staging.md#Open-points-for-Task-Force-review).
 
 ![Regulator as modeled: a regulating pair with ratio n_eff, the no-load shunt across the from terminals, and the bond between the two reference terminals.](assets/regulator.svg)
 
@@ -114,8 +115,7 @@ above, with the two coils eliminated. Three consequences follow.
 - **Ratio convention.** $\textcolor{red}{n^{\text{eff}}_x}=1/\textcolor{red}{a_x}$
   for type B and $\textcolor{red}{a_x}$ for type A, so `tap_ratio` is the
   regulated-to-source voltage ratio only for type B. For type A a `tap_ratio`
-  above one **lowers** the regulated voltage. This follows the 0.2.0 proposal
-  and is an [open point](index.md#9.-Open-points-for-Task-Force-review).
+  above one **lowers** the regulated voltage.
 - **Excitation.** The model places the no-load shunt across the from (source)
   terminals for both types. That is where the common coil sits for type A. For
   type B the common coil is on the regulated side, so the from-side placement
@@ -168,7 +168,7 @@ the three bond currents are determined only in total; how the total divides
 between them is arbitrary (see the
 [ideal-loop rule](edge_cases.md#Ideal-elements-in-a-loop)).
 
-A bank needs **one** neutral bond. The supported construction applies where the
+A bank needs **one** neutral bond. The construction below applies where the
 source-side neutral is solidly earthed, as at a substation:
 
 | Unit | `terminal_map_from` | `terminal_map_to` |
@@ -184,7 +184,7 @@ neutral, which the bond joins to the regulated neutral. The regulated-side
 neutral terminal must not be perfectly grounded as well, since the bond would
 then lie between two earthed terminals. If the shared neutral is **not** at
 earth potential, a to coil referenced to ground is a different circuit, and
-the three-unit bank has no supported encoding.
+the three-unit bank has no encoding with this subtype.
 
 ### Lossless limit
 

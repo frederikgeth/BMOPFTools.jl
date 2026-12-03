@@ -1,26 +1,23 @@
 # Transformer models: foundations
 
-!!! warning "Staged specification draft"
-    These pages are a **draft staged in BMOPFTools** for the
-    [Task Force specification](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/).
-    They state every transformer subtype as **current–voltage equations**, the
-    form an optimization model stamps, rather than as a nodal admittance. Where
-    the equations on a page are meant to be sufficient on their own: an
-    independent implementer should be able to reproduce the terminal currents,
-    the rated currents and the exact voltage relations from them, including at
-    the singular boundaries. Where a page and the BMOPFTools engine disagree,
-    that is a defect in one of them to be resolved, not a rule that either
-    wins. Sections headed *Implementation in BMOPFTools*
-    are local notes and are not proposed for the specification. The pages use
-    this repository's American spelling; the specification's spelling is applied
-    when a page is upstreamed. Points that need a Task Force decision are
-    collected in [§9](#9.-Open-points-for-Task-Force-review).
+!!! note "Staging note"
+    These pages are a draft staged in BMOPFTools for the Task Force
+    specification. [Staging notes](staging.md) explains what is and is not
+    proposed for the specification, how to carve the pages out, and which
+    points need a Task Force decision.
+
+These pages state every transformer subtype as **current–voltage equations**,
+the form an optimization model stamps, not as a nodal admittance. The
+equations on a page are meant to be sufficient on their own: an independent
+implementer should be able to reproduce the terminal currents, the rated
+currents and the exact voltage relations from them, including at the singular
+boundaries.
 
 This page defines the building blocks every subtype page uses: the coil, the
 ideal core, the three loss elements, the tap, and the incidence that connects
 coils to bus terminals. Each subtype page then only states *which* coils exist,
 *how* they connect, and *where* the losses sit. Symbols follow the
-specification's [Notation](../notation.md): blue for complex variables, black for
+[Notation](../notation.md) page: blue for complex variables, black for
 real variables, red for real parameters, and brown for complex parameters.
 
 | Page | Subtype | Coils per unit |
@@ -124,8 +121,7 @@ The connection itself is lossless.
 Three incidence patterns cover every subtype:
 
 - **wye coil** $(k,n)$: phase $k$ to the winding neutral $n$, or to ground when
-  the terminal map lists no neutral (an implicit solid ground; see
-  [§9](#9.-Open-points-for-Task-Force-review));
+  the terminal map lists no neutral (an implicit solid ground);
 - **delta coil** $(k,k')$: phase $k$ to a neighboring phase $k'$, where the
   subtype or the `delta_roll` field fixes whether $k'$ is the next or the
   previous phase;
@@ -152,8 +148,7 @@ $\sum_{c\in\mathcal{C}_\ell}\textcolor{blue}{E_{x,c}}\textcolor{blue}{J_{x,c}}^{
 =\textcolor{blue}{e_{x,\ell}}\sum_c \textcolor{red}{U^{\text{nom}}_{x,c}}\textcolor{blue}{J_{x,c}}^{*}=0$.
 For two coils with ratio
 $\textcolor{red}{N}=\textcolor{red}{U^{\text{nom}}_{\text{fr}}}/\textcolor{red}{U^{\text{nom}}_{\text{to}}}$
-this is the specification's
-[idealized winding pair](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#The-idealised-winding-pair):
+this is the familiar idealized winding pair:
 $\textcolor{blue}{E^{\text{fr}}}=\textcolor{red}{N}\textcolor{blue}{E^{\text{to}}}$ and
 $\textcolor{red}{N}\textcolor{blue}{J^{\text{fr}}}+\textcolor{blue}{J^{\text{to}}}=0$.
 
@@ -234,7 +229,7 @@ which places the exciting branch on winding 2.
 
 **Explicit excited winding.** The object `no_load_shunt` selects the winding
 directly. It is an alternative to `g_no_load`/`b_no_load`; a transformer that
-carries both is rejected.
+carries both is invalid.
 
 | Field | Type | Unit | Req. | Description |
 |---|---|:--:|:--:|---|
@@ -323,7 +318,7 @@ products stay quadratic in $(\tau_x,\textcolor{blue}{\mathbf{U}},\textcolor{blue
 
 ## 6. Ratings
 
-Each subtype page states its limits under the specification's two headings.
+Each subtype page states its limits under two headings.
 **Engineering bounds** are the physical limits below. **Cartesian variable
 bounds** are boxes on the real and imaginary parts of a current variable,
 $|\mathfrak{R}(\cdot)|,|\mathfrak{I}(\cdot)|\le\textcolor{red}{I^{\max}}$; they
@@ -353,80 +348,6 @@ Every subtype page is the same four steps:
 3. place the leakage, the no-load shunt and any neutral grounding;
 4. eliminate the leg variables and state the resulting equations, then the
    lossless limit.
-
-## 8. Symbols introduced by this draft
-
-These symbols are not yet on the specification's [Notation](../notation.md)
-page and would be added there, with glossary entries for *coil*, *leg*,
-*excited winding*, *tapped winding*, *lossless* and *ideal*.
-
-| Symbol | Type | Meaning |
-|:--:|---|---|
-| $\mathcal{C}_x$, $\mathcal{C}_\ell$ | set | coils of transformer $x$; coils on leg $\ell$ |
-| $\textcolor{blue}{J_{x,c}}$ | complex variable | coil current into the dotted end |
-| $\textcolor{blue}{V_{x,c}}$, $\textcolor{blue}{E_{x,c}}$ | complex variable | coil terminal voltage; coil EMF |
-| $\textcolor{blue}{e_{x,\ell}}$ | complex variable | leg EMF per nominal volt |
-| $\textcolor{red}{\mathbf{A}_x}$ | real parameter | coil–terminal incidence matrix |
-| $\textcolor{red}{U^{\text{nom}}_{x,c}}$ | real parameter | nominal coil voltage |
-| $\textcolor{red}{N_0}$, $\textcolor{red}{N}$, $\textcolor{red}{n^{\text{eff}}}$ | real parameter | nominal ratio; tapped ratio; effective coil ratio |
-| $\textcolor{red}{\tau_x}$ / $\tau_x$ | real parameter / variable | tap multiplier, fixed or free |
-| $\textcolor{brown}{Z_{x,c}}$, $\textcolor{brown}{\mathbf{Z}_B}$ | complex parameter | coil leakage; short-circuit matrix |
-| $\textcolor{brown}{Y_{0,x,c}}$ | complex parameter | no-load admittance of coil $c$ |
-| $\textcolor{brown}{y^{\text{n}}_x}$ | complex parameter | internal neutral-grounding admittance |
-
-## 9. Open points for Task Force review
-
-These pages change the specification's contract (fields, equations, supported
-subtypes), so upstreaming starts as an issue, not as a pull request. The points
-below are where this draft differs from the current specification or the 0.2.0
-proposal, or where it records a choice that has not been reviewed.
-
-1. **Side of `g_no_load`/`b_no_load`.** The draft excites winding 2 (the to
-   side) of the isolating subtypes, as OpenDSS does. The 0.2.0 proposal reads
-   the same fields as a **from-side** shunt. Both agree on the explicit
-   `no_load_shunt` object, which BMOPFTools implements. One reading of the
-   plain fields has to be chosen, or the plain fields retired in favor of the
-   object.
-2. **Meaning of the plain no-load field value.** Sum over coils for the
-   two-winding subtypes, per coil for `n_winding`, one leg for `center_tap`
-   (table in [§4](#4.-Loss-elements)), while `no_load_shunt` is per coil
-   everywhere.
-3. **Zero versus absent neutral impedance.** See
-   [Lossless and degenerate cases §2](edge_cases.md#2.-Absent-versus-zero).
-4. **Implicit ground.** A wye coil whose terminal map lists no neutral returns
-   to ground. The specification has the same rule, but its modeling principles
-   ask for grounding to be explicit. An alternative is to require a neutral
-   terminal on every wye winding.
-5. **Tap conventions.** For regulators, `tap_ratio` is the regulated-to-source
-   ratio for type B and its reciprocal for type A (see the
-   [regulator page](single_phase_autotransformer.md#From-the-two-coils)). For
-   the isolating subtypes BMOPFTools names the multiplier `tap`, with
-   `tap_min`/`tap_max`; the 0.2.0 proposal names it `tap_ratio`, with
-   `tap_ratio_min`/`tap_ratio_max`. The same word would then mean a nameplate
-   multiplier on one subtype and a regulation ratio on another.
-6. **Subtype name.** `single_phase_autotransformer` names a step-voltage
-   regulator. A general autotransformer (for example a 132/66 kV unit with a
-   tertiary) is a different device and is not covered.
-7. **Correction to the published wye–delta current equation.** The published
-   page uses the same cyclic neighbor $k'$ in the delta voltage difference and
-   in the wye current difference. Power conservation requires the current map
-   to be the transpose of the voltage map, which pairs leg $k$ with the
-   **opposite** neighbor in the current row (see
-   [`wye_delta`](wye_delta.md#Terminal-currents)). The draft uses the
-   transpose; the published equation needs the correction.
-8. **Nameplate bound.** The published page bounds the EMF power
-   $|\textcolor{blue}{E^{\text{fr}}}\textcolor{blue}{I^{\text{fr}}}^{*}|$ of
-   the from winding. The draft bounds the **terminal** coil power
-   $|\textcolor{blue}{V}\textcolor{blue}{J}^{*}|$, on the from coil for
-   `single_phase` and `center_tap` and on the **wye** coil for `wye_delta` and
-   `delta_wye` (the to side of `delta_wye`). With leakage these are different
-   feasible sets: the two powers differ by the leakage drop, and by the
-   leakage loss between the two sides.
-9. **Shapes without a page.** Zig-zag and grounding transformers, closed-delta
-   regulator banks, to-side taps, and taps or internal neutral impedance on
-   `n_winding` are not covered. Delta–delta, open wye–open delta and
-   three-winding units need no new subtype; see
-   [Banks and composed connections](compositions.md).
 
 ## Implementation in BMOPFTools
 

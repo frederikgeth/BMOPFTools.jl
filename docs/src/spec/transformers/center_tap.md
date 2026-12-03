@@ -62,8 +62,8 @@ the half-windings have no leakage between them, $X_{LT}=0$. A unit with
 $X_{HL}\neq X_{HT}$ has unequal LV arms and is outside this subtype. It is
 **not** expressible as an [`n_winding`](n_winding.md) unit either: that needs
 the second half-winding as a coil dotted at the shared neutral, and an
-`n_winding` wye coil is always oriented phase minus neutral. Such a unit is
-currently unsupported. Storing the full $X_{HL}$ on the HV side with no LV
+`n_winding` wye coil is always oriented phase minus neutral. These subtypes
+have no encoding for such a unit. Storing the full $X_{HL}$ on the HV side with no LV
 leakage drops the leg-to-leg leakage.
 
 ## 2. Input symbols

@@ -25,7 +25,7 @@ An entry under `transformer.wye_delta`.
 | `r_series`, `x_series` | number | Ω | | legacy lumped leakage, read as the wye coil's (`r/x_series_from`) with zero delta leakage |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance: the sum over the three delta coils, each carrying one third, at phase-to-phase voltage |
 | `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of winding 1 (wye) or 2 (delta); see [Foundations §4](index.md#4.-Loss-elements) |
-| `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the wye neutral (delta side: rejected) |
+| `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the wye neutral (not permitted on the delta side) |
 | `tap`, `tap_min`, `tap_max` | number | – | | tap multiplier on the wye (from) winding |
 | `i_max_from`, `i_max_to` | number[] | A | | limits indexed by terminal-map position |
 
@@ -140,7 +140,7 @@ $\textcolor{brown}{Y_{0,x}}/3$ across the delta coils.
 
 | Data | Result |
 |---|---|
-| $\textcolor{brown}{Z^{\text{d}}_x}=0$ | the specification's lumped model: all leakage on the wye coils |
+| $\textcolor{brown}{Z^{\text{d}}_x}=0$ | the lumped model: all leakage on the wye coils |
 | $\textcolor{brown}{Z^{\text{w}}_x}=\textcolor{brown}{Z^{\text{d}}_x}=0$ | ideal: $\textcolor{blue}{U_{j,k}}-\textcolor{blue}{U_{j,k^+}}=\textcolor{red}{n^{\text{eff}}}\textcolor{blue}{V^{\text{w}}_{x,k}}$ |
 | $\textcolor{brown}{Y_{0,x}}=0$ | no excitation current at the delta terminals |
 

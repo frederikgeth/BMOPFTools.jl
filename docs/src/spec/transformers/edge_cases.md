@@ -57,16 +57,8 @@ Data distinguishes an element that is not there from one whose value is zero.
 
 For neutral grounding the two readings differ physically: an absent branch
 leaves the neutral to the bus and terminal grounding, while a zero impedance is
-a solid internal earth. The 0.2.0 proposal adopts that distinction, and maps
-OpenDSS's negative-resistance open-neutral marker to *absent*.
-
-!!! warning "Implementation in BMOPFTools"
-    The engine currently treats `r_neutral = x_neutral = 0` as **absent** (no
-    branch). Express a solid neutral earth as bus or terminal grounding, not as a
-    zero neutral impedance, until the engine adopts the proposal.
-    The engine also holds the neutral terminal of a **voltage-source bus** at
-    zero volts, so a wye winding connected directly to a source bus is never
-    ungrounded there.
+a solid internal earth. An OpenDSS negative-resistance open-neutral marker
+corresponds to *absent*.
 
 A wye winding whose terminal map lists **no neutral** is a third case: its coils
 return to ground, so the star point is solidly grounded by construction. An
@@ -165,7 +157,15 @@ passes through it. A zero-sequence load on a grounded wye fed through a delta is
 supplied by current circulating in the delta; with the wye ungrounded, a
 zero-sequence load current has no path at all.
 
-## 4. Checks in BMOPFTools
+## Implementation in BMOPFTools
+
+The engine currently treats `r_neutral = x_neutral = 0` as **absent** (no
+branch), unlike the reading in §2. Express a solid neutral earth as bus or
+terminal grounding, not as a zero neutral impedance. The engine also holds the
+neutral terminal of a **voltage-source bus** at zero volts, so a wye winding
+connected directly to a source bus is never ungrounded there.
+
+The engine checks the following situations.
 
 | Situation | Where it is caught | Code |
 |---|---|---|

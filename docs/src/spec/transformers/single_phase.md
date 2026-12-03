@@ -31,7 +31,7 @@ neutral terminal $n$, coil $k$ spans $(p_k,n)$ for every phase terminal $p_k$.
 If the map has exactly two terminals and no neutral, there is one coil across
 them (phase-to-phase). Otherwise each phase terminal $p_k$ has a coil to ground.
 Both sides must give the same number of coils; a case where they differ is
-rejected. Pair $k$ joins the $k$-th coil of each side. A neutral-referenced
+invalid. Pair $k$ joins the $k$-th coil of each side. A neutral-referenced
 coil is oriented phase minus neutral wherever the neutral stands in the map; a
 two-terminal map without a neutral is oriented first terminal minus second.
 
@@ -95,7 +95,7 @@ untapped side,
 
 $\textcolor{brown}{Z'_x}$ does not depend on the tap, so the second form is
 quadratic when $\tau_x$ (hence $N$) is a variable. At $\tau_x=1$ both reduce
-to the specification's
+to the familiar short-circuit form
 $\textcolor{blue}{V^{\text{fr}}}-\textcolor{red}{N}\textcolor{blue}{V^{\text{to}}}=\textcolor{brown}{Z_x}\textcolor{blue}{I_{x,\text{fr}}}$
 with $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}^2\textcolor{brown}{Z^{\text{to}}_x}$.
 
