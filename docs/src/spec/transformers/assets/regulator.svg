@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 320" width="700" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">Single-phase step-voltage regulator as modeled</title>
+  <desc id="desc">A regulating winding pair with ratio n_eff couples the source and regulated sides. The two reference terminals q are the same physical bushing, so a zero-impedance bond with its own current J_bond ties them; the sides are galvanically connected.</desc>
+  <rect x="0.5" y="0.5" width="699" height="319" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="346" y="70" width="8" height="152" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 316 76 A 17.5 17.5 0 0 1 316 111 A 17.5 17.5 0 0 1 316 146 A 17.5 17.5 0 0 1 316 181 A 17.5 17.5 0 0 1 316 216" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="306" cy="83" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 384 76 A 17.5 17.5 0 0 0 384 111 A 17.5 17.5 0 0 0 384 146 A 17.5 17.5 0 0 0 384 181 A 17.5 17.5 0 0 0 384 216" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="394" cy="83" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="350" y="58" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">n</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">eff</tspan><tspan dy="-4.50" font-size="15" font-style="normal"> : 1</tspan></text>
+  <line x1="180" y1="76" x2="205" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="251" y1="76" x2="276" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="205" y="68" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="228" y="61" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <line x1="70" y1="76" x2="180" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="276" y1="76" x2="316" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="70" y1="216" x2="316" y2="216" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="70" cy="76" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="81" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">p</tspan></text>
+  <circle cx="70" cy="216" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="221" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">q</tspan></text>
+  <line x1="384" y1="76" x2="424" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="424" y1="76" x2="444" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="490" y1="76" x2="510" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="444" y="68" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="467" y="61" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <line x1="510" y1="76" x2="630" y2="76" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="384" y1="216" x2="630" y2="216" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="630" cy="76" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="81" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">p</tspan></text>
+  <circle cx="630" cy="216" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="221" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">q</tspan></text>
+  <line x1="154" y1="76" x2="154" y2="126" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="154" y1="166" x2="154" y2="216" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="146" y="126" width="16" height="40" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="168" y="151" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">Y</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">0</tspan></text>
+  <circle cx="154" cy="76" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <circle cx="154" cy="216" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polygon points="111.00,76.00 97.00,80.34 97.00,71.66" fill="#1a47c8"/>
+  <polygon points="303.00,76.00 289.00,80.34 289.00,71.66" fill="#1a47c8"/>
+  <text x="296" y="66" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <polygon points="593.00,76.00 607.00,71.66 607.00,80.34" fill="#1a47c8"/>
+  <polygon points="399.00,76.00 413.00,71.66 413.00,80.34" fill="#1a47c8"/>
+  <text x="406" y="66" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <text x="84" y="103" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="84" y="199" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="92" y="151" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">V</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <text x="616" y="103" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="616" y="199" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="608" y="151" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">V</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <text x="290" y="115" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="290" y="187" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="282" y="151" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <text x="410" y="115" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="410" y="187" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="418" y="151" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <polyline points="70,216 70,280 630,280 630,216" fill="none" stroke="#1f2328" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="357.00,280.00 343.00,284.34 343.00,275.66" fill="#1a47c8"/>
+  <text x="350" y="270" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">bond</tspan></text>
+  <text x="350" y="304" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">bond: the two q terminals are one bushing</text>
+  <text x="350" y="24" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">type</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">B</tspan><tspan font-size="14" font-style="normal">: </tspan><tspan font-size="14" font-style="italic">n</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">eff</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> = 1/</tspan><tspan font-size="14" font-style="italic">a</tspan><tspan font-size="14" font-style="normal">      </tspan><tspan font-size="14" font-style="italic">type</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">A</tspan><tspan font-size="14" font-style="normal">: </tspan><tspan font-size="14" font-style="italic">n</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">eff</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> = </tspan><tspan font-size="14" font-style="italic">a</tspan></text>
+</svg>

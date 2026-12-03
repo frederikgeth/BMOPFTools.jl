@@ -72,6 +72,19 @@ makedocs(
                 "Capacitors" => "spec/capacitor.md",
                 "Voltage sources" => "spec/source.md",
                 "Transformers" => "spec/transformer.md",
+                # Staged draft for the Task Force specification: every
+                # transformer subtype in current-voltage form, one page each.
+                "Transformer models (staged draft)" => [
+                    "Foundations" => "spec/transformers/index.md",
+                    "Single-phase" => "spec/transformers/single_phase.md",
+                    "Center-tap" => "spec/transformers/center_tap.md",
+                    "Wye–delta" => "spec/transformers/wye_delta.md",
+                    "Delta–wye" => "spec/transformers/delta_wye.md",
+                    "n-winding" => "spec/transformers/n_winding.md",
+                    "Step-voltage regulator" => "spec/transformers/single_phase_autotransformer.md",
+                    "Open-delta regulator" => "spec/transformers/open_delta_regulator.md",
+                    "Lossless & degenerate cases" => "spec/transformers/edge_cases.md",
+                ],
                 "Regulators" => "spec/regulator.md",
                 "DC networks" => "spec/dc.md",
                 "Time series" => "spec/timeseries.md",

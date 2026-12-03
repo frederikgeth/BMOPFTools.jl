@@ -1,0 +1,146 @@
+# n-winding transformer (`n_winding`)
+
+The general multi-winding transformer: $n\ge2$ windings on a shared core, each
+on its own bus, each wye or delta. Every core leg carries one coil of every
+winding, so a three-phase $n$-winding unit has $3n$ coils. Its leakage is the
+short-circuit matrix $\textcolor{brown}{\mathbf{Z}_B}$ referred to winding 1,
+which covers leakage sets that no per-coil star can represent.
+
+!!! note "Not in the specification"
+    `n_winding` is a BMOPFTools extension. It is proposed for the specification
+    in the 0.2.0 proposal; this page is the current-voltage statement of the
+    model BMOPFTools implements.
+
+![Leakage star referred to winding 1: one arm per winding meeting at the core node. A star exists only for star-realizable short-circuit sets; the general model uses Z_B.](assets/nwinding_star.svg)
+
+## 1. Data model
+
+An entry under `transformer.n_winding`.
+
+| Field | Type | Unit | Req. | Description |
+|---|---|:--:|:--:|---|
+| `windings` | object[] | – | ✔ | ordered windings, $n\ge2$; winding 1 is the reference |
+| `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1 |
+| `s_rating` | number | VA | ✔ | transformer power base |
+| `g_no_load`, `b_no_load` | number | S | | no-load admittance **per coil of winding 2**, at its coil voltage |
+
+Each winding:
+
+| Field | Type | Unit | Req. | Description |
+|---|---|:--:|:--:|---|
+| `bus`, `terminal_map` | string, string[] | – | ✔ | bus and terminals (phases, then optionally the neutral) |
+| `v_nom` | number | V | ✔ | nominal **coil** voltage: phase-to-neutral for `WYE`, phase-to-phase for `DELTA` |
+| `configuration` | string | – | ✔ | `WYE` or `DELTA` |
+| `r_winding` | number | Ω | | coil resistance on the winding's own coil base |
+| `delta_roll` | number | – | | `DELTA` only: $+1$, coil $k$ spans $(k,k^+)$; $-1$, it spans $(k,k^-)$ |
+| `i_max` | number | A | | limit on each coil current of this winding |
+
+Taps are not supported: any tap field on the transformer or on a winding is
+rejected.
+
+## 2. Input symbols
+
+| Field | Symbol | Notes |
+|---|:--:|---|
+| `windings[k].v_nom` | $\textcolor{red}{U^{\text{nom}}_{x,k}}$ | $\textcolor{red}{N_k}=\textcolor{red}{U^{\text{nom}}_{x,k}}/\textcolor{red}{U^{\text{nom}}_{x,1}}$, $\textcolor{red}{N_1}=1$ |
+| `windings[k].r_winding` | $\textcolor{red}{r_k}$ | referred to winding 1 as $\textcolor{red}{r_k}/\textcolor{red}{N_k}^2$ |
+| `x_sc["a_b"]` | $\textcolor{red}{x_{ab}}$ | already referred to winding 1 |
+| `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | per coil of winding 2 |
+
+**Short-circuit matrix.** With the referred pairwise impedance
+$\textcolor{brown}{Z_{ab}}=\textcolor{red}{r_a}/\textcolor{red}{N_a}^2+\textcolor{red}{r_b}/\textcolor{red}{N_b}^2+\textcolor{brown}{j}\textcolor{red}{x_{ab}}$,
+
+```math
+\textcolor{brown}{Z_{B,ii}}=\textcolor{brown}{Z_{1,i+1}},
+\qquad
+\textcolor{brown}{Z_{B,ij}}=\tfrac12\bigl(\textcolor{brown}{Z_{1,i+1}}+\textcolor{brown}{Z_{1,j+1}}-\textcolor{brown}{Z_{i+1,j+1}}\bigr),
+\qquad i,j=1,\dots,n-1 .
+```
+
+$\textcolor{brown}{\mathbf{Z}_B}$ is the impedance seen from winding 1 with all
+other windings shorted, one row per non-reference winding.
+
+## 3. Variables
+
+For each winding $k$ and leg $\ell$: a coil current
+$\textcolor{blue}{J_{x,k,\ell}}$ into the coil's dotted end, the coil voltage
+$\textcolor{blue}{V_{x,k,\ell}}$ (phase $\ell$ to neutral or ground for `WYE`;
+phase $\ell$ to its delta partner for `DELTA`), and the referred quantities
+
+```math
+\textcolor{blue}{V^{\text{r}}_{x,k,\ell}}=\textcolor{blue}{V_{x,k,\ell}}/\textcolor{red}{N_k},
+\qquad
+\textcolor{blue}{I^{\text{r}}_{x,k,\ell}}=\textcolor{red}{N_k}\,\textcolor{blue}{J_{x,k,\ell}} .
+```
+
+## 4. Equality constraints
+
+### Core and leakage
+
+Per leg $\ell$:
+
+```math
+\sum_{k=1}^{n}\textcolor{blue}{I^{\text{r}}_{x,k,\ell}}=0,
+\qquad
+\textcolor{blue}{V^{\text{r}}_{x,1,\ell}}-\textcolor{blue}{V^{\text{r}}_{x,i+1,\ell}}
+=-\sum_{j=1}^{n-1}\textcolor{brown}{Z_{B,ij}}\,\textcolor{blue}{I^{\text{r}}_{x,j+1,\ell}},
+\quad i=1,\dots,n-1 .
+```
+
+The first is the ampere-turn balance of [Foundations §3](index.md#3.-The-ideal-core).
+The second is the leakage, with the minus sign of the into-the-element current
+convention. There is no core-node variable: referencing winding 1 eliminates it.
+
+**Relation to the star.** If every winding has a referred star arm
+$\textcolor{brown}{Z_k}$ (all $\textcolor{brown}{Z_{ab}}=\textcolor{brown}{Z_a}+\textcolor{brown}{Z_b}$),
+then $\textcolor{brown}{Z_{B,ij}}=\textcolor{brown}{Z_1}+\delta_{ij}\textcolor{brown}{Z_{i+1}}$
+and the equations above are exactly the per-coil form
+$\textcolor{blue}{V^{\text{r}}_k}=\textcolor{blue}{e}+\textcolor{brown}{Z_k}\textcolor{blue}{I^{\text{r}}_k}$
+of [Foundations §4](index.md#4.-Loss-elements). For $n=2$,
+$\textcolor{blue}{V^{\text{r}}_1}-\textcolor{blue}{V^{\text{r}}_2}=\textcolor{brown}{Z_{12}}\textcolor{blue}{J_1}$,
+the two-winding short-circuit form. Star arms may be negative; that does not
+make the set unphysical.
+
+**Realizability.** A passive set of coupled coils stores non-negative magnetic
+energy, so $\mathfrak{I}(\textcolor{brown}{\mathbf{Z}_B})$ must be positive
+semidefinite. For $n=3$ this is
+$x_{12}x_{13}\ge\tfrac14(x_{12}+x_{13}-x_{23})^2$. Validation reports a violation
+as `W.DOM.XFMR_X_NOT_PSD`.
+
+### Terminal currents
+
+A `WYE` coil contributes $+\textcolor{blue}{J_{x,k,\ell}}$ at phase $\ell$ and
+the neutral returns $-\sum_\ell\textcolor{blue}{J_{x,k,\ell}}$ (nothing when the
+map has no neutral). A `DELTA` coil contributes $+\textcolor{blue}{J_{x,k,\ell}}$
+at phase $\ell$ and $-\textcolor{blue}{J_{x,k,\ell}}$ at its delta partner. The
+no-load shunt adds $\pm\textcolor{brown}{Y_{0,x}}\textcolor{blue}{V_{x,2,\ell}}$
+across each coil of winding 2.
+
+The $\sqrt3$ of a delta coil lives entirely in $\textcolor{red}{N_k}$, because
+`v_nom` is the coil's own voltage; the equations need no connection-dependent
+factor.
+
+### Lossless limit
+
+| Data | Result |
+|---|---|
+| $\textcolor{brown}{\mathbf{Z}_B}=0$ (all `r_winding`, `x_sc` zero) | ideal: $\textcolor{blue}{V^{\text{r}}_{x,1,\ell}}=\textcolor{blue}{V^{\text{r}}_{x,k,\ell}}$ for every $k$ |
+| $\textcolor{brown}{\mathbf{Z}_B}$ singular, nonzero | partly ideal: some combination of windings is rigidly coupled; still well posed in this form |
+| one winding with a zero star arm | that winding's referred voltage equals the core node voltage |
+| $\textcolor{brown}{Y_{0,x}}=0$ | no excitation current |
+
+None of these needs $\textcolor{brown}{\mathbf{Z}_B}^{-1}$.
+
+## 5. Inequality constraints
+
+- `windings[k].i_max` caps every coil current $|\textcolor{blue}{J_{x,k,\ell}}|$
+  of winding $k$: the phase coil for `WYE`, the phase-pair coil for `DELTA`.
+- `s_rating` is a power base here and is **not** enforced as a cap.
+
+## Implementation in BMOPFTools
+
+`_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`, independent of
+the two-winding builders. It is validated against OpenDSS three- and
+four-winding solves, including `Dyn` and `Dyyn` configurations. With
+winding-local power bases the referred currents carry the ratio
+$S_k/S_1$, which is one in SI and system-base per unit.
