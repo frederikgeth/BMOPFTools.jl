@@ -666,12 +666,16 @@ function _check_opendss_defaults(net::Dict{String,Any},
 
     # --- default voltages (basekv 115, kv 12.47) ---
     kv_hits = String[]
+    kv_matched = Float64[]          # the configured fingerprint each hit matched (V, line-to-line)
     for (id, vs) in get(net, "voltage_source", Dict())
         vm = get(vs, "v_magnitude", nothing)
         vm isa AbstractVector && !isempty(vm) || continue
         vmax = maximum(Float64.(vm))
-        any(isapprox(vmax, kv / sqrt(3); rtol=1e-4) for kv in dss_kv_ll) &&
-            push!(kv_hits, "voltage_source/$id")
+        for kv in dss_kv_ll
+            isapprox(vmax, kv / sqrt(3); rtol=1e-4) || continue
+            push!(kv_hits, "voltage_source/$id"); push!(kv_matched, kv)
+            break
+        end
     end
     for subtype in TRANSFORMER_SUBTYPES
         sub = get(get(net, "transformer", Dict()), subtype, nothing)
@@ -680,21 +684,14 @@ function _check_opendss_defaults(net::Dict{String,Any},
             for f in ("v_nom_from", "v_nom_to")
                 v = get(t, f, nothing)
                 v === nothing && continue
-                any(isapprox(Float64(v), kv; rtol=1e-4) for kv in dss_kv_ll) &&
-                    push!(kv_hits, "transformer/$id ($f)")
+                for kv in dss_kv_ll
+                    isapprox(Float64(v), kv; rtol=1e-4) || continue
+                    push!(kv_hits, "transformer/$id ($f)"); push!(kv_matched, kv)
+                    break
+                end
             end
         end
     end
-    if !isempty(kv_hits)
-        n_hits += length(kv_hits)
-        push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_KV", :provenance,
-            :network, nothing,
-            "$(length(kv_hits)) component(s) sit exactly at an OpenDSS default " *
-            "voltage (115 kV / 12.47 kV) — suspicious outside US test feeders: " *
-            "$(join(sort(kv_hits), ", ")).",
-            Dict{String,Any}("components" => sort(kv_hits))))
-    end
-
     # --- default source impedance (MVAsc3 = 2000, X1R1 = 4) ---
     srcz_hits = String[]
     for (id, vs) in get(net, "voltage_source", Dict())
@@ -750,8 +747,49 @@ function _check_opendss_defaults(net::Dict{String,Any},
             nothing))
     end
 
+    # --- default voltages, decided last ---
+    # The OpenDSS defaults (115 kV and 12.47 kV unless reconfigured) are also
+    # real system voltages, so the value alone says nothing about where it came
+    # from. It becomes a default fingerprint only with a reason to suspect
+    # OpenDSS: the case records an OpenDSS import, or another OpenDSS default
+    # was matched above.
+    kv_reason = _has_opendss_lineage(net) ? "opendss_lineage" :
+        n_hits > 0 ? "other_default_fingerprint" : nothing
+    matched_v = sort!(unique(kv_matched))
+    res["default_voltage_matches"] = sort(kv_hits)
+    res["default_voltage_matched_v"] = matched_v
+    res["default_voltage_reported"] = !isempty(kv_hits) && kv_reason !== nothing
+    if !isempty(kv_hits) && kv_reason !== nothing
+        n_hits += length(kv_hits)
+        shown = join(["$(round(v / 1000; sigdigits=5)) kV" for v in matched_v], " / ")
+        push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_KV", :provenance,
+            :network, nothing,
+            "$(length(kv_hits)) component(s) sit exactly at a configured OpenDSS " *
+            "default voltage ($shown line-to-line). A default can coincide with " *
+            "a real system voltage, so confirm the value was set deliberately: " *
+            "$(join(sort(kv_hits), ", ")).",
+            Dict{String,Any}("components" => sort(kv_hits),
+                             "matched_voltage_v" => matched_v,
+                             "fingerprint_voltage_v" => collect(dss_kv_ll),
+                             "corroboration" => kv_reason)))
+    end
+
     res["n_default_hits"] = n_hits
     res
+end
+
+# Whether the case records an OpenDSS import, from what `from_dss` keeps:
+# the PowerIO source format, the source path, or the OpenDSS ground-reference
+# record. Absence is not evidence of another origin.
+function _has_opendss_lineage(net)::Bool
+    m = get(net, "_meta", nothing)
+    m isa AbstractDict || return false
+    meta = get(m, "powerio_source_metadata", nothing)
+    meta isa AbstractDict &&
+        occursin("dss", lowercase(string(get(meta, "source_format", "")))) && return true
+    path = get(m, "powerio_source", nothing)
+    path isa AbstractString && endswith(lowercase(path), ".dss") && return true
+    haskey(m, "opendss_ground_references")
 end
 
 # ---------------------------------------------------------------------------

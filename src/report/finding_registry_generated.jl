@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "586503038911922397f7a63b037b503c00ae8e31fa368577cf6c691d7860de72"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "d308d2cc370e1a8be5918678770bfedd5447607631c5713529364943362d8493"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -684,7 +684,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DOM",
         section_title="domain plausibility",
-        meaning="An isolating two-bus transformer boosts voltage *away* from the source: its upstream-side `v_nom` is strictly below its downstream-side `v_nom` (using source-distance BFS). The transformer must be a graph bridge; alternate paths make the direction ambiguous. Distribution step transformers normally step down toward the load; inspect swapped `v_nom_from`/`v_nom_to` or a genuine boost transformer. Regulators/autotransformers and `n_winding` are excluded.",
+        meaning="An isolating two-bus transformer boosts voltage *away* from the source: its upstream-side `v_nom` is strictly below its downstream-side `v_nom` (using source-distance BFS). The transformer must be a graph bridge; alternate paths make the direction ambiguous. Distribution step transformers normally step down toward the load; inspect swapped `v_nom_from`/`v_nom_to` or a genuine boost transformer. Regulators/autotransformers and `n_winding` are excluded. A transformer whose downstream side is modeled as a single-wire zone consistent with SWER (`I.PROV.SWER_ZONE`) is not flagged: SWER isolating transformers commonly step up, for example from 11 kV line-to-line to a 12.7 kV or 19.1 kV earth-return line. The evidence is the modeled topology, one phase conductor and no neutral on any branch; a metallic neutral omitted from the data leaves the same signature. Swapped `v_nom` values on such a unit are not detected by this check.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -1611,7 +1611,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="Raised only for a level that has branch conductors and is not supplied by a delta secondary winding (a delta-fed level is three-wire by construction). An LV level has no neutral carried by represented branches. **Likely meaning:** prior neutral elimination, including Kron reduction, in a network that may physically be four-wire. **Why it matters:** the usual Kron model assumes zero neutral voltage at line endpoints and cannot predict actual neutral rise if that assumption is inappropriate. Dissipation can remain in the reduced impedance; separate neutral quantities need source blocks or a recovery map. **Check:** original conductor/grounding data and the quantities needed for the study. **Alternative:** a genuine three-wire network or another equivalent.",
+        meaning="Raised only for the branch-carrying sections of a level that are not delta-fed. A section is delta-fed when every transformer winding landing a secondary in it is delta-connected (a `wye_delta` unit or a `DELTA` `n_winding` secondary) and it holds no voltage source; it is then three-wire by construction. The test is per electrically connected section, not per nominal voltage. An LV level has no neutral carried by represented branches. **Likely meaning:** prior neutral elimination, including Kron reduction, in a network that may physically be four-wire. **Why it matters:** the usual Kron model assumes zero neutral voltage at line endpoints and cannot predict actual neutral rise if that assumption is inappropriate. Dissipation can remain in the reduced impedance; separate neutral quantities need source blocks or a recovery map. **Check:** original conductor/grounding data and the quantities needed for the study. **Alternative:** a genuine three-wire network or another equivalent.",
         contract_id=nothing,
         knowledge_ids=String["PSK-000008"],
     ),
@@ -1629,7 +1629,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="A finite three-wire matrix with phase coupling matches neither PN/MPN pattern: a weak matrix-only hint of Kron reduction. LV use without a represented neutral strengthens it; positively known MV/HV-only or unused cases receive context-specific guidance. Missing or mixed voltage/map evidence remains unassessed and retains conditional neutral-related implications. Diagonal cases use the per-phase simplification hint with origin unresolved; Schur corrections can cancel original mutuals. **Why it matters:** a zero-neutral-voltage approximation cannot show actual neutral rise, while dissipation remains represented under the exact boundary relation. Separate attribution needs source blocks or a recovery map. **Check:** original conductors and grounding. **Alternatives:** native three-wire construction or other equivalents. Converter source equivalents are not flagged.",
+        meaning="A finite three-wire matrix with phase coupling matches neither PN/MPN pattern: a weak matrix-only hint of Kron reduction. LV use without a represented neutral strengthens it; positively known MV/HV-only, delta-fed LV or unused cases receive context-specific guidance. Delta-fed is decided per electrically connected section: every transformer winding landing a secondary in it is delta-connected (a `wye_delta` unit or a `DELTA` `n_winding` secondary) and it holds no voltage source, so it is three-wire by construction. A section with neither a landing winding nor a source is unresolved and counted as unassessed. Missing or mixed voltage/map evidence remains unassessed and retains conditional neutral-related implications. Diagonal cases use the per-phase simplification hint with origin unresolved; Schur corrections can cancel original mutuals. **Why it matters:** a zero-neutral-voltage approximation cannot show actual neutral rise, while dissipation remains represented under the exact boundary relation. Separate attribution needs source blocks or a recovery map. **Check:** original conductors and grounding. **Alternatives:** native three-wire construction or other equivalents. Converter source equivalents are not flagged.",
         contract_id=nothing,
         knowledge_ids=String["PSK-000008", "PSK-000009"],
     ),
@@ -1737,7 +1737,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="Components sitting exactly at 115 kV or 12.47 kV — US defaults, glaring outside US test feeders.",
+        meaning="Components sitting exactly at 115 kV or 12.47 kV, the OpenDSS `basekv`/`kv` defaults. Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -1980,7 +1980,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="INT",
         section_title="structural integrity",
-        meaning="A wye-configured load/generator at a bus with no identifiable neutral — implies an undeclared ground return; in 3-wire sections only delta connections are expected.",
+        meaning="A wye-configured load/generator at a bus that has no identifiable neutral. The solver applies each coil between its phase terminal and the 0 V reference (`detail[\"modeled_reference\"]`). That is the intended model for an earth-referenced or neutral-reduced wye, as in many North American primary models. It is not the model of a wye with its own floating star point, which needs that terminal declared, nor of a delta device; the three respond differently to unbalance, so confirm which was intended. A bus that has a neutral which the device omits is `E.SPEC.WYE_MISSING_NEUTRAL` instead.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

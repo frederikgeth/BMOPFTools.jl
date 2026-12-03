@@ -127,8 +127,11 @@ value probably came from the tool, not from data.
 | `pf` | 0.88 | `I.PROV.DSS_DEFAULT_PF` |
 | `basekv_v`, `kv_v` | 115 kV, 12.47 kV | `I.PROV.DSS_DEFAULT_KV` |
 
-`I.PROV.DSS_DEFAULT_KV` is expected on a genuine North American 12.47 kV
-feeder. Set `kv_v` to a value your network does not use to silence it there.
+`I.PROV.DSS_DEFAULT_KV` is reported only when the case records an OpenDSS
+import or another fingerprint in this table matched, because 115 kV and
+12.47 kV are also real North American system voltages. It is still expected on
+a genuine 12.47 kV feeder imported from OpenDSS. Set `kv_v` to a value your
+network does not use to silence it there.
 
 ### `[provenance.switch_like]`
 

@@ -468,10 +468,12 @@ in `detail["interpretation"]`; how to read each pattern is in
 - `observations["pattern_comparison"]` compares matrix statistics with the
   reference patterns.
 - The Kron hint's `supporting_context` counts the uses of each linecode:
-  `n_mv_hv_lines`, `n_lv_with_neutral_lines` and `n_unassessed_lines` sum to
-  `n_other_or_unassessed_lines`, each with bounded line-ID examples. Its
-  `implications` carry the id `known_mv_hv_context` when every referenced use
-  is a positively identified MV/HV line, `unused_linecode_context` when no line
+  `n_mv_hv_lines`, `n_lv_with_neutral_lines`, `n_lv_delta_fed_lines` and
+  `n_unassessed_lines` sum to `n_other_or_unassessed_lines`, each with bounded
+  line-ID examples. Its `implications` carry the id `known_mv_hv_context` when
+  every referenced use is a positively identified MV/HV line,
+  `delta_fed_three_wire_context` when the LV uses are all in electrically
+  connected sections that only delta secondary windings supply, `unused_linecode_context` when no line
   uses the linecode, and `unassessed_use_context` when some uses have
   incomplete or mixed voltage or map evidence.
 
