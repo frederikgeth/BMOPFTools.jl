@@ -113,6 +113,23 @@ function _record_ideal_transformer_row!(model, owner, p, q, p2, q2, ratio)
         "(E.INT.IDEAL_LOOP)"))
 end
 
+# A general exact voltage relation of an ideal coupling, `Σ coefficient·V = 0`
+# over real-part voltage variables: the half-windings of a center-tap unit with
+# a zero LV arm, or a zero-leakage current mode of an n-winding unit. Same
+# detector and same finding as the two-coil row above.
+function _record_ideal_coupling_row!(model, owner, terms)
+    _ideal_voltage_row_independent!(model, terms) && return nothing
+    throw(ArgumentError(
+        "$owner has a zero-leakage current path whose voltage relation is " *
+        "already implied by other ideal elements, fixed voltages, or the " *
+        "transformer's own connection (the coil voltages around a delta sum " *
+        "to zero). The row is dependent and the current along that path is " *
+        "undetermined: ideal units in parallel can share a load in any " *
+        "proportion, and a current can circulate between two ideally coupled " *
+        "delta windings. Supply the leakage impedance, or remove the parallel " *
+        "ideal path. (E.INT.IDEAL_LOOP)"))
+end
+
 """
     _add_line_constraints!(model, net, vars, kcl_r, kcl_i)
 

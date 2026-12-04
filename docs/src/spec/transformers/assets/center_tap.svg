@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" width="720" height="400" role="img" aria-labelledby="title desc">
+  <title id="title">Center-tap transformer equivalent circuit</title>
+  <desc id="desc">One HV coil with leakage Z_1 couples to two LV half-windings, each with leakage Z_2. Winding 2 is dotted at leg terminal t1, winding 3 is dotted at the center tap tn. The no-load shunt Y_0 spans the terminals t1 and tn.</desc>
+  <rect x="0.5" y="0.5" width="719" height="399" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="326" y="74" width="8" height="252" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 296 80 A 20 20 0 0 1 296 120 A 20 20 0 0 1 296 160 A 20 20 0 0 1 296 200 A 20 20 0 0 1 296 240 A 20 20 0 0 1 296 280 A 20 20 0 0 1 296 320" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="286" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 364 80 A 18.3333 18.3333 0 0 0 364 116.667 A 18.3333 18.3333 0 0 0 364 153.333 A 18.3333 18.3333 0 0 0 364 190" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="374" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 364 210 A 18.3333 18.3333 0 0 0 364 246.667 A 18.3333 18.3333 0 0 0 364 283.333 A 18.3333 18.3333 0 0 0 364 320" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="374" cy="217" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="330" y="58" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">N</tspan><tspan font-size="15" font-style="normal"> : 1 : 1</tspan></text>
+  <circle cx="70" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">t</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">ph</tspan></text>
+  <circle cx="70" cy="320" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="325" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">t</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan></text>
+  <line x1="70" y1="80" x2="140" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="140" y1="80" x2="162" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="208" y1="80" x2="230" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="162" y="72" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="185" y="65" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">1</tspan></text>
+  <line x1="230" y1="80" x2="296" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="70" y1="320" x2="296" y2="320" stroke="#1f2328" stroke-width="1.6"/>
+  <polygon points="117.00,80.00 103.00,84.34 103.00,75.66" fill="#1a47c8"/>
+  <text x="110" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">I</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">s</tspan></text>
+  <text x="86" y="115" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="86" y="295" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="94" y="205" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">hv</tspan></text>
+  <polyline points="364,190 364,210" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="364" cy="200" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="364" y1="200" x2="640" y2="200" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="364" y1="80" x2="410" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="410" y1="80" x2="427" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="473" y1="80" x2="490" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="427" y="72" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="450" y="65" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">2</tspan></text>
+  <line x1="490" y1="80" x2="640" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="364" y1="320" x2="410" y2="320" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="410" y1="320" x2="427" y2="320" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="473" y1="320" x2="490" y2="320" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="427" y="312" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="450" y="346" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">2</tspan></text>
+  <line x1="490" y1="320" x2="640" y2="320" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="540" y1="80" x2="540" y2="123" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="540" y1="157" x2="540" y2="200" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="532" y="123" width="16" height="34" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="526" y="145" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">Y</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">0</tspan></text>
+  <circle cx="540" cy="80" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <circle cx="540" cy="200" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <circle cx="640" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="650" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">t</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">1</tspan></text>
+  <circle cx="640" cy="200" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="650" y="205" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">t</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan></text>
+  <circle cx="640" cy="320" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="650" y="325" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">t</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">2</tspan></text>
+  <polygon points="613.00,80.00 627.00,75.66 627.00,84.34" fill="#1a47c8"/>
+  <text x="620" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">I</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">1</tspan></text>
+  <polygon points="613.00,200.00 627.00,195.66 627.00,204.34" fill="#1a47c8"/>
+  <text x="620" y="190" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">I</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan></text>
+  <polygon points="613.00,320.00 627.00,315.66 627.00,324.34" fill="#1a47c8"/>
+  <text x="620" y="310" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">I</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">2</tspan></text>
+  <polygon points="393.00,80.00 407.00,75.66 407.00,84.34" fill="#1a47c8"/>
+  <text x="400" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">1</tspan></text>
+  <text x="588" y="111" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="588" y="179" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="596" y="145" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">u</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">1</tspan></text>
+  <text x="588" y="231" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="588" y="299" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="596" y="265" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">u</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">2</tspan></text>
+  <text x="388" y="186" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">winding 2</text>
+  <text x="388" y="224" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">winding 3</text>
+  <text x="272" y="346" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="end" font-weight="normal">winding 1</text>
+  <text x="390" y="388" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">winding 3 is dotted at the center tap:</text>
+  <text x="398" y="388" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">u</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">2</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> = </tspan><tspan font-size="14" font-style="italic">U</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">tn</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> − </tspan><tspan font-size="14" font-style="italic">U</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">t2</tspan></text>
+</svg>

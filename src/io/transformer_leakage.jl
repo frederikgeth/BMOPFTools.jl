@@ -47,6 +47,41 @@ function _ybus_xfmr_turns_ratio(x)
     _xfmr_checked_ratio(voltages[1] / voltages[2])
 end
 
+# The exact rational a data value denotes: the shortest decimal that
+# round-trips to the stored float. Data is authored in decimal, so `-1.8` and
+# `0.4` cancel as written although their binary neighbors do not. The built
+# model evaluates the same cancellation to roundoff, so a certificate on the
+# binary values would miss relations the equations actually contain.
+function _decimal_rational(v::Real)
+    Q = Rational{BigInt}
+    v isa Union{Integer,Rational} && return Q(v)
+    isfinite(v) || throw(ArgumentError("nonfinite transformer data value"))
+    mantissa, exponent = (split(string(Float64(v)), 'e')..., "0")[1:2]
+    negative = startswith(mantissa, '-')
+    whole, fraction = (split(lstrip(mantissa, '-'), '.')..., "")[1:2]
+    q = Q(parse(BigInt, whole * fraction), big(10)^length(fraction)) *
+        Q(10)^parse(Int, exponent)
+    negative ? -q : q
+end
+
+# A structural zero of the common mode means 2 Z_h V_l² + Z_l V_h² = 0.
+# Certify it on the SI input values as written (see `_decimal_rational`):
+# independently rounded per-unit bases can otherwise introduce or remove a
+# rigid voltage relation.
+function _center_tap_exact_cancellation(x)
+    zh = _xfmr_series_ohms(x, "from")
+    zl = _xfmr_series_ohms(x, "to")
+    iszero(zh) && return iszero(zl)
+    iszero(zl) && return false
+    real(zh) * real(zl) > 0 && return false
+    imag(zh) * imag(zl) > 0 && return false
+    q = _decimal_rational
+    vh2 = q(get(x, "v_nom_from", 1.0))^2
+    vl2 = q(get(x, "v_nom_to", 1.0))^2
+    iszero(2 * q(real(zh)) * vl2 + q(real(zl)) * vh2) &&
+        iszero(2 * q(imag(zh)) * vl2 + q(imag(zl)) * vh2)
+end
+
 # Effective impedances use the SAME reference as the associated primitive row.
 function _xfmr_leakage_values(x, subtype)
     if subtype == "n_winding"
@@ -66,7 +101,10 @@ function _xfmr_leakage_values(x, subtype)
         if subtype == "single_phase"
             return ComplexF64[t^2 * (zf + n^2 * zt)]
         elseif subtype == "center_tap"
-            return ComplexF64[zf / n^2, zt, zt] # each star arm, LV coil base
+            zh = zf / n^2
+            # The fixed primitive divides by the arms and by their common
+            # mode. The bordered model retains the full two-port impedance.
+            return ComplexF64[zh, zt, 2zh + zt]
         end
         yd = subtype == "wye_delta"
         np = length(get(x, yd ? "terminal_map_to" : "terminal_map_from", []))
@@ -84,9 +122,9 @@ end
 function _xfmr_leakage_policy(x, subtype, zmin)
     z = _xfmr_leakage_values(x, subtype)
     all(isfinite, z) || throw(ArgumentError("nonfinite effective transformer leakage"))
-    # A roundoff-rank-deficient ZB also requires a border when the configured
-    # cutoff is zero. This chooses a representation; no mode is truncated.
-    cutoff = subtype == "n_winding" ? max(zmin, eps(Float64)*length(z)*maximum(abs,z)) : zmin
+    # Coupled ports can lose numerical rank through cancellation, even with
+    # a zero configured cutoff. A border retains their full impedance block.
+    cutoff = subtype in ("n_winding", "center_tap") ? max(zmin, eps(Float64)*length(z)*maximum(abs,z)) : zmin
     (exact_zero=all(iszero, z), needs_border=any(v -> abs(v) <= cutoff, z), impedances=z)
 end
 

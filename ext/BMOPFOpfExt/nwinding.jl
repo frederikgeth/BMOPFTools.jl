@@ -15,7 +15,7 @@
 # and referred coil voltages `V_k^r = U_k / N_k`:
 #
 #   Ampere-turn (ideal core):   Σ_k N_k I_k = 0
-#   Leakage (i = 1..n-1):       V_1^r − V_{i+1}^r = Σ_{j=1}^{n-1} ZB[i,j] I_{j+1}^r
+#   Leakage (i = 1..n-1):       V_1^r − V_{i+1}^r = −Σ_{j=1}^{n-1} ZB[i,j] I_{j+1}^r
 #
 # The per-leg leakage/ampere-turn structure is identical for WYE and DELTA; only
 # the coil↔terminal incidence differs. The coil voltage U_k is phase-to-neutral
@@ -146,6 +146,32 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
             (ur, ui)
         end
 
+        # The real-part voltage variables (dotted end, other end) of a coil; the
+        # other end is `nothing` for a WYE coil that returns to ground.
+        coil_voltage_refs(k, pk) = begin
+            w = ws[k]; phs, neu = BMOPFTools._nw_phase_terminals(w.terminal_map)
+            if w.connection == "DELTA"
+                po = BMOPFTools._nw_delta_other(pk, length(phs), w.delta_roll)
+                (vr[(w.bus, phs[pk])], vr[(w.bus, phs[po])])
+            else
+                (vr[(w.bus, phs[pk])], neu === nothing ? nothing : vr[(w.bus, neu)])
+            end
+        end
+        # Zero-leakage current modes. A real vector w with Z_B·w = 0 is a pattern
+        # of referred currents that causes no leakage drop, and (Z_B symmetric)
+        # the same w gives an exact voltage relation per leg,
+        #   Σ_i w_i (V_1^r − V_{i+1}^r) = 0.
+        # Z_B = 0 is the fully ideal unit (every w); a singular nonzero Z_B has
+        # some. Each relation is recorded with the shared ideal-row detector, so
+        # a dependent one is rejected (E.INT.IDEAL_LOOP) instead of leaving a
+        # current to the solver: ideal units in parallel, or one unit whose own
+        # rows are dependent because the mode circulates between two delta
+        # windings (the coil voltages around a delta sum to zero). A singular
+        # Z_B alone proves nothing either way; the row test decides.
+        ideal_modes = get(xfmr, "_ideal_modes") do
+            BMOPFTools._nw_ideal_modes(xfmr, ZB)
+        end
+
         for pk in 1:nph
             # Referred winding currents in winding-1 current coordinates:
             # I_k^r = N_k (S_k/S_1) I_k. The explicit power factor is unity in
@@ -165,6 +191,23 @@ function _add_nwinding_constraints!(model, net, vars, kcl_r, kcl_i;
             # Leakage: V_1^r − V_{i+1}^r = −Σ_j ZB[i,j] I_{j+1}^r  (i = 1..n-1).
             # The minus sign is the current-into-element convention (derived from
             # the equivalent star form U_j − N_j V_core = Z_j I_j).
+            for m in axes(ideal_modes, 2)
+                w = ideal_modes[:, m]
+                terms = Any[]
+                addcoil(k, coefficient) = begin
+                    iszero(coefficient) && return
+                    p, q = coil_voltage_refs(k, pk)
+                    push!(terms, (p, coefficient))
+                    q === nothing || push!(terms, (q, -coefficient))
+                end
+                addcoil(1, sum(w))
+                for i in 1:n-1
+                    addcoil(i + 1, -w[i] / N[i+1])
+                end
+                _record_ideal_coupling_row!(model,
+                    "Transformer '$tid' leg $pk", terms)
+            end
+
             u1r, u1i = upn(1, pk)                      # V_1^r (N_1 = 1)
             for i in 1:n-1
                 uir, uii = upn(i + 1, pk)

@@ -1211,8 +1211,11 @@ end
                 "v_nom":415.0,"configuration":"DELTA","delta_roll":-1,"r_winding":0.0},
                {"bus":"w3","terminal_map":["a","b","c","n"],
                 "v_nom":230.0,"configuration":"WYE","r_winding":0.0}],
-             "x_sc":{"1_2":0.0,"1_3":0.0,"2_3":0.0}}}}}
+             "x_sc":{"1_2":1e-9,"1_3":0.0,"2_3":1e-9}}}}}
         """; from_string=true)
+        # The delta winding carries a negligible star arm. A fully ideal
+        # grounded-wye/delta unit on a source bus leaves the current circulating
+        # in the delta undetermined and is rejected (E.INT.IDEAL_LOOP).
         context = build_opf_model(
             net; scaling_policy=OpfScaling(:si), add_objective=false,
         )

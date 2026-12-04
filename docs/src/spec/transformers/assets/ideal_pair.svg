@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">Ideal winding pair</title>
+  <desc id="desc">Two coils on an ideal core. Each coil has a dotted end; its EMF E is measured from the dotted end and its coil current J flows into the dotted end. E^fr/U^nom_fr equals E^to/U^nom_to and the ampere-turns U^nom_fr J^fr + U^nom_to J^to sum to zero.</desc>
+  <rect x="0.5" y="0.5" width="639" height="299" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="316" y="74" width="8" height="162" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 286 80 A 18.75 18.75 0 0 1 286 117.5 A 18.75 18.75 0 0 1 286 155 A 18.75 18.75 0 0 1 286 192.5 A 18.75 18.75 0 0 1 286 230" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="276" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 354 80 A 18.75 18.75 0 0 0 354 117.5 A 18.75 18.75 0 0 0 354 155 A 18.75 18.75 0 0 0 354 192.5 A 18.75 18.75 0 0 0 354 230" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="364" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="320" y="58" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">U</tspan><tspan dy="-6.30" font-size="10.5" font-style="normal">nom</tspan><tspan dx="-15.75" dy="10.80" font-size="10.5" font-style="normal">fr</tspan><tspan dy="-4.50" font-size="15" font-style="normal"> : </tspan><tspan font-size="15" font-style="italic">U</tspan><tspan dy="-6.30" font-size="10.5" font-style="normal">nom</tspan><tspan dx="-15.75" dy="10.80" font-size="10.5" font-style="normal">to</tspan></text>
+  <polyline points="286,80 110,80" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <polyline points="286,230 110,230" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <polyline points="354,80 530,80" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <polyline points="354,230 530,230" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="110" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+  <circle cx="110" cy="230" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+  <circle cx="530" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+  <circle cx="530" cy="230" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+  <polygon points="187.00,80.00 173.00,84.34 173.00,75.66" fill="#1a47c8"/>
+  <text x="180" y="69" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <polygon points="453.00,80.00 467.00,75.66 467.00,84.34" fill="#1a47c8"/>
+  <text x="460" y="69" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <text x="258" y="119" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="258" y="201" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="250" y="160" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">fr</tspan></text>
+  <text x="382" y="119" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="382" y="201" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="390" y="160" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">to</tspan></text>
+  <text x="320" y="282" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">ideal core: no leakage, no magnetizing current</text>
+</svg>

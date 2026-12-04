@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">Well-posedness of ideal transformers in a network</title>
+  <desc id="desc">Left: two ideal transformers in parallel. Unequal ratios make the voltage equations contradictory; equal ratios leave the current split undetermined. Right: a secondary with no ground reference leaves its common-mode voltage undetermined.</desc>
+  <rect x="0.5" y="0.5" width="719" height="299" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="180" y="30" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">ideal units in parallel</text>
+  <line x1="40" y1="80" x2="40" y2="220" stroke="#1f2328" stroke-width="3"/>
+  <line x1="320" y1="80" x2="320" y2="220" stroke="#1f2328" stroke-width="3"/>
+  <line x1="40" y1="110" x2="162" y2="110" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="198" y1="110" x2="320" y2="110" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="172.2" cy="110" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="187.8" cy="110" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="180" y="89" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">a</tspan></text>
+  <line x1="40" y1="190" x2="162" y2="190" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="198" y1="190" x2="320" y2="190" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="172.2" cy="190" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="187.8" cy="190" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="180" y="169" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">b</tspan></text>
+  <text x="180" y="252" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">a</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> ≠ </tspan><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">b</tspan><tspan dy="-4.20" font-size="14" font-style="normal">: </tspan><tspan font-size="14" font-style="italic">infeasible</tspan></text>
+  <text x="180" y="276" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">a</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> = </tspan><tspan font-size="14" font-style="italic">N</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">b</tspan><tspan dy="-4.20" font-size="14" font-style="normal">: </tspan><tspan font-size="14" font-style="italic">current</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">split</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">free</tspan></text>
+  <text x="550" y="30" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">secondary with no reference</text>
+  <line x1="420" y1="90" x2="420" y2="210" stroke="#1f2328" stroke-width="3"/>
+  <line x1="409" y1="228" x2="431" y2="228" stroke="#1f2328" stroke-width="1.8"/>
+  <line x1="413" y1="232.5" x2="427" y2="232.5" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="417" y1="237" x2="423" y2="237" stroke="#1f2328" stroke-width="1.4"/>
+  <line x1="420" y1="210" x2="420" y2="228" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="420" y1="150" x2="532" y2="150" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="542.2" cy="150" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="557.8" cy="150" r="13" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="550" y="129" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">N</tspan></text>
+  <line x1="568" y1="150" x2="680" y2="150" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="680" y1="90" x2="680" y2="210" stroke="#1f2328" stroke-width="3"/>
+  <text x="670" y="236" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">no earth, no grounded</text>
+  <text x="670" y="252" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">neutral on this side</text>
+  <text x="550" y="276" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">U</tspan><tspan font-size="14" font-style="normal"> + </tspan><tspan font-size="14" font-style="italic">c</tspan><tspan font-size="14" font-style="normal">·1 </tspan><tspan font-size="14" font-style="italic">also</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">solves</tspan><tspan font-size="14" font-style="normal">, </tspan><tspan font-size="14" font-style="italic">for</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">any</tspan><tspan font-size="14" font-style="normal"> </tspan><tspan font-size="14" font-style="italic">c</tspan></text>
+</svg>
