@@ -199,9 +199,15 @@ $\textcolor{blue}{J_{x,k,\ell}}$, implied by its circle.
 the two-winding builders. Validation reports reactances that violate the
 realizability condition as `W.DOM.XFMR_X_NOT_PSD`. The exact voltage relation
 of every real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ is
-registered with the ideal-loop check on every leg. A relation that is already
+registered with the ideal-loop check on every leg. A mode counts when the
+input values, read as written in decimal, are exactly singular; near-singular
+data is not reported. A relation that is already
 implied (two delta windings coupled without leakage, or ideal units in
 parallel) raises `E.INT.IDEAL_LOOP` at model build. It is validated against OpenDSS three- and
 four-winding solves, including `Dyn` and `Dyyn` configurations. With
 winding-local power bases the referred currents carry the ratio
-$S_k/S_1$, which is one in SI and system-base per unit.
+$S_k/S_1$, which is one in SI and system-base per unit. The builder accepts
+only the terminal labels `a`/`b`/`c` (phases) and `n` (neutral) and identifies
+coils by them alone, and `no_load_shunt` is placed across the same coils; a
+case-level `terminal_conventions` declaration does not change them for this
+subtype.

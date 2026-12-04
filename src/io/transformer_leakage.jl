@@ -47,9 +47,27 @@ function _ybus_xfmr_turns_ratio(x)
     _xfmr_checked_ratio(voltages[1] / voltages[2])
 end
 
+# The exact rational a data value denotes: the shortest decimal that
+# round-trips to the stored float. Data is authored in decimal, so `-1.8` and
+# `0.4` cancel as written although their binary neighbors do not. The built
+# model evaluates the same cancellation to roundoff, so a certificate on the
+# binary values would miss relations the equations actually contain.
+function _decimal_rational(v::Real)
+    Q = Rational{BigInt}
+    v isa Union{Integer,Rational} && return Q(v)
+    isfinite(v) || throw(ArgumentError("nonfinite transformer data value"))
+    mantissa, exponent = (split(string(Float64(v)), 'e')..., "0")[1:2]
+    negative = startswith(mantissa, '-')
+    whole, fraction = (split(lstrip(mantissa, '-'), '.')..., "")[1:2]
+    q = Q(parse(BigInt, whole * fraction), big(10)^length(fraction)) *
+        Q(10)^parse(Int, exponent)
+    negative ? -q : q
+end
+
 # A structural zero of the common mode means 2 Z_h V_l² + Z_l V_h² = 0.
-# Use the SI input numbers themselves: independently rounded per-unit bases
-# can otherwise introduce or remove a rigid voltage relation.
+# Certify it on the SI input values as written (see `_decimal_rational`):
+# independently rounded per-unit bases can otherwise introduce or remove a
+# rigid voltage relation.
 function _center_tap_exact_cancellation(x)
     zh = _xfmr_series_ohms(x, "from")
     zl = _xfmr_series_ohms(x, "to")
@@ -57,10 +75,11 @@ function _center_tap_exact_cancellation(x)
     iszero(zl) && return false
     real(zh) * real(zl) > 0 && return false
     imag(zh) * imag(zl) > 0 && return false
-    Q = Rational{BigInt}
-    vh = Q(get(x, "v_nom_from", 1.0))
-    vl = Q(get(x, "v_nom_to", 1.0))
-    iszero(2 * Complex{Q}(zh) * vl^2 + Complex{Q}(zl) * vh^2)
+    q = _decimal_rational
+    vh2 = q(get(x, "v_nom_from", 1.0))^2
+    vl2 = q(get(x, "v_nom_to", 1.0))^2
+    iszero(2 * q(real(zh)) * vl2 + q(real(zl)) * vh2) &&
+        iszero(2 * q(imag(zh)) * vl2 + q(imag(zl)) * vh2)
 end
 
 # Effective impedances use the SAME reference as the associated primitive row.

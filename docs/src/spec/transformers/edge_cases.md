@@ -187,6 +187,18 @@ $\textcolor{brown}{\mathbf{Z}_B}$ that exist only with complex coefficients,
 the neutral bonds of regulators (parallel bonds, or a bond between two earthed
 neutrals), the unloaded floating-neutral case, or a missing ground reference.
 
+A zero-leakage relation that arises from **cancellation** (the center-tap
+singular star, a singular nonzero $\textcolor{brown}{\mathbf{Z}_B}$) is
+registered only when the input values cancel exactly as written. Each value is
+read as the shortest decimal that reproduces the stored number, so
+$-1.8\ \Omega$ and $0.4\ \Omega$ at 360/120 V cancel although their binary
+representations do not. A numerical rank test only selects the formulation: a
+unit whose leakage merely comes close to cancelling (a common-mode impedance of
+$10^{-9}\ \Omega$, say) is built from the eliminated equations and is **not**
+reported, even in parallel with an identical unit, where the sharing is then
+badly conditioned. Values computed upstream, such as ohms converted from a
+percentage, rarely cancel exactly and fall in this unreported class.
+
 The admittance exporters (`transformer_yprim`, `nwinding_yprim`) are the one
 place that inverts a leakage, so they reject ideal couplings; `ybus_augmented`
 keeps them as bordered constraint rows.

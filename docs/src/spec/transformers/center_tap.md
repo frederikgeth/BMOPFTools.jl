@@ -247,4 +247,8 @@ eliminated form above, which needs no inversion. Both stamps expose the same
 terminal-current variables, so ratings and results do not depend on the path
 taken. At a fixed tap the exact voltage relations of the lossless table (both
 arms zero, the LV arm zero, the singular star) are registered with the
-ideal-loop check, so such units in parallel raise `E.INT.IDEAL_LOOP`.
+ideal-loop check, so such units in parallel raise `E.INT.IDEAL_LOOP`. The
+singular star is registered only when the input values cancel exactly as
+written in decimal; a star that is merely close to singular takes the
+eliminated form and is not reported (see
+[Lossless and degenerate cases](edge_cases.md#Implementation-in-BMOPFTools)).

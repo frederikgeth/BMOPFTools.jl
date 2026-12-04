@@ -452,7 +452,17 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
             # A bus can explicitly name a neutral or declare none. Otherwise
             # classify the winding terminals even if the bus record is absent.
             bus_data = get(buses, bus, nothing)
-            neutral = if bus_data isa AbstractDict && haskey(bus_data, "neutral_terminal")
+            # The n-winding equations accept only the labels a/b/c and n and
+            # identify coils by them alone; on such a map the shunt must sit
+            # across those same coils. Any other map (labels not yet canonical
+            # at parse time) is classified by the declared roles below.
+            nw_native = subtype == "n_winding" &&
+                all(t -> lowercase(t) in ("a", "b", "c", "n"), terminals)
+            nw_phases, nw_neutral = nw_native ? _nw_phase_terminals(terminals) : (String[], nothing)
+            nw_pos = [findfirst(==(p), terminals) for p in nw_phases]
+            neutral = if nw_native
+                nw_neutral
+            elseif bus_data isa AbstractDict && haskey(bus_data, "neutral_terminal")
                 bus_data["neutral_terminal"]
             elseif roles.inferred
                 _neutral_terminal(terminals)
@@ -468,10 +478,13 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
                 end)
             elseif delta
                 roll = subtype == "n_winding" ? Int(get(w, "delta_roll", 1)) : 1
-                [(i, _nw_delta_other(i, length(terminals), roll)) for i in eachindex(terminals)]
+                pos = nw_native ? nw_pos : collect(eachindex(terminals))
+                [(pos[i], pos[_nw_delta_other(i, length(pos), roll)]) for i in eachindex(pos)]
             else
                 np = findfirst(==(neutral), terminals)
-                if subtype in ("n_winding", "wye_delta", "delta_wye")
+                if nw_native
+                    [(i, np) for i in nw_pos]
+                elseif subtype in ("n_winding", "wye_delta", "delta_wye")
                     [(i, np) for i in eachindex(terminals) if i != np]
                 else
                     _xfmr_winding_pairs(terminals, np)

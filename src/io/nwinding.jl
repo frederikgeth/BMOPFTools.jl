@@ -130,13 +130,15 @@ function _nw_zb_matrix(xfmr::Dict{String,Any}, ::Type{T}=Float64) where {T<:Real
     ws = _nw_windings(xfmr)
     n  = length(ws)
     n < 2 && return zeros(Complex{T}, 0, 0)
-    v1 = T(ws[1].v_nom)
-    N = iszero(v1) ? ones(T, n) : [T(w.v_nom) / v1 for w in ws]
+    # Exact arithmetic reads each value as the decimal it was written as.
+    num = T <: Rational ? v -> T(_decimal_rational(v)) : T
+    v1 = num(ws[1].v_nom)
+    N = iszero(v1) ? ones(T, n) : [num(w.v_nom) / v1 for w in ws]
     xsc = get(xfmr, "x_sc", Dict{String,Any}())
 
     # Per-winding resistance referred to winding 1, and pairwise impedance Z_{a,b}.
-    r1(k) = T(ws[k].r_winding) / N[k]^2
-    xpair(a, b) = T(get(xsc, "$(min(a,b))_$(max(a,b))", 0.0))
+    r1(k) = num(ws[k].r_winding) / N[k]^2
+    xpair(a, b) = num(get(xsc, "$(min(a,b))_$(max(a,b))", 0.0))
     Z(a, b) = (r1(a) + r1(b)) + im * xpair(a, b)
 
     ZB = zeros(Complex{T}, n - 1, n - 1)
@@ -149,7 +151,8 @@ end
 
 # A numerical rank test can select a stable formulation, but cannot establish
 # an ideal voltage relation. Certify candidate modes on the original SI inputs
-# before any per-unit scaling or subtraction of nearly equal pairwise values.
+# as written (see `_decimal_rational`), before any per-unit scaling or
+# subtraction of nearly equal pairwise values.
 function _nw_ideal_modes(xfmr, ZB)
     n = size(ZB, 2)
     if all(iszero, values(get(xfmr, "x_sc", Dict()))) &&

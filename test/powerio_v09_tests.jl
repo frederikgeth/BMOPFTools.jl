@@ -164,21 +164,37 @@ end
     transformer = Dict{String,Any}("windings" => [Dict("bus" => "bus$i", "terminal_map" => ["a", "n"], "configuration" => "WYE") for i in 1:4],
         "no_load_shunt" => Dict("winding" => 4, "g" => 0.001, "b" => 0))
     net = Dict{String,Any}("transformer" => Dict("n_winding" => Dict("t" => transformer)))
-    # The conventional "n" can be declared a phase. A per-bus override
-    # can name a return or explicitly declare that the bus has none.
-    for (declared, override, has_return) in (
+    # Declared roles decide the neutral of a two-bus subtype. The conventional
+    # "n" can be declared a phase, and a per-bus override can name a return or
+    # explicitly declare that the bus has none.
+    wye = Dict{String,Any}("bus_from" => "h", "bus_to" => "l",
+        "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "c"],
+        "no_load_shunt" => Dict("winding" => 1, "g" => 0.001, "b" => 0))
+    star = [1 0 0 -1; 0 1 0 -1; 0 0 1 -1; -1 -1 -1 3]
+    cases = (
         (["n"], Dict(), true),
         (String[], Dict(), false),
         (String[], Dict("neutral_terminal" => "n"), true),
         (["n"], Dict("neutral_terminal" => nothing), false),
     )
+    for (declared, override, has_return) in cases
+        conventions = Dict("neutral" => declared,
+            "phase" => isempty(declared) ? ["a", "b", "c", "n"] : ["a", "b", "c"])
+        case = Dict{String,Any}("terminal_conventions" => conventions,
+            "bus" => Dict("h" => merge(Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"]), override)),
+            "transformer" => Dict("wye_delta" => Dict("t" => deepcopy(wye))))
+        BMOPFTools._materialize_transformer_core_shunts!(case)
+        Y = BMOPFTools._shunt_yprim(only(values(case["shunt"])))[2]
+        @test Y ≈ 0.001 .* (has_return ? star : [1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1])
+        # The n-winding equations identify coils by label alone (a/b/c and n),
+        # so its shunt stays across the a-n coil whatever the case declares.
         case = deepcopy(net)
         case["terminal_conventions"] = Dict("neutral" => declared,
             "phase" => isempty(declared) ? ["a", "n"] : ["a"])
         case["bus"] = Dict("bus4" => merge(Dict{String,Any}("terminal_names" => ["a", "n"]), override))
         BMOPFTools._materialize_transformer_core_shunts!(case)
         Y = BMOPFTools._shunt_yprim(only(values(case["shunt"])))[2]
-        @test Y ≈ 0.001 .* (has_return ? [1 -1; -1 1] : [1 0; 0 1])
+        @test Y ≈ 0.001 .* [1 -1; -1 1]
     end
 
     BMOPFTools._materialize_transformer_core_shunts!(net)

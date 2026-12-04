@@ -433,6 +433,27 @@ end
             net["transformer"]["center_tap"]["tx2"] = deepcopy(x)
             @test rejected(net)                        # two in parallel are not
         end
+        # Cancellation is certified on the values as written. -1.8 and 0.4 Ω at
+        # 360/120 V cancel in decimal although their binary neighbors do not,
+        # and the built equations then hold the relation to roundoff: two such
+        # units in parallel must be rejected like the binary-exact pair above.
+        dec = _spec_case("center_tap")
+        x = dec["transformer"]["center_tap"]["tx"]
+        x["v_nom_from"] = 3 * x["v_nom_to"]
+        _spec_set_leakage!(x, -1.8im, 0.4im)
+        @test BMOPFTools._center_tap_exact_cancellation(x)
+        _spec_solve(dec)                               # one unit is well posed
+        dec["transformer"]["center_tap"]["tx2"] = deepcopy(x)
+        for pu in (false, true)
+            @test_throws "E.INT.IDEAL_LOOP" build_opf_model(dec; per_unit=pu)
+        end
+        x["x_series_from"] = -1.8 + 1e-9
+        @test !BMOPFTools._center_tap_exact_cancellation(x)
+        @test BMOPFTools._decimal_rational(-1.8) == -9 // 5
+        @test BMOPFTools._decimal_rational(1.0e-9) == 1 // big(10)^9
+        @test BMOPFTools._decimal_rational(2.5e10) == 25_000_000_000
+        @test BMOPFTools._decimal_rational(240) == 240
+
         # The common mode is small but finite. The IV formulation must build
         # both units and the bordered export must retain the nonzero drop.
         near = _spec_case("center_tap")
@@ -495,6 +516,15 @@ end
         sp["transformer"]["single_phase"]["tx"]["x_series_from"] = -1.0
         @test !BMOPFTools.schema_check(sp, Finding[])["jsonschema_valid"]
         _spec_solve(ydd(0.5))        # leakage between the deltas: well posed
+        # The zero-leakage mode is certified on the values as written:
+        # (0.09, 0.16, 0.01) Ω is singular in decimal (0.09·0.16 = 0.12²), its
+        # binary neighbors are not, and a 1e-9 Ω change removes the mode.
+        modes(x23) = (t = ydd(x23)["transformer"]["n_winding"]["tx"];
+            t["x_sc"]["1_2"] = 0.09; t["x_sc"]["1_3"] = 0.16;
+            BMOPFTools._nw_ideal_modes(t, BMOPFTools._nw_zb_matrix(t)))
+        @test size(modes(0.01), 2) == 1
+        @test modes(0.01)[:, 1] ≈ [-1, 0.75]
+        @test size(modes(0.01 + 1e-9), 2) == 0
         # A singular Z_B is not in itself a defect: the same (1, 1, 0) data on
         # wye-wye-wye couples two wye windings rigidly, and the network sets
         # their currents.
