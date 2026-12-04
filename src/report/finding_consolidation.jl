@@ -74,8 +74,11 @@ function expand_findings(findings::AbstractVector{Finding})::Vector{Finding}
         records = f.detail["by_component"]
         for id in f.detail["components"]
             r = records[id]
+            # A record may name its component itself, when the roll-up key has
+            # to be wider than the id to stay unique (transformer "subtype/id").
+            component = get(r, "component_id", id)
             push!(out, Finding(f.severity, f.code, f.section, f.component_type,
-                id, r["message"], r["detail"]))
+                component, r["message"], r["detail"]))
         end
     end
     out

@@ -22,6 +22,28 @@ Initial General release candidate. Registration has not yet been requested.
   could inherit a neighbor's delta supply. The `W.INT.WYE_WITHOUT_NEUTRAL`
   message states the reference the solver uses and asks which connection was
   intended, and `detail` carries `modeled_reference`.
+- Findings, second review of the regional, noise and contract changes:
+  - The supply side of an isolating transformer is the side nearer a voltage
+    source, not winding 1 or `bus_from`, so reordering an `n_winding` record
+    no longer changes whether a section is delta-fed. `I.PROV.KRON_LIKELY`
+    uses the same section evidence as `I.PROV.IMPEDANCE_TRANSFORM_KR` and is
+    worded conditionally when the supply is unresolved
+    (`detail["supply_status"]`).
+  - `W.INT.WYE_WITHOUT_NEUTRAL` is decided from the device's terminal map with
+    the helper the solver uses. It now also covers a three-entry map on a
+    four-wire bus, and no longer fires for a map that names one of several
+    neutral terminals. `detail["bus_neutral_terminals"]` lists what the bus
+    has.
+  - The Kron, positive-sequence and permutation contracts return
+    indeterminate for a line or linecode whose series resistance and reactance
+    blocks differ in size; a 1×1 block was broadcast and passed, a 2×2 block
+    threw.
+  - The aggregated `I.PRE.XFMR_COIL_UNASSESSED` Finding keys its records by
+    `subtype/id` and lists `detail["transformers"]` as subtype and id pairs, so
+    two subtypes reusing an id stay distinct through `expand_findings`. The
+    per-transformer headroom Findings carry `subtype` in `detail`.
+  - `I.PROV.SWER_ZONE` says the modeled topology is consistent with SWER; a
+    metallic neutral left out of the data gives the same signature.
 - Findings, report noise: `I.PRE.SINGLE_SOURCE` is removed. It fired on the
   one-source condition the specification requires; the fact stays in
   `results[:preflight]["topological_risk"]`, and any other source count is

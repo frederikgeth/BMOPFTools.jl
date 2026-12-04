@@ -250,6 +250,11 @@ function _finding_interpretation(code, observations; supporting_context=Dict{Str
                 "voltages and original conductor data before dismissing neutral-related consequences."))
         end
     end
+    if code == "I.PROV.KRON_LIKELY" && get(observations, "supply_status", nothing) == "unresolved"
+        implications = _hints("supply_unresolved" => "How this level is supplied could not be established " *
+            "from the case. The neutral-related consequences apply only if a wye winding supplies it; a level " *
+            "supplied only by delta windings is three-wire by construction.")
+    end
     if code in ("I.OPS.FEEDER_LONG", "I.OPS.FEEDER_SHORT")
         counts = get(observations, "impedance_basis_counts", Dict())
         n_abs = get(counts, "absolute_section", 0)
