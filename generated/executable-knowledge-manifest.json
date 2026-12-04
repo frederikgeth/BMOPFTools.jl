@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "21ad2e9be58f072513e7f378985974a6212b945d73fead1ad72a1e3c53976bd5",
+  "corpus_sha256": "12591fb4c5976be28a05bc1d4fc1332e855a5526cd6068556579ba8083cd2497",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -78,7 +78,7 @@
     },
     {
       "path": "docs/src/analysis.md",
-      "sha256": "9cba963da3d89f8da3f6813b371f0606b8dc7c843491cfcbe90357cd5280de55"
+      "sha256": "f1786916f2242042fd18ffcb362fc303472c44ef77dded6c179846c7f1720544"
     },
     {
       "path": "docs/src/api.md",
@@ -122,7 +122,7 @@
     },
     {
       "path": "docs/src/device_indexing.md",
-      "sha256": "f844c28b8b4f06c84509dbecfe2741d930660284510e729afabaf422c857a8cc"
+      "sha256": "f9802b6fc68e353ba81e8fd0febd42354616ca8683dbc4727c4da4a00a9d44fb"
     },
     {
       "path": "docs/src/differentiable_extensions.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "65eb7322a67b1c968ffe8777b9b057e2a9acc3f83f895ed18ae8da613962476a"
+      "sha256": "c7078c03efcbf4405ff715c94010556039ede415f0af62dcce27e73153f85c3a"
     },
     {
       "path": "docs/src/first_case.md",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "7108e79f69ada0d1941d1197c32b1857f393c14e26cf0a8cdb7261c8df407d0b"
+      "sha256": "16014ff356b572aeb999e63cec64e46462866098d160e2c06ee1f8662ef1428d"
     },
     {
       "path": "knowledge/executable.toml",
@@ -450,7 +450,7 @@
     },
     {
       "path": "src/analysis/connectivity.jl",
-      "sha256": "3b17d155503c121d2eeefb444cb6ac591d895129e3c77c52ef8e10203014cf98"
+      "sha256": "12928a700b191362acd5fd32051a3bdf5447fcf374b957960046bf897dbb72c2"
     },
     {
       "path": "src/analysis/coordinate_semantics.jl",
@@ -466,7 +466,7 @@
     },
     {
       "path": "src/analysis/finding_interpretation.jl",
-      "sha256": "3c2b25b8cc68647b2d8bdecc1d88eb4acb5063e2dfeb6c5395a0220eeb209c94"
+      "sha256": "83f1b3d030e042103556e420ffe452da3eb2f41f7f2b031e22ec5d58ca8aba28"
     },
     {
       "path": "src/analysis/inventory.jl",
@@ -490,7 +490,7 @@
     },
     {
       "path": "src/analysis/provenance/wires_grounding.jl",
-      "sha256": "abbe9fa76c2f0d7363fa37e277e3a9d49bf6c61a6a20341bcb930211bc34e5e7"
+      "sha256": "94f142ce88b3c75ffccc4f23710c2ab49d670b8ef6dd6dee4f3102040e33d88b"
     },
     {
       "path": "src/analysis/provenance.jl",
@@ -590,7 +590,7 @@
     },
     {
       "path": "src/infeasibility/transformer_headroom.jl",
-      "sha256": "addf0a909b5200556b0ce3d0804521efc0be52185bb9e68dd8026eb9dbb44ded"
+      "sha256": "050bcddf4ad7bf696d5cfb3fb61fe76271bf5ce3b6c5224fc2e2f18dac3f7216"
     },
     {
       "path": "src/io/dss_conversion_error.jl",
@@ -658,7 +658,7 @@
     },
     {
       "path": "src/knowledge/contracts.jl",
-      "sha256": "96587bfd2a104fed12542ea3d590b76014a629f5fa8b25d6c0e0322e9f9320e2"
+      "sha256": "5a311b8b056d9e811281ca8e34421bd9498d41a3b470adfc46be873522d9c5dd"
     },
     {
       "path": "src/network/simplify.jl",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "97a24d8759c25881cf6224fac504f827d9135306a5b21fb43e3afaa3ebe27adf"
+      "sha256": "e28cb9fb2ab0e9b62156e92889d848a5153e27119e319488758e41db192fc15d"
     },
     {
       "path": "src/report/formatting.jl",
@@ -718,7 +718,7 @@
     },
     {
       "path": "src/validation/integrity.jl",
-      "sha256": "83b10578f551829e1d034822abd6205b61d70465912b8fbe525c8e47058f594b"
+      "sha256": "c75284cf8207d493ac12b660445feaebea517e00631d01dae8e093e1540dcaa3"
     },
     {
       "path": "src/validation/power_factor.jl",
@@ -1746,7 +1746,7 @@
     },
     {
       "path": "test/transformer_headroom_tests.jl",
-      "sha256": "174c5f765a00ae52674883c96cc4d1de5e181e19c6993855f83f95c909370c4a"
+      "sha256": "2f41f302698bff5511d27c6a99d27c5e8e51481a1c734931aa01be75f404a4b0"
     },
     {
       "path": "test/transformer_impedance_basis_tests.jl",

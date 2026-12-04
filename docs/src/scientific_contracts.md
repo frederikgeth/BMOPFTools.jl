@@ -29,6 +29,12 @@ models.
 | [Complete solved-network feasibility witness](#Complete-solved-network-feasibility-witness) | [`check_solved_network_feasibility`](@ref) | `solved_network_feasibility_validation` | PSK-000013 |
 | [Unit/base and serialization invariance](#Unit/base-and-serialization-invariance) | [`check_unit_base_serialization_invariance`](@ref) | `unit_base_serialization_invariance` | PSK-000014 |
 
+The contracts that read a line's series impedance (Kron boundary, positive-
+sequence collapse and terminal permutation) need a well-formed primitive: the
+`R_series_*` and `X_series_*` blocks must have the same dimension, on the line
+or on its linecode. A block that is absent altogether is read as zero. Blocks
+of different sizes return `:indeterminate`.
+
 ## Result statuses
 
 [`ScientificContractResult`](@ref) uses four statuses:

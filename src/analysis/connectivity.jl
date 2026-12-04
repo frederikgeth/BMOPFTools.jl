@@ -346,10 +346,13 @@ function connectivity_analysis(net::Dict{String,Any},
         elseif z.topology == :swer
             push!(findings, Finding(INFO, "I.PROV.SWER_ZONE", :connectivity,
                 :network, nothing,
-                "Galvanic zone anchored at bus '$(z.label)' is single-wire and " *
-                "transformer-isolated — a SWER (single-wire earth-return) section.",
+                "Galvanic zone anchored at bus '$(z.label)' is modeled as single-wire " *
+                "and transformer-isolated, which is consistent with a SWER " *
+                "(single-wire earth-return) section. A metallic neutral left out " *
+                "of the data gives the same picture; confirm the return path.",
                 Dict{String,Any}("zone_anchor" => z.label,
-                                 "phases" => sort(collect(z.phases)))))
+                                 "phases" => sort(collect(z.phases)),
+                                 "evidence" => "modeled_single_wire_topology")))
         end
     end
 

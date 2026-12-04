@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "65eb7322a67b1c968ffe8777b9b057e2a9acc3f83f895ed18ae8da613962476a"
+    "sha256": "c7078c03efcbf4405ff715c94010556039ede415f0af62dcce27e73153f85c3a"
   },
   "finding_count": 394,
   "findings": [
@@ -537,7 +537,7 @@
       "namespace": "PRE",
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
-      "meaning": "Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]`. It has the roll-up shape, so [`expand_findings`](@ref) restores one Finding per transformer. Missing or invalid data is reported per transformer.",
+      "meaning": "Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data is reported per transformer.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1731,7 +1731,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A galvanic zone has one phase conductor across all its buses, is transformer-isolated, and a branch witnesses the earth return: at least one line or closed switch carries that phase alone and none carries a neutral — a Single-Wire-Earth-Return section. A two-wire (phase + metallic neutral) section, or a branchless service bus behind a single-phase transformer, is reported as a `single_phase` zone instead. Distinguished from a single-phase lateral, which shares its three-phase feeder's zone.",
+      "meaning": "A galvanic zone has one phase conductor across all its buses, is transformer-isolated, and a branch witnesses the earth return: at least one line or closed switch carries that phase alone and none carries a neutral. That modeled topology is consistent with a Single-Wire-Earth-Return section; it does not establish the physical return path, because a metallic neutral left out of the data gives the same signature (`detail[\"evidence\"]` is `modeled_single_wire_topology`). A two-wire (phase + metallic neutral) section, or a branchless service bus behind a single-phase transformer, is reported as a `single_phase` zone instead. Distinguished from a single-phase lateral, which shares its three-phase feeder's zone.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2214,7 +2214,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A wye-configured load/generator at a bus that has no identifiable neutral. The solver applies each coil between its phase terminal and the 0 V reference (`detail[\"modeled_reference\"]`). That is the intended model for an earth-referenced or neutral-reduced wye, as in many North American primary models. It is not the model of a wye with its own floating star point, which needs that terminal declared, nor of a delta device; the three respond differently to unbalance, so confirm which was intended. A bus that has a neutral which the device omits is `E.SPEC.WYE_MISSING_NEUTRAL` instead.",
+      "meaning": "A wye-configured load/generator whose terminal map holds no neutral-role terminal. This is decided from the device map with the helper the solver uses, so it describes what is solved: each coil is applied between its phase terminal and the 0 V reference (`detail[\"modeled_reference\"]`). That is the intended model for an earth-referenced or neutral-reduced wye, as in many North American primary models. It is not the model of a wye whose star point is a terminal, which must be in the map, nor of a delta device; the three respond differently to unbalance, so confirm which was intended. `detail[\"bus_neutral_terminals\"]` lists the neutral terminals the bus does have: empty on a three-wire bus, non-empty when the device omits a neutral that is there. The usual three-entry map on a four-wire bus also raises `W.SPEC.CONFIG_ARITY`, and a four-entry map that names another terminal in place of the bus neutral raises `E.SPEC.WYE_MISSING_NEUTRAL`. A map that names one of several neutral terminals on a bus is not flagged here; see `W.CONV.MULTIPLE_NEUTRALS`.",
       "contract_id": null,
       "knowledge_ids": []
     },
