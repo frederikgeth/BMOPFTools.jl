@@ -522,10 +522,15 @@ function integrity_check(net::Dict{String,Any},
     # holds no neutral-role terminal, each coil is applied between its phase
     # terminal and the 0 V reference. Whether the bus has a neutral does not
     # change that; it only changes what the reader should check.
-    neutral_labels = _neutral_labels(net)
+    #
+    # With a malformed `terminal_conventions` block the roles are indeterminate
+    # and nothing is concluded here; `E.CONV.DECLARATION_INVALID` reports the
+    # declaration and `W.INT.DEVICE_INDEXING_UNASSESSED` the affected devices.
     case_roles = _index_roles(net)
     neutral_of = Dict(id => _index_bus_neutral(net,id,case_roles) for id in keys(buses))
+    neutral_labels = case_roles === nothing ? Set{String}() : case_roles.neutral
     for comp_type in ("load", "generator")
+        case_roles === nothing && break
         for (id, c) in get(net, comp_type, Dict())
             c isa Dict || continue
             get(c, "configuration", "") == "WYE" || continue

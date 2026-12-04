@@ -47,6 +47,16 @@ using Test, BMOPFTools
         @test !has(run(net), "W.INT.WYE_WITHOUT_NEUTRAL")
         g = Finding[]; domain_rules_check(net, g)
         @test has(g, "W.CONV.MULTIPLE_NEUTRALS")
+
+        # A malformed role declaration leaves the roles indeterminate: the
+        # check concludes nothing and does not throw, whatever the map.
+        for bad in (7, "phase", ["a"], Dict("phase" => nothing), Dict("neutral" => "return"))
+            net = wye(["a", "b", "c", "n"], ["a", "b", "c"]; roles=bad)
+            f = Finding[]
+            integrity_check(net, f)
+            @test !has(f, "W.INT.WYE_WITHOUT_NEUTRAL")
+            @test has(analyze(net).findings, "E.CONV.DECLARATION_INVALID")
+        end
     end
 
     @testset "contracts refuse a primitive whose R and X blocks differ in size" begin
