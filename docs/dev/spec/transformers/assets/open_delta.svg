@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" width="720" height="330" role="img" aria-labelledby="title desc">
+  <title id="title">Open-delta regulator bank (ABBC)</title>
+  <desc id="desc">Two line-to-line regulators: regulator 1 is in series with phase A and referenced to phase B; regulator 2 is in series with phase C and referenced to phase B. Phase B, common to both, passes straight through. The neutral is not part of the bank: its continuity must be an explicit element in the case.</desc>
+  <rect x="0.5" y="0.5" width="719" height="329" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <circle cx="90" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="80" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">A</tspan></text>
+  <circle cx="630" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">A</tspan></text>
+  <circle cx="90" cy="160" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="80" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">B</tspan></text>
+  <circle cx="630" cy="160" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">B</tspan></text>
+  <circle cx="90" cy="240" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="80" y="245" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">C</tspan></text>
+  <circle cx="630" cy="240" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="245" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">C</tspan></text>
+  <circle cx="90" cy="300" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="80" y="305" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">N</tspan></text>
+  <circle cx="630" cy="300" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="305" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">N</tspan></text>
+  <text x="90" y="36" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">from (source)</text>
+  <text x="630" y="36" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">to (regulated)</text>
+  <line x1="90" y1="160" x2="630" y2="160" stroke="#1f2328" stroke-width="2.8"/>
+  <text x="560" y="151" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="middle" font-weight="normal">straight-through</text>
+  <line x1="90" y1="80" x2="210" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="290" y1="80" x2="630" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="210" y="62" width="80" height="36" rx="6" fill="#e8eaed" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="250" y="84" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">reg 1 (A–B)</text>
+  <text x="250" y="54" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">a</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">1</tspan></text>
+  <line x1="250" y1="98" x2="250" y2="160" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="250" cy="160" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="90" y1="240" x2="390" y2="240" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="470" y1="240" x2="630" y2="240" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="390" y="222" width="80" height="36" rx="6" fill="#e8eaed" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="430" y="244" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">reg 2 (C–B)</text>
+  <text x="430" y="280" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">a</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">2</tspan></text>
+  <line x1="430" y1="222" x2="430" y2="160" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="430" cy="160" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="90" y1="300" x2="300" y2="300" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="420" y1="300" x2="630" y2="300" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="360" y="304" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#b3261e" text-anchor="middle" font-weight="normal">no connection</text>
+</svg>
