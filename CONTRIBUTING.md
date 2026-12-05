@@ -78,6 +78,9 @@ For code or analysis changes:
 - You may use AI coding tools. You must have read and be able to explain every
   line you submit, and the maintainer reads every diff before merging; an
   agent's summary of a change is not a review.
+- Keep the package-quality checks in `test/package_quality_tests.jl` passing
+  (Aqua and ExplicitImports): no stale dependencies, no missing compat
+  entries, no type piracy, no undocumented public names.
 - Keep the code compatible with Julia 1.10, the floor declared in
   `Project.toml`. CI tests the Julia LTS channel and the latest stable release.
 

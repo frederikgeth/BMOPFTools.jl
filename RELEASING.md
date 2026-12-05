@@ -20,6 +20,18 @@ orders without Ipopt, and a small Ipopt power-flow solve. It creates temporary
 environments instead of using developer manifests. Linux is the CI target;
 other platforms require their own validation before making stronger claims.
 
+Ipopt is a weak dependency that no extension is triggered by. That is
+deliberate: the JuMP extension looks Ipopt up at run time as the default
+optimizer, and listing it under `[weakdeps]` lets `[compat]` bound the Ipopt
+version a user installs alongside the package without making it a hard
+dependency. Test dependencies are declared only in `test/Project.toml`; the
+legacy `[extras]`/`[targets]` test target was removed because `Pkg.test`
+ignores it when a test project exists and the two lists had drifted apart.
+
+Git history (about 250 MB packed) still contains data files that were later
+moved to BMOPFDraftData. History is not rewritten. Registry installations
+download a source tree, not the history, so this affects only clones.
+
 ## Local release gates
 
 Use Python 3.11+ for the metadata generators. Python is not required by the
@@ -70,8 +82,11 @@ book-owned; package changes must preserve the ARCHITECTURE.md boundaries.
 ## First-release decisions still requiring maintainer review
 
 - Review and understand the final code, including generated/AI-assisted changes.
-  The README discloses Codex's work on this release-preparation effort; expand
-  that statement if earlier contributions also require disclosure.
+  The General registry asks that a maintainer fully understand generated code
+  and that substantial AI contributions be disclosed in the README. The README
+  section "Use of generative AI" makes that disclosure and says the review is
+  unfinished; remove that caveat only when the module-by-module review tracked
+  in `ROADMAP.md` is complete.
 - Review the bundled schema's differences from upstream and record the agreed
   supported snapshot. The fingerprint is evidence of identity, not approval.
 - Review the synthetic fixture provenance and CC BY 4.0 scope in
