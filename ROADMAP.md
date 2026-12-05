@@ -61,16 +61,18 @@ documentation (`C7`).
 
 ## Phase 0 — Repository hygiene and orphaned notes
 
-- [ ] `G1` Add `build/` to `.gitignore` and delete the local `build/`
-  directory (3 MB of stray coverage output). Done when `git status` is clean
-  of it.
-- [ ] `G2` Delete local stray `*.cov` files under `src/` and `ext/`, and the
-  ignored `docs/docs/` directory.
+- [x] `G1` Add `/build/` to `.gitignore`. **[M]** The local `build/`
+  directory in the main checkout was left in place: besides coverage output
+  it holds a copy of the `src/` tree of unknown origin. Delete it by hand
+  once you have confirmed nothing in it is wanted.
+- [x] `G2` Stray `*.cov` files under `src/` and `ext/` deleted locally.
+  The ignored `docs/docs/` directory (one stale manifest) can go too.
 - [ ] `G3` **[M]** Prune stale worktrees (about 16 listed, several under
   `/private/tmp` on `codex/*` branches) and delete merged local branches.
-- [ ] `G4` **[M]** Decide on each orphaned note in the table below; delete or
-  migrate, then remove dangling references. Done when no tracked prose file
-  outside `docs/src/` is unreferenced.
+- [x] `G4` The four unreferenced notes are deleted. Three held material found
+  nowhere else; it is listed under "Follow-ups from deleted notes" below.
+  **[M]** `docs/math-model.tex` and `docs/taskforce_feedback.md` are linked
+  and were kept; decide separately whether to move them into the built site.
 - [ ] `G5` Review `scripts/oneoff/` (two scripts, referenced from `README.md`
   and `docs/src/dev/contributing.md`): delete if their job is finished, and
   drop the references.
@@ -82,20 +84,54 @@ documentation (`C7`).
   still holds relocated data blobs and that history will not be rewritten;
   registry installs use tree tarballs, so this affects clones only.
 
-### Orphaned and loose notes
+### Loose notes under `docs/`
 
-`docs/src/` is clean: every page is listed in `docs/make.jl`. The loose files
-sit directly under `docs/` and are not part of the built site.
+`docs/src/` is clean: every page is listed in `docs/make.jl`. Four notes that
+nothing linked to were deleted. Their last versions are retrievable with
+`git show afc9eb655:<path>`.
 
-| File | Lines | Last change | Inbound references | Proposal |
-|---|---|---|---|---|
-| `docs/ibr_model_extensions.md` | 329 | 2026-07-10 | none | Delete; superseded by the staged IBR spec pages under `docs/src/spec/ibr/`. Confirm nothing unique remains. |
-| `docs/powerio_tellegen_update_plan.md` | 233 | 2026-10-30 | none | Delete; a finished or abandoned plan. Move any open item to an upstream PowerIO issue. |
-| `docs/powerio_ibr_mapping.md` | 252 | 2026-07-03 | only `powerio_projection_feedback.md` | Delete with its partner, or file upstream. |
-| `docs/powerio_projection_feedback.md` | 157 | 2026-10-30 | only `powerio_ibr_mapping.md` | Delete with its partner, or file upstream. |
-| `docs/math-model.tex` | 961 | 2026-10-30 | `docs/src/opf.md`, `docs/src/dev/opf_engine.md` | Linked, so not orphaned. Decide whether it stays the canonical math reference or is absorbed into the spec pages. |
-| `docs/taskforce_feedback.md` | 618 | 2026-10-30 | `README.md`, `CONTRIBUTING.md`, three dev pages | Linked, so not orphaned, and separately licensed CC BY 4.0. Keep, or move into `docs/src/dev/` so it is built and link-checked. |
-| `docs/README.md` | — | — | authoring conventions | Keep, or fold into `docs/src/dev/style_guide.md`. |
+| File | Outcome |
+|---|---|
+| `docs/powerio_tellegen_update_plan.md` | Deleted. Finished plan for the PowerIO 0.11.7 migration; its content is in `CHANGELOG.md`, `docs/src/conversion.md`, `docs/src/visualization.md`, and the tests. |
+| `docs/ibr_model_extensions.md` | Deleted. Unimplemented draft design; see `F1`. |
+| `docs/powerio_ibr_mapping.md` | Deleted. Partly acted on; see `F2`. |
+| `docs/powerio_projection_feedback.md` | Deleted. Items 2, 3, 6–8 resolved; see `F3`–`F5`. |
+| `docs/math-model.tex` | Kept; linked from `docs/src/opf.md` and `docs/src/dev/opf_engine.md`. |
+| `docs/taskforce_feedback.md` | Kept; linked from `README.md`, `CONTRIBUTING.md`, and three developer pages; CC BY 4.0. |
+| `docs/README.md` | Kept; documentation authoring conventions. |
+
+### Follow-ups from deleted notes
+
+Each item is content that existed only in a deleted note. **[M]** File the
+ones still wanted as issues (here or upstream in PowerIO), then tick them.
+
+- [ ] `F1` IBR model extensions (`docs/ibr_model_extensions.md`, 329 lines,
+  status "Draft for review", never implemented). Proposed: output filter with
+  an internal AC node, internal EMF with a DC-link modulation limit
+  (`modulation_max`), grid-forming at 120° (`v_gfm`), converter losses
+  (`p_loss_fixed`, `a_loss`, `c_loss`), and a double-frequency ripple limit
+  (`p_ripple_max`). Includes a decision table (§3, §8), equations (§4), and a
+  per-unit scaling risk note (§4.2). The staged IBR spec lists the filter and
+  grid-forming fields as accepted but unused, so this is the only design for
+  using them. File as one design issue if the work is still planned.
+- [ ] `F2` BMOPF `ibr` to OpenDSS mapping (`docs/powerio_ibr_mapping.md`).
+  Unique parts: field-by-field `ibr` → `PVSystem` table (§1), fields to drop
+  on export with a warning, power-factor sign warning (§3),
+  `InvControl`/`XYcurve` export recipe (§4), and the monitored-voltage caveat
+  (§5: OpenDSS `InvControl` measures phase-to-ground only, so phase-to-neutral
+  control maps exactly only with a grounded neutral and phase-to-phase not at
+  all). Candidate upstream request: export `control_profile` as `InvControl`.
+- [ ] `F3` `to_dss` wrote transformer `kvs=(NaN,NaN)`
+  (`docs/powerio_projection_feedback.md` §1). Not recorded anywhere as fixed
+  or open; the header comment of `scripts/projection_fidelity.jl` still calls
+  it a blocker. Rerun that script against the current PowerIO floor, then
+  either file upstream or correct the comment.
+- [ ] `F4` Loads exported without `Vminpu`/`Vmaxpu` (same note, §4), with
+  drift of 2.3 V (`pf_zip_1ph`) and 4.0 V (`pf_exp_1ph`). Recheck, then file
+  upstream if it reproduces.
+- [ ] `F5` Three-phase four-wire line snapshot drift (same note, §5): 135 V
+  (`pf_3ph_line`) and 63 V (`pf_zip_3ph`), suspected neutral or earth-return
+  handling in the writer. Recheck, then file upstream if it reproduces.
 
 ## Phase 1 — Disclosure, licensing, and metadata
 
