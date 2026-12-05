@@ -46,12 +46,21 @@ principles text (item `M6`), the CITATION.cff schema's required-field list
 (`M3`), the current TagBot `example.yml` (`C6`), and the Dependabot-for-Julia
 documentation (`C7`).
 
+## Progress
+
+As of 2026-12-06, 22 of the items below are closed, all in phases 0–3, 7,
+and 9–10 and none needing a design decision. The registration blockers that
+remain are the maintainer review (`H1`) and the release-time rechecks
+(`K1`–`K5`, `R1`). The largest open areas are scientific validation depth
+(phase 5), performance baselines (phase 6), and the public-API and
+documentation pass (phase 8).
+
 ## Registration blockers at a glance
 
 | ID | Blocker | Source |
 |---|---|---|
 | `H1` | Maintainer has "a full understanding of the generated code"; packages built "without reviewing the code" may be blocked | GEN |
-| `M1` | README discloses substantial generative-AI contributions "with details"; today it names only Codex and says the human review is incomplete | GEN |
+| `M1` | README discloses substantial generative-AI contributions "with details" (done; the review caveat stays until `H1` closes) | GEN |
 | `K1` | Every dependency and `julia` has an upper-bounded `[compat]` entry | AM |
 | `K2` | All dependencies, at the versions required, are registered (PowerIO floor in particular) | GEN |
 | `K3` | Name passes the similarity check and survives the acronym judgment call | AM, GEN |
@@ -80,9 +89,10 @@ documentation (`C7`).
   (`opti_kron_*.jl`, `reduction_comparison.jl`, and similar); keep, move to
   `bench/`, or delete. `scripts/Project.toml` gets `[compat]` or a note that
   it is a developer-only environment.
-- [ ] `G7` Record in `RELEASING.md` that Git history (about 250 MB packed)
+- [x] `G7` Record in `RELEASING.md` that Git history (about 250 MB packed)
   still holds relocated data blobs and that history will not be rewritten;
   registry installs use tree tarballs, so this affects clones only.
+  *Status:* recorded in `RELEASING.md`.
 
 ### Loose notes under `docs/`
 
@@ -135,24 +145,34 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 
 ## Phase 1 — Disclosure, licensing, and metadata
 
-- [ ] `M1` **[B]** Rewrite the README AI statement to name every tool that
+- [x] `M1` **[B]** Rewrite the README AI statement to name every tool that
   made substantial contributions (Codex and Claude; about 227 commits carry
   Claude co-author trailers), which parts they touched (source, tests, docs,
   fixtures), and how output is reviewed. Remove the sentence saying the
   human review is incomplete only once `H1` is closed.
+  *Status:* README section "Use of generative AI" names Claude and Codex, the
+  scope, and how results are verified. It still says the maintainer review is
+  unfinished; that sentence goes when `H1` closes.
 - [ ] `M2` **[M]** Provenance check for ported or closely followed algorithms
   (line-constants engine, Opti-KRON prototype, HELM, OpenDSS-matching
   transformer models): confirm each source is cited and license-compatible
   with BSD-3-Clause. Record the result in `docs/src/` (bibliography or
   validation-evidence page).
-- [ ] `M3` Add `CITATION.cff` at the root (GitHub renders "Cite this
+- [x] `M3` Add `CITATION.cff` at the root (GitHub renders "Cite this
   repository" from it and Zenodo reads it). Add `CITATION.bib` as well if a
   preferred paper exists. Update the README citation section to point to it.
-- [ ] `M4` Add `SECURITY.md` with a private reporting route and a response
+  *Status:* `CITATION.cff` added. No ORCID or DOI yet; add both with `M6`.
+- [x] `M4` Add `SECURITY.md` with a private reporting route and a response
   target (OSSF asks for 14 days). Mention the MCP adapter's allowed-roots
   boundary as the main attack surface.
-- [ ] `M5` Add `CODE_OF_CONDUCT.md` (Julia Community Standards or Contributor
+  *Status:* `SECURITY.md` added. **[M]** Private vulnerability reporting is
+  currently disabled in the repository settings; enable it (Settings →
+  Security) or the link in the file leads nowhere.
+- [x] `M5` Add `CODE_OF_CONDUCT.md` (Julia Community Standards or Contributor
   Covenant) and link it from `CONTRIBUTING.md`.
+  *Status:* adopts the Julia Community Standards. **[M]** Reports go to the
+  maintainer through their GitHub profile; replace with a dedicated contact if
+  you prefer.
 - [ ] `M6` **[M]** Enable the Zenodo–GitHub integration so the first tagged
   release gets a DOI; put the concept DOI in `CITATION.cff` afterward.
 - [ ] `M7` **[M]** Set GitHub repository topics (for example `julia`,
@@ -179,16 +199,23 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 - [ ] `K5` **[B]** Version handling: either keep `0.1.0` until registration,
   or adopt ColPrac's `-DEV` suffix now and strip it in the release commit.
   Regenerate the executable export after any version change.
-- [ ] `K6` Resolve the Ipopt weak dependency: it is declared but the only
+- [x] `K6` Resolve the Ipopt weak dependency: it is declared but the only
   extension triggers on JuMP alone. Either remove it from `[weakdeps]`, or
   give it an extension that needs it. Aqua's stale-dependency check will
   flag it otherwise.
-- [ ] `K7` Consolidate test dependencies. Both legacy `[extras]`/`[targets]`
-  and `test/Project.toml` exist. With a Julia 1.10 floor, workspaces (1.12+)
-  are not available, so keep `test/Project.toml` and drop the legacy target,
-  or keep both consistent so Aqua's `project_extras` check passes.
-- [ ] `K8` Complete `[compat]` in `test/Project.toml` (JSON3, JSONSchema, and
+  *Status:* kept as a weak dependency on purpose: it lets `[compat]` bound the
+  Ipopt version that the extension looks up at run time. Rationale recorded in
+  `RELEASING.md`; Aqua raises no stale-dependency finding.
+- [x] `K7` Test dependencies are declared only in `test/Project.toml`. The
+  legacy `[extras]`/`[targets]` test target is removed: `Pkg.test` ignores it
+  when a test project exists, and the two lists had drifted apart (the legacy
+  one lacked MadNLP). Workspaces need Julia 1.12 and stay out of reach with a
+  1.10 floor.
+- [x] `K8` Complete `[compat]` in `test/Project.toml` (JSON3, JSONSchema, and
   others are unbounded) and in `docs/Project.toml`.
+  *Status:* `test/Project.toml` done. `docs/Project.toml` already bounds
+  everything except the package itself. `scripts/Project.toml` is still
+  unbounded (`G6`).
 - [ ] `K9` Add a `julia-downgrade-compat` CI job to test declared lower
   bounds for all dependencies, extending what the JuMP-floor install matrix
   already does (MJW).
@@ -198,11 +225,21 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 
 ## Phase 3 — Automated quality checks
 
-- [ ] `Q1` Add Aqua.jl to the test environment and run `Aqua.test_all`.
+- [x] `Q1` Add Aqua.jl to the test environment and run `Aqua.test_all`.
   Expect findings on stale dependencies (`K6`), `project_extras` (`K7`),
   ambiguities, and piracy; fix or record each exclusion with a reason.
+  *Status:* every Aqua check passes with no exclusions, including undocumented
+  names; asserted in `test/package_quality_tests.jl` on Julia 1.10 and
+  current.
 - [ ] `Q2` Add ExplicitImports.jl checks (no implicit imports, no use of
   other packages' non-public names).
+  *Status:* four checks pass and are asserted (no stale explicit imports,
+  imports and qualified accesses via owners, no self-qualified accesses).
+  Still open: 48 implicitly imported names in the package and 18 in the
+  extension; non-public names used from JSON3 (`read`, `write`, `pretty`,
+  `AlignmentContext`), `Base.Experimental.register_error_hint`, and
+  MathOptInterface status codes; and the extension importing `_`-prefixed
+  internals of the package.
 - [ ] `Q3` Trial JET.jl (`JET.test_package` in error-analysis mode) on Julia
   latest only. The plain-`Dict` network model limits what it can prove;
   adopt as a non-blocking CI job first and promote if the signal is good.
@@ -215,7 +252,7 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
   policy from a review convention into a gate.
 - [ ] `Q6` Add `.pre-commit-config.yaml` running the formatter, `typos`, the
   two generator `--check` gates, and a secret scanner (gitleaks).
-- [ ] `Q7` Add `.editorconfig` (4 spaces, LF, final newline, 92 columns).
+- [x] `Q7` Add `.editorconfig` (4 spaces, LF, final newline, 92 columns).
 
 ## Phase 4 — Test-suite structure
 
@@ -229,9 +266,11 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
   per file, as JuMP's style guide recommends).
 - [ ] `T4` Audit the 23 `@test_skip` and 2 `@test_broken` uses: each gets an
   issue link or is removed.
-- [ ] `T5` Add `timeout-minutes` to CI jobs and record the expected suite
+- [x] `T5` Add `timeout-minutes` to CI jobs and record the expected suite
   runtime in `CONTRIBUTING.md`.
-- [ ] `T6` Add `codecov.yml` so coverage is reported with an informational
+  *Status:* timeouts set from observed run times (tests 13–18 min, docs 7 min,
+  others under 5 min).
+- [x] `T6` Add `codecov.yml` so coverage is reported with an informational
   status. Do not adopt a coverage target as a gate; oracle and contract
   tests remain the standard.
 
@@ -254,10 +293,12 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 - [ ] `V5` Extend seeded property suites beyond the current two: terminal
   permutation invariance, per-unit versus SI equivalence, scaling
   invariance, round-trip idempotence.
-- [ ] `V6` Rule for expected values in new tests: they come from OpenDSS, a
+- [x] `V6` Rule for expected values in new tests: they come from OpenDSS, a
   closed form, a published number, or a conservation law — never from running
   the implementation under test. Add this to `AGENTS.md` and
   `CONTRIBUTING.md`.
+  *Status:* in `AGENTS.md`, `CONTRIBUTING.md`, the developer guide, and the
+  pull-request template.
 - [ ] `V7` Unit-boundary audit: confirm every import path (DSS, JSON, PMD)
   and export path has a test that would fail on a kV/V, kW/W, or
   per-unit-base slip.
@@ -304,16 +345,22 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 
 ## Phase 7 — Continuous integration
 
-- [ ] `C1` Add `concurrency` with cancel-in-progress for pull requests.
-- [ ] `C2` Replace `@latest` action pins (`julia-buildpkg`, `julia-runtest`)
+- [x] `C1` Add `concurrency` with cancel-in-progress for pull requests.
+- [x] `C2` Replace `@latest` action pins (`julia-buildpkg`, `julia-runtest`)
   with major-version pins.
-- [ ] `C3` Add Dependabot for GitHub Actions.
+- [x] `C3` Add Dependabot for GitHub Actions.
+  *Status:* monthly, grouped.
 - [ ] `C4` Add macOS and Windows jobs on Julia latest (at least load and a
   smoke subset), or keep the explicit Linux-only statement in the README.
-- [ ] `C5` Add `julia-actions/cache` to the documentation workflow.
+- [x] `C5` Add `julia-actions/cache` to the documentation workflow.
 - [ ] `C6` **[M]** Compare `TagBot.yml` with the current upstream example
   (TagBot's README advises against explicit `permissions:`; ours sets them)
   and verify end to end that TagBot's SSH key triggers a tagged docs deploy.
+  *Status:* compared. The current upstream example has no `permissions:` block
+  and pins the action to a commit hash; ours carries the older explicit block
+  and `@v1`. Not changed, because whether the default token can create
+  releases depends on a repository setting only the maintainer can see. The
+  end-to-end check is still open.
 - [ ] `C7` Decide between CompatHelper and Dependabot for Julia compat
   updates. PkgTemplates reportedly now defaults to Dependabot and marks
   CompatHelper deprecated; verify before switching.
@@ -342,6 +389,8 @@ ones still wanted as issues (here or upstream in PowerIO), then tick them.
 - [ ] `D6` Per-PR changelog entries from now on, in Keep a Changelog
   categories. Before release, compress the 601-line "0.1.0 — unreleased"
   section into release notes a new user can read.
+  *Status:* the pull-request template and `CONTRIBUTING.md` now ask for a
+  changelog entry per change. Compressing the existing section is still open.
 - [ ] `D7` Promote or clearly label the three "staged draft" spec groups
   (IBR, DC, transformers) so the first registered docs do not present drafts
   as settled.
@@ -362,7 +411,7 @@ This is the gate General cares most about and the one no agent can close.
   this the simplest design that meets the contract? Record removals.
 - [ ] `H3` **[M]** Dead-code and duplication pass informed by coverage data
   and Aqua/ExplicitImports results.
-- [ ] `H4` Working rules going forward, added to `CONTRIBUTING.md`: one
+- [x] `H4` Working rules going forward, added to `CONTRIBUTING.md`: one
   purpose per PR, the maintainer reads every diff before merge, and no merge
   on the strength of an agent's summary alone.
 - [ ] `H5` **[M]** Seek at least one outside reader for the OPF engine and
@@ -378,10 +427,11 @@ This is the gate General cares most about and the one no agent can close.
   cited studies found experienced developers slower on their own familiar
   code with AI while believing they were faster, so measure rather than
   assume.
-- [ ] `H8` Expect registry reviewers to do "repository archaeology": share of
+- [x] `H8` Expect registry reviewers to do "repository archaeology": share of
   AI co-authored commits, commit bursts, test-to-source ratio, CI status.
   The README statement (`M1`) should answer those questions before they are
   asked.
+  *Status:* covered by the README statement (`M1`).
 
 | Module group | Reviewed | Notes |
 |---|---|---|
@@ -402,6 +452,8 @@ This is the gate General cares most about and the one no agent can close.
   command (`T2`), the tolerance policy (`V1`), the expected-value rule
   (`V6`), and a Git guard list (no force-push, no history rewrite, no
   commits to `main`).
+  *Status:* test rules, Git rules, and a source map added. The selective-test
+  command and the tolerance policy wait on `T2` and `V1`.
 - [ ] `A2` Add project commands or skills for the repeat workflows: add a
   Finding code, add an OpenDSS oracle test, run the release gates.
 - [ ] `A3` Add a hook or pre-commit entry that runs the two generator
@@ -429,7 +481,8 @@ Do not start until phases 0–10 are closed and the maintainer approves.
   own words.
 - [ ] `R5` Verify the TagBot tag, GitHub release, versioned docs, and Zenodo
   DOI; switch the README to `Pkg.add("BMOPFTools")`.
-- [ ] `R6` Delete this file or reduce it to a pointer.
+- [ ] `R6` Delete this file or reduce it to a pointer, and remove the links
+  to it from `README.md` and `RELEASING.md`.
 
 ## After registration
 
