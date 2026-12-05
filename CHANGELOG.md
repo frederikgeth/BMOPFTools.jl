@@ -4,6 +4,18 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Solution check, IBR and generator ratings: `solution_check` now reads a
+  solved point the way the OPF builds it. The Volt-Watt cap of a
+  `SINGLE_PHASE` IBR is evaluated on its coil voltage for a phase-to-neutral
+  or phase-to-phase reference (a phase-to-phase unit was read at its
+  phase-to-earth magnitude, so a dispatch far above the cap passed), and a
+  Volt-Watt base the device does not declare is a zero base, as in the solve.
+  The smaller `i_max` entry bounds the one current of a single-coil unit, and
+  the trailing `i_max` entry bounds the neutral return current of a
+  `FOUR_LEG` IBR or `WYE` generator (`E.SOL.IBR_VIOLATION` /
+  `E.SOL.GEN_VIOLATION` with `detail["field"] == "neutral_current"`); both
+  limits were unchecked. The schema description of `ibr.i_max` states that a
+  `THREE_LEG` entry bounds a coil current, not a conductor current.
 - Findings, regional practice: three triggers no longer report a standard
   practice as suspect. `I.PROV.DSS_DEFAULT_KV` needs a recorded OpenDSS import
   or another OpenDSS default fingerprint, because 115 kV and 12.47 kV are also

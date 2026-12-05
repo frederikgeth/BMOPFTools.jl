@@ -18,6 +18,11 @@ The schema accepts every enumerated value below, but the OPF builder applies a d
 law only in the supported forms marked in the tables; any other form is skipped with a
 warning and the IBR keeps its P/Q box bounds.
 
+!!! note "Staged specification draft"
+    A draft of this page for the Task Force specification, in current–voltage
+    form and checked equation by equation against solved cases, is staged at
+    [Control profiles (staged draft)](ibr/control_profile.md).
+
 ## `power_factor`
 
 Constant power-factor operation.
