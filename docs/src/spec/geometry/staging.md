@@ -135,3 +135,24 @@ them to be resolved, not a rule that either wins.
     (`d_insulation`, `d_shield`, `d_cable` against `radius`, `cap_radius`).
 17. **Insulation dimensions are optional for a cable**, in which case it has
     no capacitance and nothing says so.
+18. **Distance from a concentric neutral to another cable's core.** The draft
+    takes the center distance, as BMOPFTools does. The geometric mean distance
+    from a ring of $k$ strands is $(D^k-R^k)^{1/k}$, which OpenDSS applies to
+    that pair (and the center distance between two neutrals). The two differ
+    by up to about 0.5 % for few strands at close spacing and negligibly for a
+    realistic strand count. Two tools agree only if they use the same rule.
+19. **The bonding condition is fixed.** Screens are eliminated under zero
+    voltage drop across the section and held at earth potential for the
+    electric field. Both are assumptions about the installation that the data
+    model cannot state or relax (see point 4).
+20. **Buried conductors.** None of the three earth models is derived for them,
+    and Pollaczek's formulation is not offered. Each model's treatment of a
+    negative height is an approximation of a different kind.
+21. **Accuracy of the capacitance models near the earth and near each other.**
+    The draft asks an implementation to state its range and tolerance. A
+    specification could fix both, for example $10^{-6}$ for
+    $y/a\ge1.05$.
+22. **Outside radius of a construction.** The overlap rule needs it, and for a
+    cable it is inferred from whichever of `d_cable`, `d_shield` and
+    `d_insulation` is present. An explicit overall diameter for every
+    construction would be simpler.

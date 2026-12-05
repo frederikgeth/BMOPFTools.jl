@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "9873e5d777bac3a9f549c3bd2e982e824d0c00b2fa483dacd6e5032989ecf331"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "57fe7323950f84c7e470c1f327a72318de4f8745f06159d8de60f9efddaad6bb"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -909,7 +909,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DOM",
         section_title="domain plausibility",
-        meaning="Cable layer radii do not nest: core ≥ insulation outer radius, `t_insulation ≥ d_insulation/2`, concentric-neutral strand circle inside the insulation, or `d_shield` outside `d_cable` / inside `d_insulation`. The construction is unbuildable.",
+        meaning="Cable layer radii do not nest: core ≥ insulation outer radius, `t_insulation ≥ d_insulation/2`, concentric-neutral strand circle inside the insulation, or `d_shield` outside `d_cable` / inside `d_insulation`. The construction is unbuildable. Also raised for a `t_insulation` that is not positive: the coaxial capacitance then divides by ln 1 and the susceptance is infinite.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -963,7 +963,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DOM",
         section_title="domain plausibility",
-        meaning="Two conductors' circles overlap (center distance < sum of radii) — physically impossible cross-section.",
+        meaning="Two constructions overlap (center distance < sum of outside radii) — physically impossible cross-section. For a cable the outside radius is that of the whole assembly (`d_cable`, else `d_shield`, else `d_insulation`), not of its core. Also raised when a bare conductor above ground touches or intersects the earth surface, `0 < y ≤ cap_radius` (`detail[\"with\"] == \"earth\"`): its capacitance against the earth plane is then undefined.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -1368,7 +1368,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="A linecode carrying a `line_geometry` back-reference no longer matches a re-derivation from that geometry (beyond 10⁻⁶ relative). The stored matrices are stale or hand-edited — recompile with `compile_linecode(net, id; force=true)` or drop the back-reference. The geometry analogue of the transformer Yprim cross-check.",
+        meaning="A linecode carrying a `line_geometry` back-reference no longer matches a re-derivation from that geometry (beyond 10⁻⁶ relative). The stored matrices are stale or hand-edited — recompile with `compile_linecode(net, id; force=true)` or drop the back-reference. The geometry analogue of the transformer Yprim cross-check. The comparison covers the series and shunt-susceptance matrices, the `i_max` ratings carried from `wire_data` (when every wire has one), and shunt conductance, which the derivation never produces; `detail[\"fields\"]` names what differs.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

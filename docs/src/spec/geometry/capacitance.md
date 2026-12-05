@@ -40,7 +40,8 @@ conductors and to images defined on the
 ### Bare conductors above the earth
 
 The conductors are parallel cylinders above a conducting plane, each at one
-potential. Their charges per meter $\mathbf{q}$ and potentials $\mathbf{v}$ are
+potential. Each lies wholly above the plane,
+$\textcolor{red}{y_i}>\textcolor{red}{a^{\text{c}}_i}$, and no two touch. Their charges per meter $\mathbf{q}$ and potentials $\mathbf{v}$ are
 related by the potential coefficients, $\mathbf{v}=\textcolor{red}{\mathbf{P}}\,\mathbf{q}$,
 and the capacitance matrix is the inverse:
 
@@ -61,13 +62,19 @@ the plane replaced by image charges of opposite sign:
 line-charge assumption: the charge on each conductor is free to distribute
 itself around the surface so that the whole surface is at one potential. The
 capacitance matrix is the one that relates the total charge of each conductor
-to the potentials. The method of solution is not prescribed; a conforming
-result reproduces the exact capacitance of a single cylinder of radius
-$\textcolor{red}{a}$ at height $\textcolor{red}{y}$,
+to the potentials. The method of solution is not prescribed. Its reference is
+the exact capacitance of a single cylinder of radius $\textcolor{red}{a}$ at
+height $\textcolor{red}{y}$,
 
 ```math
-C=\frac{2\pi\varepsilon_0}{\operatorname{arcosh}(\textcolor{red}{y}/\textcolor{red}{a})} .
+C=\frac{2\pi\varepsilon_0}{\operatorname{arcosh}(\textcolor{red}{y}/\textcolor{red}{a})},
 ```
+
+which diverges as the cylinder approaches the plane. A numerical solution
+resolves that limit only so far, and so an implementation states the range of
+$\textcolor{red}{y}/\textcolor{red}{a}$ and of
+$(\textcolor{red}{a^{\text{c}}_i}+\textcolor{red}{a^{\text{c}}_j})/\textcolor{red}{D_{ij}}$
+over which it meets a stated tolerance, and rejects a geometry outside it.
 
 The two models agree when the radii are small against the distances.
 
@@ -108,20 +115,30 @@ onto the others. Each row sum is positive; it is the capacitance of that
 conductor to earth.
 
 **The thin-wire model fails for close conductors.** It ignores how the charge
-on one conductor shifts toward its neighbors. The error in a mutual
+on one conductor shifts toward its neighbors. For two conductors of equal
+radius side by side, far above the plane, the error in their mutual
 capacitance is about 0.5 % at
 $(\textcolor{red}{a^{\text{c}}_i}+\textcolor{red}{a^{\text{c}}_j})/\textcolor{red}{D_{ij}}=0.2$,
-about 5 % at 0.5 and about 25 % at 0.8. From about 0.7, as between the
-touching insulated cores of a bundled cable, it gives a positive mutual
-capacitance between diagonally opposite cores and loses the sign pattern.
-For one conductor, the thin-wire value $2\pi\varepsilon_0/\ln(2y/a)$ and the
-exact one differ by 0.4 % at $y/a=5$.
+about 5 % at 0.5 and about 25 % at 0.8. For four equal conductors on a square,
+as the touching insulated cores of a bundled cable, it gives a positive mutual
+capacitance between diagonally opposite cores from a ratio of about 0.7 and
+loses the sign pattern. Other arrangements have other figures.
+
+**The plane is a neighbor too.** For one conductor, the thin-wire value
+$2\pi\varepsilon_0/\ln(2y/a)$ and the exact one differ by 0.4 % at $y/a=5$
+and by 2 % at $y/a=3$. Below $y=a/2$ the thin-wire value is negative. A
+conductor at $y\le a$ touches or cuts the plane and has no capacitance to it
+in either model.
 
 **Capacitance uses the surface radius.** The geometric mean radius describes
 magnetic flux inside the conductor and has no electrostatic meaning. Using it
 here overstates the potential coefficient.
 
-**Elimination is done on potential coefficients.** Removing a conductor held
+**Elimination is done on potential coefficients.** Holding a conductor at
+earth potential is an electrostatic condition of its own. It is not implied by
+the zero voltage drop along a conductor that eliminates it from the
+[series impedance](series_impedance.md#5.-Properties-and-boundary-cases), and
+a conductor can meet one without the other. Removing a conductor held
 at zero potential means removing its row and column from
 $\textcolor{red}{\mathbf{C}}$. The equivalent statement on
 $\textcolor{red}{\mathbf{P}}$ is the reduction
@@ -150,7 +167,13 @@ nonzero.
 - **Charge simulation.** Each conductor carries 48 line charges on a ring at
   0.7 of its radius, matched in the least-squares sense to unit potential at
   96 points on its surface, with images in the plane. The matrix is then
-  symmetrized. Conductors that touch, $(a_i+a_j)/D_{ij}\ge0.99$, are rejected.
+  symmetrized. With this resolution the single-cylinder capacitance is exact
+  to $10^{-8}$ at $y/a=1.05$, 0.1 % off at 1.01 and 27 % off at 1.001.
+  Conductors closer to the plane than $y/a=1.05$, and pairs with
+  $(a_i+a_j)/D_{ij}\ge0.99$, are rejected.
+- **Earth clearance.** A bare conductor with $0<y\le a^{\text{c}}$ is rejected
+  under either model and reported by validation
+  (`E.DOM.GEOM_CONDUCTOR_OVERLAP`, `detail["with"] == "earth"`).
 - **Thin-wire guard.** Under `thin_wire`, a pair with
   $(a_i+a_j)/D_{ij}>0.5$ warns when the linecode is compiled and is reported
   by validation (`W.DOM.GEOM_THIN_WIRE`).

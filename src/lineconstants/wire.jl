@@ -37,6 +37,25 @@ struct _ResolvedWire
     rad_shield::Union{Float64,Nothing} # radial distance core→shield equivalent [m]
 end
 
+"""
+    _construction_radius(w, core_radius) -> Float64
+
+Outside radius of the whole construction a `wire_data` entry describes: the
+overall cable (`d_cable`), else its tape shield (`d_shield`), else its
+insulation (`d_insulation`), and never less than the conductor itself. Two
+constructions cannot be closer than the sum of these radii; the core radius
+alone would let cable assemblies interpenetrate.
+"""
+function _construction_radius(w::AbstractDict, core_radius::Real)::Float64
+    r = Float64(core_radius)
+    get(w, "kind", "overhead") in ("cn_cable", "ts_cable") || return r
+    for f in ("d_cable", "d_shield", "d_insulation")
+        v = get(w, f, nothing)
+        v isa Real && isfinite(v) && (r = max(r, Float64(v) / 2))
+    end
+    r
+end
+
 "Temperature-correct a resistance from t_ref to t_op using α at 20 °C."
 function _r_at_temperature(r_ref::Float64, t_ref::Float64, t_op::Float64,
                            alpha20::Union{Float64,Nothing})::Float64
@@ -120,6 +139,11 @@ function _resolve_wire(id::String, w::Dict{String,Any},
             rad_out = Float64(d_ins) / 2
             rad_in  = rad_out - Float64(t_ins)
             rad_in > 0 || error("wire_data '$id': t_insulation ≥ d_insulation/2.")
+            # Zero thickness makes the coaxial capacitance ln(1) = 0 in the
+            # denominator: an infinite susceptance, not a cable.
+            Float64(t_ins) > 0 ||
+                error("wire_data '$id': t_insulation must be > 0 to compute " *
+                      "the insulation capacitance (0 < t_insulation < d_insulation/2).")
             c_shunt = 2pi * _EPS0 * eps_r / log(rad_out / rad_in)
         end
         # layers must nest radially: core inside the insulation
@@ -151,7 +175,9 @@ function _resolve_wire(id::String, w::Dict{String,Any},
             error("wire_data '$id': concentric-neutral strand circle radius " *
                   "($(R) m) lies inside the insulation " *
                   "(d_insulation/2 = $(Float64(d_ins2)/2) m) — layers must nest.")
-        gmr_shield = (gs * k * R^(k - 1))^(1 / k)
+        # (gs·k·R^(k−1))^(1/k), written so that R^(k−1) is never formed: for a
+        # dense ring (k in the hundreds, R in meters) that power underflows.
+        gmr_shield = R * exp(log(k * gs / R) / k)
         r_shield   = Float64(w["r_strand"]) / k
         rad_shield = R
     elseif kind == "ts_cable"

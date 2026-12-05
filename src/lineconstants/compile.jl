@@ -123,14 +123,24 @@ function compile_linecode(net::Dict{String,Any}, geometry_id::String;
         error("line_geometry '$geometry_id': duplicate terminal labels " *
               "$(terminals) — one conductor per terminal.")
 
-    # physical realizability: conductor circles must not overlap
+    # physical realizability: constructions must not overlap. For a cable the
+    # radius is that of the whole assembly, not of its core.
+    outer = [_construction_radius(wire_lib[w.id], w.radius) for w in wires]
     for i in 1:n, j in i+1:n
         d = hypot(xs[i] - xs[j], ys[i] - ys[j])
-        rsum = wires[i].radius + wires[j].radius
+        rsum = outer[i] + outer[j]
         d < rsum - 1e-12 &&
             error("line_geometry '$geometry_id': conductors $i and $j " *
                   "overlap — center distance $(round(d, sigdigits=4)) m < " *
                   "sum of radii $(round(rsum, sigdigits=4)) m.")
+    end
+    # ... and a bare conductor above ground must clear the earth surface: at
+    # y ≤ radius it touches or cuts the plane its capacitance is taken against.
+    for i in 1:n
+        wires[i].kind == "overhead" && 0 < ys[i] <= wires[i].cap_radius &&
+            error("line_geometry '$geometry_id': conductor $i at height " *
+                  "$(ys[i]) m touches or intersects the earth surface (its " *
+                  "capacitance radius is $(wires[i].cap_radius) m).")
     end
 
     _warn_geometry_assumptions(geometry_id, wires, xs, ys, model, f, rho;
@@ -161,6 +171,9 @@ function compile_linecode(net::Dict{String,Any}, geometry_id::String;
 
     C = _shunt_c(wires, xs, ys; capacitance_model = cmodel)
     omega = 2pi * f
+    (all(isfinite, Z) && all(isfinite, C)) ||
+        error("compile_linecode('$geometry_id'): the compiled matrices are " *
+              "not finite — check wire_data inputs.")
 
     # -- stamp the linecode ---------------------------------------------------
     lc = Dict{String,Any}()

@@ -339,6 +339,175 @@ _geo_oh_conductors() = [("phase", -0.9, 10.5, "a"), ("phase", 0.2, 11.1, "b"),
         @test_throws ErrorException _geo_compile(wires, geometry)
     end
 
+    @testset "a phase with a metallic return: the earth terms cancel" begin
+        o = _GEO_OH; f = 50.0
+        for model in ("modified_carson", "full_carson", "deri")
+            Z = _geo_z(model, o.r, o.gmr, o.x, o.y, f, 100.0)
+            # Phase 1 carries I, the neutral -I, nothing else.
+            I = [80.0 - 30im, 0, 0, -(80.0 - 30im)]
+            V = Z * I
+            loop = Z[1, 1] + Z[4, 4] - 2 * Z[1, 4]
+            @test V[1] - V[4] ≈ loop * I[1]
+        end
+        Z = _geo_z("modified_carson", o.r, o.gmr, o.x, o.y, f, 100.0)
+        D = hypot(o.x[1] - o.x[4], o.y[1] - o.y[4])
+        two_wire = o.r[1] + o.r[4] + im * _geo_omega(f) * _GEO_MU0 / pi * log(D / sqrt(o.gmr[1] * o.gmr[4]))
+        @test Z[1, 1] + Z[4, 4] - 2 * Z[1, 4] ≈ two_wire
+        # ... independent of the earth: resistivity does not enter.
+        Z2 = _geo_z("modified_carson", o.r, o.gmr, o.x, o.y, f, 3000.0)
+        @test Z2[1, 1] + Z2[4, 4] - 2 * Z2[1, 4] ≈ two_wire
+    end
+
+    @testset "the 1 % agreement of the earth models is one layout, not a bound" begin
+        z(model) = _geo_z(model, [1e-4], [0.7788 * 0.017], [0.0], [25.0], 50.0, 100.0)[1, 1]
+        gap = abs(z("deri") - z("modified_carson")) / abs(z("modified_carson"))
+        @test 0.0095 < gap < 0.0115
+    end
+
+    @testset "concentric neutral: center distance is an approximation" begin
+        # Three touching-range cables; the neutral of cable i against the core
+        # of cable j at the center distance D (page) or at the geometric mean
+        # distance (D^k - R^k)^(1/k) from its strand ring.
+        function z_cn(k, spacing; exact)
+            d_cable = 0.032; ds = 0.0015
+            R = (d_cable - ds) / 2
+            gmr_cn = R * (k * 0.0006 / R)^(1 / k)
+            xs = spacing .* [0.0, 1.0, 2.0]; y = fill(-1.1, 3)
+            r = [fill(3.8e-4, 3); fill(0.012 / k, 3)]; gmr = [fill(0.004, 3); fill(gmr_cn, 3)]
+            x6 = [xs; xs]; y6 = [y; y]
+            function dist(i, j)
+                abs(i - j) == 3 && return R
+                D = hypot(x6[i] - x6[j], y6[i] - y6[j])
+                exact && (i > 3) != (j > 3) ? (D^k - R^k)^(1 / k) : D
+            end
+            _geo_reduce(_geo_z("modified_carson", r, gmr, x6, y6, 60.0, 100.0; dist), 1:3, 4:6)
+        end
+        gap(k, spacing) = (a = z_cn(k, spacing; exact=false); b = z_cn(k, spacing; exact=true);
+            (maximum(abs.(a .- b)) / maximum(abs.(b)), abs(a[1, 2] - b[1, 2]) / abs(b[1, 2])))
+        # Twelve strands: negligible at any spacing the cables allow.
+        @test gap(12, 0.032)[1] < 1e-5
+        # Two strands, nearly touching: a few tenths of a percent.
+        whole, mutual = gap(2, 0.034)
+        @test 0.002 < whole < 0.005 && 0.003 < mutual < 0.006
+        # The engine uses the center distance, as the page does.
+        cn = Dict{String,Any}("kind" => "cn_cable", "r_ac" => 3.8e-4, "gmr" => 0.004,
+            "radius" => 0.006, "d_cable" => 0.032, "n_strands" => 2, "d_strand" => 0.0015,
+            "gmr_strand" => 0.0006, "r_strand" => 0.012)
+        lc = _geo_compile(Dict{String,Any}("cn" => cn),
+            _geo_geometry([("cn", 0.034 * (n - 1), -1.1, t) for (n, t) in enumerate(["a", "b", "c"])]))
+        @test _geo_lc_z(lc) ≈ z_cn(2, 0.034; exact=false) rtol=1e-12
+    end
+
+    @testset "a dense strand ring does not underflow" begin
+        # 200 strands of 0.3 mm on a 32 mm cable: R^(k-1) underflows in meters.
+        k = 200; ds = 0.0003; R = (0.032 - ds) / 2
+        @test R^(k - 1) == 0.0
+        cn = Dict{String,Any}("kind" => "cn_cable", "r_ac" => 3.8e-4, "gmr" => 0.004,
+            "radius" => 0.006, "d_cable" => 0.032, "n_strands" => k, "d_strand" => ds,
+            "r_strand" => 0.25)
+        lc = _geo_compile(Dict{String,Any}("cn" => cn), _geo_geometry([("cn", 0.0, -1.0, "a")]))
+        gmr_cn = R * (k * exp(-0.25) * ds / 2 / R)^(1 / k)
+        @test abs(gmr_cn / R - 1) < 0.01                 # a dense ring is nearly a tube
+        Z2 = _geo_z("modified_carson", [3.8e-4, 0.25 / k], [0.004, gmr_cn], [0.0, 0.0],
+            [-1.0, -1.0], 60.0, 100.0; dist=(i, j) -> R)
+        @test _geo_lc_z(lc) ≈ _geo_reduce(Z2, 1:1, 2:2) rtol=1e-12
+        # The two forms of the formula agree where the power is representable.
+        @test (0.0006 * 12 * 0.015^11)^(1 / 12) ≈ 0.015 * (12 * 0.0006 / 0.015)^(1 / 12)
+    end
+
+    @testset "constructions that cannot be built are rejected" begin
+        domain(wires, geometry) = (f = Finding[];
+            BMOPFTools.domain_rules_check(Dict{String,Any}("wire_data" => wires,
+                "line_geometry" => Dict{String,Any}("g" => geometry)), f); f)
+        codes(f) = [x.code for x in f]
+        cn(; kw...) = merge(Dict{String,Any}("kind" => "cn_cable", "r_ac" => 3.8e-4,
+            "gmr" => 0.004, "radius" => 0.006, "d_cable" => 0.032, "n_strands" => 12,
+            "d_strand" => 0.0015, "r_strand" => 0.012),
+            Dict{String,Any}(string(k) => v for (k, v) in kw))
+        two(d) = _geo_geometry([("cn", 0.0, -1.0, "a"), ("cn", d, -1.0, "b")])
+        # Cable assemblies overlap although their cores (6 mm) do not.
+        wires = Dict{String,Any}("cn" => cn())
+        @test_throws ErrorException _geo_compile(wires, two(0.020))
+        @test "E.DOM.GEOM_CONDUCTOR_OVERLAP" in codes(domain(wires, two(0.020)))
+        # Touching cables are buildable.
+        @test size(_geo_lc_z(_geo_compile(wires, two(0.032)))) == (2, 2)
+        @test "E.DOM.GEOM_CONDUCTOR_OVERLAP" ∉ codes(domain(wires, two(0.032)))
+        # Zero insulation thickness: ln(1) in the denominator.
+        thin = Dict{String,Any}("cn" => cn(d_insulation=0.026, t_insulation=0.0))
+        @test_throws ErrorException _geo_compile(thin, two(0.05))
+        @test "E.DOM.WIRE_CABLE_LAYERS" in codes(domain(thin, two(0.05)))
+        ok = Dict{String,Any}("cn" => cn(d_insulation=0.026, t_insulation=1e-4))
+        lc = _geo_compile(ok, two(0.05))
+        @test all(isfinite, _geo_matrix(lc, "B_from_"))
+        @test "E.DOM.WIRE_CABLE_LAYERS" ∉ codes(domain(ok, two(0.05)))
+    end
+
+    @testset "a bare conductor must clear the earth surface" begin
+        wire = Dict{String,Any}("w" => Dict{String,Any}("kind" => "overhead", "r_ac" => 1e-4,
+            "gmr" => 0.007, "radius" => 0.01))
+        one(y) = _geo_geometry([("w", 0.0, y, "a")])
+        c(y; model="thin_wire") = overhead_line_constants([1e-4], [0.007], [0.01], [0.0], [y];
+            frequency=50.0, capacitance_model=model).C[1, 1]
+        # Thin-wire: ln(2y/a) is negative below y = a/2; contact is rejected.
+        @test log(2 * 0.004 / 0.01) < 0
+        for y in (0.004, 0.01)
+            @test_throws ArgumentError c(y)
+            @test_throws ErrorException _geo_compile(wire, one(y))
+            f = Finding[]
+            BMOPFTools.domain_rules_check(Dict{String,Any}("wire_data" => wire,
+                "line_geometry" => Dict{String,Any}("g" => one(y))), f)
+            hit = only(x for x in f if x.code == "E.DOM.GEOM_CONDUCTOR_OVERLAP")
+            @test hit.detail["with"] == "earth"
+        end
+        @test c(0.0101) > 0
+        # Thin-wire against the exact value: 0.4 % at y/a = 5, about 2 % at 3.
+        exact(q) = 2pi * _GEO_EPS0 / acosh(q)
+        @test 0.003 < abs(c(0.05) - exact(5)) / exact(5) < 0.005
+        @test 0.012 < abs(c(0.03) - exact(3)) / exact(3) < 0.02
+        # Charge simulation: its stated range. Exact to 1e-6 from y/a = 1.05,
+        # refused below, where its resolution no longer holds.
+        for q in (1.05, 1.2, 2.0)
+            @test c(q * 0.01; model="charge_simulation") ≈ exact(q) rtol=1e-6
+        end
+        @test_throws ArgumentError c(1.04 * 0.01; model="charge_simulation")
+        @test_throws ArgumentError c(1.001 * 0.01; model="charge_simulation")
+    end
+
+    @testset "the provenance check covers ratings and conductance" begin
+        wires = _geo_oh_wires(); wires["phase"]["i_max"] = 100.0; wires["neutral"]["i_max"] = 60.0
+        net = Dict{String,Any}("wire_data" => wires,
+            "line_geometry" => Dict{String,Any}("g" => _geo_geometry(_geo_oh_conductors())))
+        compile_linecode(net, "g")
+        check() = (f = Finding[]; r = BMOPFTools._crosscheck_geometry_linecodes(net, f);
+            (r, [x for x in f if x.code == "W.PROV.GEOMETRY_MISMATCH"]))
+        r, f = check()
+        @test r["checked"] == ["g"] && isempty(r["mismatched"]) && isempty(f)
+        # The wire is re-rated; the linecode keeps the old limit.
+        wires["phase"]["i_max"] = 50.0
+        r, f = check()
+        @test r["mismatched"] == ["g"]
+        @test only(f).detail["fields"] == ["i_max"]
+        @test only(f).detail["relative_deviation"] ≈ 1.0
+        compile_linecode(net, "g"; force=true)
+        @test isempty(check()[2])
+        # The rating is removed from the linecode.
+        delete!(net["linecode"]["g"], "i_max")
+        @test only(check()[2]).detail["fields"] == ["i_max"]
+        compile_linecode(net, "g"; force=true)
+        # A shunt conductance appears, which the derivation never produces.
+        net["linecode"]["g"]["G_from_1_1"] = 1e-9
+        @test only(check()[2]).detail["fields"] == ["G_from_*"]
+        delete!(net["linecode"]["g"], "G_from_1_1")
+        # A hand-edited matrix is still caught, and named.
+        net["linecode"]["g"]["X_series_1_2"] *= 1.01
+        @test only(check()[2]).detail["fields"] == ["matrices"]
+        # Wires without ratings: a rating on the linecode is not derivable
+        # and is not judged.
+        delete!(wires["neutral"], "i_max"); compile_linecode(net, "g"; force=true)
+        net["linecode"]["g"]["i_max"] = fill(75.0, 4)
+        @test isempty(check()[2])
+    end
+
     @testset "staged pages carve out cleanly (staging.md)" begin
         dir = joinpath(@__DIR__, "..", "docs", "src", "spec", "geometry")
         pages = filter(f -> endswith(f, ".md") && f != "staging.md", readdir(dir))

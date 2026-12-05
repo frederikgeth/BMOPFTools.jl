@@ -707,18 +707,48 @@ function _crosscheck_geometry_linecodes(net::Dict{String,Any},
             scale = max(maximum(abs.(Am)), maximum(abs.(Dm)), 1e-300)
             worst = max(worst, maximum(abs.(Am - Dm)) / scale)
         end
-        if worst > 1e-6
+        # The derivation fixes more than the four matrices. It produces no
+        # shunt conductance, and it carries the wire ratings into `i_max`: a
+        # linecode that kept an old rating after its wire was re-rated is
+        # stale in the field the thermal limits are read from.
+        fields = String[]
+        worst > 1e-6 && push!(fields, "matrices")
+        for prefix in ("G_from_", "G_to_")
+            G = _pattern_keys_to_matrix(lc, prefix)
+            if G !== nothing && any(!iszero, G)
+                push!(fields, prefix * "*")
+                worst = max(worst, 1.0)
+            end
+        end
+        rated = get(derived, "i_max", nothing)
+        if rated isa AbstractVector
+            stored = get(lc, "i_max", nothing)
+            same = stored isa AbstractVector && length(stored) == length(rated) &&
+                all(x -> x isa Real, stored) &&
+                all(isapprox(Float64(stored[k]), Float64(rated[k]); rtol=1e-6)
+                    for k in eachindex(rated))
+            if !same
+                push!(fields, "i_max")
+                dev = stored isa AbstractVector && length(stored) == length(rated) &&
+                      all(x -> x isa Real, stored) ?
+                      maximum(abs(Float64(stored[k]) - Float64(rated[k])) /
+                              max(abs(Float64(rated[k])), 1e-300) for k in eachindex(rated)) : Inf
+                worst = max(worst, dev)
+            end
+        end
+        if !isempty(fields)
             push!(mismatched, id)
             push!(findings, Finding(WARNING, "W.PROV.GEOMETRY_MISMATCH",
                 :provenance, :linecode, id,
                 "Linecode '$id' does not match a re-derivation from its " *
-                "line_geometry '$gid' (worst relative deviation " *
-                "$(round(worst, sigdigits=3))) — the stored matrices are " *
+                "line_geometry '$gid' in $(join(fields, ", ")) (worst relative " *
+                "deviation $(round(worst, sigdigits=3))) — the stored values are " *
                 "stale or hand-edited; recompile with " *
                 "compile_linecode(net, \"$gid\"; force=true) or drop the " *
                 "back-reference.",
                 Dict{String,Any}("line_geometry" => gid,
-                                 "relative_deviation" => worst)))
+                                 "relative_deviation" => worst,
+                                 "fields" => fields)))
         end
     end
     Dict{String,Any}("n_checked" => length(checked),

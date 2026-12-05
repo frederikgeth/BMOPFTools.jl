@@ -96,9 +96,13 @@ For a solid round conductor of uniform current density it is
 \textcolor{red}{g_{w}}=e^{-1/4}\,\textcolor{red}{a_{w}}\approx0.7788\,\textcolor{red}{a_{w}},
 ```
 
-which is the relation used when only one of the two is given. A stranded or
-steel-cored conductor has a smaller ratio, and its own value should be given.
-Always $\textcolor{red}{g_{w}}\le\textcolor{red}{a_{w}}$.
+which is the relation used when only one of the two is given. It is a
+fallback for a solid round conductor only. A stranded or steel-cored conductor
+has its own ratio, which depends on the stranding and can lie below or above
+0.7788: a 26/7 aluminum conductor with steel core has about 0.81, since its
+current flows in the outer layers. The value of the construction, as its
+manufacturer gives it, should be used. Always
+$\textcolor{red}{g_{w}}\le\textcolor{red}{a_{w}}$.
 
 The capacitance radius $\textcolor{red}{a^{\text{c}}_{w}}$ is the radius of the
 conductor surface as an equipotential. It defaults to the outside radius
@@ -122,8 +126,11 @@ the core, with
 \textcolor{red}{R^{\text{sc}}_{w}}=\frac{\textcolor{red}{R^{\text{s}}_{w}}}{k},
 ```
 
-with $k=\textcolor{red}{k_{w}}$. The distance between the core and its own
-neutral is $\textcolor{red}{R^{\text{cn}}_{w}}$. A missing strand radius is
+with $k=\textcolor{red}{k_{w}}$. The first expression is the same as
+$\textcolor{red}{R^{\text{cn}}_{w}}\,\bigl(k\,\textcolor{red}{g^{\text{s}}_{w}}/\textcolor{red}{R^{\text{cn}}_{w}}\bigr)^{1/k}$,
+which shows its limit for many strands and avoids the large power
+$(\textcolor{red}{R^{\text{cn}}_{w}})^{k-1}$ in a computation. The distance
+between the core and its own neutral is $\textcolor{red}{R^{\text{cn}}_{w}}$. A missing strand radius is
 that of a solid round strand,
 $\textcolor{red}{g^{\text{s}}_{w}}=e^{-1/4}\,\textcolor{red}{d^{\text{s}}_{w}}/2$.
 
@@ -154,8 +161,10 @@ the resistivity of copper at 50 °C.
 A cable with a grounded screen confines its electric field to the insulation.
 With outer radius
 $r^{\text{o}}=\textcolor{red}{d^{\text{ins}}_{w}}/2$ and inner radius
-$r^{\text{i}}=r^{\text{o}}-\textcolor{red}{t^{\text{ins}}_{w}}$, its capacitance
-per meter between core and screen is that of a coaxial cylinder:
+$r^{\text{i}}=r^{\text{o}}-\textcolor{red}{t^{\text{ins}}_{w}}$, where
+$0<\textcolor{red}{t^{\text{ins}}_{w}}<\textcolor{red}{d^{\text{ins}}_{w}}/2$,
+its capacitance per meter between core and screen is that of a coaxial
+cylinder:
 
 ```math
 \textcolor{red}{C_{w}}=\frac{2\pi\,\varepsilon_0\,\textcolor{red}{\varepsilon_{w}}}{\ln\bigl(r^{\text{o}}/r^{\text{i}}\bigr)} .
@@ -174,6 +183,11 @@ per meter between core and screen is that of a coaxial cylinder:
   circle and the tape shield outside it:
   $\textcolor{red}{a_{w}}<r^{\text{o}}\le\textcolor{red}{R^{\text{cn}}_{w}}$
   and $\textcolor{red}{d^{\text{ins}}_{w}}\le\textcolor{red}{d^{\text{sh}}_{w}}$.
+- **A cable occupies its overall radius.** The space a construction takes in a
+  cross-section is that of its outermost layer: the overall diameter of a
+  cable, its shield or its insulation, and the conductor radius for a bare
+  conductor. The core radius of a cable says nothing about how close the next
+  cable can lie.
 - **A full ring of strands approaches a tube.** As $k$ grows,
   $\textcolor{red}{g^{\text{cn}}_{w}}\to\textcolor{red}{R^{\text{cn}}_{w}}$,
   the value for a thin tube, which is the tape-shield case.
@@ -191,7 +205,8 @@ parameters.
   `tape_lap`) is recorded in the compiled linecode under
   `derivation.defaults_applied`.
 - A wire with neither resistance, with neither radius, with a geometric mean
-  radius above its radius, or with layers that do not nest is rejected
+  radius above its radius, with layers that do not nest, or with an insulation
+  thickness that is not positive is rejected
   (`E.DOM.WIRE_GMR_EXCEEDS_RADIUS`, `E.DOM.WIRE_CABLE_LAYERS` in validation).
 - Validation warns about an AC resistance below the DC one, an implied
   resistivity or a radius ratio outside the range of real conductors, a

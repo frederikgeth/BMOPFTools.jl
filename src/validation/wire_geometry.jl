@@ -157,6 +157,9 @@ function _check_cable_layers(id, w, findings)
             layer_error("core radius ($(radw) m) ≥ insulation outer radius ($(r_ins) m)")
         t_ins !== nothing && Float64(t_ins) >= r_ins &&
             layer_error("t_insulation ($(t_ins) m) ≥ d_insulation/2 ($(r_ins) m)")
+        t_ins !== nothing && Float64(t_ins) <= 0 &&
+            layer_error("t_insulation ($(t_ins) m) is not positive, so the " *
+                        "insulation capacitance is undefined")
     end
     if kind == "cn_cable" && haskey(w, "d_cable") && haskey(w, "d_strand")
         R = (Float64(w["d_cable"]) - Float64(w["d_strand"])) / 2
@@ -202,13 +205,18 @@ function _check_line_geometry(net, findings, n_checks)
         # gather positions / radii / wire refs (skip unresolved wires —
         # E.INT.UNKNOWN_WIRE_DATA covers those)
         xs = Float64[]; ys = Float64[]; radii = Union{Float64,Nothing}[]
+        cap_radii = Union{Float64,Nothing}[]
         kinds = String[]; wids = String[]
         for c in conds
             c isa Dict || continue
             haskey(c, "x") && haskey(c, "y") || continue
             push!(xs, Float64(c["x"])); push!(ys, Float64(c["y"]))
             w = get(wire_lib, string(get(c, "wire_data", "")), nothing)
-            push!(radii, w isa Dict ? _wire_radius(w) : nothing)
+            # Outside radius of the whole construction (the cable, not its core).
+            push!(radii, w isa Dict ? (r = _wire_radius(w);
+                r === nothing ? nothing : _construction_radius(w, r)) : nothing)
+            push!(cap_radii, w isa Dict ? (haskey(w, "cap_radius") ?
+                Float64(w["cap_radius"]) : _wire_radius(w)) : nothing)
             push!(kinds, w isa Dict ? string(get(w, "kind", "")) : "")
             push!(wids,  string(get(c, "wire_data", "")))
         end
@@ -225,6 +233,20 @@ function _check_line_geometry(net, findings, n_checks)
                     "center distance $(round(d, sigdigits=4)) m < sum of " *
                     "radii $(round(radii[i] + radii[j], sigdigits=4)) m.",
                     Dict{String,Any}("conductors" => [i, j], "distance" => d)))
+            end
+        end
+
+        # a bare conductor above ground must clear the earth surface
+        for i in 1:n
+            (kinds[i] == "overhead" && cap_radii[i] !== nothing) || continue
+            if 0 < ys[i] <= cap_radii[i]
+                push!(findings, Finding(ERROR, "E.DOM.GEOM_CONDUCTOR_OVERLAP",
+                    :domain_rules, :line_geometry, id,
+                    "line_geometry '$id': conductor $i at height $(ys[i]) m " *
+                    "touches or intersects the earth surface (radius " *
+                    "$(cap_radii[i]) m).",
+                    Dict{String,Any}("conductors" => [i], "with" => "earth",
+                                     "height" => ys[i], "radius" => cap_radii[i])))
             end
         end
 

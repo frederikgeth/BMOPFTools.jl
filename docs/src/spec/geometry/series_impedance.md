@@ -60,9 +60,27 @@ $i$ to the mirror image of conductor $j$ in the earth surface.
 ## 3. The primitive impedance matrix
 
 The voltage drop per meter along conductor $i$, measured against remote earth,
-is $\sum_j\textcolor{brown}{z_{ij}}\,\textcolor{blue}{I_j}$, with all currents
-returning through the earth. The earth is not a perfect conductor, and the
+is $\sum_j\textcolor{brown}{z_{ij}}\,\textcolor{blue}{I_j}$. Each entry is
+defined with the earth as the return path of the current it multiplies; the
+conductor currents themselves are free. Whatever part of their sum is not
+zero returns through the earth. The earth is not a perfect conductor, and the
 three models differ in how they account for its finite resistivity.
+
+A phase conductor $p$ that carries $\textcolor{blue}{I}$ with a neutral $n$
+that carries $-\textcolor{blue}{I}$ shows how the entries combine. The voltage
+drop per meter around the loop of the two is
+
+```math
+\bigl(\textcolor{brown}{z_{pp}}\textcolor{blue}{I}-\textcolor{brown}{z_{pn}}\textcolor{blue}{I}\bigr)
+-\bigl(\textcolor{brown}{z_{np}}\textcolor{blue}{I}-\textcolor{brown}{z_{nn}}\textcolor{blue}{I}\bigr)
+=\bigl(\textcolor{brown}{z_{pp}}+\textcolor{brown}{z_{nn}}-2\,\textcolor{brown}{z_{pn}}\bigr)\,\textcolor{blue}{I} .
+```
+
+No current returns through the earth, and the earth drops out: with the
+modified Carson entries below the loop impedance is
+$\textcolor{red}{R_p}+\textcolor{red}{R_n}+\textcolor{brown}{j}\,\dfrac{\omega\mu_0}{\pi}\ln\dfrac{\textcolor{red}{D_{pn}}}{\sqrt{\textcolor{red}{g_p}\,\textcolor{red}{g_n}}}$,
+the two-wire line of elementary theory. The mutual entry is what removes the
+earth terms from the two self entries.
 
 ### Modified Carson
 
@@ -164,12 +182,30 @@ be zero:
 \textcolor{red}{g^{\text{ts}}}\ \text{(tape shield)} .
 ```
 
-Its distance to every other conductor is the center distance. The formulas
-above then give a matrix over the conductors $\mathcal{C}$ that carry
-terminals and the screens $\mathcal{S}$.
+Its distance to every other conductor is taken as the center distance
+$\textcolor{red}{D}$. For a tape shield and for a far conductor that is exact.
+For a ring of $k$ strands of radius $\textcolor{red}{R^{\text{cn}}}$ and a
+conductor outside the ring it is an approximation: the geometric mean distance
+from the strands to that conductor is
 
-The screens are **grounded along the cable**: their voltage drop per meter is
-zero. Eliminating them leaves
+```math
+\bigl(\textcolor{red}{D}^{k}-(\textcolor{red}{R^{\text{cn}}})^{k}\bigr)^{1/k},
+```
+
+which tends to $\textcolor{red}{D}$ as $k$ or
+$\textcolor{red}{D}/\textcolor{red}{R^{\text{cn}}}$ grows. The difference is
+below $10^{-5}$ of the largest entry for twelve strands at any spacing the
+cables allow. It reaches 0.5 % of a mutual impedance for touching cables with
+two strands each.
+
+The formulas above then give a matrix over the conductors $\mathcal{C}$ that
+carry terminals and the screens $\mathcal{S}$.
+
+The screens are eliminated under one **boundary condition**: the voltage drop
+along each screen, from one end of the section to the other, is zero. That
+holds for a screen bonded to an earth of negligible resistance at both ends of
+the section, and approximately for one bonded at close intervals. The
+condition leaves
 
 ```math
 \textcolor{brown}{\mathbf{Z}^{\text{s}}}=
@@ -207,13 +243,24 @@ $P=\pi/8$ and $Q=-0.0386+\tfrac12\ln(2/k)$ in the full formulas gives the
 modified ones exactly: the image distance cancels, and
 $-0.0386=-(\gamma-\tfrac12)/2$ becomes the factor $e^{1/2}/e^{\gamma}$ of the
 equivalent depth. The three models therefore agree when $k\ll1$. At 50 Hz and
-100 Ω·m, $k\approx0.002\,S$ with $S$ in meters, and for a distribution line
-the three matrices agree within 1 % of the largest entry. They part at low
-resistivity, at high frequency and for wide or tall structures.
+100 Ω·m, $k\approx0.002\,S$ with $S$ in meters. For a four-wire distribution
+line with conductors about 10 m above the surface the three matrices agree
+within 1 % of the largest entry; that is one layout, not a bound. A single
+conductor of 17 mm radius at 25 m differs by 1.0 % between Deri and modified
+Carson under the same conditions. The models part further at low resistivity,
+at high frequency and for wide or tall structures.
+
+**Buried conductors are outside all three derivations.** Each model was
+derived for conductors above the surface. The modified form does not use the
+height, the full form is evaluated at the surface, and the complex-depth form
+is given a negative height; all three are approximations for a buried
+conductor. The earth return of underground conductors has its own
+formulation, due to Pollaczek, which is not among the models. At power
+frequency and cable burial depths the equivalent depth is hundreds of meters
+and the difference is small; it is not zero.
 
 **Nothing is eliminated but cable screens.** A neutral conductor is a row of
-the matrix. Eliminating a conductor that is held at zero voltage along the
-line (one grounded at every pole) is the same operation as for the screens,
+the matrix. Eliminating a conductor is the same operation as for the screens,
 
 ```math
 \textcolor{brown}{\mathbf{Z}^{\text{red}}}=
@@ -221,12 +268,18 @@ line (one grounded at every pole) is the same operation as for the screens,
 \textcolor{brown}{\mathbf{Z}_{ee}}^{-1}\,\textcolor{brown}{\mathbf{Z}_{ek}},
 ```
 
-with $k$ the conductors kept and $e$ those eliminated, and it is a modeling
-decision made downstream, with its assumption, not a property of the geometry.
+with $k$ the conductors kept and $e$ those eliminated. It imposes zero voltage
+drop along the eliminated conductors across the section, which is a statement
+about the circuit and not about the geometry. A neutral grounded at every pole
+through electrodes of finite resistance does not satisfy it: its two ends can
+be at different potentials, and part of its current flows in the earth. Such a
+neutral is kept as a row, with its groundings at the buses, and the
+elimination is a modeling decision made downstream with that assumption
+stated.
 
-**A screen carries no terminal.** A cable whose screen is not grounded along
-its length, grounded at one end only or cross-bonded, has a screen voltage
-that is not zero, and the reduction above does not describe it.
+**A screen carries no terminal.** A cable whose screen is bonded at one end
+only, or cross-bonded, has a voltage along the screen, and the reduction above
+does not describe it.
 
 **Transposition is not assumed.** The matrix is that of the conductors in
 their stated positions. Averaging over a transposition cycle, or reducing to
@@ -236,9 +289,11 @@ sequence impedances, is not part of the derivation.
 The formulas take one height per conductor; the height that represents a span
 is lower than the height at the support.
 
-**Coincident and overlapping conductors.** Two conductors whose centers are
-closer than the sum of their radii cannot be built, and at zero distance
-$\ln(1/\textcolor{red}{D_{ij}})$ diverges.
+**Coincident and overlapping conductors.** Two constructions whose centers are
+closer than the sum of their
+[outside radii](wire_data.md#4.-Properties-and-boundary-cases) cannot be
+built, and at zero distance $\ln(1/\textcolor{red}{D_{ij}})$ diverges. For a
+cable the outside radius is that of the whole cable, not of its core.
 
 **Frequency.** Reactances are proportional to $\omega$ only up to the
 logarithm of the equivalent depth, which itself depends on frequency. A matrix
@@ -260,8 +315,10 @@ conductors on plain vectors, without the data model.
   `defaults_applied` and the tool version. The provenance analysis re-derives
   such linecodes and compares.
 - **Rejected inputs.** A missing `frequency`, an unknown earth model, a
-  conductor without a terminal, a repeated terminal and overlapping conductors
-  are errors (`E.DOM.GEOM_CONDUCTOR_OVERLAP` in validation).
+  conductor without a terminal, a repeated terminal, overlapping constructions
+  and a bare conductor that touches the earth surface are errors
+  (`E.DOM.GEOM_CONDUCTOR_OVERLAP` in validation). Matrices that are not finite
+  are never written.
 - **Validity warnings.** A Carson parameter $k$ above 0.25
   (`W.DOM.GEOM_CARSON_VALIDITY`), a buried conductor under `full_carson`
   (`W.DOM.GEOM_BURIED_EARTH_MODEL`), a resistivity outside 1 to 10⁴ Ω·m
@@ -271,7 +328,15 @@ conductors on plain vectors, without the data model.
   uses a negative `y` as it stands.
 - **OpenDSS.** Its default earth model is Deri's; its `Carson` and
   `FullCarson` correspond to `modified_carson` and `full_carson`. The tests
-  compare all three, and the two cable constructions, with OpenDSS.
+  compare all three, and the two cable constructions, with OpenDSS. For a
+  concentric neutral OpenDSS uses $(D^k-R^k)^{1/k}$ between a neutral and the
+  core of another cable and the center distance between two neutrals;
+  BMOPFTools uses the center distance for both, as this page does. The two
+  agree within the test tolerance on the twelve-strand fixture and differ by
+  up to about 0.5 % for few strands at close spacing.
+- **Provenance check.** The re-derivation compares the series and susceptance
+  matrices, the `i_max` ratings and the absence of shunt conductance
+  (`W.PROV.GEOMETRY_MISMATCH`, with `detail["fields"]`).
 - **The elimination is internal.** The reduction used for cable screens is not
   exported; reducing a neutral is the business of the network-reduction
   functions, which record that they did.
