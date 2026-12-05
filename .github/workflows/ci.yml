@@ -12,9 +12,16 @@ on:
 permissions:
   actions: write
   contents: read
+# A newer push to the same pull request supersedes the running one. Every
+# other run (main, release branches, tags, schedule) gets its own group, so it
+# is neither canceled nor dropped while queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   metadata:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
@@ -28,6 +35,7 @@ jobs:
   installation:
     name: Fresh installation - ${{ matrix.julia }} - JuMP ${{ matrix.jump }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +58,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -65,8 +74,8 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v3
-      - uses: julia-actions/julia-buildpkg@latest
-      - uses: julia-actions/julia-runtest@latest
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
       - uses: julia-actions/julia-processcoverage@v1
       - uses: codecov/codecov-action@v6
         with:
@@ -77,6 +86,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: DiffOpt integration - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
@@ -94,6 +104,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: ExaModels engine - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
@@ -111,6 +122,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: Downstream extension package - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
