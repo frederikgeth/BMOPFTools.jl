@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/frederikgeth/BMOPFTools.jl/security/advisories/new
+    about: Report vulnerabilities privately; see SECURITY.md.
+  - name: Draft network cases
+    url: https://github.com/frederikgeth/BMOPFDraftData
+    about: Contribute source networks and generated cases to BMOPFDraftData.

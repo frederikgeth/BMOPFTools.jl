@@ -8,7 +8,8 @@ benchmark datasets live in the companion
 [BMOPFDraftData](https://github.com/frederikgeth/BMOPFDraftData) repository.
 
 Contributions of code, documentation, bug reports, and data-model feedback are
-welcome.
+welcome. Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md);
+report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 Use **American English** in repository-authored text and new identifiers.
 For examples and compatibility exceptions, see the
@@ -67,6 +68,16 @@ For code or analysis changes:
   `python3 scripts/generate_executable_knowledge.py --write`. CI checks both
   generated outputs.
 - Avoid coverage regressions. CI uploads coverage to Codecov for each run.
+  Coverage is reported for information and is not a merge gate.
+- Keep each pull request to one purpose, and add a `CHANGELOG.md` entry for
+  user-visible changes.
+- Take expected values for numerical tests from evidence independent of the
+  code under test: an OpenDSS cross-check, a closed-form case, a published
+  value, or a conservation law. Do not paste the implementation's own output
+  in as the expected result.
+- You may use AI coding tools. You must have read and be able to explain every
+  line you submit, and the maintainer reads every diff before merging; an
+  agent's summary of a change is not a review.
 - Keep the code compatible with Julia 1.10, the floor declared in
   `Project.toml`. CI tests the Julia LTS channel and the latest stable release.
 

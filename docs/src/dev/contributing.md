@@ -88,7 +88,15 @@ should include:
   and rationale, followed by `python3 scripts/generate_finding_registry.py --write`
   (the registry is generated from that page). Finding codes are a stable,
   matched-on API; see the [style guide](style_guide.md).
-- **Coverage** — Codecov reports on every PR; explain any drop.
+- **Coverage** — Codecov reports on every PR; explain any drop. Coverage is
+  reported for information and is not a merge gate.
+- **Independent expected values** — numerical tests take their expected values
+  from an OpenDSS cross-check, a closed-form case, a published value, or a
+  conservation law, never from the output of the code under test.
+- **One purpose per pull request**, with a `CHANGELOG.md` entry for
+  user-visible changes.
+- **Understood code** — AI coding tools are welcome, but you must have read
+  and be able to explain every line you submit.
 
 See the [style guide](style_guide.md) for the full set of conventions.
 
