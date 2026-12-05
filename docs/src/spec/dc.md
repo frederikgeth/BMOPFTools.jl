@@ -13,6 +13,12 @@ Symbols are defined in
 The DC subsystem is a BMOPFTools extension with no counterpart in the Task Force PDF
 (see the [reconciliation note](#Reconciliation-note)).
 
+!!! note "Staged specification draft"
+    A draft of this subsystem in the Task Force's section layout, with the
+    sign conventions and boundary cases written out, is staged at
+    [DC networks (staged draft)](dc/dc_network.md) and
+    [AC/DC converters (staged draft)](dc/converter.md).
+
 ## DC buses
 
 ### Data model (`dc_bus`)

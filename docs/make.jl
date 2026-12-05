@@ -75,6 +75,13 @@ makedocs(
                     "Control profiles" => "spec/ibr/control_profile.md",
                     "Staging notes & open points" => "spec/ibr/staging.md",
                 ],
+                # Staged draft for the Task Force specification: DC networks and
+                # the DC side of an AC/DC converter.
+                "DC networks (staged draft)" => [
+                    "DC networks" => "spec/dc/dc_network.md",
+                    "AC/DC converters" => "spec/dc/converter.md",
+                    "Staging notes & open points" => "spec/dc/staging.md",
+                ],
                 "Shunts" => "spec/shunt.md",
                 "Capacitors" => "spec/capacitor.md",
                 "Voltage sources" => "spec/source.md",

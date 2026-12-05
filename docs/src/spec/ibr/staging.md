@@ -24,8 +24,8 @@ equation of the pages on solved cases.
 
 The proposed text covers the AC side of the device only. Deliberately left out:
 
-- coupling to a DC network (`dc_bus` and the other `dc_*` fields), which
-  belongs with a DC network page;
+- coupling to a DC network (`dc_bus` and the other `dc_*` fields), which is on
+  the staged [AC/DC converters](../dc/converter.md) page;
 - the minimum-power-factor operating envelope, a package policy configured
   outside the data model;
 - the filter and grid-forming fields (`r_filter`, `x_filter`,
