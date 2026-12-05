@@ -1,7 +1,7 @@
 # Control profiles
 
 A **control profile** is a named, reusable control law for
-[inverter-based resources](index.md). Several devices can refer to one profile,
+[inverter-based resources](ac_model.md). Several devices can refer to one profile,
 the way lines refer to a linecode. A profile holds data only: it has no
 variables of its own, and each law becomes a constraint on the coils of every
 device that refers to it. Symbols are defined in [Notation](../notation.md).
@@ -20,8 +20,9 @@ sub-object activates that law.
 | `volt_var` | Volt-VAr | equality: $Q$ as a function of a voltage magnitude |
 | `volt_watt` | Volt-Watt | inequality: a cap on $P$ as a function of a voltage magnitude |
 
-`volt_var` and `volt_watt` may be combined. `power_factor` and `volt_var` both
-determine the reactive power of a coil and cannot both apply.
+A profile carries **at most one reactive law**: `power_factor` or `volt_var`,
+not both. `volt_watt` is a cap on active power and may be combined with either
+one, or stand alone.
 
 ### `power_factor`
 
@@ -42,8 +43,8 @@ determine the reactive power of a coil and cannot both apply.
 | Field | Type | Unit | Req. | Description |
 |-------|------|:----:|:----:|-------------|
 | `breakpoints` | number[2] | V | ✔ | Strictly increasing voltages $[U_5,U_6]$ |
-| `p_limits` | number[2] | – | ✔ | $[p^{\text{low}},\,p^{\text{high}}]$, as fractions of the base |
-| `p_ref` | string | – | | Base: `S_MAX` (default), `P_MAX` or `P_AVAILABLE` |
+| `p_limits` | number[2] | – | ✔ | $[p^{\text{low}},\,p^{\text{high}}]$ with $0\le p^{\text{low}}\le p^{\text{high}}$, as fractions of the base |
+| `p_ref` | string | – | | Base: `S_MAX` (default), `P_MAX` or `P_AVAILABLE`; a device that uses the profile must declare `p_max` for `P_MAX` and `p_avail` for `P_AVAILABLE` |
 | `voltage_reference` | string | – | | Monitored voltage, see [§3](#3.-Monitored-voltage); default `PN_PER_PHASE` |
 
 Breakpoints are absolute voltages in volts, on the scale of the monitored
@@ -61,9 +62,15 @@ For each coil $k$ of device $r$,
 ```
 
 The sign of $\textcolor{red}{\mathrm{pf}}$ carries the direction: with
-$P_{r,k}>0$, $\textcolor{red}{\mathrm{pf}}>0$ gives $Q_{r,k}<0$ (absorbing,
-lagging) and $\textcolor{red}{\mathrm{pf}}<0$ gives $Q_{r,k}>0$ (injecting,
-leading). The form above has bounded coefficients for every admissible value,
+$P_{r,k}>0$, $\textcolor{red}{\mathrm{pf}}>0$ gives $Q_{r,k}<0$ (the coil
+absorbs reactive power) and $\textcolor{red}{\mathrm{pf}}<0$ gives
+$Q_{r,k}>0$ (it injects). The page states directions as injected or absorbed
+power and does not use "leading" and "lagging", which depend on whether the
+current is counted as injected or drawn: at
+$\textcolor{blue}{V}=1\angle0$, $P=1$ and $\textcolor{red}{\mathrm{pf}}=0.8$
+the law gives $Q=-0.75$ and an injected current
+$\textcolor{blue}{J}=1+\textcolor{brown}{j}\,0.75$ that leads the voltage by
+$36.87^\circ$, while the same current counted as drawn lags. The form above has bounded coefficients for every admissible value,
 which the equivalent $Q=-\operatorname{sign}(\mathrm{pf})\tan(\arccos|\mathrm{pf}|)\,P$
 does not as $|\mathrm{pf}|\to0$.
 
@@ -117,7 +124,9 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}\bigl(\textcolor{
 \end{cases}
 ```
 
-with $n_r$ the number of coils of the device.
+with $n_r$ the number of coils of the device. With
+$0\le\textcolor{red}{p^{\text{low}}}\le\textcolor{red}{p^{\text{high}}}$ the
+ceiling is nonincreasing in the voltage.
 
 ### Hinge form
 
@@ -183,7 +192,13 @@ aggregation has no effect.
 - **A shared profile is evaluated in volts.** Devices at different nominal
   voltages need different profiles.
 - **One reactive law.** A profile that carries both `power_factor` and
-  `volt_var` over-determines the reactive power; the two cannot both hold.
+  `volt_var` is not supported. The two equalities are not contradictory
+  everywhere (a unity power factor agrees with Volt-VAr inside its zero band),
+  but together they fix the operating point of the coil instead of a
+  characteristic, which is not a control law.
+- **A cap composes with a reactive law.** `volt_watt` with `power_factor`, or
+  with `volt_var`, is one equality and one inequality on different quantities
+  and has a feasible point whenever zero active power is admissible.
 
 ## Implementation in BMOPFTools
 
@@ -192,13 +207,22 @@ aggregation has no effect.
   `p_min_for_q` and `p_min_for_q_max`; a profile that uses the first three is
   skipped with a warning and the device keeps its bounds only, and the last two
   are ignored.
-- A profile with both `power_factor` and a curve uses the power factor and
-  drops both curves, with a warning.
+- A profile with both `power_factor` and a curve is reported as an error by
+  the integrity check (`E.INT.CONTROL_PROFILE_CONFLICT`), for `volt_watt` as
+  well as for `volt_var`. If the model is built anyway, it uses the power
+  factor and drops both curves, the Volt-Watt cap included, with a warning.
+  The combination of `power_factor` and `volt_watt`, which this page allows, is
+  therefore not available.
+- A device whose profile selects `P_MAX` or `P_AVAILABLE` without declaring
+  `p_max` or `p_avail` gets a zero base, that is $P\le0$, in the builder and
+  in `solution_check`; nothing reports the missing input.
+- The order of `p_limits` is not checked. Reversed entries give a ceiling that
+  rises with the voltage.
 - A zero or non-finite `pf` is rejected (`E.INT.CONSTANT_PF_INVALID`).
 - A `PN` reference on a device with no neutral terminal, and a `PP` reference
   on a device with fewer than two phases, fall back to phase-to-earth with a
   warning. An unknown value is read as `PN_PER_PHASE`.
 - Curves are stamped in the hinge form with a smoothed hinge; see
-  [Inverter-based resources](index.md#Implementation-in-BMOPFTools). Curve
+  [Inverter-based resources](ac_model.md#Implementation-in-BMOPFTools). Curve
   coefficients can be registered as live parameters for repeated solves.
 - In per unit, breakpoints are divided by the voltage base of the host bus.

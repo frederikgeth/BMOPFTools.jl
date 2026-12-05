@@ -30,7 +30,7 @@ An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.
 | `q_min`, `q_max` | number[] | var | | Reactive-power bounds, one entry per coil |
 | `i_max` | number[] | A | | Current-magnitude limits; see [Current limits](#Current-limits) |
 | `p_avail` | number | W | | Available active power of the whole device; a base for the Volt-Watt law |
-| `cost` | number[] | currency/kWh | | Linear price of injected energy, one entry per coil |
+| `cost` | number[] | currency/kWh | | Linear price of injected energy, one entry per coil; for `THREE_LEG` see [§6](#6.-Properties-and-boundary-cases) |
 | `control_profile` | string | – | | ID of a [control profile](control_profile.md) |
 | `dc_link_coupled` | boolean | – | | The coils share one DC link; see [DC-link balance](#DC-link-balance) |
 | `p_dc_min`, `p_dc_max` | number | W | | Bounds on the net active power when `dc_link_coupled`; each defaults to 0 |
@@ -131,7 +131,8 @@ powers:
 ### Reactive-power control law
 
 At most one of the following equalities applies to each coil. It is selected by
-the device's [control profile](control_profile.md).
+the device's [control profile](control_profile.md), which carries at most one
+reactive law.
 
 - **Dispatchable** (no profile, or a profile with no reactive law): no equality.
   Reactive power is free within the inequalities of §5.
@@ -196,7 +197,9 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}_r\bigl(\textcolo
 The base $\textcolor{red}{P^{\text{base}}_{r,k}}$ is
 $\textcolor{red}{S^{\max}_{r,k}}$, $\textcolor{red}{P^{\max}_{r,k}}$ or
 $\textcolor{red}{P^{\text{avail}}_{r}}$ divided by the number of coils, as the
-profile selects. It is a cap, not a setpoint: the coil may produce less.
+profile selects; the device must declare the input its profile selects. It is a
+cap, not a setpoint: the coil may produce less. The cap is an inequality on
+$P_{r,k}$ and composes with either reactive law.
 
 #### Current limits
 
@@ -233,11 +236,14 @@ active powers are tied by its net balance:
 The individual $P_{r,k}$ then need not have one sign: the converter can take
 active power from one phase and return it on another. With both bounds zero,
 which is the default and the case of a STATCOM, the sum is an equality and the
-device exchanges no net active power with the network.
+device exchanges no net active power with the network. That is a **lossless**
+model of steady-state transfer between phases: a physical converter draws a
+small net active power to cover its losses, which a negative
+$\textcolor{red}{P^{\text{dc},\min}_{r}}$ admits.
 
 ## 6. Properties and boundary cases
 
-**Zero and unity power factor law.** At $P_{r,k}=0$ the constant-power-factor
+**Zero active power and unity power factor.** At $P_{r,k}=0$ the constant-power-factor
 law gives $Q_{r,k}=0$; it never fixes a reactive setpoint on its own. At
 $|\textcolor{red}{\mathrm{pf}_r}|=1$ it reduces to $Q_{r,k}=0$. For a coil that
 absorbs ($P_{r,k}<0$, a charging battery) the same line reverses the reactive
@@ -257,7 +263,20 @@ the cycle:
 =\sum_k\textcolor{blue}{S_{r,k}} .
 ```
 
-Only the split of that total over the coils changes. The coil quantities of a
+Only the split of that total over the coils changes: coil $k$ gains
+$\mathfrak{R}\{\textcolor{blue}{V_{r,k}}\textcolor{blue}{J_0}^{*}\}$. With a
+price $c_k$ per coil, the cost of the same terminal operating point therefore
+changes by
+
+```math
+\sum_k c_k\,\mathfrak{R}\bigl\{\textcolor{blue}{V_{r,k}}\,\textcolor{blue}{J_0}^{*}\bigr\}
+=\mathfrak{R}\Bigl\{\textcolor{blue}{J_0}^{*}\sum_k c_k\,\textcolor{blue}{V_{r,k}}\Bigr\},
+```
+
+which is zero for every $\textcolor{blue}{J_0}$ only when the prices are equal.
+Unequal `cost` entries on a `THREE_LEG` converter let an optimization lower
+its objective without changing any terminal voltage, terminal current or net
+injection; a price on delivered energy needs equal entries. The coil quantities of a
 `THREE_LEG` converter are therefore a parametrization, not three physical
 branches: per-coil power bounds and per-coil current limits constrain the
 parametrization, and the network determines the coil currents only when the
@@ -273,9 +292,12 @@ returns the sum of its coil currents through earth, not through any conductor
 of the bus.
 
 **A coil across zero voltage** exchanges no power whatever its current:
-$\textcolor{blue}{S_{r,k}}=0$ for every $\textcolor{blue}{J_{r,k}}$. A nonzero
-power bound on such a coil has no feasible point, and with zero bounds its
-current is undetermined.
+$P_{r,k}=Q_{r,k}=0$ for every $\textcolor{blue}{J_{r,k}}$. Bounds and laws that
+admit the origin stay feasible, for example $0\le P_{r,k}\le
+\textcolor{red}{P^{\max}_{r,k}}$; there is no feasible point only when a bound
+or a control law excludes it. The power equation then leaves the coil current
+free, and the current is determined, if at all, by the current balance of the
+bus or by a current limit.
 
 **Volt-Watt does not dispatch.** The law lowers the ceiling on active power as
 the voltage rises. Whether the coil operates at the ceiling is decided by the
@@ -308,7 +330,7 @@ $\textcolor{blue}{S_{r,k}}=0$ and makes the Volt-VAr law read $Q_{r,k}=0$.
   limits; the power and control equalities remain.
 - **Laws not applied.** A `THREE_LEG` converter carries no Volt-VAr or
   Volt-Watt law, and a profile with both a power factor and a curve uses the
-  power factor. Curve variants the builder does not support (see
+  power factor and drops the curve, a Volt-Watt cap included. Curve variants the builder does not support (see
   [Control profiles](control_profile.md#Implementation-in-BMOPFTools)) leave
   the coil with its bounds only. Each case warns.
 - **Redundant equalities.** When static bounds already imply a law (a coil
@@ -326,6 +348,13 @@ $\textcolor{blue}{S_{r,k}}=0$ and makes the Volt-VAr law read $Q_{r,k}=0$.
   `b_filter_shunt`, `grid_forming` and `v_ref_internal` are accepted by the
   schema and not used by the builder. `time_series` is on the
   [Time series](../timeseries.md) page.
-- **Defaults.** Augmentation derives a missing `p_max` from `p_avail` and fills
-  missing DC-link bounds with $0/0$ for a STATCOM and $0/$`p_avail` otherwise.
-  The builder itself reads a missing DC-link bound as zero.
+- **Objective.** `cost` is priced per coil for every topology, so unequal
+  entries on a `THREE_LEG` converter are subject to the redundant-mode effect
+  of §6; nothing warns.
+- **Solution check.** `solution_check` reads the same coils, monitored voltage
+  and current limits as the builder, including the smaller `i_max` entry of a
+  `SINGLE_PHASE` unit and the neutral entry of a `FOUR_LEG` unit.
+- **Defaults.** Augmentation derives a missing `p_max` from `p_avail`. It fills
+  missing DC-link bounds with $0/0$ for a STATCOM; for any other device the
+  upper bound is `p_avail`, else the sum of `p_max` when that is declared,
+  else zero. The builder itself reads a missing DC-link bound as zero.

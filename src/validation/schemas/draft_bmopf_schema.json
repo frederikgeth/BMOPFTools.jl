@@ -546,7 +546,7 @@
                     },
                     "i_max": {
                         "type": "array",
-                        "description": "Optional per-conductor converter current-magnitude limit [A]. FOUR_LEG: one entry per phase plus a recommended final entry for the neutral conductor (length = phases or phases+1; a phases-only vector leaves the neutral unrated and warns, as it may carry more than the phases under unbalance compensation). SINGLE_PHASE: length 1 or 2 (phase and return are the same current - length-1 is standardized to 2). THREE_LEG: one entry per conductor (no neutral). When present, reactive capability rolls off ~linearly with voltage instead of staying flat at s_max; the neutral entry bounds the sum of phase currents",
+                        "description": "Optional converter current-magnitude limit [A], per conductor for SINGLE_PHASE and FOUR_LEG and per coil for THREE_LEG. FOUR_LEG: one entry per phase plus a recommended final entry for the neutral conductor (length = phases or phases+1; a phases-only vector leaves the neutral unrated and warns, as it may carry more than the phases under unbalance compensation). SINGLE_PHASE: length 1 or 2 (phase and return are the same current - length-1 is standardized to 2). THREE_LEG: one entry per coil (no neutral); the entry bounds the coil current between a cyclic terminal pair, not the conductor current, which is the difference of two coil currents and reaches sqrt(3) times a balanced coil current. When present, reactive capability rolls off ~linearly with voltage instead of staying flat at s_max; the neutral entry bounds the sum of phase currents",
                         "items": {
                             "$ref": "#/$defs/nonnegative_number"
                         }

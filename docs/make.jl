@@ -71,7 +71,7 @@ makedocs(
                 # Staged draft for the Task Force specification: inverter-based
                 # resources and their control laws in current-voltage form.
                 "Inverter-based resources (staged draft)" => [
-                    "Inverter-based resources" => "spec/ibr/index.md",
+                    "Inverter-based resources" => "spec/ibr/ac_model.md",
                     "Control profiles" => "spec/ibr/control_profile.md",
                     "Staging notes & open points" => "spec/ibr/staging.md",
                 ],

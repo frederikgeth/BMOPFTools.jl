@@ -310,6 +310,21 @@ function _load_model_power(load, component::String, idx::Int,
     nothing
 end
 
+# Magnitude of the neutral return current of a star-connected device, −Σ of its
+# phase-coil currents, from the per-terminal result entries. `nothing` when any
+# phase current is missing or non-finite (the check is then indeterminate).
+function _neutral_return_current(ph_res, phase_terms, cr_key::String, ci_key::String)
+    cr = 0.0; ci = 0.0
+    for t in phase_terms
+        vals = get(ph_res, t, nothing)
+        vals isa AbstractDict || return nothing
+        a = get(vals, cr_key, NaN); b = get(vals, ci_key, NaN)
+        (a isa Real && b isa Real && isfinite(a) && isfinite(b)) || return nothing
+        cr += a; ci += b
+    end
+    hypot(cr, ci)
+end
+
 # ── Volt-watt active-power cap (validator mirror of the OPF) ──────────────────
 #
 # When an IBR references a control_profile with a `volt_watt` sub-object, the OPF
@@ -366,14 +381,10 @@ function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
     ref = get(vw, "p_ref", "S_MAX")
     ref in ("S_MAX", "P_MAX", "P_AVAILABLE") || return nothing
 
-    base = if ref == "S_MAX"
-        idx <= length(smax_arr) ? smax_arr[idx] : return nothing
-    elseif ref == "P_MAX"
-        idx <= length(p_max_arr) ? p_max_arr[idx] : return nothing
-    else # P_AVAILABLE
-        pa = get(inv, "p_avail", nothing)
-        pa isa Number ? Float64(pa) / max(n_phase, 1) : return nothing
-    end
+    # Same base rule as the engine, including its zero base for a selected
+    # input the device does not declare (the cap is then P ≤ 0).
+    base = _ibr_droop_base(Symbol(ref), idx, smax_arr, p_max_arr,
+                           _ibr_p_avail_per_coil(inv, n_phase))
 
     # Parse the voltage_reference enum (mirrors ext _split_voltage_reference):
     # a monitored quantity (PG/PN/PP) and a per-phase-vs-averaged aggregation.
@@ -383,13 +394,22 @@ function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
     # Averaged aggregation feeds every phase the mean magnitude; for the common
     # SINGLE_PHASE / per-phase cases this is just the phase's own magnitude.
     tm   = Vector{String}(get(inv, "terminal_map", String[]))
+    isempty(tm) && return nothing
     np   = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
     t_n  = np !== nothing ? tm[np] : nothing
     phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
                                    _phase_positions(tm, neutral_labels))]
     t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
 
-    U = if averaged && !isempty(phase_terms)
+    U = if topo == "SINGLE_PHASE"
+        # One coil across tm[1] → tm[2] (mirrors the engine): PG reads the first
+        # terminal to earth; PN and PP both read the coil voltage, whether the
+        # second terminal is a neutral or another phase. Aggregation is moot.
+        # This must precede the generic missing-neutral fallback below, which
+        # would read a phase-to-phase unit at its phase-to-earth magnitude.
+        quantity == :PG || length(tm) < 2 ? _ibr_monitor_vmag(t_res, tm[1], nothing, nothing, :PG) :
+            _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN)
+    elseif averaged && !isempty(phase_terms)
         mags = [_ibr_monitor_vmag(t_res, tp, t_n,
                     length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
                     quantity) for (k, tp) in enumerate(phase_terms)]
@@ -1169,7 +1189,15 @@ function solution_check(net::Dict{String,Any},
         ph_pos = cfg == "SINGLE_PHASE" && length(tm) == 2 ? [1] :
                  cfg != "DELTA" ? _phase_positions(tm, device_labels) :
                  one_coil_delta ? [1] : collect(eachindex(tm))
-        one_coil_delta && !isempty(imax_arr) && (imax_arr = [minimum(imax_arr)])
+        gen_star  = cfg != "DELTA"
+        gen_np    = gen_star ? _neutral_pos(tm, device_labels) : nothing
+        # Trailing neutral entry of a star unit with ≥2 phases (engine rule).
+        gen_neutral_ilim = gen_star && gen_np !== nothing && length(ph_pos) >= 2 &&
+                           length(imax_arr) == length(ph_pos) + 1 ? imax_arr[end] : nothing
+        # One coil (two-terminal delta, or a star unit with a single phase): its
+        # current flows through both conductors, so the tighter entry governs.
+        (one_coil_delta || (gen_star && length(ph_pos) == 1)) && !isempty(imax_arr) &&
+            (imax_arr = [minimum(imax_arr)])
 
         for (idx, ph) in enumerate(ph_pos)
             t_ph = tm[ph]
@@ -1240,6 +1268,19 @@ function solution_check(net::Dict{String,Any},
                                              "crg"=>crg,"cig"=>cig,"i_mag"=>imag,"i_max"=>im)))
                     end
                 end
+            end
+        end
+
+        if gen_neutral_ilim !== nothing
+            imag = _neutral_return_current(ph_res, [tm[ph] for ph in ph_pos], "crg", "cig")
+            if imag !== nothing && imag > gen_neutral_ilim + viol_tol(gen_neutral_ilim)
+                n_gen_viol += 1
+                push!(findings, Finding(ERROR, "E.SOL.GEN_VIOLATION",
+                    :solution, :generator, gid,
+                    "Generator '$gid' neutral '$(tm[gen_np])': |I|=$(_fmt_a(imag)) " *
+                    "exceeds i_max=$(_fmt_a(gen_neutral_ilim)) (neutral current limit violated).",
+                    Dict{String,Any}("generator"=>gid,"terminal"=>tm[gen_np],
+                                     "field"=>"neutral_current","i_mag"=>imag,"i_max"=>gen_neutral_ilim)))
             end
         end
     end
@@ -1399,10 +1440,15 @@ function solution_check(net::Dict{String,Any},
             end
 
             # Current-magnitude limit (optional): |I| = √(cri²+cii²) ≤ i_max[k].
-            if idx <= length(imax_arr)
+            # A SINGLE_PHASE unit has one current through both conductors, so
+            # the tighter of its (≤2) entries governs, as in the engine.
+            im_lim = topo == "SINGLE_PHASE" ?
+                     (isempty(imax_arr) ? nothing : minimum(imax_arr)) :
+                     (idx <= length(imax_arr) ? imax_arr[idx] : nothing)
+            if im_lim !== nothing
                 cri = get(tvals, "cri", NaN); cii = get(tvals, "cii", NaN)
                 if isfinite(cri) && isfinite(cii)
-                    im   = imax_arr[idx]
+                    im   = im_lim
                     imag = sqrt(cri^2 + cii^2)
                     # Same per-unit convergence-slack tolerance as the box bounds
                     # (viol_tol); see the generator i_max check above.
@@ -1431,6 +1477,26 @@ function solution_check(net::Dict{String,Any},
                                          "pg"=>pg,"qg"=>qg,"pf"=>pf_val,"residual"=>resid,
                                          "residual_definition"=>"abs(pf*Q + sqrt(1-pf^2)*P)/max(s_ref,1e-6)",
                                          "residual_tolerance"=>pf_resid_tol*abs(pf_val))))
+                end
+            end
+        end
+
+        # Neutral-conductor limit of a FOUR_LEG unit: when i_max carries one
+        # entry beyond the phases, it bounds the return current |Σ_k J_k|
+        # (mirrors the engine's neutral limit).
+        if topo == "FOUR_LEG"
+            np_inv = _neutral_pos(tm, device_labels)
+            n_ph   = length(phase_keys)
+            if np_inv !== nothing && n_ph >= 1 && length(imax_arr) == n_ph + 1
+                im   = imax_arr[n_ph + 1]
+                imag = _neutral_return_current(ph_res, last.(phase_keys), "cri", "cii")
+                if imag !== nothing && imag > im + viol_tol(im)
+                    n_inv_viol += 1
+                    push!(findings, Finding(ERROR, "E.SOL.IBR_VIOLATION", :solution, :ibr, inv_id,
+                        "IBR '$inv_id' neutral '$(tm[np_inv])': |I|=$(round(imag; digits=3)) A " *
+                        "exceeds i_max=$(round(im; digits=3)) A (neutral current limit violated).",
+                        Dict{String,Any}("ibr"=>inv_id,"terminal"=>tm[np_inv],
+                                         "field"=>"neutral_current","i_mag"=>imag,"i_max"=>im)))
                 end
             end
         end

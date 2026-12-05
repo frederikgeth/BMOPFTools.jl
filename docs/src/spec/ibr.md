@@ -12,7 +12,7 @@ Symbols are defined in [Notation](notation.md).
 !!! note "Staged specification draft"
     A draft of this page for the Task Force specification, in current–voltage
     form and checked equation by equation against solved cases, is staged at
-    [Inverter-based resources (staged draft)](ibr/index.md).
+    [Inverter-based resources (staged draft)](ibr/ac_model.md).
 
 ## 1. Data model
 

@@ -162,6 +162,13 @@ _ibr_opf(net) = solve_opf(net; per_unit=false, solver_options=_ibr_options(net))
         # Conductor current of a balanced set: sqrt(3) times the coil current.
         Jb = 10.0 .* cis.([0.0, -2pi / 3, 2pi / 3])
         @test abs.(I(Jb)) ≈ fill(10sqrt(3), 3)
+        # Per-coil prices: the same terminal operating point changes cost by
+        # Re{J0* sum(c_k V_k)}, which vanishes for every J0 only for equal prices.
+        cost(c, Jc) = sum(c .* real.(V .* conj.(Jc)))
+        c = [1.0, 2.0, 3.0]
+        @test cost(c, J .+ J0) - cost(c, J) ≈ real(conj(J0) * sum(c .* V))
+        @test abs(cost(c, J .+ J0) - cost(c, J)) > 100
+        @test abs(cost(fill(2.0, 3), J .+ J0) - cost(fill(2.0, 3), J)) < 1e-6
     end
 
     @testset "constant power factor" begin
@@ -382,6 +389,114 @@ _ibr_opf(net) = solve_opf(net; per_unit=false, solver_options=_ibr_options(net))
         end
     end
 
+    @testset "the solution check reads the same operating point" begin
+        check(net, r) = (f = Finding[]; (BMOPFTools.solution_check(net, r, f), f))
+        ibr_errors(f) = [x for x in f if x.code == "E.SOL.IBR_VIOLATION"]
+
+        # Volt-Watt on a phase-to-phase SINGLE_PHASE unit: the default
+        # phase-to-neutral reference reads the coil voltage |U_a - U_b|, not a
+        # phase-to-earth magnitude.
+        net = _ibr_net(; magnitude=fill(240.0, 3))
+        net["control_profile"] = Dict{String,Any}("cp" => Dict{String,Any}(
+            "volt_watt" => Dict{String,Any}("breakpoints" => [400.0, 420.0],
+                "p_limits" => [0.2, 1.0])))
+        net["ibr"]["pv"] = _ibr(["a", "b"], "SINGLE_PHASE"; s_max=[5000.0], p_min=[0.0],
+            q_min=[0.0], q_max=[0.0], cost=[-2.0], control_profile="cp")
+        r = _ibr_opf(net)
+        @test r["termination_status"] in _IBR_SOLVED
+        u = abs(_ibr_u(r, "a") - _ibr_u(r, "b"))
+        @test 400 < u < 420 && abs(_ibr_u(r, "a")) < 250
+        p = real(_ibr_s(r, "pv", "a"))
+        @test p ≈ 5000.0 * _ibr_hinge(u, [400.0, 420.0], [1.0, 0.2]) atol=1e-2
+        summary, f = check(net, r)
+        detail = only(summary["controller_compliance"])
+        @test detail["voltage_V"] ≈ u
+        @test detail["exact_cap_W"] ≈ 5000.0 * _ibr_fvw(u, [400.0, 420.0], 0.2, 1.0)
+        @test detail["exact_cap_W"] < 0.9 * 5000.0
+        # Three times the dispatched output is far above the cap.
+        bad = deepcopy(r); bad["ibr"]["pv"]["a"]["pg"] = 3p
+        summary, f = check(net, bad)
+        @test only(summary["controller_compliance"])["exact_profile_compliance"] == "failed"
+        @test any(x -> get(x.detail, "field", nothing) == "pg", ibr_errors(f))
+
+        # A selected Volt-Watt base the device does not declare is a zero base,
+        # in the solve and in the check alike.
+        net["control_profile"]["cp"]["volt_watt"]["p_ref"] = "P_MAX"
+        r = _ibr_opf(net)
+        @test r["termination_status"] in _IBR_SOLVED
+        @test abs(real(_ibr_s(r, "pv", "a"))) < 1e-3
+        @test only(check(net, r)[1]["controller_compliance"])["exact_cap_W"] == 0.0
+
+        # Current limits, on power-flow solutions (which do not enforce them).
+        # SINGLE_PHASE: the smaller of the two entries bounds the one current.
+        single(i_max) = begin
+            net = _ibr_net()
+            net["ibr"]["pv"] = _ibr(["a", "n"], "SINGLE_PHASE"; s_max=[9000.0],
+                p_min=[3000.0], p_max=[3000.0], q_min=[0.0], q_max=[0.0], i_max=i_max)
+            r = _ibr_pf(net)
+            @test 12 < abs(_ibr_j(r, "pv", "a")) < 13
+            check(net, r)
+        end
+        summary, f = single([30.0, 5.0])
+        @test summary["n_inv_violations"] == 1
+        @test only(ibr_errors(f)).detail["i_max"] == 5.0
+        summary, f = single([30.0, 30.0])
+        @test summary["n_inv_violations"] == 0 && isempty(ibr_errors(f))
+
+        # FOUR_LEG: the trailing entry bounds the neutral return |sum(J)|.
+        four(i_max) = begin
+            net = _ibr_net()
+            net["ibr"]["pv"] = _ibr(["a", "b", "c", "n"], "FOUR_LEG"; s_max=fill(9000.0, 3),
+                p_min=[3000.0, 0.0, 0.0], p_max=[3000.0, 0.0, 0.0],
+                q_min=zeros(3), q_max=zeros(3), i_max=i_max)
+            r = _ibr_pf(net)
+            @test 12 < abs(sum(_ibr_j(r, "pv", t) for t in ["a", "b", "c"])) < 13
+            check(net, r)
+        end
+        summary, f = four([30.0, 30.0, 30.0, 5.0])
+        @test summary["n_inv_violations"] == 1
+        e = only(ibr_errors(f))
+        @test e.detail["field"] == "neutral_current" && e.detail["terminal"] == "n"
+        @test 12 < e.detail["i_mag"] < 13 && e.detail["i_max"] == 5.0
+        for ok in ([30.0, 30.0, 30.0, 30.0], fill(30.0, 3))
+            summary, f = four(ok)
+            @test summary["n_inv_violations"] == 0 && isempty(ibr_errors(f))
+        end
+
+        # The same two rules for a star-connected generator.
+        gen(tm, cfg, p, i_max) = begin
+            net = _ibr_net()
+            n = length(p)
+            net["generator"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "l",
+                "terminal_map" => tm, "configuration" => cfg, "p_min" => p, "p_max" => p,
+                "q_min" => zeros(n), "q_max" => zeros(n), "i_max" => i_max))
+            f = Finding[]
+            (BMOPFTools.solution_check(net, _ibr_pf(net), f)["n_gen_violations"],
+             [x for x in f if x.code == "E.SOL.GEN_VIOLATION"])
+        end
+        count, f = gen(["a", "b", "c", "n"], "WYE", [3000.0, 0.0, 0.0], [30.0, 30.0, 30.0, 5.0])
+        @test count == 1 && only(f).detail["field"] == "neutral_current"
+        @test gen(["a", "b", "c", "n"], "WYE", [3000.0, 0.0, 0.0], fill(30.0, 4))[1] == 0
+        count, f = gen(["a", "n"], "SINGLE_PHASE", [3000.0], [30.0, 5.0])
+        @test count == 1 && only(f).detail["i_max"] == 5.0
+        @test gen(["a", "n"], "SINGLE_PHASE", [3000.0], [30.0, 30.0])[1] == 0
+    end
+
+    @testset "every documentation page has its own URL" begin
+        # With pretty URLs (the CI build) `x/name.md` is served at
+        # `x/name/index.html` and `x/index.md` at `x/index.html`, so a page
+        # `x.md` and a page `x/index.md` would collide.
+        make = read(joinpath(@__DIR__, "..", "docs", "make.jl"), String)
+        pages = unique(m.captures[1] for m in eachmatch(r"\"([A-Za-z0-9_\-/]+\.md)\"", make))
+        @test "spec/ibr.md" in pages && "spec/ibr/ac_model.md" in pages
+        html(page) = (stem = page[1:end-3];
+            basename(stem) == "index" ? stem * ".html" : stem * "/index.html")
+        targets = html.(pages)
+        @test allunique(targets)
+        @test html("spec/ibr.md") != html("spec/ibr/ac_model.md")
+        @test html("spec/ibr.md") == html("spec/ibr/index.md")   # why the draft moved
+    end
+
     @testset "smoothing: largest at a breakpoint, negligible away from it" begin
         eps = 2e-3 * sum(vv_points) / 4
         slope = 6000.0 * 0.44 / 13
@@ -404,7 +519,7 @@ _ibr_opf(net) = solve_opf(net; per_unit=false, solver_options=_ibr_options(net))
         # page, and admonitions titled "Staging note".
         dir = joinpath(@__DIR__, "..", "docs", "src", "spec", "ibr")
         pages = filter(f -> endswith(f, ".md") && f != "staging.md", readdir(dir))
-        @test sort(pages) == ["control_profile.md", "index.md"]
+        @test sort(pages) == ["ac_model.md", "control_profile.md"]
         @test isfile(joinpath(dir, "staging.md"))
         local_marker = r"BMOPFTools|staging\.md|\b[EWI]\.[A-Z]+\.[A-Z_]+\b|\bengine\b|0\.2\.0|\.jl\b|\btest/|_add_[a-z_]+!|Task Force|\bbuilder\b"
         for page in pages

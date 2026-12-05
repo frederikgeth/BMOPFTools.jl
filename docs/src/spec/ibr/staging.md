@@ -90,10 +90,13 @@ them to be resolved, not a rule that either wins.
 1. **`THREE_LEG` is a parametrization with a redundant mode.** Three coil
    currents describe two independent terminal currents; a common current in
    all coils is invisible at the terminals and in the total power (see
-   [Properties and boundary cases](index.md#6.-Properties-and-boundary-cases)).
+   [Properties and boundary cases](ac_model.md#6.-Properties-and-boundary-cases)).
    Per-coil bounds (`p_max`, `s_max`, `i_max`) therefore do not bound conductor
    quantities, and in an optimal power flow the split over the coils is fixed
-   only by those bounds. A physical three-leg converter is rated per leg
+   only by those bounds and by the per-coil prices: with unequal `cost`
+   entries the redundant current changes the objective at an unchanged
+   terminal operating point, and BMOPFTools prices each coil. One device price
+   on the total active power would remove that. A physical three-leg converter is rated per leg
    (conductor). An alternative is two independent currents with per-conductor
    ratings. The pages record the current model and flag the limitation.
 2. **`i_max` means different things per topology**: conductor currents for
@@ -127,12 +130,21 @@ them to be resolved, not a rule that either wins.
     An alternative is a sign convention fixed in the reactive direction.
 11. **`P_AVAILABLE` is divided equally over the coils**, although `p_avail` is
     a device total and the coils may be rated unequally.
-12. **Precedence when a profile carries both `power_factor` and `volt_var`.**
-    The proposed text calls it over-determined. BMOPFTools uses the power
-    factor and drops both curves, including `volt_watt`, with a warning.
+12. **Combinations of laws.** The proposed text allows one reactive law per
+    profile and lets `volt_watt` combine with either. BMOPFTools reports
+    `power_factor` with any curve as an error, and if built uses the power
+    factor and drops both curves, so `power_factor` with `volt_watt` is
+    allowed by the text and not implemented.
 13. **Field names.** `cost` here is `energy_cost_rate` on the published
     generator page. `prime_mover` is required and affects no equation.
-14. **Smoothing.** The laws are piecewise linear. BMOPFTools solves a smoothed
+14. **Missing Volt-Watt base and order of `p_limits`.** The proposed text
+    requires the input the profile selects and
+    $0\le p^{\text{low}}\le p^{\text{high}}$. BMOPFTools checks neither: a
+    missing input is a zero base, and reversed limits give a rising ceiling.
+15. **Lossless DC link.** The default balance $\sum_kP_k=0$ has no loss term.
+    A loss model (constant, or a function of the coil currents) is not
+    proposed.
+16. **Smoothing.** The laws are piecewise linear. BMOPFTools solves a smoothed
     version, and its power flow has no option to change the smoothing width.
     Whether a conforming implementation may smooth, and by how much, is not
     stated on the pages beyond the note in
