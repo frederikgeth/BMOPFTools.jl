@@ -77,7 +77,7 @@ them to be resolved, not a rule that either wins.
 | $\textcolor{red}{R_{\ell,k}}$, $\textcolor{red}{R^{\text{g}}_{g}}$ | real parameter | conductor and grounding resistance |
 | $\textcolor{red}{U^{\text{ln},\cdot}_{d}}$, $\textcolor{red}{U^{\text{ll},\cdot}_{d}}$ | real parameter | pole-to-return and pole-to-pole voltage bounds |
 | $\textcolor{red}{U^{\text{set}}_{r}}$, $\textcolor{red}{P^{\text{ref}}_{r}}$, $\textcolor{red}{k_{r}}$, $\textcolor{red}{\delta_{r}}$ | real parameter | setpoint, reference power, droop coefficient and dead band |
-| $f^{\text{dr}}_{r}$ | function | droop law |
+| $f^{\text{dr}}_{r}$, $s_r$ | function, sign | droop law, and the sign of its setpoint |
 
 ## Open points for Task Force review
 
@@ -113,7 +113,9 @@ them to be resolved, not a rule that either wins.
     the format are upper case.
 11. **Several voltage masters.** The proposed text says consistent statements
     are one statement and leaves the power split between such converters
-    undetermined. BMOPFTools accepts that silently.
+    undetermined. BMOPFTools' power flow rejects such a loop of masters
+    without fixed power; its optimal power flow accepts it and lets the
+    objective choose, without a finding.
 12. **Constant-power DC loads only.** A resistive load and a constant-current
     load are natural DC models and are not in the schema.
 13. **A DC source has no cost and no curtailment price**, so it cannot be
@@ -129,5 +131,18 @@ them to be resolved, not a rule that either wins.
 17. **Field names.** `vdc_ln_*` and `vdc_ll_*` have no underscore after `v`
     where `v_dc_*` has one, and "line-to-neutral" is used for the
     pole-to-return voltage.
-18. **Smoothing of the droop law**, as for the AC control laws: BMOPFTools
+18. **Is a regulating converter required?** The proposed text separates the
+    reference to earth, the existence of an operating point and the regulation
+    of the voltage, and does not require a `V` or `droop` converter: a
+    resistive network of constant-power devices can have a determined
+    operating point. BMOPFTools reports the absence of one as an error. A
+    specification could instead require regulation as a modeling rule.
+19. **Droop under polarity reversal.** The law is written on the port voltage
+    in the direction of its setpoint, which is what BMOPFTools implements. A
+    port whose voltage has the opposite sign to its setpoint is then held at
+    the lower limit. The alternatives are to read the magnitude, or to
+    require the operating polarity by a bound.
+20. **Grounding loss.** The power balance includes the loss in grounding
+    resistances. BMOPFTools reports the conductor loss only.
+21. **Smoothing of the droop law**, as for the AC control laws: BMOPFTools
     solves a smoothed version.

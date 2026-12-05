@@ -4,6 +4,16 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- DC networks, post-solve checks and grounded bounds: `solution_check` now
+  assesses a `dc_branch` `p_max` (`E.SOL.DC_THERMAL_VIOLATION` with
+  `detail["field"] == "p_max"`), which a power flow does not enforce, and the
+  lossless converter coupling: the DC port power, from the reported `dc_bus`
+  voltages and the port current, against the sum of the AC coil powers (new
+  `W.SOL.DC_CONVERTER_BALANCE`, a failed check). A perfectly grounded DC
+  terminal whose `v_dc_min`/`v_dc_max` interval excludes zero is reported as
+  `E.DOM.DC_VBOUND_INVALID` (`detail["grounded"]`) and rejected when the OPF
+  model is built; the builder used to fix the terminal at 0 V and drop the
+  bound, returning a point outside the case's own limits.
 - Solution check, IBR and generator ratings: `solution_check` now reads a
   solved point the way the OPF builds it. The Volt-Watt cap of a
   `SINGLE_PHASE` IBR is evaluated on its coil voltage for a phase-to-neutral

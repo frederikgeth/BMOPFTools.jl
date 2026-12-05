@@ -1925,7 +1925,7 @@ function solution_check(net::Dict{String,Any},
     residual_failures = ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL",
         "W.SOL.POWER_BALANCE", "W.SOL.NEG_LOSS", "W.SOL.IBR_PF_DEVIATION",
         "W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH",
-        "W.SOL.DC_VSET_RESIDUAL")
+        "W.SOL.DC_VSET_RESIDUAL", "W.SOL.DC_CONVERTER_BALANCE")
     failed = any(f -> f.section == :solution &&
         (f.severity == ERROR || f.code in residual_failures), findings)
     indeterminate = !isempty(missing) || any(f -> f.code in
@@ -1938,8 +1938,9 @@ function solution_check(net::Dict{String,Any},
 end
 
 # Post-solve DC checks: signed line-to-ground voltages within their bounds,
-# voltage-pair bounds and voltage-master setpoints met, and DC branch conductor
-# currents within their thermal limit.
+# voltage-pair bounds and voltage-master setpoints met, the lossless converter
+# coupling, and DC branch conductor currents and branch power within their
+# limits.
 function _check_dc_solution(net, result, findings)
     dc_bus_res = _record(result, "dc_bus")
     for (b, dcbus) in get(net, "dc_bus", Dict())
@@ -2030,12 +2031,55 @@ function _check_dc_solution(net, result, findings)
                 "residual"=>v_port - v_set)))
     end
 
+    # Lossless converter coupling: the power a converter draws at its DC port,
+    # port voltage (from the solved terminal voltages) times port current,
+    # equals the active power its coils inject on the AC side. The port voltage
+    # is taken from `dc_bus`, not from the converter's own `dc_port.v_dc`, so a
+    # result cannot satisfy the check by restating its own product.
+    ibr_res = _record(result, "ibr")
+    for (id, inv) in get(net, "ibr", Dict())
+        (inv isa Dict && haskey(inv, "dc_bus")) || continue
+        b = _bus_id(inv["dc_bus"]); tm = _terminal_list(get(inv, "dc_terminal_map", String[]))
+        isempty(tm) && continue
+        res = _record(ibr_res, String(id))
+        i_dc = _evidence(get(_record(res, "dc_port"), "i_dc", nothing))
+        v_port = solved((b, tm[1])) - (length(tm) >= 2 ? solved((b, tm[2])) : 0.0)
+        coils = [_evidence(get(v, "pg", nothing)) for (k, v) in res
+                 if k != "dc_port" && v isa AbstractDict && haskey(v, "pg")]
+        (isnan(i_dc) || isnan(v_port) || isempty(coils) || any(isnan, coils)) && continue
+        p_dc = v_port * i_dc; p_ac = sum(coils)
+        residual = p_dc - p_ac
+        abs(residual) > max(1.0, 1e-3 * max(abs(p_dc), abs(p_ac))) || continue
+        push!(findings, Finding(WARNING, "W.SOL.DC_CONVERTER_BALANCE", :solution, :ibr, String(id),
+            "ibr '$id': the power drawn at its DC port on dc_bus '$b', " *
+            "$(round(p_dc; digits=2)) W, does not equal the active power of its " *
+            "AC coils, $(round(p_ac; digits=2)) W (the converter is lossless).",
+            Dict{String,Any}("dc_bus"=>b, "v_port"=>v_port, "i_dc"=>i_dc,
+                "p_dc"=>p_dc, "p_ac"=>p_ac, "residual"=>residual)))
+    end
+
     dc_br_res = _record(result, "dc_branch")
     for (id, br) in get(net, "dc_branch", Dict())
         br isa Dict || continue
+        cres = _record(dc_br_res, id)
+        # Branch power limit, as the OPF stamps it: the first conductor's
+        # current times its from-end voltage to earth.
+        pmax = get(br, "p_max", nothing)
+        tmf  = _terminal_list(get(br, "terminal_map_from", String[]))
+        if pmax isa Real && !(pmax isa Bool) && !isempty(tmf)
+            i1 = _evidence(get(_record(cres, "1"), "i_dc", nothing))
+            v1 = solved((_bus_id(get(br, "dc_bus_from", "")), tmf[1]))
+            if !isnan(i1) && !isnan(v1) && abs(v1 * i1) > pmax + max(1e-3, 1e-6 * abs(pmax))
+                push!(findings, Finding(ERROR, "E.SOL.DC_THERMAL_VIOLATION", :solution,
+                    :dc_branch, id,
+                    "dc_branch '$id': |v·i| of its first conductor at the from end = " *
+                    "$(round(abs(v1 * i1); digits=2)) W > p_max = $(pmax) W.",
+                    Dict{String,Any}("field"=>"p_max", "conductor"=>1, "v_dc"=>v1,
+                        "i_dc"=>i1, "p"=>v1 * i1, "p_max"=>Float64(pmax))))
+            end
+        end
         imax = Float64.(get(br, "i_max", Float64[]))
         isempty(imax) && continue
-        cres = _record(dc_br_res, id)
         for (k, im) in enumerate(imax)
             r = get(cres, string(k), nothing); r isa AbstractDict || continue
             i = _evidence(get(r, "i_dc", nothing)); isnan(i) && continue

@@ -240,8 +240,8 @@ end
         r = solve(990.0; dc_v_set=800.0, dc_droop=k, dc_p_ref=0.0,
             p_min=[-3000.0], p_max=[5000.0])
         @test _dc_p_ac(r, "cD") ≈ 5000.0 atol=1e-2
-        # A port on the negative pole: the law reads the magnitude of the
-        # (negative) port voltage against the magnitude of the setpoint.
+        # A port on the negative pole, with a negative setpoint: the law reads
+        # the port voltage in the direction of the setpoint, here its magnitude.
         r = solve(-830.0; port=["q", "m"], master_port=["q", "m"],
             dc_v_set=-800.0, dc_droop=k, dc_p_ref=1000.0)
         @test _dc_port(r, "cD")["v_dc"] ≈ -830.0
@@ -367,6 +367,98 @@ end
         @test p1 + p2 ≈ -6000.0
         @test p1 ≈ (u - 800.0) / 0.005 atol=1e-3
         @test p1 / p2 ≈ 2.0 atol=1e-6
+    end
+
+    @testset "an operating point without a regulating converter" begin
+        # Every device at constant power: 1100 W injected, 1000 W drawn, through
+        # a 1 ohm loop. The 100 W of loss fixes the current and the voltages.
+        function fed(; branch=(;))
+            net = _dc_net(1)
+            net["dc_bus"]["A"] = _dc_monopole(110.0)
+            net["dc_bus"]["B"] = _dc_monopole(100.0)
+            net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "A", "terminal" => "m")
+            net["dc_branch"]["ln"] = _dc_branch("A", "B", ["p", "m"], [0.5, 0.5]; branch...)
+            net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "B",
+                "terminal_map" => ["p", "m"], "p" => 1000.0)
+            net["ibr"]["c1"] = _dc_converter(1, "A", ["p", "m"];
+                p_min=[-1100.0], p_max=[-1100.0])
+            net
+        end
+        # Without a held voltage the problem is poorly scaled in volts and
+        # amperes; it is solved in per unit, at the default tolerances.
+        pf(net) = solve_pf(net; solver_options=("print_level" => 0,))
+        net = fed()
+        r = pf(net)
+        @test r["termination_status"] in _DC_SOLVED
+        @test _dc_i(r, "ln", 1) ≈ 10.0 rtol=1e-6
+        @test _dc_u(r, "A", "p") ≈ 110.0 rtol=1e-6
+        @test _dc_u(r, "B", "p") - _dc_u(r, "B", "m") ≈ 100.0 rtol=1e-6
+
+        @testset "the solution check assesses what a power flow omits" begin
+            check(net, r) = (f = Finding[]; BMOPFTools.solution_check(net, r, f); f)
+            codes(f) = [x.code for x in f]
+            @test "E.SOL.DC_THERMAL_VIOLATION" ∉ codes(check(net, r))
+            @test "W.SOL.DC_CONVERTER_BALANCE" ∉ codes(check(net, r))
+            # Branch power: first conductor, 10 A at 110 V to earth = 1100 W.
+            limited = fed(; branch=(; p_max=800.0))
+            f = check(limited, pf(limited))
+            hit = only(x for x in f if x.code == "E.SOL.DC_THERMAL_VIOLATION")
+            @test hit.detail["field"] == "p_max"
+            @test hit.detail["p"] ≈ 1100.0 rtol=1e-6
+            roomy = fed(; branch=(; p_max=1101.0))
+            @test "E.SOL.DC_THERMAL_VIOLATION" ∉ codes(check(roomy, pf(roomy)))
+            # Lossless coupling: reversing the reported DC current and power
+            # together keeps p_dc = v_dc * i_dc and breaks the balance by 2200 W.
+            bad = deepcopy(r)
+            bad["ibr"]["c1"]["dc_port"]["i_dc"] *= -1
+            bad["ibr"]["c1"]["dc_port"]["p_dc"] *= -1
+            hit = only(x for x in check(net, bad) if x.code == "W.SOL.DC_CONVERTER_BALANCE")
+            @test hit.detail["residual"] ≈ 2200.0 rtol=1e-6
+            @test BMOPFTools.solution_check(net, bad, Finding[])["verification_status"] == "failed"
+        end
+    end
+
+    @testset "droop is oriented by its setpoint" begin
+        # A port held at -830 V under a +800 V setpoint: the law reads -830,
+        # below its lower breakpoint, not the magnitude 830.
+        net = _dc_net(2)
+        net["dc_bus"]["A"] = _dc_bipole(800.0)
+        net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "A", "terminal" => "m")
+        net["ibr"]["cM"] = _dc_converter(1, "A", ["q", "m"]; dc_control="V", dc_v_set=-830.0)
+        net["ibr"]["cD"] = _dc_converter(2, "A", ["q", "m"]; s_max=[8000.0],
+            dc_control="droop", dc_v_set=800.0, dc_droop=0.01)
+        r = _dc_pf(net)
+        @test r["termination_status"] in _DC_SOLVED
+        @test _dc_port(r, "cD")["v_dc"] ≈ -830.0
+        @test _dc_p_ac(r, "cD") ≈ _dc_droop(-830.0, 800.0, 0.01, 0.0, 0.0, -8000.0, 8000.0) atol=1e-2
+        @test _dc_p_ac(r, "cD") ≈ -8000.0 atol=1e-2
+    end
+
+    @testset "a grounded terminal cannot declare bounds that exclude zero" begin
+        function grounded(lo, hi)
+            net = _dc_net(1)
+            net["dc_bus"]["A"] = merge(_dc_monopole(800.0),
+                Dict{String,Any}("v_dc_min" => [700.0, lo], "v_dc_max" => [900.0, hi]))
+            net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "A", "terminal" => "m")
+            net["ibr"]["c1"] = _dc_converter(1, "A", ["p", "m"]; dc_control="V", dc_v_set=800.0)
+            net
+        end
+        invalid(net) = (f = Finding[]; BMOPFTools.domain_rules_check(net, f);
+            [x for x in f if x.code == "E.DOM.DC_VBOUND_INVALID"])
+        for (lo, hi) in ((5.0, 10.0), (-10.0, -5.0))
+            net = grounded(lo, hi)
+            hit = only(invalid(net))
+            @test hit.detail["grounded"] === true && hit.detail["terminal"] == "m"
+            @test_throws ArgumentError _dc_opf(net)
+        end
+        # An interval that contains zero is redundant, not an error.
+        for (lo, hi) in ((-5.0, 5.0), (0.0, 0.0), (0.0, 10.0))
+            net = grounded(lo, hi)
+            @test isempty(invalid(net))
+            r = _dc_opf(net)
+            @test r["termination_status"] in _DC_SOLVED
+            @test _dc_u(r, "A", "m") == 0.0
+        end
     end
 
     @testset "staged pages carve out cleanly (staging.md)" begin

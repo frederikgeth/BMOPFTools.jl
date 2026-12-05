@@ -12,7 +12,7 @@ converter has its own coupling equation, and the current balance of the DC
 network ties them together. Symbols are defined in
 [Notation](../notation.md).
 
-![Left: a converter between its AC coils and its DC port. Right: the droop law, active power against DC port voltage.](assets/dc_converter.svg)
+![Left: a converter between its AC coils and its DC port. Right: the droop law, active power against the DC port voltage taken in the direction of its setpoint.](assets/dc_converter.svg)
 
 ## 1. Data model
 
@@ -23,7 +23,7 @@ The DC side is described by fields of the `ibr` entry $r$.
 | `dc_bus` | string | – | ✔ | DC bus $d$ of the port; its presence makes the device a converter |
 | `dc_terminal_map` | string[] | – | ✔ | The port: two terminals $[p,q]$, or one terminal $[p]$ with earth as the second |
 | `dc_control` | string | – | | `P` (default), `V` or `droop` |
-| `dc_v_set` | number | V | | Port-voltage setpoint for `V` and `droop`; default the nominal port voltage of the bus |
+| `dc_v_set` | number | V | | Port-voltage setpoint for `V` and `droop`, signed like the port voltage and nonzero for `droop`; default the nominal port voltage of the bus |
 | `dc_p_ref` | number | W | | `droop`: active power at the setpoint; default 0 |
 | `dc_droop` | number | V/W | `droop` ✔ | `droop`: voltage change per unit of power, $>0$ |
 | `dc_deadband` | number | V | | `droop`: half-width of the band around the setpoint with no response; default 0 |
@@ -99,18 +99,21 @@ At most one of the following applies, selected by `dc_control`.
 
   Its active power is then whatever balances the DC network.
 
-- **`droop`**: the active power is a function of the magnitude of the port
-  voltage,
+- **`droop`**: the active power is a function of the port voltage, taken in
+  the direction of its setpoint,
 
 ```math
-\sum_kP_{r,k}=f^{\text{dr}}_{r}\bigl(\lvert\textcolor{blue}{U^{\text{dc}}_{r}}\rvert\bigr).
+\sum_kP_{r,k}=f^{\text{dr}}_{r}\bigl(s_r\,\textcolor{blue}{U^{\text{dc}}_{r}}\bigr),
+\qquad s_r=\operatorname{sign}\bigl(\textcolor{red}{U^{\text{set}}_{r}}\bigr).
 ```
 
 #### Droop
 
-The function $f^{\text{dr}}_r$ rises with the voltage: a converter exports more
-to the AC network when the DC voltage is high and less, or imports, when it is
-low. With $U^{\text{s}}=\lvert\textcolor{red}{U^{\text{set}}_{r}}\rvert$,
+The function $f^{\text{dr}}_r$ rises with its argument: a converter exports
+more to the AC network when the DC voltage is high and less, or imports, when
+it is low. Its argument $U=s_r\,\textcolor{blue}{U^{\text{dc}}_{r}}$ is the
+magnitude of the port voltage as long as the port keeps the polarity of its
+setpoint. With $U^{\text{s}}=\lvert\textcolor{red}{U^{\text{set}}_{r}}\rvert$,
 
 ```math
 f^{\text{dr}}_{r}(U)=
@@ -150,10 +153,29 @@ AC side, and the bounds on the DC voltages and currents are those of the
 
 ## 6. Properties and boundary cases
 
-**Every connected DC network needs a converter that responds to its voltage.**
-With every converter in mode `P` and every load and source at constant power,
-the currents follow from the powers only once the voltage is known, and nothing
-fixes the voltage. A `V` or a `droop` converter does.
+**Reference, operating point and regulation are three questions.**
+
+- *Reference to earth*: whether the voltages to earth follow from the voltage
+  differences. That needs a grounding or a one-terminal port, see
+  [DC networks](dc_network.md#6.-Properties-and-boundary-cases), and no
+  converter mode provides it or removes the need.
+- *Existence of an operating point*: whether the equations have a solution. A
+  network with every converter in mode `P` and every load and source at
+  constant power can have one. The powers injected and drawn differ by the
+  conductor loss, which fixes the currents and with them the voltages: a
+  converter that injects 1100 W and a load that draws 1000 W through a loop
+  of 1 Ω leave 100 W of loss, so 10 A, 110 V at the converter and 100 V at
+  the load (and a mirror solution of opposite polarity). There is no solution
+  when the powers leave a negative loss, and with ideal conductors and
+  balanced powers every voltage is a solution.
+- *Regulation*: whether the voltage is held when a power changes. Only a `V`
+  converter, or a `droop` converter on a sloping segment of its law, does
+  that. A `droop` converter inside its dead band or at a limit has zero slope
+  and constrains the voltage no more than a `P` converter does.
+
+A network with no regulating converter is therefore not necessarily
+underdetermined, and one with a `droop` converter is not necessarily
+determined.
 
 **A `V` converter is the slack of its DC network.** Its active power is the
 residual of the DC power balance, and it appears with that value on the AC
@@ -166,14 +188,20 @@ ends of an ideal conductor) are one statement, and the split of power between
 those converters is then not determined by the voltage control. Statements
 that contradict one another have no solution.
 
-**Droop shares.** Converters in `droop` mode on a common voltage share a change
-of power in proportion to $1/\textcolor{red}{k_{r}}$. Conductor resistance
-between them makes their port voltages differ and shifts the shares.
+**Droop shares.** Converters in `droop` mode on a common voltage share a
+**change** of power in proportion to $1/\textcolor{red}{k_{r}}$, as long as
+each stays on a sloping segment of its law: a converter in its dead band or at
+a limit takes no share. The powers themselves are in that proportion only for
+equal setpoints, zero reference powers and no dead band. Conductor resistance
+between the converters makes their port voltages differ and shifts the shares.
 
-**The droop law reads a magnitude.** A loaded DC network sags toward zero
-voltage on either pole. On a port whose voltage is negative, a negative pole or
-a reversed port, the law applies to the magnitude and the setpoint is given
-with the sign of the port voltage.
+**The droop law is oriented by its setpoint.** A loaded DC network sags toward
+zero voltage on either pole. On a port whose voltage is negative, a negative
+pole or a reversed port, the setpoint is given negative as well, and the law
+then reads the magnitude. If the port voltage has the opposite sign to the
+setpoint, the argument of the law is negative and the law is at its lower
+limit $\textcolor{red}{P^{\text{lo}}_{r}}$: the law does not read the
+magnitude of a port of reversed polarity.
 
 **The droop law is an equality on active power.** Outside
 $[U^{\text{lo}},U^{\text{hi}}]$ it holds the converter at a limit, which
@@ -187,13 +215,20 @@ them, the sum is minus the branch loss.
 
 **A multi-coil converter couples its phases through the DC side.** The coupling
 bounds only the sum of the coil powers, so the converter can take active power
-from one phase and return it on another. The
+from one phase and return it on another. A private DC network that holds one
+converter and no other device gives
+$\textcolor{blue}{I^{\text{dc}}_{r}}=0$ and so $\sum_kP_{r,k}=0$: it
+reproduces the zero-net-power case of the
 [DC-link balance](../ibr/ac_model.md#DC-link-balance) of a device without a DC
-bus is the special case of a private DC network with no other device.
+bus. A balance with a nonzero range needs another device on the DC side to
+supply or absorb that power.
 
 **Zero port voltage.** At $\textcolor{blue}{U^{\text{dc}}_{r}}=0$ the coupling
-gives zero active power for every port current. A voltage bound on the DC bus
-excludes the point.
+forces zero active power and leaves the port current to the other equations.
+Bounds on the individual terminals do not in general exclude the point, since
+both terminals of a port can be at one nonzero voltage. A positive lower bound
+on the oriented difference of the two terminals does, and so do terminal
+bounds whose intervals do not overlap.
 
 ## Implementation in BMOPFTools
 
@@ -209,9 +244,22 @@ powers.
   equal bounds and ideal conductors go through one reference graph. A
   dependent reference is not stamped; a contradictory one is an error
   (`E.INT.DC_REFERENCE_CONFLICT`).
-- **Voltage control is required.** A connected DC network with no `V` or
-  `droop` converter is reported as `E.INT.DC_NO_VOLTAGE_CONTROL`.
-- **Droop.** The law is stamped in the hinge form with a smooth hinge of width
+- **Voltage control is reported as required.** A connected DC network with no
+  `V` or `droop` converter is reported as `E.INT.DC_NO_VOLTAGE_CONTROL`, with
+  a message that calls the voltage underdetermined. That is stricter than the
+  page: a resistive network with every converter in mode `P` can have a
+  determined operating point, and `solve_pf` solves it. The finding is sound
+  as a statement that nothing regulates the voltage.
+- **Several voltage masters.** `solve_pf` rejects a loop of voltage masters
+  without fixed active power (a shared port, an ideal tie, a ring of ports),
+  because their dispatch is undetermined, and asks for one fixed power.
+  `solve_opf` accepts the same case and lets the objective choose.
+- **Solution check.** `solution_check` compares the DC port power, from the
+  reported terminal voltages and port current, with the sum of the coil
+  powers (`W.SOL.DC_CONVERTER_BALANCE`), and a voltage master with its
+  setpoint (`W.SOL.DC_VSET_RESIDUAL`). It does not evaluate the droop law.
+- **Droop.** The law is stamped on $s_r\,U^{\text{dc}}_r$, as on this page,
+  in the hinge form with a smooth hinge of width
   $2\times10^{-3}$ times the span $U^{\text{hi}}-U^{\text{lo}}$ (the
   `volt_var_watt_eps` setting). `dc_droop` must be positive and `dc_v_set`
   nonzero. A reference power outside the limits is clamped to them and warns

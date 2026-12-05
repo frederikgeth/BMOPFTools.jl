@@ -190,7 +190,8 @@ not written.
 \textcolor{red}{U^{\min}_{d,t}}\le\textcolor{blue}{U_{d,t}}\le\textcolor{red}{U^{\max}_{d,t}} .
 ```
 
-A negative pole has negative bounds.
+A negative pole has negative bounds. The interval of a perfectly grounded
+terminal must contain zero; one that excludes zero contradicts the grounding.
 
 **Pole-to-return voltage.** With $m$ the return terminal, the terminal whose
 role is `METALLIC_RETURN`, and $t$ any other terminal of the bus:
@@ -270,10 +271,21 @@ perfectly grounded terminals joined by an ideal conductor form such a loop
 through earth.
 
 **A constant-power device across zero voltage** has no solution unless its
-power is zero. A constant-power load also has two solutions at a given supply,
-one at high voltage and low current and one at low voltage and high current,
-and none beyond the maximum power the supply can deliver; a lower bound on the
-voltage selects the first.
+power is zero.
+
+**A constant-power load behind a resistance** can have two operating points.
+Fed from a voltage $E>0$ through a resistance $R>0$, a load at voltage $U$
+draws $P=U\,(E-U)/R$. For $0<P<E^{2}/(4R)$ there are two positive solutions,
+
+```math
+U=\tfrac12\Bigl(E\pm\sqrt{E^{2}-4RP}\Bigr),
+```
+
+one at high voltage and low current and one at low voltage and high current.
+They coincide at $P=E^{2}/(4R)$, the most the supply can deliver, and there is
+none beyond. A load directly across a held voltage ($R=0$) has that one
+voltage. A lower bound on the load voltage selects the high solution only if
+it lies between the two.
 
 **Port orientation.** Reversing the two terminals of a port changes the sign of
 both the port voltage and the port current and leaves their product unchanged.
@@ -290,7 +302,11 @@ of voltage references) are shared with validation in
 
 - **Results.** Terminal voltages are reported under `dc_bus`, conductor
   currents and the branch loss under `dc_branch`, and the DC loss share under
-  `losses.p_loss_dc`. Load, source and earth currents are not reported.
+  `losses.p_loss_dc`. That share is the conductor loss $\sum RI^2$ only: the
+  loss in grounding resistances, $U^2/R^{\text{g}}$ per grounding, is part of
+  the physical balance and is not reported, so a multipoint-grounded case
+  closes its power balance from the result fields only after adding it. Load,
+  source and earth currents are not reported.
 - **Perfect grounding has two encodings.** A terminal listed in
   `perfectly_grounded_terminals` and a `dc_grounding` with `r` zero or absent
   are treated alike by the builder. The integrity check that requires a
@@ -298,7 +314,10 @@ of voltage references) are shared with validation in
   counts `dc_grounding` objects only, and does not count one-terminal ports.
   More than one grounding per network warns (`W.DOM.DC_MULTIPOINT_GROUNDING`).
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
-  `v_dc_min` and `v_dc_max` are fixed, not bounded. An ideal conductor between
+  `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
+  terminal whose declared interval excludes zero is rejected when the model is
+  built and reported by validation (`E.DOM.DC_VBOUND_INVALID`); an interval
+  that contains zero is redundant. An ideal conductor between
   two terminals whose voltages are already tied is not given a second row.
 - **Ideal loops** are rejected when the model is built and reported by
   validation as `E.INT.DC_IDEAL_LOOP`.
@@ -314,6 +333,8 @@ of voltage references) are shared with validation in
   `p_min` with zero and a missing `p_max` with `p`, which makes a source with
   only `p` curtailable. `solve_pf` requires a fixed source power.
 - **Power flow.** `solve_pf` omits `i_max` and `p_max` of the branches.
+  `solution_check` assesses both on any result (`E.SOL.DC_THERMAL_VIOLATION`),
+  with `p_max` as defined in §5.
 - **Start values.** Voltages start at `v_dc_nom`, else at the middle of their
   bounds, to keep the bilinear port equations away from zero voltage.
 - **Per unit.** The DC network has its own voltage base; results are in SI.

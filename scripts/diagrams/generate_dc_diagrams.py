@@ -96,7 +96,8 @@ def fig_converter() -> Svg:
             "Left: a converter box between its AC coil, which injects power P "
             "into the AC bus, and its DC port, which draws the current I dc "
             "from the first DC terminal and returns it at the second. Right: "
-            "the droop law, constant at the lower power limit below U lo, "
+            "the droop law against the port voltage taken in the direction of "
+            "its setpoint (s is the sign of the setpoint), constant at the lower power limit below U lo, "
             "rising with slope one over k, flat in the dead band around the "
             "setpoint at the reference power, rising again and constant at "
             "the upper limit above U hi.")
@@ -130,7 +131,7 @@ def fig_converter() -> Svg:
     g.arrow(x1, y0, 0, color=MUTE, size=5)
     g.line(x0, 262, x0, 52, color=MUTE, width=1.2)
     g.arrow(x0, 52, 270, color=MUTE, size=5)
-    g.math(x1 + 4, y0 + 20, "|U^{dc}|", anchor="end", size=14)
+    g.math(x1 + 4, y0 + 20, "s U^{dc}", anchor="end", size=14)
     g.math(x0 + 12, 64, "P", color=INK, anchor="start", size=14)
     xs = [490, 560, 620, 690]
     ylo, yref, yhi = 240, 130, 75
@@ -141,7 +142,7 @@ def fig_converter() -> Svg:
         g.math(x, y0 + 22 if below else y0 - 10, name, color=MUTE, anchor="middle", size=13)
     xm = (xs[1] + xs[2]) / 2
     g.line(xm, y0 - 4, xm, y0 + 4, color=MUTE, width=1.2)
-    g.math(xm, y0 + 22, "|U^{set}|", color=PAR, anchor="middle", size=13)
+    g.math(xm, y0 + 22, "s U^{set}", color=PAR, anchor="middle", size=13)
     g.line(xs[1], yref, xs[1], y0, color=MUTE, width=0.8, dash="3 3")
     g.line(xs[2], yref, xs[2], y0, color=MUTE, width=0.8, dash="3 3")
     g.math(xm, yref - 8, "2δ", color=PAR, anchor="middle", size=13)

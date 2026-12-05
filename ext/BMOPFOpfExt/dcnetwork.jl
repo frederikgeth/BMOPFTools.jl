@@ -60,6 +60,15 @@ function _add_dc_variables!(model, net)
             v = @variable(model, base_name = "vdc_$(b)_$(t)")
             v_dc[key] = v
             if key in dc_grounded
+                # The grounding states v = 0. A declared interval that excludes
+                # zero contradicts it; fixing first would silently discard the
+                # bound and return a point the case's own limits reject.
+                lo = k <= length(vmin) ? vmin[k] : -Inf
+                hi = k <= length(vmax) ? vmax[k] : Inf
+                (lo <= 0.0 <= hi) || throw(ArgumentError(
+                    "dc_bus '$b' terminal '$t' is perfectly grounded (v_dc = 0), but " *
+                    "its declared bounds [$lo, $hi] exclude zero. Remove the bound or " *
+                    "the grounding (E.DOM.DC_VBOUND_INVALID)."))
                 fix(v, 0.0; force=true)
                 idc_gnd[key] = @variable(model, base_name = "idcgnd_$(b)_$(t)")
             elseif k <= length(vmin) && k <= length(vmax) && vmin[k] == vmax[k]

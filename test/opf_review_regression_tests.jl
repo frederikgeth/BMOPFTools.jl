@@ -1360,7 +1360,7 @@
     @testset "new finding codes are registered and serialize" begin
         new_codes = ("E.INT.IDEAL_LOOP", "E.INT.DC_IDEAL_LOOP", "E.INT.DC_REFERENCE_CONFLICT",
                      "W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH",
-                     "W.SOL.DC_VSET_RESIDUAL",
+                     "W.SOL.DC_VSET_RESIDUAL", "W.SOL.DC_CONVERTER_BALANCE",
                      "W.DOM.BUS_LIMIT_NOT_APPLICABLE", "W.CONV.PHASE_NAMED_AS_NEUTRAL")
         for code in new_codes
             entry = explain_finding(code)

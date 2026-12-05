@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "3e343d8f1669421c790934735adbc876311a462d9b493ce28e2d1f4b50b6b3db",
+  "corpus_sha256": "4d25ce893ca0beb96ffd1f8aac1ad12888718e5919bbfd60f9f74ef6055f1f6d",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "c7078c03efcbf4405ff715c94010556039ede415f0af62dcce27e73153f85c3a"
+      "sha256": "9873e5d777bac3a9f549c3bd2e982e824d0c00b2fa483dacd6e5032989ecf331"
     },
     {
       "path": "docs/src/first_case.md",
@@ -322,7 +322,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "16014ff356b572aeb999e63cec64e46462866098d160e2c06ee1f8662ef1428d"
+      "sha256": "1dcb85f5952c55cb27189a4b44e1b752439f5e802be9cf4d3c504afcf40ff1d7"
     },
     {
       "path": "knowledge/executable.toml",
@@ -674,7 +674,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "e28cb9fb2ab0e9b62156e92889d848a5153e27119e319488758e41db192fc15d"
+      "sha256": "bcc56b5cf4c473d50e49ac40840be2ec1b5f159e840d04d4bf18c8f4362f4443"
     },
     {
       "path": "src/report/formatting.jl",
@@ -710,7 +710,7 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "7bc464f70b4ddee74973aea5fd06b7f1f6fa6e551b31c1b693ac82ea03c62cfc"
+      "sha256": "c362bcbbb0e84b339d110e40be0f36fee3fe4c6c0a39f3deda9257421dcf1151"
     },
     {
       "path": "src/validation/ideal_topology.jl",
@@ -738,7 +738,7 @@
     },
     {
       "path": "src/validation/solution.jl",
-      "sha256": "c90e1deb7a6859499b426cc637372b1570e57ff1c3afecba757ccfcc95cb5c12"
+      "sha256": "9d21b16f4cccc884059352ce2d7141d263ae7305c7b8a7cb8244b903d60ab613"
     },
     {
       "path": "src/validation/spec_conformance.jl",
@@ -1582,7 +1582,7 @@
     },
     {
       "path": "test/opf_review_regression_tests.jl",
-      "sha256": "7c9bdbaf747c2d906b924753a2bdc52d316cd2325e9810e64d2477e77cdea247"
+      "sha256": "f645ff2623a3e5f6d9401c75de2070eaa7a69c768f9073f71ddd937b6fbc49c4"
     },
     {
       "path": "test/opf_tests.jl",
