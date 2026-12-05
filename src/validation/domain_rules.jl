@@ -173,6 +173,24 @@ function _check_dc_network(net, findings, n_checks)
             end
         end
 
+        # A perfectly grounded terminal is at 0 V. A declared interval that
+        # excludes zero contradicts the grounding; one that contains zero is
+        # redundant. (The OPF builder rejects the same data.)
+        grounded = net isa Dict{String,Any} ? _dc_grounded_terminals(net) :
+                   Set{Tuple{String,String}}()
+        for (k, t) in enumerate(terms)
+            (String(id), t) in grounded || continue
+            lo = vmin isa AbstractVector && k <= length(vmin) && vmin[k] isa Real ? Float64(vmin[k]) : -Inf
+            hi = vmax isa AbstractVector && k <= length(vmax) && vmax[k] isa Real ? Float64(vmax[k]) : Inf
+            (lo > 0 || hi < 0) || continue
+            push!(findings, Finding(ERROR, "E.DOM.DC_VBOUND_INVALID",
+                :domain_rules, :dc_bus, id,
+                "dc_bus '$id': terminal '$t' is perfectly grounded (0 V), but its " *
+                "declared line-to-ground bounds [$(lo), $(hi)] V exclude zero.",
+                Dict{String,Any}("terminal" => t, "grounded" => true,
+                                 "v_dc_min" => lo, "v_dc_max" => hi)))
+        end
+
         # line-to-neutral / line-to-line family ordering + topology validity
         lnlo = get(b, "vdc_ln_min", nothing); lnhi = get(b, "vdc_ln_max", nothing)
         lllo = get(b, "vdc_ll_min", nothing); llhi = get(b, "vdc_ll_max", nothing)

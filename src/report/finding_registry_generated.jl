@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "c7078c03efcbf4405ff715c94010556039ede415f0af62dcce27e73153f85c3a"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "9873e5d777bac3a9f549c3bd2e982e824d0c00b2fa483dacd6e5032989ecf331"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2916,7 +2916,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="Within a bound family (`v_dc`, `vdc_ln`, `vdc_ll`) a minimum exceeds its maximum.",
+        meaning="Within a bound family (`v_dc`, `vdc_ln`, `vdc_ll`) a minimum exceeds its maximum, or a perfectly grounded terminal declares a `v_dc_min`/`v_dc_max` interval that excludes zero (`detail[\"grounded\"] == true`). A grounded terminal is at 0 V by definition, so such an interval cannot be met; the OPF builder rejects the case instead of dropping the bound. An interval that contains zero is redundant and not reported.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3033,7 +3033,16 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="Post-solve: a DC branch conductor current exceeds its `i_max`.",
+        meaning="Post-solve: a DC branch conductor current exceeds its `i_max`, or the branch power exceeds its `p_max` (`detail[\"field\"] == \"p_max\"`). The power is the quantity the OPF bounds: the current of the first conductor times its from-end voltage to earth. A power flow does not enforce either limit, so this check is where they are assessed.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SOL.DC_CONVERTER_BALANCE" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="DC",
+        section_title="MVDC/LVDC network",
+        meaning="Post-solve: for a converter on a `dc_bus`, the power drawn at its DC port (port voltage from the reported `dc_bus` terminal voltages, times the reported port current `dc_port.i_dc`) differs from the sum of the active powers of its AC coils by more than 1 W and 0.1 %. The converter model is lossless, so the two are one quantity seen from two sides; a result in which they differ, for example with the sign of the DC current reversed, creates or destroys power at the converter and is not a solution of the case. The port voltage is read from the bus, not from the converter's own `dc_port.v_dc`, so a result cannot pass by restating its own product. Counted as a failed check.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
