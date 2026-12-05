@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 320" width="780" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">Line geometry and earth return</title>
+  <desc id="desc">Left: two conductors i and j above the earth surface, the distance D i j between them, and the distance S i j from conductor i to the mirror image of conductor j below the surface. Right: three earth-return models. Modified Carson places the return at an equivalent depth D e. Full Carson adds a correction to the perfect-earth images. Deri moves the mirror plane down by the complex depth p.</desc>
+  <rect x="0.5" y="0.5" width="779" height="319" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <line x1="30" y1="170" x2="400" y2="170" stroke="#1f2328" stroke-width="1.8"/>
+  <line x1="40" y1="170" x2="31" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="62" y1="170" x2="53" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="84" y1="170" x2="75" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="106" y1="170" x2="97" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="128" y1="170" x2="119" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="150" y1="170" x2="141" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="172" y1="170" x2="163" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="194" y1="170" x2="185" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="216" y1="170" x2="207" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="238" y1="170" x2="229" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="260" y1="170" x2="251" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="282" y1="170" x2="273" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="304" y1="170" x2="295" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="326" y1="170" x2="317" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="348" y1="170" x2="339" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="370" y1="170" x2="361" y2="179" stroke="#57606a" stroke-width="1"/>
+  <line x1="392" y1="170" x2="383" y2="179" stroke="#57606a" stroke-width="1"/>
+  <text x="34" y="162" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">earth surface, y = 0</text>
+  <circle cx="130" cy="70" r="9" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="130" y="54" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#1f2328" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">i</tspan></text>
+  <circle cx="290" cy="105" r="9" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="290" y="89" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#1f2328" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">j</tspan></text>
+  <circle cx="290" cy="235" r="9" fill="none" stroke="#57606a" stroke-width="1.3"/>
+  <text x="306" y="240" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">image of j</text>
+  <line x1="139" y1="72" x2="281" y2="103" stroke="#b3261e" stroke-width="1.4"/>
+  <text x="210" y="77.5" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="italic">D</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">ij</tspan></text>
+  <line x1="135" y1="78" x2="284" y2="228" stroke="#b3261e" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text x="205" y="205" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="end" xml:space="preserve"><tspan font-size="15" font-style="italic">S</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">ij</tspan></text>
+  <line x1="130" y1="79" x2="130" y2="170" stroke="#57606a" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="122" y="130" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="end" xml:space="preserve"><tspan font-size="14" font-style="italic">y</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">i</tspan></text>
+  <line x1="290" y1="114" x2="290" y2="170" stroke="#57606a" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="298" y="145" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">y</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">j</tspan></text>
+  <line x1="290" y1="170" x2="290" y2="226" stroke="#57606a" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="215" y="300" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">one row of the matrix per conductor</text>
+  <text x="600" y="30" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle" font-weight="bold">earth-return models</text>
+  <rect x="450" y="48" width="300" height="62" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.2"/>
+  <text x="462" y="67" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12.5" fill="#1f2328" text-anchor="start" font-weight="bold">modified_carson</text>
+  <text x="462" y="84" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#57606a" text-anchor="start" font-weight="normal">return at an equivalent depth</text>
+  <text x="462" y="101" font-family="Helvetica, Arial, sans-serif" font-size="12.5" fill="#b3261e" text-anchor="start" font-weight="normal">Dₑ ≈ 658.9 √(ρ/f) m</text>
+  <rect x="450" y="128" width="300" height="62" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.2"/>
+  <text x="462" y="147" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12.5" fill="#1f2328" text-anchor="start" font-weight="bold">full_carson</text>
+  <text x="462" y="164" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#57606a" text-anchor="start" font-weight="normal">images in a perfect earth, plus</text>
+  <text x="462" y="181" font-family="Helvetica, Arial, sans-serif" font-size="12.5" fill="#8a4b0f" text-anchor="start" font-weight="normal">(ωμ₀/π)(P + jQ)</text>
+  <rect x="450" y="208" width="300" height="62" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.2"/>
+  <text x="462" y="227" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="12.5" fill="#1f2328" text-anchor="start" font-weight="bold">deri</text>
+  <text x="462" y="244" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#57606a" text-anchor="start" font-weight="normal">mirror plane lowered by the complex depth</text>
+  <text x="462" y="261" font-family="Helvetica, Arial, sans-serif" font-size="12.5" fill="#8a4b0f" text-anchor="start" font-weight="normal">p = √(ρ/(jωμ₀))</text>
+  <text x="600" y="300" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">they agree when S √(ωμ₀/ρ) ≪ 1</text>
+</svg>

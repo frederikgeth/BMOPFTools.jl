@@ -61,6 +61,8 @@ function overhead_line_constants(r_ac::AbstractVector{<:Real},
     all(>(0), radius) || throw(ArgumentError("all radius values must be > 0 m"))
     all(>(0), cap_radius) || throw(ArgumentError("all cap_radius values must be > 0 m"))
     all(>(0), y) || throw(ArgumentError("all overhead conductor heights must be > 0 m"))
+    all(y[i] > cap_radius[i] for i in 1:n) || throw(ArgumentError(
+        "every conductor must lie wholly above the earth surface (y > cap_radius)"))
     all(gmr[i] <= radius[i] * (1 + 1e-9) for i in 1:n) ||
         throw(ArgumentError("every gmr must be less than or equal to its radius"))
 

@@ -4,6 +4,23 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Line geometry, realizability and provenance: `compile_linecode` and
+  validation now judge overlap by the outside radius of a construction, so
+  two cables whose assemblies interpenetrate are rejected although their
+  cores do not touch (`E.DOM.GEOM_CONDUCTOR_OVERLAP`). A cable with
+  `t_insulation = 0` is rejected (`E.DOM.WIRE_CABLE_LAYERS`); it used to
+  compile to an infinite `B_from`, and matrices that are not finite are no
+  longer written. A bare conductor that touches or cuts the earth surface
+  (`0 < y ≤ cap_radius`) is rejected by the compiler, by
+  `overhead_line_constants` and by validation (the thin-wire capacitance was
+  negative below `y = radius/2`), and `charge_simulation` refuses a conductor
+  closer to the plane than `y/radius = 1.05`, below which its resolution fails
+  (27 % error at 1.001). The equivalent radius of a concentric neutral is
+  computed without the power `R^(k−1)`, which underflowed for a dense strand
+  ring. The geometry provenance check (`W.PROV.GEOMETRY_MISMATCH`) also
+  compares the `i_max` ratings carried from `wire_data` and reports a shunt
+  conductance the derivation never produces; `detail["fields"]` names what
+  differs.
 - DC networks, post-solve checks and grounded bounds: `solution_check` now
   assesses a `dc_branch` `p_max` (`E.SOL.DC_THERMAL_VIOLATION` with
   `detail["field"] == "p_max"`), which a power flow does not enforce, and the

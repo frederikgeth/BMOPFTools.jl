@@ -63,6 +63,14 @@ makedocs(
                 "Buses" => "spec/bus.md",
                 "Lines" => "spec/line.md",
                 "Impedance derivation" => "spec/impedance.md",
+                # Staged draft for the Task Force specification: linecode
+                # matrices derived from conductor data and coordinates.
+                "Line geometry (staged draft)" => [
+                    "Wire data" => "spec/geometry/wire_data.md",
+                    "Series impedance" => "spec/geometry/series_impedance.md",
+                    "Capacitance" => "spec/geometry/capacitance.md",
+                    "Staging notes & open points" => "spec/geometry/staging.md",
+                ],
                 "Switches" => "spec/switch.md",
                 "Loads" => "spec/load.md",
                 "Generators" => "spec/generator.md",
