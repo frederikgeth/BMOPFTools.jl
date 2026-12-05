@@ -2,6 +2,9 @@
 docs/build/
 docs/dev/
 
+# Stray local build and coverage scratch directories.
+/build/
+
 # Output-generation and benchmark artifacts. Regenerable and now kept in the
 # companion BMOPFDraftData repo; keep them out of this repo's history.
 output/
