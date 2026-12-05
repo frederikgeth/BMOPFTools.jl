@@ -539,7 +539,7 @@
                     },
                     "s_max": {
                         "type": "array",
-                        "description": "Per-phase apparent-power nameplate ratings [VA]; one entry per phase conductor (length = terminal_map - 1)",
+                        "description": "Per-coil apparent-power nameplate ratings [VA]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per terminal; FOUR_LEG: one per phase)",
                         "items": {
                             "$ref": "#/$defs/nonnegative_number"
                         }
@@ -557,12 +557,12 @@
                     },
                     "p_min": {
                         "type": "array",
-                        "description": "Per-phase minimum active power [W]; one entry per phase conductor (length = terminal_map - 1). Negative indicates absorption (battery charging)",
+                        "description": "Per-coil minimum active power [W]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per terminal; FOUR_LEG: one per phase). Negative indicates absorption (battery charging)",
                         "items": { "type": "number" }
                     },
                     "p_max": {
                         "type": "array",
-                        "description": "Per-phase maximum active power [W]; one entry per phase conductor (length = terminal_map - 1)",
+                        "description": "Per-coil maximum active power [W]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per terminal; FOUR_LEG: one per phase)",
                         "items": { "type": "number" }
                     },
                     "dc_link_coupled": {
@@ -607,12 +607,12 @@
                     },
                     "q_min": {
                         "type": "array",
-                        "description": "Per-phase minimum reactive power [var]; one entry per phase conductor (length = terminal_map - 1). Negative indicates absorption (default -s_max)",
+                        "description": "Per-coil minimum reactive power [var]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per terminal; FOUR_LEG: one per phase). Negative indicates absorption (default -s_max)",
                         "items": { "type": "number" }
                     },
                     "q_max": {
                         "type": "array",
-                        "description": "Per-phase maximum reactive power [var]; one entry per phase conductor (length = terminal_map - 1) (default s_max)",
+                        "description": "Per-coil maximum reactive power [var]; one entry per coil (SINGLE_PHASE: 1; THREE_LEG: one per terminal; FOUR_LEG: one per phase) (default s_max)",
                         "items": { "type": "number" }
                     },
                     "r_filter": {
@@ -643,7 +643,7 @@
                     },
                     "cost": {
                         "type": "array",
-                        "description": "Per-phase linear dispatch cost [$/kWh]; length matches terminal_map minus 1",
+                        "description": "Per-coil linear dispatch cost [$/kWh]; one entry per coil",
                         "items": {
                             "type": "number"
                         }
