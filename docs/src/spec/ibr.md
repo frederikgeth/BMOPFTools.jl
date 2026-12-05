@@ -9,6 +9,11 @@ Volt-Watt). Parts 1–5 state the foundational model;
 converter that also connects to a DC network is covered in [DC networks](dc.md).
 Symbols are defined in [Notation](notation.md).
 
+!!! note "Staged specification draft"
+    A draft of this page for the Task Force specification, in current–voltage
+    form and checked equation by equation against solved cases, is staged at
+    [Inverter-based resources (staged draft)](ibr/index.md).
+
 ## 1. Data model
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.

@@ -2,8 +2,10 @@
 # Issue #464 changes description spelling only; validation rules are unchanged.
 # Issue #503 adds the optional package extension line_geometry.capacitance_model
 # (enum thin_wire | charge_simulation); no existing rule changes.
+# The ibr per-coil array descriptions state one entry per coil (description
+# text only; validation rules are unchanged).
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "f6a8bca0464806597f5ccce8a57405b1f5dfa6e232b69083933d534f8b85b02a"
+sha256 = "945d7bbc1e8c51b084bbbfffa4f2943151fd7d3f896a7a04652d8c5178ea3a5c"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"
