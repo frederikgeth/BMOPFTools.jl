@@ -67,7 +67,8 @@ two-terminal `SINGLE_PHASE` load has one.
 - `p`, `q`: the [`LoadVoltageLaw`](@ref) of the active and reactive power.
 
 Obtain components with [`load_components`](@ref). Evaluate them with
-[`load_power`](@ref) and [`load_admittance`](@ref), and place them in a nodal
+[`load_power`](@ref) and [`load_admittance`](@ref), read a law as a list of
+terms with [`load_law_terms`](@ref), and place components in a nodal
 matrix with [`load_node_indices`](@ref) or [`stamp_load_admittance!`](@ref).
 """
 struct LoadComponent
@@ -207,6 +208,32 @@ no constant-impedance part.
 """
 load_admittance(component::LoadComponent) =
     complex(component.p.quadratic, -component.q.quadratic)
+
+"""
+    load_law_terms(law; constant_impedance=true) -> Vector{@NamedTuple{coefficient::Float64, exponent::Float64}}
+
+The [`LoadVoltageLaw`](@ref) `law` as a sum of power-law terms,
+
+    value(|v|) = sum(term.coefficient * |v|^term.exponent for term in terms)
+
+in ascending order of exponent. A polynomial law gives its nonzero terms, with
+exponents 0, 1, and 2; an exponential law gives its one term. A law that is
+zero gives no terms. A caller can thus treat every load model alike, without
+asking which representation a law uses.
+
+With `constant_impedance=false` the term of exponent 2 of a polynomial law is
+left out, as in [`load_power`](@ref).
+"""
+function load_law_terms(law::LoadVoltageLaw; constant_impedance::Bool=true)
+    Term = @NamedTuple{coefficient::Float64, exponent::Float64}
+    law.exponential === nothing || return Term[law.exponential]
+    terms = Term[]
+    iszero(law.constant) || push!(terms, (coefficient = law.constant, exponent = 0.0))
+    iszero(law.linear) || push!(terms, (coefficient = law.linear, exponent = 1.0))
+    constant_impedance && !iszero(law.quadratic) &&
+        push!(terms, (coefficient = law.quadratic, exponent = 2.0))
+    terms
+end
 
 """
     load_node_indices(component, index) -> (positive::Int, negative::Int)

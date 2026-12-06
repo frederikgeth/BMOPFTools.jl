@@ -269,6 +269,7 @@ public = [
     "ZonePerUnitScaling",
     "load_admittance",
     "load_components",
+    "load_law_terms",
     "load_node_indices",
     "load_power",
     "migrate",

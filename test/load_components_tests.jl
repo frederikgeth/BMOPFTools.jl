@@ -179,6 +179,38 @@
         end
     end
 
+    @testset "a law as a list of power-law terms" begin
+        zip = Dict{String,Any}("v_nom" => [V],
+            "alpha_z" => [0.3], "alpha_i" => [0.45], "alpha_p" => [0.25],
+            "beta_z" => [0.15], "beta_i" => [0.6], "beta_p" => [0.25])
+        cases = (("zip", zip), ("constant_power", Dict{String,Any}()),
+                 ("constant_current", Dict{String,Any}("v_nom" => [V])),
+                 ("exponential", Dict{String,Any}("v_nom" => [V], "gamma_p" => [1.3], "gamma_q" => [2.7])))
+        value(terms, v) = sum(t.coefficient * v^t.exponent for t in terms; init=0.0)
+        for (model, extra) in cases
+            c = only(B.load_components(one_phase(; model, extra)))
+            for full in (true, false), v in (0.9V, V, 1.07V)
+                s = B.load_power(c, v; constant_impedance=full)
+                # One code path for every model reproduces the power.
+                @test value(B.load_law_terms(c.p; constant_impedance=full), v) ≈ real(s) rtol=RTOL_IDENTITY
+                @test value(B.load_law_terms(c.q; constant_impedance=full), v) ≈ imag(s) rtol=RTOL_IDENTITY
+            end
+            exponents = [t.exponent for t in B.load_law_terms(c.p)]
+            @test issorted(exponents) && allunique(exponents)
+        end
+        c = only(B.load_components(one_phase(model="zip", extra=zip)))
+        @test [t.exponent for t in B.load_law_terms(c.p)] == [0.0, 1.0, 2.0]
+        @test [t.exponent for t in B.load_law_terms(c.p; constant_impedance=false)] == [0.0, 1.0]
+        @test B.load_law_terms(c.p)[3].coefficient == c.p.quadratic
+        # Zero terms are left out; a zero law has none.
+        cp = only(B.load_components(one_phase(model="constant_power")))
+        @test B.load_law_terms(cp.p) == [(coefficient = P, exponent = 0.0)]
+        @test isempty(B.load_law_terms(B.LoadVoltageLaw(0.0, 0.0, 0.0, nothing)))
+        ce = only(B.load_components(one_phase(model="exponential",
+            extra=Dict{String,Any}("v_nom" => [V], "gamma_p" => [1.3], "gamma_q" => [2.7]))))
+        @test B.load_law_terms(ce.p) == [ce.p.exponential]
+    end
+
     @testset "placing a component in a nodal matrix" begin
         # A phase-to-neutral coil whose neutral is grounded: the neutral has no
         # row, so the admittance lands on the phase diagonal only.
