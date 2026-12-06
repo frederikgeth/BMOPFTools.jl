@@ -1,0 +1,49 @@
+# Recorded behavior of the benchmark cases. Written by
+# `julia --project=benchmark benchmark/run.jl --update`; do not edit by hand.
+# Structural quantities must match exactly. The iteration count may rise to
+# 1.5 times the recorded value plus 5 before the check fails, because it
+# depends on the solver build; see benchmark/README.md.
+
+
+[case.large]
+analysis_errors = 0
+analysis_warnings = 2
+buses = 401
+opf_constraints = 16416
+opf_iterations = 19
+opf_objective = 4.70697710766442
+opf_status = "LOCALLY_SOLVED"
+opf_variables = 7816
+pf_status = "LOCALLY_SOLVED"
+ybus_nonzeros = 4797
+
+[case.medium]
+analysis_errors = 0
+analysis_warnings = 2
+buses = 101
+opf_constraints = 4116
+opf_iterations = 16
+opf_objective = 1.115531524579771
+opf_status = "LOCALLY_SOLVED"
+opf_variables = 1966
+pf_status = "LOCALLY_SOLVED"
+ybus_nonzeros = 1197
+
+[case.small]
+analysis_errors = 0
+analysis_warnings = 1
+buses = 21
+opf_constraints = 836
+opf_iterations = 15
+opf_objective = 0.2571196923580029
+opf_status = "LOCALLY_SOLVED"
+opf_variables = 406
+pf_status = "LOCALLY_SOLVED"
+ybus_nonzeros = 237
+[environment]
+bmopftools = "0.1.0"
+ipopt = "1.17.1"
+julia = "1.12.6"
+jump = "1.32.1"
+machine = "arm64-apple-darwin24.0.0"
+recorded = "2026-12-06"
