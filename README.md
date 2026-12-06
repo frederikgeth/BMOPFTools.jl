@@ -325,9 +325,10 @@ and retain its upstream license; see the [contribution licensing guidance](CONTR
 
 ### Citation
 
-Include the package version when citing BMOPFTools in scholarly work. Case
-files carry original-source attribution in their headers; cite those sources
-when using specific networks.
+Citation metadata is in [`CITATION.cff`](CITATION.cff); GitHub's **Cite this
+repository** button renders it as APA or BibTeX. Include the package version
+when citing BMOPFTools in scholarly work. Case files carry original-source
+attribution in their headers; cite those sources when using specific networks.
 
 ### Special thanks
 
@@ -429,6 +430,23 @@ registration steps, and outstanding first-release decisions. Julia package
 installation does not install `bin/bmopf` or `bin/bmopf-mcp` into your shell's
 PATH; those launchers are tools for an instantiated checkout.
 
-Codex has assisted with release preparation, fixture relocation, tests, and
-documentation. Maintainers review contributions and own the package's behavior;
-this statement does not certify that the pre-registration human review is complete.
+## Use of generative AI
+
+A substantial part of this package was written with AI coding agents, and this
+section says where and how.
+
+- **Tools.** Anthropic's Claude models through Claude Code, and OpenAI's Codex.
+  Commits made with Claude Code carry a `Co-Authored-By` trailer naming the
+  model; about half of the commits on `main` have one.
+- **Scope.** Source code, tests, fixtures, documentation, and CI configuration
+  all include agent-written material. Codex assisted with release
+  preparation, fixture relocation, tests, and documentation.
+- **Direction.** The maintainers chose the scope, data model, formulations, and
+  public interfaces, and they own the package's behavior.
+- **Verification.** Numerical behavior is checked against evidence the agents
+  did not produce: OpenDSS cross-checks, tests of the specification's
+  equations, and the scientific contracts described in the
+  [validation evidence](https://frederikgeth.github.io/BMOPFTools.jl/dev/validation/).
+- **Review status.** A complete maintainer read-through of the agent-written
+  code is a gate for the first registered release and is not yet finished.
+  This statement does not certify that the review is complete.
