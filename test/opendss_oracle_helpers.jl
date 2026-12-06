@@ -320,6 +320,18 @@ function _cmp_volts(V_ods::Dict, V_bm::Dict;
     @test n > 0
 end
 
+# A test set that keeps its outcome to itself: it notes whether an assertion
+# failed or threw, and reports nothing to the enclosing test set.
+mutable struct _OracleProbe <: Test.AbstractTestSet
+    description::String
+    rejected::Bool
+end
+_OracleProbe(description::AbstractString; kwargs...) = _OracleProbe(description, false)
+Test.record(probe::_OracleProbe, result::Union{Test.Fail,Test.Error}) =
+    (probe.rejected = true; result)
+Test.record(::_OracleProbe, result) = result
+Test.finish(probe::_OracleProbe) = probe
+
 """
     _oracle_rejects(f) -> Bool
 
@@ -328,16 +340,10 @@ or threw. The outcome is not recorded in the enclosing test set, so a test can
 assert that a comparison rejects a defective result.
 """
 function _oracle_rejects(f)
-    probe = Test.DefaultTestSet("oracle probe")
-    Test.push_testset(probe)
-    try
+    probe = Test.@testset _OracleProbe "oracle probe" begin
         Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
-    catch
-        return true
-    finally
-        Test.pop_testset()
     end
-    return any(result -> result isa Union{Test.Fail,Test.Error}, probe.results)
+    return probe.rejected
 end
 
 # ── Network constructors ──────────────────────────────────────────────────────
