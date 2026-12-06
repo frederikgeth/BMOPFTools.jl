@@ -57,6 +57,94 @@ computed during the documentation build rather than copied by hand; numerical
 tables below state assertion targets and tolerances but should still be reviewed
 when the underlying fixtures change.
 
+## [Evidence matrix](@id validation-matrix)
+
+The matrix gives one row per model component and one column per kind of
+evidence. A cell names the test files that carry the evidence. It says what
+kind of evidence exists, not how much; the list below the table names the test
+sets, and the sections after it give the detail.
+
+| Kind | What it is |
+|---|---|
+| Closed form | An expected value derived by hand for a small case. |
+| Equation | An equation of the specification, or a conservation law, recomputed on a solved point by a route independent of the model that produced it. |
+| OpenDSS | Agreement with OpenDSS on the same network. This is comparative evidence between two implementations, not validation against measurements. |
+| Other tool | Agreement with stored results of another tool. |
+| Invariance | A result that must not change under a transformation with a known effect: SI against per unit, a terminal permutation. |
+| Published | Agreement with a value from a paper or a standard. |
+
+In a cell, **gap** means that kind is absent and the reason is given in the
+list below the table; a dash means the kind does not apply or has not been
+attempted.
+
+The matrix is generated from
+[`knowledge/validation_matrix.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/knowledge/validation_matrix.toml).
+`test/validation_matrix_tests.jl` is a reference-integrity check on that file.
+It verifies that every cited test file contains a test set of the cited name,
+that every cited fixture exists and is named in the code of a cited test set,
+that a test set cited as an OpenDSS comparison refers to OpenDSS, and, for the
+entries marked *checked* below, that the stated absolute and relative
+tolerances equal the loosest ones the cited test sets pass to the
+voltage-comparison helpers. It does not verify the scientific claim: whether
+an assertion is the right one, and whether its expected value is independent
+of the code under test, is established by review.
+
+```@eval
+import TOML, Markdown
+using BMOPFTools
+matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
+labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
+    "opendss" => "OpenDSS", "cross_tool" => "Other tool",
+    "invariance" => "Invariance", "published" => "Published")
+kinds = matrix["kinds"]
+short(path) = "`" * replace(basename(path), "_tests.jl" => "") * "`"
+plain(text) = replace(text, "\$" => "\\\$")     # a dollar sign would open math
+io = IOBuffer()
+println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
+println(io, "|---|", repeat("---|", length(kinds)))
+for row in matrix["row"]
+    cells = String[]
+    for kind in kinds
+        found = filter(cell -> cell["kind"] == kind, get(row, "evidence", []))
+        if !isempty(found)
+            push!(cells, join(unique(short(check["test"]) for check in only(found)["check"]), ", "))
+        elseif haskey(get(row, "gaps", Dict()), kind)
+            push!(cells, "**gap**")
+        else
+            push!(cells, "—")
+        end
+    end
+    println(io, "| ", row["component"], " | ", join(cells, " | "), " |")
+end
+println(io)
+println(io, "Test sets, observables, and thresholds per component:")
+println(io)
+for row in matrix["row"]
+    println(io, "- **", row["component"], "**")
+    for cell in get(row, "evidence", [])
+        println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
+        for check in cell["check"]
+            parts = [short(check["test"]) * ": " * join(("`" * name * "`" for name in check["testsets"]), ", ") * ".",
+                     "Compares " * plain(check["observable"]) * " (" * plain(check["unit"]) * ").",
+                     "Threshold: " * plain(check["threshold"]) * (haskey(check, "atol") ? " (checked)." : ".")]
+            fixtures = get(check, "fixtures", String[])
+            isempty(fixtures) || push!(parts, "Fixtures: " *
+                join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
+            println(io, "    - ", join(parts, " "))
+        end
+    end
+    for (kind, reason) in get(row, "gaps", Dict())
+        println(io, "  - *", labels[kind], ", gap.* ", reason)
+    end
+end
+Markdown.parse(String(take!(io)))
+```
+
+A threshold is the one in the assertion. Solver settings such as the Ipopt
+tolerance are not thresholds and are not listed here. The named tolerances are
+defined, with what sets each of them, in `test/tolerances.jl`; see
+[Test tolerances](dev/style_guide.md#Test-tolerances).
+
 ## Feasibility — agreement with OpenDSS
 
 Source: [`test/powerflow_comparison_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/powerflow_comparison_tests.jl)
@@ -199,12 +287,13 @@ concern, so a failure points straight at the responsible component:
 | `pf_zip_1ph`, `pf_zip_3ph`, `pf_zip_delta`, `pf_exp_1ph`, `pf_delta_load` | voltage-dependent load models — ZIP (distinct P/Q fractions), exponential (γ), and delta (line-to-line) connection |
 | `pf_1ph_xfmr`, `pf_yd_xfmr`, `pf_dy_xfmr` | transformer windings/vector groups: YY, Yd, Dy (the split-phase decks are listed below; `pf_center_tap_xfmr` is used by the round-trip harness only) |
 | `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap` | a Dy unit whose **only earth path is its internal neutral impedance** (`rneut`/`xneut` → `r_neutral_to`/`x_neutral_to`, 2 + j1 Ω, with no external grounding reactor), and a Dy unit at a **fixed off-nominal tap** (`taps=` → `tap`). The first is also the oracle for the profiler: OpenDSS solves it, so `analyze` must not report its low-voltage island as unreferenced |
-| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own in the importer). It records an open disagreement at primitive-admittance level and is used by the importer regression tests, not as a voltage oracle |
+| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own rating otherwise). The importer follows OpenDSS: the imported primitive admittance agrees with the OpenDSS one to 1e-6 relative, and the node voltages agree within 2 V or 3e-3 relative (`test/powerio_numerical_tests.jl`) |
 | `pf_combined_3ph_split` | **source-bus angle offset**: one MV source feeding a 3-phase Dy *and* a split-phase center-tap transformer, solved both at the baseline angle and at a non-zero (+17°) source angle (see [Source-angle convention](#Source-angle-convention) below) |
 | `pf_3wdg_nwinding`, `pf_3wdg_nwinding_unbalanced`, `pf_4wdg_nwinding` | **general n-winding** transformer (all-wye), 3- and 4-winding, against OpenDSS's own multi-winding solve — exact ZB leakage (all pairwise reactances, no star approximation), balanced and unbalanced loading, SI and per-unit |
 | `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd` | **n-winding with a DELTA winding** (`Dyn`/`Dyyn`, delta primary): winding count (3/4), neutral grounding (solid vs 0.5 Ω-shunt MV neutral), unbalanced loading, the `solve_pf`/feasibility-OPF paths, and per-unit. The delta coil is line-to-line (`delta_roll = -1` matches OpenDSS's 30° rotation; `r_winding`/`x_sc` on the delta coil base `n_ph·V_LL²/S`) |
 | `pf_center_tap_loaded`, `pf_center_tap_balanced_heavy`, `pf_center_tap_240`, `pf_center_tap_singleleg_pn`, `pf_center_tap_oneleg_extreme` | split-phase **coupled-coil** model under load — leg symmetry on a balanced heavy load, a 240 V phase-to-phase load, a single leg-to-neutral load, and an extreme one-leg load (see [Split-phase transformer depth](#Split-phase-transformer-depth)) |
-| `pf_autotransformer`, `pf_open_delta_reg` | step-voltage regulators / autotransformers and open-delta (ABBC) regulation |
+| `pf_autotransformer` | a single-phase step-voltage regulator (Type B autotransformer) at a fixed tap |
+| `pf_open_delta_reg` | an open-delta (ABBC) regulator bank. **Not an OpenDSS reference**: OpenDSS does not converge on this deck, so its test checks the regulated line-to-line voltages against the taps only (see the note above). The open-delta decks marked † carry the comparison with OpenDSS |
 | `pf_mesh_unequal_ratio` † | a low-voltage **mesh closed across two transformers of unequal ratio**: the circulating current driven by the ratio mismatch, in SI and per-unit — the oracle for one voltage base per galvanic zone. `pf_autotransformer` is re-used the same way with a regulator nameplate voltage pair, which must not rescale the per-unit model |
 | `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |

@@ -33,7 +33,13 @@ For tests and numerical code:
    say what sets it; do not add raw `atol=`/`rtol=` literals (a test counts
    them). An exact comparison with zero is acceptable only for a sentinel (a
    field that is absent or zero by construction), not for a computed quantity.
-3. Keep `test/package_quality_tests.jl` passing (Aqua, ExplicitImports). Do
+3. Record a new kind of evidence for a model component in
+   `knowledge/validation_matrix.toml`. Cite the test sets that carry it, with
+   the observable and the threshold read from the assertions, not from a file
+   header or a test-set name. A test checks that the references resolve and
+   that recorded tolerances match the comparison calls; it cannot check that
+   the claim is true.
+4. Keep `test/package_quality_tests.jl` passing (Aqua, ExplicitImports). Do
    not add a dependency without a `[compat]` entry.
 
 For Git: work on a branch, never commit to `main`, never force-push or rewrite

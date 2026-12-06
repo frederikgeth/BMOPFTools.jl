@@ -57,10 +57,12 @@ _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
+include("validation_matrix_tests.jl")
 include("piecewise_linear_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
+_HAS_JUMP_IPOPT && include("benchmark_baseline_tests.jl")
 
 # Original diagnostic fixture; provenance and intentional defects are documented
 # alongside the data. Each consumer parses its own independent copy.

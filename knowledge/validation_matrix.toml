@@ -1,0 +1,1067 @@
+# Validation matrix: which kind of evidence supports each model component.
+#
+# This file is the source of the matrix on docs/src/validation.md. Every cell
+# cites named test sets, with what each compares, in which unit, and within
+# what threshold. The threshold is the one in the assertion, not a solver
+# setting.
+#
+# test/validation_matrix_tests.jl is a reference-integrity check on this file:
+# the cited test sets and fixtures exist, a fixture is named in the code of a
+# cited test set, a test set cited as an OpenDSS comparison refers to OpenDSS,
+# and a recorded `atol`/`rtol` pair equals the loosest one the cited test sets
+# pass to the voltage-comparison helpers. It does not verify the scientific
+# claim. When you add or change a cell, read the assertions, not the header of
+# the test file.
+#
+# A cell says what kind of evidence exists, not how much. A missing kind is
+# either listed under `gaps` with the reason, or simply not applicable.
+#
+# Evidence kinds
+#   closed_form  an expected value derived by hand for a small case
+#   equation     an equation of the specification, or a conservation law,
+#                recomputed by a route independent of the model that produced
+#                the result
+#   opendss      agreement with OpenDSS on the same network. Comparative
+#                evidence between two implementations, not validation against
+#                measurements
+#   cross_tool   agreement with stored results of another tool
+#   invariance   a result that must not change under a transformation with a
+#                known effect: SI against per unit, a terminal permutation
+#   published    agreement with a value from a paper or standard
+#
+# Fields of a check
+#   test, testsets   the file and the names of its test sets, as written
+#   observable, unit what is compared
+#   threshold        the tolerance of the assertion, in words
+#   atol, rtol       optional; the same threshold as numbers, verified against
+#                    the comparison calls in the cited test sets
+#   fixtures         optional; decks the cited test sets read
+
+schema = "bmopftools.validation_matrix/v2"
+kinds = ["closed_form", "equation", "opendss", "cross_tool", "invariance", "published"]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "line"
+component = "Line: series impedance and shunt, one to four conductors"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A single resistive conductor, three uncoupled conductors, and a line shunt at no load. No closed-form case has reactance or mutual coupling; the OpenDSS comparison carries those."
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = [
+  "T1: single-phase resistive — exact voltage",
+  "T2: 3-phase balanced, decoupled phases",
+  "T8: π-model line shunt — exact to-end voltage",
+]
+observable = "load-bus voltage magnitude against the root of the power-flow quadratic, or the resistive divider"
+unit = "V"
+threshold = "0.01 V absolute"
+
+[[row.evidence]]
+kind = "equation"
+note = "Reported line losses against R·|I|² and X·|I|², recomputed from the reported currents of the same solve."
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = ["LOSS: complex line loss (R+jX) and exact P/Q balance"]
+observable = "active and reactive line loss"
+unit = "W, var"
+threshold = "1e-6 relative"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Unbalanced four-wire loading with a load-scaling sweep, through both the feasibility formulation and the determined power flow; neutral phasors along a two-section feeder, in SI and per unit."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — single-phase 2-wire line",
+  "PF comparison — three-phase 4-wire unbalanced line",
+  "PF comparison — 3-phase line, load-scaling sweep",
+  "PF (solve_pf) comparison — single-phase 2-wire line",
+  "PF (solve_pf) comparison — three-phase 4-wire unbalanced line",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_line.dss",
+  "test/data/pf_comparison/pf_3ph_line.dss",
+]
+
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = ["OpenDSS oracle — neutral phasors under a line angle window"]
+observable = "complex node voltages, neutral included"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = ["test/data/opf_review_oracles/pf_4w_two_section.dss"]
+
+[[row.evidence]]
+kind = "invariance"
+note = "The same single-line network solved in SI and in per unit."
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = ["T12: per_unit=true and per_unit=false agree"]
+observable = "bus voltage magnitude and angle, line current, objective"
+unit = "V, rad, A, $/h"
+threshold = "1e-4 relative on voltage magnitude, 1e-6 rad on angle, 1e-3 relative on the rest"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "line_constants"
+component = "Line constants from conductor data and geometry"
+
+[[row.evidence]]
+kind = "equation"
+note = "The impedance and capacitance formulas of the specification pages, written out again in the test and compared with the compiled matrices. No network is solved."
+
+[[row.evidence.check]]
+test = "test/geometry_spec_equations_tests.jl"
+testsets = [
+  "series impedance: three earth models, 50 and 60 Hz",
+  "concentric-neutral cable: equivalent neutral and reduction",
+  "capacitance: potential coefficients and the two half sections",
+  "capacitance: one conductor, exact and thin-wire",
+]
+observable = "series impedance, shunt susceptance and capacitance matrices per unit length"
+unit = "Ω/m, S/m, F/m"
+threshold = "1e-11 relative or tighter; 1e-6 for the charge-simulation capacitance against the analytic value"
+
+[[row.evidence.check]]
+test = "test/lineconstants_tests.jl"
+testsets = ["shunt capacitance — analytic single conductor and coax"]
+observable = "shunt susceptance of a single conductor and of a coaxial cable"
+unit = "S/m"
+threshold = "1e-12 relative"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Stored OpenDSS matrices for synthetic geometries, with the hash of each input deck checked on load, and a live comparison when OpenDSS is installed. The Deri earth model allows 2 % on resistance for a documented difference in the self term."
+
+[[row.evidence.check]]
+test = "test/lineconstants_tests.jl"
+testsets = [
+  "Synthetic overhead — frozen OpenDSS matrices",
+  "CN cable — synthetic asymmetric spacing",
+  "TS cable — synthetic phase and return",
+  "synthetic overhead — Carson ≡ modified_carson (60 Hz), R/X/C tight",
+]
+observable = "reduced series impedance and shunt susceptance matrices"
+unit = "Ω/mile, μS/mile"
+threshold = "1e-4 relative on overhead impedance, 1e-3 relative on cable impedance and on susceptance"
+
+[row.gaps]
+published = "The former IEEE/Kersting geometry inputs were replaced by synthetic ones for licensing; no published-table comparison remains."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "grounding"
+component = "Neutral grounding: floating, through an impedance, perfect"
+
+[[row.evidence]]
+kind = "opendss"
+note = "A single-phase load whose neutral is floating, earthed through 0.2 Ω, or solidly earthed."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — 1φ load, FREE load-bus neutral",
+  "PF comparison — 1φ load, IMPEDANCE-grounded neutral (Z=0.2Ω)",
+  "PF comparison — 1φ load, PERFECTLY grounded neutral",
+]
+observable = "complex node voltages, neutral included"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_freeneutral.dss",
+  "test/data/pf_comparison/pf_1ph_impedanceneutral.dss",
+  "test/data/pf_comparison/pf_1ph_perfectneutral.dss",
+]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "load"
+component = "Load: constant power, ZIP, exponential; wye and delta"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "Constant power, constant impedance and constant current on a resistive feeder. The exponential model with a non-integer exponent and the delta connection have no closed-form case; the OpenDSS comparison carries those."
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = [
+  "T1: single-phase resistive — exact voltage",
+  "T15: voltage-dependent load models",
+  "PF1: single-phase resistive — exact voltage",
+]
+observable = "load-bus voltage magnitude and delivered power"
+unit = "V, W"
+threshold = "0.01 V absolute; 1e-4 relative on power"
+
+[[row.evidence]]
+kind = "opendss"
+note = "ZIP with distinct active and reactive fractions, exponential, and delta-connected loads."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — single-phase ZIP load (mixed Z/I/P, P and Q)",
+  "PF comparison — single-phase exponential load (gamma_p≠gamma_q)",
+  "PF comparison — three-phase unbalanced ZIP loads (4-wire)",
+  "PF comparison — three-phase delta ZIP load (4-wire)",
+  "PF comparison — three-phase delta load on a 4-wire branch",
+  "PF (solve_pf) comparison — three-phase delta load on a 4-wire branch",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_zip_1ph.dss",
+  "test/data/pf_comparison/pf_exp_1ph.dss",
+  "test/data/pf_comparison/pf_zip_3ph.dss",
+  "test/data/pf_comparison/pf_zip_delta.dss",
+  "test/data/pf_comparison/pf_delta_load.dss",
+]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "capacitor"
+component = "Fixed capacitor bank, wye and delta"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Against the OpenDSS Capacitor element, in SI and per unit."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF (solve_pf) comparison — fixed WYE capacitor (SI & p.u.)",
+  "PF (solve_pf) comparison — fixed DELTA capacitor (SI & p.u.)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_cap_wye.dss",
+  "test/data/pf_comparison/pf_cap_delta.dss",
+]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_two_winding"
+component = "Two-winding transformer: YY, Yd, Dy, fixed tap, neutral impedance"
+
+[[row.evidence]]
+kind = "equation"
+note = "The current-voltage equations of the specification pages, evaluated in the test from the reported voltages and currents of a solved point: ampere-turn balance, the voltage equation, terminal current balance with the no-load shunt, and complex power balance."
+
+[[row.evidence.check]]
+test = "test/transformer_spec_equations_tests.jl"
+testsets = [
+  "single_phase (single_phase.md §4)",
+  "$kind ($kind.md §4)",
+  "power balance (index.md §4)",
+]
+observable = "residual of each page equation"
+unit = "V, A, VA"
+threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load current for current balance"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Node voltages under load for YY, Yd and Dy, a fixed off-nominal tap, an optimized tap, and an internal neutral impedance; and the primitive admittance matrix against the one OpenDSS reports. Decks read through the importer use a wider threshold than hand-built networks."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — single-phase transformer (single_phase YY)",
+  "PF (solve_pf) comparison — single-phase transformer (single_phase YY)",
+  "PF comparison — optimized tap vs OpenDSS (single_phase)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = ["test/data/pf_comparison/pf_1ph_xfmr.dss"]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — wye-delta transformer (wye_delta Yd)",
+  "PF comparison — delta-wye transformer (delta_wye Dy)",
+  "PF comparison — optimized tap vs OpenDSS (delta_wye Dy)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.1 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.1
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_yd_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr.dss",
+]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — from_dss transformer fidelity (single_phase/Yd/Dy)",
+  "PF comparison — from_dss fixed off-nominal tap import (Dy)",
+  "PF comparison — internal winding neutral grounding (rneut/xneut, Dy)",
+  "PF comparison — Yd/Dy fixed tap across the schema band vs OpenDSS",
+]
+observable = "complex node voltages of the imported deck"
+unit = "V"
+threshold = "0.5 V absolute or 3e-3 relative, whichever is larger"
+atol = 0.5
+rtol = 3e-3
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_xfmr.dss",
+  "test/data/pf_comparison/pf_yd_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr_tap.dss",
+  "test/data/pf_comparison/pf_dy_xfmr_rneut.dss",
+]
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = [
+  "OpenDSS nominal transformer bases and excitation (#393, #279)",
+  "Loaded imported OpenDSS states at fixed taps (#393)",
+]
+observable = "primitive admittance matrix; complex node voltages under load"
+unit = "S, V"
+threshold = "1e-11 relative on the matrix; 2e-5 V absolute on node voltages"
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against classic and zone-local per-unit solves across an isolating unit, and across Yd and Dy."
+
+[[row.evidence.check]]
+test = "test/scaling_policy_tests.jl"
+testsets = [
+  "Zone-local per-unit scaling across an isolated transformer",
+  "Zone-local Yd/Dy connection-matrix covariance",
+]
+observable = "bus voltages, source power, losses"
+unit = "V, W"
+threshold = "2e-7 relative on voltage for the single-phase unit; 2e-5 relative for Yd and Dy; 2e-4 relative on losses"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_center_tap"
+component = "Center-tap (split-phase) transformer"
+
+[[row.evidence]]
+kind = "equation"
+note = "Both leg voltage equations, ampere-turn balance and neutral current balance, with and without an internal grounding branch, and at the singular-star data point."
+
+[[row.evidence.check]]
+test = "test/transformer_spec_equations_tests.jl"
+testsets = [
+  "center_tap (center_tap.md §4)",
+  "center_tap neutral grounding (center_tap.md §4)",
+  "center_tap singular star (center_tap.md, lossless limit)",
+]
+observable = "residual of each page equation"
+unit = "V, A"
+threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load current for current balance"
+
+[[row.evidence]]
+kind = "opendss"
+note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. The tolerances are wider than the default for hand-built networks."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — center_tap balanced heavy load (leg symmetry)",
+  "PF comparison — center_tap 240 V phase-to-phase load",
+  "PF comparison — center_tap single-leg phase-to-neutral load",
+  "PF comparison — center_tap extreme single-leg load",
+]
+observable = "complex node voltages; total losses"
+unit = "V, W"
+threshold = "0.3 V absolute or 3e-3 relative, whichever is larger; 3 % on losses"
+atol = 0.3
+rtol = 3e-3
+fixtures = [
+  "test/data/pf_comparison/pf_center_tap_balanced_heavy.dss",
+  "test/data/pf_comparison/pf_center_tap_240.dss",
+  "test/data/pf_comparison/pf_center_tap_singleleg_pn.dss",
+  "test/data/pf_comparison/pf_center_tap_oneleg_extreme.dss",
+]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — loaded center_tap (power-conservation regression)",
+  "PF (feasibility) — combined 3φ Dy + split-phase, source angle 0 (baseline)",
+  "PF (feasibility) — combined 3φ Dy + split-phase, source angle 17° (convention)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.5 V absolute or 2e-3 relative, whichever is larger"
+atol = 0.5
+rtol = 2e-3
+fixtures = [
+  "test/data/pf_comparison/pf_center_tap_loaded.dss",
+  "test/data/pf_comparison/pf_combined_3ph_split.dss",
+]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["Transformer Yprim matches OpenDSS (single_phase, center_tap, Yd, Dy)"]
+observable = "primitive admittance matrix"
+unit = "S"
+threshold = "1e-2 relative"
+fixtures = ["test/data/pf_comparison/pf_center_tap_loaded.dss"]
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against zone-local per unit across the three-port unit."
+
+[[row.evidence.check]]
+test = "test/scaling_policy_tests.jl"
+testsets = ["Zone-local center-tap three-port covariance"]
+observable = "bus voltages, source power, losses"
+unit = "V, W"
+threshold = "2e-6 relative on voltage; 2e-5 relative on losses"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_n_winding"
+component = "n-winding transformer, wye and delta windings"
+
+[[row.evidence]]
+kind = "equation"
+note = "Ampere-turn balance and the referred voltage equations, with the short-circuit impedance matrix built in the test from the winding data; a delta-delta unit with no circulating current."
+
+[[row.evidence.check]]
+test = "test/transformer_spec_equations_tests.jl"
+testsets = [
+  "n_winding (n_winding.md §4)",
+  "n_winding delta-delta (compositions.md §2, edge_cases.md §3)",
+]
+observable = "residual of each page equation"
+unit = "V, A"
+threshold = "1e-8 relative; 1e-7 relative to the terminal current for current balance"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Three and four windings, with and without a delta winding, solid and impedance-grounded neutral, balanced and unbalanced loading, in SI and per unit. A unit with unequal winding ratings agrees with OpenDSS at primitive-admittance level and in node voltages."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF (solve_pf) comparison — 3-winding transformer (n_winding, all-wye)",
+  "PF (solve_pf) comparison — 3-winding transformer, unbalanced loads",
+  "PF (solve_pf) comparison — 4-winding transformer (n_winding, per-unit)",
+  "PF (solve_pf) comparison — 3-winding Dyn (delta primary)",
+  "PF (solve_pf) comparison — 3-winding Dyn, unbalanced loads",
+  "PF (solve_pf) comparison — 4-winding Dyyn (delta primary)",
+  "feasibility OPF comparison — 3-winding Dyn (delta primary)",
+  "PF (solve_pf) comparison — 3-winding Dyn, impedance-grounded MV neutral",
+  "PF (solve_pf) comparison — 3-winding Dyn in per-unit (√3 cancellation)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_3wdg_nwinding.dss",
+  "test/data/pf_comparison/pf_3wdg_nwinding_unbalanced.dss",
+  "test/data/pf_comparison/pf_4wdg_nwinding.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn_unbalanced.dss",
+  "test/data/pf_comparison/pf_4wdg_dyyn.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn_zgnd.dss",
+]
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — from_dss n_winding (native PowerIO export)"]
+observable = "complex node voltages of the imported deck"
+unit = "V"
+threshold = "2.0 V absolute or 3e-3 relative, whichever is larger, on the four-winding unit; the default on the others"
+atol = 2.0
+rtol = 3e-3
+
+[[row.evidence.check]]
+test = "test/powerio_numerical_tests.jl"
+testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
+observable = "primitive admittance matrix; complex node voltages"
+unit = "S, V"
+threshold = "1e-6 relative on the matrix; 2.0 V absolute or 3e-3 relative on node voltages"
+atol = 2.0
+rtol = 3e-3
+fixtures = ["test/data/pf_comparison/pf_3wdg_unequal_kva.dss"]
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against zone-local per unit across the multi-port unit."
+
+[[row.evidence.check]]
+test = "test/scaling_policy_tests.jl"
+testsets = ["Zone-local n-winding multi-port covariance"]
+observable = "bus voltages, winding currents, source power, losses"
+unit = "V, A, W"
+threshold = "3e-6 relative on voltage; 3e-5 relative on losses"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "regulator"
+component = "Autotransformer and open-delta regulator"
+
+[[row.evidence]]
+kind = "equation"
+note = "Ampere-turn balance, the voltage equation with the effective ratio, and the neutral bond or straight-through phase, for both regulator types; a wye bank against the hand ratio."
+
+[[row.evidence.check]]
+test = "test/transformer_spec_equations_tests.jl"
+testsets = [
+  "single_phase_autotransformer (single_phase_autotransformer.md §4)",
+  "open_delta_regulator (open_delta_regulator.md §4)",
+  "wye regulator bank with one neutral bond (single_phase_autotransformer.md)",
+]
+observable = "residual of each page equation; regulated voltage"
+unit = "V, A"
+threshold = "1e-8 relative; 1e-5 V absolute on the straight-through phase"
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — open-delta regulator (ABBC)",
+  "open-delta regulator — galvanic straight-through (common neutral)",
+]
+observable = "regulated line-to-line voltage against the tap; shared-phase voltage across the bank"
+unit = "V"
+threshold = "5e-3 relative on the regulated voltage; 1e-3 V absolute on the shared phase"
+
+[[row.evidence]]
+kind = "opendss"
+note = "A single-phase regulator loaded to about 82 % of rating, with and without a nameplate voltage pair; a mesh closed across unequal ratios; an open-delta bank on a four-wire feeder with an unearthed downstream neutral. The deck pf_open_delta_reg.dss is not a reference: OpenDSS does not converge on it, and its test checks the regulated voltages against the taps (listed under Equation)."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — single-phase autotransformer (Type B regulator)"]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
+
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = [
+  "OpenDSS oracle — regulator nameplate does not rescale per-unit",
+  "OpenDSS oracle — circulating current in an unequal-ratio mesh",
+]
+observable = "complex node voltages, in SI and per unit"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_autotransformer.dss",
+  "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
+]
+
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = ["OpenDSS oracle — explicit neutral path past an open-delta bank"]
+observable = "complex node voltages, neutral included, in SI and per unit"
+unit = "V"
+threshold = "1.0 V absolute or 2e-3 relative, whichever is larger"
+atol = 1.0
+rtol = 2e-3
+fixtures = [
+  "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
+  "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
+]
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against zone-local per unit across a galvanic regulator; a regulator does not change the voltage base."
+
+[[row.evidence.check]]
+test = "test/scaling_policy_tests.jl"
+testsets = ["Zone-local galvanic regulator covariance"]
+observable = "bus voltages, source power, losses"
+unit = "V, W"
+threshold = "2e-5 relative on voltage; 3e-5 relative on losses"
+
+[[row.evidence.check]]
+test = "test/opf_review_regression_tests.jl"
+testsets = ["per-unit: a regulator does not change the voltage base"]
+observable = "bus voltages, per unit against SI"
+unit = "V"
+threshold = "1e-6 relative"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "generator"
+component = "Generator and voltage source: dispatch and ratings"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A forced dispatch, where the bus voltage follows from the net load, and a negative cost that drives the unit to its upper limit."
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = [
+  "T3: forced generator dispatch — exact voltage and cost",
+  "T4: cost-optimal dispatch — negative cost → p_max",
+]
+observable = "bus voltage magnitude, active dispatch, objective"
+unit = "V, W, $/h"
+threshold = "0.01 V absolute; 1 W absolute on dispatch"
+
+[[row.evidence]]
+kind = "opendss"
+note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
+
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = [
+  "OpenDSS oracle — two-terminal DELTA generator is one coil",
+  "OpenDSS oracle — two-terminal DELTA generator rating is order-free",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
+
+[[row.evidence]]
+kind = "cross_tool"
+note = "Stored PowerModelsDistribution results. A regression between implementations, not a certificate of global optimality. The PowerModelsDistribution model of the dispatch cases was produced by this package's own exporter, so an error shared with the exporter would not show."
+
+[[row.evidence.check]]
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "A: v_max binds — Σpg=11.7642 kW, |U|=235 V",
+  "C: v_min binds — Σpg=106.958 kW, |U|=218 V",
+  "E: gen q_max binds — Qg=8 kvar/ph, pg≈0",
+]
+observable = "total generator active and reactive dispatch"
+unit = "kW, kvar"
+threshold = "0.01 kW absolute on totals"
+
+[[row.evidence.check]]
+test = "test/pmd_opf_port_tests.jl"
+testsets = ["4-bus phase drop — Σpg=18.2632 kW, Σqg=9.02334 kvar"]
+observable = "total voltage-source injection of a fixed-load case; load-bus voltage"
+unit = "kW, kvar, pu"
+threshold = "0.01 kW absolute; 1e-4 pu on voltage"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ibr"
+component = "Inverter-based resource: injection, ratings, power factor"
+
+[[row.evidence]]
+kind = "equation"
+note = "The coil and terminal equations of the specification pages on a solved four-wire point, the rating equations at their limits, and the constant-power-factor relation. For the three-leg topology, an oracle built from the fixture data alone, on a three-wire single-bus case."
+
+[[row.evidence.check]]
+test = "test/ibr_spec_equations_tests.jl"
+testsets = [
+  "coil voltage, coil power and terminal currents",
+  "ratings",
+  "constant power factor",
+]
+observable = "coil power, terminal and neutral currents, rating residuals"
+unit = "VA, A"
+threshold = "1e-6 VA and 1e-7 A absolute; 1e-3 absolute at the rating limits"
+
+[[row.evidence.check]]
+test = "test/three_leg_physics_tests.jl"
+testsets = [
+  "balanced/unbalanced SI, PU, bases, source KCL and JSON",
+  "unequal per-pair capability: inside, on and beyond",
+]
+observable = "bus voltages, pair and source currents, power balance; residual of the capability rows at a prescribed point"
+unit = "V, A, VA"
+threshold = "2e-7 scaled absolute with 2e-8 relative on currents; 1e-10 on the scaled row residual"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The intersection of the power-factor line with a reactive bound, on a single bus."
+
+[[row.evidence.check]]
+test = "test/ibr_reactive_limits_tests.jl"
+testsets = [
+  "PF intersects Q bounds across topologies and coordinates",
+  "optional, one-sided, unity-PF and zero-power boundaries",
+]
+observable = "coil power and current"
+unit = "VA, A"
+threshold = "1e-3 VA and 1e-5 A absolute"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Current injection at a pinned dispatch and at a fixed power factor, single-phase and four-leg, with perturbed starting points."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PF comparison — PVSystem IBR, FOUR_LEG (pinned & PF profile)",
+  "PF comparison — PVSystem IBR, FOUR_LEG robust to start perturbations",
+  "PF comparison — PVSystem IBR, SINGLE_PHASE (pinned & PF profile)",
+  "feasibility OPF honors IBRs (regression)",
+]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 1e-3
+fixtures = [
+  "test/data/pf_comparison/pf_pv_1ph.dss",
+  "test/data/pf_comparison/pf_pv_4leg.dss",
+]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ibr_control"
+component = "Inverter control laws: volt-var and volt-watt"
+
+[[row.evidence]]
+kind = "equation"
+note = "The solved point lies on the control curve, with the curve written out again in the test and evaluated at voltages recomputed from the reported phasors. The tight threshold is against the smoothed curve and depends on the test's copy of the smoothing constant; the bound against the exact piecewise curve is looser, a few percent of rating. test/volt_var_watt_tests.jl is not cited: it takes its expected curve value from the engine's own helper."
+
+[[row.evidence.check]]
+test = "test/ibr_spec_equations_tests.jl"
+testsets = [
+  "Volt-VAr on every monitored voltage",
+  "Volt-VAr on a SINGLE_PHASE device",
+  "Volt-Watt caps active power",
+  "smoothing: largest at a breakpoint, negligible away from it",
+]
+observable = "reactive power against the volt-var curve; active power against the volt-watt cap"
+unit = "var, W"
+threshold = "1e-3 var and 1e-2 W absolute against the smoothed curve"
+
+[[row.evidence.check]]
+test = "test/pf_ibr_droop_tests.jl"
+testsets = ["Volt-var and ignored ratings in SI and per-unit"]
+observable = "reactive power against the volt-var curve in the deadband, on the slope and at saturation"
+unit = "var"
+threshold = "1e-3 var absolute"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. The thresholds are much wider than for a plain power flow. The OpenDSS control loop is required to settle before its iteration limit."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "PV droop vs OpenDSS — Volt-var only",
+  "PV droop vs OpenDSS — Volt-watt only",
+  "PV droop vs OpenDSS — combined VV+VW (var priority)",
+  "PV 3φ FOUR_LEG droop vs OpenDSS — Volt-var under unbalance",
+  "PV 3φ FOUR_LEG droop vs OpenDSS — combined VV+VW under unbalance",
+  "PV 3φ FOUR_LEG droop vs OpenDSS — AVERAGE reference (Volt-var)",
+  "PV 3φ FOUR_LEG droop vs OpenDSS — AVERAGE reference (combined VV+VW)",
+]
+observable = "node voltages; active and reactive power per phase"
+unit = "V, W, var"
+threshold = "1.0 V absolute; 60 W and 60 var absolute, on a unit of 10 kW or more"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "dc_network"
+component = "DC network and AC/DC converter"
+
+[[row.evidence]]
+kind = "equation"
+note = "Ohm's law per conductor, current balance at each DC terminal, the converter relation between DC and AC power, and the DC droop function, all recomputed from reported quantities; DC line loss against I²R."
+
+[[row.evidence.check]]
+test = "test/dc_spec_equations_tests.jl"
+testsets = [
+  "monopole with metallic return: Ohm, ports, balance, coupling",
+  "bipole: signed voltages, three ports, resistive grounding",
+  "DC-side control: voltage master, dispatch and droop",
+  "limits",
+]
+observable = "terminal current balance, port power, droop power"
+unit = "A, W"
+threshold = "1e-8 A absolute on current balance; 1e-3 W absolute on droop power against the smoothed curve"
+
+[[row.evidence.check]]
+test = "test/dc_network_tests.jl"
+testsets = [
+  "D1: back-to-back SOP — lossless power conservation",
+  "D2: MVDC tie — DC line loss = I²R",
+]
+observable = "sum of converter powers; DC line loss"
+unit = "W"
+threshold = "1e-3 W absolute on the lossless balance; 1 W absolute on the line loss"
+
+[[row.evidence.check]]
+test = "test/opf_review_regression_tests.jl"
+testsets = ["losses include DC-branch I²R"]
+observable = "reported loss against I²R and against the AC-side balance"
+unit = "W"
+threshold = "1e-3 relative"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "An operating point fixed by a hand-derived balance."
+
+[[row.evidence.check]]
+test = "test/dc_spec_equations_tests.jl"
+testsets = ["an operating point without a regulating converter"]
+observable = "DC current and terminal voltages"
+unit = "A, V"
+threshold = "1e-6 relative"
+
+[[row.evidence]]
+kind = "invariance"
+note = "A DC transfer case in SI and in per unit."
+
+[[row.evidence.check]]
+test = "test/dc_network_tests.jl"
+testsets = ["D4: per_unit reproduces SI on a DC transfer case"]
+observable = "DC voltages and current"
+unit = "V, A"
+threshold = "0.1 V and 0.01 A absolute"
+
+[row.gaps]
+opendss = "No OpenDSS counterpart at snapshot level."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "limits"
+component = "Network limits: voltage, angle, sequence, current, power"
+
+[[row.evidence]]
+kind = "equation"
+note = "Drive the network onto one limit, then recompute the limited quantity from the primal solution. This is done for the neutral current, line apparent power, positive-sequence voltage and device current. Other limits are tested for satisfaction only, and two test sets in test/network_limit_tests.jl are skipped scaffolds; the coverage per limit is tabulated under \"The limit inventory\"."
+
+[[row.evidence.check]]
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-A9: neutral current bound — recompute |Iₙ| = |Σ Iₖ|",
+  "L-SMAX-LINE: apparent-power bound — recompute |S| = vm·cm_fr",
+]
+observable = "neutral current magnitude; line apparent power"
+unit = "A, VA"
+threshold = "0.1 A absolute on a 10 A limit; 5e-3 relative on apparent power"
+
+[[row.evidence.check]]
+test = "test/opf_tests.jl"
+testsets = [
+  "T10: sequence voltage bounds — positive/negative/zero sequence",
+  "T-GEN-IMAX: generator i_max current limit binds",
+  "T-INV5: i_max current limit binds",
+]
+observable = "positive-sequence voltage magnitude; device current magnitude"
+unit = "V, A"
+threshold = "5 V absolute on about 1050 V; 1e-3 relative on current"
+
+[[row.evidence]]
+kind = "cross_tool"
+note = "Bound-constrained optima against stored PowerModelsDistribution results, with the limited quantity recomputed from the phasors. Two further cases in the file, the shunted line current and the transformer rating, assert this package's own optimum where PowerModelsDistribution differs by a few watts, and are not cited."
+
+[[row.evidence.check]]
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "B: line i_max binds — Σpg=17.6243 kW, |I|=25 A",
+  "H1: vpp_max binds — pair (1,2) at 405 V, der_m 27 kW, der_e 9.2675 kW",
+  "D1: branch va_diff binds — Δθ(l1) = −1.7189°, der_m 18 kW, der_e 7.6528 kW",
+  "S2: vneg_max binds — |V₋|=3 V, der_m 3.4101 kW, der_e 2.4158 kW",
+]
+observable = "the limited quantity at its bound; dispatch"
+unit = "A, V, rad, W"
+threshold = "0.01 A and 0.01 V absolute; 1e-4 rad; 10 W per device"
+
+[row.gaps]
+opendss = "OpenDSS is a power-flow engine with no optimization limits, so it cannot exercise a limit constraint."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ybus"
+component = "Nodal admittance: passive, linearized, augmented"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "The bordered solve of an ideal transformer and of a closed switch against the hand solution; element primitives against hand-built matrices."
+
+[[row.evidence.check]]
+test = "test/ybus_augmented_tests.jl"
+testsets = [
+  "ideal single_phase: constraint solution is exact",
+  "closed switch: constrain ≡ alias, w = branch current",
+]
+observable = "node voltages and coupling currents"
+unit = "V, A"
+threshold = "1e-12 relative"
+
+[[row.evidence.check]]
+test = "test/admittance_tests.jl"
+testsets = ["single_phase"]
+observable = "primitive admittance matrix of a single-phase unit, at nominal and off-nominal tap"
+unit = "S"
+threshold = "1e-12 absolute"
+
+[[row.evidence]]
+kind = "opendss"
+note = "The system admittance matrix against the one OpenDSS builds, on load-free decks; node pairs absent from the OpenDSS ordering are skipped. For the linearized matrix, the current residual at the voltages OpenDSS converged to, on loaded decks."
+
+[[row.evidence.check]]
+test = "test/ybus_tests.jl"
+testsets = ["OpenDSS getYsparse parity (passive decks)"]
+observable = "entries of the system admittance matrix"
+unit = "S"
+threshold = "1e-9 S absolute for the line deck; 1e-4 S absolute for the transformer deck"
+fixtures = [
+  "test/data/ybus/passive_line3ph.dss",
+  "test/data/ybus/passive_yd_xfmr.dss",
+]
+
+[[row.evidence.check]]
+test = "test/ybus_linearized_tests.jl"
+testsets = ["power-flow residual at OpenDSS solution"]
+observable = "nodal current residual at the OpenDSS voltages"
+unit = "A"
+threshold = "1e-4 to 1e-2 A absolute, by deck"
+
+[[row.evidence]]
+kind = "published"
+note = "The open-delta regulator primitive against the matrix of Yan et al. (2018), Eq. (11)."
+
+[[row.evidence.check]]
+test = "test/admittance_tests.jl"
+testsets = ["open_delta_regulator — matches paper Eq. (11)"]
+observable = "phase-node block of the primitive admittance matrix"
+unit = "per unit"
+threshold = "1e-10 absolute"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "reduction"
+component = "Network reduction: neutral Kron, bus reduction"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Explicit-neutral Kron reduction on one case: a single line and a single-phase load, neutral solidly earthed at both ends. Bus reduction has no test here; see the gap."
+
+[[row.evidence.check]]
+test = "test/neutral_kron_tests.jl"
+testsets = ["Kron reduction OpenDSSDirect four-wire oracle"]
+observable = "phase node voltages of the reduced network; recovered neutral current"
+unit = "V, A"
+threshold = "1e-3 V absolute; 1e-8 A absolute"
+
+[row.gaps]
+published = "Error-bounded bus reduction is compared with the published Opti-KRON results on the IEEE European LV feeder by scripts/opti_kron_eulv.jl, which needs a commercial solver. The comparison is reported under \"Network reduction evidence\" and does not run in CI."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "conversion"
+component = "OpenDSS import, export, and solution projection"
+
+[[row.evidence]]
+kind = "opendss"
+note = "Round trip: each deck and its regenerated copy, both solved in OpenDSS, which tests the importer and exporter and not this package's solver. Projection: an optimized operating point exported and solved in OpenDSS. Both use a coarse tolerance on purpose. Import semantics: the delta-wye primitive, the neutral voltage and the source clock number against OpenDSS."
+
+[[row.evidence.check]]
+test = "test/roundtrip_fidelity_tests.jl"
+testsets = ["PF cross-check — $(first(splitext(case)))"]
+observable = "complex node voltages, original against regenerated deck"
+unit = "V"
+threshold = "2.0 V absolute or 2e-2 relative, whichever is larger (ORACLE_COARSE_ATOL_V, ORACLE_COARSE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/projection_tests.jl"
+testsets = [
+  "A≈B≈C oracle — $case",
+  "freed-tap snapshot (A≈B≈C)",
+]
+observable = "complex node voltages: optimized point, pinned power flow, OpenDSS"
+unit = "V"
+threshold = "2.0 V absolute or 2e-2 relative, whichever is larger (ORACLE_COARSE_ATOL_V, ORACLE_COARSE_RTOL)"
+
+[[row.evidence.check]]
+test = "test/opendss_semantics_tests.jl"
+testsets = ["OpenDSS reference preservation and qualified reporting"]
+observable = "delta-wye primitive admittance; low-voltage neutral voltage; source clock number"
+unit = "S, V"
+threshold = "1e-6 relative on the matrix; 2e-3 V absolute; exact on the clock number"
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — Queensland isolated SWER feeder (from_dss)"]
+observable = "complex node voltages of an imported feeder"
+unit = "V"
+threshold = "0.3 V absolute or 3e-3 relative, whichever is larger"
+atol = 0.3
+rtol = 3e-3
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "scaling"
+component = "Per-unit scaling and unit bases"
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against classic and zone-local per-unit solves. The seeded unit-base serialization suite is not cited: it tests the metadata checker and scales no quantity."
+
+[[row.evidence.check]]
+test = "test/scaling_policy_tests.jl"
+testsets = [
+  "Zone-local per-unit scaling across an isolated transformer",
+  "Zone-local n-winding multi-port covariance",
+]
+observable = "bus voltages, source power, losses, objective"
+unit = "V, W"
+threshold = "2e-7 to 3e-6 relative on voltage; 3e-5 relative on losses"
+
+[[row.evidence.check]]
+test = "test/opf_review_regression_tests.jl"
+testsets = [
+  "per-unit: unequal-ratio transformer mesh keeps its circulating current",
+  "an open switch does not join voltage-base zones",
+]
+observable = "circulating current, losses, bus voltages, per unit against SI"
+unit = "A, W, V"
+threshold = "1e-5 relative"
+
+[row.gaps]
+opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."
