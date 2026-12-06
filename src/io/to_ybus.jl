@@ -831,6 +831,31 @@ end
 # stamped per leg via the connection-aware coil incidence P: a WYE coil maps to
 # its phase-neutral pair, a DELTA coil to its phase-phase pair (so delta windings
 # couple phase nodes). The optional no-load shunt is stamped across winding 2 (OpenDSS convention).
+"""
+    nwinding_yprim(xfmr; config=_DEFAULT_CONFIG, shunt_only=false) -> (nodes, Y)
+
+Build the primitive admittance matrix of one `n_winding` transformer.
+
+`nodes` lists the `(bus, terminal)` pairs in the row and column order of `Y`,
+and `Y` is the complex nodal admittance in siemens. Windings may be `WYE` or
+`DELTA` in any combination. The leakage is exact for any number of windings:
+the pairwise short-circuit impedances form the OpenDSS-style `ZB` matrix
+referred to winding 1, which is inverted and referred back to each winding by
+its turns ratio. A no-load shunt, when present, is stamped across winding 2,
+following the OpenDSS convention.
+
+This is the `n_winding` counterpart of [`transformer_yprim`](@ref), which
+covers the two-winding subtypes.
+
+With `shunt_only=true` only the no-load shunt is stamped and the series
+leakage is left to the caller.
+
+Throws an `ArgumentError` when the transformer lies outside the supported
+domain (for example fewer than two windings or a non-finite field). It also
+throws when the leakage is too small to have a finite admittance form and
+`shunt_only` is `false`; use [`ybus_augmented`](@ref), which carries such a
+transformer as an ideal coupling.
+"""
 function nwinding_yprim(xfmr::Dict{String,Any}; config=_DEFAULT_CONFIG, shunt_only::Bool=false)
     _validate_nw_ybus_domain(xfmr)
     shunt_only || _require_finite_xfmr_primitive(xfmr, "n_winding", config)

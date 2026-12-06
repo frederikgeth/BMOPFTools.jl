@@ -6,7 +6,10 @@
         :OpfScaling, :OpfDiagnosticSchema,
         :opf_coordinate_bases, :opf_diagnostic_schema,
     ))
-    @test all(name ∉ public_names for name in (
+    # The policy types and their accessors are supported API that is kept out
+    # of the exported namespace; test/public_api.toml records which of them are
+    # declared `public`.
+    @test all(!Base.isexported(BMOPFTools, name) for name in (
         :AbstractOpfScalingPolicy,
         :SIUnitsScaling,
         :ClassicPerUnitScaling,

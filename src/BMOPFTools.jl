@@ -3403,4 +3403,20 @@ cold re-solve. Remaining keywords are passed to `JuMP.optimize!`.
 function resolve_opf! end
 export resolve_opf!
 
+# Public names that are deliberately not exported: supported API, reached as
+# `BMOPFTools.name` or imported explicitly. Julia 1.11 introduced the `public`
+# keyword; on the Julia 1.10 floor this statement does not parse, so it is
+# evaluated from a string there and skipped. The list is checked against
+# `test/public_api.toml`.
+VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
+    public AbstractOpfScalingPolicy, SIUnitsScaling, ClassicPerUnitScaling,
+        ConsistentPerUnitScaling, ZonePerUnitScaling,
+        opf_scaling_policy, opf_scaling_policy_data,
+        opf_ac_coordinate_bases, opf_dc_coordinate_bases,
+        register_opf_constraint!,
+        OpfSemanticBlock, register_opf_semantic_block!, opf_semantic_blocks,
+        nwinding_yprim, migrate, powerio_version, voltage_zone_summary,
+        render_terminal, render_markdown, render_json, render_solution_markdown
+    """))
+
 end # module BMOPFTools

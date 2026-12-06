@@ -54,6 +54,7 @@ end
 
 _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
+include("public_api_tests.jl")
 include("piecewise_linear_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")

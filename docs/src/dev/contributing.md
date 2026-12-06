@@ -82,8 +82,9 @@ A pull request that adds an analysis pass, a conversion fix, or an OPF feature
 should include:
 
 - **Tests** under `test/` (add the file to `test/runtests.jl`).
-- **A docstring** on every exported symbol — CI fails otherwise
-  (`checkdocs = :exports`).
+- **A docstring** on every exported or public name — CI fails otherwise
+  (`checkdocs = :public`). Record a new or removed name in
+  `test/public_api.toml`.
 - **A `findings.md` row** if you introduce a new finding code, with its trigger
   and rationale, followed by `python3 scripts/generate_finding_registry.py --write`
   (the registry is generated from that page). Finding codes are a stable,

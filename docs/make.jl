@@ -237,7 +237,7 @@ makedocs(
             ],
         ],
     ],
-    checkdocs = :exports,   # every exported symbol must have a docstring (no suppression)
+    checkdocs = :public,    # every exported or public name must be in the manual (no suppression)
 )
 
 # @example writes reports at the build root. Keep raw download links relative to
