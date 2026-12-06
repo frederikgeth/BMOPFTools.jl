@@ -68,7 +68,8 @@ two-terminal `SINGLE_PHASE` load has one.
 
 Obtain components with [`load_components`](@ref). Evaluate them with
 [`load_power`](@ref) and [`load_admittance`](@ref), read a law as a list of
-terms with [`load_law_terms`](@ref), and place components in a nodal
+terms with [`load_law_terms`](@ref), take the voltage across a component from
+a solution with [`load_voltage`](@ref), and place components in a nodal
 matrix with [`load_node_indices`](@ref) or [`stamp_load_admittance!`](@ref).
 """
 struct LoadComponent
@@ -235,6 +236,27 @@ function load_law_terms(law::LoadVoltageLaw; constant_impedance::Bool=true)
     constant_impedance && !iszero(law.quadratic) &&
         push!(terms, (coefficient = law.quadratic, exponent = 2.0))
     terms
+end
+
+"""
+    load_voltage(component, voltages) -> Number
+
+The voltage across `component`, from its positive to its negative terminal,
+given `voltages`, a dictionary from `(bus, terminal)` to the voltage of that
+node. Its magnitude is the argument [`load_power`](@ref) expects:
+
+    load_power(component, abs(load_voltage(component, voltages)))
+
+A terminal that has no entry counts as zero volts: the return of a coil that
+names no return terminal, or a perfectly grounded terminal left out of the
+dictionary. Both are at the earth reference.
+"""
+function load_voltage(component::LoadComponent, voltages::AbstractDict)
+    earth = zero(valtype(voltages))
+    positive = get(voltages, component.positive, earth)
+    negative = component.negative === nothing ? earth :
+        get(voltages, component.negative, earth)
+    positive - negative
 end
 
 """

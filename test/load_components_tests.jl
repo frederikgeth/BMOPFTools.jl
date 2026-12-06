@@ -214,6 +214,29 @@
             (coefficient = 0.0, exponent = 1.3))))
     end
 
+    @testset "the voltage across a component" begin
+        c = only(B.load_components(one_phase(model="constant_impedance",
+            extra=Dict{String,Any}("v_nom" => [V]))))
+        va, vn = 236.0 - 3.0im, 1.5 + 0.5im
+        # Both terminals live: the difference, positive minus negative.
+        @test B.load_voltage(c, Dict(("b", "a") => va, ("b", "n") => vn)) == va - vn
+        # A grounded terminal left out of the dictionary is at zero volts.
+        @test B.load_voltage(c, Dict(("b", "a") => va)) == va
+        @test B.load_voltage(c, Dict(("b", "n") => vn)) == -vn
+        # A coil with no return terminal returns to earth.
+        earth_return = B.LoadComponent(c.load_id, c.index, c.model, c.configuration,
+            c.positive, nothing, c.p_nominal, c.q_nominal, c.v_nominal, c.p, c.q)
+        @test B.load_voltage(earth_return, Dict(("b", "a") => va, ("b", "n") => vn)) == va
+        # Its magnitude is what load_power takes, and the type follows the dictionary.
+        volts = Dict(("b", "a") => complex(V), ("b", "n") => 0.0im)
+        @test B.load_power(c, abs(B.load_voltage(c, volts))) ≈ S rtol=RTOL_IDENTITY
+        @test B.load_voltage(c, Dict(("b", "a") => 230.0)) === 230.0
+        # The node list of the linearized matrix omits the grounded neutral.
+        net = one_phase(model="constant_impedance", extra=Dict{String,Any}("v_nom" => [V]))
+        lin = ybus_linearized(net)
+        @test B.load_voltage(c, Dict(node => complex(V) for node in lin.nodes)) == V
+    end
+
     @testset "placing a component in a nodal matrix" begin
         # A phase-to-neutral coil whose neutral is grounded: the neutral has no
         # row, so the admittance lands on the phase diagonal only.

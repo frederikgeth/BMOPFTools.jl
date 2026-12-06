@@ -272,6 +272,7 @@ public = [
     "load_law_terms",
     "load_node_indices",
     "load_power",
+    "load_voltage",
     "migrate",
     "nwinding_yprim",
     "opf_ac_coordinate_bases",

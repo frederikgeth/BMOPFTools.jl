@@ -11,10 +11,11 @@ Initial General release candidate. Registration has not yet been requested.
   exponential term). `load_power(component, voltage)` evaluates the power and
   `load_admittance(component)` gives the constant-impedance part as an
   admittance; `load_law_terms(law)` reads any law as a list of power-law
-  terms; `load_node_indices` and `stamp_load_admittance!` place a component
+  terms; `load_voltage` gives the voltage across a component from a
+  dictionary of node voltages; `load_node_indices` and `stamp_load_admittance!` place a component
   in a nodal matrix. These are the components `ybus_linearized` and
   the OPF load constraints already use; downstream tools no longer need the
-  internal sub-load helpers. The eight names are public and not exported.
+  internal sub-load helpers. The nine names are public and not exported.
 - Public API surface: 21 documented names that are supported but not exported
   are now declared `public` (Julia 1.11 and later) and listed on the API
   reference with the `BMOPFTools.` prefix: the OPF scaling policies

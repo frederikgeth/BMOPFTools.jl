@@ -169,6 +169,7 @@ BMOPFTools.LoadVoltageLaw
 BMOPFTools.load_power
 BMOPFTools.load_admittance
 BMOPFTools.load_law_terms
+BMOPFTools.load_voltage
 BMOPFTools.load_node_indices
 BMOPFTools.stamp_load_admittance!
 ```
