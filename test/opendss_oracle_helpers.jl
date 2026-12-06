@@ -18,6 +18,27 @@ const _PF_CMP_DIR = joinpath(@__DIR__, "data", "pf_comparison")
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 """
+    _ods_require_converged(context; controls=false)
+
+Stop unless the OpenDSS solution just computed converged. A non-converged
+iterate is not a reference solution, so every reader below calls this after it
+loads or re-solves a circuit. With `controls=true` the control loop must also
+have settled before its iteration limit: an InvControl that is still moving
+when OpenDSS gives up leaves voltages and powers that satisfy no control law.
+"""
+function _ods_require_converged(context::AbstractString; controls::Bool=false)
+    solution = OpenDSSDirect.Solution
+    solution.Converged() || error(
+        "OpenDSS did not converge on $context " *
+        "($(solution.Iterations()) iterations); not a valid oracle")
+    controls || return nothing
+    solution.ControlIterations() < solution.MaxControlIterations() || error(
+        "The OpenDSS control loop did not settle on $context " *
+        "($(solution.ControlIterations()) control iterations, the limit); not a valid oracle")
+    return nothing
+end
+
+"""
     _ods_volts(dss_path) -> Dict{String, ComplexF64}
 
 Load and solve the DSS file with OpenDSS.  Returns a dict mapping every
@@ -26,10 +47,7 @@ non-earth node name (e.g. `"src.1"`, `"lb.4"`) to its complex voltage in V.
 function _ods_volts(dss_path::String)::Dict{String,ComplexF64}
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    # A non-converged OpenDSS iterate is not a reference solution.
-    OpenDSSDirect.Solution.Converged() || error(
-        "OpenDSS did not converge on $(basename(dss_path)) " *
-        "($(OpenDSSDirect.Solution.Iterations()) iterations); not a valid oracle")
+    _ods_require_converged(basename(dss_path))
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
     return Dict(n => v for (n, v) in zip(names, volts))
@@ -43,6 +61,7 @@ Load and solve the DSS file; return total circuit losses in watts.
 function _ods_losses_W(dss_path::String)::Float64
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
+    _ods_require_converged(basename(dss_path))
     return real(Circuit.Losses())
 end
 
@@ -59,6 +78,7 @@ function _ods_volts_loadmult(dss_path::String, mult::Real)::Dict{String,ComplexF
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Set LoadMult=$mult")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at LoadMult=$mult")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
     return Dict(n => v for (n, v) in zip(names, volts))
@@ -78,6 +98,7 @@ function _ods_volts_angle(dss_path::String, deg::Real)::Dict{String,ComplexF64}
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Edit Vsource.source angle=$deg")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at source angle $(deg)°")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
     return Dict(n => v for (n, v) in zip(names, volts))
@@ -217,6 +238,7 @@ the bus). The injected power is therefore `-powers[k]`.
 function _ods_pv(dss_path::String)
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
+    _ods_require_converged(basename(dss_path))
     volts = Dict(n => v for (n, v) in
                  zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
@@ -244,27 +266,40 @@ function _bmopf_volts_opf(net::Dict{String,Any}; per_unit=true)
 end
 
 """
-    _cmp_volts(V_ods, V_bm; label="", atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
+    _cmp_volts(V_ods, V_bm; label="", atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+               absent=String[])
 
-Assert that every node present in both dicts agrees within tolerance.
+Assert that every OpenDSS node agrees with the BMOPF result within tolerance.
 Nodes with |V_ref| < 1e-4 V (effectively the earth reference) are skipped.
 At least one node must be compared.
 
+Every other OpenDSS node must be present in `V_bm`. A node the result lacks is
+a failure, not a skip: a lost load terminal or a dropped neutral would
+otherwise pass unnoticed. Name in `absent` the nodes the BMOPF network does
+not model on purpose, and say why at the call. A node listed in `absent` that
+the result does contain is also a failure, so the list cannot go stale.
+
 Default tolerances are the named OpenDSS power-flow tolerances of
-test/tolerances.jl, empirically grounded (see the test header). atol=0.3 binds
-the ~240 V line/load nodes and sits ~3.4x above the worst observed phase-node
-error (≈0.088 V, 4-wire neutral cases). rtol=1e-3 is NOT tightened: the binding
-case is the transformer LV side (Yd/Dy ≈7e-4 relative, only ~1.4x of margin), with
-the 4-wire neutral cases at ~2.7x. Per-unit and SI solves give identical voltages,
-so the limiting factor is the network model, not solver scaling.
+test/tolerances.jl, empirically grounded (see the header of
+powerflow_comparison_tests.jl). atol=0.3 binds the ~240 V line/load nodes and
+sits ~3.4x above the worst observed phase-node error (≈0.088 V, 4-wire neutral
+cases). rtol=1e-3 is NOT tightened: the binding case is the transformer LV
+side (Yd/Dy ≈7e-4 relative, only ~1.4x of margin), with the 4-wire neutral
+cases at ~2.7x. Per-unit and SI solves give identical voltages, so the
+limiting factor is the network model, not solver scaling.
 """
 function _cmp_volts(V_ods::Dict, V_bm::Dict;
                     label::String="", atol::Float64=ORACLE_PF_ATOL_V,
-                    rtol::Float64=ORACLE_PF_RTOL)
+                    rtol::Float64=ORACLE_PF_RTOL,
+                    absent::AbstractVector{<:AbstractString}=String[])
     n = 0
+    missing_nodes = String[]
     for (node, V_ref) in V_ods
-        haskey(V_bm, node)   || continue
         abs(V_ref) < 1e-4    && continue
+        if !haskey(V_bm, node)
+            node in absent || push!(missing_nodes, String(node))
+            continue
+        end
         V_calc = V_bm[node]
         ok = isapprox(V_calc, V_ref; atol=atol, rtol=rtol)
         if !ok
@@ -276,7 +311,39 @@ function _cmp_volts(V_ods::Dict, V_bm::Dict;
         @test ok
         n += 1
     end
+    isempty(missing_nodes) ||
+        @warn "$(label)OpenDSS nodes absent from the BMOPF result" nodes = sort!(missing_nodes)
+    @test isempty(missing_nodes)
+    stale = sort!([String(node) for node in absent if haskey(V_bm, node)])
+    isempty(stale) || @warn "$(label)nodes listed as absent are present" nodes = stale
+    @test isempty(stale)
     @test n > 0
+end
+
+# A test set that keeps its outcome to itself: it notes whether an assertion
+# failed or threw, and reports nothing to the enclosing test set.
+mutable struct _OracleProbe <: Test.AbstractTestSet
+    description::String
+    rejected::Bool
+end
+_OracleProbe(description::AbstractString; kwargs...) = _OracleProbe(description, false)
+Test.record(probe::_OracleProbe, result::Union{Test.Fail,Test.Error}) =
+    (probe.rejected = true; result)
+Test.record(::_OracleProbe, result) = result
+Test.finish(probe::_OracleProbe) = probe
+
+"""
+    _oracle_rejects(f) -> Bool
+
+Run `f` in a test set of its own and report whether any assertion in it failed
+or threw. The outcome is not recorded in the enclosing test set, so a test can
+assert that a comparison rejects a defective result.
+"""
+function _oracle_rejects(f)
+    probe = Test.@testset _OracleProbe "oracle probe" begin
+        Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+    end
+    return probe.rejected
 end
 
 # ── Network constructors ──────────────────────────────────────────────────────
@@ -1261,6 +1328,7 @@ function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
     for c in cmds
         OpenDSSDirect.dss(c)
     end
+    _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
     volts = Dict(n => v for (n, v) in
                  zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
@@ -1363,6 +1431,7 @@ function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
     for c in cmds
         OpenDSSDirect.dss(c)
     end
+    _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
     d = Dict(n => v for (n, v) in
              zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
     P = zeros(3); Q = zeros(3)
@@ -1459,6 +1528,7 @@ function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
     for c in cmds
         OpenDSSDirect.dss(c)
     end
+    _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
     d = Dict(n => v for (n, v) in
              zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")

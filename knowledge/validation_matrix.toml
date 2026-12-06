@@ -779,7 +779,7 @@ threshold = "1e-3 var absolute"
 
 [[row.evidence]]
 kind = "opendss"
-note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. The thresholds are much wider than for a plain power flow, and the convergence of the OpenDSS control loop is not asserted."
+note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. The thresholds are much wider than for a plain power flow. The OpenDSS control loop is required to settle before its iteration limit."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
