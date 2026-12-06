@@ -29,9 +29,10 @@ For tests and numerical code:
    OpenDSS cross-check, a closed-form case, a published value, or a
    conservation law. Never paste the implementation's output in as the
    expected result.
-2. State tolerances deliberately and say why when one is loose. An exact
-   comparison with zero is acceptable only for a sentinel (a field that is
-   absent or zero by construction), not for a computed quantity.
+2. Take tolerances from `test/tolerances.jl`, or name a local constant and
+   say what sets it; do not add raw `atol=`/`rtol=` literals (a test counts
+   them). An exact comparison with zero is acceptable only for a sentinel (a
+   field that is absent or zero by construction), not for a computed quantity.
 3. Keep `test/package_quality_tests.jl` passing (Aqua, ExplicitImports). Do
    not add a dependency without a `[compat]` entry.
 
@@ -59,6 +60,13 @@ Where things live:
 - `knowledge/`, `generated/`, `schemas/`, `recipes/` executable metadata and
   its generated export; `scripts/` generators and gates; `bin/` CLI and MCP
   launchers.
+
+Run one part of the suite while developing; the full suite is the gate:
+
+```bash
+julia --project=test --startup-file=no test/run_selected.jl --list
+julia --project=test --startup-file=no test/run_selected.jl opf_warm_start "IBR element"
+```
 
 Primary gates:
 

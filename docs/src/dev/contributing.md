@@ -121,7 +121,8 @@ From the package root:
 # full test suite (power-flow comparison tests are skipped when OpenDSSDirect is absent)
 julia --project=test --startup-file=no test/runtests.jl
 
-# one part of the suite: patterns match test-set names and included file names
+# one part of the suite: patterns match test-set names and included file names.
+# The setup (imports, helpers) of the other test files is still evaluated.
 julia --project=test --startup-file=no test/run_selected.jl --list
 julia --project=test --startup-file=no test/run_selected.jl opf_warm_start "IBR element"
 

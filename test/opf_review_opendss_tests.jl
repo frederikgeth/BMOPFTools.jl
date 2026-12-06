@@ -1,8 +1,8 @@
 # OpenDSS oracles for the November 2026 OPF engine review.
 #
-# Included from runtests.jl after powerflow_comparison_tests.jl (whose helpers
-# `_ods_volts`, `_cmp_volts`, `_net_3ph_line`, `_net_autotransformer`, and
-# `_net_1ph_xfmr` it reuses). Requires JuMP, Ipopt, and OpenDSSDirect.
+# Included from runtests.jl after `opendss_oracle_helpers.jl`, which provides
+# `_ods_volts`, `_cmp_volts` and the hand-built networks reused here. Requires
+# JuMP, Ipopt, and OpenDSSDirect.
 #
 # `opf_review_regression_tests.jl` pins the same defects with internal
 # oracles (per-unit against SI, power balance). Those cannot catch an error
