@@ -77,6 +77,11 @@ For code or analysis changes:
   code under test: an OpenDSS cross-check, a closed-form case, a published
   value, or a conservation law. Do not paste the implementation's own output
   in as the expected result.
+- When a test adds a new kind of evidence for a model component (a closed
+  form, an OpenDSS comparison, an invariance), record it in
+  `knowledge/validation_matrix.toml`, citing the test sets, the observable and
+  the threshold as the assertions state them; the validation page is generated
+  from it.
 - Use a named tolerance from `test/tolerances.jl`, or name a local constant
   and say what sets it. A test fails when the count of raw `atol=`/`rtol=`
   literals rises; see the style guide's section on test tolerances.
