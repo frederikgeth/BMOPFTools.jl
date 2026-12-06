@@ -83,8 +83,8 @@ For code or analysis changes:
   the threshold as the assertions state them; the validation page is generated
   from it.
 - Use a named tolerance from `test/tolerances.jl`, or name a local constant
-  and say what sets it. The count of raw `atol=`/`rtol=` literals is checked
-  and may only go down; see the style guide's section on test tolerances.
+  and say what sets it. A test fails when the count of raw `atol=`/`rtol=`
+  literals rises; see the style guide's section on test tolerances.
 - You may use AI coding tools. You must have read and be able to explain every
   line you submit, and the maintainer reads every diff before merging; an
   agent's summary of a change is not a review.

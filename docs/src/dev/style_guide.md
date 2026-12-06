@@ -84,9 +84,11 @@ guidelines.
 
 A tolerance states what kind of evidence a test is. Named tolerances live in
 `test/tolerances.jl`; use them, or name a local constant and say in a comment
-what sets it. `test/tolerance_policy_tests.jl` counts the raw `atol=<number>`
-and `rtol=<number>` arguments left in the suite, and that count may only go
-down.
+what sets it. `test/tolerance_policy_tests.jl` counts, in the parsed code, the
+`atol` and `rtol` arguments still given as a bare number, and fails when that
+count rises. The count is a tripwire against drift, not a judgment: it does not
+see a literal that is first bound to a local name, and it cannot tell whether
+a tolerance is justified. That is decided in review, against the table below.
 
 | Kind of evidence | Tolerance | What sets it |
 |---|---|---|
