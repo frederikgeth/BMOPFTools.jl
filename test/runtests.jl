@@ -4114,6 +4114,7 @@ include("mcp_execution_tests.jl")
         if !_HAS_JUMP_IPOPT || !_HAS_ODS
             @test_skip "Requires JuMP, Ipopt, and OpenDSSDirect"
         else
+            include("opendss_oracle_helpers.jl")
             include("powerflow_comparison_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")

@@ -19,6 +19,12 @@
 # matching `include` or nested test set is kept with only its matching parts,
 # so gates such as "skip when JuMP is missing" still apply.
 #
+# Test files share helpers: one file may call a function, or rely on an
+# import, that an earlier file brought in. So a test file that matches no
+# pattern is not skipped altogether. Its setup is still evaluated, under the
+# same gates: its imports and its top-level definitions, without its test sets
+# and without any loop or block that contains tests.
+#
 # The full suite (`test/runtests.jl`) remains the gate for a pull request. A
 # selected run can miss an interaction between test sets.
 
@@ -52,24 +58,90 @@ function _testset_name(ex)
     return ""
 end
 
+_is_test_macro(ex) = ex isa Expr && ex.head === :macrocall &&
+    ex.args[1] isa Symbol && startswith(String(ex.args[1]), "@test")
+
+_contains_tests(ex) = _is_test_macro(ex) || _include_file(ex) !== nothing ||
+    (ex isa Expr && any(_contains_tests, ex.args))
+
+# `include(SelectiveRun.setup_only, "name_tests.jl")`: evaluate the setup of
+# a test file that was not selected.
+_setup_include(file) = Expr(:call, :include, :(SelectiveRun.setup_only), file)
+
+# What is left of an unselected test set: the test files it includes, each
+# reduced to its setup, under the conditions that guard them.
+function _include_skeleton(ex)
+    file = _include_file(ex)
+    file === nothing || return _setup_include(file)
+    ex isa Expr || return nothing
+    if _is_macro(ex, Symbol("@testset"))
+        return _include_skeleton(ex.args[end])
+    elseif ex.head === :block || ex.head === :toplevel
+        kept = filter(!isnothing, map(_include_skeleton, ex.args))
+        return isempty(kept) ? nothing : Expr(ex.head, kept...)
+    elseif ex.head === :&& || ex.head === :||
+        last = _include_skeleton(ex.args[end])
+        return last === nothing ? nothing : Expr(ex.head, ex.args[1:end-1]..., last)
+    elseif ex.head === :if || ex.head === :elseif
+        branches = map(_include_skeleton, ex.args[2:end])
+        all(isnothing, branches) && return nothing
+        return Expr(ex.head, ex.args[1],
+                    (b === nothing ? Expr(:block) : b for b in branches)...)
+    end
+    return nothing
+end
+
+"""
+    setup_only(ex)
+
+The setup part of one top-level expression of a test file, for use as
+`include(setup_only, file)`. Imports, definitions and other statements are
+kept. A test set, a test macro, and a loop or `let` block that contains tests
+are removed; a conditional keeps its condition and the setup of its branches.
+An included test file is in turn reduced to its setup.
+"""
+function setup_only(ex)
+    file = _include_file(ex)
+    file === nothing || return _setup_include(file)
+    ex isa Expr || return ex
+    _is_macro(ex, Symbol("@testset")) && return _include_skeleton(ex.args[end])
+    _is_test_macro(ex) && return nothing
+    if ex.head === :block || ex.head === :toplevel
+        return Expr(ex.head, filter(!isnothing, map(setup_only, ex.args))...)
+    elseif ex.head === :&& || ex.head === :||
+        _contains_tests(ex.args[end]) || return ex
+        last = setup_only(ex.args[end])
+        return last === nothing ? nothing : Expr(ex.head, ex.args[1:end-1]..., last)
+    elseif ex.head === :if || ex.head === :elseif
+        _contains_tests(ex) || return ex
+        branches = map(setup_only, ex.args[2:end])
+        return Expr(ex.head, ex.args[1],
+                    (b === nothing ? Expr(:block) : b for b in branches)...)
+    elseif ex.head in (:for, :while, :let, :try)
+        return _contains_tests(ex) ? nothing : ex
+    end
+    return ex
+end
+
 """
     prune(ex, patterns) -> (pruned, selected)
 
 Remove from `ex` every test set and `include` that matches none of `patterns`.
 `selected` counts the selectable units that were kept. A statement that is
 neither a test set nor an `include` is setup: it is returned unchanged with a
-count of zero, and its container decides whether it survives.
+count of zero, and its container decides whether it survives. An unselected
+test file is replaced by an include of its setup (see [`setup_only`](@ref)).
 """
 function prune(ex, patterns)
     file = _include_file(ex)
     if file !== nothing
-        return _matches(file, patterns) ? (ex, 1) : (nothing, 0)
+        return _matches(file, patterns) ? (ex, 1) : (_setup_include(file), 0)
     end
     ex isa Expr || return (ex, 0)
     if _is_macro(ex, Symbol("@testset"))
         _matches(_testset_name(ex), patterns) && return (ex, 1)
         body, selected = prune(ex.args[end], patterns)
-        selected == 0 && return (nothing, 0)
+        selected == 0 && return (_include_skeleton(ex.args[end]), 0)
         return (Expr(:macrocall, ex.args[1:end-1]..., body), selected)
     elseif ex.head === :block || ex.head === :toplevel
         kept = Any[]
@@ -85,7 +157,7 @@ function prune(ex, patterns)
         # `condition && include("file.jl")`
         _is_selectable(ex.args[end]) || return (ex, 0)
         pruned, selected = prune(ex.args[end], patterns)
-        selected == 0 && return (nothing, 0)
+        pruned === nothing && return (nothing, 0)
         return (Expr(ex.head, ex.args[1:end-1]..., pruned), selected)
     elseif ex.head === :if || ex.head === :elseif
         _contains_selectable(ex) || return (ex, 0)
@@ -96,7 +168,7 @@ function prune(ex, patterns)
             total += selected
             push!(args, pruned === nothing ? Expr(:block) : pruned)
         end
-        total == 0 && return (nothing, 0)
+        total == 0 && return (_include_skeleton(ex), 0)
         return (Expr(ex.head, args...), total)
     end
     return (ex, 0)

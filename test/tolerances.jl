@@ -68,7 +68,9 @@ const ORACLE_COARSE_RTOL = 0.02
 # --- Ratchet ----------------------------------------------------------------
 
 """
-Number of raw `atol=<number>` and `rtol=<number>` arguments left in the test
-suite, checked by test/tolerance_policy_tests.jl. It may only go down.
+Number of `atol` and `rtol` arguments given as a bare number in the test
+suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
+test fails when the count rises above this; lower it when literals are
+replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1179
+const RAW_TOLERANCE_LITERALS = 1156
