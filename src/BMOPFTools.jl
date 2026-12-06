@@ -940,6 +940,7 @@ include("io/to_ybus.jl")
 include("io/ybus.jl")
 include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
+include("io/load_components.jl")
 include("io/ybus_augmented.jl")
 
 include("lineconstants/wire.jl")
@@ -3421,6 +3422,8 @@ VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
         register_opf_constraint!,
         OpfSemanticBlock, register_opf_semantic_block!, opf_semantic_blocks,
         nwinding_yprim, migrate, powerio_version, voltage_zone_summary,
+        LoadComponent, LoadVoltageLaw, load_components, load_power, load_admittance,
+        load_law_terms, load_voltage, load_node_indices, stamp_load_admittance!,
         render_terminal, render_markdown, render_json, render_solution_markdown
     """))
 
