@@ -85,8 +85,8 @@ book-owned; package changes must preserve the ARCHITECTURE.md boundaries.
   The General registry asks that a maintainer fully understand generated code
   and that substantial AI contributions be disclosed in the README. The README
   section "Use of generative AI" makes that disclosure and says the review is
-  unfinished; remove that caveat only when the module-by-module review tracked
-  in `ROADMAP.md` is complete.
+  unfinished; remove that caveat only when the module-by-module review of
+  `src/` and `ext/` is complete.
 - Review the bundled schema's differences from upstream and record the agreed
   supported snapshot. The fingerprint is evidence of identity, not approval.
 - Review the synthetic fixture provenance and CC BY 4.0 scope in

@@ -7,8 +7,7 @@
 # on the BMOPFOpfExt extension.
 #
 # The stricter ExplicitImports checks (no implicit imports, no use of other
-# packages' non-public names) do not pass yet and are tracked in ROADMAP.md
-# rather than asserted here.
+# packages' non-public names) do not pass yet and are not asserted here.
 
 using Aqua
 using ExplicitImports
