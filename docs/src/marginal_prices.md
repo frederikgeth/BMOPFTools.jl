@@ -1,0 +1,125 @@
+# [Marginal prices](@id marginal-prices)
+
+## What does a solved OPF say about the value of power?
+
+What does one more kilowatt-hour cost the system when it is drawn by a
+single-phase load on phase a, by a load connected between two phases, or by a
+delta-connected device? [`opf_marginal_prices`](@ref) answers that for every
+device coil of a solved OPF, and for any terminal pair you name. It reads the
+duals the solver already returned, so it makes no extra solve.
+
+In a transmission model this quantity is the locational marginal price, and it
+is the dual of a nodal power balance. The multiconductor OPF differs in two
+ways:
+
+- Kirchhoff's current law is written in **current**, so its dual is a price of
+  current, not of power.
+- A device draws power **between two terminals** of a bus (phase to neutral,
+  phase to phase), not from a node to ground.
+
+Both are handled by pricing power on a terminal pair, called a port here.
+
+**Prerequisites:** [Optimal power flow](opf.md) and
+[Extending the OPF model](differentiable_extensions.md) for the staged API.
+
+## The port price
+
+Let ``\mu_k`` be the complex dual of the real and imaginary KCL rows at
+terminal ``k`` of a bus, and ``U_k`` the terminal voltage. The price of active
+and reactive power withdrawn across the port between terminals ``a`` and ``b``
+is
+
+```math
+\pi_P + j\,\pi_Q = \left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
+```
+
+Earth has ``\mu = 0`` and ``U = 0``, so a port to earth is the per-phase nodal
+price of a three-wire model. A phase-to-neutral port, a phase-to-phase port and
+each coil of a delta device are the same expression with different terminals.
+
+The expression is the stationarity condition of a device current, so it equals
+the dual of the device's own `P = Re(U I*)` row wherever the model has one.
+`opf_marginal_prices` checks that agreement for constant-power loads and
+reports the largest mismatch.
+
+Three consequences are worth knowing before reading a report:
+
+- **Phases differ.** In an unbalanced feeder the three phase-to-neutral prices
+  at one bus are different numbers, and one of them can be negative.
+- **Phase to neutral is not phase to earth.** With a floating neutral the two
+  ports have different voltages and different prices.
+- **A port needs a voltage.** A price divides by the port voltage. A
+  neutral-to-earth port sits at a few volts and has no usable price; the
+  report marks it `indeterminate` instead of returning a large number.
+
+## Usage
+
+```julia
+using BMOPFTools, JuMP, Ipopt
+
+ctx = build_opf_model(net)
+optimize_opf!(ctx)
+report = opf_marginal_prices(ctx)
+
+report.status                       # :assessed, :inapplicable or :indeterminate
+for port in report.port_prices
+    println(port.component_type, " ", port.component_id, " coil ", port.coil,
+            " ", port.terminal_from, "-", something(port.terminal_to, "earth"),
+            ": ", port.active_price, " per kWh, ",
+            port.reactive_price, " per kvarh")
+end
+```
+
+Add probe ports to price a terminal pair that carries no device:
+
+```julia
+report = opf_marginal_prices(ctx;
+    ports=[("bus7", "b", "c"), ("bus7", "a", nothing)])   # nothing is earth
+```
+
+The one-call form writes the same content to the result dictionary:
+
+```julia
+result = solve_opf(net; marginal_prices=true)
+result["marginal_prices"]["port"]
+```
+
+## Reading the report
+
+| Field | Meaning |
+|---|---|
+| `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. |
+| `port_prices` | One [`OpfPortPrice`](@ref) per device coil and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
+| `settlement` | Payments by withdrawing ports, revenues of injecting ports, and their difference, per hour. |
+| `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
+| `findings` | [`PRICE` Finding codes](findings.md). |
+
+Prices carry the unit of the objective. With the default generation-cost
+objective they are currency per kWh. With a loss objective they are watts of
+loss per kW delivered. A composed or regularized objective raises
+`I.PRICE.OBJECTIVE_NOT_PURE_COST` so the unit is never assumed.
+
+The settlement difference is reported, not asserted to be positive. Prices
+from a local solution of a nonconvex problem do not guarantee that payments
+cover revenues.
+
+## When prices are not reported
+
+| Status | Condition |
+|---|---|
+| `inapplicable` | The model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. No prices are returned. |
+| `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
+| port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
+
+A vanishing multiplier on an active limit means the price of an increase and
+the price of a decrease differ. The report says so; it does not choose one.
+
+## Scope
+
+- Prices are local: they describe the solution the solver returned.
+- The price is that of power delivered across the port. For a
+  voltage-dependent load this is not the sensitivity to its nominal demand.
+- Device coils built by a custom device builder are not listed; price them
+  with a probe port.
+- DC network ports and a decomposition into energy, loss and limit components
+  are not provided.

@@ -54,6 +54,7 @@ Markdown file, pass a path to [`render_solution`](@ref):
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
 | `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model |
 | `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, multipliers, in working units |
+| `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)`: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
 

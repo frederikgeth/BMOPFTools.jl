@@ -597,6 +597,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 smax, pf_coeffs, pf_sign, min_pf,
                 vv, vw, p_avail_per, relu_ops, softplus)
 
+            _record_port!(ctx, :ibr, inv_id, 1, bus, t_ph, t_ref, cri[(inv_id,1)], cii[(inv_id,1)], -1)
             _kcl_add!(kcl_r, kcl_i, bus, t_ph,   cri[(inv_id,1)],  cii[(inv_id,1)])
             _kcl_add!(kcl_r, kcl_i, bus, t_ref,  -cri[(inv_id,1)], -cii[(inv_id,1)])
 
@@ -631,6 +632,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     :ibr_current_thermal, (String(inv_id), idx),
                     _soc_norm!(model, cri[(inv_id,idx)], cii[(inv_id,idx)], imax[idx]))
 
+                _record_port!(ctx, :ibr, inv_id, idx, bus, t_ph, t_n, cri[(inv_id,idx)], cii[(inv_id,idx)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_ph,  cri[(inv_id,idx)],  cii[(inv_id,idx)])
                 t_n !== nothing &&
                     _kcl_add!(kcl_r, kcl_i, bus, t_n, -cri[(inv_id,idx)], -cii[(inv_id,idx)])
@@ -690,6 +692,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     smax, pf_coeffs, pf_sign, min_pf,
                     nothing, nothing, p_avail_per, relu_ops, softplus)
 
+                _record_port!(ctx, :ibr, inv_id, k, bus, t_pos, t_neg, cri[(inv_id,k)], cii[(inv_id,k)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_pos,  cri[(inv_id,k)],  cii[(inv_id,k)])
                 _kcl_add!(kcl_r, kcl_i, bus, t_neg, -cri[(inv_id,k)], -cii[(inv_id,k)])
             end

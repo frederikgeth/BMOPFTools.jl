@@ -2623,6 +2623,118 @@ function opf_dual end
 function opf_objective_value end
 
 """
+    OpfPortPrice
+
+Marginal price of power across one terminal pair (a port) of a solved OPF.
+
+- `component_type`, `component_id`, `coil` — owning device coil, or `:probe`
+  for a caller-requested port.
+- `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
+  is earth.
+- `status` — `:assessed` or `:indeterminate` (port voltage too small).
+- `active_price`, `reactive_price` — marginal objective change per kWh and per
+  kvarh withdrawn across the port; `nothing` when indeterminate.
+- `voltage` — port voltage magnitude in volts.
+- `active_power`, `reactive_power` — solved power withdrawn across the port in
+  W and var (negative for an injecting device; zero for a probe).
+- `row_mismatch` — absolute difference between the price and the dual of the
+  device's own registered power row, where one exists; otherwise `nothing`.
+"""
+struct OpfPortPrice
+    component_type::Symbol
+    component_id::String
+    coil::Int
+    bus::String
+    terminal_from::String
+    terminal_to::Union{String,Nothing}
+    status::Symbol
+    active_price::Union{Float64,Nothing}
+    reactive_price::Union{Float64,Nothing}
+    voltage::Float64
+    active_power::Float64
+    reactive_power::Float64
+    row_mismatch::Union{Float64,Nothing}
+end
+
+"""
+    OpfMarginalPriceReport
+
+Result of [`opf_marginal_prices`](@ref).
+
+- `status` — `:assessed`, `:inapplicable`, or `:indeterminate`; `reason` says
+  why when it is not `:assessed`.
+- `termination_status` — solver status the prices were read at.
+- `objective_kind` — `:generation_cost`, `:composed`, or `:custom`. Prices are
+  in the objective's own unit per kWh; they are currency only for a cost
+  objective.
+- `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
+  units per hour per ampere withdrawn. This is the primitive; port prices are
+  derived from it.
+- `port_prices` — one [`OpfPortPrice`](@ref) per device coil and probe port.
+- `settlement` — `"payments"`, `"revenues"`, and `"surplus"` in objective
+  units per hour, summed over assessed device ports.
+- `self_checks` — numerical evidence: largest device-row mismatch, largest
+  dual on a grounded terminal, and counts.
+- `findings` — stable `PRICE` Finding codes.
+
+A report that is `:inapplicable` carries no prices. A report that is
+`:indeterminate` carries the prices that were read together with the Finding
+that explains why they should not be relied on.
+"""
+struct OpfMarginalPriceReport
+    status::Symbol
+    reason::String
+    termination_status::String
+    objective_kind::Symbol
+    node_duals::Dict{Tuple{String,String},ComplexF64}
+    port_prices::Vector{OpfPortPrice}
+    settlement::Dict{String,Float64}
+    self_checks::Dict{String,Any}
+    findings::Vector{Finding}
+end
+
+"""
+    opf_marginal_prices(ctx; ports=:devices, min_port_voltage=0.1,
+        active_tolerance=1e-7, dual_tolerance=1e-7,
+        self_check_tolerance=1e-6) -> OpfMarginalPriceReport
+
+Marginal prices of active and reactive power for a solved multiconductor OPF,
+read from the duals of the Kirchhoff current law rows. No extra solve is made.
+
+The price of power withdrawn across a port between terminals `a` and `b` of one
+bus is
+
+    π_P + j π_Q = conj((μ_a − μ_b) / (U_a − U_b))
+
+with `μ` the complex KCL dual and `U` the terminal voltage. Earth has `μ = 0`
+and `U = 0`. The same expression covers phase-to-neutral, phase-to-phase,
+delta, and phase-to-earth connections.
+
+# Keywords
+- `ports` — `:devices` prices every load, generator, IBR, and voltage-source
+  coil. A vector of `(bus, terminal_a, terminal_b)` tuples adds probe ports;
+  `terminal_b = nothing` is earth.
+- `min_port_voltage` — a port whose voltage magnitude is below this fraction of
+  the largest terminal voltage at its bus is `:indeterminate`. A price divides
+  by the port voltage, so a neutral-to-earth port has no usable price.
+- `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
+  [`opf_differentiability_report`](@ref).
+- `self_check_tolerance` — relative tolerance on the device-row cross-check.
+
+# Applicability
+The report is `:inapplicable` when the model is not solved to a locally optimal
+point, has no duals, has no objective, or has discrete variables. It is
+`:indeterminate` when the status is only almost-optimal, an active inequality
+has a vanishing multiplier, a blocking differentiability annotation is
+declared, or a self-check fails. Prices describe the selected local solution
+of a nonconvex problem.
+
+Call after `enforce_kcl!` and a solve. `solve_opf(...; marginal_prices=true)`
+writes the same content to `result["marginal_prices"]`.
+"""
+function opf_marginal_prices end
+
+"""
     OpfObjectiveTerm(name, expr; weight=1.0, units=:dimensionless, purpose="")
 
 One named, weighted contribution to a composed OPF objective.
@@ -3129,6 +3241,7 @@ export set_opf_objective!
 export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
 export opf_constraint_slack, opf_dual, opf_objective_value
+export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
 export register_opf_differentiability_annotation!
 export opf_differentiability_annotations

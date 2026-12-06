@@ -174,6 +174,7 @@ function _add_source_constraints!(model, net, vars, kcl_r, kcl_i;
                     end
                 end
 
+                _record_port!(constraint_context, :voltage_source, sid, idx, bus, t_ph, t_n, cr_src[(sid,idx)], ci_src[(sid,idx)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_ph,  cr_src[(sid,idx)],  ci_src[(sid,idx)])
                 if t_n !== nothing
                     _kcl_add!(kcl_r, kcl_i, bus, t_n, -cr_src[(sid,idx)], -ci_src[(sid,idx)])

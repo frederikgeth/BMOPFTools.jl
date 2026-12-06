@@ -133,6 +133,7 @@ include("profile.jl")
 include("per_unit.jl")
 include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
+include("marginal_prices.jl")
 include("feasibility_opf.jl")
 include("pf.jl")
 include("opti_kron.jl")
@@ -150,7 +151,8 @@ end
         per_unit=true, s_base=1e6, scaling_policy=nothing,
         volt_var_watt_eps=2e-3, softplus=:user_defined,
         build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
-        model_hook!=nothing, solution_hook!=nothing) -> Dict
+        model_hook!=nothing, solution_hook!=nothing,
+        marginal_prices=false) -> Dict
 
 Four-wire rectangular current-voltage (IVR-EN) OPF on a BMOPF network dict.
 Minimizes the generation-cost rate subject to the network physics and every
@@ -177,6 +179,9 @@ migration records.
 - `model_hook!(ctx)` — called after the standard model is built and before KCL
   is enforced; `solution_hook!(ctx, result)` — called after the solve, before
   results are converted to SI.
+- `marginal_prices` — when `true`, write the marginal prices of power across
+  every device coil to `result["marginal_prices"]`, read from the KCL duals as
+  in [`opf_marginal_prices`](@ref).
 
 # Formulation
 - Voltage variables `vr`/`vi` at every bus terminal, neutral included. A neutral
@@ -214,10 +219,11 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                verbose::Bool=false,
                                solver_options=(),
                                model_hook!::Union{Function,Nothing}=nothing,
-                               solution_hook!::Union{Function,Nothing}=nothing)
+                               solution_hook!::Union{Function,Nothing}=nothing,
+                               marginal_prices::Bool=false)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
-                     problem=:opf,
+                     problem=:opf, marginal_prices,
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,
