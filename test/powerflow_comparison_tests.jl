@@ -33,6 +33,29 @@
 # The readers, the comparison and the network builders used below live in
 # `opendss_oracle_helpers.jl`, which `runtests.jl` includes first.
 
+@testset "the voltage comparison rejects an incomplete or wrong result" begin
+    reference = Dict("src.1" => 240.0 + 0im, "lb.1" => 236.0 - 2im,
+                     "lb.4" => 1.5 + 0.5im, "lb.0" => 0.0 + 0im)
+    result = Dict(node => v for (node, v) in reference if node != "lb.0")
+    @test !_oracle_rejects(() -> _cmp_volts(reference, result))
+    # A result that lost a terminal is rejected, whichever terminal it is.
+    for lost in ("lb.1", "lb.4")
+        partial = filter(((node, _),) -> node != lost, result)
+        @test _oracle_rejects(() -> _cmp_volts(reference, partial))
+        # ... unless the call says the network does not model that node.
+        @test !_oracle_rejects(() -> _cmp_volts(reference, partial; absent=[lost]))
+    end
+    # An exclusion for a node the result does contain is stale, and rejected.
+    @test _oracle_rejects(() -> _cmp_volts(reference, result; absent=["lb.4"]))
+    # A node outside the tolerance is rejected; one inside it is not.
+    off = merge(result, Dict("lb.1" => result["lb.1"] + 1.0))
+    near = merge(result, Dict("lb.1" => result["lb.1"] + 0.1))
+    @test _oracle_rejects(() -> _cmp_volts(reference, off))
+    @test !_oracle_rejects(() -> _cmp_volts(reference, near))
+    # Nothing to compare is rejected.
+    @test _oracle_rejects(() -> _cmp_volts(Dict("lb.0" => 0.0 + 0im), result))
+end
+
 @testset "PF comparison — single-phase 2-wire line" begin
     path = joinpath(_PF_CMP_DIR, "pf_1ph_line.dss")
     V_ods          = _ods_volts(path)
@@ -1608,6 +1631,7 @@ function _ods_volts_tap(dss_path::String, xfname::String, wdg::Int, tapval::Real
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Edit Transformer.$xfname wdg=$wdg tap=$tapval")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at tap $tapval")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
     return Dict(n => v for (n, v) in zip(names, volts))
@@ -1624,6 +1648,7 @@ function _ods_losses_tap(dss_path::String, xfname::String, wdg::Int, tapval::Rea
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Edit Transformer.$xfname wdg=$wdg tap=$tapval")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at tap $tapval")
     return real(Circuit.Losses())
 end
 
