@@ -2628,12 +2628,19 @@ function opf_objective_value end
 Marginal price of power across one terminal pair (a port) of a solved OPF.
 
 - `component_type`, `component_id`, `coil` — owning device coil, or `:probe`
-  for a caller-requested port.
+  for a caller-requested port. `:dc_load`, `:dc_source` and `:dc_converter`
+  are ports of the DC network, and `bus` is then a `dc_bus`.
 - `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
   is earth.
 - `status` — `:assessed` or `:indeterminate` (port voltage too small).
 - `active_price`, `reactive_price` — marginal objective change per kWh and per
-  kvarh withdrawn across the port; `nothing` when indeterminate.
+  kvarh of power delivered across the port; `nothing` when indeterminate. A DC
+  port has no `reactive_price`.
+- `nominal_active_price`, `nominal_reactive_price` — for a load coil, the
+  marginal objective change per kWh and per kvarh of **nominal** demand
+  (`p_nom`, `q_nom`). It equals the delivered-power price for a constant-power
+  load, and that price times the share of the nominal power drawn at the solved
+  voltage for a voltage-dependent load. `nothing` for any other port.
 - `voltage` — port voltage magnitude in volts.
 - `active_power`, `reactive_power` — solved power withdrawn across the port in
   W and var (negative for an injecting device; zero for a probe).
@@ -2650,6 +2657,8 @@ struct OpfPortPrice
     status::Symbol
     active_price::Union{Float64,Nothing}
     reactive_price::Union{Float64,Nothing}
+    nominal_active_price::Union{Float64,Nothing}
+    nominal_reactive_price::Union{Float64,Nothing}
     voltage::Float64
     active_power::Float64
     reactive_power::Float64
@@ -2670,7 +2679,10 @@ Result of [`opf_marginal_prices`](@ref).
 - `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
   units per hour per ampere withdrawn. This is the primitive; port prices are
   derived from it.
-- `port_prices` — one [`OpfPortPrice`](@ref) per device coil and probe port.
+- `dc_node_duals` — `(dc_bus, terminal) => μ`, the real KCL dual of the DC
+  network in the same unit.
+- `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
+  probe port.
 - `settlement` — `"payments"`, `"revenues"`, and `"surplus"` in objective
   units per hour, summed over assessed device ports.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
@@ -2687,6 +2699,7 @@ struct OpfMarginalPriceReport
     termination_status::String
     objective_kind::Symbol
     node_duals::Dict{Tuple{String,String},ComplexF64}
+    dc_node_duals::Dict{Tuple{String,String},Float64}
     port_prices::Vector{OpfPortPrice}
     settlement::Dict{String,Float64}
     self_checks::Dict{String,Any}
@@ -2712,7 +2725,7 @@ delta, and phase-to-earth connections.
 
 # Keywords
 - `ports` — `:devices` prices every load, generator, IBR, and voltage-source
-  coil. A vector of `(bus, terminal_a, terminal_b)` tuples adds probe ports;
+  coil, and every load, source, and converter port of the DC network. A vector of `(bus, terminal_a, terminal_b)` tuples adds probe ports;
   `terminal_b = nothing` is earth.
 - `min_port_voltage` — a port whose voltage magnitude is below this fraction of
   the largest terminal voltage at its bus is `:indeterminate`. A price divides

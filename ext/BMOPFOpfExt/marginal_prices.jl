@@ -34,6 +34,9 @@ struct _DevicePort
     # +1: the coil current flows from `terminal_from` to `terminal_to` through
     # the device (a load). −1: the device injects at `terminal_from`.
     withdrawal_sign::Int
+    # `:ac`, or `:dc` for a port of the DC network: `bus` is then a `dc_bus`,
+    # `cr` is the port current and `ci` is unused.
+    domain::Symbol
 end
 
 # A builder called without a context (a bare model, as in unit tests) has
@@ -41,13 +44,14 @@ end
 _record_port!(::Nothing, args...) = nothing
 
 function _record_port!(ctx, kind::Symbol, id, coil::Integer, bus, terminal_from,
-                       terminal_to, cr, ci, withdrawal_sign::Integer)
+                       terminal_to, cr, ci, withdrawal_sign::Integer;
+                       domain::Symbol=:ac)
     ledger = get!(() -> Dict{Tuple{Symbol,String,Int},_DevicePort}(),
                   ctx.extension_state, _PORT_LEDGER_KEY)
     ledger[(kind, String(id), Int(coil))] = _DevicePort(
         kind, String(id), Int(coil), String(bus), String(terminal_from),
         terminal_to === nothing ? nothing : String(terminal_to),
-        cr, ci, Int(withdrawal_sign))
+        cr, ci, Int(withdrawal_sign), domain)
     return nothing
 end
 
@@ -56,6 +60,26 @@ end
 const _PORT_POWER_ROWS = Dict{Symbol,Tuple{Symbol,Symbol}}(
     :load => (:load_power_real, :load_power_imag),
 )
+# No such check is made for generators and IBRs: their cost is written on the
+# same coil current, so the dual of an IBR power-link row is the port price
+# less the device's own cost, and a current limit on the coil shifts it again.
+
+# Ratio of a load coil's delivered power to its nominal power at the solved
+# voltage, as (active, reactive). The voltage laws are linear in the nominal
+# power, so the ratio is the law of a unit load. `voltage` is in the working
+# unit of the context's network.
+function _load_nominal_ratio(ctx::OpfContext, id::String, coil::Int, voltage::Float64)
+    load = ctx.net["load"][id]
+    get(load, "model", "constant_power") == "constant_power" && return (1.0, 1.0)
+    unit = copy(load)
+    unit["p_nom"] = ones(length(load["p_nom"]))
+    unit["q_nom"] = ones(length(load["q_nom"]))
+    net = copy(ctx.net)
+    net["load"] = Dict{String,Any}(id => unit)
+    component = BMOPFTools.load_components(net, id)[coil]
+    power = BMOPFTools.load_power(component, voltage)
+    return (real(power), imag(power))
+end
 
 const _PRICE_SECTION = :marginal_prices
 
@@ -78,7 +102,8 @@ function _inapplicable_price_report(status, objective_kind, reason)
         detail=Dict{String,Any}("termination_status" => string(status)))
     return BMOPFTools.OpfMarginalPriceReport(
         :inapplicable, reason, string(status), objective_kind,
-        Dict{Tuple{String,String},ComplexF64}(), BMOPFTools.OpfPortPrice[],
+        Dict{Tuple{String,String},ComplexF64}(),
+        Dict{Tuple{String,String},Float64}(), BMOPFTools.OpfPortPrice[],
         Dict{String,Float64}(), Dict{String,Any}(), [finding])
 end
 
@@ -153,6 +178,25 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             (abs(voltage(bus, t)) for t in terminals); init=0.0)
     end
 
+    # DC network: one real KCL dual and one signed voltage per (dc_bus, terminal).
+    v_dc = get(ctx.vars, :v_dc, Dict())
+    dc_bases(bus) = BMOPFTools.opf_dc_coordinate_bases(ctx, bus)
+    dc_node_duals = Dict{Tuple{String,String},Float64}()
+    for key in keys(get(ctx.vars, :kcl_dc, Dict()))
+        row = get(ctx.objects,
+            BMOPFTools.OpfModelKey(:constraint, :kcl_dc, key), nothing)
+        row === nothing && continue
+        dc_node_duals[(String(key[1]), String(key[2]))] =
+            sense_sign * JuMP.dual(row) / dc_bases(key[1]).current
+    end
+    dc_voltage(bus, terminal) = haskey(v_dc, (bus, terminal)) ?
+        JuMP.value(v_dc[(bus, terminal)]) * dc_bases(bus).voltage : 0.0
+    dc_bus_reference = Dict{String,Float64}()
+    for (bus, terminal) in keys(v_dc)
+        dc_bus_reference[bus] = max(get(dc_bus_reference, bus, 0.0),
+                                    abs(dc_voltage(bus, terminal)))
+    end
+
     findings = BMOPFTools.Finding[]
     port_prices = BMOPFTools.OpfPortPrice[]
     max_row_mismatch = 0.0
@@ -160,6 +204,36 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     row_mismatches = Tuple{String,Float64}[]
     payments = 0.0
     revenues = 0.0
+
+    function small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q)
+        push!(findings, _price_finding(BMOPFTools.WARNING,
+            "W.PRICE.PORT_VOLTAGE_TOO_SMALL",
+            "Port $(t_from)-$(something(t_to, "earth")) at bus '$bus' has " *
+            "a voltage too small to carry a price.";
+            component_type=kind, component_id=id,
+            detail=Dict{String,Any}("bus" => bus, "terminal_from" => t_from,
+                "terminal_to" => t_to, "coil" => coil,
+                "port_voltage" => abs(u), "bus_reference_voltage" => reference,
+                "min_port_voltage" => Float64(min_port_voltage))))
+        push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
+            t_from, t_to, :indeterminate, nothing, nothing, nothing, nothing,
+            abs(u), p, q, nothing))
+        return
+    end
+
+    function settle!(device, value)
+        device === nothing && return
+        device.withdrawal_sign > 0 ? (payments += value) : (revenues -= value)
+        return
+    end
+
+    function check_row!(label, price, row_price)
+        mismatch = abs(price - row_price)
+        row_checks += 1
+        max_row_mismatch = max(max_row_mismatch, mismatch)
+        push!(row_mismatches, (label, mismatch))
+        return mismatch
+    end
 
     function price_port(kind, id, coil, bus, t_from, t_to, device)
         u = voltage(bus, t_from) - (t_to === nothing ? 0.0 : voltage(bus, t_to))
@@ -174,21 +248,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             p = real(s); q = imag(s)
         end
         reference = get(bus_reference, bus, 0.0)
-        if !(abs(u) > min_port_voltage * reference) || reference == 0.0
-            push!(findings, _price_finding(BMOPFTools.WARNING,
-                "W.PRICE.PORT_VOLTAGE_TOO_SMALL",
-                "Port $(t_from)-$(something(t_to, "earth")) at bus '$bus' has " *
-                "a voltage too small to carry a price.";
-                component_type=kind, component_id=id,
-                detail=Dict{String,Any}("bus" => bus, "terminal_from" => t_from,
-                    "terminal_to" => t_to, "coil" => coil,
-                    "port_voltage" => abs(u), "bus_reference_voltage" => reference,
-                    "min_port_voltage" => Float64(min_port_voltage))))
-            push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
-                t_from, t_to, :indeterminate, nothing, nothing, abs(u), p, q,
-                nothing))
-            return
-        end
+        (abs(u) > min_port_voltage * reference && reference > 0.0) ||
+            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q)
         # Objective units per hour per W, then per kWh.
         price = 1000.0 * conj(mu / u)
         mismatch = nothing
@@ -198,20 +259,47 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             key_q = BMOPFTools.OpfModelKey(:constraint, rows[2], (id, coil))
             if haskey(ctx.objects, key_p) && haskey(ctx.objects, key_q)
                 scale = 1000.0 * sense_sign / power_scale(bus)
-                row_price = scale * complex(JuMP.dual(ctx.objects[key_p]),
-                                            JuMP.dual(ctx.objects[key_q]))
-                mismatch = abs(price - row_price)
-                row_checks += 1
-                max_row_mismatch = max(max_row_mismatch, mismatch)
-                push!(row_mismatches, ("$kind/$id/$coil", mismatch))
+                mismatch = check_row!("$kind/$id/$coil", price,
+                    scale * complex(JuMP.dual(ctx.objects[key_p]),
+                                    JuMP.dual(ctx.objects[key_q])))
             end
         end
-        if device !== nothing
-            value = (real(price) * p + imag(price) * q) / 1000.0
-            device.withdrawal_sign > 0 ? (payments += value) : (revenues -= value)
+        # A load's nominal demand is worth its delivered-power price times the
+        # share of the nominal power that the load draws at this voltage.
+        nominal_p = nothing; nominal_q = nothing
+        if kind == :load
+            ratio = _load_nominal_ratio(ctx, id, coil, abs(u) / voltage_scale(bus))
+            nominal_p = real(price) * ratio[1]
+            nominal_q = imag(price) * ratio[2]
         end
+        settle!(device, (real(price) * p + imag(price) * q) / 1000.0)
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus, t_from,
-            t_to, :assessed, real(price), imag(price), abs(u), p, q, mismatch))
+            t_to, :assessed, real(price), imag(price), nominal_p, nominal_q,
+            abs(u), p, q, mismatch))
+        return
+    end
+
+    # A DC port carries real power only: π = (μ_a − μ_b)/(U_a − U_b).
+    function price_dc_port(kind, id, coil, bus, t_from, t_to, device)
+        u = dc_voltage(bus, t_from) - (t_to === nothing ? 0.0 : dc_voltage(bus, t_to))
+        mu = get(dc_node_duals, (bus, t_from), 0.0) -
+             (t_to === nothing ? 0.0 : get(dc_node_duals, (bus, t_to), 0.0))
+        p = device === nothing ? 0.0 : device.withdrawal_sign * u *
+            JuMP.value(device.cr) * dc_bases(bus).current
+        reference = get(dc_bus_reference, bus, 0.0)
+        (abs(u) > min_port_voltage * reference && reference > 0.0) ||
+            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, 0.0)
+        price = 1000.0 * mu / u
+        mismatch = nothing
+        key = BMOPFTools.OpfModelKey(:constraint, :dc_load_power, id)
+        if kind == :dc_load && haskey(ctx.objects, key)
+            mismatch = check_row!("$kind/$id/$coil", price,
+                1000.0 * sense_sign * JuMP.dual(ctx.objects[key]) / dc_bases(bus).power)
+        end
+        settle!(device, price * p / 1000.0)
+        push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus, t_from,
+            t_to, :assessed, price, nothing, kind == :dc_load ? price : nothing,
+            nothing, abs(u), p, 0.0, mismatch))
         return
     end
 
@@ -219,8 +307,9 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     if ledger !== nothing
         for key in sort!(collect(keys(ledger)); by=k -> (string(k[1]), k[2], k[3]))
             port = ledger[key]
-            price_port(port.kind, port.id, port.coil, port.bus,
-                       port.terminal_from, port.terminal_to, port)
+            (port.domain == :dc ? price_dc_port : price_port)(
+                port.kind, port.id, port.coil, port.bus,
+                port.terminal_from, port.terminal_to, port)
         end
     end
     for (bus, t_from, t_to) in probes
@@ -236,7 +325,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
 
     # A mismatch is judged against the largest price in the report: a port
     # whose own price is near zero would otherwise fail on roundoff.
-    price_scale = maximum((hypot(p.active_price, p.reactive_price)
+    price_scale = maximum((hypot(p.active_price, something(p.reactive_price, 0.0))
         for p in port_prices if p.status == :assessed); init=0.0)
     row_failures = [label for (label, mismatch) in row_mismatches
                     if mismatch > self_check_tolerance * max(price_scale, 1e-12)]
@@ -303,8 +392,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         "revenues" => revenues, "surplus" => payments - revenues)
     return BMOPFTools.OpfMarginalPriceReport(
         isempty(reasons) ? :assessed : :indeterminate, join(reasons, "; "),
-        string(status), objective_kind, node_duals, port_prices, settlement,
-        self_checks, findings)
+        string(status), objective_kind, node_duals, dc_node_duals, port_prices,
+        settlement, self_checks, findings)
 end
 
 # Result-dict form used by `solve_opf(...; marginal_prices=true)`. Everything is
@@ -315,13 +404,20 @@ function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
         get!(() -> Dict{String,Any}(), node, bus)[terminal] =
             Dict{String,Any}("re" => real(mu), "im" => imag(mu))
     end
+    dc_node = Dict{String,Any}()
+    for ((bus, terminal), mu) in report.dc_node_duals
+        get!(() -> Dict{String,Any}(), dc_node, bus)[terminal] = mu
+    end
     ports = Any[
         Dict{String,Any}(
             "component_type" => string(p.component_type),
             "component_id" => p.component_id, "coil" => p.coil, "bus" => p.bus,
             "terminal_from" => p.terminal_from, "terminal_to" => p.terminal_to,
             "status" => string(p.status), "active_price" => p.active_price,
-            "reactive_price" => p.reactive_price, "voltage" => p.voltage,
+            "reactive_price" => p.reactive_price,
+            "nominal_active_price" => p.nominal_active_price,
+            "nominal_reactive_price" => p.nominal_reactive_price,
+            "voltage" => p.voltage,
             "active_power" => p.active_power,
             "reactive_power" => p.reactive_power,
             "row_mismatch" => p.row_mismatch)
@@ -338,7 +434,7 @@ function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
         "objective_kind" => string(report.objective_kind),
         "price_unit" => "objective_unit_per_kWh",
         "node_dual_unit" => "objective_unit_per_hour_per_A",
-        "node_dual" => node, "port" => ports,
+        "node_dual" => node, "dc_node_dual" => dc_node, "port" => ports,
         "settlement" => Dict{String,Any}(report.settlement),
         "self_checks" => report.self_checks, "findings" => findings)
 end

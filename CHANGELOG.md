@@ -17,9 +17,13 @@ Initial General release candidate. Registration has not yet been requested.
   optimal solution, duals, an objective, or with discrete variables, and
   `indeterminate` when multipliers are not unique or a self-check against the
   device power rows fails; a port whose voltage is near zero has no price. New
-  `PRICE` Finding codes. DC ports, sensitivity to the nominal demand of
-  voltage-dependent loads, and a decomposition into components are not
-  provided. The prices reproduce the published 15-bus case of Papavasiliou
+  `PRICE` Finding codes. Load, source and converter ports of the DC network
+  are priced from the DC KCL duals (`dc_node_duals`; `component_type`
+  `:dc_load`, `:dc_source`, `:dc_converter`). Each load coil also carries the
+  price of its nominal demand (`nominal_active_price`,
+  `nominal_reactive_price`), which for a voltage-dependent load is the
+  delivered-power price times the share of the nominal power drawn at the
+  solved voltage. A decomposition into components is not provided. The prices reproduce the published 15-bus case of Papavasiliou
   (2018), with and without a binding line limit, to the last printed digit.
 - Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
   every load as `LoadComponent` values, each with its terminal pair, nominal

@@ -1074,21 +1074,23 @@ component = "Marginal prices of power from the KCL duals"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs), and the same feeder under a loss objective."
+note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
 testsets = [
   "analytic two-bus price, SI and per-unit",
   "applicability gates",
+  "nominal-demand price of a voltage-dependent load",
+  "DC network ports",
 ]
-observable = "price of active power at the load; KCL dual; marginal loss"
+observable = "price of active power at an AC and at a DC load; nominal-demand price; KCL duals; marginal loss"
 unit = "currency/kWh, currency/h per A, W/kW"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE)"
 
 [[row.evidence]]
 kind = "equation"
-note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; it lies outside the files this matrix can cite."
+note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"

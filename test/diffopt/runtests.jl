@@ -699,3 +699,59 @@ end
         DiffOpt.empty_input_sensitivities!(model)
     end
 end
+
+@testset "DiffOpt — nominal-demand price of a voltage-dependent load" begin
+    # A ZIP load draws less than its nominal power below nominal voltage, so the
+    # sensitivity of the optimal cost to `p_nom` is not the delivered-power
+    # price. DiffOpt differentiates through the load's own equations;
+    # `opf_marginal_prices` multiplies the port price by the load law.
+    p0 = 100_000.0
+    # Two derivative paths through one Ipopt solve at tol = 1e-10.
+    solve_rtol = 1e-6
+    net = parse_bmopf("""
+    {"bus":{
+        "sourcebus":{"terminal_names":["1","n"],
+                     "perfectly_grounded_terminals":["n"]},
+        "bus1":{"terminal_names":["1","n"],
+                "perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"vs":{"bus":"sourcebus","terminal_map":["1"],
+         "v_magnitude":[1000.0],"v_angle":[0.0],"cost":[0.30]}},
+     "linecode":{"lc":{"R_series_1_1":0.5,"X_series_1_1":0.2}},
+     "line":{"l1":{"bus_from":"sourcebus","bus_to":"bus1",
+         "terminal_map_from":["1"],"terminal_map_to":["1"],
+         "linecode":"lc","length":1.0}},
+     "load":{"ld1":{"bus":"bus1","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[$p0],"q_nom":[20000.0],
+         "model":"zip","v_nom":[1000.0],
+         "alpha_z":[0.3],"alpha_i":[0.3],"alpha_p":[0.4],
+         "beta_z":[0.5],"beta_i":[0.2],"beta_p":[0.3]}}}
+    """; from_string=true)
+
+    for per_unit in (false, true)
+        model = DiffOpt.nonlinear_diff_model(Ipopt.Optimizer)
+        JuMP.set_silent(model)
+        JuMP.set_attribute(model, "tol", 1e-10)
+        demand = JuMP.@variable(model, base_name="demand_W",
+                                set=JuMP.Parameter(p0))
+        pkey = OpfCoefficientKey(:load, :load, "ld1", :p_nom, 1)
+        provider = OpfCoefficientProvider(:DiffOptTests,
+            (ctx, key, default) -> per_unit ?
+                demand / opf_bases(ctx).s_base : demand)
+        ctx = build_opf_model(net; model, per_unit, s_base=1e6,
+            build_spec=OpfBuildSpec(coefficient_providers=Dict(pkey => provider)))
+        enforce_kcl!(ctx)
+        JuMP.optimize!(model)
+        @test JuMP.termination_status(model) in
+              (JuMP.MOI.LOCALLY_SOLVED, JuMP.MOI.OPTIMAL)
+
+        report = opf_marginal_prices(ctx)
+        load = only(filter(p -> p.component_id == "ld1", report.port_prices))
+        @test load.nominal_active_price < load.active_price
+
+        DiffOpt.set_forward_parameter(model, demand, 1.0)
+        DiffOpt.forward_differentiate!(model)
+        @test 1000 * DiffOpt.get_forward_objective(model) ≈
+              load.nominal_active_price rtol=solve_rtol
+        DiffOpt.empty_input_sensitivities!(model)
+    end
+end

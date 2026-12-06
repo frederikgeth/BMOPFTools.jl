@@ -283,6 +283,111 @@ end
         @test pv.active_power ≈ -1000 rtol=PRICE_RTOL_BOUND
     end
 
+    @testset "nominal-demand price of a voltage-dependent load" begin
+        # A constant-impedance load of nominal power p0 at Vn is a conductance
+        # G = p0/Vn². On a resistive feeder V = Vs/(1 + R·G) and the source
+        # delivers Vs²·G/(1 + R·G), whose derivative with respect to p0 is
+        # (V/Vn)². The price of nominal demand is the source cost times that.
+        vs, resistance, p0, vn = 1000.0, 0.5, 100_000.0, 1000.0
+        v = vs / (1 + resistance * p0 / vn^2)
+        expected = _PRICE_SOURCE_COST * (v / vn)^2
+        for per_unit in (false, true)
+            net = _price_two_bus(; vs, resistance, p0)
+            merge!(net["load"]["ld1"], Dict{String,Any}(
+                "model" => "constant_impedance", "v_nom" => [vn]))
+            report = opf_marginal_prices(_price_solve(net; per_unit))
+            @test report.status == :assessed
+            load = _price_port(report, :load, "ld1")
+            @test load.voltage ≈ v rtol=PRICE_RTOL_SOLVE
+            @test load.active_power ≈ p0 * (v / vn)^2 rtol=PRICE_RTOL_SOLVE
+            @test load.nominal_active_price ≈ expected rtol=PRICE_RTOL_SOLVE
+            # The delivered-power price is that of a constant-power probe on
+            # the same port, and it is not the nominal-demand price.
+            @test load.active_price ≈ load.nominal_active_price * (vn / v)^2 rtol=PRICE_RTOL_SAME_SOLVE
+            @test load.row_mismatch === nothing
+        end
+        # For a constant-power load the two prices are the same number.
+        report = opf_marginal_prices(_price_solve(_price_two_bus()))
+        load = _price_port(report, :load, "ld1")
+        @test load.nominal_active_price == load.active_price
+        @test load.nominal_reactive_price == load.reactive_price
+        @test _price_port(report, :voltage_source, "vs").nominal_active_price === nothing
+
+        # One central difference on the nominal demand of a ZIP load.
+        zip_net(p) = begin
+            net = _price_two_bus(; vs, resistance, p0=p)
+            merge!(net["load"]["ld1"], Dict{String,Any}("model" => "zip",
+                "v_nom" => [vn], "q_nom" => [20_000.0],
+                "alpha_z" => [0.3], "alpha_i" => [0.3], "alpha_p" => [0.4],
+                "beta_z" => [0.5], "beta_i" => [0.2], "beta_p" => [0.3]))
+            net
+        end
+        h = 10.0
+        cost(p) = JuMP.objective_value(BMOPFTools.opf_model(_price_solve(zip_net(p))))
+        difference = 1000 * (cost(p0 + h) - cost(p0 - h)) / 2h
+        load = _price_port(opf_marginal_prices(_price_solve(zip_net(p0))), :load, "ld1")
+        @test load.nominal_active_price ≈ difference rtol=PRICE_RTOL_DIFFERENCE
+        @test load.nominal_active_price < load.active_price
+    end
+
+    @testset "DC network ports" begin
+        # A converter at the AC source holds 800 V on a DC bus; a DC branch of
+        # resistance R feeds a DC load P. V² − V0·V + R·P = 0, the converter is
+        # lossless and sits at the source, so the price at the DC load is the
+        # source cost times V0/(2V − V0).
+        v0, resistance, p = 800.0, 2.0, 20_000.0
+        v = (v0 + sqrt(v0^2 - 4resistance * p)) / 2
+        expected = _PRICE_SOURCE_COST * v0 / (2v - v0)
+        net = parse_bmopf("""
+        {"bus":{"ac":{"terminal_names":["a","n"],
+            "perfectly_grounded_terminals":["n"]}},
+         "voltage_source":{"grid":{"bus":"ac","terminal_map":["a","n"],
+            "v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],
+            "cost":[$_PRICE_SOURCE_COST]}},
+         "ibr":{"vsc":{"bus":"ac","terminal_map":["a","n"],
+            "topology":"SINGLE_PHASE","prime_mover":"GENERIC",
+            "s_max":[100000.0],"dc_bus":"dcA","dc_terminal_map":["p","m"],
+            "dc_control":"V","dc_v_set":$v0}},
+         "dc_bus":{
+            "dcA":{"terminal_names":["p","m"],
+                   "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                   "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]},
+            "dcB":{"terminal_names":["p","m"],
+                   "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                   "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]}},
+         "dc_grounding":{"gA":{"dc_bus":"dcA","terminal":"m","r":0.0},
+                         "gB":{"dc_bus":"dcB","terminal":"m","r":0.0}},
+         "dc_branch":{"line":{"dc_bus_from":"dcA","dc_bus_to":"dcB",
+            "terminal_map_from":["p"],"terminal_map_to":["p"],"r":[$resistance]}},
+         "dc_load":{"dl":{"dc_bus":"dcB","terminal_map":["p","m"],"p":$p}}}
+        """; from_string=true)
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(net; per_unit))
+            @test report.status == :assessed
+            load = _price_port(report, :dc_load, "dl")
+            @test load.bus == "dcB"
+            @test load.voltage ≈ v rtol=PRICE_RTOL_SOLVE
+            @test load.active_power ≈ p rtol=PRICE_RTOL_SOLVE
+            @test load.active_price ≈ expected rtol=PRICE_RTOL_SOLVE
+            @test load.reactive_price === nothing
+            @test load.nominal_active_price == load.active_price
+            # The DC load's own power row agrees with the KCL-dual price.
+            @test load.row_mismatch ≤ 1e-9
+            # The converter draws from the DC bus it regulates at the AC price.
+            converter = _price_port(report, :dc_converter, "vsc")
+            @test converter.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test converter.active_power ≈ -(p + resistance * (p / v)^2) rtol=PRICE_RTOL_SOLVE
+            @test _price_port(report, :ibr, "vsc").active_price ≈
+                  _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test report.dc_node_duals[("dcB", "p")] ≈ expected * v / 1000 rtol=PRICE_RTOL_SOLVE
+            @test report.self_checks["n_row_checks"] == 1
+        end
+        prices = solve_opf(net; marginal_prices=true)["marginal_prices"]
+        @test prices["dc_node_dual"]["dcB"]["p"] ≈ expected * v / 1000 rtol=PRICE_RTOL_SOLVE
+        dc = only(filter(port -> port["component_type"] == "dc_load", prices["port"]))
+        @test dc["reactive_price"] === nothing
+    end
+
     @testset "applicability gates" begin
         # Called before the KCL rows exist.
         staged = build_opf_model(_price_two_bus())

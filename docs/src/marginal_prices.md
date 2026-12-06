@@ -84,12 +84,38 @@ result = solve_opf(net; marginal_prices=true)
 result["marginal_prices"]["port"]
 ```
 
+## Delivered power and nominal demand
+
+For a load, two different questions have two different answers:
+
+- `active_price` and `reactive_price` are the price of power **delivered**
+  across the port: what one more kilowatt-hour drawn there costs, whatever
+  draws it.
+- `nominal_active_price` and `nominal_reactive_price` are the price of the
+  load's **nominal demand**: what raising `p_nom` or `q_nom` by one unit costs.
+
+For a constant-power load they are the same number. A voltage-dependent load
+(constant impedance, constant current, ZIP, exponential) draws only a share of
+its nominal power at the solved voltage, and its nominal-demand price is the
+delivered-power price times that share. Below nominal voltage it is the lower
+of the two.
+
+## DC network ports
+
+Every load, source and converter port of the DC network is priced the same
+way, from the duals of the DC KCL rows: ``\pi = (\mu_a - \mu_b)/(U_a - U_b)``,
+with real quantities. These ports appear with `component_type` `:dc_load`,
+`:dc_source` or `:dc_converter`, `bus` is then a `dc_bus`, and
+`reactive_price` is `nothing`. A converter is listed twice: its AC coils as
+`:ibr` and its DC port as `:dc_converter`.
+
 ## Reading the report
 
 | Field | Meaning |
 |---|---|
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. |
-| `port_prices` | One [`OpfPortPrice`](@ref) per device coil and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
+| `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
+| `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
 | `settlement` | Payments by withdrawing ports, revenues of injecting ports, and their difference, per hour. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
@@ -129,6 +155,9 @@ the price of a decrease differ. The report says so; it does not choose one.
   prices agree with the duals of explicit power rows in an independently
   written model, and with the sensitivity of the optimal cost that DiffOpt
   computes through the optimality conditions.
+- **Closed forms.** A resistive feeder gives the load price, the
+  nominal-demand price of a constant-impedance load, and the price at a DC
+  load fed through a converter and a DC branch.
 
 No published prices for a network with an explicit neutral were found to
 compare against. The [validation matrix](@ref validation-matrix) lists the
@@ -141,9 +170,10 @@ Transactions on Smart Grid* 9(5), 2018,
 ## Scope
 
 - Prices are local: they describe the solution the solver returned.
-- The price is that of power delivered across the port. For a
-  voltage-dependent load this is not the sensitivity to its nominal demand.
 - Device coils built by a custom device builder are not listed; price them
   with a probe port.
-- DC network ports and a decomposition into energy, loss and limit components
-  are not provided.
+- A decomposition into energy, loss and limit components is not provided.
+- Probe ports are AC only.
+- The cross-check against device power rows covers loads and DC loads. A
+  generator or IBR has its cost written on the same coil current, so the dual
+  of its power row is not its port price.
