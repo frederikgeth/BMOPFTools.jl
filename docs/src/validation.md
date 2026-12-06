@@ -110,7 +110,12 @@ tolerances (`1e-8`). A tolerance setting is not by itself proof of
 machine-precision solution accuracy; the voltage, KCL-slack, and loss assertions
 below are the observed checks. A residual difference can reflect an
 implementation/model mismatch or incomplete convergence; the comparison helper
-therefore refuses any OpenDSS solve that did not converge.
+therefore refuses any OpenDSS solve that did not converge, including every
+re-solve at another load level, source angle or tap, and it requires the
+inverter-control loop to settle before its iteration limit. It also fails when
+the BMOPF result lacks a node that OpenDSS reports, unless the test names that
+node as one the network does not model, so a lost terminal cannot pass
+unnoticed.
 
 The node-name mapping bridges the two conventions:
 

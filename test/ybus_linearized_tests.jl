@@ -148,6 +148,9 @@
                 OpenDSSDirect.dss("Clear")
                 OpenDSSDirect.dss("Redirect \"$path\"")
                 OpenDSSDirect.dss("Solve")
+                # The residual is evaluated at the OpenDSS voltages, so they
+                # must be a converged solution.
+                @test OpenDSSDirect.Solution.Converged()
                 names = lowercase.(OpenDSSDirect.Circuit.AllNodeNames())
                 volts = OpenDSSDirect.Circuit.AllBusVolts()
                 odsv = Dict(n => v for (n, v) in zip(names, volts))
