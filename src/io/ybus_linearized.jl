@@ -140,10 +140,16 @@ end
 _subload_yz(sl::_SubLoad) = sl.pt.cW - im * sl.qt.cW
 
 # Full complex power drawn at |Δv| (all ZIP/exp parts). Used by :all folding.
+# The coefficient of an exponential term, in W/V^γ or var/V^γ: the power at
+# |Δv| is coefficient·|Δv|^γ. The public `LoadVoltageLaw` stores this number,
+# and both evaluators below use it, so the three give the same floating-point
+# result.
+_subload_exp_coefficient(t, Vnom::Float64) = t.nl[1] / Vnom^t.nl[2]
+
 function _subload_S(sl::_SubLoad, absdv::Float64)
     term(t) = t.nl === nothing ?
         (t.cc + t.cW * absdv^2 + t.cs * absdv) :
-        (t.nl[1] * (absdv / sl.Vnom)^t.nl[2])
+        (_subload_exp_coefficient(t, sl.Vnom) * absdv^t.nl[2])
     term(sl.pt) + im * term(sl.qt)
 end
 
@@ -152,7 +158,7 @@ end
 function _subload_S_nz(sl::_SubLoad, absdv::Float64)
     term(t) = t.nl === nothing ?
         (t.cc + t.cs * absdv) :
-        (t.nl[1] * (absdv / sl.Vnom)^t.nl[2])
+        (_subload_exp_coefficient(t, sl.Vnom) * absdv^t.nl[2])
     term(sl.pt) + im * term(sl.qt)
 end
 

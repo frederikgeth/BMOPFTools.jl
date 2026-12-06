@@ -25,9 +25,17 @@
         c = only(B.load_components(one_phase(model="constant_power")))
         @test c isa B.LoadComponent
         @test (c.load_id, c.index) == ("ld", 1)
+        @test (c.model, c.configuration) == ("constant_power", "WYE")
         @test c.positive == ("b", "a") && c.negative == ("b", "n")
         @test (c.p_nominal, c.q_nominal) == (P, Q)
+        # No nominal voltage in the data, so none is reported ...
         @test c.v_nominal === nothing
+        # ... and one that the data gives is passed on, although the law of a
+        # constant-power load does not use it.
+        with_nominal = only(B.load_components(one_phase(model="constant_power",
+            extra=Dict{String,Any}("v_nom" => [V]))))
+        @test with_nominal.v_nominal == V
+        @test with_nominal.p == c.p && with_nominal.q == c.q
         @test c.p == B.LoadVoltageLaw(P, 0.0, 0.0, nothing)
         @test c.q == B.LoadVoltageLaw(Q, 0.0, 0.0, nothing)
         # The same power at any voltage, zero included; no admittance.
@@ -89,10 +97,15 @@
         net = one_phase(model="exponential", extra=Dict{String,Any}("v_nom" => [V],
             "gamma_p" => [gp], "gamma_q" => [gq]))
         c = only(B.load_components(net))
-        @test c.p.exponential == (scale = P, exponent = gp)
-        @test c.q.exponential == (scale = Q, exponent = gq)
+        @test c.model == "exponential" && c.v_nominal == V
+        # The coefficient is in W/V^γ: the law needs no nominal voltage.
+        @test c.p.exponential.exponent == gp && c.q.exponential.exponent == gq
+        @test c.p.exponential.coefficient ≈ P / V^gp rtol=RTOL_IDENTITY
+        @test c.q.exponential.coefficient ≈ Q / V^gq rtol=RTOL_IDENTITY
         for v in (0.9V, V, 1.05V)
             @test B.load_power(c, v) ≈ complex(P * (v / V)^gp, Q * (v / V)^gq) rtol=RTOL_IDENTITY
+            @test B.load_power(c, v) ≈ complex(c.p.exponential.coefficient * v^gp,
+                                               c.q.exponential.coefficient * v^gq) rtol=RTOL_IDENTITY
         end
         @test B.load_admittance(c) == 0
         # Exponents 0, 1 and 2 are stored as the equivalent polynomial term.
@@ -164,6 +177,37 @@
                 @test B.load_power(c, v; constant_impedance=false) === B._subload_S_nz(sub, v)
             end
         end
+    end
+
+    @testset "placing a component in a nodal matrix" begin
+        # A phase-to-neutral coil whose neutral is grounded: the neutral has no
+        # row, so the admittance lands on the phase diagonal only.
+        net = one_phase(model="constant_impedance", extra=Dict{String,Any}("v_nom" => [V]))
+        c = only(B.load_components(net))
+        passive = ybus_passive(net)
+        rows = B.load_node_indices(c, passive.index)
+        @test rows.positive == passive.index[("b", "a")] && rows.negative == 0
+        I, J, values = Int[], Int[], ComplexF64[]
+        @test B.stamp_load_admittance!(I, J, values, c, passive.index) === nothing
+        @test (I, J) == ([rows.positive], [rows.positive])
+        @test values == [B.load_admittance(c)]
+        # Stamping onto the passive matrix reproduces the linearized one.
+        n = length(passive.nodes)
+        stamped = Matrix(passive.Y) + Matrix(BMOPFTools.SparseArrays.sparse(I, J, values, n, n))
+        @test stamped ≈ Matrix(ybus_linearized(net).Y) rtol=RTOL_IDENTITY
+
+        # Between two live nodes the stamp has four entries that sum to zero.
+        index = Dict(("b", "a") => 1, ("b", "n") => 2)
+        I, J, values = Int[], Int[], ComplexF64[]
+        B.stamp_load_admittance!(I, J, values, c, index; admittance=2.0 - 1.0im)
+        @test sort(collect(zip(I, J))) == [(1, 1), (1, 2), (2, 1), (2, 2)]
+        @test sum(values) == 0
+        @test B.load_node_indices(c, index) == (positive = 1, negative = 2)
+        # A zero admittance, such as that of a constant-power load, adds nothing.
+        cp = only(B.load_components(one_phase(model="constant_power")))
+        I, J, values = Int[], Int[], ComplexF64[]
+        B.stamp_load_admittance!(I, J, values, cp, index)
+        @test isempty(I) && isempty(J) && isempty(values)
     end
 
     @testset "the number type of the voltage passes through" begin

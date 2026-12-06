@@ -269,6 +269,7 @@ public = [
     "ZonePerUnitScaling",
     "load_admittance",
     "load_components",
+    "load_node_indices",
     "load_power",
     "migrate",
     "nwinding_yprim",
@@ -284,6 +285,7 @@ public = [
     "render_markdown",
     "render_solution_markdown",
     "render_terminal",
+    "stamp_load_admittance!",
     "voltage_zone_summary",
 ]
 

@@ -168,6 +168,8 @@ BMOPFTools.LoadComponent
 BMOPFTools.LoadVoltageLaw
 BMOPFTools.load_power
 BMOPFTools.load_admittance
+BMOPFTools.load_node_indices
+BMOPFTools.stamp_load_admittance!
 ```
 
 ## Line constants

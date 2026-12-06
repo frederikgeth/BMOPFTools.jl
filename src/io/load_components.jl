@@ -16,17 +16,19 @@ magnitude `|v|` of the voltage across it, in volts:
 
 or, when `exponential` is set (then the three polynomial terms are zero),
 
-    value(|v|) = exponential.scale * (|v| / v_nominal)^exponential.exponent
+    value(|v|) = exponential.coefficient * |v|^exponential.exponent
 
-with `v_nominal` taken from the owning [`LoadComponent`](@ref).
+Either way the law is complete on its own: it needs no nominal voltage.
 
 # Fields
 - `constant`: the constant-power part, in W or var.
 - `linear`: the constant-current part, in W/V or var/V.
 - `quadratic`: the constant-impedance part, in W/V² or var/V².
-- `exponential`: `nothing`, or `(scale, exponent)` for an exponential load
-  whose exponent is not 0, 1, or 2. Those three exponents are stored as the
-  equivalent polynomial term.
+- `exponential`: `nothing`, or `(coefficient, exponent)` for an exponential
+  load whose exponent is not 0, 1, or 2. The coefficient is in W/V^exponent or
+  var/V^exponent: the nominal power divided by the nominal voltage raised to
+  the exponent. Exponents 0, 1, and 2 are stored as the equivalent polynomial
+  term.
 
 A ZIP load fills the three polynomial terms from its fractions; a
 constant-power load has only `constant`.
@@ -35,7 +37,7 @@ struct LoadVoltageLaw
     constant::Float64
     linear::Float64
     quadratic::Float64
-    exponential::Union{Nothing,@NamedTuple{scale::Float64, exponent::Float64}}
+    exponential::Union{Nothing,@NamedTuple{coefficient::Float64, exponent::Float64}}
 end
 
 """
@@ -50,21 +52,29 @@ two-terminal `SINGLE_PHASE` load has one.
 # Fields
 - `load_id`: the key of the load in `net["load"]`.
 - `index`: the position of this coil in the load's `p_nom` and `q_nom`.
+- `model`: the load model, one of `constant_power`, `constant_impedance`,
+  `constant_current`, `zip`, `exponential`.
+- `configuration`: `WYE`, `DELTA`, or `SINGLE_PHASE`.
 - `positive`, `negative`: the `(bus, terminal)` pair the coil connects. Power
   is drawn by a current that flows from `positive` to `negative`. `negative`
   is `nothing` when the load names no return terminal, so that the coil
   returns to the earth reference.
 - `p_nominal`, `q_nominal`: nominal active and reactive power, in W and var.
-- `v_nominal`: the nominal voltage across the coil, in volts, or `nothing` for
-  a constant-power load, whose law does not depend on it.
+- `v_nominal`: the nominal voltage across the coil, in volts, as the data
+  gives it, or `nothing` when the load has no `v_nom`. Only a constant-power
+  load may lack one. The laws below do not need it; it is a reference voltage
+  for a caller that wants one, such as a starting point.
 - `p`, `q`: the [`LoadVoltageLaw`](@ref) of the active and reactive power.
 
 Obtain components with [`load_components`](@ref). Evaluate them with
-[`load_power`](@ref) and [`load_admittance`](@ref).
+[`load_power`](@ref) and [`load_admittance`](@ref), and place them in a nodal
+matrix with [`load_node_indices`](@ref) or [`stamp_load_admittance!`](@ref).
 """
 struct LoadComponent
     load_id::String
     index::Int
+    model::String
+    configuration::String
     positive::Tuple{String,String}
     negative::Union{Tuple{String,String},Nothing}
     p_nominal::Float64
@@ -74,9 +84,10 @@ struct LoadComponent
     q::LoadVoltageLaw
 end
 
-function _load_voltage_law(term::NamedTuple)
+function _load_voltage_law(term::NamedTuple, v_nominal::Float64)
     exponential = term.nl === nothing ? nothing :
-        (scale = Float64(term.nl[1]), exponent = Float64(term.nl[2]))
+        (coefficient = _subload_exp_coefficient(term, v_nominal),
+         exponent = Float64(term.nl[2]))
     LoadVoltageLaw(term.cc, term.cs, term.cW, exponential)
 end
 
@@ -126,12 +137,16 @@ function load_components(net::Dict{String,Any}, load_id::AbstractString)
     model in _LOAD_COMPONENT_MODELS || throw(ArgumentError(
         "load \"$load_id\" has model \"$model\"; supported models are " *
         join(_LOAD_COMPONENT_MODELS, ", ")))
-    constant_power = model == "constant_power"
+    # A constant-power load needs no nominal voltage; report one only when
+    # the data has it. Every other model has been checked to carry one.
+    has_nominal = model != "constant_power" || haskey(load, "v_nom")
     components = LoadComponent[]
     for (index, sub) in enumerate(_load_subloads(load, net; id=load_id))
-        push!(components, LoadComponent(String(load_id), index, sub.pos, sub.neg,
-            sub.p0, sub.q0, constant_power ? nothing : sub.Vnom,
-            _load_voltage_law(sub.pt), _load_voltage_law(sub.qt)))
+        v_nominal = !has_nominal ? nothing :
+            model == "constant_power" ? _ybl_vnom_k(load, index) : sub.Vnom
+        push!(components, LoadComponent(String(load_id), index, model, configuration,
+            sub.pos, sub.neg, sub.p0, sub.q0, v_nominal,
+            _load_voltage_law(sub.pt, sub.Vnom), _load_voltage_law(sub.qt, sub.Vnom)))
     end
     components
 end
@@ -146,10 +161,9 @@ end
 
 # The terms are summed in the order `ybus_linearized` uses, so that the two
 # give the same floating-point result, not only the same value.
-function _load_law_value(law::LoadVoltageLaw, voltage::Real, v_nominal,
-                         constant_impedance::Bool)
+function _load_law_value(law::LoadVoltageLaw, voltage::Real, constant_impedance::Bool)
     if law.exponential !== nothing
-        return law.exponential.scale * (voltage / v_nominal)^law.exponential.exponent
+        return law.exponential.coefficient * voltage^law.exponential.exponent
     end
     constant_impedance ?
         law.constant + law.quadratic * voltage^2 + law.linear * voltage :
@@ -179,8 +193,8 @@ function load_power(component::LoadComponent, voltage::Real; constant_impedance:
     isnan(voltage) || (isfinite(voltage) && voltage >= 0) || throw(ArgumentError(
         "voltage magnitude must be finite and nonnegative, got $voltage"))
     v = float(voltage)
-    complex(_load_law_value(component.p, v, component.v_nominal, constant_impedance),
-            _load_law_value(component.q, v, component.v_nominal, constant_impedance))
+    complex(_load_law_value(component.p, v, constant_impedance),
+            _load_law_value(component.q, v, constant_impedance))
 end
 
 """
@@ -193,3 +207,41 @@ no constant-impedance part.
 """
 load_admittance(component::LoadComponent) =
     complex(component.p.quadratic, -component.q.quadratic)
+
+"""
+    load_node_indices(component, index) -> (positive::Int, negative::Int)
+
+The rows of the two terminals of `component` in a nodal matrix, given `index`,
+a dictionary from `(bus, terminal)` to row such as the `index` field of
+[`ybus_passive`](@ref) or [`ybus_linearized`](@ref).
+
+A terminal that has no row gives `0`: the return of a coil that names no
+return terminal, or a terminal that is perfectly grounded and therefore
+eliminated from the matrix. Both are at the earth reference.
+"""
+function load_node_indices(component::LoadComponent, index::AbstractDict)
+    positive = get(index, component.positive, 0)
+    negative = component.negative === nothing ? 0 : get(index, component.negative, 0)
+    (positive = positive, negative = negative)
+end
+
+"""
+    stamp_load_admittance!(I, J, V, component, index; admittance=load_admittance(component))
+
+Append to the coordinate lists `I`, `J`, `V` the entries that connect
+`admittance` between the two terminals of `component`, for a later
+`sparse(I, J, V, n, n)`. Rows are looked up with [`load_node_indices`](@ref);
+a terminal at the earth reference contributes no row or column.
+
+By default the admittance is the constant-impedance part of the load. Pass
+another value to place, for example, the admittance of the whole load
+linearized at an operating point. A zero admittance appends nothing.
+"""
+function stamp_load_admittance!(I::AbstractVector{<:Integer}, J::AbstractVector{<:Integer},
+                                V::AbstractVector{<:Number}, component::LoadComponent,
+                                index::AbstractDict;
+                                admittance::Number=load_admittance(component))
+    rows = load_node_indices(component, index)
+    _stamp_pair!(I, J, V, rows.positive, rows.negative, ComplexF64(admittance))
+    return nothing
+end
