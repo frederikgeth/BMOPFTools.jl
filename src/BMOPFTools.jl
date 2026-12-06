@@ -21,13 +21,18 @@ See also: `write_bmopf`, `to_pmd`, `to_dss`.
 """
 module BMOPFTools
 
-using Dates
-using LinearAlgebra
-using SparseArrays
-using Logging
-using Statistics
-using Graphs
-using JSON3
+# Imports are explicit: every name taken from another package is listed here,
+# so a new export upstream cannot change what a name in this module means.
+# test/package_quality_tests.jl checks that no implicit import remains.
+using Dates: Dates, @dateformat_str, DateTime, UTC, now
+using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
+    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svdvals
+using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, sparse
+using Logging: Logging, NullLogger, with_logger
+using Statistics: Statistics, mean, median, std
+using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
+    degree, dst, edges, gdistances, ne, neighbors, nv, src
+import JSON3
 import SHA
 using StatsFuns: log1pexp, logistic
 import PowerIO

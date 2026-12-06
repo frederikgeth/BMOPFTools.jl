@@ -92,11 +92,13 @@ slack currents, and minimizes their squared magnitude in amperes.
 """
 module BMOPFOpfExt
 
-using BMOPFTools
-using JuMP
-using LinearAlgebra
-using SparseArrays
-using SHA
+# Imports are explicit, as in the parent package.
+import BMOPFTools
+using JuMP: JuMP, MOI, @constraint, @expression, @objective, @variable, coefficient,
+    fix, name, register, set_lower_bound, set_upper_bound, value
+using LinearAlgebra: LinearAlgebra, norm
+using SparseArrays: SparseArrays, sparse
+import SHA
 using StatsFuns: log1pexp, logistic
 
 # Look up a currently loaded module by package name, without taking a hard
