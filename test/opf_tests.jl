@@ -2221,7 +2221,8 @@ end
 
     @testset "T12: per_unit=true and per_unit=false agree" begin
         net    = _pu_net()
-        r_si   = solve_opf(net)
+        # Per unit is the default, so the SI solve has to ask for it.
+        r_si   = solve_opf(net; per_unit=false)
         r_pu   = solve_opf(net; per_unit=true)
 
         @test r_si["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")

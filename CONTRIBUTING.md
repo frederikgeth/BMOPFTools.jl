@@ -79,7 +79,9 @@ For code or analysis changes:
   in as the expected result.
 - When a test adds a new kind of evidence for a model component (a closed
   form, an OpenDSS comparison, an invariance), record it in
-  `knowledge/validation_matrix.toml`; the validation page is generated from it.
+  `knowledge/validation_matrix.toml`, citing the test sets, the observable and
+  the threshold as the assertions state them; the validation page is generated
+  from it.
 - Use a named tolerance from `test/tolerances.jl`, or name a local constant
   and say what sets it. The count of raw `atol=`/`rtol=` literals is checked
   and may only go down; see the style guide's section on test tolerances.

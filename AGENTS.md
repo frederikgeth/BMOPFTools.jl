@@ -34,8 +34,11 @@ For tests and numerical code:
    them). An exact comparison with zero is acceptable only for a sentinel (a
    field that is absent or zero by construction), not for a computed quantity.
 3. Record a new kind of evidence for a model component in
-   `knowledge/validation_matrix.toml`. Cite only test files that carry it; a
-   test checks the citations.
+   `knowledge/validation_matrix.toml`. Cite the test sets that carry it, with
+   the observable and the threshold read from the assertions, not from a file
+   header or a test-set name. A test checks that the references resolve and
+   that recorded tolerances match the comparison calls; it cannot check that
+   the claim is true.
 4. Keep `test/package_quality_tests.jl` passing (Aqua, ExplicitImports). Do
    not add a dependency without a `[compat]` entry.
 
