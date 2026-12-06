@@ -155,6 +155,25 @@ AugYbusResult
 IdealCoupling
 ```
 
+## Load decomposition
+
+A read-only view of how the engine decomposes each load into coils, with the
+terminal pair of each coil and the law that gives its power as a function of
+voltage. [`ybus_linearized`](@ref) and the OPF load constraints are built from
+the same decomposition. These names are public but not exported:
+
+```@docs
+BMOPFTools.load_components
+BMOPFTools.LoadComponent
+BMOPFTools.LoadVoltageLaw
+BMOPFTools.load_power
+BMOPFTools.load_admittance
+BMOPFTools.load_law_terms
+BMOPFTools.load_voltage
+BMOPFTools.load_node_indices
+BMOPFTools.stamp_load_admittance!
+```
+
 ## Line constants
 
 ```@docs
