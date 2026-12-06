@@ -267,13 +267,14 @@ function _bmopf_volts_opf(net::Dict{String,Any}; per_unit=true)
 end
 
 """
-    _cmp_volts(V_ods, V_bm; label="", atol=0.3, rtol=1e-3)
+    _cmp_volts(V_ods, V_bm; label="", atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
 
 Assert that every node present in both dicts agrees within tolerance.
 Nodes with |V_ref| < 1e-4 V (effectively the earth reference) are skipped.
 At least one node must be compared.
 
-Default tolerances are empirically grounded (see the test header). atol=0.3 binds
+Default tolerances are the named OpenDSS power-flow tolerances of
+test/tolerances.jl, empirically grounded (see the test header). atol=0.3 binds
 the ~240 V line/load nodes and sits ~3.4x above the worst observed phase-node
 error (≈0.088 V, 4-wire neutral cases). rtol=1e-3 is NOT tightened: the binding
 case is the transformer LV side (Yd/Dy ≈7e-4 relative, only ~1.4x of margin), with
@@ -281,7 +282,8 @@ the 4-wire neutral cases at ~2.7x. Per-unit and SI solves give identical voltage
 so the limiting factor is the network model, not solver scaling.
 """
 function _cmp_volts(V_ods::Dict, V_bm::Dict;
-                    label::String="", atol::Float64=0.3, rtol::Float64=1e-3)
+                    label::String="", atol::Float64=ORACLE_PF_ATOL_V,
+                    rtol::Float64=ORACLE_PF_RTOL)
     n = 0
     for (node, V_ref) in V_ods
         haskey(V_bm, node)   || continue

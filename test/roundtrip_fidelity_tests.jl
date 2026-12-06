@@ -30,8 +30,8 @@ const RT_PF_SOUND = Set([
 const RT_EXPECTED_LOSSES = BMOPFTools.JSON3.read(
     read(joinpath(@__DIR__, "data", "roundtrip_expected_losses.json"), String), Dict{String,Any})
 
-const RT_PF_ATOL = 2.0
-const RT_PF_RTOL = 0.02
+const RT_PF_ATOL = ORACLE_COARSE_ATOL_V
+const RT_PF_RTOL = ORACLE_COARSE_RTOL
 
 @testset "to_dss round-trip fidelity" begin
     cases = sort(filter(f -> endswith(f, ".dss"), readdir(_RT_PF_DIR)))

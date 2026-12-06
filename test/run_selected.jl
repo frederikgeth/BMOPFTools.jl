@@ -13,8 +13,9 @@
 #
 # The script does not keep a second list of tests. It parses `runtests.jl`,
 # keeps the setup code (imports, backend detection, shared helpers and
-# fixtures), drops every test set and `include` that matches no pattern, and
-# evaluates what is left. A test set that does not match but contains a
+# fixtures, and includes of files that are not `*_tests.jl`), drops every test
+# set and test-file `include` that matches no pattern, and evaluates what is
+# left. A test set that does not match but contains a
 # matching `include` or nested test set is kept with only its matching parts,
 # so gates such as "skip when JuMP is missing" still apply.
 #
@@ -31,10 +32,13 @@ _matches(name::AbstractString, patterns) =
 _is_macro(ex, name::Symbol) =
     ex isa Expr && ex.head === :macrocall && ex.args[1] === name
 
-# The file of `include("file.jl")`, or `nothing` for any other expression.
+# The file of `include("name_tests.jl")`, or `nothing` for any other
+# expression. An include of a file that is not a test file (shared helpers,
+# named tolerances) is setup and is always kept.
 function _include_file(ex)
     ex isa Expr && ex.head === :call && ex.args[1] === :include || return nothing
     length(ex.args) == 2 && ex.args[2] isa AbstractString || return nothing
+    endswith(ex.args[2], "_tests.jl") || return nothing
     return ex.args[2]
 end
 

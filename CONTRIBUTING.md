@@ -77,6 +77,9 @@ For code or analysis changes:
   code under test: an OpenDSS cross-check, a closed-form case, a published
   value, or a conservation law. Do not paste the implementation's own output
   in as the expected result.
+- Use a named tolerance from `test/tolerances.jl`, or name a local constant
+  and say what sets it. The count of raw `atol=`/`rtol=` literals is checked
+  and may only go down; see the style guide's section on test tolerances.
 - You may use AI coding tools. You must have read and be able to explain every
   line you submit, and the maintainer reads every diff before merging; an
   agent's summary of a change is not a review.

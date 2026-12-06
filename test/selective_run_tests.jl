@@ -10,6 +10,7 @@ isdefined(Main, :SelectiveRun) || include("run_selected.jl")
     source = """
     using Test
     helper() = 1
+    include("shared_helpers.jl")
     include("alpha_tests.jl")
     HAS_BACKEND && include("beta_tests.jl")
     @testset "Outer" begin
@@ -44,6 +45,9 @@ isdefined(Main, :SelectiveRun) || include("run_selected.jl")
         # Setup statements always survive.
         @test occursin("using Test", out)
         @test occursin("helper()", out)
+        # So does an include of a file that is not a test file.
+        @test occursin("shared_helpers.jl", out)
+        @test count(["shared_helpers"]) == 0
     end
 
     @testset "a gated include keeps its gate" begin
