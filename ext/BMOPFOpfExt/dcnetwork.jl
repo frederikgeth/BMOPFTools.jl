@@ -233,7 +233,9 @@ function _add_dc_network_constraints!(model, net, vars;
         p = get(l, "p", nothing); p isa Number || continue
         I = vars[:idc_load][id]
         _dc_port_power!(model, kcl, v_dc, b, tm, I, Float64(p); inject=false,
-            register_constraint=cref -> register(:dc_load_power, id, cref))
+            register_constraint=cref -> register(:dc_load_power, id, cref),
+            record=(t_to, sign) -> _record_port!(constraint_context, :dc_load,
+                id, 1, b, tm[1], t_to, I, nothing, sign; domain=:dc))
     end
 
     # ── DC sources: dispatched-power injection across the port ──────────────
@@ -242,7 +244,9 @@ function _add_dc_network_constraints!(model, net, vars;
         b = String(get(s, "dc_bus", "")); tm = string.(get(s, "terminal_map", String[]))
         I = vars[:idc_src][id]; p = vars[:pdc_src][id]
         _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject=true,
-            register_constraint=cref -> register(:dc_source_power, id, cref))
+            register_constraint=cref -> register(:dc_source_power, id, cref),
+            record=(t_to, sign) -> _record_port!(constraint_context, :dc_source,
+                id, 1, b, tm[1], t_to, I, nothing, sign; domain=:dc))
     end
 
     # ── Line-to-neutral / line-to-line magnitude bounds ─────────────────────
@@ -254,7 +258,7 @@ end
 # or a variable) and stamp it into DC KCL. `inject=true` pushes power INTO the
 # dc_bus (source/converter export); `false` draws it (load).
 function _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject::Bool,
-                         register_constraint=nothing)
+                         register_constraint=nothing, record=nothing)
     if length(tm) >= 2
         ka = (b, tm[1]); kb = (b, tm[2])
         (haskey(v_dc, ka) && haskey(v_dc, kb)) || return
@@ -263,12 +267,14 @@ function _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject::Bool,
         s = inject ? 1.0 : -1.0
         _dc_kcl_add!(kcl, b, tm[1],  s * I)
         _dc_kcl_add!(kcl, b, tm[2], -s * I)
+        record === nothing || record(tm[2], inject ? -1 : 1)
     elseif length(tm) == 1
         ka = (b, tm[1]); haskey(v_dc, ka) || return
         cref = @constraint(model, v_dc[ka] * I == p)          # earth return
         register_constraint === nothing || register_constraint(cref)
         s = inject ? 1.0 : -1.0
         _dc_kcl_add!(kcl, b, tm[1], s * I)
+        record === nothing || record(nothing, inject ? -1 : 1)
     end
 end
 
@@ -480,6 +486,8 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         @constraint(model, Uport * I == ac_to_dc * p_ac_expr))
     _dc_kcl_add!(kcl, b, tm[1], -I)                 # current drawn from pole
     length(tm) >= 2 && _dc_kcl_add!(kcl, b, tm[2], I)   # returned at the return
+    _record_port!(constraint_context, :dc_converter, inv_id, 1, b, tm[1],
+                  length(tm) >= 2 ? tm[2] : nothing, I, nothing, 1; domain=:dc)
 
     mode = String(get(inv, "dc_control", "P"))
     v_set = let s = get(inv, "dc_v_set", nothing)

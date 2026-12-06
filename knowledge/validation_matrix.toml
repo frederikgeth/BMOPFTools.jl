@@ -1065,3 +1065,72 @@ threshold = "1e-5 relative"
 
 [row.gaps]
 opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "marginal_prices"
+component = "Marginal prices of power from the KCL duals"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch."
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = [
+  "analytic two-bus price, SI and per-unit",
+  "applicability gates",
+  "nominal-demand price of a voltage-dependent load",
+  "DC network ports",
+]
+observable = "price of active power at an AC and at a DC load; nominal-demand price; KCL duals; marginal loss"
+unit = "currency/kWh, currency/h per A, W/kW"
+threshold = "1e-6 relative (PRICE_RTOL_SOLVE)"
+
+[[row.evidence]]
+kind = "equation"
+note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite."
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["four-wire feeder against an independent formulation"]
+observable = "active and reactive prices of phase-to-neutral, phase-to-phase and probe ports"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-6 relative on active prices (PRICE_RTOL_SOLVE); 1e-7 absolute on reactive prices (PRICE_ATOL)"
+
+[[row.evidence]]
+kind = "invariance"
+note = "SI against per unit, and a single-phase network against three mutually coupled phases with the same positive-sequence impedance under balanced loading."
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["four-wire feeder against an independent formulation"]
+observable = "port prices and KCL duals, SI against per unit"
+unit = "currency/kWh, currency/h per A"
+threshold = "1e-6 relative on prices (PRICE_RTOL_SOLVE); 1e-5 relative on duals (PRICE_RTOL_UNIT_MODE)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_oracle_tests.jl"
+testsets = ["balanced three-phase embedding keeps the published prices"]
+observable = "phase-to-neutral prices of the three-phase network against the single-phase one"
+unit = "currency/kWh"
+threshold = "1e-6 relative (ORACLE15_EMBEDDING_RTOL)"
+
+[[row.evidence]]
+kind = "published"
+note = "The 15-bus radial network of Papavasiliou (2018), Section IV: the price of real power at every bus, the squared voltages and the dispatch, without line limits (Table II) and with a binding line limit (Table III). The paper is single-phase and writes the balance in power. The tree of its Fig. 4 is not listed in the text and is recovered from Table II. The reactive dispatch of the generator in Table III is not reproduced and is not compared."
+
+[[row.evidence.check]]
+test = "test/marginal_price_oracle_tests.jl"
+testsets = [
+  "15-bus case without line limits",
+  "15-bus case with line limits",
+]
+observable = "price of real power at 14 buses; squared voltage; root and generator dispatch"
+unit = "$/MWh, pu"
+threshold = "0.01 $/MWh absolute (ORACLE15_PRICE_ATOL); 0.001 pu absolute (ORACLE15_PU_ATOL)"
+
+[row.gaps]
+opendss = "OpenDSS solves a power flow and returns no multipliers. A price could be compared only through differences of repeated power-flow solves, which this package does not use as evidence for prices."
+cross_tool = "No stored duals of another multiconductor OPF tool are compared. The published three-phase prices found (Hanif et al., 2018, IEEE 13-bus) come from a linearized model that prices reactive power and does not state its line and voltage limits, so they are not reproducible as a reference."
