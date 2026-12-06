@@ -1,0 +1,411 @@
+# Marginal prices of power read from the KCL duals (`opf_marginal_prices`).
+#
+# The price of power across a terminal pair is conj((μ_a − μ_b)/(U_a − U_b)),
+# with μ the complex KCL dual. The tests pin that against an analytic case, an
+# independently formulated JuMP model, the engine's own device power rows, and
+# one coarse central difference, and exercise every applicability gate.
+
+using Test
+using BMOPFTools
+using JuMP
+using Ipopt
+using JSON3
+using LinearAlgebra
+
+const _PRICE_SOURCE_COST = 0.30
+
+# Tolerances. Prices are per kWh and of order 0.3 here.
+# Two reads of one port in one solve: only rounding separates them.
+const PRICE_RTOL_SAME_SOLVE = 1e-10
+# The engine against an analytic value or an independent model, both solved by
+# Ipopt at tol = 1e-10; the per-unit solve agrees to about 2e-7.
+const PRICE_RTOL_SOLVE = 1e-6
+const PRICE_ATOL = 1e-7            # per kWh or per kvarh, for a price near zero
+# KCL duals between unit modes; a dual carries the solver error of both solves.
+const PRICE_RTOL_UNIT_MODE = 1e-5
+const PRICE_ATOL_DUAL = 1e-9       # objective units per hour per ampere
+# A power at its limit: Ipopt relaxes bounds by 1e-8 in working units, which is
+# about 0.01 W on a 1 MVA base.
+const PRICE_RTOL_BOUND = 1e-4
+# One central difference of two solves; a sign or unit check, not a precision one.
+const PRICE_RTOL_DIFFERENCE = 1e-3
+
+function _price_solve(net; per_unit=true, kwargs...)
+    ctx = build_opf_model(net; per_unit, kwargs...)
+    model = BMOPFTools.opf_model(ctx)
+    JuMP.set_silent(model)
+    JuMP.set_attribute(model, "tol", 1e-10)
+    optimize_opf!(ctx)
+    return ctx
+end
+
+_price_port(report, kind, id, coil=1) = only(filter(
+    p -> p.component_type == kind && p.component_id == id && p.coil == coil,
+    report.port_prices))
+
+_price_codes(report) = Set(f.code for f in report.findings)
+
+function _price_two_bus(; vs=1000.0, resistance=0.5, p0=100_000.0, extra="")
+    parse_bmopf("""
+    {"bus":{
+        "sourcebus":{"terminal_names":["1","n"],
+                     "perfectly_grounded_terminals":["n"]},
+        "bus1":{"terminal_names":["1","n"],
+                "perfectly_grounded_terminals":["n"]$extra}},
+     "voltage_source":{"vs":{"bus":"sourcebus","terminal_map":["1"],
+         "v_magnitude":[$vs],"v_angle":[0.0],"cost":[$_PRICE_SOURCE_COST]}},
+     "linecode":{"lc":{"R_series_1_1":$resistance}},
+     "line":{"l1":{"bus_from":"sourcebus","bus_to":"bus1",
+         "terminal_map_from":["1"],"terminal_map_to":["1"],
+         "linecode":"lc","length":1.0}},
+     "load":{"ld1":{"bus":"bus1","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[$p0],"q_nom":[0.0]}}}
+    """; from_string=true)
+end
+
+# Four-wire feeder with a floating neutral at the load bus: phase-to-neutral
+# loads on a, b and c, a phase-to-phase load on a-b, and a generator on c-n.
+function _price_four_wire(; p_ab=3000.0, v_min=nothing)
+    linecode = Dict{String,Any}()
+    for i in 1:4, j in 1:4
+        linecode["R_series_$(i)_$(j)"] = i == j ? 0.25 : 0.05
+        linecode["X_series_$(i)_$(j)"] = i == j ? 0.10 : 0.04
+    end
+    single(tm, p, q) = Dict{String,Any}("bus" => "b2", "terminal_map" => tm,
+        "configuration" => "SINGLE_PHASE", "p_nom" => [p], "q_nom" => [q])
+    load_bus = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"])
+    v_min === nothing || (load_bus["v_min"] = fill(v_min, 3))
+    return Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "src" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"]),
+            "b2" => load_bus),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}(
+            "bus" => "src", "terminal_map" => ["a", "b", "c"],
+            "v_magnitude" => [230.0, 230.0, 230.0],
+            "v_angle" => [0.0, -2π / 3, 2π / 3],
+            "cost" => fill(_PRICE_SOURCE_COST, 3))),
+        "linecode" => Dict{String,Any}("lc" => linecode),
+        "line" => Dict{String,Any}("l1" => Dict{String,Any}(
+            "bus_from" => "src", "bus_to" => "b2",
+            "terminal_map_from" => ["a", "b", "c", "n"],
+            "terminal_map_to" => ["a", "b", "c", "n"],
+            "linecode" => "lc", "length" => 1.0)),
+        "load" => Dict{String,Any}(
+            "an" => single(["a", "n"], 6000.0, 1500.0),
+            "bn" => single(["b", "n"], 2000.0, 500.0),
+            "ab" => single(["a", "b"], p_ab, 1000.0),
+            "cn" => single(["c", "n"], 1000.0, 0.0)),
+        "generator" => Dict{String,Any}("der" => Dict{String,Any}(
+            "bus" => "b2", "terminal_map" => ["c", "n"],
+            "configuration" => "SINGLE_PHASE",
+            "p_min" => [0.0], "p_max" => [2000.0],
+            "q_min" => [-2000.0], "q_max" => [2000.0], "cost" => [0.20])))
+end
+
+# The same case written directly in JuMP, with explicit power rows for every
+# port. It shares no code with the engine; the dual of a power row is the port
+# price by definition.
+function _price_four_wire_reference()
+    zs, zm = 0.25 + 0.10im, 0.05 + 0.04im
+    Y = inv([i == j ? zs : zm for i in 1:4, j in 1:4])
+    V1 = [230.0 + 0im, 230cis(-2π / 3), 230cis(2π / 3), 0.0 + 0im]
+    ports = [(1, 4, 6000.0, 1500.0), (2, 4, 2000.0, 500.0),
+             (1, 2, 3000.0, 1000.0), (3, 4, 1000.0, 0.0), (2, 3, 0.0, 0.0)]
+    m = Model(Ipopt.Optimizer)
+    set_silent(m); set_attribute(m, "tol", 1e-10)
+    @variable(m, vr[k = 1:4], start = real(V1[k]))
+    @variable(m, vi[k = 1:4], start = imag(V1[k]))
+    @variable(m, ir[1:5]); @variable(m, ii[1:5])
+    @variable(m, gr); @variable(m, gi)
+    @variable(m, 0 <= pg <= 2000); @variable(m, -2000 <= qg <= 2000)
+    Yr, Yi = real(Y), imag(Y)
+    lr = [sum(Yr[k, j] * (real(V1[j]) - vr[j]) - Yi[k, j] * (imag(V1[j]) - vi[j])
+              for j in 1:4) for k in 1:4]
+    li = [sum(Yr[k, j] * (imag(V1[j]) - vi[j]) + Yi[k, j] * (real(V1[j]) - vr[j])
+              for j in 1:4) for k in 1:4]
+    A(k, f, t) = (k == f) - (k == t)
+    @constraint(m, [k = 1:4], lr[k] - sum(A(k, p[1], p[2]) * ir[d]
+        for (d, p) in enumerate(ports)) + A(k, 3, 4) * gr == 0)
+    @constraint(m, [k = 1:4], li[k] - sum(A(k, p[1], p[2]) * ii[d]
+        for (d, p) in enumerate(ports)) + A(k, 3, 4) * gi == 0)
+    ur(f, t) = vr[f] - vr[t]; ui(f, t) = vi[f] - vi[t]
+    @constraint(m, prow[d = 1:5], ur(ports[d][1], ports[d][2]) * ir[d] +
+        ui(ports[d][1], ports[d][2]) * ii[d] == ports[d][3])
+    @constraint(m, qrow[d = 1:5], ui(ports[d][1], ports[d][2]) * ir[d] -
+        ur(ports[d][1], ports[d][2]) * ii[d] == ports[d][4])
+    @constraint(m, ur(3, 4) * gr + ui(3, 4) * gi - pg == 0)
+    @constraint(m, ui(3, 4) * gr - ur(3, 4) * gi - qg == 0)
+    source_power = sum(real(V1[k]) * lr[k] + imag(V1[k]) * li[k] for k in 1:4)
+    @objective(m, Min, (_PRICE_SOURCE_COST * source_power + 0.20 * pg) / 1000)
+    optimize!(m)
+    @assert termination_status(m) == MOI.LOCALLY_SOLVED
+    names = ["an", "bn", "ab", "cn", "bc"]
+    return Dict(names[d] => 1000 .* (dual(prow[d]), dual(qrow[d])) for d in 1:5),
+           objective_value(m)
+end
+
+@testset "Marginal prices" begin
+
+    @testset "analytic two-bus price, SI and per-unit" begin
+        # V² − Vs·V + R·P = 0 and P_source = Vs·(Vs − V)/R, so
+        # dP_source/dP = Vs/(2V − Vs).
+        vs, resistance, p0 = 1000.0, 0.5, 100_000.0
+        v = (vs + sqrt(vs^2 - 4resistance * p0)) / 2
+        expected = _PRICE_SOURCE_COST * vs / (2v - vs)
+        for per_unit in (false, true)
+            ctx = _price_solve(_price_two_bus(; vs, resistance, p0); per_unit)
+            report = opf_marginal_prices(ctx)
+            @test report.status == :assessed
+            @test report.objective_kind == :generation_cost
+            load = _price_port(report, :load, "ld1")
+            @test load.active_price ≈ expected rtol=PRICE_RTOL_SOLVE
+            @test load.reactive_price ≈ 0.0 atol=PRICE_ATOL
+            @test load.active_power ≈ p0 rtol=PRICE_RTOL_SOLVE
+            @test load.voltage ≈ v rtol=PRICE_RTOL_SOLVE
+            # The source is the marginal unit: its port price is its cost.
+            source = _price_port(report, :voltage_source, "vs")
+            @test source.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test source.active_power < 0
+            # The dual of the KCL row is the cost of withdrawing current.
+            @test real(report.node_duals[("bus1", "1")]) ≈
+                  expected * v / 1000 rtol=PRICE_RTOL_SOLVE
+            @test report.self_checks["max_grounded_terminal_dual"] ≤ 1e-12
+            # Payments exceed revenues by the marginal loss rent.
+            @test report.settlement["surplus"] ≈
+                  report.settlement["payments"] - report.settlement["revenues"]
+            @test report.settlement["surplus"] > 0
+        end
+    end
+
+    @testset "four-wire feeder against an independent formulation" begin
+        reference, reference_objective = _price_four_wire_reference()
+        reports = map((false, true)) do per_unit
+            ctx = _price_solve(_price_four_wire(); per_unit)
+            # Ipopt relaxes bounds by 1e-8 in working units, which moves the
+            # per-unit solve by about 0.01 W on a 1 MVA base.
+            @test JuMP.objective_value(BMOPFTools.opf_model(ctx)) ≈
+                  reference_objective rtol=PRICE_RTOL_SOLVE
+            opf_marginal_prices(ctx; ports=[("b2", "b", "c"),
+                ("b2", "a", nothing), ("b2", "n", nothing)])
+        end
+        for report in reports
+            @test report.status == :assessed
+            for id in ("an", "bn", "ab", "cn")
+                port = _price_port(report, :load, id)
+                @test port.active_price ≈ reference[id][1] rtol=PRICE_RTOL_SOLVE
+                @test port.reactive_price ≈ reference[id][2] atol=PRICE_ATOL
+                # The engine's own power row agrees with the KCL-dual price.
+                @test port.row_mismatch ≤ 1e-9
+            end
+            probe = _price_port(report, :probe, "b2:b-c")
+            @test probe.active_price ≈ reference["bc"][1] rtol=PRICE_RTOL_SOLVE
+            @test probe.reactive_price ≈ reference["bc"][2] atol=PRICE_ATOL
+            @test probe.active_power == 0.0
+            @test report.self_checks["n_row_checks"] == 4
+
+            # A generator and a load on the same port see the same price.
+            @test _price_port(report, :generator, "der").active_price ≈
+                  _price_port(report, :load, "cn").active_price rtol=PRICE_RTOL_SAME_SOLVE
+            @test _price_port(report, :generator, "der").active_power ≈ -2000 rtol=PRICE_RTOL_BOUND
+            for coil in 1:3
+                @test _price_port(report, :voltage_source, "vs", coil).active_price ≈
+                      _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            end
+
+            # Phases differ, and phase-to-phase is not phase-to-neutral.
+            an = _price_port(report, :load, "an").active_price
+            bn = _price_port(report, :load, "bn").active_price
+            ab = _price_port(report, :load, "ab").active_price
+            @test an > ab > bn > _PRICE_SOURCE_COST
+            # Neutral shift: phase to neutral is not phase to earth.
+            earth = _price_port(report, :probe, "b2:a-earth")
+            @test earth.status == :assessed
+            @test abs(earth.active_price - an) > 5e-3
+
+            # The floating neutral sits a few volts from earth: no price.
+            neutral = _price_port(report, :probe, "b2:n-earth")
+            @test neutral.status == :indeterminate
+            @test neutral.active_price === nothing
+            @test neutral.voltage < 10
+            @test "W.PRICE.PORT_VOLTAGE_TOO_SMALL" in _price_codes(report)
+            @test report.self_checks["n_indeterminate_ports"] == 1
+        end
+        # Unit mode does not change a price.
+        for (si, pu) in zip(reports[1].port_prices, reports[2].port_prices)
+            si.status == :assessed || continue
+            @test si.active_price ≈ pu.active_price rtol=PRICE_RTOL_SOLVE
+            @test si.reactive_price ≈ pu.reactive_price atol=PRICE_ATOL
+        end
+        for (key, mu) in reports[1].node_duals
+            @test mu ≈ reports[2].node_duals[key] rtol=PRICE_RTOL_UNIT_MODE atol=PRICE_ATOL_DUAL
+        end
+    end
+
+    @testset "one central difference pins sign and unit end to end" begin
+        h = 1.0
+        cost(p_ab) = JuMP.objective_value(BMOPFTools.opf_model(
+            _price_solve(_price_four_wire(; p_ab))))
+        difference = 1000 * (cost(3000.0 + h) - cost(3000.0 - h)) / 2h
+        report = opf_marginal_prices(_price_solve(_price_four_wire()))
+        @test _price_port(report, :load, "ab").active_price ≈ difference rtol=PRICE_RTOL_DIFFERENCE
+    end
+
+    @testset "wye, delta and IBR coils are priced" begin
+        net = _price_four_wire()
+        net["load"]["wye"] = Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
+            "p_nom" => [500.0, 400.0, 300.0], "q_nom" => [50.0, 40.0, 30.0])
+        net["load"]["delta"] = Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["a", "b", "c"], "configuration" => "DELTA",
+            "p_nom" => [600.0, 500.0, 400.0], "q_nom" => [60.0, 50.0, 40.0])
+        net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["b", "n"], "topology" => "SINGLE_PHASE",
+            "prime_mover" => "PV", "s_max" => [1500.0], "p_min" => [0.0],
+            "p_max" => [1000.0], "q_min" => [-500.0], "q_max" => [500.0],
+            "cost" => [0.0]))
+        report = opf_marginal_prices(_price_solve(net))
+        @test report.status == :assessed
+        @test report.self_checks["n_row_checks"] == 10
+        @test report.self_checks["max_row_mismatch"] ≤ 1e-9
+        @test count(p -> p.component_id == "delta", report.port_prices) == 3
+        @test count(p -> p.component_id == "wye", report.port_prices) == 3
+        # A wye coil on a-n and the single-phase a-n load share a port.
+        @test _price_port(report, :load, "wye", 1).active_price ≈
+              _price_port(report, :load, "an").active_price rtol=PRICE_RTOL_SAME_SOLVE
+        delta = [_price_port(report, :load, "delta", k) for k in 1:3]
+        @test Set((p.terminal_from, p.terminal_to) for p in delta) ==
+              Set((("a", "b"), ("b", "c"), ("c", "a")))
+        @test _price_port(report, :load, "delta", findfirst(
+                  p -> (p.terminal_from, p.terminal_to) == ("a", "b"), delta)).active_price ≈
+              _price_port(report, :load, "ab").active_price rtol=PRICE_RTOL_SAME_SOLVE
+        pv = _price_port(report, :ibr, "pv")
+        @test pv.active_price ≈ _price_port(report, :load, "bn").active_price rtol=PRICE_RTOL_SAME_SOLVE
+        @test pv.active_power ≈ -1000 rtol=PRICE_RTOL_BOUND
+    end
+
+    @testset "applicability gates" begin
+        # Called before the KCL rows exist.
+        staged = build_opf_model(_price_two_bus())
+        @test_throws ArgumentError opf_marginal_prices(staged)
+
+        # Infeasible: no prices at all.
+        infeasible = _price_solve(_price_two_bus(; extra=""", "v_min":[999.0]"""))
+        @test JuMP.termination_status(BMOPFTools.opf_model(infeasible)) ∉
+              (JuMP.MOI.LOCALLY_SOLVED, JuMP.MOI.OPTIMAL)
+        report = opf_marginal_prices(infeasible)
+        @test report.status == :inapplicable
+        @test isempty(report.port_prices)
+        @test isempty(report.node_duals)
+        @test _price_codes(report) == Set(["I.PRICE.NOT_APPLICABLE"])
+
+        # No objective: a feasibility problem has no prices.
+        feasibility = _price_solve(_price_two_bus(); add_objective=false)
+        report = opf_marginal_prices(feasibility)
+        @test report.status == :inapplicable
+        @test occursin("no objective", report.reason)
+
+        # A blocking nonsmooth declaration makes the multipliers unreliable.
+        ctx = build_opf_model(_price_two_bus())
+        register_opf_differentiability_annotation!(ctx, :price_test_projection;
+            kind=:nonsmooth_operator, owner=:MarginalPriceTests,
+            description="Hard projection declared by a downstream extension")
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx)
+        @test report.status == :indeterminate
+        @test "W.PRICE.MULTIPLIERS_NOT_UNIQUE" in _price_codes(report)
+        @test _price_port(report, :load, "ld1").active_price !== nothing
+
+        # A loss objective is priced in its own unit and says so.
+        ctx = build_opf_model(_price_two_bus(); add_objective=false)
+        BMOPFTools.set_opf_objective!(ctx, [BMOPFTools.opf_loss_term(ctx)])
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx)
+        @test report.objective_kind == :composed
+        @test "I.PRICE.OBJECTIVE_NOT_PURE_COST" in _price_codes(report)
+        # Marginal loss in W per kW delivered: 1000·(Vs/(2V − Vs) − 1).
+        v = (1000.0 + sqrt(1000.0^2 - 4 * 0.5 * 100_000.0)) / 2
+        @test _price_port(report, :load, "ld1").active_price ≈
+              1000 * (1000.0 / (2v - 1000.0) - 1) rtol=PRICE_RTOL_SOLVE
+
+        # Stopped at Ipopt's acceptable level: prices are read, not trusted.
+        ctx = build_opf_model(_price_four_wire())
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        JuMP.set_attribute(model, "tol", 1e-30)
+        JuMP.set_attribute(model, "acceptable_tol", 1e-2)
+        JuMP.set_attribute(model, "acceptable_iter", 1)
+        optimize_opf!(ctx)
+        @test JuMP.termination_status(model) == JuMP.MOI.ALMOST_LOCALLY_SOLVED
+        report = opf_marginal_prices(ctx)
+        @test report.status == :indeterminate
+        @test "W.PRICE.SOLUTION_NOT_CONVERGED" in _price_codes(report)
+        @test !isempty(report.port_prices)
+
+        # The device-row cross-check trips when asked for more than roundoff.
+        report = opf_marginal_prices(_price_solve(_price_four_wire());
+                                     self_check_tolerance=1e-30)
+        @test report.status == :indeterminate
+        @test "W.PRICE.SELF_CHECK_FAILED" in _price_codes(report)
+        @test occursin("self-check", report.reason)
+
+        # Argument checks.
+        solved = _price_solve(_price_two_bus())
+        @test_throws ArgumentError opf_marginal_prices(solved; min_port_voltage=0.0)
+        @test_throws ArgumentError opf_marginal_prices(solved; ports=:all)
+        @test_throws ArgumentError opf_marginal_prices(solved;
+            ports=[("nowhere", "1", nothing)])
+        @test_throws ArgumentError opf_marginal_prices(solved;
+            ports=[("bus1", "x", nothing)])
+    end
+
+    @testset "a port priced near zero does not trip the self-check" begin
+        # Phase prices in this case span zero. The device-row cross-check is
+        # judged against the largest price in the report, not each port's own.
+        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds",
+                                   "H1_vpp_max.json"))
+        prices = solve_opf(net; marginal_prices=true)["marginal_prices"]
+        @test prices["status"] == "assessed"
+        @test prices["self_checks"]["n_row_checks"] == 6
+        @test prices["self_checks"]["max_row_mismatch"] < 1e-8
+        values = [p["active_price"] for p in prices["port"]]
+        @test minimum(abs, values) < 1e-6
+        @test maximum(abs, values) > 0.5
+    end
+
+    @testset "solve_opf result and serialization" begin
+        net = _price_four_wire()
+        @test !haskey(solve_opf(net), "marginal_prices")
+        result = solve_opf(net; marginal_prices=true,
+                           solver_options=("tol" => 1e-10,))
+        prices = result["marginal_prices"]
+        @test prices["status"] == "assessed"
+        @test prices["price_unit"] == "objective_unit_per_kWh"
+        decoded = JSON3.read(JSON3.write(prices), Dict{String,Any})
+        @test decoded["status"] == "assessed"
+        @test decoded["objective_kind"] == "generation_cost"
+        @test length(decoded["port"]) == 8
+        ab = only(filter(p -> p["component_id"] == "ab", decoded["port"]))
+        report = opf_marginal_prices(_price_solve(net))
+        @test ab["active_price"] ≈ _price_port(report, :load, "ab").active_price rtol=PRICE_RTOL_SOLVE
+        @test ab["terminal_from"] == "a" && ab["terminal_to"] == "b"
+        @test decoded["node_dual"]["b2"]["a"]["re"] ≈
+              real(report.node_duals[("b2", "a")]) rtol=PRICE_RTOL_SOLVE
+        @test decoded["settlement"]["surplus"] ≈ report.settlement["surplus"] rtol=PRICE_RTOL_UNIT_MODE
+
+        # The staged path writes the same block.
+        ctx = _price_solve(net)
+        staged = extract_result(ctx; marginal_prices=true)
+        @test staged["marginal_prices"]["status"] == "assessed"
+
+        # A failed solve reports why instead of prices.
+        failed = solve_opf(_price_two_bus(; extra=""", "v_min":[999.0]""");
+                           marginal_prices=true)
+        @test failed["marginal_prices"]["status"] == "inapplicable"
+        @test failed["marginal_prices"]["findings"][1]["code"] ==
+              "I.PRICE.NOT_APPLICABLE"
+    end
+end

@@ -4,6 +4,22 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
+  active and reactive power across every load, generator, IBR and
+  voltage-source coil of a solved OPF, and across any terminal pair named as a
+  probe port, from the duals of the Kirchhoff current law rows. The price of a
+  port between terminals `a` and `b` is `conj((μ_a − μ_b)/(U_a − U_b))`, which
+  covers phase-to-neutral, phase-to-phase, delta and phase-to-earth
+  connections with one expression and needs no extra solve.
+  `solve_opf(net; marginal_prices=true)` and
+  `extract_result(ctx; marginal_prices=true)` write the same content to
+  `result["marginal_prices"]`. The report is `inapplicable` without a locally
+  optimal solution, duals, an objective, or with discrete variables, and
+  `indeterminate` when multipliers are not unique or a self-check against the
+  device power rows fails; a port whose voltage is near zero has no price. New
+  `PRICE` Finding codes. DC ports, sensitivity to the nominal demand of
+  voltage-dependent loads, and a decomposition into components are not
+  provided.
 - Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
   every load as `LoadComponent` values, each with its terminal pair, nominal
   power and voltage, and a `LoadVoltageLaw` for active and reactive power

@@ -123,6 +123,11 @@
 # own. Robust Opti-KRON (opti_kron_*, kron_reduce_buses, lift_solution) is a
 # descriptive prototype validated against arXiv:2611.21313; it asserts no PSK
 # claim, adds no Finding codes or JSON adapter, and awaits a book-side claim.
+# Marginal prices (opf_marginal_prices, solve_opf marginal_prices=true) read the
+# price of power across a terminal pair from the KCL duals. The API is a
+# package-local diagnostic with explicit inapplicable/indeterminate statuses and
+# PRICE Findings defined in docs/src/findings.md; it asserts no PSK claim, adds
+# no contract or JSON adapter, and awaits a book-side claim.
 schema_version = "0.6.0"
 
 [[contract]]

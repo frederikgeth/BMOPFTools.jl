@@ -318,6 +318,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                         register(family, index, cref),
                                     register_variable=register_load_variable)
 
+                _record_port!(constraint_context, :load, lid, 1, bus, t_pos, t_neg, crd[(lid,1)], cid[(lid,1)], 1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_pos, -crd[(lid,1)], -cid[(lid,1)])
                 _kcl_add!(kcl_r, kcl_i, bus, t_neg,  crd[(lid,1)],  cid[(lid,1)])
             end
@@ -352,6 +353,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                         register(family, index, cref),
                                     register_variable=register_load_variable)
 
+                _record_port!(constraint_context, :load, lid, idx, bus, t_ph, t_n, crd[(lid,idx)], cid[(lid,idx)], 1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_ph, -crd[(lid,idx)], -cid[(lid,idx)])
                 t_n !== nothing &&
                     _kcl_add!(kcl_r, kcl_i, bus, t_n, crd[(lid,idx)], cid[(lid,idx)])
@@ -376,6 +378,7 @@ function _add_load_constraints!(model, net, vars, kcl_r, kcl_i;
                                         register(family, index, cref),
                                     register_variable=register_load_variable)
 
+                _record_port!(constraint_context, :load, lid, k, bus, t_pos, t_neg, crd[(lid,k)], cid[(lid,k)], 1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_pos, -crd[(lid,k)], -cid[(lid,k)])
                 _kcl_add!(kcl_r, kcl_i, bus, t_neg,  crd[(lid,k)],  cid[(lid,k)])
             end

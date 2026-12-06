@@ -203,6 +203,7 @@ makedocs(
             "Extending the OPF model" => "differentiable_extensions.md",
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
+            "Marginal prices" => "marginal_prices.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.

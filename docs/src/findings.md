@@ -624,6 +624,22 @@ Checks for the DC side: `dc_bus` nodes (signed line-to-ground voltage, no angle)
 | `E.SOL.DC_THERMAL_VIOLATION` | E | Post-solve: a DC branch conductor current exceeds its `i_max`, or the branch power exceeds its `p_max` (`detail["field"] == "p_max"`). The power is the quantity the OPF bounds: the current of the first conductor times its from-end voltage to earth. A power flow does not enforce either limit, so this check is where they are assessed. |
 | `W.SOL.DC_CONVERTER_BALANCE` | W | Post-solve: for a converter on a `dc_bus`, the power drawn at its DC port (port voltage from the reported `dc_bus` terminal voltages, times the reported port current `dc_port.i_dc`) differs from the sum of the active powers of its AC coils by more than 1 W and 0.1 %. The converter model is lossless, so the two are one quantity seen from two sides; a result in which they differ, for example with the sign of the DC current reversed, creates or destroys power at the converter and is not a solution of the case. The port voltage is read from the bus, not from the converter's own `dc_port.v_dc`, so a result cannot pass by restating its own product. Counted as a failed check. |
 
+## PRICE — marginal prices
+
+These findings do **not** come from [`analyze`](@ref). They are produced by
+[`opf_marginal_prices`](@ref), which reads the marginal prices of power from
+the duals of a solved OPF, and they travel in the report's `findings` and in
+`result["marginal_prices"]["findings"]`.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.PRICE.NOT_APPLICABLE` | I | No prices were computed: the model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. A multiplier is a marginal price only at an optimal point of a continuous problem. |
+| `W.PRICE.SOLUTION_NOT_CONVERGED` | W | The solver stopped at an almost-optimal point. Prices are reported, and the report is `indeterminate`, because the duals are not converged multipliers. |
+| `W.PRICE.MULTIPLIERS_NOT_UNIQUE` | W | An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The price of an increase can then differ from the price of a decrease, and the report is `indeterminate`. The detail lists the constraints. |
+| `W.PRICE.SELF_CHECK_FAILED` | W | A port price computed from the KCL duals disagrees with the dual of the device's own power row by more than the self-check tolerance. The two are equal at a stationary point, so a disagreement means the duals are not those of a converged solution. The report is `indeterminate`. |
+| `W.PRICE.PORT_VOLTAGE_TOO_SMALL` | W | The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`. |
+| `I.PRICE.OBJECTIVE_NOT_PURE_COST` | I | The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective. |
+
 ## CONTRACT — executable scientific contracts
 
 These findings do **not** come from [`analyze`](@ref). They are produced only by
