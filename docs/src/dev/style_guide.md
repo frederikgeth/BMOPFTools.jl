@@ -80,6 +80,48 @@ guidelines.
   the correct severity prefix (`E.` error, `W.` warning, `I.` info). Renaming or
   removing a code is a **breaking change** — see [Versioning](versioning.md).
 
+### Test tolerances
+
+A tolerance states what kind of evidence a test is. Named tolerances live in
+`test/tolerances.jl`; use them, or name a local constant and say in a comment
+what sets it. `test/tolerance_policy_tests.jl` counts, in the parsed code, the
+`atol` and `rtol` arguments still given as a bare number, and fails when that
+count rises. The count is a tripwire against drift, not a judgment: it does not
+see a literal that is first bound to a local name, and it cannot tell whether
+a tolerance is justified. That is decided in review, against the table below.
+
+| Kind of evidence | Tolerance | What sets it |
+|---|---|---|
+| Algebraic identity on the same data | `RTOL_IDENTITY` (`1e-12`) | Floating-point rounding only |
+| Specification equation on a solved point | Solve with `SOLVER_TIGHT`, or `SOLVER_TIGHT_HINGE` when the model has a smooth control law; then compare at a tolerance the residual supports | Solver convergence, not model error |
+| Power-flow voltages against OpenDSS | `ORACLE_PF_ATOL_V`, `ORACLE_PF_RTOL` (0.3 V, `1e-3`) | Measured disagreement between the two tools on the comparison decks, with the margins recorded next to the constants |
+| Agreement after a lossy round trip or a projection | `ORACLE_COARSE_ATOL_V`, `ORACLE_COARSE_RTOL` (2 V, 2 %) | The known floor between the tools; catches a wrong sign or a dropped injection |
+| Stored regression value | As many digits as were written down | The precision of the stored number |
+
+Rules:
+
+- **Say where the expected value comes from.** OpenDSS, a closed form, a
+  published value, or a conservation law; never the output of the code under
+  test.
+- **Give both parts for a physical quantity.** `isapprox` passes when the
+  error is at most `max(atol, rtol * scale)`. A relative tolerance alone cannot
+  pass against an expected value of zero; an absolute one alone means nothing
+  without the unit and size of the quantity.
+- **For an expected zero, give an absolute tolerance and its unit** in a
+  comment (volts, watts, amperes, or per unit).
+- **Assert the termination status** before comparing a solved value. Ipopt's
+  `tol` bounds a scaled optimality residual. It is not a bound on the error of
+  the solution, and an "acceptable" termination is a different status.
+- **Do not loosen a tolerance to make a test pass** without recording what
+  changed and the measured error, as the OpenDSS constants do.
+
+The policy rests on a measurement of the suite (December 2026): of about
+44,000 approximate comparisons in a full run, 71 % of the passing ones had an
+error of exactly zero, and the rest had a median of more than seven orders of
+magnitude between the error and the tolerance. Only a handful of sites, the
+OpenDSS comparisons among them, used more than half of their tolerance. The
+tolerances that matter are therefore few, and they are the ones named above.
+
 ## Tier 2 — Conventions we follow
 
 These describe how the code is actually written. New code should match them.

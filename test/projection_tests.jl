@@ -31,8 +31,8 @@ const _PROJ_DER_CASES = ["pf_1ph_line", "pf_zip_1ph", "pf_exp_1ph"]
 # uses. It absorbs the benign BMOPF↔OpenDSS floor (voltage-dependent load
 # evaluation; OpenDSS clamping constant-power loads that PowerIO exports without
 # `Vminpu/Vmaxpu`) while still catching a wrong sign / dropped injection.
-const _PROJ_ATOL = 2.0
-const _PROJ_RTOL = 0.02
+const _PROJ_ATOL = ORACLE_COARSE_ATOL_V
+const _PROJ_RTOL = ORACLE_COARSE_RTOL
 
 @testset "OPF → snapshot projection" begin
 

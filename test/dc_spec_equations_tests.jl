@@ -7,13 +7,11 @@ using Test, BMOPFTools, JuMP, Ipopt
 # currents the engine does not report (loads, sources) are computed from the
 # page's port equation and must then close the page's current balance.
 
-const _DC_TOL = ("tol" => 1e-11, "constr_viol_tol" => 1e-11,
-    "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
+const _DC_TOL = SOLVER_TIGHT
 # A droop law carries a smooth hinge, whose rounding limits the convergence
 # measure the solver can reach.
-const _DC_TOL_LAW = ("tol" => 1e-9, "constr_viol_tol" => 1e-9,
-    "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
-const _DC_SOLVED = ("LOCALLY_SOLVED", "OPTIMAL")
+const _DC_TOL_LAW = SOLVER_TIGHT_HINGE
+const _DC_SOLVED = SOLVED_STATUSES
 
 # `n` single-phase AC feeders f1..fn, each a 230 V source on a grounded neutral.
 function _dc_net(n; cost=fill(1.0, n))

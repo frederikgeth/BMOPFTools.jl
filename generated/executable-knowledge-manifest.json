@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "590a379d15d964952995bd405fb46cdd82ebec660ea4b60de36b2920f4c0d797",
+  "corpus_sha256": "657ac00599020b92d120121212cf3d63b543c27ccfa08bb4ea65addd6853bd11",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -326,7 +326,7 @@
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "edba17576579ebff1ffd28d747f253af8b0e4d01c189a022db0e934429aa4ace"
+      "sha256": "5f71e70dcf76ba396ae2d3a5e99b63ff311adc3ffaf60eca64ed3b6d55541ed7"
     },
     {
       "path": "recipes/README.md",
@@ -1549,6 +1549,10 @@
       "sha256": "a344d3974eab18b07243aa8c39ba1d44aec991a1c238761f1fcbbe7ba1cd6c96"
     },
     {
+      "path": "test/opendss_oracle_helpers.jl",
+      "sha256": "46600259a15fd656869259199604ca1a424712a5981d9f5231d88009fca37e09"
+    },
+    {
       "path": "test/opendss_semantics_tests.jl",
       "sha256": "4bc4bbf7cbabb9738f915e7c03cf507f911cbaedac22efe666e4f8aeff49587e"
     },
@@ -1578,7 +1582,7 @@
     },
     {
       "path": "test/opf_review_opendss_tests.jl",
-      "sha256": "29af063593c5707f9e7926037d139b4ff780aacf82d89bdfa3769883a9067d91"
+      "sha256": "afc0f6b29a516778edaba0a9734d7976d93d11e2c40e23a2b11bb03563c3e907"
     },
     {
       "path": "test/opf_review_regression_tests.jl",
@@ -1602,7 +1606,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "2b0b2c225035b44f2416e93b3a90fb75d3edd957337a184935a7cd3af5e9b3ed"
+      "sha256": "8f8a5a85b8fe78aaa523bef6871c77eb45ba96a3d6acd1b6f8206c5b1e5918a8"
     },
     {
       "path": "test/powerio_findings_tests.jl",
@@ -1642,7 +1646,7 @@
     },
     {
       "path": "test/projection_tests.jl",
-      "sha256": "9aa4b5a762f6510888b3a301bacdf5cc5febf98ef7b36f2111e53e56d8d4935c"
+      "sha256": "a6b377ca85d545d3ba061ed659059bc5250e2c52633f12fee8dc2f04a8117a3f"
     },
     {
       "path": "test/property/terminal-permutation-seed.json",
@@ -1658,7 +1662,7 @@
     },
     {
       "path": "test/roundtrip_fidelity_tests.jl",
-      "sha256": "1519ecc749182d5e980e82a2e05528c1b6f1cd4b1b30b6df230270253a7262cf"
+      "sha256": "42b8533d998d157be6fc5007206ec1f73cb1fd2d413bf727a001cc807ab5f6ca"
     },
     {
       "path": "test/roundtrip_review_helpers.jl",

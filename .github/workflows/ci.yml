@@ -81,6 +81,13 @@ jobs:
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
+      # The selective runner must be able to run one test file on its own,
+      # including one that uses helpers defined in a sibling file.
+      - name: Selected run of a single test file
+        if: matrix.version == '1'
+        run: |
+          julia --color=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+          julia --color=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
 
   diffopt-integration:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
