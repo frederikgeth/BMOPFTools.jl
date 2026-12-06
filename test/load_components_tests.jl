@@ -147,6 +147,37 @@
         @test B.load_components(Dict{String,Any}("load" => Dict{String,Any}())) == B.LoadComponent[]
     end
 
+    @testset "the engine's own evaluation, bit for bit" begin
+        # `ybus_linearized` evaluates the same law; the two must give the same
+        # floating-point number, so a record written from either is identical.
+        zip = Dict{String,Any}("v_nom" => [V],
+            "alpha_z" => [0.3], "alpha_i" => [0.45], "alpha_p" => [0.25],
+            "beta_z" => [0.15], "beta_i" => [0.6], "beta_p" => [0.25])
+        for (model, extra) in (("zip", zip),
+                ("exponential", Dict{String,Any}("v_nom" => [V], "gamma_p" => [1.3], "gamma_q" => [2.7])),
+                ("constant_current", Dict{String,Any}("v_nom" => [V])))
+            net = one_phase(; model, extra)
+            c = only(B.load_components(net))
+            sub = only(B._load_subloads(net["load"]["ld"], net; id="ld"))
+            for v in (0.0, 197.3, 229.7, V, 251.1)
+                @test B.load_power(c, v) === B._subload_S(sub, v)
+                @test B.load_power(c, v; constant_impedance=false) === B._subload_S_nz(sub, v)
+            end
+        end
+    end
+
+    @testset "the number type of the voltage passes through" begin
+        net = one_phase(model="zip", extra=Dict{String,Any}("v_nom" => [V],
+            "alpha_z" => [0.3], "alpha_i" => [0.45], "alpha_p" => [0.25],
+            "beta_z" => [0.15], "beta_i" => [0.6], "beta_p" => [0.25]))
+        c = only(B.load_components(net))
+        @test B.load_power(c, 230.0) isa ComplexF64
+        @test B.load_power(c, 230) isa ComplexF64
+        wide = B.load_power(c, big"230.0")
+        @test wide isa Complex{BigFloat}
+        @test ComplexF64(wide) ≈ B.load_power(c, 230.0) rtol=RTOL_IDENTITY
+    end
+
     @testset "outside the supported domain" begin
         net = one_phase(model="constant_power")
         @test_throws ArgumentError B.load_components(net, "missing")
@@ -155,9 +186,13 @@
         @test_throws ArgumentError B.load_components(odd, "ld")
         @test_throws ArgumentError B.load_components(odd)
         c = only(B.load_components(net))
+        # An unknown model is rejected, not read as constant power.
+        typo = one_phase(model="constant_powr", extra=Dict{String,Any}("v_nom" => [V]))
+        @test_throws ArgumentError B.load_components(typo, "ld")
         @test_throws ArgumentError B.load_power(c, -1.0)
-        @test_throws ArgumentError B.load_power(c, NaN)
         @test_throws ArgumentError B.load_power(c, Inf)
+        # A diverged operating point has no voltage; its power is NaN, not an error.
+        @test isnan(B.load_power(c, NaN))
         # A voltage-dependent model without a nominal voltage is rejected.
         @test_throws ErrorException B.load_components(one_phase(model="constant_impedance"))
     end
