@@ -226,7 +226,9 @@ left out, as in [`load_power`](@ref).
 """
 function load_law_terms(law::LoadVoltageLaw; constant_impedance::Bool=true)
     Term = @NamedTuple{coefficient::Float64, exponent::Float64}
-    law.exponential === nothing || return Term[law.exponential]
+    if law.exponential !== nothing
+        return iszero(law.exponential.coefficient) ? Term[] : Term[law.exponential]
+    end
     terms = Term[]
     iszero(law.constant) || push!(terms, (coefficient = law.constant, exponent = 0.0))
     iszero(law.linear) || push!(terms, (coefficient = law.linear, exponent = 1.0))

@@ -209,6 +209,9 @@
         ce = only(B.load_components(one_phase(model="exponential",
             extra=Dict{String,Any}("v_nom" => [V], "gamma_p" => [1.3], "gamma_q" => [2.7]))))
         @test B.load_law_terms(ce.p) == [ce.p.exponential]
+        # ... also for an exponential law, as when a coil draws no reactive power.
+        @test isempty(B.load_law_terms(B.LoadVoltageLaw(0.0, 0.0, 0.0,
+            (coefficient = 0.0, exponent = 1.3))))
     end
 
     @testset "placing a component in a nodal matrix" begin
