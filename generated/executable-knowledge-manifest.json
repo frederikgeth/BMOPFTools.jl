@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "25232302bb33bb4bd11f8db4b42b9a4c1bf907e887c036b056deb23feba7fb09",
+  "corpus_sha256": "45de5dac22fb72e3174f1c2e8b6b270841d6a279c79224e2078b322464eafd60",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "a1d1ab8cfe050f865b13953b310079c19c8945f8ac268dc9d0015848d666a649"
+      "sha256": "a7fa0a503e196676019c57c3eb260028b60ba2e7a1a4e9a2503a5cf8ed45062d"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -446,7 +446,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "8bcbda3941898aebe70f706bcb0c8523a83bcd96e74c045927ee6c5895681223"
+      "sha256": "d209f1a57075f50c58a13c12be8f17b996185436ae3e0109fdef733556c523d7"
     },
     {
       "path": "src/analysis/connectivity.jl",

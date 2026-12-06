@@ -1,0 +1,161 @@
+# Public load decomposition: load_components, load_power, load_admittance.
+#
+# Expected values are closed forms of the load models of the data model
+# (constant power, constant impedance, constant current, ZIP, exponential),
+# written out here independently of the engine's helpers. One cross-check
+# reads the admittance matrix that `ybus_linearized` builds.
+
+@testset "Load components (public decomposition)" begin
+    B = BMOPFTools
+    P, Q, V = 15_000.0, 5_000.0, 240.0
+    S = complex(P, Q)
+
+    bus(names; grounded=String[]) = Dict{String,Any}(
+        "terminal_names" => names, "perfectly_grounded_terminals" => grounded)
+    one_phase(; model, extra=Dict{String,Any}()) = Dict{String,Any}(
+        "bus" => Dict{String,Any}("b" => bus(["a", "n"]; grounded=["n"])),
+        "load" => Dict{String,Any}("ld" => merge(Dict{String,Any}(
+            "bus" => "b", "terminal_map" => ["a", "n"], "configuration" => "WYE",
+            "model" => model, "p_nom" => [P], "q_nom" => [Q]), extra)))
+
+    @testset "constant power" begin
+        c = only(B.load_components(one_phase(model="constant_power")))
+        @test c isa B.LoadComponent
+        @test (c.load_id, c.index) == ("ld", 1)
+        @test c.positive == ("b", "a") && c.negative == ("b", "n")
+        @test (c.p_nominal, c.q_nominal) == (P, Q)
+        @test c.v_nominal === nothing
+        @test c.p == B.LoadVoltageLaw(P, 0.0, 0.0, nothing)
+        @test c.q == B.LoadVoltageLaw(Q, 0.0, 0.0, nothing)
+        # The same power at any voltage, zero included; no admittance.
+        @test all(v -> B.load_power(c, v) == S, (0.0, 1.0, V, 1e4))
+        @test B.load_admittance(c) == 0
+        @test B.load_power(c, V; constant_impedance=false) == S
+    end
+
+    @testset "constant impedance" begin
+        net = one_phase(model="constant_impedance", extra=Dict{String,Any}("v_nom" => [V]))
+        c = only(B.load_components(net))
+        @test c.v_nominal == V
+        # Y = conj(S)/V², and the power scales with the square of the voltage.
+        @test B.load_admittance(c) ≈ conj(S) / V^2 rtol=1e-12
+        @test B.load_power(c, V) ≈ S rtol=1e-12
+        @test B.load_power(c, V / 2) ≈ S / 4 rtol=1e-12
+        @test B.load_power(c, 0.0) == 0
+        @test B.load_power(c, V; constant_impedance=false) == 0
+        # The engine folds the same admittance into the linearized matrix.
+        lin = ybus_linearized(net)
+        row = lin.index[("b", "a")]
+        @test Matrix(lin.Y)[row, row] ≈ B.load_admittance(c) rtol=1e-12
+    end
+
+    @testset "constant current" begin
+        net = one_phase(model="constant_current", extra=Dict{String,Any}("v_nom" => [V]))
+        c = only(B.load_components(net))
+        # Power proportional to the voltage; no constant-impedance part.
+        @test B.load_power(c, V) ≈ S rtol=1e-12
+        @test B.load_power(c, 0.9V) ≈ 0.9S rtol=1e-12
+        @test B.load_admittance(c) == 0
+        @test c.p.constant == 0 && c.p.quadratic == 0
+        @test c.p.linear ≈ P / V rtol=1e-12
+    end
+
+    @testset "ZIP" begin
+        az, ai, ap = 0.5, 0.2, 0.3
+        bz, bi, bp = 0.4, 0.3, 0.3
+        net = one_phase(model="zip", extra=Dict{String,Any}("v_nom" => [V],
+            "alpha_z" => [az], "alpha_i" => [ai], "alpha_p" => [ap],
+            "beta_z" => [bz], "beta_i" => [bi], "beta_p" => [bp]))
+        c = only(B.load_components(net))
+        zip_power(v) = complex(P * (az * (v / V)^2 + ai * (v / V) + ap),
+                               Q * (bz * (v / V)^2 + bi * (v / V) + bp))
+        for v in (0.0, 0.8V, V, 1.1V)
+            @test B.load_power(c, v) ≈ zip_power(v) rtol=1e-12 atol=1e-9   # VA
+        end
+        @test B.load_power(c, V) ≈ S rtol=1e-12          # fractions sum to one
+        @test B.load_admittance(c) ≈ complex(az * P, -bz * Q) / V^2 rtol=1e-12
+        # Admittance part plus the rest is the whole load.
+        for v in (0.8V, V, 1.1V)
+            @test B.load_power(c, v) ≈ B.load_power(c, v; constant_impedance=false) +
+                                       conj(B.load_admittance(c)) * v^2 rtol=1e-12
+        end
+    end
+
+    @testset "exponential" begin
+        gp, gq = 1.3, 2.7
+        net = one_phase(model="exponential", extra=Dict{String,Any}("v_nom" => [V],
+            "gamma_p" => [gp], "gamma_q" => [gq]))
+        c = only(B.load_components(net))
+        @test c.p.exponential == (scale = P, exponent = gp)
+        @test c.q.exponential == (scale = Q, exponent = gq)
+        for v in (0.9V, V, 1.05V)
+            @test B.load_power(c, v) ≈ complex(P * (v / V)^gp, Q * (v / V)^gq) rtol=1e-12
+        end
+        @test B.load_admittance(c) == 0
+        # Exponents 0, 1 and 2 are stored as the equivalent polynomial term.
+        integer = one_phase(model="exponential", extra=Dict{String,Any}("v_nom" => [V],
+            "gamma_p" => [2.0], "gamma_q" => [0.0]))
+        ci = only(B.load_components(integer))
+        @test ci.p.exponential === nothing && ci.q.exponential === nothing
+        @test ci.p.quadratic ≈ P / V^2 rtol=1e-12
+        @test ci.q.constant == Q
+    end
+
+    @testset "three-phase wye, delta, and two-terminal single phase" begin
+        three = Dict{String,Any}(
+            "bus" => Dict{String,Any}("b" => bus(["a", "b", "c", "n"]; grounded=["n"])),
+            "load" => Dict{String,Any}(
+                "y" => Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b", "c", "n"],
+                    "configuration" => "WYE", "p_nom" => [1e3, 2e3, 3e3], "q_nom" => [1e2, 2e2, 3e2]),
+                "d" => Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b", "c"],
+                    "configuration" => "DELTA", "p_nom" => [4e3, 5e3, 6e3], "q_nom" => [0.0, 0.0, 0.0]),
+                "s" => Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b"],
+                    "configuration" => "SINGLE_PHASE", "p_nom" => [7e3], "q_nom" => [7e2])))
+        wye = B.load_components(three, "y")
+        @test [c.positive for c in wye] == [("b", "a"), ("b", "b"), ("b", "c")]
+        @test all(c -> c.negative == ("b", "n"), wye)
+        @test [c.index for c in wye] == [1, 2, 3]
+        @test [c.p_nominal for c in wye] == [1e3, 2e3, 3e3]
+
+        delta = B.load_components(three, "d")
+        @test length(delta) == 3
+        # Each coil spans two different phase terminals, and the three coils
+        # together close the triangle: every phase is an end of two coils.
+        @test all(c -> c.negative !== nothing && c.positive != c.negative, delta)
+        ends = vcat([c.positive[2] for c in delta], [c.negative[2] for c in delta])
+        @test sort(ends) == ["a", "a", "b", "b", "c", "c"]
+        @test [c.p_nominal for c in delta] == [4e3, 5e3, 6e3]
+
+        single = only(B.load_components(three, "s"))
+        @test (single.positive, single.negative) == (("b", "a"), ("b", "b"))
+
+        # All loads, in sorted order of their ids.
+        everything = B.load_components(three)
+        @test [c.load_id for c in everything] == ["d", "d", "d", "s", "y", "y", "y"]
+        @test sum(c.p_nominal for c in everything) == 1e3 + 2e3 + 3e3 + 4e3 + 5e3 + 6e3 + 7e3
+    end
+
+    @testset "the network is not modified, and an empty case has no components" begin
+        net = one_phase(model="constant_power")
+        before = deepcopy(net)
+        B.load_components(net)
+        @test net == before
+        @test B.load_components(Dict{String,Any}()) == B.LoadComponent[]
+        @test B.load_components(Dict{String,Any}("load" => Dict{String,Any}())) == B.LoadComponent[]
+    end
+
+    @testset "outside the supported domain" begin
+        net = one_phase(model="constant_power")
+        @test_throws ArgumentError B.load_components(net, "missing")
+        odd = one_phase(model="constant_power")
+        odd["load"]["ld"]["configuration"] = "ZIGZAG"
+        @test_throws ArgumentError B.load_components(odd, "ld")
+        @test_throws ArgumentError B.load_components(odd)
+        c = only(B.load_components(net))
+        @test_throws ArgumentError B.load_power(c, -1.0)
+        @test_throws ArgumentError B.load_power(c, NaN)
+        @test_throws ArgumentError B.load_power(c, Inf)
+        # A voltage-dependent model without a nominal voltage is rejected.
+        @test_throws ErrorException B.load_components(one_phase(model="constant_impedance"))
+    end
+end

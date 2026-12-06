@@ -4,6 +4,15 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
+  every load as `LoadComponent` values, each with its terminal pair, nominal
+  power and voltage, and a `LoadVoltageLaw` for active and reactive power
+  (constant, linear and quadratic terms in the voltage magnitude, or an
+  exponential term). `load_power(component, voltage)` evaluates the power and
+  `load_admittance(component)` gives the constant-impedance part as an
+  admittance. These are the components `ybus_linearized` and the OPF load
+  constraints already use; downstream tools no longer need the internal
+  sub-load helpers. The five names are public and not exported.
 - Public API surface: 21 documented names that are supported but not exported
   are now declared `public` (Julia 1.11 and later) and listed on the API
   reference with the `BMOPFTools.` prefix: the OPF scaling policies
