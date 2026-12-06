@@ -9,6 +9,9 @@
     B = BMOPFTools
     P, Q, V = 15_000.0, 5_000.0, 240.0
     S = complex(P, Q)
+    # A ZIP power that cancels to zero is compared absolutely, in VA: rounding
+    # on terms of the order of the 15 kVA rating.
+    zero_power_atol = 1e-9
 
     bus(names; grounded=String[]) = Dict{String,Any}(
         "terminal_names" => names, "perfectly_grounded_terminals" => grounded)
@@ -38,26 +41,26 @@
         c = only(B.load_components(net))
         @test c.v_nominal == V
         # Y = conj(S)/V², and the power scales with the square of the voltage.
-        @test B.load_admittance(c) ≈ conj(S) / V^2 rtol=1e-12
-        @test B.load_power(c, V) ≈ S rtol=1e-12
-        @test B.load_power(c, V / 2) ≈ S / 4 rtol=1e-12
+        @test B.load_admittance(c) ≈ conj(S) / V^2 rtol=RTOL_IDENTITY
+        @test B.load_power(c, V) ≈ S rtol=RTOL_IDENTITY
+        @test B.load_power(c, V / 2) ≈ S / 4 rtol=RTOL_IDENTITY
         @test B.load_power(c, 0.0) == 0
         @test B.load_power(c, V; constant_impedance=false) == 0
         # The engine folds the same admittance into the linearized matrix.
         lin = ybus_linearized(net)
         row = lin.index[("b", "a")]
-        @test Matrix(lin.Y)[row, row] ≈ B.load_admittance(c) rtol=1e-12
+        @test Matrix(lin.Y)[row, row] ≈ B.load_admittance(c) rtol=RTOL_IDENTITY
     end
 
     @testset "constant current" begin
         net = one_phase(model="constant_current", extra=Dict{String,Any}("v_nom" => [V]))
         c = only(B.load_components(net))
         # Power proportional to the voltage; no constant-impedance part.
-        @test B.load_power(c, V) ≈ S rtol=1e-12
-        @test B.load_power(c, 0.9V) ≈ 0.9S rtol=1e-12
+        @test B.load_power(c, V) ≈ S rtol=RTOL_IDENTITY
+        @test B.load_power(c, 0.9V) ≈ 0.9S rtol=RTOL_IDENTITY
         @test B.load_admittance(c) == 0
         @test c.p.constant == 0 && c.p.quadratic == 0
-        @test c.p.linear ≈ P / V rtol=1e-12
+        @test c.p.linear ≈ P / V rtol=RTOL_IDENTITY
     end
 
     @testset "ZIP" begin
@@ -70,14 +73,14 @@
         zip_power(v) = complex(P * (az * (v / V)^2 + ai * (v / V) + ap),
                                Q * (bz * (v / V)^2 + bi * (v / V) + bp))
         for v in (0.0, 0.8V, V, 1.1V)
-            @test B.load_power(c, v) ≈ zip_power(v) rtol=1e-12 atol=1e-9   # VA
+            @test B.load_power(c, v) ≈ zip_power(v) rtol=RTOL_IDENTITY atol=zero_power_atol
         end
-        @test B.load_power(c, V) ≈ S rtol=1e-12          # fractions sum to one
-        @test B.load_admittance(c) ≈ complex(az * P, -bz * Q) / V^2 rtol=1e-12
+        @test B.load_power(c, V) ≈ S rtol=RTOL_IDENTITY          # fractions sum to one
+        @test B.load_admittance(c) ≈ complex(az * P, -bz * Q) / V^2 rtol=RTOL_IDENTITY
         # Admittance part plus the rest is the whole load.
         for v in (0.8V, V, 1.1V)
             @test B.load_power(c, v) ≈ B.load_power(c, v; constant_impedance=false) +
-                                       conj(B.load_admittance(c)) * v^2 rtol=1e-12
+                                       conj(B.load_admittance(c)) * v^2 rtol=RTOL_IDENTITY
         end
     end
 
@@ -89,7 +92,7 @@
         @test c.p.exponential == (scale = P, exponent = gp)
         @test c.q.exponential == (scale = Q, exponent = gq)
         for v in (0.9V, V, 1.05V)
-            @test B.load_power(c, v) ≈ complex(P * (v / V)^gp, Q * (v / V)^gq) rtol=1e-12
+            @test B.load_power(c, v) ≈ complex(P * (v / V)^gp, Q * (v / V)^gq) rtol=RTOL_IDENTITY
         end
         @test B.load_admittance(c) == 0
         # Exponents 0, 1 and 2 are stored as the equivalent polynomial term.
@@ -97,7 +100,7 @@
             "gamma_p" => [2.0], "gamma_q" => [0.0]))
         ci = only(B.load_components(integer))
         @test ci.p.exponential === nothing && ci.q.exponential === nothing
-        @test ci.p.quadratic ≈ P / V^2 rtol=1e-12
+        @test ci.p.quadratic ≈ P / V^2 rtol=RTOL_IDENTITY
         @test ci.q.constant == Q
     end
 
