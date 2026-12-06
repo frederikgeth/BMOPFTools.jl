@@ -9,7 +9,7 @@
 # `load_config`. This mirrors the existing `domain_rules_check(thresholds=...)`
 # pattern, just sourced from a file instead of an inline `const Dict`.
 
-using TOML
+import TOML
 
 # Absolute path to the shipped default configuration.
 const _DEFAULT_CONFIG_PATH = normpath(joinpath(@__DIR__, "..", "config", "default.toml"))
