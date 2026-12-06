@@ -448,6 +448,5 @@ section says where and how.
   equations, and the scientific contracts described in the
   [validation evidence](https://frederikgeth.github.io/BMOPFTools.jl/dev/validation/).
 - **Review status.** A complete maintainer read-through of the agent-written
-  code is a gate for the first registered release and is not yet finished;
-  [`ROADMAP.md`](ROADMAP.md) tracks it. This statement does not certify that
-  the review is complete.
+  code is a gate for the first registered release and is not yet finished.
+  This statement does not certify that the review is complete.
