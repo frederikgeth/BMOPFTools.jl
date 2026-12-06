@@ -90,6 +90,18 @@ Run the full test suite from the repository root:
 julia --project=test --startup-file=no test/runtests.jl
 ```
 
+While developing, run only the part you are working on. Patterns match test-set
+names and included file names, case-insensitively:
+
+```sh
+julia --project=test --startup-file=no test/run_selected.jl --list
+julia --project=test --startup-file=no test/run_selected.jl opf_warm_start "IBR element"
+```
+
+A selected run reads `test/runtests.jl` and keeps its setup and gates, so there
+is no second list to maintain. The full suite remains the gate for a pull
+request.
+
 The benchmark-generation scripts (`generate_output.jl`, `run_benchmark.jl`) and
 the networks they process live in
 [BMOPFDraftData](https://github.com/frederikgeth/BMOPFDraftData); run them from
