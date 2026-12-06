@@ -19,7 +19,8 @@ Initial General release candidate. Registration has not yet been requested.
   device power rows fails; a port whose voltage is near zero has no price. New
   `PRICE` Finding codes. DC ports, sensitivity to the nominal demand of
   voltage-dependent loads, and a decomposition into components are not
-  provided.
+  provided. The prices reproduce the published 15-bus case of Papavasiliou
+  (2018), with and without a binding line limit, to the last printed digit.
 - Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
   every load as `LoadComponent` values, each with its terminal pair, nominal
   power and voltage, and a `LoadVoltageLaw` for active and reactive power

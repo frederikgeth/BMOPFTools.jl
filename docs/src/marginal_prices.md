@@ -114,6 +114,30 @@ cover revenues.
 A vanishing multiplier on an active limit means the price of an increase and
 the price of a decrease differ. The report says so; it does not choose one.
 
+## Evidence
+
+- **Published values.** The 15-bus radial network of Papavasiliou (2018),
+  Section IV, is reproduced: the price of real power at all 14 load buses
+  agrees with the paper's Tables II and III to 0.01 \$/MWh, the last printed
+  digit, both without line limits and with a binding line limit. The paper is
+  single-phase and writes the balance in power; here the prices come from the
+  KCL duals of a current-voltage model.
+- **Balanced embedding.** The same network built as three mutually coupled
+  phases with the same positive-sequence impedance gives the published price
+  on every phase-to-neutral port.
+- **Independent routes.** On a four-wire feeder with a floating neutral, the
+  prices agree with the duals of explicit power rows in an independently
+  written model, and with the sensitivity of the optimal cost that DiffOpt
+  computes through the optimality conditions.
+
+No published prices for a network with an explicit neutral were found to
+compare against. The [validation matrix](@ref validation-matrix) lists the
+test sets and thresholds.
+
+A. Papavasiliou, "Analysis of distribution locational marginal prices", *IEEE
+Transactions on Smart Grid* 9(5), 2018,
+[doi:10.1109/TSG.2017.2673860](https://doi.org/10.1109/TSG.2017.2673860).
+
 ## Scope
 
 - Prices are local: they describe the solution the solver returned.
