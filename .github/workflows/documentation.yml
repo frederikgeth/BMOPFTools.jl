@@ -7,12 +7,21 @@ on:
     tags: '*'
   pull_request:
 
+# A newer push to the same pull request supersedes the running one. Every
+# other run (main, release branches, tags, schedule) gets its own group, so it
+# is neither canceled nor dropped while queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     permissions:
+      actions: write
       contents: write
       statuses: write
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - name: Check machine-discovery entry point
@@ -20,6 +29,7 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
+      - uses: julia-actions/cache@v3
       - name: Install dependencies
         run: julia --project=docs/ -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
       - name: Build and deploy

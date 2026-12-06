@@ -1,0 +1,13 @@
+# Coverage is reported for information. It is not a merge gate: oracle,
+# contract, and property tests are the standard of evidence for this package.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment:
+  layout: "diff, files"
+  require_changes: true
