@@ -4,6 +4,18 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Public API surface: 21 documented names that are supported but not exported
+  are now declared `public` (Julia 1.11 and later) and listed on the API
+  reference with the `BMOPFTools.` prefix: the OPF scaling policies
+  (`SIUnitsScaling`, `ClassicPerUnitScaling`, `ConsistentPerUnitScaling`,
+  `ZonePerUnitScaling`, `AbstractOpfScalingPolicy`) and their accessors
+  (`opf_scaling_policy`, `opf_scaling_policy_data`, `opf_ac_coordinate_bases`,
+  `opf_dc_coordinate_bases`), `register_opf_constraint!`, the semantic-block
+  registry, `nwinding_yprim` (which gains a docstring), `migrate`,
+  `powerio_version`, `voltage_zone_summary`, and the `render_*` backends. No
+  export was added or removed. `test/public_api.toml` records the exported and
+  public names and a test compares it with the module; the documentation build
+  now requires every public name, not only every export, to be in the manual.
 - Line geometry, realizability and provenance: `compile_linecode` and
   validation now judge overlap by the outside radius of a construction, so
   two cables whose assemblies interpenetrate are rejected although their

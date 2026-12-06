@@ -55,8 +55,10 @@ guide**.
 For code or analysis changes:
 
 - Add tests under `test/` and include new test files from `test/runtests.jl`.
-- Add a docstring to every exported symbol; the documentation build uses
-  `checkdocs = :exports`.
+- Add a docstring to every exported or public name and list it on an API
+  page; the documentation build uses `checkdocs = :public`. Adding or removing
+  an exported or public name is an API change: update `test/public_api.toml`
+  in the same pull request.
 - Add every new finding code to
   [`docs/src/findings.md`](docs/src/findings.md), including its trigger and
   rationale, then regenerate the registry with

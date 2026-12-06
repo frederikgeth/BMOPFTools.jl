@@ -316,8 +316,8 @@ node.
 
 ## 7. Validation and implementation
 
-The blocks are built by [`transformer_yprim`](@ref) (an internal `nwinding_yprim`
-for `n_winding`) and exported node-aligned via `export_yprim` /
+The blocks are built by [`transformer_yprim`](@ref)
+([`BMOPFTools.nwinding_yprim`](@ref) for `n_winding`) and exported node-aligned via `export_yprim` /
 `write_yprim`, for direct comparison with OpenDSS `Export Y`. Four gates hold each block
 to the physics:
 

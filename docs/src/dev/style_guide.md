@@ -58,11 +58,13 @@ conventions:
 These are checked on every pull request. Treat them as hard requirements, not
 guidelines.
 
-- **Exported symbols need docstrings.** `docs/make.jl` sets
-  `checkdocs = :exports`, so every exported name must carry a docstring or the
-  docs build (and CI) fails. Adding an `export` is therefore also a
-  documentation task — and an API-surface change (see
-  [Versioning](versioning.md)).
+- **Exported and public names need docstrings.** `docs/make.jl` sets
+  `checkdocs = :public`, so every exported name, and every name declared
+  `public` without being exported, must carry a docstring and appear on an API
+  page, or the docs build (and CI) fails. Adding either is therefore also a
+  documentation task and an API-surface change (see
+  [Versioning](versioning.md)); `test/public_api.toml` records the surface and
+  a test compares it with the module.
 - **Coverage is reported on every PR** by Codecov (`.github/workflows/ci.yml`).
   New code needs tests; explain any coverage drop in the PR.
 - **Generated metadata must be current.** CI runs

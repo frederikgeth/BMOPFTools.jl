@@ -31,6 +31,21 @@ adds conversion and preparation with an external dataset.
 | Reduce a network | [`simplify_network`](@ref), [`kron_reduce_neutrals`](@ref), [`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref) | [Network reduction](network_reduction.md) |
 | Export | [`write_bmopf`](@ref), [`write_result`](@ref), [`to_pmd`](@ref), [`to_dss`](@ref) | [Conversion guide](conversion.md) |
 
+## Exported and public names
+
+Every name on this page is public API: its documented behavior follows the
+[versioning policy](dev/versioning.md). Most names are exported and are in
+scope after `using BMOPFTools`. A smaller set is public but **not exported**;
+those entries are written with the `BMOPFTools.` prefix here. Reach them as
+`BMOPFTools.name`, or import them explicitly:
+
+```julia
+using BMOPFTools: SIUnitsScaling, nwinding_yprim
+```
+
+Names that start with an underscore, and names that do not appear on this
+page, are internal and may change in any release.
+
 ## Module
 
 ```@docs
@@ -116,6 +131,7 @@ write_bmopf
 write_result
 read_result
 BMOPFTools.migrate
+BMOPFTools.powerio_version
 is_timeseries
 get_snapshot
 sideload_coordinates!
@@ -127,6 +143,7 @@ sideload_geolayer!
 ```@docs
 line_yprim
 transformer_yprim
+BMOPFTools.nwinding_yprim
 export_yprim
 write_yprim
 ybus_passive
@@ -168,6 +185,7 @@ render
 BMOPFTools.render_terminal
 BMOPFTools.render_markdown
 BMOPFTools.render_json
+BMOPFTools.render_solution_markdown
 render_ascii_tree
 ```
 
@@ -303,6 +321,31 @@ opf_physical_scale
 
 ```@docs
 load_config
+```
+
+## OPF scaling policies
+
+`build_opf_model`, `solve_opf` and `solve_pf` accept a typed scaling policy
+through `scaling_policy`. The policy types and their accessors are public but
+not exported:
+
+```@docs
+BMOPFTools.AbstractOpfScalingPolicy
+BMOPFTools.SIUnitsScaling
+BMOPFTools.ClassicPerUnitScaling
+BMOPFTools.ConsistentPerUnitScaling
+BMOPFTools.ZonePerUnitScaling
+BMOPFTools.opf_scaling_policy
+BMOPFTools.opf_scaling_policy_data
+BMOPFTools.opf_ac_coordinate_bases
+BMOPFTools.opf_dc_coordinate_bases
+```
+
+A model hook or device extension that adds its own constraints registers them
+in the OPF object registry with:
+
+```@docs
+BMOPFTools.register_opf_constraint!
 ```
 
 ## Advanced OPF semantic extension seam
