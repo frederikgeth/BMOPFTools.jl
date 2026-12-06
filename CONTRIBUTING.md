@@ -77,6 +77,11 @@ For code or analysis changes:
   code under test: an OpenDSS cross-check, a closed-form case, a published
   value, or a conservation law. Do not paste the implementation's own output
   in as the expected result.
+- When a test adds a new kind of evidence for a model component (a closed
+  form, an OpenDSS comparison, an invariance), record it in
+  `knowledge/validation_matrix.toml`, citing the test sets, the observable and
+  the threshold as the assertions state them; the validation page is generated
+  from it.
 - Use a named tolerance from `test/tolerances.jl`, or name a local constant
   and say what sets it. A test fails when the count of raw `atol=`/`rtol=`
   literals rises; see the style guide's section on test tolerances.
@@ -86,6 +91,12 @@ For code or analysis changes:
 - Keep the package-quality checks in `test/package_quality_tests.jl` passing
   (Aqua and ExplicitImports): no stale dependencies, no missing compat
   entries, no type piracy, no undocumented public names.
+- A change that alters the model the engine builds, or how many iterations a
+  solve takes, shows up in `test/benchmark_baseline_tests.jl`. If it is
+  intended, rewrite the baseline as described in
+  [`benchmark/README.md`](benchmark/README.md) and say why. For a change that
+  might affect speed, compare timings before and after with
+  `benchmark/run.jl --time`.
 - Keep the code compatible with Julia 1.10, the floor declared in
   `Project.toml`. CI tests the Julia LTS channel and the latest stable release.
 
