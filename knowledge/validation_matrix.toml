@@ -1,0 +1,385 @@
+# Validation matrix: which kind of evidence supports each model component.
+#
+# This file is the source of the matrix on docs/src/validation.md and is
+# checked by test/validation_matrix_tests.jl. Every cell names the test files
+# that carry the evidence; the test verifies that they exist, that fixtures
+# exist, that a file cited as an OpenDSS or PowerModelsDistribution comparison
+# really is one, and that named tolerances are defined in test/tolerances.jl.
+# `tolerances` names the default of the comparison; a case may state its own.
+#
+# A cell says what kind of evidence exists, not how much. A missing kind is
+# either listed under `gaps` with the reason, or simply not applicable.
+#
+# Evidence kinds
+#   closed_form  an expected value derived by hand for a small case
+#   equation     an equation of the specification, or a conservation law,
+#                recomputed on a solved point by a route independent of the
+#                model that produced it
+#   opendss      agreement with OpenDSS on the same network. Comparative
+#                evidence between two implementations, not validation against
+#                measurements
+#   cross_tool   agreement with stored results of another tool
+#   invariance   a result that must not change under a transformation with a
+#                known effect: SI against per unit, a terminal permutation
+#   published    agreement with a value from a paper or standard
+
+schema = "bmopftools.validation_matrix/v1"
+kinds = ["closed_form", "equation", "opendss", "cross_tool", "invariance", "published"]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "line"
+component = "Line: series impedance and shunt, one to four conductors"
+
+[[row.evidence]]
+kind = "closed_form"
+tests = ["test/opf_tests.jl"]
+note = "Single-phase resistive feeder: load voltage is the root of the power-flow quadratic."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl", "test/opf_review_opendss_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_line.dss",
+  "test/data/pf_comparison/pf_3ph_line.dss",
+  "test/data/opf_review_oracles/pf_4w_two_section.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Node voltages under unbalanced four-wire load, with a load-scaling sweep; neutral phasors along a two-section feeder."
+
+[[row.evidence]]
+kind = "invariance"
+tests = ["test/property_based_contract_tests.jl", "test/opf_tests.jl"]
+note = "Seeded terminal-permutation property suite on series primitives; per-unit against SI solves."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "line_constants"
+component = "Line constants from conductor data and geometry"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/geometry_spec_equations_tests.jl", "test/lineconstants_tests.jl"]
+note = "The impedance and capacitance formulas of the specification pages, evaluated independently of the engine's helpers."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/lineconstants_tests.jl"]
+note = "Frozen OpenDSS impedance matrices for synthetic geometries."
+
+[row.gaps]
+published = "The former IEEE/Kersting geometry inputs were replaced by synthetic ones for licensing; no published-table comparison remains."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "grounding"
+component = "Neutral grounding: floating, through an impedance, perfect"
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_freeneutral.dss",
+  "test/data/pf_comparison/pf_1ph_impedanceneutral.dss",
+  "test/data/pf_comparison/pf_1ph_perfectneutral.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "load"
+component = "Load: constant power, ZIP, exponential; wye and delta"
+
+[[row.evidence]]
+kind = "closed_form"
+tests = ["test/opf_tests.jl"]
+note = "Constant-power load on a resistive feeder."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_zip_1ph.dss",
+  "test/data/pf_comparison/pf_zip_3ph.dss",
+  "test/data/pf_comparison/pf_zip_delta.dss",
+  "test/data/pf_comparison/pf_exp_1ph.dss",
+  "test/data/pf_comparison/pf_delta_load.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "capacitor"
+component = "Shunt and fixed capacitor bank, wye and delta"
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_cap_wye.dss",
+  "test/data/pf_comparison/pf_cap_delta.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Against the OpenDSS Capacitor element, in SI and per unit, and against the equivalent shunt."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_two_winding"
+component = "Two-winding transformer: YY, Yd, Dy, fixed tap, neutral impedance"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/transformer_spec_equations_tests.jl", "test/transformer_phase_tests.jl"]
+tolerances = ["SOLVER_TIGHT"]
+note = "The current-voltage equations of the specification pages on a solved point; an independent no-load primitive solve for phase displacement."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl", "test/transformer_opendss_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_xfmr.dss",
+  "test/data/pf_comparison/pf_yd_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr_rneut.dss",
+  "test/data/pf_comparison/pf_dy_xfmr_tap.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Node voltages, and primitive admittance matrices. The Yd/Dy low-voltage side sets the relative tolerance."
+
+[[row.evidence]]
+kind = "invariance"
+tests = ["test/transformer_spec_equations_tests.jl", "test/scaling_policy_tests.jl"]
+note = "Per-unit against SI solves; zone-local scaling across an isolating transformer."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_center_tap"
+component = "Center-tap (split-phase) transformer"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/transformer_spec_equations_tests.jl"]
+tolerances = ["SOLVER_TIGHT"]
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_center_tap_loaded.dss",
+  "test/data/pf_comparison/pf_center_tap_balanced_heavy.dss",
+  "test/data/pf_comparison/pf_center_tap_240.dss",
+  "test/data/pf_comparison/pf_center_tap_singleleg_pn.dss",
+  "test/data/pf_comparison/pf_center_tap_oneleg_extreme.dss",
+  "test/data/pf_comparison/pf_combined_3ph_split.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Coupled-coil model under balanced, 240 V, single-leg, and extreme one-leg loading; source-angle offset."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "transformer_n_winding"
+component = "n-winding transformer, wye and delta windings"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/transformer_spec_equations_tests.jl", "test/nwinding_tests.jl"]
+tolerances = ["SOLVER_TIGHT"]
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl", "test/powerio_numerical_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_3wdg_nwinding.dss",
+  "test/data/pf_comparison/pf_3wdg_nwinding_unbalanced.dss",
+  "test/data/pf_comparison/pf_4wdg_nwinding.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn_unbalanced.dss",
+  "test/data/pf_comparison/pf_4wdg_dyyn.dss",
+  "test/data/pf_comparison/pf_3wdg_dyn_zgnd.dss",
+  "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Three and four windings, solid and impedance-grounded neutral, unbalanced loading. The unequal-rating deck records an open disagreement on the per-winding resistance base."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "regulator"
+component = "Autotransformer and open-delta regulator"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/transformer_spec_equations_tests.jl", "test/open_delta_bond_tests.jl"]
+tolerances = ["SOLVER_TIGHT"]
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl", "test/opf_review_opendss_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_autotransformer.dss",
+  "test/data/pf_comparison/pf_open_delta_reg.dss",
+  "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
+  "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
+  "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Loaded to about 82 % of rating so the series impedance, not only the tap, is exercised; a mesh closed across unequal ratios; an unearthed downstream neutral."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "generator"
+component = "Generator and voltage source: dispatch and ratings"
+
+[[row.evidence]]
+kind = "closed_form"
+tests = ["test/opf_tests.jl"]
+note = "Forced dispatch, a binding upper limit under a negative cost, and a power-balance identity."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/opf_review_opendss_tests.jl"]
+fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
+note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator."
+
+[[row.evidence]]
+kind = "cross_tool"
+tests = ["test/pmd_opf_port_tests.jl", "test/pmd_opf_bounds_tests.jl"]
+note = "Stored PowerModelsDistribution dispatch totals and bound-constrained optima. A regression between implementations, not a certificate of global optimality."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ibr"
+component = "Inverter-based resource: injection, ratings, power factor"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/ibr_spec_equations_tests.jl", "test/three_leg_physics_tests.jl", "test/ibr_reactive_limits_tests.jl"]
+tolerances = ["SOLVER_TIGHT", "SOLVER_TIGHT_HINGE"]
+note = "The equations of the specification pages on a solved four-wire point; independent physical evidence for the three-leg model."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+fixtures = [
+  "test/data/pf_comparison/pf_pv_1ph.dss",
+  "test/data/pf_comparison/pf_pv_4leg.dss",
+]
+tolerances = ["ORACLE_PF_ATOL_V", "ORACLE_PF_RTOL"]
+note = "Current injection at a pinned dispatch, single-phase and four-leg."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ibr_control"
+component = "Inverter control laws: volt-var, volt-watt, droop"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/volt_var_watt_tests.jl", "test/pf_ibr_droop_tests.jl", "test/ibr_spec_equations_tests.jl", "test/ibr_rules_tests.jl"]
+tolerances = ["SOLVER_TIGHT_HINGE"]
+note = "The solved point lands on the control curve, evaluated independently in physical volts; the profiler's reading of the constraints against an independent linear program."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/powerflow_comparison_tests.jl"]
+note = "Against OpenDSS InvControl in the deadband, slope, and saturation regimes."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "dc_network"
+component = "DC network and AC/DC converter"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/dc_spec_equations_tests.jl", "test/dc_network_tests.jl", "test/opf_review_regression_tests.jl"]
+tolerances = ["SOLVER_TIGHT", "SOLVER_TIGHT_HINGE"]
+note = "Port equations and current balance of the specification pages; converter power balance."
+
+[row.gaps]
+opendss = "No OpenDSS counterpart at snapshot level; the evidence is closed-form and power-balance."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "limits"
+component = "Network limits: voltage, angle, sequence, current, power"
+
+[[row.evidence]]
+kind = "equation"
+tests = ["test/network_limit_tests.jl", "test/opf_tests.jl"]
+note = "Drive the network onto one limit, then recompute the limited quantity from the primal solution by an independent route. Coverage per limit is tabulated under \"The limit inventory\"."
+
+[[row.evidence]]
+kind = "cross_tool"
+tests = ["test/pmd_opf_bounds_tests.jl"]
+note = "Bound-constrained optima against PowerModelsDistribution."
+
+[row.gaps]
+opendss = "OpenDSS is a power-flow engine with no optimization limits, so it cannot exercise a limit constraint."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "ybus"
+component = "Nodal admittance: passive, linearized, augmented"
+
+[[row.evidence]]
+kind = "closed_form"
+tests = ["test/ybus_augmented_tests.jl", "test/admittance_tests.jl"]
+note = "The augmented (bordered) matrix and the element primitives, on analytic cases."
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/ybus_tests.jl", "test/ybus_linearized_tests.jl"]
+note = "The system admittance matrix against the one OpenDSS builds, on load-free decks."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "reduction"
+component = "Network reduction: neutral Kron, bus reduction"
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/neutral_kron_tests.jl"]
+note = "Explicit-neutral Kron reduction against OpenDSS."
+
+[row.gaps]
+published = "Error-bounded bus reduction is compared with the published Opti-KRON results on the IEEE European LV feeder by scripts/opti_kron_eulv.jl, which needs a commercial solver. The comparison is reported under \"Network reduction evidence\" and does not run in CI."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "conversion"
+component = "OpenDSS import, export, and solution projection"
+
+[[row.evidence]]
+kind = "opendss"
+tests = ["test/roundtrip_fidelity_tests.jl", "test/projection_tests.jl", "test/opendss_semantics_tests.jl"]
+tolerances = ["ORACLE_COARSE_ATOL_V", "ORACLE_COARSE_RTOL"]
+note = "Round trip through OpenDSS and back, and an optimized operating point projected onto an OpenDSS power flow. The tolerance is coarse on purpose: it covers the known floor between the tools."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "scaling"
+component = "Per-unit scaling and unit bases"
+
+[[row.evidence]]
+kind = "invariance"
+tests = ["test/scaling_policy_tests.jl", "test/property_based_contract_tests.jl", "test/opf_review_regression_tests.jl"]
+note = "SI against per-unit solves under each scaling policy; seeded unit-base serialization properties."
+
+[row.gaps]
+opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."

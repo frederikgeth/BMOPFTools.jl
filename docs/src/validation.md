@@ -57,6 +57,82 @@ computed during the documentation build rather than copied by hand; numerical
 tables below state assertion targets and tolerances but should still be reviewed
 when the underlying fixtures change.
 
+## [Evidence matrix](@id validation-matrix)
+
+The matrix gives one row per model component and one column per kind of
+evidence. A cell names the test files that carry the evidence. It says what
+kind of evidence exists, not how much; the sections below give the detail.
+
+| Kind | What it is |
+|---|---|
+| Closed form | An expected value derived by hand for a small case. |
+| Equation | An equation of the specification, or a conservation law, recomputed on a solved point by a route independent of the model that produced it. |
+| OpenDSS | Agreement with OpenDSS on the same network. This is comparative evidence between two implementations, not validation against measurements. |
+| Other tool | Agreement with stored results of another tool. |
+| Invariance | A result that must not change under a transformation with a known effect: SI against per unit, a terminal permutation. |
+| Published | Agreement with a value from a paper or a standard. |
+
+In a cell, **gap** means that kind is absent and the reason is given in the
+notes below the table; a dash means the kind does not apply or has not been
+attempted. The matrix is generated from
+[`knowledge/validation_matrix.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/knowledge/validation_matrix.toml),
+and `test/validation_matrix_tests.jl` checks that every cited test file and
+fixture exists and that a file cited as a comparison with another tool really
+is one.
+
+```@eval
+import TOML, Markdown
+using BMOPFTools
+matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
+labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
+    "opendss" => "OpenDSS", "cross_tool" => "Other tool",
+    "invariance" => "Invariance", "published" => "Published")
+kinds = matrix["kinds"]
+short(path) = "`" * replace(basename(path), "_tests.jl" => "") * "`"
+io = IOBuffer()
+println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
+println(io, "|---|", repeat("---|", length(kinds)))
+for row in matrix["row"]
+    cells = String[]
+    for kind in kinds
+        found = filter(cell -> cell["kind"] == kind, get(row, "evidence", []))
+        if !isempty(found)
+            push!(cells, join(short.(only(found)["tests"]), ", "))
+        elseif haskey(get(row, "gaps", Dict()), kind)
+            push!(cells, "**gap**")
+        else
+            push!(cells, "—")
+        end
+    end
+    println(io, "| ", row["component"], " | ", join(cells, " | "), " |")
+end
+println(io)
+println(io, "Notes, tolerances, and gaps per component:")
+println(io)
+for row in matrix["row"]
+    println(io, "- **", row["component"], "**")
+    for cell in get(row, "evidence", [])
+        parts = String[]
+        haskey(cell, "note") && push!(parts, cell["note"])
+        tolerances = get(cell, "tolerances", String[])
+        isempty(tolerances) || push!(parts, "Default tolerance: " * join(("`" * t * "`" for t in tolerances), ", ") * ".")
+        fixtures = get(cell, "fixtures", String[])
+        isempty(fixtures) || push!(parts, "Fixtures: " *
+            join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
+        isempty(parts) || println(io, "  - *", labels[cell["kind"]], ".* ", join(parts, " "))
+    end
+    for (kind, reason) in get(row, "gaps", Dict())
+        println(io, "  - *", labels[kind], ", gap.* ", reason)
+    end
+end
+Markdown.parse(String(take!(io)))
+```
+
+A default tolerance is the one the comparison uses unless a case states its
+own, with the reason, next to the assertion. The named tolerances are defined,
+with what sets each of them, in `test/tolerances.jl`; see
+[Test tolerances](dev/style_guide.md#Test-tolerances).
+
 ## Feasibility — agreement with OpenDSS
 
 Source: [`test/powerflow_comparison_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/powerflow_comparison_tests.jl)
