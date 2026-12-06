@@ -96,6 +96,15 @@ function _price_objective_kind(ctx::OpfContext)
     return :custom
 end
 
+function _wants_marginal_prices(option)
+    option isa Bool && return option
+    option === :decomposed && return true
+    throw(ArgumentError(
+        "marginal_prices must be true, false, or :decomposed; got $(repr(option))"))
+end
+
+const _NO_DECOMPOSITION = Dict{String,Any}("status" => "not_requested")
+
 function _inapplicable_price_report(status, objective_kind, reason)
     finding = _price_finding(BMOPFTools.INFO, "I.PRICE.NOT_APPLICABLE",
         "Marginal prices were not computed: $reason";
@@ -104,7 +113,8 @@ function _inapplicable_price_report(status, objective_kind, reason)
         :inapplicable, reason, string(status), objective_kind,
         Dict{Tuple{String,String},ComplexF64}(),
         Dict{Tuple{String,String},Float64}(), BMOPFTools.OpfPortPrice[],
-        Dict{String,Float64}(), Dict{String,Any}(), [finding])
+        Dict{String,Float64}(), Dict{String,Any}(), copy(_NO_DECOMPOSITION),
+        [finding])
 end
 
 function _probe_ports(ports)
@@ -122,7 +132,8 @@ end
 function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         ports=:devices, min_port_voltage::Real=0.1,
         active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
-        self_check_tolerance::Real=1e-6)
+        self_check_tolerance::Real=1e-6, decompose::Bool=false,
+        decomposition_tolerance::Real=1e-7)
     ctx.lifecycle[] == :kcl_finalized || throw(ArgumentError(
         "opf_marginal_prices needs the KCL rows; call enforce_kcl! and solve first"))
     0.0 < min_port_voltage < 1.0 || throw(ArgumentError(
@@ -199,6 +210,44 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
 
     findings = BMOPFTools.Finding[]
     port_prices = BMOPFTools.OpfPortPrice[]
+
+    # ── Optional decomposition of the duals ─────────────────────────────────
+    parts = decompose ? _price_decomposition(ctx;
+        tolerance=Float64(decomposition_tolerance)) : nothing
+    decomposed = parts !== nothing && parts.status == :assessed
+    energy_price = decomposed ? _reference_energy_price(ctx, objective_kind) : nothing
+    decomposition = copy(_NO_DECOMPOSITION)
+    if parts !== nothing
+        decomposition = Dict{String,Any}("status" => string(parts.status),
+            "reason" => parts.reason, "held" => "generator and IBR coil powers, " *
+                "DC source powers, free taps",
+            "reference_energy_price" => energy_price)
+        merge!(decomposition, parts.diagnostics)
+        decomposed || push!(findings, _price_finding(BMOPFTools.WARNING,
+            "W.PRICE.DECOMPOSITION_INDETERMINATE",
+            "The prices were not decomposed: $(parts.reason).";
+            detail=Dict{String,Any}(parts.diagnostics)))
+    end
+    # Parts of one port price, from the parts of the duals at its terminals.
+    function components(table, zero_value, to_price, bus, t_from, t_to)
+        result = Dict{Symbol,ComplexF64}()
+        decomposed || return result
+        for (group, nodes) in table
+            mu = get(nodes, (bus, t_from), zero_value) -
+                 (t_to === nothing ? zero_value : get(nodes, (bus, t_to), zero_value))
+            part = complex(to_price(mu))
+            if group == :objective && energy_price !== nothing
+                result[:energy] = complex(energy_price)
+                result[:loss] = part - energy_price
+            else
+                result[group == :objective ? :objective : group] = part
+            end
+        end
+        for group in _DECOMPOSITION_GROUPS
+            get!(result, group, zero(ComplexF64))
+        end
+        return result
+    end
     max_row_mismatch = 0.0
     row_checks = 0
     row_mismatches = Tuple{String,Float64}[]
@@ -217,7 +266,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
                 "min_port_voltage" => Float64(min_port_voltage))))
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
             t_from, t_to, :indeterminate, nothing, nothing, nothing, nothing,
-            abs(u), p, q, nothing))
+            abs(u), p, q, nothing, Dict{Symbol,ComplexF64}()))
         return
     end
 
@@ -275,7 +324,10 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         settle!(device, (real(price) * p + imag(price) * q) / 1000.0)
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus, t_from,
             t_to, :assessed, real(price), imag(price), nominal_p, nominal_q,
-            abs(u), p, q, mismatch))
+            abs(u), p, q, mismatch,
+            components(decomposed ? parts.ac : nothing, zero(ComplexF64),
+                mu_part -> 1000.0 * conj(mu_part / current_scale(bus) / u),
+                bus, t_from, t_to)))
         return
     end
 
@@ -299,7 +351,10 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         settle!(device, price * p / 1000.0)
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus, t_from,
             t_to, :assessed, price, nothing, kind == :dc_load ? price : nothing,
-            nothing, abs(u), p, 0.0, mismatch))
+            nothing, abs(u), p, 0.0, mismatch,
+            components(decomposed ? parts.dc : nothing, 0.0,
+                mu_part -> 1000.0 * mu_part / dc_bases(bus).current / u,
+                bus, t_from, t_to)))
         return
     end
 
@@ -393,7 +448,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     return BMOPFTools.OpfMarginalPriceReport(
         isempty(reasons) ? :assessed : :indeterminate, join(reasons, "; "),
         string(status), objective_kind, node_duals, dc_node_duals, port_prices,
-        settlement, self_checks, findings)
+        settlement, self_checks, decomposition, findings)
 end
 
 # Result-dict form used by `solve_opf(...; marginal_prices=true)`. Everything is
@@ -420,7 +475,10 @@ function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
             "voltage" => p.voltage,
             "active_power" => p.active_power,
             "reactive_power" => p.reactive_power,
-            "row_mismatch" => p.row_mismatch)
+            "row_mismatch" => p.row_mismatch,
+            "components" => Dict{String,Any}(string(name) => Dict{String,Any}(
+                "active" => real(part), "reactive" => imag(part))
+                for (name, part) in p.components))
         for p in report.port_prices]
     findings = Any[
         Dict{String,Any}("severity" => string(f.severity), "code" => f.code,
@@ -436,5 +494,6 @@ function _marginal_prices_dict(report::BMOPFTools.OpfMarginalPriceReport)
         "node_dual_unit" => "objective_unit_per_hour_per_A",
         "node_dual" => node, "dc_node_dual" => dc_node, "port" => ports,
         "settlement" => Dict{String,Any}(report.settlement),
-        "self_checks" => report.self_checks, "findings" => findings)
+        "self_checks" => report.self_checks,
+        "decomposition" => report.decomposition, "findings" => findings)
 end

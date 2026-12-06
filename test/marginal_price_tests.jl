@@ -388,6 +388,105 @@ end
         @test dc["reactive_price"] === nothing
     end
 
+    @testset "decomposition into energy, loss and limit parts" begin
+        # Four-wire feeder with a binding phase-to-neutral voltage limit.
+        net = _price_four_wire()
+        net["bus"]["b2"]["vpn_min"] = [219.0, 200.0, 200.0]
+        ctx = _price_solve(net)
+        plain = opf_marginal_prices(ctx)
+        @test plain.decomposition["status"] == "not_requested"
+        @test all(port -> isempty(port.components), plain.port_prices)
+
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.status == :assessed
+        @test report.decomposition["status"] == "assessed"
+        @test 1000 * report.decomposition["reference_energy_price"] ≈
+              1000 * _PRICE_SOURCE_COST
+        @test report.decomposition["sum_mismatch"] ≤ 1e-9
+        # The parts sum to the price, for the active and the reactive price.
+        for port in report.port_prices
+            port.status == :assessed || continue
+            @test Set(keys(port.components)) ==
+                  Set((:energy, :loss, :voltage, :congestion, :device, :other))
+            @test sum(values(port.components)) ≈
+                  complex(port.active_price, port.reactive_price) atol=PRICE_ATOL
+            @test real(port.components[:energy]) ≈ _PRICE_SOURCE_COST
+            @test abs(port.components[:congestion]) ≤ PRICE_ATOL
+        end
+        # The limit on a-n raises the price of ports that load phase a, and
+        # leaves the ideal source alone.
+        an = _price_port(report, :load, "an")
+        @test real(an.components[:voltage]) > 0.05
+        @test real(an.components[:loss]) > 0
+        @test abs(_price_port(report, :voltage_source, "vs").components[:voltage]) ≤ PRICE_ATOL
+        @test abs(_price_port(report, :voltage_source, "vs").components[:loss]) ≤ PRICE_ATOL
+
+        # Independent route to the energy and loss parts. Fix the generator at
+        # the dispatch found above and drop the voltage limit: what is left is
+        # a power flow with a cost, at the same operating point, whose price is
+        # the source cost times the response of the source with the dispatch
+        # held. That is the definition of the energy and loss parts.
+        der = _price_port(report, :generator, "der")
+        held = _price_four_wire()
+        merge!(held["generator"]["der"], Dict{String,Any}(
+            "p_min" => [-der.active_power], "p_max" => [-der.active_power],
+            "q_min" => [-der.reactive_power], "q_max" => [-der.reactive_power]))
+        reference = opf_marginal_prices(_price_solve(held))
+        for id in ("an", "bn", "ab", "cn")
+            parts = _price_port(report, :load, id).components
+            expected = _price_port(reference, :load, id)
+            @test parts[:energy] + parts[:loss] ≈
+                  complex(expected.active_price, expected.reactive_price) rtol=PRICE_RTOL_UNIT_MODE
+        end
+
+        # Unit mode does not change a part.
+        si = opf_marginal_prices(_price_solve(net; per_unit=false); decompose=true)
+        for (a, b) in zip(report.port_prices, si.port_prices)
+            a.status == :assessed || continue
+            for name in keys(a.components)
+                @test a.components[name] ≈ b.components[name] rtol=PRICE_RTOL_UNIT_MODE atol=PRICE_ATOL
+            end
+        end
+
+        # DC ports are decomposed with the AC ones.
+        result = solve_opf(net; marginal_prices=:decomposed,
+                           solver_options=("tol" => 1e-10,))
+        prices = result["marginal_prices"]
+        @test prices["decomposition"]["status"] == "assessed"
+        port = only(filter(p -> p["component_id"] == "an", prices["port"]))
+        @test port["components"]["voltage"]["active"] ≈
+              real(an.components[:voltage]) rtol=PRICE_RTOL_UNIT_MODE
+        @test JSON3.read(JSON3.write(prices), Dict{String,Any})["port"][1]["components"] isa AbstractDict
+        @test_throws ArgumentError solve_opf(net; marginal_prices=:parts)
+
+        # A generator whose active power is fixed by equal bounds: that power
+        # is already determined by an equation, so only its reactive power is
+        # held, and the decomposition still closes.
+        fixed = _price_four_wire()
+        merge!(fixed["generator"]["der"], Dict{String,Any}(
+            "p_min" => [1500.0], "p_max" => [1500.0]))
+        report = opf_marginal_prices(_price_solve(fixed); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["n_hold_candidates"] == 2
+        @test report.decomposition["n_hold_rows"] == 1
+        port = _price_port(report, :load, "an")
+        @test sum(values(port.components)) ≈
+              complex(port.active_price, port.reactive_price) atol=PRICE_ATOL
+
+        # A maximization is priced but not decomposed. The objective is the
+        # negative cost, so a withdrawal lowers it: the price is negative.
+        ctx = build_opf_model(_price_two_bus(); add_objective=false)
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        JuMP.@objective(model, Max, -BMOPFTools.generation_cost(ctx))
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.decomposition["status"] == "indeterminate"
+        @test "W.PRICE.DECOMPOSITION_INDETERMINATE" in _price_codes(report)
+        @test _price_port(report, :load, "ld1").active_price < -_PRICE_SOURCE_COST
+        @test isempty(_price_port(report, :load, "ld1").components)
+    end
+
     @testset "applicability gates" begin
         # Called before the KCL rows exist.
         staged = build_opf_model(_price_two_bus())

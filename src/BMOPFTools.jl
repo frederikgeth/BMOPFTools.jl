@@ -2646,6 +2646,12 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
   W and var (negative for an injecting device; zero for a probe).
 - `row_mismatch` — absolute difference between the price and the dual of the
   device's own registered power row, where one exists; otherwise `nothing`.
+- `components` — the parts of the price when a decomposition was requested and
+  succeeded, otherwise empty. The real part of an entry is its share of
+  `active_price` and the imaginary part its share of `reactive_price`. The keys
+  are `:energy` and `:loss` (or `:objective` when the voltage sources do not
+  share one cost), `:voltage`, `:congestion`, `:device`, and `:other`; the
+  entries sum to the price.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -2663,6 +2669,7 @@ struct OpfPortPrice
     active_power::Float64
     reactive_power::Float64
     row_mismatch::Union{Float64,Nothing}
+    components::Dict{Symbol,ComplexF64}
 end
 
 """
@@ -2687,6 +2694,9 @@ Result of [`opf_marginal_prices`](@ref).
   units per hour, summed over assessed device ports.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
   dual on a grounded terminal, and counts.
+- `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
+  `"indeterminate"` with a `"reason"`), what was held, the reference energy
+  price, and the residuals of the decomposition.
 - `findings` — stable `PRICE` Finding codes.
 
 A report that is `:inapplicable` carries no prices. A report that is
@@ -2703,13 +2713,15 @@ struct OpfMarginalPriceReport
     port_prices::Vector{OpfPortPrice}
     settlement::Dict{String,Float64}
     self_checks::Dict{String,Any}
+    decomposition::Dict{String,Any}
     findings::Vector{Finding}
 end
 
 """
     opf_marginal_prices(ctx; ports=:devices, min_port_voltage=0.1,
         active_tolerance=1e-7, dual_tolerance=1e-7,
-        self_check_tolerance=1e-6) -> OpfMarginalPriceReport
+        self_check_tolerance=1e-6, decompose=false,
+        decomposition_tolerance=1e-7) -> OpfMarginalPriceReport
 
 Marginal prices of active and reactive power for a solved multiconductor OPF,
 read from the duals of the Kirchhoff current law rows. No extra solve is made.
@@ -2733,6 +2745,32 @@ delta, and phase-to-earth connections.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
 - `self_check_tolerance` — relative tolerance on the device-row cross-check.
+- `decompose` — also split every price into parts (see below).
+- `decomposition_tolerance` — relative tolerance on the residuals of the
+  decomposition.
+
+# Decomposition
+With `decompose=true` each port price is split into the part owed to the
+objective and one part per kind of active limit: `:voltage` (bus voltage
+limits), `:congestion` (line, switch, transformer and DC-branch limits),
+`:device` (generator, IBR, source and tap limits) and `:other`. When every
+voltage-source coil has the same cost, the objective part is given as `:energy`
+(that cost) and `:loss` (the rest); otherwise as `:objective`. The parts sum to
+the price.
+
+A part is the multiplier of its source times the response of the network to a
+marginal withdrawal at the port **with the dispatch held**: every generator and
+IBR coil keeps its active and reactive power, every DC source its power, every
+free tap its position, and the voltage sources balance. This is the convention
+of the single-phase literature. A different choice of what is held shares the
+same total differently, so the parts are a description, not a set of prices.
+
+The decomposition makes one sparse factorization of the model's Jacobian and
+one solve per kind of source. It is `"indeterminate"`, with
+`W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
+minimization, the model has a constraint it cannot differentiate, the duals do
+not satisfy stationarity, or a degree of freedom is neither determined by the
+equations nor held. The prices themselves are unaffected.
 
 # Applicability
 The report is `:inapplicable` when the model is not solved to a locally optimal

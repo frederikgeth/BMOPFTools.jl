@@ -109,6 +109,58 @@ with real quantities. These ports appear with `component_type` `:dc_load`,
 `reactive_price` is `nothing`. A converter is listed twice: its AC coils as
 `:ibr` and its DC port as `:dc_converter`.
 
+## Decomposing a price
+
+```julia
+report = opf_marginal_prices(ctx; decompose=true)
+port = first(report.port_prices)
+port.components          # Dict: :energy, :loss, :voltage, :congestion, :device, :other
+```
+
+With `decompose=true` every price is split into parts that sum to it. The real
+part of an entry is its share of the active price, the imaginary part its
+share of the reactive price.
+
+| Part | Source |
+|---|---|
+| `:energy` | The cost shared by the voltage sources. |
+| `:loss` | The rest of the objective part: the source cost times the marginal losses of serving the port. |
+| `:voltage` | Active bus voltage limits. |
+| `:congestion` | Active line, switch, transformer and DC-branch limits. |
+| `:device` | Active generator, IBR, source and tap limits that are not held (see below). |
+| `:other` | Active limits the engine does not classify, such as constraints added by a hook. |
+
+When the voltage sources do not share one cost there is no single energy
+price, and `:energy` and `:loss` are given together as `:objective`.
+
+A part is the multiplier of its source times the response of the network to a
+marginal withdrawal at the port **with the dispatch held**: every generator and
+IBR coil keeps its active and reactive power, every DC source its power, every
+free tap its position, and the voltage sources balance. A quantity that an
+equation of the model already determines, such as the reactive power of an IBR
+on a Volt-var curve, is not held twice. This is the convention of the
+single-phase literature, and with it the parts of the 15-bus case of
+Papavasiliou (2018) agree with the paper's Table IV.
+
+Two things follow from that convention:
+
+- **The parts are a description, not prices.** Holding something else shares
+  the same total differently. Only the total is the sensitivity of the
+  objective.
+- **A held limit does not show up.** A generator at its active-power limit has
+  its power held, so the limit contributes nothing to `:device`. What it does
+  to the price appears in the other parts.
+
+The decomposition costs one sparse factorization of the model's Jacobian and
+one solve per kind of source, whatever the number of ports. Its status is in
+`report.decomposition`. It is `"indeterminate"`, with
+`W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
+minimization, the model has a constraint it cannot differentiate, or a degree
+of freedom is neither determined by the equations nor held (a variable added
+by a hook, or a model built from several contexts). The prices are unaffected.
+
+In the one-call form, ask for it with `marginal_prices=:decomposed`.
+
 ## Reading the report
 
 | Field | Meaning |
@@ -118,6 +170,7 @@ with real quantities. These ports appear with `component_type` `:dc_load`,
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
 | `settlement` | Payments by withdrawing ports, revenues of injecting ports, and their difference, per hour. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
+| `decomposition` | Status of the optional decomposition, what was held, the reference energy price and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
 
 Prices carry the unit of the objective. With the default generation-cost
@@ -155,6 +208,13 @@ the price of a decrease differ. The report says so; it does not choose one.
   prices agree with the duals of explicit power rows in an independently
   written model, and with the sensitivity of the optimal cost that DiffOpt
   computes through the optimality conditions.
+- **Published decomposition.** With the line limit binding, the loss and
+  transmission parts of the 15-bus case agree with the paper's Table IV: the
+  transmission part to 0.01 \$/MWh, the loss part to 0.02 \$/MWh, which is the
+  rounding the paper itself reports between its parts and its prices.
+- **Held-dispatch route.** On the four-wire feeder with a binding voltage
+  limit, the energy and loss parts equal the prices of a second solve in which
+  the generator is fixed at the dispatch found and the limit is removed.
 - **Closed forms.** A resistive feeder gives the load price, the
   nominal-demand price of a constant-impedance load, and the price at a DC
   load fed through a converter and a DC branch.
@@ -172,7 +232,6 @@ Transactions on Smart Grid* 9(5), 2018,
 - Prices are local: they describe the solution the solver returned.
 - Device coils built by a custom device builder are not listed; price them
   with a probe port.
-- A decomposition into energy, loss and limit components is not provided.
 - Probe ports are AC only.
 - The cross-check against device power rows covers loads and DC loads. A
   generator or IBR has its cost written on the same coil current, so the dual

@@ -2532,7 +2532,7 @@ function _build_and_solve(net::Dict{String,Any};
                           solver_options=(),
                           model_hook!::Union{Function,Nothing}=nothing,
                           solution_hook!::Union{Function,Nothing}=nothing,
-                          marginal_prices::Bool=false)
+                          marginal_prices::Union{Bool,Symbol}=false)
 
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy)
@@ -2567,8 +2567,9 @@ function _build_and_solve(net::Dict{String,Any};
     solution_hook! === nothing || solution_hook!(ctx, result)
 
     # Already in physical units; per-unit unwrapping below leaves it untouched.
-    marginal_prices && (result["marginal_prices"] =
-        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx)))
+    _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
+        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
+            decompose=marginal_prices === :decomposed)))
 
     # Optimization fingerprint of the best-known solution — must be captured here,
     # while `model` is live (it is discarded when this function returns).
@@ -3124,7 +3125,7 @@ per-unit back to SI. Safe to call once per snapshot `ctx` after a single solve.
 """
 function BMOPFTools.extract_result(ctx::OpfContext;
                                    solution_hook!::Union{Function,Nothing}=nothing,
-                                   marginal_prices::Bool=false)
+                                   marginal_prices::Union{Bool,Symbol}=false)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "enforce_kcl! was never called on this staged OPF context. " *
         "$_KCL_SKIPPED_MESSAGE Call `enforce_kcl!(ctx)` before optimizing, " *
@@ -3134,8 +3135,9 @@ function BMOPFTools.extract_result(ctx::OpfContext;
                               bases=ctx.bases)
     _run_result_extractors!(ctx, result)
     solution_hook! === nothing || solution_hook!(ctx, result)
-    marginal_prices && (result["marginal_prices"] =
-        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx)))
+    _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
+        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
+            decompose=marginal_prices === :decomposed)))
     per_unit = ctx.bases !== nothing
     result["opt_profile"] = _optimization_profile(ctx.model; per_unit=per_unit)
     per_unit ? _from_per_unit(result, ctx.bases, ctx.net) : result

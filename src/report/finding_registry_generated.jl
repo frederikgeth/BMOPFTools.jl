@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "8ca834dd941158453ed2b00803e09800bec02ac8fa50a13ee638571c27b19ab1"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "3a51f534d43d49303c80fd017b14964b73e05ec1cf1cef10385e9b6564407651"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3088,6 +3088,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRICE",
         section_title="marginal prices",
         meaning="The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.PRICE.DECOMPOSITION_INDETERMINATE" => (
+        severity="WARNING",
+        namespace="PRICE",
+        catalogue_section="PRICE",
+        section_title="marginal prices",
+        meaning="A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate, the duals do not satisfy stationarity, or a degree of freedom is neither determined by the equations nor held. The prices themselves are unaffected; the detail gives the residuals.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

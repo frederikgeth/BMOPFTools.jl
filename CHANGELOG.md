@@ -23,7 +23,12 @@ Initial General release candidate. Registration has not yet been requested.
   price of its nominal demand (`nominal_active_price`,
   `nominal_reactive_price`), which for a voltage-dependent load is the
   delivered-power price times the share of the nominal power drawn at the
-  solved voltage. A decomposition into components is not provided. The prices reproduce the published 15-bus case of Papavasiliou
+  solved voltage. `opf_marginal_prices(ctx; decompose=true)` and
+  `solve_opf(net; marginal_prices=:decomposed)` split every price into
+  `:energy`, `:loss`, `:voltage`, `:congestion`, `:device` and `:other` parts
+  that sum to it, by the response of the network to a withdrawal with the
+  dispatch held; the parts of the published 15-bus case agree with the paper's
+  decomposition. New code `W.PRICE.DECOMPOSITION_INDETERMINATE`. The prices reproduce the published 15-bus case of Papavasiliou
   (2018), with and without a binding line limit, to the last printed digit.
 - Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
   every load as `LoadComponent` values, each with its terminal pair, nominal
