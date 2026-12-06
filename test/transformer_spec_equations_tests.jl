@@ -7,8 +7,7 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
 # tap are varied, including the lossless limits the pages catalog.
 
 const _SPEC_FIXTURES = joinpath(@__DIR__, "data", "transformer_interoperability")
-const _SPEC_TOL = ("tol" => 1e-11, "constr_viol_tol" => 1e-11,
-    "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
+const _SPEC_TOL = SOLVER_TIGHT
 
 _spec_case(kind) = JSON3.read(read(joinpath(_SPEC_FIXTURES, kind * ".json"), String),
                               Dict{String,Any})

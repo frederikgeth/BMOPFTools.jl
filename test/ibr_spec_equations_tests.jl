@@ -7,13 +7,11 @@ using Test, BMOPFTools, JuMP, Ipopt
 # control functions are re-implemented here from the page text, independently of
 # the engine's helpers.
 
-const _IBR_TOL = ("tol" => 1e-11, "constr_viol_tol" => 1e-11,
-    "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
+const _IBR_TOL = SOLVER_TIGHT
 # Cases with a voltage-dependent law carry a smooth hinge, whose rounding
 # limits how far the solver can drive its convergence measure.
-const _IBR_TOL_LAW = ("tol" => 1e-9, "constr_viol_tol" => 1e-9,
-    "bound_relax_factor" => 0.0, "acceptable_iter" => 0, "print_level" => 0)
-const _IBR_SOLVED = ("LOCALLY_SOLVED", "OPTIMAL")
+const _IBR_TOL_LAW = SOLVER_TIGHT_HINGE
+const _IBR_SOLVED = SOLVED_STATUSES
 
 # Source bus `s` (grounded neutral) -- 200 m four-wire line -- bus `l`, whose
 # neutral floats: every current the device injects at `l` returns through the

@@ -52,9 +52,11 @@ function _strip_xfmr_ratings!(net)
     net
 end
 
+include("tolerances.jl")
 _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
 include("public_api_tests.jl")
+include("tolerance_policy_tests.jl")
 include("piecewise_linear_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")
@@ -4113,6 +4115,7 @@ include("mcp_execution_tests.jl")
         if !_HAS_JUMP_IPOPT || !_HAS_ODS
             @test_skip "Requires JuMP, Ipopt, and OpenDSSDirect"
         else
+            include("opendss_oracle_helpers.jl")
             include("powerflow_comparison_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")
