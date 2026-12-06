@@ -36,7 +36,6 @@
 # core impedance/susceptance helpers (`_pattern_keys_to_matrix`, `_cap_bmatrix`,
 # `transformer_yprim`).
 
-using SparseArrays
 
 # ── negligible-impedance thresholds (sourced from config, never hard-coded) ──
 
