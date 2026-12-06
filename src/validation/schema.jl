@@ -12,7 +12,7 @@
 #             catalogs fields that are present but not in the schema for
 #             dataset-assessment reporting.
 
-using JSONSchema
+import JSONSchema
 
 # ---------------------------------------------------------------------------
 # Schema registry — map spec version tag → loaded JSONSchema.Schema object.
