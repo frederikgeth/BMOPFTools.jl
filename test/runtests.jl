@@ -8,7 +8,8 @@ using Dates
 const _REQUIRE_TEST_DEPS = get(ENV, "BMOPF_REQUIRE_TEST_DEPS", "false") == "true"
 function _try_using(name::Symbol)
     if isnothing(Base.identify_package(String(name)))
-        if _REQUIRE_TEST_DEPS && name in (:JuMP, :Ipopt, :MadNLP, :OpenDSSDirect)
+        if _REQUIRE_TEST_DEPS && name in (:JuMP, :Ipopt, :MadNLP, :OpenDSSDirect,
+                                          :Aqua, :ExplicitImports)
             error("Required test dependency $name is missing")
         end
         return false
@@ -31,6 +32,7 @@ const _HAS_GUROBI = _HAS_JUMP && _try_using(:Gurobi)
 const _HAS_MADNLP = _HAS_JUMP && _try_using(:MadNLP)
 const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
+const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
 # Remove the transformer nameplate power limit (`s_rating`) from a network so a
@@ -50,6 +52,7 @@ function _strip_xfmr_ratings!(net)
     net
 end
 
+_HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("piecewise_linear_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")
