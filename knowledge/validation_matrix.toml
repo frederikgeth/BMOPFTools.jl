@@ -846,6 +846,53 @@ observable = "total voltage-source injection of a fixed-load case; load-bus volt
 unit = "kW, kvar, pu"
 threshold = "0.01 kW absolute; 1e-4 pu on voltage"
 
+[[row.evidence]]
+kind = "equation"
+note = "The OPF optimum against a global lower bound. The rectangular current-voltage OPF of two small cases is written by hand in plain JuMP from the raw JSON (scripts/global_optimality/hand_opf.jl), without this package's parser or model builders, and solved to global optimality by Gurobi's nonconvex QCQP branch-and-bound. The engine's local optimum is checked by solving the hand-written power flow at its dispatch and reading every supported limit, which gives an upper bound. A zero gap, to tolerance, certifies the local optimum as global on these two cases and on no others. In CI the bound is a stored regression value; the candidate check runs in CI."
+
+[[row.evidence.check]]
+id = "global-optimality-bound"
+test = "test/global_optimality_tests.jl"
+testsets = [
+  "Global optimality: engine objective against an independent Gurobi lower bound",
+  "Global optimality oracle: unsupported input is rejected",
+  "Global optimality oracle: triangular matrices are mirrored",
+  "Global optimality oracle: the candidate check reports violations",
+]
+observable = "objective of the engine's dispatch, recomputed on the hand-written power flow after every supported limit is checked there, against the stored global lower bound: a regression against a stored bound, which CI does not recompute"
+unit = "$/h"
+threshold = "1e-6 relative to the objective, with a floor of 1e-6 $/h, on both sides of the bound; limits within 1e-6 V and 1e-3 W or var"
+fixtures = [
+  "test/data/global_optimality/radial3_vmax.json",
+  "test/data/global_optimality/fourwire2_vmax.json",
+]
+origin = "stored_external"
+claim = "distinguishes"
+execution = "ci"
+reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7, FeasibilityTol 1e-9, on the hand-written formulation of scripts/global_optimality/certify_global_optimality.jl"
+reproduced = "2026-12-07, by the script of the global-optimality-gurobi record"
+question = "Is the local optimum that Ipopt finds for the engine's nonconvex OPF the global optimum?"
+alternative = "A local optimum that is not global: a feasible point whose objective lies above the global minimum."
+rejects_alternative = true
+controls = ["Global optimality control: a feasible non-optimal point fails the certificate"]
+alternative_detail = "Forcing the cheapest generator 1 kW below its optimal output gives a feasible point 3.8e-2 $/h (four-wire) and 4.2e-2 $/h (radial) above the bound, against tolerances of 1.9e-6 and 6.8e-6 $/h."
+data_path = "One JSON fixture per case. The engine reads it through parse_bmopf; the hand-written model reads the raw JSON with JSON3. It supports only ideal wye sources without power bounds, series-impedance lines, constant-power wye loads, and wye generators with a P/Q box and no other rating, on buses whose device neutrals are perfectly grounded and which have a voltage floor; any other component or field is rejected at intake, naming it (tested with a source power bound, a generator s_max, a load model, a line shunt, a line rating and a phase-to-phase limit). A linecode matrix in triangular shorthand is mirrored as the input convention says (tested against the full matrix)."
+shared = "Both sides read the case under the same reading of the data specification (line matrices in ohm per meter, phase-to-ground voltage limits, injection sign of the cost), so a misreading of the specification shared by the hand-written model and the engine would not show. The cap binds at the optimum of both cases (1030 V at b3; 245 V on phase 1 of b2); the radial case's g3 dispatch is interior and the four-wire case's g1 reactive power is interior."
+
+[[row.evidence.check]]
+id = "global-optimality-gurobi"
+script = "scripts/global_optimality/certify_global_optimality.jl"
+observable = "gap between Gurobi's global lower bound on the hand-written OPF and the objective of the engine's point, re-solved as a power flow of the hand-written equations, with the voltage limits checked on that power flow"
+unit = "$/h"
+threshold = "1e-6 relative to the objective, with a floor of 1e-6 $/h; voltage limits within 1e-6 V and generator boxes within 1e-3 W or var; the upper-triangular form of the case within the same gap tolerance of the full bound; the script exits with an error otherwise"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "manual"
+reference = "Gurobi 13.0.3 (academic license), NonConvex = 2, MIPGap 1e-7, MIPGapAbs 1e-7, FeasibilityTol 1e-9; Ipopt with SOLVER_TIGHT for the engine and the power-flow re-solve"
+reproduced = "2026-12-07, Gurobi 13.0.3: radial3_vmax bound -6.766187230 $/h, gap 1.5e-10 $/h, 0.01 s; fourwire2_vmax bound -1.914907281 $/h, gap 1.1e-9 $/h, 0.02 s; the upper-triangular form of each case gives the same bound; the 1 kW control is rejected on both"
+question = "Does the global lower bound meet the objective of the engine's checked point, so that the engine's local optimum is not a local optimum that is not global?"
+shared = "The hand-written model and the engine share the reading of the data specification. Gurobi's bound holds for the problem with each constraint relaxed by its feasibility tolerance of 1e-9 kV or kW, and the current boxes that make the branch-and-bound finite are implied by the device ratings and the voltage floor."
+
 # ---------------------------------------------------------------------------
 
 [[row]]
