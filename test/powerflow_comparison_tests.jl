@@ -1123,11 +1123,23 @@ end
 end
 
 # The same feeder, compared branch by branch (#554). Node voltages alone can
-# agree while currents are misallocated between parallel paths or windings;
-# here every line and transformer from-end current is compared with OpenDSS's
-# terminal-1 current of the same element, conductor by conductor. Both tools
-# orient it into the element.
-const FEEDER_CURRENT_RTOL = 1e-4     # 5 times the worst observed (2.1e-5, isolating transformer)
+# agree while currents are misallocated between parallel paths, windings or
+# the earth return. OpenDSS's conductors are the reference: every conductor of
+# terminal 1 of each line and transformer, and of terminal 2 of each line, is
+# identified by element, terminal, bus and node, and must have a BMOPF
+# counterpart, so no conductor can drop out of the comparison unnoticed. Both
+# tools orient a terminal current into the element.
+#
+# For a single-phase or single-phase-to-phase winding the result reports one
+# series current, the coil's: it enters at the coil's first terminal and
+# leaves at its second, so the second conductor carries its negative. The
+# return conductor of dx1 and phase b of the isolating transformer are
+# compared that way.
+#
+# Not compared: transformer terminals 2 and 3. There the result reports the
+# winding's coil current, before the no-load branch, not the terminal current
+# (0.459 A against OpenDSS's 0.418 A on the isolating transformer).
+const FEEDER_CURRENT_RTOL = 1e-4     # 4 times the worst observed (2.5e-5, phase b of the isolating transformer)
 const FEEDER_CURRENT_ATOL_A = 1e-4   # A, for currents near zero
 @testset "PF comparison — Queensland SWER feeder, branch currents" begin
     path = joinpath(@__DIR__, "data", "SWER", "Master.dss")
@@ -1137,32 +1149,58 @@ const FEEDER_CURRENT_ATOL_A = 1e-4   # A, for currents near zero
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
     _ods_require_converged("the SWER feeder")
-    function terminal1(element)
+    # from_dss names a bus's nodes 1, 2, 3, 4 as a, b, c, n.
+    node_name = Dict(1 => "a", 2 => "b", 3 => "c", 4 => "n")
+    units = Dict(tid => (family, unit) for (family, us) in net["transformer"] for (tid, unit) in us)
+
+    # The BMOPF current into `element` at `terminal`, on `bus`, conductor `name`.
+    function bmopf_current(kind, id, terminal, bus, name)
+        if kind == "line"
+            line = net["line"][id]
+            side = terminal == 1 ? "fr" : "to"
+            @test line["bus_" * (terminal == 1 ? "from" : "to")] == bus
+            r = res["line"][id][name]
+            return complex(r["cr_" * side], r["ci_" * side])
+        end
+        family, unit = units[id]
+        @test terminal == 1 && unit["bus_from"] == bus
+        tmap = unit["terminal_map_from"]
+        k = findfirst(==(name), tmap)
+        @test k !== nothing
+        fr = res["transformer"][id]["fr"]
+        if family in ("single_phase", "single_phase_autotransformer")
+            @test length(tmap) == 2 && length(fr) == 1    # one coil across two terminals
+            coil = complex(fr["1"]["cr"], fr["1"]["ci"])
+            return k == 1 ? coil : -coil
+        end
+        return complex(fr[string(k)]["cr"], fr[string(k)]["ci"])
+    end
+
+    compared = Tuple{String,Int,String,Int}[]
+    for element in OpenDSSDirect.Circuit.AllElementNames()
+        kind = startswith(element, "Line.") ? "line" :
+               startswith(element, "Transformer.") ? "transformer" : continue
+        id = lowercase(split(element, '.'; limit=2)[2])
         OpenDSSDirect.Circuit.SetActiveElement(element)
         nc = OpenDSSDirect.CktElement.NumConductors()
-        return OpenDSSDirect.CktElement.Currents()[1:nc]
-    end
-    compared = 0
-    for (lid, line) in net["line"]
-        startswith(lid, "_pio_") && continue        # the importer's source branch
-        I_ods = terminal1("Line." * lid)
-        for (k, t) in enumerate(line["terminal_map_from"])
-            I_bm = complex(res["line"][lid][t]["cr_fr"], res["line"][lid][t]["ci_fr"])
-            @test isapprox(I_bm, I_ods[k]; rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
-            compared += 1
+        currents = OpenDSSDirect.CktElement.Currents()
+        nodes = OpenDSSDirect.CktElement.NodeOrder()
+        buses = [lowercase(split(b, '.')[1]) for b in OpenDSSDirect.CktElement.BusNames()]
+        for terminal in (kind == "line" ? (1, 2) : (1,)), c in 1:nc
+            k = (terminal - 1) * nc + c
+            node = nodes[k]
+            name = node_name[node]
+            I_bm = bmopf_current(kind, id, terminal, buses[terminal], name)
+            ok = isapprox(I_bm, currents[k]; rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
+            ok || @warn "$element terminal $terminal $(buses[terminal]).$node: $I_bm against OpenDSS $(currents[k])"
+            @test ok
+            push!(compared, (element, terminal, buses[terminal], node))
         end
     end
-    for (_, units) in net["transformer"], (tid, unit) in units
-        I_ods = terminal1("Transformer." * tid)
-        for k in eachindex(unit["terminal_map_from"])
-            haskey(res["transformer"][tid]["fr"], string(k)) || continue
-            winding = res["transformer"][tid]["fr"][string(k)]
-            @test isapprox(complex(winding["cr"], winding["ci"]), I_ods[k];
-                           rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
-            compared += 1
-        end
-    end
-    @test compared == 6     # two lines and four transformer from-side conductors
+    # Two lines at both ends, and terminal 1 of the isolating transformer, dx1
+    # and dx2, two conductors each: ten conductors, each once.
+    @test length(compared) == 10
+    @test allunique(compared)
 end
 
 @testset "PF comparison — loaded center_tap (power-conservation regression)" begin

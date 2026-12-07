@@ -1191,9 +1191,9 @@ rtol = 2e-4
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — Queensland SWER feeder, branch currents"]
-observable = "from-end current of every line and transformer conductor of the SWER feeder, against OpenDSS's terminal-1 current"
+observable = "terminal current of each of OpenDSS's ten conductors at terminal 1 of every line and transformer and terminal 2 of every line, matched by element, terminal, bus and node; for a single-phase winding the second conductor carries the negative of the reported coil current. Transformer terminals 2 and 3 are not compared: the result reports coil currents there, before the no-load branch"
 unit = "A"
-threshold = "1e-4 relative or 1e-4 A absolute (FEEDER_CURRENT_RTOL, FEEDER_CURRENT_ATOL_A); observed 2.1e-5 relative"
+threshold = "1e-4 relative or 1e-4 A absolute (FEEDER_CURRENT_RTOL, FEEDER_CURRENT_ATOL_A); observed 2.5e-5 relative"
 origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
