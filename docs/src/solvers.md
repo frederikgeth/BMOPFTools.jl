@@ -224,9 +224,23 @@ gives a reproducible comparison. See also
 - `bound_relax_factor` is useful for a diagnostic comparison. Setting it to
   `0.0` makes the solver respect declared bounds without its initial relaxation,
   but may make a difficult boundary solve less forgiving.
-- `acceptable_tol` can allow early termination at a looser KKT residual. Use it
-  deliberately: for feasibility checks and published comparisons, inspect the
-  final residuals and consider requiring the regular `tol` instead.
+- Ipopt's *acceptable* termination stops early after `acceptable_iter`
+  consecutive iterates (default 15) that meet looser criteria, and reports
+  `ALMOST_LOCALLY_SOLVED`. `acceptable_tol` tightens only one of those
+  criteria; the unscaled constraint violation (`acceptable_constr_viol_tol`,
+  default `1e-2`) stays loose. Only `acceptable_iter = 0` switches the path
+  off. [`solve_feasibility_opf`](@ref) sets it to `0`; for other feasibility
+  checks and published comparisons, do the same.
+- Switching off acceptable termination does not make `LOCALLY_SOLVED` mean
+  the regular tolerances were met. On a *square* problem, with as many
+  equality constraints as free variables, Ipopt has a separate exit,
+  `Feasible_Point_Found`, taken once the constraint violation is below
+  `constr_viol_tol` (default `1e-4`); Ipopt.jl reports it as `LOCALLY_SOLVED`
+  as well. A determined power flow, or an OPF with every decision pinned, is
+  square. In per unit, `1e-4` is 100 W at a 1 MVA base (issue #561). Check the
+  physical residual of the result, such as the power balance or the
+  feasibility slack, rather than the status alone, and tighten
+  `constr_viol_tol` where the residual matters.
 
 For example, to expose the Ipopt log while investigating convergence:
 
