@@ -391,6 +391,7 @@ if @isdefined(_HAS_JUMP_IPOPT) ? _HAS_JUMP_IPOPT : false
     fixed, _ = bound_generator_reactive_power(cut)
     @test fixed["generator"]["g"]["s_max"] == [S_MAX]
     res6 = solve(fixed)
-    @test !(res6["termination_status"] in SOLVED_STATUSES)
+    # An explicit infeasibility verdict, not an iteration limit or numerical error.
+    @test res6["termination_status"] in ("LOCALLY_INFEASIBLE", "INFEASIBLE")
 end
 end
