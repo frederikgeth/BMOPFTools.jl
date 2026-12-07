@@ -477,7 +477,7 @@ origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: the solved node voltages"
-shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides."
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
 
 [[row.evidence]]
 kind = "invariance"
@@ -1184,7 +1184,7 @@ testsets = ["power-flow residual at OpenDSS solution"]
 observable = "nodal current residual at the OpenDSS voltages"
 unit = "A"
 threshold = "1e-4 to 1e-2 A absolute, by deck"
-shared = "Both sides read the same deck: OpenDSS solves it, and this package imports it with from_dss and evaluates the residual at OpenDSS's voltages. An error in reading the deck would reach both sides."
+shared = "Both paths share the deck's data: OpenDSS solves it directly, and this package imports it with from_dss and evaluates the residual at OpenDSS's voltages. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
 
 [[row.evidence]]
 kind = "published"
