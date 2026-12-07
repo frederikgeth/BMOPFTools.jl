@@ -101,7 +101,9 @@ them to be resolved, not a rule that either wins.
      limits.
    - Finite voltage bounds confine the common mode; with a fixed difference
      they can fix it. So can a binding branch `p_max`, which bounds a voltage
-     to earth times a current (open point 5).
+     to earth times a current (open point 5), in a model that enforces it:
+     the optimal power flow, not BMOPFTools' power flow, which drops branch
+     limits.
 
    BMOPFTools' integrity check therefore uses a strict rule per group of tied
    terminals (#521):

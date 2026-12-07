@@ -56,6 +56,13 @@ function _dc_grounded_terminals(net::Dict{String,Any})
     g
 end
 
+# Whether a magnitude cap is a constraint the OPF builder stamps: a finite,
+# nonnegative real. `nothing` and +Inf mean no cap. The builder's
+# `_magnitude_limit` (OPF extension) calls this after rejecting negative and
+# NaN values, so validation and the model agree on which caps exist.
+_magnitude_cap_is_finite(value) =
+    value isa Real && !isnan(value) && value >= 0 && !isinf(value)
+
 const _DCEarthConnection = NamedTuple{(:kind, :owner, :node),
     Tuple{Symbol,String,Tuple{String,String}}}
 
@@ -373,11 +380,12 @@ function _dc_reference_groups(net::Dict{String,Any})
     end
     # A dc_branch power limit is stamped on the first conductor's from-end
     # voltage to earth times its current (|v_from,1 · i_1| <= p_max, issue
-    # #522), so a binding limit can fix the common mode.
+    # #522), so a binding limit can fix the common mode, in a model that
+    # enforces it: the OPF, not solve_pf, which strips branch limits. An
+    # infinite limit is not stamped and relates nothing.
     for (id, br) in get(net, "dc_branch", Dict())
         br isa AbstractDict || continue
-        pmax = get(br, "p_max", nothing)
-        pmax isa Real || continue
+        _magnitude_cap_is_finite(get(br, "p_max", nothing)) || continue
         conductors = _dc_branch_conductors(br)
         isempty(conductors) && continue
         push!(get!(maybe_anchor, conductors[1][2], String[]), "dc_branch '$id' p_max")

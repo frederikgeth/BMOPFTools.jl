@@ -232,7 +232,9 @@ function integrity_check(net::Dict{String,Any},
                     "port (U·I = P) fixes a voltage only while it carries current, and " *
                     "at zero power it holds U = 0 only if a current is forced through " *
                     "it; a droop converter does only where its law has a slope (not in " *
-                    "its dead band or at a power limit). Whether they do depends on the " *
+                    "its dead band or at a power limit); a dc_branch p_max does only in " *
+                    "a model that enforces it (solve_opf, not solve_pf, which drops " *
+                    "branch limits). Whether they do depends on the " *
                     "operating point; ground the network or add a voltage master if " *
                     "the reference is meant to be certain.",
                     Dict{String,Any}("dc_buses" => group_buses, "terminals" => names,

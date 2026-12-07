@@ -540,7 +540,20 @@ end
         @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 60.0 atol=atol_v
         @test r["dc_bus"]["A"]["m"]["v_dc"] ≈ -60.0 atol=atol_v
         # Without the limits nothing relates the group to earth: floating.
-        for id in ("ln1", "ln2"); delete!(net["dc_branch"][id], "p_max"); end
-        @test _dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        # An infinite limit is not stamped (the builder's _magnitude_limit
+        # treats +Inf as no cap), so it gives the same Finding as an omitted one.
+        omitted = deepcopy(net)
+        for id in ("ln1", "ln2"); delete!(omitted["dc_branch"][id], "p_max"); end
+        infinite = deepcopy(net)
+        for id in ("ln1", "ln2"); infinite["dc_branch"][id]["p_max"] = Inf; end
+        for case in (omitted, infinite)
+            f = _dcr_findings(case)
+            @test _dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+            @test !_dcr_has(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE")
+        end
+        @test !BMOPFTools._magnitude_cap_is_finite(Inf)
+        @test !BMOPFTools._magnitude_cap_is_finite(nothing)
+        @test BMOPFTools._magnitude_cap_is_finite(0.0)
+        @test BMOPFTools._magnitude_cap_is_finite(600.0)
     end
 end
