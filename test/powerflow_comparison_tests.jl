@@ -624,10 +624,7 @@ end
 # the to-winding impedance by n_eff² instead left the primitive 3.4 % off at tap
 # 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this test fails on that error.
 @testset "Yprim — single-phase autotransformer against OpenDSS across taps" begin
-    # Largest entry difference over the largest entry, measured 1.4e-8 at every
-    # tap (December 2026); 1e-6 leaves a margin of 70 and is 3e4 times smaller
-    # than the referral error it guards against.
-    YPRIM_RTOL = 1e-6
+    YPRIM_RTOL = ORACLE_YPRIM_REGULATOR_RTOL  # basis in test/tolerances.jl
     deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
     @test occursin("tap=1.05", deck)
     order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
@@ -665,6 +662,69 @@ end
                 @test err_alt <= YPRIM_RTOL
             else
                 @test err_alt > 1e3 * YPRIM_RTOL
+            end
+        end
+    end
+end
+
+# Primitive admittance of the open-delta regulator against OpenDSS (#559). The
+# deck models the bank as two single-phase transformers, each tapped on its
+# regulated winding; their YPrim matrices summed on the six phase nodes are the
+# bank's primitive. The two taps are varied together, unequal pairs included.
+@testset "Yprim — open-delta regulator against OpenDSS across taps" begin
+    deck = read(joinpath(@__DIR__, "data", "opf_review_oracles",
+                         "pf_open_delta_neutral.dss"), String)
+    @test occursin("tap=1.05", deck) && occursin("tap=1.025", deck)
+    order = [("src", "1"), ("src", "2"), ("src", "3"), ("reg", "1"), ("reg", "2"), ("reg", "3")]
+    pos = Dict(o => k for (k, o) in enumerate(order))
+    # Ohms from the deck's own kv=4.1569, %r=0.5 and xhl=1.0 on 500 kVA. The
+    # power-flow fixture uses 2400·√3 V, which differs by 1.1e-5 in z_base.
+    zb = 4156.9^2 / 500_000
+    for (a1, a2) in ((0.95, 1.10), (1.0, 1.0), (1.05, 1.025), (1.10, 0.95))
+        mktempdir() do dir
+            path = joinpath(dir, "pf_open_delta_neutral.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$a1", "tap=1.025" => "tap=$a2"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            Y_ods = zeros(ComplexF64, 6, 6)
+            for name in ("reg1", "reg2")
+                OpenDSSDirect.Circuit.SetActiveElement("Transformer.$name")
+                ce = OpenDSSDirect.CktElement
+                buses = lowercase.(first.(split.(ce.BusNames(), '.')))
+                no = ce.NodeOrder(); nc = ce.NumConductors()
+                ids = [(buses[cld(i, nc)], string(no[i])) for i in eachindex(no)]
+                @test all(in(keys(pos)), ids)
+                Y = reshape(ce.YPrim(), length(no), length(no))
+                for i in eachindex(ids), j in eachindex(ids)
+                    Y_ods[pos[ids[i]], pos[ids[j]]] += Y[i, j]
+                end
+            end
+            x = first(values(_net_open_delta_reg()["transformer"]["open_delta_regulator"]))
+            x["tap_ratio"] = [a1, a2]
+            x["r_series_from"] = x["r_series_to"] = 0.005 * zb
+            x["x_series_from"] = 0.01 * zb
+            nodes, Y = BMOPFTools.transformer_yprim(x, "open_delta_regulator")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            rest = setdiff(eachindex(nodes), perm)   # the neutrals carry no bank current
+            @test isempty(rest) || iszero(Y[rest, :])
+            err = maximum(abs.(Y[perm, perm] .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= ORACLE_YPRIM_REGULATOR_RTOL ||
+                @warn "open-delta Yprim at taps ($a1, $a2): relative error $err"
+            @test err <= ORACLE_YPRIM_REGULATOR_RTOL
+            # Control: the n_eff² referral, built by hand on the ABBC cores.
+            Y_alt = zeros(ComplexF64, 6, 6)
+            for (a, (p, q)) in ((a1, (1, 2)), (a2, (2, 3)))
+                n = 1 / a
+                c = zeros(ComplexF64, 6)
+                c[p] = 1; c[q] = -1; c[3 + p] = -n; c[3 + q] = n
+                Y_alt .+= (c * transpose(c)) / complex(0.005 * zb * (1 + n^2), 0.01 * zb)
+            end
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if a1 == a2 == 1.0
+                @test err_alt <= ORACLE_YPRIM_REGULATOR_RTOL
+            else
+                @test err_alt > 1e3 * ORACLE_YPRIM_REGULATOR_RTOL
             end
         end
     end

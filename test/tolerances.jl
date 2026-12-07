@@ -63,6 +63,15 @@ const ORACLE_PF_ATOL_V = 0.01
 const ORACLE_PF_RTOL = 2e-4
 
 """
+Relative tolerance on a step-voltage regulator's primitive admittance against
+OpenDSS's `CktElement.YPrim()`: the largest entry difference over the largest
+entry. Measured 1.4e-8 at taps 0.95, 1.0, 1.05 and 1.10 on
+`pf_autotransformer.dss` (December 2026, issue #559), so the margin is 70; the
+referral error it guards against was 3.4e-2 at tap 1.05.
+"""
+const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
+
+"""
 Coarse agreement with OpenDSS after a lossy round trip or a projected
 operating point, in volts and relative. It absorbs the known floor between the
 two tools (voltage-dependent load evaluation, and OpenDSS clamping

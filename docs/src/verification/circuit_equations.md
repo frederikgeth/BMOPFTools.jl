@@ -154,7 +154,7 @@ measurement of every node of every OpenDSS comparison (issue #555):
 | Relative, all nodes | 6.5e-5 (n-winding HV) | 2e-4 | 3 |
 | Line and load decks | under 1 mV on phase nodes | as above | — |
 | No-load-to-load magnitude change, transformer decks | well under 1 % of the change | 1 % of the change | — |
-| Step-voltage regulator primitive admittance, taps 0.95–1.10 | 1.4e-8 relative | 1e-6 relative | 70 |
+| Step-voltage regulator primitive admittance, taps 0.95–1.10 (`ORACLE_YPRIM_REGULATOR_RTOL`) | 1.4e-8 relative | 1e-6 relative | 70 |
 
 `isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·max(|V_ref|, |V|))`, so
 the relative part binds on any node above 50 V and the absolute part, in
@@ -178,7 +178,8 @@ winding, so its ohms scale with $a^2$ and the source-referred impedance
 $Z_\text{from} + Z_\text{to}$ does not change with the tap. With that referral the
 primitives agree within 1.4e-8 at every tap and the no-load-to-load change
 within 1.0e-4 of the change (issue #559). The open-delta regulator shares the
-regulating-winding equations; its comparison tightened from 1 V and `2e-3` to
+regulating-winding equations, and its primitive (the two OpenDSS units summed)
+agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to
 the defaults, with a largest error of 15 mV on a 2.5 kV node.
 
 A tolerance states what the comparison accepts. Whether it would reject a

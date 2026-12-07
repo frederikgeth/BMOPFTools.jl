@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "221b0171928741f2c7daf13e32297a15b5594928309c966835d04f99ec5093ea",
+  "corpus_sha256": "a1547bb651880116091a1c314c9c9b2ef06d434bc88e0ee92954ee8c477f1a15",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -242,11 +242,11 @@
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "2082c83846a3f84ad271957d22d58eb39369bb699d6acd17bdbf8e4ef39b225f"
+      "sha256": "edd37a123727298323dd486df01db3e2caa9ed370d14379ad7a4c690d9e52fc6"
     },
     {
       "path": "docs/src/verification/coverage.md",
-      "sha256": "07f53730efd034320577b9f5d330023dcb28be5bb530f156e26f5a32f67afdd8"
+      "sha256": "11e2cf8c102bb342d6546332d9797550639e6391bff982fb489ef06fc13be675"
     },
     {
       "path": "docs/src/verification/design.md",
@@ -1622,7 +1622,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "19ad779e0f2f2b178118518f9a97dcbc3041614d1d418b5de329645c628f0a71"
+      "sha256": "49538cfcd3dbf40b6973d0744ccea40f6305a70f796d29f592252051ea80b16a"
     },
     {
       "path": "test/powerio_findings_tests.jl",
