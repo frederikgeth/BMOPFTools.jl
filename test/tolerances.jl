@@ -55,21 +55,29 @@ no-load branch their decks declare. The largest error on a node below 300 V is
 50 V, has a margin of 3. The largest relative error is 6.5e-5 (n-winding HV
 nodes), so the relative part, which binds above 50 V, has a margin of 3; on a
 240 V node it allows 0.048 V, about 0.8 % of the Dy deck's no-load-to-load change.
-The autotransformer is the one exception; see ORACLE_AUTOTRANSFORMER_RTOL.
+
+Re-measured in December 2026 (issue #569) on the comparisons that used to pass
+looser tolerances of their own. The center-tap, combined, `from_dss`
+transformer, four-winding, center-tap tap-optimization and unequal-kVA
+comparisons agree within 1.3 mV, or 1.2e-7 relative. The PV droop cases agree
+within 0.017 V, or 7.0e-5 relative, a margin of 2.9, once the three-phase
+droop decks earth both neutrals solidly as the BMOPF network does (their 1 mΩ
+bonds had put 0.04 V, 1.7e-4 relative, between the tools). What sets that
+remainder is not separated: the smoothed control curve and the InvControl
+stopping tolerances both act at this scale.
+The hand-built Yd and Dy networks at fixed and optimized taps agree within
+1.5e-5 relative; their largest absolute error, 0.032 V (5e-6 relative), is at
+the 11 kV source bus. That one is the micro-ohm source impedance OpenDSS keeps
+under `model=ideal`, which the hand-built networks omit on purpose: they are
+written from the specification, not from OpenDSS's internals, and it is forty
+times below the relative tolerance there. The step-voltage regulator and the
+open-delta bank, which differed by 3.9e-4 and 1.7e-4, were fixture mismatches:
+OpenDSS takes a tapped winding's voltage base as kv·tap, so its ohms scale
+with tap², and the hand-built networks took them at the nominal kv (issues
+#559, #569). With that corrected they agree within 5.9e-6 relative.
 """
 const ORACLE_PF_ATOL_V = 0.01
 const ORACLE_PF_RTOL = 2e-4
-
-"""
-Relative envelope for the single-phase step-voltage regulator (Type B
-autotransformer at tap 1.05) against OpenDSS. It is not a floor of agreement
-but an observed difference: the two tools agree exactly at no load, and from
-no load to load this package's regulated magnitude falls 3.8 % less than
-OpenDSS's (24.55 V against 25.51 V; losses 4.7 % lower), which is 3.9e-4 of
-the 2.5 kV node voltage. The cause is not established; the referral of the
-series impedance at an off-nominal tap is a hypothesis (issue #559).
-"""
-const ORACLE_AUTOTRANSFORMER_RTOL = 5e-4
 
 """
 Coarse agreement with OpenDSS after a lossy round trip or a projected
@@ -112,4 +120,4 @@ suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
 test fails when the count rises above this; lower it when literals are
 replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1146
+const RAW_TOLERANCE_LITERALS = 1119

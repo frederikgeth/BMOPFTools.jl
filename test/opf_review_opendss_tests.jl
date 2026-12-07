@@ -44,7 +44,7 @@ end
         net = _net_autotransformer()
         merge!(net["transformer"]["single_phase_autotransformer"]["reg"], nameplate)
         V_bm, _ = _review_pf_volts(net; per_unit)
-        _cmp_volts(V_ods, V_bm; label="regulator pu=$per_unit: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
+        _cmp_volts(V_ods, V_bm; label="regulator pu=$per_unit: ")
     end
 end
 
@@ -183,13 +183,6 @@ function _net_open_delta_neutral(; jumper_ohm::Float64=0.0)
     return net
 end
 
-"""
-Absolute agreement, in volts, of the downstream and regulated-side neutrals past
-the open-delta bank. They sit a few volts from earth; half a volt still
-separates a neutral that carries the return from one that does not.
-"""
-const OPEN_DELTA_NEUTRAL_ATOL_V = 0.5
-
 @testset "OpenDSS oracle — explicit neutral path past an open-delta bank" begin
     for (deck, jumper_ohm) in (("pf_open_delta_neutral.dss", 0.0),
                                ("pf_open_delta_neutral_jumper.dss", 0.5))
@@ -201,17 +194,9 @@ const OPEN_DELTA_NEUTRAL_ATOL_V = 0.5
         jumper_ohm > 0 && @test abs(V_ods["reg.4"]) > 3.0
         for per_unit in (true, false)
             V_bm, result = _review_pf_volts(_net_open_delta_neutral(; jumper_ohm); per_unit)
-            # Regulator leakage is split differently between windings by the
-            # two tools (see the open-delta comparison above), hence rtol = 2e-3.
-            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ",
-                       atol=1.0, rtol=2e-3)
-            # The neutrals, a few volts, are held to an absolute half volt,
-            # tighter than the whole-network envelope above allows them.
-            neutrals = compare_node_voltages(
-                Dict(node => V_ods[node] for node in ("reg.4", "lb.4")), V_bm;
-                atol=OPEN_DELTA_NEUTRAL_ATOL_V, rtol=zero(OPEN_DELTA_NEUTRAL_ATOL_V))
-            voltage_comparison_ok(neutrals) || @warn "open-delta neutrals: $(describe(neutrals))"
-            @test voltage_comparison_ok(neutrals)
+            # The neutrals, a few volts from earth, are below 50 V, so the
+            # absolute part of the default tolerance (0.01 V) binds on them.
+            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ")
             return_current = result["line"]["through_n"]["n"]["cm_fr"]
             @test return_current > 5.0
             # The jumper carries the whole return: its drop is the neutral rise.

@@ -984,10 +984,18 @@ function _net_autotransformer()
     # ANSI Type B at tap a=1.05 → n_eff = 1/a; lossless boost V_reg = a·V_src.
     # %r=0.5 per winding, xhl=1.0 (both kv equal → same z_base both sides).
     #   z_base = 2400² / 500000 = 11.52 Ω
-    #   r_series_from = r_series_to = 0.005 × 11.52   (winding %r on own base)
+    #   r_series_from = 0.005 × 11.52   (winding %r on own base)
+    #   r_series_to   = 0.005 × (2400·1.05)² / 500000: OpenDSS sets a winding's
+    #     voltage base to kv·tap, so the ohms of the tapped winding 2 scale with
+    #     tap². Referred to the from side through n_eff = 1/a this is again
+    #     0.005 × 11.52, whatever the tap. Taking winding 2's ohms at the
+    #     nominal kv instead understates them by 9 % at tap 1.05, and the
+    #     total series resistance by 4.6 % (the 3.8 % no-load-to-load and
+    #     4.7 % loss differences of issue #559).
     #   x_series_from = 0.01 × 11.52  (all xhl on winding 1, Γ-model)
     s   = 500_000.0
     v   = 2400.0
+    tap = 1.05
     zb  = v^2 / s
     Dict{String,Any}(
         "bus" => Dict{String,Any}(
@@ -1017,11 +1025,11 @@ function _net_autotransformer()
                     "bus_to"           => "reg",
                     "terminal_map_from"=> ["1", "n"],
                     "terminal_map_to"  => ["1", "n"],
-                    "tap_ratio"        => 1.05,
+                    "tap_ratio"        => tap,
                     "regulator_type"   => "B",
                     "s_rating"         => s,
                     "r_series_from"    => 0.005 * zb,
-                    "r_series_to"      => 0.005 * zb,
+                    "r_series_to"      => 0.005 * (v * tap)^2 / s,
                     "x_series_from"    => 0.01  * zb))),
         "load" => Dict{String,Any}(
             "ld" => Dict{String,Any}(
@@ -1038,6 +1046,13 @@ function _net_open_delta_reg()
     # reg2 across B-C tap 1.025), 500 kVA each, 4.157 kV L-L, %r=0.5, xhl=1.0.
     # The monolithic BMOPF open_delta_regulator reproduces this with two cores.
     #   v_LL = 2400·√3 = 4156.9 V; z_base = v_LL² / S referred to the L-L coil.
+    # Both windings' resistance is placed on the from side. OpenDSS scales the
+    # ohms of each tapped winding 2 with its own tap² (see
+    # `_net_autotransformer`), so referred to the from side the series
+    # resistance is 2 × 0.005 × z_base for either regulator, whatever its tap.
+    # The bank has one `r_series_to` for both regulators and they carry
+    # different taps, so the to-side value cannot match both; with no no-load
+    # branch, the from-side placement is exact for both.
     s    = 500_000.0
     vll  = 2400.0 * sqrt(3)
     zb   = vll^2 / s
@@ -1073,8 +1088,7 @@ function _net_open_delta_reg()
                     "tap_ratio"        => [1.05, 1.025],
                     "regulator_type"   => "B",
                     "s_rating"         => s,
-                    "r_series_from"    => 0.005 * zb,
-                    "r_series_to"      => 0.005 * zb,
+                    "r_series_from"    => 2 * 0.005 * zb,
                     "x_series_from"    => 0.01  * zb))),
         "load" => Dict{String,Any}(
             "lda" => Dict{String,Any}(
@@ -1399,10 +1413,15 @@ function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         "Clear",
         "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
         "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
+        # Both neutrals are earthed solidly, as the BMOPF network holds them
+        # (the source-bus neutral by the voltage source, lb by
+        # perfectly_grounded_terminals); 1e-7 ohm keeps OpenDSS well posed. A
+        # 1 milliohm bond here carried the unbalanced return and put 0.04 V
+        # between the two tools (#555, #569).
+        "New Reactor.gs bus1=src.4 bus2=src.0 R=1e-7 X=0",
         _LC4_DSS,
         "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
+        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=1e-7 X=0",
         "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
         "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
     for k in 1:3
@@ -1495,10 +1514,15 @@ function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         "Clear",
         "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
         "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
+        # Both neutrals are earthed solidly, as the BMOPF network holds them
+        # (the source-bus neutral by the voltage source, lb by
+        # perfectly_grounded_terminals); 1e-7 ohm keeps OpenDSS well posed. A
+        # 1 milliohm bond here carried the unbalanced return and put 0.04 V
+        # between the two tools (#555, #569).
+        "New Reactor.gs bus1=src.4 bus2=src.0 R=1e-7 X=0",
         _LC4_DSS,
         "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
+        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=1e-7 X=0",
         "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
         "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
     for k in 1:3
@@ -1535,7 +1559,7 @@ end
 # Comparison for the 3φ AVERAGE droop: BMOPF injects balanced P/Q (the averaging
 # signature) and its node voltages and injections match the single 3φ OpenDSS
 # PVSystem + averaging InvControl.
-function _check_pv_3ph_avg_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_3ph_avg_droop(params, label; atolPQ=60.0)
     Vods, Pods, Qods = _ods_pv_3ph_avg_droop(; params...)
     res = solve_opf(_net_pv_3ph_droop(; params..., vref="AVERAGE"))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -1547,9 +1571,9 @@ function _check_pv_3ph_avg_droop(params, label; atolV=1.0, atolPQ=60.0)
         push!(Pbm, iv["pg"]); push!(Qbm, iv["qg"])
         Vbm_k = abs((b["$k"]["vr"] - b["n"]["vr"]) + im * (b["$k"]["vi"] - b["n"]["vi"]))
         Vods_k = abs(Vods["lb.$k"] - Vods["lb.4"])
-        isapprox(Vbm_k, Vods_k; atol=atolV) ||
-            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=2)) ODS=$(round(Vods_k,digits=2))"
-        @test isapprox(Vbm_k, Vods_k; atol=atolV)
+        isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL) ||
+            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=4)) ODS=$(round(Vods_k,digits=4))"
+        @test isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
         @test iv["pg"] ≈ Pods[k]   atol=atolPQ
         @test iv["qg"] ≈ Qods[k]   atol=atolPQ
     end

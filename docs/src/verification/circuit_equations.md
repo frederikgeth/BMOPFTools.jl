@@ -166,13 +166,19 @@ loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
 magnitudes at two operating points, not the complex voltage across the series
 impedance.
 
-One unit is held to a wider envelope: the single-phase step-voltage regulator,
-`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4` and 5 % on its no-load-to-load change.
-The two tools agree exactly at no load, but at tap 1.05 this package's
-regulated magnitude falls 3.8 % less under load than OpenDSS's. That is an
-observed difference, not a floor of agreement. Its cause is not established:
-the referral of the series impedance at an off-nominal tap is a hypothesis
-until the primitive is compared across taps (issue #559).
+Every OpenDSS node-voltage comparison now uses these defaults. The ones that
+used to pass looser tolerances of their own (center-tap, combined, `from_dss`
+transformer, four-winding, tap-optimization, droop, unequal-kVA and
+open-delta decks) were re-measured under issue #569; the measurements are
+recorded with the constants in `test/tolerances.jl`. Two differences the
+looser tolerances had absorbed, the step-voltage regulator (3.9e-4 relative,
+and 3.8 % on its no-load-to-load change) and the open-delta bank (1.7e-4),
+were fixture mismatches: OpenDSS takes a tapped winding's voltage base as
+kv·tap, so that winding's ohms scale with tap², and the hand-built networks
+took them at the nominal kv. Corrected, both agree within 6e-6 relative
+(issues #559, #569). The three-phase PV droop decks bonded both neutrals to
+earth through 1 mΩ, where the BMOPF network holds them at 0 V; made solid,
+the droop cases agree within 7.0e-5 relative.
 
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the
