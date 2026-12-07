@@ -86,4 +86,29 @@ end
     renamed = Dict("x.1" => 230.0+0im, "y.1" => 231.0+0im)
     @test !pf_ok(compare_volts(ref, renamed))
     @test pf_ok(compare_volts(ref, renamed; node_map=Dict("a.1"=>"x.1", "b.1"=>"y.1")))
+    # Two reference nodes sent to one target agree in value and are rejected.
+    twins = Dict("a.1" => 230.0+0im, "b.1" => 230.0+0im)
+    collapsed = compare_volts(twins, Dict("x.1" => 230.0+0im); node_map=Dict("a.1"=>"x.1", "b.1"=>"x.1"))
+    @test !pf_ok(collapsed)
+    @test collapsed.comparison.duplicate_targets == ["x.1"]
+    # A neutral the reference holds at zero volts is compared, not skipped.
+    four_wire = Dict("a.1" => 230.0+0im, "a.4" => 0.0+0im)
+    @test pf_ok(compare_volts(four_wire, four_wire))
+    @test !pf_ok(compare_volts(four_wire, Dict("a.1" => 230.0+0im, "a.4" => 15.0+0im)))
+    @test compare_volts(four_wire, Dict("a.1" => 230.0+0im)).missing_nodes == ["a.4"]
+    # ... unless the fixture declares it bonded to earth and the other side
+    # folds it into its earth reference.
+    @test pf_ok(compare_volts(four_wire, Dict("a.1" => 230.0+0im); earth=["a.4"]))
+    # A like-for-like comparison needs a disposition for every extra node:
+    # the exporter's auxiliary nodes have one, anything else does not.
+    regenerated = Dict("a.1" => 230.0+0im, "b.1" => 231.0+0im, "_pio_ideal_0.1" => 1.0+0im)
+    @test export_auxiliary_nodes(regenerated) == ["_pio_ideal_0.1"]
+    @test pf_ok(compare_volts(ref, regenerated; extra=export_auxiliary_nodes(regenerated)))
+    stray = merge(regenerated, Dict("c.1" => 5.0+0im))
+    @test !pf_ok(compare_volts(ref, stray; extra=export_auxiliary_nodes(stray)))
+    # The expected observations come from the network, not from the result.
+    declared = Dict("bus" => Dict("B1" => Dict("terminal_names" => ["a", "n", "g"],
+                                               "perfectly_grounded_terminals" => ["g"])))
+    @test network_nodes(declared) == ["b1.1", "b1.4", "b1.g"]
+    @test grounded_nodes(declared) == ["b1.g"]
 end

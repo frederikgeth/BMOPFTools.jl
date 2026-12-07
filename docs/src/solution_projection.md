@@ -100,5 +100,7 @@ export_warnings = to_dss(deck, "snap.dss"; allow_unverified_ratings=true)  # ins
 ```
 
 [Engine validation evidence](validation.md#Feasibility-—-agreement-with-OpenDSS) describes
-how terminal names are matched and which near-zero nodes are skipped when the
-package compares voltages with OpenDSS; use the same rules for your own comparison.
+how terminal names are matched when the package compares voltages with
+OpenDSS; use the same rules for your own comparison. Compare every node,
+including a neutral at zero volts, and exclude only the earth reference and
+the terminals your network declares bonded to earth.

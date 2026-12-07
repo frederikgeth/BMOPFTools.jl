@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "7aa20e5dd0c436b65c6a90cdea7ee5dda63f517eaf5d2362c25ff2fcc8896896",
+  "corpus_sha256": "7465df96e126e3eceb5363b0860fd43ecaed460a05a58b9f49dd30a9167b638e",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -174,7 +174,7 @@
     },
     {
       "path": "docs/src/solution_projection.md",
-      "sha256": "2df2e9b6faee6d3e583e26fa4f08583166e3aac78797dc348b771ca44be79c9b"
+      "sha256": "935a6e1bbab0acc6958e810a4d44d040680759f459cbbf351b9d4e3c775ae0e3"
     },
     {
       "path": "docs/src/solvers.md",
@@ -238,7 +238,7 @@
     },
     {
       "path": "docs/src/validation.md",
-      "sha256": "903fb018e5044b258881b0ceb8a31e7aebe4cf0d45d8a7571c6515c752d28f78"
+      "sha256": "add068a1f110db50a67292b8f53d62154f4c44592e028fb9dc8355b6c6dca410"
     },
     {
       "path": "examples/case_development.jl",
@@ -962,7 +962,7 @@
     },
     {
       "path": "test/data/roundtrip_expectations.md",
-      "sha256": "a7e50ee87f3e2bcada39b3afab38a4c7046d322c959fd87771ec4199e30a0aac"
+      "sha256": "3d2e49e8b9b32488650a7167227610c274b64fd0539d026cceb6cc9c7c5479fc"
     },
     {
       "path": "test/data/roundtrip_expected_losses.json",
@@ -1550,7 +1550,7 @@
     },
     {
       "path": "test/opendss_oracle_helpers.jl",
-      "sha256": "613bcce0a5870c366b291b7891243daf1616fa3d0b5ba40ee627b31cd9158116"
+      "sha256": "79fcf66bea661d7d7d34af39c19cbeb07d3d9598cf3094c3a3fa2b9004c0fdae"
     },
     {
       "path": "test/opendss_semantics_tests.jl",
@@ -1606,7 +1606,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "83858450e9c231c6af3ca99abce1fd6d6905789cd8a10285a86498581922be0b"
+      "sha256": "3bdcc6e3f550071e0f800d67aa5db9076a692f97191939c5951f3759f36decea"
     },
     {
       "path": "test/powerio_findings_tests.jl",
@@ -1646,7 +1646,7 @@
     },
     {
       "path": "test/projection_tests.jl",
-      "sha256": "a6b377ca85d545d3ba061ed659059bc5250e2c52633f12fee8dc2f04a8117a3f"
+      "sha256": "a574044d5473c522a047f77d2b9e9c18e5e428fe38f6842e1aa33883a1faf48d"
     },
     {
       "path": "test/property/terminal-permutation-seed.json",
@@ -1662,7 +1662,7 @@
     },
     {
       "path": "test/roundtrip_fidelity_tests.jl",
-      "sha256": "42b8533d998d157be6fc5007206ec1f73cb1fd2d413bf727a001cc807ab5f6ca"
+      "sha256": "419e5cc6073dcee9a13a2be9886b8639bc19e4b35e252f2d67ef3dc6726f8ed0"
     },
     {
       "path": "test/roundtrip_review_helpers.jl",

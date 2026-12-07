@@ -56,8 +56,14 @@ include("test/scripts/pmd_reproduction/ivren_cases.jl")
 - Compare **dispatch (per unit and total), voltages, and the recomputed binding
   quantity** — never raw objective values across tools (unit conventions differ).
 - Every two-generator case must pass the cost-ratio perturbation check
-  (`perturbation_check`) before its numbers are locked: scaling one unit's cost
-  must move the split, proving the arbitration is non-degenerate.
+  (`perturbation_check`, in `perturbation.jl`) before its numbers are locked.
+  The check stops with an error when no perturbation moves the split by
+  0.05 kW, or when a unit moves against the sign of its own cost change. Pass
+  `must_move` to name the units a case was designed to move; in several cases
+  one unit sits at a box bound and legitimately stays there. Passing shows
+  that the dispatch responds to that perturbation; it does not show that the
+  optimum is unique or non-degenerate. The check itself is tested in CI on
+  stub solves (`test/pmd_perturbation_check_tests.jl`).
 - Solutions come back **eng-keyed** (`transform_solution` maps math names back
   to the original ids) in **W and V** — `to_pmd` exports
   `power_scale_factor = voltage_scale_factor = 1`, so PMD's "SI" here is plain

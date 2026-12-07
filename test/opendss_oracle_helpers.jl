@@ -13,6 +13,8 @@ using Ipopt
 using JSON3
 import JuMP
 
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+
 const _PF_CMP_DIR = joinpath(@__DIR__, "data", "pf_comparison")
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -39,6 +41,15 @@ function _ods_require_converged(context::AbstractString; controls::Bool=false)
 end
 
 """
+    _ods_node_voltages() -> Dict{String, ComplexF64}
+
+The node voltages of the circuit OpenDSS has just solved, keyed by node name.
+The two arrays OpenDSS returns are checked to have the same length.
+"""
+_ods_node_voltages() =
+    node_voltages(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts())
+
+"""
     _ods_volts(dss_path) -> Dict{String, ComplexF64}
 
 Load and solve the DSS file with OpenDSS.  Returns a dict mapping every
@@ -50,7 +61,7 @@ function _ods_volts(dss_path::String)::Dict{String,ComplexF64}
     _ods_require_converged(basename(dss_path))
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -81,7 +92,7 @@ function _ods_volts_loadmult(dss_path::String, mult::Real)::Dict{String,ComplexF
     _ods_require_converged("$(basename(dss_path)) at LoadMult=$mult")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -101,7 +112,7 @@ function _ods_volts_angle(dss_path::String, deg::Real)::Dict{String,ComplexF64}
     _ods_require_converged("$(basename(dss_path)) at source angle $(deg)°")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -135,6 +146,17 @@ function _scale_loads(net::Dict{String,Any}, mult::Real)
 end
 
 """
+    _result_node_volts(res) -> Dict{String, ComplexF64}
+
+The bus voltages of a result as `"bus.node" => complex volts`, with the
+neutral terminal `n` written as OpenDSS node 4. A bus that has both a terminal
+`n` and a terminal `4` would give one name to two terminals, and is refused.
+"""
+_result_node_volts(res::AbstractDict) = collect_node_voltages(
+    bid * "." * (t == "n" ? "4" : t) => tv["vr"] + im * tv["vi"]
+    for (bid, t_dict) in res["bus"] for (t, tv) in t_dict)
+
+"""
     _bmopf_volts(net) -> (Dict{String, ComplexF64}, Float64)
 
 Run the feasibility OPF on a BMOPF network dict and return `(volts, slack_A)`
@@ -144,13 +166,7 @@ total elastic-slack magnitude in amperes.
 function _bmopf_volts(net::Dict{String,Any})
     res = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer)
     slack_A = res["total_slack_magnitude_A"]
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node_str = t == "n" ? "4" : t
-            volts[bid * "." * node_str] = tv["vr"] + im * tv["vi"]
-        end
-    end
+    volts = _result_node_volts(res)
     return volts, slack_A
 end
 
@@ -165,13 +181,7 @@ correctness test.
 """
 function _bmopf_volts_pf(net::Dict{String,Any})
     res = solve_pf(net; optimizer=Ipopt.Optimizer)
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node_str = t == "n" ? "4" : t
-            volts[bid * "." * node_str] = tv["vr"] + im * tv["vi"]
-        end
-    end
+    volts = _result_node_volts(res)
     return volts
 end
 
@@ -239,8 +249,7 @@ function _ods_pv(dss_path::String)
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     _ods_require_converged(basename(dss_path))
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    volts = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     powers = OpenDSSDirect.CktElement.Powers()
     return volts, powers
@@ -255,29 +264,25 @@ voltage bounds, so this is a pure power flow with the voltage source as slack.
 """
 function _bmopf_volts_opf(net::Dict{String,Any}; per_unit=true)
     res = solve_opf(net; optimizer=Ipopt.Optimizer, per_unit)
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node = t == "n" ? "4" : t
-            volts[bid * "." * node] = tv["vr"] + im * tv["vi"]
-        end
-    end
+    volts = _result_node_volts(res)
     return volts, res
 end
 
 """
     _cmp_volts(V_ods, V_bm; label="", atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
-               absent=String[])
+               absent=String[]) -> VoltageComparison
 
-Assert that every OpenDSS node agrees with the BMOPF result within tolerance.
-Nodes with |V_ref| < 1e-4 V (effectively the earth reference) are skipped.
-At least one node must be compared.
+Assert that every OpenDSS node agrees with the BMOPF result within tolerance,
+through `compare_node_voltages` (voltage_comparison.jl).
 
-Every other OpenDSS node must be present in `V_bm`. A node the result lacks is
-a failure, not a skip: a lost load terminal or a dropped neutral would
-otherwise pass unnoticed. Name in `absent` the nodes the BMOPF network does
-not model on purpose, and say why at the call. A node listed in `absent` that
-the result does contain is also a failure, so the list cannot go stale.
+Every OpenDSS node must be present in `V_bm`, whatever its voltage: a neutral
+that OpenDSS holds at zero volts is compared like any other node, in volts
+against `atol`. Only the earth reference, node `0`, is excluded, by its name.
+A node the result lacks is a failure, not a skip. Name in `absent` the nodes
+the BMOPF network does not model on purpose, and say why at the call. A node
+listed in `absent` that the result does contain is also a failure, so the list
+cannot go stale. At least one node must be compared, and no value may be NaN
+or infinite.
 
 Default tolerances are the named OpenDSS power-flow tolerances of
 test/tolerances.jl, empirically grounded (see the header of
@@ -292,32 +297,15 @@ function _cmp_volts(V_ods::Dict, V_bm::Dict;
                     label::String="", atol::Float64=ORACLE_PF_ATOL_V,
                     rtol::Float64=ORACLE_PF_RTOL,
                     absent::AbstractVector{<:AbstractString}=String[])
-    n = 0
-    missing_nodes = String[]
-    for (node, V_ref) in V_ods
-        abs(V_ref) < 1e-4    && continue
-        if !haskey(V_bm, node)
-            node in absent || push!(missing_nodes, String(node))
-            continue
-        end
-        V_calc = V_bm[node]
-        ok = isapprox(V_calc, V_ref; atol=atol, rtol=rtol)
-        if !ok
-            err = abs(V_calc - V_ref)
-            @warn "$(label)node $node: |BMOPF − ODS| = $(round(err, digits=3)) V " *
-                  "(ODS=$(round(abs(V_ref),digits=3)) V, " *
-                  "BMOPF=$(round(abs(V_calc),digits=3)) V)"
-        end
-        @test ok
-        n += 1
-    end
-    isempty(missing_nodes) ||
-        @warn "$(label)OpenDSS nodes absent from the BMOPF result" nodes = sort!(missing_nodes)
-    @test isempty(missing_nodes)
-    stale = sort!([String(node) for node in absent if haskey(V_bm, node)])
-    isempty(stale) || @warn "$(label)nodes listed as absent are present" nodes = stale
-    @test isempty(stale)
-    @test n > 0
+    comparison = compare_node_voltages(V_ods, V_bm; atol, rtol, absent)
+    voltage_comparison_ok(comparison) ||
+        @warn "$(label)BMOPF against OpenDSS: $(describe(comparison))"
+    @test isempty(comparison.over)
+    @test isempty(comparison.missing_nodes)
+    @test isempty(comparison.nonfinite)
+    @test isempty(comparison.stale_exclusions)
+    @test comparison.compared > 0
+    return comparison
 end
 
 # A test set that keeps its outcome to itself: it notes whether an assertion
@@ -1329,8 +1317,7 @@ function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    volts = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     pw = OpenDSSDirect.CktElement.Powers()
     P = -real(pw[1]) * 1e3
@@ -1432,8 +1419,7 @@ function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    d = _ods_node_voltages()
     P = zeros(3); Q = zeros(3)
     for k in 1:3
         OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv$k")
@@ -1529,8 +1515,7 @@ function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    d = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     pw = OpenDSSDirect.CktElement.Powers()       # per-phase terminal powers, phases 1..3
     P = [-real(pw[k]) * 1e3 for k in 1:3]

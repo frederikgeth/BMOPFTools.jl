@@ -62,5 +62,18 @@
     "lv.1": "lv.1",
     "lv.2": "lv.2",
     "lv.4": "lv.3"
+  },
+  "pf_combined_3ph_split": {
+    "lv3.1": "lv3.1",
+    "lv3.2": "lv3.2",
+    "lv3.3": "lv3.3",
+    "lv3.4": "lv3.4",
+    "lvsp.1": "lvsp.1",
+    "lvsp.2": "lvsp.2",
+    "lvsp.4": "lvsp.3",
+    "src.1": "src.1",
+    "src.2": "src.2",
+    "src.3": "src.3",
+    "src.4": "src.4"
   }
 }

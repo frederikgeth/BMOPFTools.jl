@@ -25,5 +25,6 @@ let
     print_targets("D1_va_diff", disp,
                   "Δθ(source→busm) deg" => round.(dth("sourcebus", "busm"); digits=4),
                   "Δθ(busm→buse) deg (unbounded)" => round.(dth("busm", "buse"); digits=4))
-    perturbation_check(c -> solve_d1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_d1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_e"])
 end
