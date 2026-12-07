@@ -23,6 +23,13 @@ decide which modeling assumptions suit a real network.
     global optimality. Read the results as implementation evidence within the
     documented model scope.
 
+<!-- Fragment targets of this page's sections from before the split into the
+verification pages. Old deep links land here, at the list of pages that now
+hold that content. Keep them: they are published anchors. -->
+```@raw html
+<span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
+```
+
 The section has six pages:
 
 | Page | What it holds |
