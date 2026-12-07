@@ -75,12 +75,17 @@ for how the source/slack convention is matched).
 
 On the BMOPF side the optimizer is **Ipopt at its defaults** — `tol = 1e-8`,
 `max_iter = 3000`, the MUMPS linear solver — with output silenced. The one
-change is in the feasibility variant, which sets `acceptable_tol = 1e-8`. That
-tightens one criterion of Ipopt's "acceptable" termination; it does not
-disable that termination path, which `acceptable_iter = 0` would do, and the
-other acceptable criteria keep their defaults. A tolerance setting is not by
-itself a bound on the error of the solution; the voltage, slack and loss
-assertions below are the observed checks. A residual difference can reflect an
+change is in the feasibility variant, which sets `acceptable_iter = 0`, so
+Ipopt cannot stop early at an "acceptable" iterate and report
+`ALMOST_LOCALLY_SOLVED`, and `acceptable_tol = 1e-8` (issue #556). That
+removes one early exit, not every one: on a square problem Ipopt also stops
+at `Feasible_Point_Found` once the constraint violation is below
+`constr_viol_tol` (default `1e-4`), and Ipopt.jl reports that as
+`LOCALLY_SOLVED`. The feasibility formulation is not square, because of its
+slack variables, but a determined power flow is, and in per unit the default
+admits 1e-4 pu (issue #561). A solver status or tolerance setting is
+therefore not by itself a bound on the error of the solution; the slack norm
+and the voltage and loss assertions below are the observed checks. A residual difference can reflect an
 implementation/model mismatch or incomplete convergence; the comparison helper
 therefore refuses any OpenDSS solve that did not converge, including every
 re-solve at another load level, source angle or tap, and it requires the

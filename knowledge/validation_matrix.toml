@@ -118,6 +118,23 @@ observable = "load-bus voltage magnitude against the root of the power-flow quad
 unit = "V"
 threshold = "0.01 V absolute"
 
+[[row.evidence.check]]
+id = "t9-from-end-shunt-injection"
+test = "test/opf_tests.jl"
+testsets = ["T9: total current limit includes from-end π-shunt"]
+observable = "active power supplied by the voltage source to an unloaded line whose only path is its from-end conductance shunt"
+unit = "W"
+threshold = "1e-4 relative"
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+reference = "G·|V|² = 0.1 S · (1000 V)² = 100 kW, from the fixture's shunt conductance and the fixed source voltage."
+question = "Does the model's own current balance carry the from-end shunt, rather than only the reported line currents?"
+alternative = "The from-end shunt omitted from the constraints. The reported end currents would still read 100 A, because result extraction rebuilds them from the shunt data and the solved voltage; the source would supply 0 W."
+rejects_alternative = true
+controls = ["T9 control: without the from-end shunt the source supplies nothing"]
+alternative_detail = "The control solves the same line without the shunt and finds the source supplies under 10 W, so the assertion separates the two readings by the full 100 kW. The control cannot reproduce the reconstruction that hides the omission from the reported currents; that was checked once by mutation for the fault study (#557): with the from-end shunt removed from the constraints only, the five other T9 assertions passed and this one failed at 0 W against 100 kW. The mutation is not run in CI."
+
 [[row.evidence]]
 kind = "equation"
 note = "Reported line losses against R·|I|² and X·|I|², recomputed from the reported currents of the same solve."

@@ -76,19 +76,29 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                      verbose, solver_options, model_hook!, solution_hook!)
 end
 
-# Tighten Ipopt's "acceptable level" criterion on the scaled overall error to
-# the regular tolerance (1e-8). This does NOT disable acceptable termination:
-# the other acceptable criteria (constraint violation, dual infeasibility,
-# complementarity) keep their looser defaults, and only `acceptable_iter = 0`
-# would switch the path off (issue #556). Ipopt-specific: skipped (with a
-# warning) for any other optimizer instead of erroring on an unsupported
-# attribute.
+# Switch off Ipopt's "acceptable level" termination (issue #556). Ipopt stops
+# early after `acceptable_iter` consecutive iterates (default 15) that meet
+# all of its acceptable criteria, and only some of those are tightened by
+# `acceptable_tol`; the unscaled constraint-violation criterion
+# (`acceptable_constr_viol_tol`, default 1e-2) stays loose. `acceptable_iter =
+# 0` disables that path; `acceptable_tol` is kept at the regular tolerance as
+# well. This does not make LOCALLY_SOLVED mean the regular tolerances were met
+# in general: on a square problem (as many equality constraints as free
+# variables) Ipopt has a separate exit, Feasible_Point_Found, taken once the
+# constraint violation is below `constr_viol_tol` (default 1e-4), and Ipopt.jl
+# reports that as LOCALLY_SOLVED too (#561). The slack variables keep this
+# problem from being square, but the reported slack norm, not the status, is
+# the evidence that Kirchhoff's current law holds. Both options are set
+# before the caller's `solver_options`, which therefore override them.
+# Ipopt-specific: skipped (with a warning) for any other optimizer instead of
+# erroring on an unsupported attribute.
 function _configure_feasibility!(model)
     if occursin("Ipopt", JuMP.solver_name(model))
+        JuMP.set_optimizer_attribute(model, "acceptable_iter", 0)
         JuMP.set_optimizer_attribute(model, "acceptable_tol", 1e-8)
     else
         @warn "solve_feasibility_opf: skipping the Ipopt-specific " *
-              "`acceptable_tol` setting — solver is $(JuMP.solver_name(model)). " *
+              "acceptable-termination settings — solver is $(JuMP.solver_name(model)). " *
               "Consider disabling its own early-acceptance heuristics via " *
               "`solver_options` for accurate residuals."
     end
