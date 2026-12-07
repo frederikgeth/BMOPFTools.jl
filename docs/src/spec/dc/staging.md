@@ -99,6 +99,8 @@ them to be resolved, not a rule that either wins.
      through it.
    - A droop converter has flat sections in its dead band and at its power
      limits.
+   - Finite voltage bounds confine the common mode; with a fixed difference
+     they can fix it.
 
    BMOPFTools' integrity check therefore uses a strict rule per group of tied
    terminals (#521):

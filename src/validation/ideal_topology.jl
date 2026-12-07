@@ -179,35 +179,92 @@ end
 _dc_port_edge(nodes) = length(nodes) == 1 ? (nodes[1], _DC_EARTH) : (nodes[1], nodes[2])
 
 """
-    _dc_current_forced_zero(net, owner) -> Bool
+    _dc_bridges(n, edges) -> BitVector
 
-Whether Kirchhoff's current law forces the current of device port `owner` to
-zero: no other current path joins its two ends (earth counting as one node,
-joined to grounded terminals and to one-terminal ports). Such a port is a
-bridge in the network of current paths.
+Which of `edges` (pairs of node indices in `1:n`, parallel edges and self-loops
+allowed) are bridges: removing one disconnects its two ends. Tarjan's
+low-link method, iterative, one pass over the graph.
 """
-function _dc_current_forced_zero(net::Dict{String,Any}, owner::String)
-    known = _dc_known_terminals(net)
-    ds = _DisjointSets{Tuple{String,String}}()
-    join!(x, y) = ((x == _DC_EARTH || x in known) && (y == _DC_EARTH || y in known)) &&
-        _ds_union!(ds, x, y)
+function _dc_bridges(n::Int, edges::Vector{Tuple{Int,Int}})
+    adj = [Tuple{Int,Int}[] for _ in 1:n]          # (neighbor, edge id)
+    for (id, (u, v)) in enumerate(edges)
+        push!(adj[u], (v, id)); u == v || push!(adj[v], (u, id))
+    end
+    disc = zeros(Int, n); low = zeros(Int, n); clock = 0
+    bridge = falses(length(edges))
+    stack = Tuple{Int,Int,Int}[]                    # (node, parent edge, next index)
+    for root in 1:n
+        disc[root] == 0 || continue
+        clock += 1; disc[root] = low[root] = clock
+        push!(stack, (root, 0, 1))
+        while !isempty(stack)
+            u, parent, i = stack[end]
+            if i <= length(adj[u])
+                stack[end] = (u, parent, i + 1)
+                v, id = adj[u][i]
+                id == parent && continue            # the tree edge itself, not a parallel one
+                if disc[v] == 0
+                    clock += 1; disc[v] = low[v] = clock
+                    push!(stack, (v, id, 1))
+                else
+                    low[u] = min(low[u], disc[v])
+                end
+            else
+                pop!(stack)
+                isempty(stack) && continue
+                p = stack[end][1]
+                low[p] = min(low[p], low[u])
+                low[u] > disc[p] && (bridge[parent] = true)
+            end
+        end
+    end
+    bridge
+end
+
+"""
+    _dc_zero_current_ports(net) -> Set{String}
+
+Device ports whose current Kirchhoff's current law forces to zero: no other
+current path joins their two ends, earth counting as one node joined to
+grounded terminals and to one-terminal ports. These are the ports that are
+bridges in the network of current paths (conductors, groundings, device
+ports; parallel ports are parallel edges). One pass (`_dc_bridges`). A port on
+an unknown terminal is in the set.
+"""
+function _dc_zero_current_ports(net::Dict{String,Any})
+    index = Dict{Tuple{String,String},Int}(_DC_EARTH => 1)
+    for x in _dc_known_terminals(net)
+        index[x] = length(index) + 1
+    end
+    edges = Tuple{Int,Int}[]
+    add!(x, y) = (haskey(index, x) && haskey(index, y)) ?
+        (push!(edges, (index[x], index[y])); length(edges)) : 0
     for (_, br) in get(net, "dc_branch", Dict())
         br isa AbstractDict || continue
         for (_, x, y, _) in _dc_branch_conductors(br)
-            join!(x, y)
+            add!(x, y)
         end
     end
     for c in _dc_earth_connections(net)
-        c.kind in (:perfect_grounding, :resistive_grounding) && join!(c.node, _DC_EARTH)
+        c.kind in (:perfect_grounding, :resistive_grounding) && add!(c.node, _DC_EARTH)
     end
-    ends = nothing
-    for (o, _, _, b, tm) in _dc_device_ports(net)
-        e = _dc_port_edge([(b, t) for t in tm])
-        o == owner ? (ends = e) : join!(e...)
+    port_edge = Dict{String,Int}()
+    for (owner, _, _, b, tm) in _dc_device_ports(net)
+        port_edge[owner] = add!(_dc_port_edge([(b, t) for t in tm])...)
     end
-    ends === nothing && return true
-    !_ds_same(ds, ends[1], ends[2])
+    bridge = _dc_bridges(length(index), edges)
+    Set(o for (o, e) in port_edge if e == 0 || bridge[e])
 end
+
+"""
+    _dc_current_forced_zero(net, owner) -> Bool
+
+Whether KCL forces the current of device port `owner` to zero
+(`_dc_zero_current_ports`).
+"""
+_dc_current_forced_zero(net::Dict{String,Any}, owner::String) =
+    owner in _dc_zero_current_ports(net)
+
 
 """
     _dc_current_groups(net) -> Vector{Vector{(dc_bus, terminal)}}
@@ -268,7 +325,11 @@ two-terminal ports of `V` converters. `status` is
   port (to earth) or on a two-terminal port to a group that may be anchored.
   These are constant-power ports (U·I = P fixes U only while a current flows;
   at P = 0 it also allows U = 0 with a current) and droop converters (whose law
-  is flat in its dead band and at its power limits). `depends_on` names them;
+  is flat in its dead band and at its power limits). A terminal with a finite
+  `v_dc_min` or `v_dc_max` also counts: the bounds confine the common mode and,
+  with a fixed difference, can fix it (790 ≤ V_p ≤ 800, 0 ≤ V_m ≤ 10 and
+  V_p − V_m = 800 force V_p = 800 and V_m = 0), which only an interval
+  computation would decide. `depends_on` names them;
 - `:floating`: neither. Every equation of the group contains only differences
   of its own voltages, so adding a constant to all of them changes nothing.
 
@@ -298,6 +359,18 @@ function _dc_reference_groups(net::Dict{String,Any})
         c.kind in (:perfect_grounding, :resistive_grounding) && push!(anchors, c.node)
     end
     maybe_anchor = Dict{Tuple{String,String},Vector{String}}()   # node => owners
+    # Finite voltage bounds confine the common mode without fixing it: a group
+    # with a bounded terminal is not proved floating.
+    for (b, dcbus) in get(net, "dc_bus", Dict())
+        dcbus isa AbstractDict || continue
+        lo = get(dcbus, "v_dc_min", nothing); hi = get(dcbus, "v_dc_max", nothing)
+        finite(v, k) = v isa AbstractVector && k <= length(v) && v[k] isa Real && isfinite(v[k])
+        for (k, t) in enumerate(_terminal_list(get(dcbus, "terminal_names", String[])))
+            (finite(lo, k) || finite(hi, k)) &&
+                push!(get!(maybe_anchor, (String(b), t), String[]), "dc_bus '$b' voltage bounds")
+        end
+    end
+    zero_current = _dc_zero_current_ports(net)
     maybe_links = Tuple{Tuple{String,String},Tuple{String,String},String}[]
     for (owner, family, obj, b, tm) in _dc_device_ports(net)
         nodes = [(b, t) for t in tm]
@@ -306,7 +379,7 @@ function _dc_reference_groups(net::Dict{String,Any})
         role = _dc_port_voltage_role(family, obj)
         # U·I = 0 relates nothing when KCL forces I = 0; otherwise it allows
         # U = 0 with a current, which depends on the operating point.
-        role == :zero && (_dc_current_forced_zero(net, owner) ? continue : (role = :depends))
+        role == :zero && (owner in zero_current ? continue : (role = :depends))
         if length(nodes) == 1
             role == :fixes ? push!(anchors, nodes[1]) :
                 push!(get!(maybe_anchor, nodes[1], String[]), owner)
@@ -344,20 +417,21 @@ function _dc_reference_groups(net::Dict{String,Any})
             append!(get!(pending, _ds_find!(maybe, g[1]), Tuple{String,String}[]), g)
         end
     end
+    owners_of = Dict{Tuple{String,String},Vector{String}}()
+    for (x, owns) in maybe_anchor
+        x in touched || continue
+        append!(get!(owners_of, _ds_find!(maybe, x), String[]), owns)
+    end
+    # Only links between groups of tied terminals can carry a reference.
+    for (x, y, owner) in maybe_links
+        _ds_find!(sure, x) != _ds_find!(sure, y) &&
+            push!(get!(owners_of, _ds_find!(maybe, x), String[]), owner)
+    end
     for (root, g) in pending
         sort!(g)
         if root in reach
-            owners = String[]
-            for (x, owns) in maybe_anchor
-                _ds_find!(maybe, x) == root && append!(owners, owns)
-            end
-            # Only links between groups of tied terminals can carry a reference.
-            for (x, y, owner) in maybe_links
-                _ds_find!(maybe, x) == root && _ds_find!(sure, x) != _ds_find!(sure, y) &&
-                    push!(owners, owner)
-            end
             push!(out, (terminals=g, status=:indeterminate,
-                        depends_on=sort!(unique(owners))))
+                        depends_on=sort!(unique(get(owners_of, root, String[])))))
         else
             push!(out, (terminals=g, status=:floating, depends_on=String[]))
         end

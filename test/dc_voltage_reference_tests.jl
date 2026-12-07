@@ -457,4 +457,56 @@ end
             @test !_dcr_has(_dcr_findings(regulated), "W.INT.DC_NO_VOLTAGE_REGULATION")
         end
     end
+
+    @testset "finite voltage bounds: indeterminate, not floating" begin
+        # A floating two-wire feeder whose bounds force the reference: the
+        # converter holds V_p - V_m = 800 V, and 790 <= V_p <= 800 with
+        # 0 <= V_m <= 10 leave only V_p = 800, V_m = 0.
+        net = _dcr_fed(n -> begin
+            n["dc_bus"]["A"]["v_dc_min"] = [790.0, 0.0]
+            n["dc_bus"]["A"]["v_dc_max"] = [800.0, 10.0]
+        end)
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        h = only(_dcr_hits(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"))
+        @test h.detail["depends_on"] == ["dc_bus 'A' voltage bounds"]
+        r = solve_opf(net; per_unit=false, solver_options=("print_level" => 0,))
+        @test r["termination_status"] in _DCR_SOLVED
+        # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
+        atol_v = 1e-3
+        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 800.0 atol=atol_v
+        @test r["dc_bus"]["A"]["m"]["v_dc"] ≈ 0.0 atol=atol_v
+    end
+
+    @testset "zero-power ports: one bridge pass scales linearly" begin
+        # A 1000-bus two-wire feeder, grounded at its head, with a 0 W
+        # one-terminal load on every bus. The previous check rebuilt the
+        # current graph once per zero-power port; one bridge pass is linear.
+        n = 1000
+        net = _dcr_net()
+        net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "b1", "terminal" => "m")
+        for k in 1:n
+            net["dc_bus"]["b$k"] = _dcr_monopole()
+            net["dc_load"]["z$k"] = Dict{String,Any}("dc_bus" => "b$k",
+                "terminal_map" => ["p"], "p" => 0.0)
+            k > 1 && (net["dc_branch"]["l$k"] = Dict{String,Any}("dc_bus_from" => "b$(k-1)",
+                "dc_bus_to" => "b$k", "terminal_map_from" => ["p", "m"],
+                "terminal_map_to" => ["p", "m"], "r" => [0.1, 0.1]))
+        end
+        net["ibr"]["c1"] = _dcr_converter(1, "b1", ["p", "m"]; dc_control="V", dc_v_set=800.0)
+        BMOPFTools._dc_reference_groups(net)                    # compile
+        t = @elapsed groups = BMOPFTools._dc_reference_groups(net)
+        @test all(g -> g.status == :anchored, groups)
+        # Measured 14 ms at 1000 buses and 67 ms at 4000 on an Apple M-series
+        # laptop (December 2026); the per-port rebuild took 6 s at 1000. One second
+        # leaves a wide margin for slower CI machines while catching a return
+        # to quadratic cost.
+        @test t < 1.0
+        # Bridges, checked against the definition on small graphs: a path's
+        # edges are bridges, a parallel pair is not, a self-loop is not.
+        @test BMOPFTools._dc_bridges(3, [(1, 2), (2, 3)]) == [true, true]
+        @test BMOPFTools._dc_bridges(2, [(1, 2), (1, 2)]) == [false, false]
+        @test BMOPFTools._dc_bridges(2, [(1, 1), (1, 2)]) == [false, true]
+        @test BMOPFTools._dc_bridges(3, [(1, 2), (2, 3), (3, 1)]) == [false, false, false]
+    end
 end

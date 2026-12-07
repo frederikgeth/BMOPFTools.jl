@@ -328,11 +328,12 @@ of voltage references) are shared with validation in
   anchor but with a device that could supply one at some operating point is
   indeterminate (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Such devices are
   constant-power ports, droop converters (flat in the dead band and at the
-  power limits), and zero-power ports through which a current can be forced
-  (U·I = 0 then holds U = 0). A group with neither floats
+  power limits), zero-power ports through which a current can be forced
+  (U·I = 0 then holds U = 0), and finite voltage bounds on a terminal, which
+  confine the common mode and with a fixed difference can fix it. A group with neither floats
   (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A zero-power port whose current
-  Kirchhoff's current law forces to zero (no other path joins its ends)
-  relates nothing. A grounded return therefore does not reference a conductor
+  Kirchhoff's current law forces to zero (no other path joins its ends, found
+  in one bridge-finding pass) relates nothing. A grounded return therefore does not reference a conductor
   tied to nothing but itself. Earth connections of any kind, joined by
   current paths (`_dc_current_groups`), are counted for
   `I.DOM.DC_MULTIPOINT_GROUNDING`: earth is a current path between two or
