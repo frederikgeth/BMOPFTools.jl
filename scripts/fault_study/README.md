@@ -11,7 +11,7 @@ documentation page *Fault-detection study* in the verification section.
   model written as exact text substitutions in the engine source, and the
   mapping from test files to evidence classes.
 - `run_fault_study.py`: the driver.
-- `results.json`: the recorded results, one entry per fault plus the baseline,
+- `results.json`: the recorded results (copied here from the work directory), one entry per fault plus the baseline,
   with the commit they were produced at.
 
 ## Running

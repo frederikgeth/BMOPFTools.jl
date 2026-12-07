@@ -27,9 +27,20 @@ def setup(workdir: Path):
     env.mkdir(parents=True, exist_ok=True)
     shutil.copy(ROOT / "test" / "Project.toml", env / "Project.toml")
     manifest = (ROOT / "test" / "Manifest.toml").read_text()
-    block = re.search(r'\[\[deps\.BMOPFTools\]\][^\[]*', manifest).group(0)
-    manifest = manifest.replace(block, re.sub(r'path = ".*"', f'path = "{wt}"', block))
+    # Point the package entry at the worktree. Match within the BMOPFTools
+    # block only, up to its first `path` line.
+    manifest, n = re.subn(r'(\[\[deps\.BMOPFTools\]\]\n(?:[^\n]*\n)*?)path = "[^"]*"',
+                          lambda m: m.group(1) + f'path = "{wt}"', manifest, count=1)
+    if n != 1:
+        raise RuntimeError("could not point the test environment at the worktree")
     (env / "Manifest.toml").write_text(manifest)
+    # Guard: the environment must load the package from the worktree, or every
+    # fault would be applied to code that is never run.
+    loaded = subprocess.run(["julia", f"--project={env}", "--startup-file=no", "-e",
+                             "using BMOPFTools; print(pathof(BMOPFTools))"],
+                            text=True, capture_output=True, check=True).stdout.strip()
+    if not loaded.startswith(str(wt)):
+        raise RuntimeError(f"the test environment loads {loaded}, not the worktree {wt}")
     return wt, env
 
 
@@ -80,7 +91,8 @@ def run(wt: Path, env: Path, patterns, timeout):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workdir", required=True, type=Path)
-    ap.add_argument("--out", type=Path, default=ROOT / "scripts" / "fault_study" / "results.json")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="results file (default: <workdir>/results.json; copy it into the repository to publish)")
     ap.add_argument("--faults", default="")
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
@@ -92,6 +104,7 @@ def main():
     wanted = [f for f in args.faults.split(",") if f]
     faults = [f for f in spec["fault"] if not wanted or f["id"] in wanted]
 
+    args.out = args.out or args.workdir / "results.json"
     wt, env = setup(args.workdir)
     revert(wt)
     log_dir = args.workdir / "logs"
@@ -114,6 +127,9 @@ def main():
             cls = file_class.get(test_file, "other")
             detected[cls] = detected.get(cls, 0) + n
         aborted = code != 0 and not files
+        # Guard: the run must have exercised the worktree's source.
+        if str(wt) not in output:
+            sys.exit(f"{fault['id']}: the run did not load the worktree; results would be meaningless")
         results[fault["id"]] = {
             "detected_by": detected, "files": files, "exit_code": code,
             "aborted": aborted, "summary": summary[-1].strip() if summary else "",
