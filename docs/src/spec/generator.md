@@ -38,20 +38,25 @@ is refused with an `ArgumentError`.
 ### Missing reactive-power bounds
 
 The optional fields `p_min`, `p_max`, `q_min`, `q_max` and `s_max` each add
-their constraint only when present: **a missing `q_min` or `q_max` means
-unbounded on that side, not zero.** A generator that declares only
-`p_min`/`p_max` and no `s_max` gets no bound on its reactive power at all.
-This is a valid model of an ideal reactive source, but rarely what a DER is
-meant to be, and it makes an OPF optimistic.
+their constraint only when present: **a missing `q_min` or `q_max` means no
+bound on that side, not zero.** A generator that declares only
+`p_min`/`p_max` and no `s_max` has no explicit bound on its reactive power.
+Its current limit `i_max`, together with voltage limits, can still limit Q
+implicitly (a single-phase coil with `i_max = 30 A` and `|U| ≤ 250 V` has
+`|Q| ≤ 7.5 kvar`); without them Q is unbounded. An unbounded reactive source
+is a valid model, but rarely what a DER is meant to be, and it makes an OPF
+optimistic.
 
-- Pre-flight ([`infeasibility_preflight`](@ref)) reports every such generator,
-  at any bus, as `W.PRE.GENERATOR_Q_UNBOUNDED`, with the affected phases and a
-  suggested `s_max` in the evidence.
+- Pre-flight ([`infeasibility_preflight`](@ref)) reports every generator with
+  a phase that lacks an explicit Q bound, at any bus, as
+  `W.PRE.GENERATOR_Q_BOUND_MISSING`, with the affected phases, whether `i_max`
+  is declared, and a suggested `s_max` in the evidence. It does not try to
+  prove an implicit bound.
 - [`bound_generator_reactive_power`](@ref), also pass 11 of
-  [`fix_case`](@ref) (on by default), sets
-  `s_max[k] = max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)` over the
-  declared entries of each affected phase. It never overwrites a declared bound
-  and records each change in the manifest.
+  [`fix_case`](@ref) (opt-in), sets
+  `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries of each affected phase, so every
+  corner of the declared P/Q box stays feasible. It never overwrites a declared
+  bound and records each change in the manifest.
 - [`augment_case`](@ref) (pass 3) instead fills `q_min`/`q_max` from a power
   factor, `|Q| ≤ P_max · tan(arccos 0.9)` by default.
 

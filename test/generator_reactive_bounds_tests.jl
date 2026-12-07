@@ -1,17 +1,19 @@
 # test/generator_reactive_bounds_tests.jl
 #
-# Issue #560: a generator that declares no q_min/q_max and no s_max has
-# unbounded reactive power in the OPF (a missing bound means unbounded, not
-# zero). Preflight reports it as W.PRE.GENERATOR_Q_UNBOUNDED, and
-# bound_generator_reactive_power (pass 11 of fix_case) sets
-#     s_max[k] = max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)
-# over the declared entries of each affected coil. Expected values below come
+# Issue #560: a generator that declares no q_min/q_max and no s_max has no
+# explicit bound on its reactive power in the OPF (a missing bound adds no
+# constraint; it does not mean zero). Preflight reports it as
+# W.PRE.GENERATOR_Q_BOUND_MISSING, and bound_generator_reactive_power (opt-in
+# pass 11 of fix_case) sets
+#     s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))
+# over the declared entries of each affected coil, so the declared P/Q box
+# stays feasible. Expected values below come
 # from that rule and from the geometry of the apparent-power circle, not from
 # the code's output. Assertions match Finding codes and structured detail.
 
 using Test, BMOPFTools, JSON3
 
-const _GQ_CODE = "W.PRE.GENERATOR_Q_UNBOUNDED"
+const _GQ_CODE = "W.PRE.GENERATOR_Q_BOUND_MISSING"
 const _GQ_RULE = "s_max_from_declared_power_bounds"
 
 # Single-phase two-bus feeder (230 V, perfectly grounded neutrals) with a
@@ -44,7 +46,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
 
 @testset "Generator reactive-power bounds (#560)" begin
 
-    @testset "preflight: W.PRE.GENERATOR_Q_UNBOUNDED" begin
+    @testset "preflight: W.PRE.GENERATOR_Q_BOUND_MISSING" begin
         # Positive: away from the source bus, p bounds only.
         net = _gq_net("""
             "g_p":{"bus":"b1","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
@@ -59,10 +61,11 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         @test f.detail["missing_q_min"] == [1]
         @test f.detail["missing_q_max"] == [1]
         @test f.detail["at_source_bus"] == false
+        @test f.detail["has_i_max"] == false
         @test f.detail["suggested_s_max"] == [4000.0]   # max(|0|, |4000|)
         @test f.detail["suggested_fix"] isa String
         @test r["generator_reactive_bounds"]["status"] == "assessed"
-        @test r["generator_reactive_bounds"]["n_q_unbounded_generators"] == 1
+        @test r["generator_reactive_bounds"]["n_generators_without_q_bound"] == 1
 
         # Negative: both q bounds, or s_max, close the gap.
         for extra in ("\"q_min\":[-1000.0],\"q_max\":[1000.0]", "\"s_max\":[5000.0]")
@@ -71,7 +74,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
                      "p_min":[0.0],"p_max":[4000.0],$extra,"cost":[0.0]}""")
             findings, r = _gq_run(net)
             @test isempty(_gq_hits(findings, "g"))
-            @test r["generator_reactive_bounds"]["n_q_unbounded_generators"] == 0
+            @test r["generator_reactive_bounds"]["n_generators_without_q_bound"] == 0
         end
 
         # Boundary: one side bounded is still unbounded on the other side.
@@ -81,7 +84,20 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         f = only(_gq_hits(first(_gq_run(net)), "g"))
         @test f.detail["missing_q_min"] == [1]
         @test isempty(f.detail["missing_q_max"])
-        @test f.detail["suggested_s_max"] == [6000.0]   # max(0, 4000, 6000)
+        # hypot(max(0, 4000), 6000): the corner (4000, 6000) stays inside.
+        @test isapprox(only(f.detail["suggested_s_max"]), hypot(4000.0, 6000.0);
+                       rtol = RTOL_IDENTITY)
+
+        # Boundary: a current limit may bound Q implicitly together with the
+        # voltage (30 A at 250 V is 7.5 kvar), but it is not an explicit Q
+        # bound, so the screen still reports the missing bound, and says
+        # that i_max is present.
+        net = _gq_net("""
+            "g":{"bus":"b1","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+                 "p_min":[0.0],"p_max":[4000.0],"i_max":[30.0],"cost":[0.0]}""")
+        net["bus"]["b1"]["v_max"] = [250.0]
+        f = only(_gq_hits(first(_gq_run(net)), "g"))
+        @test f.detail["has_i_max"] == true
 
         # Boundary: q_min = q_max = 0 is a declared (zero) bound, not a gap.
         net = _gq_net("""
@@ -121,7 +137,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         findings, r = _gq_run(net)
         @test isempty(_gq_hits(findings, "g"))
         @test r["generator_reactive_bounds"]["status"] == "not_assessed"
-        @test r["generator_reactive_bounds"]["n_q_unbounded_generators"] === nothing
+        @test r["generator_reactive_bounds"]["n_generators_without_q_bound"] === nothing
         net′, mf = bound_generator_reactive_power(net)
         @test !haskey(net′["generator"]["g"], "s_max")
         @test isempty(mf.entries)
@@ -154,7 +170,39 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         gaps = BMOPFTools._generator_q_gaps(gn, nl)
         @test gaps.coils == [1, 2, 3]
         @test gaps.missing_q_min == [1, 2, 3] && isempty(gaps.missing_q_max)
-        @test BMOPFTools._generator_s_max_proposal(gn, gaps.coils) == [6000.0, 2000.0, 2000.0]
+        @test isapprox(BMOPFTools._generator_s_max_proposal(gn, gaps.coils),
+                       [hypot(6000.0, 100.0), hypot(2000.0, 100.0), hypot(2000.0, 100.0)];
+                       rtol = RTOL_IDENTITY)
+    end
+
+    @testset "per-coil rule: earlier bounded coils get a non-binding filler" begin
+        nl = Set(["n"])
+        # Coil 1 has both Q bounds; coils 2 and 3 lack q_max. s_max is
+        # positional, so coil 1 needs an entry: hypot(3000, 1000) circumscribes
+        # its box [0, 3000] × [-1000, 1000] and cannot bind on it.
+        g = _gq_gen3("p_min" => [0.0, 0.0, 0.0], "p_max" => [3000.0, 4000.0, 5000.0],
+                     "q_min" => [-1000.0, -200.0, -300.0], "q_max" => [1000.0])
+        gaps = BMOPFTools._generator_q_gaps(g, nl)
+        @test gaps.coils == [2, 3]
+        s = BMOPFTools._generator_s_max_proposal(g, gaps.coils)
+        @test isapprox(s, [hypot(3000.0, 1000.0), hypot(4000.0, 200.0), hypot(5000.0, 300.0)];
+                       rtol = RTOL_IDENTITY)
+        # Every corner of coil 1's declared box is inside its filler circle.
+        @test all(hypot(p, q) <= s[1] * (1 + RTOL_IDENTITY)
+                  for p in (0.0, 3000.0), q in (-1000.0, 1000.0))
+
+        # Without a finite P box on coil 1 no finite filler is safe: decline.
+        delete!(g, "p_min")
+        @test BMOPFTools._generator_s_max_proposal(g, gaps.coils) === nothing
+
+        # A gap only on coil 1: nothing is added for the bounded later coils.
+        g1 = _gq_gen3("p_min" => [0.0, 0.0, 0.0], "p_max" => [3000.0, 4000.0, 5000.0],
+                      "q_min" => [-1.0, -1.0, -1.0], "q_max" => [1.0, 1.0, 1.0])
+        g1["q_max"] = [NaN, 1.0, 1.0]                 # non-finite = absent
+        gaps = BMOPFTools._generator_q_gaps(g1, nl)
+        @test gaps.coils == [1]
+        @test isapprox(BMOPFTools._generator_s_max_proposal(g1, gaps.coils),
+                       [hypot(3000.0, 1.0)]; rtol = RTOL_IDENTITY)
     end
 
     @testset "fixer: bound_generator_reactive_power and fix_case pass 11" begin
@@ -175,7 +223,8 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
 
         gens = net′["generator"]
         @test gens["g_p"]["s_max"] == [4000.0]      # max(|-1500|, |4000|)
-        @test gens["g_hi"]["s_max"] == [7000.0]     # max(0, 4000, 7000)
+        @test isapprox(only(gens["g_hi"]["s_max"]), hypot(4000.0, 7000.0);
+                       rtol = RTOL_IDENTITY)
         @test gens["g_hi"]["q_max"] == [7000.0]     # declared bound kept
         @test !haskey(gens["g_hi"], "q_min")        # and not invented
         # Declared bounds are left alone.
@@ -202,14 +251,15 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         findings, _ = _gq_run(net′)
         @test [f.component_id for f in findings if f.code == _GQ_CODE] == ["g0"]
 
-        # fix_case applies the same pass by default and can switch it off.
-        @test FixRecipe().apply_generator_s_max
-        fixed, fmf = fix_case(net)
-        @test fixed["generator"]["g_p"]["s_max"] == [4000.0]
-        @test any(e -> e.rule == _GQ_RULE && e.component_id == "g_p", fmf.entries)
-        off, omf = fix_case(net; recipe = FixRecipe(apply_generator_s_max = false))
+        # fix_case runs the same pass only when asked: it is a study
+        # assumption, not a repair.
+        @test !FixRecipe().apply_generator_s_max
+        off, omf = fix_case(net)
         @test !haskey(off["generator"]["g_p"], "s_max")
         @test !any(e -> e.rule == _GQ_RULE, omf.entries)
+        on, fmf = fix_case(net; recipe = FixRecipe(apply_generator_s_max = true))
+        @test on["generator"]["g_p"]["s_max"] == [4000.0]
+        @test any(e -> e.rule == _GQ_RULE && e.component_id == "g_p", fmf.entries)
 
         # Idempotent: a second application changes nothing.
         _, mf2 = bound_generator_reactive_power(net′)
@@ -291,5 +341,22 @@ if @isdefined(_HAS_JUMP_IPOPT) ? _HAS_JUMP_IPOPT : false
     p2, q2 = pq(res2, "g")
     @test q2 > 0
     @test isapprox(hypot(p2, q2), S_MAX; rtol = S_ON_CIRCLE_RTOL)
+
+    # Regression (review of #583): P fixed at 4 kW with q_min = 3 kvar needs at
+    # least hypot(4, 3) = 5 kVA. The rating must keep the declared corner
+    # (4000, 3000), so the case solves before and after the fixer; after it,
+    # Q is pinned between q_min and the circle: Q = sqrt(5000² - 4000²) = 3000.
+    corner = _gq_net("""
+        "g":{"bus":"b1","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+             "p_min":[4000.0],"p_max":[4000.0],"q_min":[3000.0],"cost":[0.0]}""")
+    res3 = solve(corner)
+    @test res3["termination_status"] in SOLVED_STATUSES
+    fixed, _ = bound_generator_reactive_power(corner)
+    @test isapprox(only(fixed["generator"]["g"]["s_max"]), 5000.0; rtol = RTOL_IDENTITY)
+    res4 = solve(fixed)
+    @test res4["termination_status"] in SOLVED_STATUSES
+    p4, q4 = pq(res4, "g")
+    @test isapprox(p4, 4000.0; rtol = S_ON_CIRCLE_RTOL)
+    @test isapprox(q4, 3000.0; rtol = S_ON_CIRCLE_RTOL)
 end
 end

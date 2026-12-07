@@ -8,7 +8,7 @@ Covers:
 - Generation adequacy (local capacity vs load)
 - Voltage bound tightness
 - Constraint conflict detection (v_min > v_max, p_min > p_max)
-- Generators whose reactive power is unbounded (no q_min/q_max and no s_max)
+- Generators without an explicit reactive-power bound (no q_min/q_max and no s_max)
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},
@@ -283,17 +283,19 @@ end
 
 function _check_generator_reactive_bounds(net::Dict{String,Any},
                                           findings::Vector{Finding})::Dict{String,Any}
-    # A missing q_min/q_max means unbounded, not zero: without either bound and
-    # without s_max, the OPF lets a generator supply or absorb any reactive
-    # power on that coil (issue #560). This applies at every bus; the
-    # source-bus degeneracy is the separate W.PRE.SOURCE_BUS_GENERATOR.
+    # A missing q_min/q_max adds no constraint (it does not mean zero): without
+    # either bound and without s_max, a generator coil has no explicit bound on
+    # its reactive power (issue #560). Current and voltage limits may still
+    # limit it implicitly; this screen does not try to prove they do. It
+    # applies at every bus; the source-bus degeneracy is the separate
+    # W.PRE.SOURCE_BUS_GENERATOR.
     # Coil counts need the terminal roles. A malformed `terminal_conventions`
     # block is reported by the conventions check; without usable roles this
     # screen is not made.
     roles = _terminal_roles_or_nothing(net)
     roles === nothing && return Dict{String,Any}(
         "status" => "not_assessed", "reason" => "terminal_roles_unresolved",
-        "n_q_unbounded_generators" => nothing, "generators" => Dict{String,Any}[])
+        "n_generators_without_q_bound" => nothing, "generators" => Dict{String,Any}[])
     nlabels = roles.neutral
     source_buses = Set{String}()
     for (_, vs) in get(net, "voltage_source", Dict())
@@ -318,25 +320,29 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
             "missing_q_min"  => gaps.missing_q_min,
             "missing_q_max"  => gaps.missing_q_max,
             "at_source_bus"  => bus isa AbstractString && bus in source_buses,
+            "has_i_max"      => !isempty(_generator_bound_vector(g, "i_max")),
             "suggested_s_max" => proposal,
             "suggested_fix"  => "set q_min/q_max or s_max on the affected phases, " *
-                                "or run bound_generator_reactive_power (also a " *
-                                "fix_case pass), which sets s_max[k] = " *
-                                "max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)",
+                                "or run bound_generator_reactive_power (opt-in " *
+                                "fix_case pass 11), which sets s_max[k] = " *
+                                "hypot(max(|p_min[k]|, |p_max[k]|), " *
+                                "max(|q_min[k]|, |q_max[k]|))",
         )
         push!(flagged, detail)
-        push!(findings, Finding(WARNING, "W.PRE.GENERATOR_Q_UNBOUNDED",
+        push!(findings, Finding(WARNING, "W.PRE.GENERATOR_Q_BOUND_MISSING",
             :preflight, :generator, String(gid),
-            "Generator '$gid' has unbounded reactive power on phase(s) " *
+            "Generator '$gid' has no explicit reactive-power bound on phase(s) " *
             "$(join(gaps.coils, ", ")): it declares neither q_min/q_max nor s_max " *
-            "there, and a missing bound means unbounded, not zero. Set q_min/q_max " *
-            "or s_max, or run bound_generator_reactive_power.",
+            "there (a missing bound adds no constraint; it does not mean zero). " *
+            "Its reactive power may still be limited implicitly by current " *
+            "(i_max) and voltage limits. Set q_min/q_max or s_max, or run " *
+            "bound_generator_reactive_power.",
             detail))
     end
 
     Dict{String,Any}(
         "status"                   => "assessed",
-        "n_q_unbounded_generators" => length(flagged),
+        "n_generators_without_q_bound" => length(flagged),
         "generators"               => flagged,
     )
 end

@@ -18,7 +18,7 @@ Base.@kwdef struct FixRecipe
     apply_remove_earthed_ideal_conductors :: Bool = true  # exact; needed for a solvable model
     apply_shunt_to_capacitor      :: Bool    = false  # opt-in: re-represent capacitive shunts
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
-    apply_generator_s_max         :: Bool    = true   # rate Q-unbounded generators (#560)
+    apply_generator_s_max         :: Bool    = false  # opt-in: infer generator s_max (#560)
 
     # ── Thresholds ────────────────────────────────────────────────────────────
     # Absolute total series impedance (Ω) below which a line is replaced by a
@@ -78,12 +78,13 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    no conductor is removed.
 9. **Capacitive shunts → capacitors** *(opt-in, default off)*.
 10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
-11. **Generator apparent-power rating** — for every generator whose reactive
-   power is unbounded on some phase (no `q_min`/`q_max` and no `s_max`; a
-   missing bound means unbounded, not zero), set `s_max[k] = max(|p_min[k]|,
-   |p_max[k]|, |q_min[k]|, |q_max[k]|)` over the declared entries. Declared
-   bounds are never overwritten; a generator with no nonzero power bound on an
-   affected phase is left unchanged. See [`bound_generator_reactive_power`](@ref).
+11. **Generator apparent-power rating** *(opt-in, default off)* — for every
+   generator with a phase that has no explicit reactive-power bound (no
+   `q_min`/`q_max` and no `s_max`), set `s_max[k] = hypot(max(|p_min[k]|,
+   |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries, so
+   every corner of the declared P/Q box stays feasible. This is a study
+   assumption, not a repair. Declared bounds are never overwritten. See
+   [`bound_generator_reactive_power`](@ref).
 
 # Example
 ```julia
@@ -167,26 +168,34 @@ end
 """
     bound_generator_reactive_power(net) -> (net′, TransformationManifest)
 
-Give every generator whose reactive power is unbounded an apparent-power
-rating, and nothing else. A generator coil `k` with no `s_max[k]` and a missing
-`q_min[k]` or `q_max[k]` can supply or absorb any reactive power in the OPF (a
-missing bound means unbounded, not zero; preflight reports it as
-`W.PRE.GENERATOR_Q_UNBOUNDED`). For each such generator this sets
+Give every generator that lacks an explicit reactive-power bound an
+apparent-power rating, and nothing else. A generator coil `k` with no `s_max[k]`
+and a missing `q_min[k]` or `q_max[k]` has no explicit bound on its reactive
+power in the OPF (a missing bound adds no constraint; it does not mean zero).
+Only current and voltage limits, where declared, can limit it implicitly.
+Preflight reports it as `W.PRE.GENERATOR_Q_BOUND_MISSING`. For each such
+generator this sets
 
-    s_max[k] = max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)
+    s_max[k] = hypot(p̂, q̂),  p̂ = max(|p_min[k]|, |p_max[k]|),  q̂ = max(|q_min[k]|, |q_max[k]|)
 
-over the entries the generator declares for coil `k`, so the circle
-`P_k² + Q_k² ≤ s_max[k]²` caps `|Q_k|`. With only `p_min`/`p_max` declared,
-this is `max(|p_min[k]|, |p_max[k]|)`: the unit's active-power rating is read
-as its apparent-power rating, a conservative assumption.
+over the entries the generator declares for coil `k` (`s_max[k] = p̂` when the
+coil declares no Q bound). The circle `P_k² + Q_k² ≤ s_max[k]²` then caps
+`|Q_k|`, and every corner of the declared P/Q box stays feasible, so a case
+that solved before still has its declared operating points. With only
+`p_min`/`p_max` declared, the unit's active-power rating is read as its
+apparent-power rating: a study assumption, recorded with confidence
+`:heuristic`.
 
-Declared `q_min`/`q_max`/`s_max` entries are never overwritten. A generator with
-no nonzero power bound on an affected coil is left unchanged (an `s_max` of zero
-would also pin its active power) and keeps its warning.
+`s_max` is positional. A coil before the last affected one that already has
+both Q bounds gets a filler entry `hypot(p̂, q̂)`, which does not bind on its
+finite box. Declared `q_min`/`q_max`/`s_max` entries are never overwritten.
+A generator is left unchanged, and keeps its warning, when no safe value
+exists: an affected coil has no nonzero power bound (an `s_max` of zero would
+also pin P), or a filler coil has no finite P box.
 
-`net` is never mutated. This runs only pass 11 of [`fix_case`](@ref), which
-applies it by default (`FixRecipe(apply_generator_s_max = true)`); each change
-is a `TransformEntry` with rule `"s_max_from_declared_power_bounds"`.
+`net` is never mutated. This runs only pass 11 of [`fix_case`](@ref), which is
+opt-in there (`FixRecipe(apply_generator_s_max = true)`); each change is a
+`TransformEntry` with rule `"s_max_from_declared_power_bounds"`.
 """
 function bound_generator_reactive_power(net::Dict{String,Any})::Tuple{Dict{String,Any},
                                                                        TransformationManifest}

@@ -128,10 +128,10 @@
 # package-local diagnostic with explicit inapplicable/indeterminate statuses and
 # PRICE Findings defined in docs/src/findings.md; it asserts no PSK claim, adds
 # no contract or JSON adapter, and awaits a book-side claim.
-# Generator reactive-power coverage (issue #560): W.PRE.GENERATOR_Q_UNBOUNDED is a
-# package-local preflight screen (a missing q_min/q_max means unbounded, not zero),
-# and bound_generator_reactive_power / fix_case pass 11 is a manifest-recorded
-# case-preparation heuristic (s_max from declared power bounds). Neither asserts a
+# Generator reactive-power coverage (issue #560): W.PRE.GENERATOR_Q_BOUND_MISSING is a
+# package-local preflight screen for a missing explicit Q bound (no proof of implicit
+# current/voltage limits), and bound_generator_reactive_power / opt-in fix_case pass 11
+# is a manifest-recorded heuristic (s_max keeps the declared P/Q box feasible). Neither asserts a
 # PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
 schema_version = "0.6.0"
 

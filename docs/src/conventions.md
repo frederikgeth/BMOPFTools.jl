@@ -350,17 +350,19 @@ in hours. (There is no polynomial/quadratic cost form.) A generator without
 bounds is an unbounded
 (slack-style) unit.
 
-**A missing `q_min`/`q_max` means unbounded, not zero.** Each declared bound is
+**A missing `q_min`/`q_max` means no bound, not zero.** Each declared bound is
 one inequality; an absent one adds no row. A generator that declares only
-`p_min`/`p_max` can therefore supply or absorb any reactive power unless it has
-an apparent-power rating `s_max` (the circle $P_k^2 + Q_k^2 \le s_{\max,k}^2$
-bounds both sides). Pre-flight reports such a generator at any bus as
-`W.PRE.GENERATOR_Q_UNBOUNDED`. To bound it, declare `q_min`/`q_max` or `s_max`,
-run [`bound_generator_reactive_power`](@ref) (also pass 11 of
-[`fix_case`](@ref)), which sets `s_max[k] = max(|p_min[k]|, |p_max[k]|,
-|q_min[k]|, |q_max[k]|)`, or let [`augment_case`](@ref) fill `q_min`/`q_max`
-from a power factor. An IBR always declares `s_max` (a required field), so it
-has no such gap.
+`p_min`/`p_max` and no apparent-power rating `s_max` (the circle
+$P_k^2 + Q_k^2 \le s_{\max,k}^2$ bounds both sides) therefore has no explicit
+bound on its reactive power. A current limit `i_max` together with voltage
+limits can still bound it implicitly; without them it is unbounded.
+Pre-flight reports such a generator at any bus as
+`W.PRE.GENERATOR_Q_BOUND_MISSING`. To bound it, declare `q_min`/`q_max` or
+`s_max`, run [`bound_generator_reactive_power`](@ref) (also opt-in pass 11 of
+[`fix_case`](@ref)), which sets `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` so the declared P/Q box stays
+feasible, or let [`augment_case`](@ref) fill `q_min`/`q_max` from a power
+factor. An IBR always declares `s_max` (a required field), so it has no such
+gap.
 
 **Voltage source as slack.** The `voltage_source` fixes its terminal voltages
 **and** acts as the network's current slack — it injects the current that closes
