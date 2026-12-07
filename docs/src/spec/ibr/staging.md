@@ -128,8 +128,12 @@ them to be resolved, not a rule that either wins.
 10. **Power-factor sign.** Positive is absorbing while generating; the same
     equality reverses the reactive direction while absorbing active power.
     An alternative is a sign convention fixed in the reactive direction.
-11. **`P_AVAILABLE` is divided equally over the coils**, although `p_avail` is
-    a device total and the coils may be rated unequally.
+11. **Dividing `P_AVAILABLE` over the coils.** `p_avail` is a device total
+    and the coils may be rated unequally. The pages now share it in proportion
+    to the coil ratings `s_max`, with equal shares when the ratings sum to
+    zero; BMOPFTools uses this one rule in augmentation, the builder and
+    `solution_check` (issue #524). The Task Force may prefer another weighting,
+    or a per-coil `p_avail`.
 12. **Combinations of laws.** The proposed text allows one reactive law per
     profile and lets `volt_watt` combine with either. BMOPFTools reports
     `power_factor` with any curve as an error, and if built uses the power
@@ -139,8 +143,15 @@ them to be resolved, not a rule that either wins.
     generator page. `prime_mover` is required and affects no equation.
 14. **Missing Volt-Watt base and order of `p_limits`.** The proposed text
     requires the input the profile selects and
-    $0\le p^{\text{low}}\le p^{\text{high}}$. BMOPFTools checks neither: a
-    missing input is a zero base, and reversed limits give a rising ceiling.
+    $0\le p^{\text{low}}\le p^{\text{high}}$. BMOPFTools reports a missing
+    input as an error (`E.INT.VOLT_WATT_BASE_MISSING`) and limits outside
+    $[0,1]$ or out of order as a warning (`W.INT.VOLT_WATT_PLIMITS`), but still
+    builds both: a missing input is a zero base, and reversed limits give a
+    rising ceiling. The upper bound $p^{\text{high}}\le1$ is not in the
+    proposed text. A negative base is an error too
+    (`E.INT.VOLT_WATT_BASE_NEGATIVE`): the curve caps generation, so a
+    charging-only device has no meaningful Volt-Watt curtailment under this
+    convention. The proposed text does not yet say so.
 15. **Lossless DC link.** The default balance $\sum_kP_k=0$ has no loss term.
     A loss model (constant, or a function of the coil currents) is not
     proposed.

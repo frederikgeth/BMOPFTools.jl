@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "94e8961970fa9d1e0e57c7a6eeed373b6948f86f34e876e309255f49fd1bc312",
+  "corpus_sha256": "dadf685fa7a3ebded6d8c52c2b4f4a3384542423b40492e5d1251829adb03168",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "019c10f16334af37ff61f7e71fddf6c2ef8f214c4cdce2bba82ba54389ae5b54"
+      "sha256": "627f5addc44188b3d444d0c016043e19834eab6f7ad9cebed78c01bade7f10ca"
     },
     {
       "path": "docs/src/first_case.md",
@@ -186,7 +186,7 @@
     },
     {
       "path": "docs/src/spec/control-profile.md",
-      "sha256": "ddff1d34ac0606d7ab780f50c3ac5ddfbdadff4f3dcd53ed875253bfe9928b03"
+      "sha256": "1e8c94f54b0646e478d0fd54ca99957fd7d8a727e4de50c7d9b6cfa98a6ba14a"
     },
     {
       "path": "docs/src/spec/nodal-admittance.md",
@@ -294,7 +294,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/ibr.jl",
-      "sha256": "222fdcbbe2ff4377ed113866c86155288b2e3559076c36f514a3644256fa8423"
+      "sha256": "7979987ccd6d9685b65ab0f8b0a98cbdb7c1fa70e926de7208afad6e441fad42"
     },
     {
       "path": "ext/BMOPFOpfExt/load.jl",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "caf8e97a1784305149beefe13d336069932f65c966a2e5fad9aedd32a17f3cff"
+      "sha256": "d44c4728151ce03f51ea4f3b534502670f4aa5696c4770fa44c65c0f013ab056"
     },
     {
       "path": "knowledge/executable.toml",
@@ -586,7 +586,7 @@
     },
     {
       "path": "src/augmentation/scenarios.jl",
-      "sha256": "caa82dc5cb04bc377f88266d0ea4f28f01bdeaa65e26006852a422efd0139d7b"
+      "sha256": "159cdd48d3d960820df1ba88003a37b38c6c6fbbe67107cb5ac9684c3ce57f65"
     },
     {
       "path": "src/augmentation/thermal.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "a234f42c37075713be82839864394e977bc332fc46dcffc5245b6b16155244ee"
+      "sha256": "b3031ea3f99b582d62fec439c382f341c7990cb7375e1fada9707f83928d3392"
     },
     {
       "path": "src/report/formatting.jl",
@@ -734,11 +734,11 @@
     },
     {
       "path": "src/validation/integrity.jl",
-      "sha256": "c75284cf8207d493ac12b660445feaebea517e00631d01dae8e093e1540dcaa3"
+      "sha256": "e392ff07febe02944f26f30388fef2731494e1e55156894baad1a70419fd7b1e"
     },
     {
       "path": "src/validation/power_factor.jl",
-      "sha256": "84e7d668cd17d447d8710591c1463ce88a0d6573ab79d2ed65016515da5d25bf"
+      "sha256": "4e2e4f108013ba9776b2a92d42a5eceddf8f2d691d8e298c0b8f3bf23dcb9eca"
     },
     {
       "path": "src/validation/redundancy.jl",
@@ -754,7 +754,7 @@
     },
     {
       "path": "src/validation/solution.jl",
-      "sha256": "ed020580ef1cb2f8ddbb8b81dd36d941d8a4418d382ade53f200ac42cf4ee44d"
+      "sha256": "0fa8e0a27797d97ce6dbf0006569564dd34abbfafb54e20f9b5b628e3b03bddf"
     },
     {
       "path": "src/validation/spec_conformance.jl",

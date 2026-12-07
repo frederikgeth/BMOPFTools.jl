@@ -76,7 +76,7 @@ Active-power limit as a piecewise-linear function of a monitored voltage magnitu
 | `breakpoints` | number[] | Exactly two strictly increasing breakpoints $[U_5,U_6]$ (V) |
 | `p_limits` | number[] | Exactly two: $[p_{\text{low}},\ p_{\text{high}}]$, in `p_unit` |
 | `p_unit` | enum | `VA_FRACTION` (fraction of the `p_ref` base; default, the only supported value) or `W` (absolute) |
-| `p_ref` | enum | Normalization base: `S_MAX` (coil `s_max`, default), `P_MAX` (coil `p_max`), or `P_AVAILABLE` (`p_avail` divided equally over the coils) |
+| `p_ref` | enum | Normalization base: `S_MAX` (coil `s_max`, default), `P_MAX` (coil `p_max`), or `P_AVAILABLE` (`p_avail` split over the coils in proportion to `s_max`, equally when the ratings sum to zero) |
 
 The cap is $p_{\text{high}}$ at $U_5$ falling to $p_{\text{low}}$ at $U_6$, clamped flat
 outside, times the `p_ref` base. It curtails active power as voltage rises, stacking on
