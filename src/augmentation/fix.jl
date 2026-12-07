@@ -80,9 +80,10 @@ controlled by the corresponding `apply_*` flag in `recipe`.
 10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
 11. **Generator apparent-power rating** *(opt-in, default off)* — for every
    generator with a phase that has no explicit reactive-power bound (no
-   `q_min`/`q_max` and no `s_max`), set `s_max[k] = hypot(max(|p_min[k]|,
+   `s_max` and a missing `q_min`, `q_max` or both), set `s_max[k] = hypot(max(|p_min[k]|,
    |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries, so
-   every corner of the declared P/Q box stays feasible. This is a study
+   the circle contains the finite points used to size it but can remove
+   feasible dispatches on the open Q side, or make a case infeasible. This is a study
    assumption, not a repair. Declared bounds are never overwritten. See
    [`bound_generator_reactive_power`](@ref).
 
@@ -180,11 +181,18 @@ generator this sets
 
 over the entries the generator declares for coil `k` (`s_max[k] = p̂` when the
 coil declares no Q bound). The circle `P_k² + Q_k² ≤ s_max[k]²` then caps
-`|Q_k|`, and every corner of the declared P/Q box stays feasible, so a case
-that solved before still has its declared operating points. With only
-`p_min`/`p_max` declared, the unit's active-power rating is read as its
-apparent-power rating: a study assumption, recorded with confidence
-`:heuristic`.
+`|Q_k|`. With only `p_min`/`p_max` declared, the unit's active-power rating
+is read as its apparent-power rating: a study assumption, recorded with
+confidence `:heuristic`.
+
+What it preserves, precisely: the circle contains every finite point used to
+size it, that is, every corner of the coil's declared P/Q box whose
+coordinates are all declared. It does not preserve the open side of a missing
+Q bound. Dispatches with `|Q_k|` beyond the circle, which were feasible
+before, are removed, so the rating can change the optimum or make a case that
+solved before infeasible (for example, a generator fixed at its `p_max` that
+must supply reactive power the network cannot otherwise deliver). Review the
+result before relying on it.
 
 `s_max` is positional. A coil before the last affected one that already has
 both Q bounds gets a filler entry `hypot(p̂, q̂)`, which does not bind on its

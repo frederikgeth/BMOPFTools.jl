@@ -6,8 +6,9 @@
 # W.PRE.GENERATOR_Q_BOUND_MISSING, and bound_generator_reactive_power (opt-in
 # pass 11 of fix_case) sets
 #     s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))
-# over the declared entries of each affected coil, so the declared P/Q box
-# stays feasible. Expected values below come
+# over the declared entries of each affected coil. The circle contains the
+# finite points used to size it but can cut into an open Q side (tested below
+# with a case that is feasible before and infeasible after). Expected values below come
 # from that rule and from the geometry of the apparent-power circle, not from
 # the code's output. Assertions match Finding codes and structured detail.
 
@@ -84,6 +85,14 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         f = only(_gq_hits(first(_gq_run(net)), "g"))
         @test f.detail["missing_q_min"] == [1]
         @test isempty(f.detail["missing_q_max"])
+        # The message names the missing side per phase. Tested on the renderer,
+        # not on Finding.message (codes and detail are the contract).
+        sides = BMOPFTools._generator_q_gap_sides
+        @test sides((coils = [1], missing_q_min = [1], missing_q_max = Int[])) ==
+              "phase 1 lacks q_min (lower side; q_max is declared)"
+        @test sides((coils = [1, 2], missing_q_min = [2], missing_q_max = [1, 2])) ==
+              "phase 1 lacks q_max (upper side; q_min is declared), " *
+              "phase 2 lacks both q_min and q_max"
         # hypot(max(0, 4000), 6000): the corner (4000, 6000) stays inside.
         @test isapprox(only(f.detail["suggested_s_max"]), hypot(4000.0, 6000.0);
                        rtol = RTOL_IDENTITY)
@@ -358,5 +367,30 @@ if @isdefined(_HAS_JUMP_IPOPT) ? _HAS_JUMP_IPOPT : false
     p4, q4 = pq(res4, "g")
     @test isapprox(p4, 4000.0; rtol = S_ON_CIRCLE_RTOL)
     @test isapprox(q4, 3000.0; rtol = S_ON_CIRCLE_RTOL)
+
+    # Documented limit (review of #583): the circle contains only the finite
+    # points used to size it and cuts into an open Q side. Load 4 kW + 3 kvar at
+    # b1, generator fixed at 4 kW with no Q bound, line limited to 1 A. Before
+    # the fixer the generator can supply the 3 kvar locally and the line carries
+    # almost nothing. After it, s_max = p_max = 4000 VA forces Q = 0 at P = 4000,
+    # so about 3 kvar must cross the line; at |U| ≤ ~230 V a 1 A line delivers
+    # at most ~230 VA, so no dispatch exists and the case becomes infeasible.
+    cut = _gq_net("""
+        "g":{"bus":"b1","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+             "p_min":[4000.0],"p_max":[4000.0],"cost":[0.0]}""")
+    cut["load"]["ld"]["p_nom"] = [4000.0]
+    cut["load"]["ld"]["q_nom"] = [3000.0]
+    cut["line"]["l1"]["i_max"] = [1.0]
+    # The line delivers at most |U|·i_max of apparent power (230 V source, 1 A).
+    LINE_VA_MAX = 230.0 * 1.0
+    res5 = solve(cut)
+    @test res5["termination_status"] in SOLVED_STATUSES
+    p5, q5 = pq(res5, "g")
+    @test isapprox(p5, 4000.0; rtol = S_ON_CIRCLE_RTOL)
+    @test q5 >= 3000.0 - LINE_VA_MAX          # Q supplied locally, outside the 4 kVA circle
+    fixed, _ = bound_generator_reactive_power(cut)
+    @test fixed["generator"]["g"]["s_max"] == [S_MAX]
+    res6 = solve(fixed)
+    @test !(res6["termination_status"] in SOLVED_STATUSES)
 end
 end

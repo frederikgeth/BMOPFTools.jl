@@ -54,9 +54,13 @@ optimistic.
   prove an implicit bound.
 - [`bound_generator_reactive_power`](@ref), also pass 11 of
   [`fix_case`](@ref) (opt-in), sets
-  `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries of each affected phase, so every
-  corner of the declared P/Q box stays feasible. It never overwrites a declared
-  bound and records each change in the manifest.
+  `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries of each affected phase. The circle
+  contains the finite points used to size it (the declared corners of the P/Q
+  box), but it cuts into the open side of a missing Q bound, so it can remove
+  dispatches that were feasible and make a case that solved before infeasible
+  (a generator held at its `p_max` can no longer supply reactive power). It is
+  a study assumption: never overwrites a declared bound, records each change
+  in the manifest, and should be reviewed before use.
 - [`augment_case`](@ref) (pass 3) instead fills `q_min`/`q_max` from a power
   factor, `|Q| ≤ P_max · tan(arccos 0.9)` by default.
 

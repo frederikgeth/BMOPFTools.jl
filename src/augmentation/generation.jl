@@ -218,7 +218,8 @@ end
 # Opt-in fix_case pass: set the apparent-power rating `s_max` of every generator
 # with a coil that has no explicit reactive-power bound (see `_generator_q_gaps`),
 # using `_generator_s_max_proposal`. Declared q_min/q_max/s_max entries are never
-# overwritten and the declared P/Q box stays feasible. Generators for which no
+# overwritten; the circle contains the finite points used to size it but can
+# cut into the open Q side (see bound_generator_reactive_power). Generators for which no
 # safe proposal exists are left unchanged, and `W.PRE.GENERATOR_Q_BOUND_MISSING`
 # keeps reporting them.
 function _fix_generator_apparent_power!(net′::Dict{String,Any},
@@ -243,6 +244,7 @@ function _fix_generator_apparent_power!(net′::Dict{String,Any},
             "s_max_from_declared_power_bounds", :heuristic,
             "no explicit reactive-power bound on coil(s) $(join(gaps.coils, ", ")); " *
             "s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|)) " *
-            "over the declared entries, so the declared P/Q box stays feasible"))
+            "over the declared entries; the circle contains the finite points used to size it " *
+            "but can remove feasible dispatches on an open Q side or make the case infeasible"))
     end
 end

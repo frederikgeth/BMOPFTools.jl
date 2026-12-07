@@ -332,8 +332,8 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
         push!(findings, Finding(WARNING, "W.PRE.GENERATOR_Q_BOUND_MISSING",
             :preflight, :generator, String(gid),
             "Generator '$gid' has no explicit reactive-power bound on phase(s) " *
-            "$(join(gaps.coils, ", ")): it declares neither q_min/q_max nor s_max " *
-            "there (a missing bound adds no constraint; it does not mean zero). " *
+            "$(join(gaps.coils, ", ")): $(_generator_q_gap_sides(gaps)), and no " *
+            "s_max there (a missing bound adds no constraint; it does not mean zero). " *
             "Its reactive power may still be limited implicitly by current " *
             "(i_max) and voltage limits. Set q_min/q_max or s_max, or run " *
             "bound_generator_reactive_power.",
@@ -345,6 +345,21 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
         "n_generators_without_q_bound" => length(flagged),
         "generators"               => flagged,
     )
+end
+
+# Name the missing side(s) per affected phase for the preflight message, e.g.
+# "phase 1 lacks q_max (upper side), phase 2 lacks both q_min and q_max".
+function _generator_q_gap_sides(gaps)::String
+    parts = String[]
+    for k in gaps.coils
+        lo = k in gaps.missing_q_min
+        hi = k in gaps.missing_q_max
+        side = lo && hi ? "lacks both q_min and q_max" :
+               lo       ? "lacks q_min (lower side; q_max is declared)" :
+                          "lacks q_max (upper side; q_min is declared)"
+        push!(parts, "phase $k $side")
+    end
+    join(parts, ", ")
 end
 
 function _check_topological_risk(net::Dict{String,Any},

@@ -359,8 +359,9 @@ limits can still bound it implicitly; without them it is unbounded.
 Pre-flight reports such a generator at any bus as
 `W.PRE.GENERATOR_Q_BOUND_MISSING`. To bound it, declare `q_min`/`q_max` or
 `s_max`, run [`bound_generator_reactive_power`](@ref) (also opt-in pass 11 of
-[`fix_case`](@ref)), which sets `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` so the declared P/Q box stays
-feasible, or let [`augment_case`](@ref) fill `q_min`/`q_max` from a power
+[`fix_case`](@ref)), which sets `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` (the circle contains the finite
+points used to size it but can remove feasible dispatches on the open Q side,
+or make the case infeasible), or let [`augment_case`](@ref) fill `q_min`/`q_max` from a power
 factor. An IBR always declares `s_max` (a required field), so it has no such
 gap.
 

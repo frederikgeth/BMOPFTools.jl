@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "88f6ad9714d3ce23b910a2e7407e7edfe3835a6ac158a260f725eef460195299"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "28d64b576c414a05c6587e6ae39a8b5d3721662c3bd6b33b328288d3e19a3a3c"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -549,7 +549,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRE",
         catalogue_section="PRE",
         section_title="infeasibility pre-flight",
-        meaning="A generator, at any bus, declares neither `q_min`/`q_max` nor `s_max` for a phase, so its reactive power has no explicit bound on that phase in the OPF: a missing `q_min` or `q_max` adds no constraint on that side; it does not mean zero. Current (`i_max`) and voltage limits may still limit it implicitly (a single-phase coil with a 30 A current limit and a 250 V voltage limit has \\|Q\\| ≤ 7.5 kvar); the screen does not try to prove such an implicit bound, and without one the OPF treats the unit as having unlimited reactive capability, which makes objectives optimistic. `detail` holds `generator`, `bus`, `phases`, `missing_q_min`, `missing_q_max`, `at_source_bus`, `has_i_max`, `suggested_s_max` (or `nothing` when no safe value exists) and `suggested_fix`. **Fix:** declare `q_min`/`q_max` or `s_max`, or run [`bound_generator_reactive_power`](@ref) (opt-in pass 11 of [`fix_case`](@ref)), which sets `s_max[k] = hypot(max(\\|p_min[k]\\|, \\|p_max[k]\\|), max(\\|q_min[k]\\|, \\|q_max[k]\\|))` so the declared P/Q box stays feasible; `augment_case` instead fills `q_min`/`q_max` from a power factor. At a voltage-source bus it can fire alongside `W.PRE.SOURCE_BUS_GENERATOR`, which reports a different problem (a degenerate dispatch split).",
+        meaning="A generator, at any bus, has a phase with no `s_max` entry and a missing `q_min`, `q_max` or both, so its reactive power has no explicit bound on that side of that phase in the OPF: a missing `q_min` or `q_max` adds no constraint on that side; it does not mean zero. Current (`i_max`) and voltage limits may still limit it implicitly (a single-phase coil with a 30 A current limit and a 250 V voltage limit has \\|Q\\| ≤ 7.5 kvar); the screen does not try to prove such an implicit bound, and without one the OPF treats the unit as having unlimited reactive capability, which makes objectives optimistic. `detail` holds `generator`, `bus`, `phases`, `missing_q_min`, `missing_q_max` (the phases missing each side), `at_source_bus`, `has_i_max`, `suggested_s_max` (or `nothing` when no safe value exists) and `suggested_fix`. **Fix:** declare `q_min`/`q_max` or `s_max`, or run [`bound_generator_reactive_power`](@ref) (opt-in pass 11 of [`fix_case`](@ref)), which sets `s_max[k] = hypot(max(\\|p_min[k]\\|, \\|p_max[k]\\|), max(\\|q_min[k]\\|, \\|q_max[k]\\|))`; the circle contains the finite points used to size it but can remove feasible dispatches on the open Q side or make the case infeasible, so review it; `augment_case` instead fills `q_min`/`q_max` from a power factor. At a voltage-source bus it can fire alongside `W.PRE.SOURCE_BUS_GENERATOR`, which reports a different problem (a degenerate dispatch split).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
