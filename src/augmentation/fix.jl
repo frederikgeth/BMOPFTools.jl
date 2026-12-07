@@ -18,6 +18,7 @@ Base.@kwdef struct FixRecipe
     apply_remove_earthed_ideal_conductors :: Bool = true  # exact; needed for a solvable model
     apply_shunt_to_capacitor      :: Bool    = false  # opt-in: re-represent capacitive shunts
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
+    apply_generator_s_max         :: Bool    = false  # opt-in: infer generator s_max (#560)
 
     # ── Thresholds ────────────────────────────────────────────────────────────
     # Absolute total series impedance (Ω) below which a line is replaced by a
@@ -75,6 +76,16 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    together create the pattern (a low-impedance four-wire line becomes a
    switch, and its neutral ends become perfect grounds). An element left with
    no conductor is removed.
+9. **Capacitive shunts → capacitors** *(opt-in, default off)*.
+10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
+11. **Generator apparent-power rating** *(opt-in, default off)* — for every
+   generator with a phase that has no explicit reactive-power bound (no
+   `s_max` and a missing `q_min`, `q_max` or both), set `s_max[k] = hypot(max(|p_min[k]|,
+   |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries, so
+   the circle contains the finite points used to size it but can remove
+   feasible dispatches on the open Q side, or make a case infeasible. This is a study
+   assumption, not a repair. Declared bounds are never overwritten. See
+   [`bound_generator_reactive_power`](@ref).
 
 # Example
 ```julia
@@ -137,6 +148,10 @@ function fix_case(net::Dict{String,Any};
         _fix_snap_transformer_impedance!(net′, entries,
                                          recipe.snap_transformer_z_min_pu)
 
+    # Pass 11 — apparent-power rating for generators with unbounded Q
+    recipe.apply_generator_s_max &&
+        _fix_generator_apparent_power!(net′, entries)
+
     fa = Finding[]
     benchmark_readiness_check(net′, fa)
 
@@ -149,6 +164,53 @@ function fix_case(net::Dict{String,Any};
     )
 
     (net′, manifest)
+end
+
+"""
+    bound_generator_reactive_power(net) -> (net′, TransformationManifest)
+
+Give every generator that lacks an explicit reactive-power bound an
+apparent-power rating, and nothing else. A generator coil `k` with no `s_max[k]`
+and a missing `q_min[k]` or `q_max[k]` has no explicit bound on its reactive
+power in the OPF (a missing bound adds no constraint; it does not mean zero).
+Only current and voltage limits, where declared, can limit it implicitly.
+Preflight reports it as `W.PRE.GENERATOR_Q_BOUND_MISSING`. For each such
+generator this sets
+
+    s_max[k] = hypot(p̂, q̂),  p̂ = max(|p_min[k]|, |p_max[k]|),  q̂ = max(|q_min[k]|, |q_max[k]|)
+
+over the entries the generator declares for coil `k` (`s_max[k] = p̂` when the
+coil declares no Q bound). The circle `P_k² + Q_k² ≤ s_max[k]²` then caps
+`|Q_k|`. With only `p_min`/`p_max` declared, the unit's active-power rating
+is read as its apparent-power rating: a study assumption, recorded with
+confidence `:heuristic`.
+
+What it preserves, precisely: the circle contains every finite point used to
+size it, that is, every corner of the coil's declared P/Q box whose
+coordinates are all declared. It does not preserve the open side of a missing
+Q bound. Dispatches with `|Q_k|` beyond the circle, which were feasible
+before, are removed, so the rating can change the optimum or make a case that
+solved before infeasible (for example, a generator fixed at its `p_max` that
+must supply reactive power the network cannot otherwise deliver). Review the
+result before relying on it.
+
+`s_max` is positional. A coil before the last affected one that already has
+both Q bounds gets a filler entry `hypot(p̂, q̂)`, which does not bind on its
+finite box. Declared `q_min`/`q_max`/`s_max` entries are never overwritten.
+A generator is left unchanged, and keeps its warning, when no safe value
+exists: an affected coil has no nonzero power bound (an `s_max` of zero would
+also pin P), or a filler coil has no finite P box.
+
+`net` is never mutated. This runs only pass 11 of [`fix_case`](@ref), which is
+opt-in there (`FixRecipe(apply_generator_s_max = true)`); each change is a
+`TransformEntry` with rule `"s_max_from_declared_power_bounds"`.
+"""
+function bound_generator_reactive_power(net::Dict{String,Any})::Tuple{Dict{String,Any},
+                                                                       TransformationManifest}
+    flags = Dict{Symbol,Any}(f => false for f in fieldnames(FixRecipe)
+                             if startswith(String(f), "apply_"))
+    flags[:apply_generator_s_max] = true
+    fix_case(net; recipe = FixRecipe(; flags...))
 end
 
 # ── Pass helpers ─────────────────────────────────────────────────────────────

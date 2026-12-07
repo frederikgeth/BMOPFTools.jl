@@ -4027,6 +4027,10 @@ include("mcp_execution_tests.jl")
         include("fix_tests.jl")
     end
 
+    @testset "Generator reactive bounds" begin
+        include("generator_reactive_bounds_tests.jl")
+    end
+
     @testset "DER placement" begin
         include("der_placement_tests.jl")
     end

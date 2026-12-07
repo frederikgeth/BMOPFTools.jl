@@ -135,6 +135,11 @@
 # A solver option and SOL Findings defined in docs/src/findings.md; it asserts
 # no PSK claim, does not widen claimed_solution_validity (declared bounds only),
 # and adds no JSON adapter.
+# Generator reactive-power coverage (issue #560): W.PRE.GENERATOR_Q_BOUND_MISSING is a
+# package-local preflight screen for a missing explicit Q bound (no proof of implicit
+# current/voltage limits), and bound_generator_reactive_power / opt-in fix_case pass 11
+# is a manifest-recorded heuristic (the circle contains the finite points used to size it but can
+# remove feasible dispatches or make a case infeasible). Neither asserts a PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
 schema_version = "0.6.0"
 
 [[contract]]

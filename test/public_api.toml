@@ -63,6 +63,7 @@ exported = [
     "augment_case",
     "benchmark_readiness_check",
     "bind_opf_parameter!",
+    "bound_generator_reactive_power",
     "build_opf_model",
     "check_claimed_solution_validity",
     "check_decision_preservation_manifest",

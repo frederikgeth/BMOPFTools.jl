@@ -3527,7 +3527,7 @@ export spatial_review_decision, apply_spatial_review, spatial_review_geojson
 export render_spatial_review, export_spatial_review
 export render_ascii_tree
 export augment_case, AugmentationRecipe, default_recipe
-export fix_case, FixRecipe
+export fix_case, FixRecipe, bound_generator_reactive_power
 export add_generators, GeneratorRecipe, default_generator_recipe
 export add_ibrs, IBRRecipe, default_ibr_recipe
 export add_statcom!
