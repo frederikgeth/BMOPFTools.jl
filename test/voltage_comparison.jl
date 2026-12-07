@@ -6,11 +6,13 @@
 #
 # The reference decides what must be observed. Every reference node is
 # required unless it is excluded by identity: the earth reference of a bus
-# (node `0`), a terminal the fixture declares bonded to earth when the
-# candidate folds it into its earth reference, or a node the caller declares
-# the candidate does not model. A node is never excluded for its voltage. A
-# conductor at zero volts is an observation, and a candidate that reports 15 V
-# there is wrong.
+# (node `0`), a terminal the fixture declares bonded to earth and the candidate
+# folds into its earth reference, or a node the caller declares the candidate
+# does not model. A node is never excluded for its voltage. A conductor at zero
+# volts is an observation, and a candidate that reports 15 V there is wrong. A
+# node map may not send a node to an earth reference unless the fixture
+# declares that node bonded to earth: that would turn an observation into an
+# exclusion.
 
 # Load-once guard: both helper files include this one.
 if !@isdefined(_VOLTAGE_COMPARISON_LOADED)
@@ -33,8 +35,10 @@ struct VoltageComparison
     duplicate_targets::Vector{String}    # candidate nodes claimed by two reference nodes
     nonfinite::Vector{String}            # NaN or Inf on either side
     stale_exclusions::Vector{String}     # declared absent, yet present
+    earth_targets::Vector{String}        # mapped to an earth reference without a declaration
     over::Vector{Tuple{String,Float64}}  # outside tolerance, with the error in volts
-    unverified::Vector{String}
+    unverified::Vector{String}           # candidate nodes no reference node was compared with
+    undisposed_extra::Vector{String}     # of those, the ones without a disposition, when one is required
     worst_error::Float64                 # volts; NaN when nothing was compared
     worst_node::String
 end
@@ -43,7 +47,8 @@ end
 voltage_comparison_ok(c::VoltageComparison) =
     c.compared > 0 && c.compared == c.required && isempty(c.missing_nodes) &&
     isempty(c.unmapped) && isempty(c.duplicate_targets) && isempty(c.nonfinite) &&
-    isempty(c.stale_exclusions) && isempty(c.over)
+    isempty(c.stale_exclusions) && isempty(c.earth_targets) && isempty(c.over) &&
+    isempty(c.undisposed_extra)
 
 """
     is_earth_node(node) -> Bool
@@ -56,8 +61,8 @@ is_earth_node(node::AbstractString) = endswith(node, ".0")
 
 """
     compare_node_voltages(reference, candidate; atol, rtol,
-                          node_map=nothing, absent=String[], earth=String[])
-        -> VoltageComparison
+                          node_map=nothing, absent=String[], earth=String[],
+                          extra=nothing) -> VoltageComparison
 
 Compare `candidate` with `reference`, both `"bus.node" => complex volts`.
 
@@ -74,16 +79,28 @@ that the candidate does contain is reported as stale.
 
 `earth` names reference nodes that the fixture declares bonded to earth
 without impedance. A tool that folds such a terminal into its earth reference
-reports no node for it. When the candidate has the node it is compared like
-any other. When it does not, the node is excluded as the earth reference, and
-the reference value itself must be within `atol` of zero volts: a terminal
-declared earthed that the reference holds at 15 V is a defect.
+reports no node for it. This earth contraction is accepted only for a declared
+node, and only explicitly: without a map, when the candidate has no node of
+that name; with a map, when the map sends the node to an earth reference
+(node `0`). The reference value itself must then be within `atol` of zero
+volts: a terminal declared earthed that the reference holds at 15 V is a
+defect. A declared node that the candidate does report, under its own name or
+its mapped one, is compared like any other. A map that sends an undeclared
+node to an earth reference is a defect.
+
+`extra` gives the disposition of candidate nodes that no reference node is
+compared with. With the default `nothing` they are reported and accepted.
+For a like-for-like comparison, pass the list of candidate nodes that may
+legitimately have no counterpart (internal or auxiliary nodes); any other is
+a defect.
 """
 function compare_node_voltages(reference::AbstractDict, candidate::AbstractDict;
                                atol::Real, rtol::Real, node_map=nothing,
-                               absent=String[], earth=String[])::VoltageComparison
+                               absent=String[], earth=String[],
+                               extra=nothing)::VoltageComparison
     excluded = Pair{String,String}[]
     missing_nodes = String[]; unmapped = String[]; nonfinite = String[]
+    earth_targets = String[]
     over = Tuple{String,Float64}[]
     claimed = Dict{String,Vector{String}}()   # candidate node => reference nodes
     required = 0; compared = 0
@@ -101,7 +118,15 @@ function compare_node_voltages(reference::AbstractDict, candidate::AbstractDict;
             push!(excluded, node => "declared as not modeled")
             continue
         end
-        if node in earth_set && (target === nothing || !haskey(candidate, String(target)))
+        to_earth = target !== nothing && is_earth_node(String(target))
+        contracted = node in earth_set &&
+            (node_map === nothing ? !haskey(candidate, node) : to_earth)
+        if to_earth && !(node in earth_set)
+            required += 1
+            push!(earth_targets, node)
+            continue
+        end
+        if contracted
             if !isfinite(v_ref)
                 push!(nonfinite, node)
             elseif abs(v_ref) > atol
@@ -139,8 +164,11 @@ function compare_node_voltages(reference::AbstractDict, candidate::AbstractDict;
                                         String(get(node_map, node, node)))])
     unverified = sort!([String(node) for node in keys(candidate)
                         if !haskey(claimed, String(node)) && !is_earth_node(String(node))])
+    undisposed = extra === nothing ? String[] :
+        sort!(setdiff(unverified, Set{String}(String(node) for node in extra)))
     return VoltageComparison(required, compared, excluded, missing_nodes, unmapped,
-        duplicate_targets, nonfinite, stale, over, unverified, worst_error, worst_node)
+        duplicate_targets, nonfinite, stale, earth_targets, over, unverified, undisposed,
+        worst_error, worst_node)
 end
 
 "One line per defect, then the counts and the worst error. For a test log."
@@ -153,6 +181,10 @@ function describe(c::VoltageComparison)::String
     isempty(c.nonfinite) || push!(lines, "not finite: " * join(c.nonfinite, ", "))
     isempty(c.stale_exclusions) ||
         push!(lines, "declared as not modeled, yet present: " * join(c.stale_exclusions, ", "))
+    isempty(c.earth_targets) ||
+        push!(lines, "mapped to an earth reference without a declaration: " * join(c.earth_targets, ", "))
+    isempty(c.undisposed_extra) ||
+        push!(lines, "candidate node without a reference or a disposition: " * join(c.undisposed_extra, ", "))
     for (node, err) in c.over
         push!(lines, "node $node differs by $(round(err; sigdigits=4)) V")
     end
@@ -163,6 +195,19 @@ function describe(c::VoltageComparison)::String
                  "$(length(c.excluded)) excluded, $(length(c.unverified)) candidate " *
                  "node(s) without a reference; worst error $worst")
     return join(lines, "; ")
+end
+
+"""
+    node_voltages(names, volts; rename=identity) -> Dict{String,ComplexF64}
+
+Pair node names with their voltages, as OpenDSS returns them in two arrays.
+Arrays of different length are refused rather than truncated by `zip`, and two
+names that `rename` sends to one node are refused by `collect_node_voltages`.
+"""
+function node_voltages(names, volts; rename=identity)::Dict{String,ComplexF64}
+    length(names) == length(volts) || error(
+        "$(length(names)) node names for $(length(volts)) voltages; the pairing would be wrong")
+    return collect_node_voltages(rename(String(n)) => v for (n, v) in zip(names, volts))
 end
 
 """

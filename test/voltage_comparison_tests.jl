@@ -88,6 +88,41 @@ include(joinpath(@__DIR__, "voltage_comparison.jl"))
         @test compare(reference, delete!(copy(folded), "lb.1"); earth=["lb.4"]).missing_nodes == ["lb.1"]
     end
 
+    @testset "a node map cannot turn an observation into an exclusion" begin
+        # Mapping a physical zero-volt neutral to the earth reference is a
+        # defect unless the fixture declares that neutral bonded to earth.
+        all_nodes = Dict(node => node for node in keys(reference))
+        to_earth = merge(all_nodes, Dict("lb.4" => "lb.0"))
+        c = compare(reference, faithful; node_map = to_earth)
+        @test c.earth_targets == ["lb.4"]
+        @test !voltage_comparison_ok(c)
+        # Declared, the same explicit contraction is accepted ...
+        c = compare(reference, delete!(copy(faithful), "lb.4"); node_map = to_earth, earth = ["lb.4"])
+        @test voltage_comparison_ok(c)
+        @test ("lb.4" => "declared bonded to earth; folded into the earth reference") in c.excluded
+        # ... but with a map, a declaration alone does not excuse a missing
+        # entry, and the candidate's 15 V on that neutral is not hidden.
+        no_entry = delete!(copy(all_nodes), "lb.4")
+        c = compare(reference, merge(faithful, Dict("lb.4" => 15.0 + 0im)); node_map = no_entry, earth = ["lb.4"])
+        @test c.unmapped == ["lb.4"]
+        @test !voltage_comparison_ok(c)
+    end
+
+    @testset "extra candidate nodes need a disposition when one is required" begin
+        extra = merge(faithful, Dict("aux.1" => 7.0 + 0im))
+        @test voltage_comparison_ok(compare(reference, extra))
+        c = compare(reference, extra; extra = String[])
+        @test c.undisposed_extra == ["aux.1"]
+        @test !voltage_comparison_ok(c)
+        @test voltage_comparison_ok(compare(reference, extra; extra = ["aux.1"]))
+    end
+
+    @testset "names and voltages of different length are refused" begin
+        @test node_voltages(["a.1", "a.2"], [1.0 + 0im, 2.0 + 0im]) == Dict("a.1" => 1.0 + 0im, "a.2" => 2.0 + 0im)
+        @test_throws ErrorException node_voltages(["a.1", "a.2"], [1.0 + 0im])
+        @test_throws ErrorException node_voltages(["A.1", "a.1"], [1.0 + 0im, 2.0 + 0im]; rename = lowercase)
+    end
+
     @testset "a node map must be one-to-one and complete" begin
         two_sources = Dict("a.1" => 240.0 + 0im, "b.1" => 240.0 + 0im)
         renamed = Dict("x.1" => 240.0 + 0im, "y.1" => 240.0 + 0im)
