@@ -277,13 +277,8 @@ cannot go stale. At least one node must be compared, and no value may be NaN
 or infinite.
 
 Default tolerances are the named OpenDSS power-flow tolerances of
-test/tolerances.jl, empirically grounded (see the header of
-powerflow_comparison_tests.jl). atol=0.3 binds the ~240 V line/load nodes and
-sits ~3.4x above the worst observed phase-node error (≈0.088 V, 4-wire neutral
-cases). rtol=1e-3 is NOT tightened: the binding case is the transformer LV
-side (Yd/Dy ≈7e-4 relative, only ~1.4x of margin), with the 4-wire neutral
-cases at ~2.7x. Per-unit and SI solves give identical voltages, so the
-limiting factor is the network model, not solver scaling.
+test/tolerances.jl, where what sets them is recorded; see also the header of
+powerflow_comparison_tests.jl.
 """
 function _cmp_volts(V_ods::Dict, V_bm::Dict;
                     label::String="", atol::Float64=ORACLE_PF_ATOL_V,
