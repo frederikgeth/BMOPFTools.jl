@@ -987,7 +987,7 @@ component = "Network limits: voltage, angle, sequence, current, power"
 
 [[row.evidence]]
 kind = "equation"
-note = "Drive the network onto one limit, then recompute the limited quantity from the primal solution. This is done for the neutral current, line apparent power, positive-sequence voltage and device current. Other limits are tested for satisfaction only, and two test sets in test/network_limit_tests.jl are skipped scaffolds; the coverage per limit is tabulated under \"The limit inventory\"."
+note = "Drive the network onto one limit, then recompute the limited quantity from the primal solution. This is done for the neutral current, line apparent power, positive-sequence voltage and device current. Five limits are also tested on both sides of their bound with every decision pinned (test/limit_boundary_tests.jl). Other limits are tested for satisfaction only; the coverage per limit is tabulated under \"The limit inventory\"."
 
 [[row.evidence.check]]
 test = "test/network_limit_tests.jl"
@@ -1009,6 +1009,26 @@ testsets = [
 observable = "positive-sequence voltage magnitude; device current magnitude"
 unit = "V, A"
 threshold = "5 V absolute on about 1050 V; 1e-3 relative on current"
+
+[[row.evidence.check]]
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "switch s_max: inside, on, outside",
+  "line i_max: inside, on, outside",
+  "positive-sequence vpos_min: inside, on, outside",
+  "positive-sequence vpos_min binds a costly generator",
+  "IBR s_max: inside, on, outside",
+  "IBR s_max binds a rewarded unit (replaces scaffold L-A8)",
+  "generator s_max: inside, on, outside",
+  "generator s_max binds a rewarded unit",
+  "n-winding s_max: inside, on, outside",
+]
+observable = "the limited quantity recomputed from the primal solution (|V·conj(I)|, |I| from terminal voltages, V₁ by Fortescue), with the limit 1 % inside, on, and 1 % outside a determined operating point"
+unit = "VA, A, V"
+threshold = "1e-5 relative on the bound; the outside case must be reported infeasible (an inconclusive status fails)"
+origin = "derived"
+claim = "binding"
+execution = "ci"
 
 [[row.evidence.check]]
 id = "g1-phase-to-neutral-limit"
@@ -1388,9 +1408,7 @@ cross_tool = "No stored duals of another multiconductor OPF tool are compared. T
 # ---------------------------------------------------------------------------
 # Limit inventory: every nontrivial limit of the engine (ext/BMOPFOpfExt/),
 # its encoding class (A magnitude, B angle, C sequence, D power), and the test
-# sets that cover it with a status from `limit_statuses`. Two test sets in
-# test/network_limit_tests.jl, L-A5 and L-A8, are skipped scaffolds and are
-# not cited.
+# sets that cover it with a status from `limit_statuses`.
 
 [[limit]]
 name = "Terminal voltage magnitude (`v_min`/`v_max`)"
@@ -1474,7 +1492,6 @@ test = "test/opf_tests.jl"
 testsets = [
   "T10: sequence voltage bounds — positive/negative/zero sequence",
 ]
-note = "upper bound only; the lower bound has no test"
 
 [[limit.evidence]]
 status = "binding"
@@ -1482,6 +1499,23 @@ test = "test/pmd_opf_bounds_tests.jl"
 testsets = [
   "S1: vpos_max binds — |V₊|=236 V, der_m 18 kW, der_e 13.2433 kW",
 ]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "positive-sequence vpos_min binds a costly generator",
+  "positive-sequence vpos_min: inside, on, outside",
+]
+note = "lower bound"
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "positive-sequence vpos_min: inside, on, outside",
+]
+note = "lower bound, rejected 1 % above the operating point"
 
 [[limit]]
 name = "Negative-sequence voltage (`vneg_max`)"
@@ -1551,6 +1585,14 @@ testsets = [
   "L-A5b: to-side i_max with from-side-only shunt (#274)",
 ]
 
+[[limit.evidence]]
+status = "rejects"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "line i_max: inside, on, outside",
+]
+note = "rejected 1 % below the operating point"
+
 [[limit]]
 name = "Branch apparent power (`s_max`)"
 class = "D"
@@ -1604,6 +1646,22 @@ testsets = [
   "T-SEMANTIC-SWITCH: native switch constraint registry",
 ]
 
+[[limit.evidence]]
+status = "binding"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "switch s_max: inside, on, outside",
+]
+note = "on the bound with every decision pinned"
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "switch s_max: inside, on, outside",
+]
+note = "rejected 1 % below the operating point"
+
 [[limit]]
 name = "Transformer winding and terminal currents"
 class = "A"
@@ -1650,7 +1708,22 @@ name = "n-winding per-winding power (`s_max`)"
 class = "D"
 encoding = "per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native and post-solve)"
 source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl"]
-gap = "No test drives the per-winding power of an n-winding unit onto its rating."
+
+[[limit.evidence]]
+status = "binding"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "n-winding s_max: inside, on, outside",
+]
+note = "on the bound with every decision pinned"
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "n-winding s_max: inside, on, outside",
+]
+note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
 
 [[limit]]
 name = "Generator and source P, Q limits"
@@ -1686,6 +1759,26 @@ test = "test/opf_tests.jl"
 testsets = [
   "T-INV3: s_max apparent-power circle respected",
 ]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "IBR s_max binds a rewarded unit (replaces scaffold L-A8)",
+  "IBR s_max: inside, on, outside",
+  "generator s_max binds a rewarded unit",
+  "generator s_max: inside, on, outside",
+]
+note = "generator and IBR each, through their own encodings"
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/limit_boundary_tests.jl"
+testsets = [
+  "IBR s_max: inside, on, outside",
+  "generator s_max: inside, on, outside",
+]
+note = "rejected 1 % below the operating point, generator and IBR each"
 
 [[limit]]
 name = "Generator and IBR current magnitude (`i_max`)"

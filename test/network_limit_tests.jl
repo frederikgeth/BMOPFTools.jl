@@ -192,33 +192,6 @@
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # L-A8: IBR/generator apparent-power limit (`s_max`)
-    #
-    # Class A (with class-D power expressions). pg² + qg² ≤ s_max², where pg, qg
-    # are themselves bilinear in (v, i). Recompute |S| from the reported pg/qg
-    # (which are evaluated from the primal v·i product) and assert it hits s_max.
-    #
-    # TODO(scaffold): add an s_max-limited generator fixture and drive |S| to the
-    # bound (e.g. negative active-power cost with a binding apparent-power cap).
-    # ─────────────────────────────────────────────────────────────────────────
-    @testset "L-A8: apparent-power bound — recompute |S| = √(pg²+qg²)" begin
-        @test_skip "scaffold: add s_max generator fixture, assert √(pg²+qg²) ≈ s_max"
-    end
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # L-A5: branch thermal current limit (`i_max` on the linecode)
-    #
-    # Class A. cr² + ci² ≤ i_max², on the TOTAL per-end terminal current (series
-    # + π-shunt). Recompute cm from the reported cr/ci and assert it hits i_max.
-    #
-    # TODO(scaffold): add an i_max-limited line fixture and load it onto the
-    # thermal bound, then assert cm_fr ≈ i_max.
-    # ─────────────────────────────────────────────────────────────────────────
-    @testset "L-A5: thermal current bound — recompute cm" begin
-        @test_skip "scaffold: add i_max line fixture, assert cm_fr ≈ i_max at the bound"
-    end
-
-    # ─────────────────────────────────────────────────────────────────────────
     # L-A5b: to-side thermal bound with a FROM-side-only π-shunt (#274)
     #
     # The to-side total current is −c_series (no to-shunt), whose magnitude
