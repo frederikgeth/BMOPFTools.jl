@@ -59,12 +59,6 @@ Markdown.parse(String(take!(io)))
 Differences between the two sides of a comparison that are understood and
 accepted, with where each is described:
 
-- **The single-phase step-voltage regulator.** At tap 1.05, its regulated
-  voltage magnitude falls 3.8 % less from no load to load than OpenDSS's
-  (losses 4.7 % lower); the two agree at no load. The cause is not
-  established: how the series impedance is referred at an off-nominal tap is a
-  hypothesis, to be checked against the primitive across taps (issue #559).
-  Until then the unit is held to a named wider envelope. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
 - **The hand-built networks omit the source's residual impedance.** OpenDSS
   keeps a micro-ohm source impedance under `model=ideal`; the `from_dss` import
   carries it as an internal source branch, and the hand-built networks do not.
@@ -72,7 +66,10 @@ accepted, with where each is described:
   the imported networks' node voltages agree with OpenDSS within 5.3e-6 V and
   the hand-built networks' within 0.025 V, the larger error at the source bus.
   That is agreement of node voltages on those decks, not evidence that the
-  conversion is exact (#553).
+  conversion is exact (#553). The hand-built networks keep omitting it: they
+  are written from the specification rather than from OpenDSS's internals,
+  and the residual (5e-6 relative on the 11 kV source bus) is forty times
+  below the default relative tolerance (#569).
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the

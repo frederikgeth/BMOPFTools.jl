@@ -1399,10 +1399,15 @@ function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         "Clear",
         "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
         "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
+        # Both neutrals are earthed solidly, as the BMOPF network holds them
+        # (the source-bus neutral by the voltage source, lb by
+        # perfectly_grounded_terminals); 1e-7 ohm keeps OpenDSS well posed. A
+        # 1 milliohm bond here carried the unbalanced return and put 0.04 V
+        # between the two tools (#555, #569).
+        "New Reactor.gs bus1=src.4 bus2=src.0 R=1e-7 X=0",
         _LC4_DSS,
         "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
+        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=1e-7 X=0",
         "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
         "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
     for k in 1:3
@@ -1495,10 +1500,15 @@ function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         "Clear",
         "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
         "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
+        # Both neutrals are earthed solidly, as the BMOPF network holds them
+        # (the source-bus neutral by the voltage source, lb by
+        # perfectly_grounded_terminals); 1e-7 ohm keeps OpenDSS well posed. A
+        # 1 milliohm bond here carried the unbalanced return and put 0.04 V
+        # between the two tools (#555, #569).
+        "New Reactor.gs bus1=src.4 bus2=src.0 R=1e-7 X=0",
         _LC4_DSS,
         "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
+        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=1e-7 X=0",
         "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
         "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
     for k in 1:3
@@ -1535,7 +1545,7 @@ end
 # Comparison for the 3φ AVERAGE droop: BMOPF injects balanced P/Q (the averaging
 # signature) and its node voltages and injections match the single 3φ OpenDSS
 # PVSystem + averaging InvControl.
-function _check_pv_3ph_avg_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_3ph_avg_droop(params, label; atolPQ=60.0)
     Vods, Pods, Qods = _ods_pv_3ph_avg_droop(; params...)
     res = solve_opf(_net_pv_3ph_droop(; params..., vref="AVERAGE"))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -1547,9 +1557,9 @@ function _check_pv_3ph_avg_droop(params, label; atolV=1.0, atolPQ=60.0)
         push!(Pbm, iv["pg"]); push!(Qbm, iv["qg"])
         Vbm_k = abs((b["$k"]["vr"] - b["n"]["vr"]) + im * (b["$k"]["vi"] - b["n"]["vi"]))
         Vods_k = abs(Vods["lb.$k"] - Vods["lb.4"])
-        isapprox(Vbm_k, Vods_k; atol=atolV) ||
-            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=2)) ODS=$(round(Vods_k,digits=2))"
-        @test isapprox(Vbm_k, Vods_k; atol=atolV)
+        isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL) ||
+            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=4)) ODS=$(round(Vods_k,digits=4))"
+        @test isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
         @test iv["pg"] ≈ Pods[k]   atol=atolPQ
         @test iv["qg"] ≈ Qods[k]   atol=atolPQ
     end

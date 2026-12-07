@@ -62,10 +62,16 @@ The straight-through phase $s$ carries its own current $\textcolor{blue}{J^{\tex
 
 ```math
 \textcolor{blue}{V^{\text{fr}}_{x,m}}-\textcolor{red}{n^{\text{eff}}_{x,m}}\textcolor{blue}{V^{\text{to}}_{x,m}}
-=\textcolor{brown}{Z^{\text{fr}}_x}\textcolor{blue}{J^{\text{fr}}_{x,m}}-\textcolor{red}{n^{\text{eff}}_{x,m}}\textcolor{brown}{Z^{\text{to}}_x}\textcolor{blue}{J^{\text{to}}_{x,m}},
+=\bigl(\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}\bigr)\textcolor{blue}{J^{\text{fr}}_{x,m}},
 \qquad
 \textcolor{red}{n^{\text{eff}}_{x,m}}\textcolor{blue}{J^{\text{fr}}_{x,m}}+\textcolor{blue}{J^{\text{to}}_{x,m}}=0 .
 ```
+
+As for the single-phase regulator, the per-unit leakage is constant on the
+tapped (regulated) winding's voltage base, OpenDSS's convention, so the
+source-referred series impedance does not depend on either tap. This is a
+convention adopted for parity with OpenDSS; a physical regulator's impedance
+varies slightly with the tap.
 
 ### Straight-through phase
 

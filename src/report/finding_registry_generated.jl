@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "28d64b576c414a05c6587e6ae39a8b5d3721662c3bd6b33b328288d3e19a3a3c"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "e5ebda9eb2f0b19f981604e05de47b3f554e1ab5496fe3b7ee44bef55a344153"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -1909,6 +1909,33 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="INT",
         section_title="structural integrity",
         meaning="A `volt_watt` droop's voltage breakpoints are not strictly increasing — the curtailment curve is non-monotone and ill-defined.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.INT.VOLT_WATT_PLIMITS" => (
+        severity="WARNING",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="A `volt_watt` droop's `p_limits` are not `[p_low, p_high]` with `0 ≤ p_low ≤ p_high ≤ 1` (fractions of the base). Reversed entries give a ceiling that rises with the voltage; the curve still builds. Evidence carries `p_low` and `p_high`. The Volt-var counterpart is `W.INT.VOLT_VAR_QLIMITS`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.INT.VOLT_WATT_BASE_MISSING" => (
+        severity="ERROR",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="An IBR whose active `volt_watt` law selects a base the IBR does not declare: `s_max` for `p_ref = \"S_MAX\"` (the default, including an empty `s_max`), `p_max` for `\"P_MAX\"`, `p_avail` for `\"P_AVAILABLE\"`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. A curve the builder does not act on is not checked: a `THREE_LEG` device (no droop), a profile that also declares a power factor (`E.INT.CONTROL_PROFILE_CONFLICT`), or a curve with an unsupported shape or option (`E.INT.VOLT_WATT_SHAPE`, `E.INT.DROOP_UNSUPPORTED`).",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.INT.VOLT_WATT_BASE_NEGATIVE" => (
+        severity="ERROR",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="An IBR whose active `volt_watt` law selects a base (`s_max`, `p_max` or `p_avail`, per `p_ref`) with a negative entry. The curve caps generation, `P ≤ base·f(U)` with `f` nonincreasing in the voltage; a negative base inverts it into a ceiling that rises with the voltage, so a charging-only device (for example a battery with `p_max < 0`) has no meaningful Volt-Watt curtailment. A zero base is accepted (the cap is `P ≤ 0` by intent). Same domain as `E.INT.VOLT_WATT_BASE_MISSING`; evidence carries `ibr`, `control_profile`, `p_ref`, `field`, `value` and the 1-based `negative_entries`. The minimum-power-factor support check applies the same nonnegativity rule.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

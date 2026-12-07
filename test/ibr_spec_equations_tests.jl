@@ -302,7 +302,8 @@ _ibr_opf(net) = solve_opf(net; per_unit=false, solver_options=_ibr_options(net))
         # Below the first breakpoint the cap is the full base; p_max then binds.
         r = solve("S_MAX"; magnitude=240.0)
         @test real(_ibr_s(r, "pv", "a")) ≈ 5000.0 atol=1e-3
-        # P_AVAILABLE is divided equally over the coils.
+        # P_AVAILABLE is divided over the coils in proportion to s_max, which
+        # is equal here (unequal ratings: ibr_volt_watt_inputs_tests.jl).
         net = _ibr_net(; magnitude=[258.0, 258.0, 258.0])
         net["control_profile"] = Dict{String,Any}("cp" =>
             Dict{String,Any}("volt_watt" => watt("P_AVAILABLE")))

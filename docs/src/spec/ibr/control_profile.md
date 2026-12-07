@@ -120,11 +120,24 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}\bigl(\textcolor{
 \begin{cases}
 \textcolor{red}{S^{\max}_{r,k}} & \texttt{S\_MAX},\\
 \textcolor{red}{P^{\max}_{r,k}} & \texttt{P\_MAX},\\
-\textcolor{red}{P^{\text{avail}}_{r}}/n_r & \texttt{P\_AVAILABLE},
+\textcolor{red}{P^{\text{avail}}_{r}}\,w_{r,k} & \texttt{P\_AVAILABLE},
+\end{cases}
+\qquad
+w_{r,k}=
+\begin{cases}
+\dfrac{\textcolor{red}{S^{\max}_{r,k}}}{\sum_{j=1}^{n_r}\textcolor{red}{S^{\max}_{r,j}}} & \sum_j\textcolor{red}{S^{\max}_{r,j}}>0,\\[8pt]
+1/n_r & \text{otherwise},
 \end{cases}
 ```
 
-with $n_r$ the number of coils of the device. With
+with $n_r$ the number of coils of the device. The base is a generation base
+and must be nonnegative: with a negative base the ceiling would rise with the
+voltage, so a charging-only device (for example a battery with
+$P^{\max}_{r,k}<0$) has no meaningful Volt-Watt curtailment under this
+convention. The device total
+$\textcolor{red}{P^{\text{avail}}_{r}}$ is shared in proportion to the coil
+ratings, so every coil gets the same fraction of its rating; the weights sum
+to one. With
 $0\le\textcolor{red}{p^{\text{low}}}\le\textcolor{red}{p^{\text{high}}}$ the
 ceiling is nonincreasing in the voltage.
 
@@ -213,11 +226,24 @@ aggregation has no effect.
   factor and drops both curves, the Volt-Watt cap included, with a warning.
   The combination of `power_factor` and `volt_watt`, which this page allows, is
   therefore not available.
-- A device whose profile selects `P_MAX` or `P_AVAILABLE` without declaring
-  `p_max` or `p_avail` gets a zero base, that is $P\le0$, in the builder and
-  in `solution_check`; nothing reports the missing input.
-- The order of `p_limits` is not checked. Reversed entries give a ceiling that
+- A device whose active Volt-Watt law selects a base it does not declare
+  (`s_max` for `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`) is
+  reported as an error by the integrity check
+  (`E.INT.VOLT_WATT_BASE_MISSING`, one per device). A curve the builder skips
+  is not checked. If the
+  model is built anyway, the base is zero, that is $P\le0$, in the builder and
+  in `solution_check` alike. Augmentation can supply a missing `p_max` (from
+  `p_avail` or `s_max`); it does not supply `p_avail`.
+- A negative selected base is reported as an error
+  (`E.INT.VOLT_WATT_BASE_NEGATIVE`), with the same rule as the
+  minimum-power-factor check; a zero base is accepted.
+- `p_limits` outside $0\le p^{\text{low}}\le p^{\text{high}}\le1$ is reported
+  as a warning (`W.INT.VOLT_WATT_PLIMITS`), as `W.INT.VOLT_VAR_QLIMITS` does for
+  Volt-VAr; the curve is still built, so reversed entries give a ceiling that
   rises with the voltage.
+- Augmentation, the builder and `solution_check` share one rule for splitting
+  `p_avail` over the coils, the weights $w_{r,k}$ above: a missing `p_max`
+  derived from `p_avail` equals the `P_AVAILABLE` base coil by coil.
 - A zero or non-finite `pf` is rejected (`E.INT.CONSTANT_PF_INVALID`).
 - A `PN` reference on a device with no neutral terminal, and a `PP` reference
   on a device with fewer than two phases, fall back to phase-to-earth with a

@@ -118,6 +118,8 @@ function integrity_check(net::Dict{String,Any},
                 "IBR '$id' has voltage_aggregation = $(repr(vref)); expected \"PER_PHASE\" or \"AVERAGE\".",
                 Dict{String,Any}("voltage_aggregation" => vref)))
         end
+
+        _check_volt_watt_base!(findings, id, inv, profiles)
     end
 
     # --- control_profile droop-law consistency ---
@@ -795,10 +797,73 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 "E.INT.VOLT_WATT_BREAKPOINTS", :integrity, :control_profile, cp_id,
                 "volt_watt breakpoints in '$cp_id' must be strictly increasing.",
                 Dict{String,Any}()))
+            (0 <= pl[1] <= pl[2] <= 1) || push!(findings, Finding(WARNING,
+                "W.INT.VOLT_WATT_PLIMITS", :integrity, :control_profile, cp_id,
+                "volt_watt p_limits in '$cp_id' expected [p_low, p_high] with " *
+                "0 ≤ p_low ≤ p_high ≤ 1; got $(pl)." *
+                (pl[1] > pl[2] ? " Reversed entries give a ceiling that rises with the voltage." : ""),
+                Dict{String,Any}("p_low" => pl[1], "p_high" => pl[2])))
         end
         _check_droop_options!(findings, cp_id, "volt_watt", vw,
             "p_unit", "VA_FRACTION", "p_ref", nothing)
     end
+end
+
+# A device whose active Volt-watt law selects a base the device does not
+# declare (`s_max` for `S_MAX`, the default; `p_max` for `P_MAX`; `p_avail` for
+# `P_AVAILABLE`) gets a zero base in the builder and in solution_check
+# (`_ibr_droop_base`): the cap is P ≤ 0 and the device cannot generate. Report
+# it as an error, since the model is then not what the data intends. Whether
+# the curve is active is decided by the builder's own resolvers
+# (`_ibr_active_laws`, `_volt_watt_spec`): a THREE_LEG device carries no droop,
+# a power factor drops the curves (E.INT.CONTROL_PROFILE_CONFLICT), and a curve
+# with an unsupported shape or option is skipped (E.INT.VOLT_WATT_SHAPE,
+# E.INT.DROOP_UNSUPPORTED), so none of these is checked here.
+function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profiles)
+    cp_id = get(inv, "control_profile", nothing)
+    cp_id isa AbstractString || return nothing
+    profiles isa AbstractDict || return nothing
+    spec = try
+        laws = _ibr_active_laws(inv, profiles)
+        laws.volt_watt === nothing ? nothing : first(_volt_watt_spec(laws.volt_watt))
+    catch e
+        # Malformed values are reported by their own shape and type checks.
+        e isa Union{ArgumentError,MethodError,InexactError} || rethrow()
+        nothing
+    end
+    spec === nothing && return nothing
+    ref = String(spec.ref)
+    field = _volt_watt_base_field(ref)
+    value = get(inv, field, nothing)
+    number(x) = x isa Real && !(x isa Bool)
+    declared = field == "p_avail" ? number(value) :
+        number(value) || (value isa AbstractVector && !isempty(value))
+    if declared
+        # A negative base inverts the curve: the cap rises with the voltage.
+        # Non-finite and nonnumeric entries belong to the shape and type checks.
+        entries = value isa AbstractVector ? collect(value) : [value]
+        negative = [k for (k, x) in enumerate(entries) if number(x) && x < 0]
+        isempty(negative) && return nothing
+        push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_NEGATIVE", :integrity, :ibr, id,
+            "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
+            "\"$ref\", but $field has negative entries at $(negative): the Volt-watt " *
+            "curve caps generation, and a negative base inverts it into a ceiling that " *
+            "rises with the voltage. A charging-only device has no meaningful Volt-watt " *
+            "curtailment; remove the curve or use a nonnegative base.",
+            Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                             "p_ref" => ref, "field" => field, "value" => value,
+                             "negative_entries" => negative)))
+        return nothing
+    end
+    hint = field == "p_max" ? " Declare p_max, or derive it from p_avail or s_max with augment_case." :
+        " Declare $field."
+    push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_MISSING", :integrity, :ibr, id,
+        "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
+        "\"$ref\", but the IBR declares no $field: the Volt-watt base is zero and the " *
+        "cap is P ≤ 0." * hint,
+        Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                         "p_ref" => ref, "missing_field" => field)))
+    nothing
 end
 
 # Reject option values outside the subset the OPF builder currently supports, so
