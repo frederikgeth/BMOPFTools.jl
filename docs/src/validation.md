@@ -23,6 +23,13 @@ decide which modeling assumptions suit a real network.
     global optimality. Read the results as implementation evidence within the
     documented model scope.
 
+<!-- Fragment targets of this page's sections from before the split into the
+verification pages. Old deep links land here, at the list of pages that now
+hold that content. Keep them: they are published anchors. -->
+```@raw html
+<span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
+```
+
 The section has six pages:
 
 | Page | What it holds |
@@ -255,39 +262,6 @@ without tuning parameters. The comparison runs by hand with a commercial
 solver. The full table, the AC check and the reproduction scripts are under
 [Validation against the paper](@ref opti-kron-replication) on the Opti-KRON
 page.
-
-## Where the former sections went
-
-This page used to hold all the evidence on one page. Links to its former
-sections arrive here; each section now lives on one of the pages of this
-section.
-
-```@raw html
-<span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
-```
-
-| Former section | Now |
-|---|---|
-| Feasibility — agreement with OpenDSS | [Circuit equations and external comparisons](verification/circuit_equations.md) |
-| The method: a power flow expressed as a feasibility OPF | [The method: two ways to solve the power flow](verification/circuit_equations.md#The-method:-two-ways-to-solve-the-power-flow) |
-| Aligning the OpenDSS reference with the BMOPF model | [Aligning the OpenDSS reference with the BMOPF model](verification/circuit_equations.md#Aligning-the-OpenDSS-reference-with-the-BMOPF-model) |
-| Tolerances and their rationale | [Tolerances and their rationale](verification/circuit_equations.md#Tolerances-and-their-rationale) |
-| What the cases isolate | [What the cases isolate](verification/circuit_equations.md#What-the-cases-isolate) |
-| Source-angle convention | [Source-angle convention](verification/circuit_equations.md#Source-angle-convention) |
-| Split-phase transformer depth | [Split-phase transformer depth](verification/circuit_equations.md#Split-phase-transformer-depth) |
-| Parse-path and primitive-admittance gates | [Parse-path and primitive-admittance gates](verification/circuit_equations.md#Parse-path-and-primitive-admittance-gates) |
-| System nodal admittance gates | [System nodal admittance gates](verification/circuit_equations.md#System-nodal-admittance-gates) |
-| Reusing the feasibility setup | [Reusing this for your own tool](verification/coverage.md#Reusing-this-for-your-own-tool) |
-| Dispatch evidence — analytic targets and cross-tool regressions | [Dispatch evidence](verification/limits_dispatch.md#Dispatch-evidence) |
-| Tier 1 — closed-form analytic targets | [Closed-form analytic targets](verification/limits_dispatch.md#Closed-form-analytic-targets) |
-| Tier 2 — regression targets ported from PowerModelsDistribution | [Values from PowerModelsDistribution's test suite](verification/limits_dispatch.md#Values-from-PowerModelsDistribution's-test-suite) |
-| Tier 3 — droop optimization correctness | [Control-law targets: volt-var and volt-watt](verification/limits_dispatch.md#Control-law-targets:-volt-var-and-volt-watt) |
-| Tier 4 — bound-constrained optima | [Bound-binding optima](verification/limits_dispatch.md#Bound-binding-optima) |
-| Limit-encoding evidence and coverage | [Limit encoding](verification/limits_dispatch.md#Limit-encoding) |
-| The method: bind, then recompute from the primal | [The method: bind, then recompute from the primal](verification/limits_dispatch.md#The-method:-bind,-then-recompute-from-the-primal) |
-| The limit inventory — test backlog and discussion | [The limit inventory](verification/limits_dispatch.md#The-limit-inventory) |
-| Reusing this for your own tool | [Reusing this for your own tool](verification/coverage.md#Reusing-this-for-your-own-tool) |
-| Running the suite | [Running the suite](verification/coverage.md#Running-the-suite) |
 
 ## [References](@id refs-validation)
 
