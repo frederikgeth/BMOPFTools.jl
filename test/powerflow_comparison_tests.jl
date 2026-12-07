@@ -17,9 +17,12 @@
 #     See test/tolerances.jl for the measurement and #555 for the two fixture
 #     mismatches whose removal made this possible (the source-bus neutral
 #     reactor, and the hand-built transformers' missing no-load branch).
-#   · Every OpenDSS comparison in this file uses those defaults. The ones that
-#     used to pass looser tolerances of their own were re-measured under #569;
-#     the results are recorded next to the constants.
+#   · The regulators are held to ORACLE_AUTOTRANSFORMER_RTOL, a documented
+#     tap-referral difference (#559), and the regulator's no-load-to-load
+#     change is checked separately. Every other OpenDSS comparison in this file
+#     uses the defaults; the ones that used to pass looser tolerances of their
+#     own were re-measured under #569, with the results recorded next to the
+#     constants.
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -614,7 +617,7 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "single_phase_autotransformer")
 
-    _cmp_volts(V_ods, V_bm; label="autotrafo: ")
+    _cmp_volts(V_ods, V_bm; label="autotrafo: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
 end
 
 # Open-delta regulator (open_delta_regulator). OpenDSS does not converge on the
@@ -631,12 +634,13 @@ end
 @testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
     DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
     DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
+    AUTOTRANSFORMER_DROP_RTOL = 0.05  # observed difference of 3.8 % (#559)
     cases = (
         ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
         ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
         # lv.1 of the Yd deck is earthed, so lv.2 and lv.3 carry line voltages.
         ("pf_yd_xfmr", _net_yd_xfmr, ["lv.2", "lv.3"], DROP_RTOL),
-        ("pf_autotransformer", _net_autotransformer, ["reg.1"], DROP_RTOL),
+        ("pf_autotransformer", _net_autotransformer, ["reg.1"], AUTOTRANSFORMER_DROP_RTOL),
     )
     for (deck, build, nodes, rel) in cases
         path = joinpath(_PF_CMP_DIR, deck * ".dss")

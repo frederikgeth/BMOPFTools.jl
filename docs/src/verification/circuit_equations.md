@@ -166,19 +166,23 @@ loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
 magnitudes at two operating points, not the complex voltage across the series
 impedance.
 
-Every OpenDSS node-voltage comparison now uses these defaults. The ones that
+The regulators are held to a wider envelope,
+`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4`, and the single-phase regulator to 5 %
+on its no-load-to-load change. At tap 1.05 the single-phase regulator's
+regulated magnitude falls 3.8 % less under load than OpenDSS's, and the
+open-delta bank at taps 1.05 and 1.025 differs by 1.7e-4. These are observed
+differences, not floors of agreement. The cause is how the to-side series
+impedance is referred at an off-nominal tap: OpenDSS holds the
+source-referred series impedance constant across taps. The open-delta bank
+agrees within 6e-6 at taps 1.0. The model-side fix is issue #559.
+
+Every other OpenDSS node-voltage comparison uses the defaults. The ones that
 used to pass looser tolerances of their own (center-tap, combined, `from_dss`
-transformer, four-winding, tap-optimization, droop, unequal-kVA and
-open-delta decks) were re-measured under issue #569; the measurements are
-recorded with the constants in `test/tolerances.jl`. Two differences the
-looser tolerances had absorbed, the step-voltage regulator (3.9e-4 relative,
-and 3.8 % on its no-load-to-load change) and the open-delta bank (1.7e-4),
-were fixture mismatches: OpenDSS takes a tapped winding's voltage base as
-kv·tap, so that winding's ohms scale with tap², and the hand-built networks
-took them at the nominal kv. Corrected, both agree within 6e-6 relative
-(issues #559, #569). The three-phase PV droop decks bonded both neutrals to
-earth through 1 mΩ, where the BMOPF network holds them at 0 V; made solid,
-the droop cases agree within 7.0e-5 relative.
+transformer, four-winding, tap-optimization, droop and unequal-kVA decks)
+were re-measured under issue #569; the measurements are recorded with the
+constants in `test/tolerances.jl`. The three-phase PV droop decks bonded both
+neutrals to earth through 1 mΩ, where the BMOPF network holds them at 0 V;
+made solid, the droop cases agree within 7.0e-5 relative.
 
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the

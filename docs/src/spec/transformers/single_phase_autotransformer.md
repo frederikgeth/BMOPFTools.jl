@@ -126,12 +126,6 @@ above, with the two coils eliminated. Three consequences follow.
   The model keeps the equivalent leakages
   $\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$
   constant over the tap range.
-  OpenDSS, which writes a regulator as a two-winding transformer, does not:
-  it takes the tapped winding's voltage base as kv·tap, so that winding's ohms
-  scale with the square of the tap. To describe an OpenDSS regulator at a
-  fixed tap, give `r_series_to` and `x_series_to` in ohms at that tap; taken
-  at the nominal kv they understate the series impedance by the factor
-  $\textcolor{red}{a_x}^2$ (issue #559).
 
 The common-coil current $\textcolor{blue}{J_c}=\varepsilon\textcolor{blue}{J_s}$
 is a small fraction of the through current, which is why the windings are rated

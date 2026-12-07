@@ -94,7 +94,7 @@ a tolerance is justified. That is decided in review, against the table below.
 |---|---|---|
 | Algebraic identity on the same data | `RTOL_IDENTITY` (`1e-12`) | Floating-point rounding only |
 | Specification equation on a solved point | Solve with `SOLVER_TIGHT`, or `SOLVER_TIGHT_HINGE` when the model has a smooth control law; then compare at a tolerance the residual supports | Solver convergence, not model error |
-| Power-flow voltages against OpenDSS | `ORACLE_PF_ATOL_V`, `ORACLE_PF_RTOL` (0.01 V, `2e-4`) | Measured disagreement between the two tools on the comparison decks, with the margins recorded next to the constants; a known model difference gets its own named envelope, with what sets it |
+| Power-flow voltages against OpenDSS | `ORACLE_PF_ATOL_V`, `ORACLE_PF_RTOL` (0.01 V, `2e-4`) | Measured disagreement between the two tools on the comparison decks, with the margins recorded next to the constants; a known model difference gets its own named envelope (`ORACLE_AUTOTRANSFORMER_RTOL`) |
 | Agreement after a lossy round trip or a projection | `ORACLE_COARSE_ATOL_V`, `ORACLE_COARSE_RTOL` (2 V, 2 %) | The known floor between the tools; catches a wrong sign or a dropped injection |
 | Stored regression value | As many digits as were written down | The precision of the stored number |
 
