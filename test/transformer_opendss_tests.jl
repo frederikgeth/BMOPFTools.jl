@@ -1,6 +1,7 @@
 # Independent OpenDSS primitive oracle for #393. Source %R/X and bases are
 # declared in package-owned DSS fixtures; no BMOPF stamp builds the oracle.
 using OpenDSSDirect, PowerIO, SHA
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
 
 function _interop_ods_primitive(nodes)
     OpenDSSDirect.Circuit.SetActiveElement("Transformer.tx")
@@ -149,6 +150,13 @@ end
     end
 end
 
+"""
+Absolute agreement, in volts, of the loaded imported transformer states with
+OpenDSS: both tools solve the same deck to a tight tolerance, and 2e-5 V is
+the bound this comparison has always used.
+"""
+const LOADED_STATE_ATOL_V = 2e-5
+
 @testset "Loaded imported OpenDSS states at fixed taps (#393)" begin
     aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4")
     for kind in ("single_phase","center_tap","wye_delta","delta_wye"), tap in (.95,1.06)
@@ -173,7 +181,7 @@ end
             p=joinpath(dir,"loaded.dss");write(p,source)
             OpenDSSDirect.dss("redirect \"$p\"")
             @test OpenDSSDirect.Solution.Converged()
-            reference=Dict(lowercase.(OpenDSSDirect.Circuit.AllNodeNames()) .=> OpenDSSDirect.Circuit.AllBusVolts())
+            reference=node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),OpenDSSDirect.Circuit.AllBusVolts();rename=lowercase)
             net=from_dss(p)
             # PowerIO now retains the source impedance and internal EMF.
             # Use that imported boundary unchanged; compare original physical
@@ -182,14 +190,20 @@ end
             result=solve_opf(net;optimizer=Ipopt.Optimizer,per_unit=true,
                 solver_options=("print_level"=>0,"tol"=>1e-10,"bound_relax_factor"=>0.))
             @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
-            compared=0
-            for (bus,values) in result["bus"], (terminal,v) in values
-                node="$bus.$(get(aliases,terminal,terminal))"
-                haskey(reference,node) || continue
-                @test complex(v["vr"],v["vi"]) ≈ reference[node] atol=2e-5 rtol=1e-7
-                compared+=1
-            end
-            @test compared>=(kind=="single_phase" ? 2 : kind=="center_tap" ? 3 : 6)
+            candidate=collect_node_voltages("$bus.$(get(aliases,terminal,terminal))"=>complex(v["vr"],v["vi"])
+                for (bus,values) in result["bus"] for (terminal,v) in values)
+            # Candidate nodes with no OpenDSS counterpart, each by identity:
+            # the PowerIO source-equivalent EMF bus (reserved prefix `_pio_`),
+            # internal to the imported Vsource; and the `n_ref` return of each
+            # winding, which from_dss declares perfectly grounded (OpenDSS's
+            # node 0, which it does not report). Those must sit at earth.
+            earth_returns=sort!([node for node in keys(candidate) if endswith(node,".n_ref")])
+            @test all(node->abs(candidate[node])<=LOADED_STATE_ATOL_V, earth_returns)
+            extra=vcat(earth_returns, sort!([node for node in keys(candidate) if startswith(node,"_pio_")]))
+            comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=1e-7,extra)
+            voltage_comparison_ok(comparison) || @warn "$kind tap=$tap against OpenDSS: $(describe(comparison))"
+            @test voltage_comparison_ok(comparison)
+            @test comparison.compared>=(kind=="single_phase" ? 2 : kind=="center_tap" ? 3 : 6)
         end
     end
 end

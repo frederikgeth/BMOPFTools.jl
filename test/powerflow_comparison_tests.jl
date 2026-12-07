@@ -1522,8 +1522,9 @@ end
     _cmp_volts(V_ods, V_bm; label="dy-rneut: ", atol=0.5, rtol=3e-3)
     # The island reference is anchored by the internal branch: lv.4 agrees with
     # OpenDSS at ≈0 V (the star absorbs the zero-sequence load current
-    # metallically, so the grounding branch carries only the residual).
-    @test abs(V_bm["lv.4"] - V_ods["lv.4"]) < 0.5
+    # metallically, so the grounding branch carries only the residual). The
+    # comparison above requires lv.4, and near 0 V its bound is atol = 0.5 V.
+    @test "lv.4" in keys(V_ods) && abs(V_ods["lv.4"]) < 0.5
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
 

@@ -4,6 +4,7 @@ using Test
 using JSON3
 using LinearAlgebra
 using BMOPFTools
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
 
 const _NK_HAS_ODS = try
     @eval using OpenDSSDirect, JuMP, Ipopt
@@ -375,9 +376,8 @@ function _nk_ods_snapshot_inner(path::AbstractString)
     OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
     OpenDSSDirect.dss("Solve")
     converged = OpenDSSDirect.Solution.Converged()
-    volts = Dict(String(n) => ComplexF64(v) for
-                 (n, v) in zip(OpenDSSDirect.Circuit.AllNodeNames(),
-                              OpenDSSDirect.Circuit.AllBusVolts()))
+    volts = node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),
+                          OpenDSSDirect.Circuit.AllBusVolts())
     OpenDSSDirect.Circuit.SetActiveElement("Line.l1")
     currents = ComplexF64.(OpenDSSDirect.CktElement.Currents())
     OpenDSSDirect.Circuit.SetActiveElement("Vsource.source")
@@ -407,17 +407,23 @@ end
             @test s3.converged
             result = BMOPFTools.solve_pf(reduced; optimizer=Ipopt.Optimizer)
             @test result["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+            # Both decks bond the neutral to node 0, so they expose the same
+            # phase nodes, and the reduced network has no neutral terminal:
+            # each comparison is like-for-like, with no extra node allowed.
             phase_map = Dict("a" => "1", "b" => "2", "c" => "3")
-            v_bm = Dict("$(bid).$(phase_map[t])" => tv["vr"] + im * tv["vi"]
-                        for (bid, terminals) in result["bus"]
-                        for (t, tv) in terminals if haskey(phase_map, t))
-            for node in ("src.1", "src.2", "src.3", "lb.1", "lb.2", "lb.3")
-                @test haskey(s4.volts, node)
-                @test haskey(s3.volts, node)
-                @test isapprox(s4.volts[node], s3.volts[node]; atol=1e-6, rtol=1e-9)
-                @test haskey(v_bm, node)
-                @test isapprox(v_bm[node], s3.volts[node]; atol=1e-3, rtol=1e-6)
-            end
+            v_bm = collect_node_voltages("$(bid).$(get(phase_map, t, t))" => tv["vr"] + im * tv["vi"]
+                                         for (bid, terminals) in result["bus"]
+                                         for (t, tv) in terminals)
+            projected = compare_node_voltages(s3.volts, s4.volts;
+                                              atol=1e-6, rtol=1e-9, extra=String[])
+            voltage_comparison_ok(projected) || @warn "4-wire against 3-wire deck: $(describe(projected))"
+            @test voltage_comparison_ok(projected)
+            @test projected.compared == 6
+            reduced_pf = compare_node_voltages(s3.volts, v_bm;
+                                               atol=1e-3, rtol=1e-6, extra=String[])
+            voltage_comparison_ok(reduced_pf) || @warn "Kron-reduced PF against OpenDSS: $(describe(reduced_pf))"
+            @test voltage_comparison_ok(reduced_pf)
+            @test reduced_pf.compared == 6
             # Currents() is ordered by terminal: first four are the from end,
             # next four the to end. Compare only retained phase conductors.
             for (i4, i3) in zip((1, 2, 3, 5, 6, 7), (1, 2, 3, 4, 5, 6))
