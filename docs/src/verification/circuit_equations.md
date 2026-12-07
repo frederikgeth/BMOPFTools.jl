@@ -82,8 +82,12 @@ removes one early exit, not every one: on a square problem Ipopt also stops
 at `Feasible_Point_Found` once the constraint violation is below
 `constr_viol_tol` (default `1e-4`), and Ipopt.jl reports that as
 `LOCALLY_SOLVED`. The feasibility formulation is not square, because of its
-slack variables, but a determined power flow is, and in per unit the default
-admits 1e-4 pu (issue #561). A solver status or tolerance setting is
+slack variables, but a determined power flow is, and in per unit Ipopt's
+default admits 1e-4 pu, 100 W at a 1 MVA base (issue #561). `solve_pf`
+therefore sets `constr_viol_tol = 1e-8` by default when `per_unit = true`;
+`solve_opf` keeps Ipopt's default, so a square or fully pinned OPF should be
+solved in SI or with an explicit tight `constr_viol_tol` (the specification
+tests use `SOLVER_TIGHT`) wherever its residual matters. A solver status or tolerance setting is
 therefore not by itself a bound on the error of the solution; the slack norm
 and the voltage and loss assertions below are the observed checks. A residual difference can reflect an
 implementation/model mismatch or incomplete convergence; the comparison helper
