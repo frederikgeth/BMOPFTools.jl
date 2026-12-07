@@ -112,20 +112,36 @@ equations have **no real solution** — genuine infeasibility, not a modeling sl
 
 !!! warning "Without a voltage window, the feasibility OPF depends on its start"
     On a two-bus feeder loaded 4 % past its nose, the closed-form least slack
-    current is 39.6 A at 509.9 V. Without voltage bounds,
+    current is 39.6 A at 509.9 V. With no lower voltage bound at all,
     [`solve_feasibility_opf`](@ref) reached it only when started at that optimum,
     currents included; from the default start, and from starts at 0.9, 1.1 or
-    1.5 times the optimal voltage, it ran to the iteration limit. With a loose
-    100–1,100 V window it reached the optimum from every one of those starts.
-    The test is `test/two_bus_feasibility_tests.jl`; the behavior is tracked in
-    issue #562.
+    1.5 times the optimal voltage, it ran to the iteration limit (issue #562).
+    With a loose 100–1,100 V window, or with the optional study floor
+    `v_floor_pu = 0.5` (500 V, inactive at the optimum), it reached the optimum
+    from the default start.
 
-    A window is also part of the problem. It changes the feasible set, and so
-    the least slack current: a 600–1,000 V window excludes the unconstrained
-    optimum, and the feasibility OPF then reports 66.7 A at the 600 V bound,
-    correctly for that window. Use the operating limits you mean to assess. A
-    result whose voltage sits on a bound measures infeasibility within that
-    window, not the distance to the nearest power flow.
+    The default start is the flat nominal start, which favors the high-voltage
+    branch without guaranteeing it, so verify a returned point against the
+    original equations. The study floor is off by default because it **changes
+    the feasible set**: it is a multiple of the per-unit voltage base, a
+    coordinate scale rather than an operating limit, and it excludes valid
+    operating points such as a resistive divider at 0.4 pu, an island energized
+    by its own lower-voltage source, or a lateral whose base came from a
+    240 V winding rating. It does not reliably select the high root either: a
+    floored power flow started at 60 V reached the high root in SI but stopped
+    at the low root in per unit. On a multi-phase bus it bounds phase-to-phase
+    magnitudes, about 0.29 pu of the line-to-line nominal on a three-phase wye
+    bus. The tests are in `test/two_bus_feasibility_tests.jl`.
+
+    A window, a study floor included, is part of the problem. It changes the
+    feasible set, and so the least slack current: a 600–1,000 V window (or a
+    0.6 pu floor) excludes the unconstrained optimum, and the feasibility OPF
+    then reports 66.7 A at 600 V, correctly for that window. Use the operating
+    limits you mean to assess. A result whose voltage sits on a bound measures
+    infeasibility within that window, not the distance to the nearest power
+    flow. The result's `"voltage_floor"` entry records a study floor, and
+    [`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` on it and
+    `E.SOL.VOLTAGE_FLOOR_VIOLATION` below it.
 
 The hedge is nonconvexity: restoration is start-dependent. Two cheap cross-checks promote
 the signal toward certainty:
