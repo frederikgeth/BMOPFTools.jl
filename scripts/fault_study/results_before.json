@@ -1,5 +1,18 @@
 {
   "meta": {
+    "absent_files": {
+      "bound_binding": [
+        "limit_boundary_tests.jl"
+      ],
+      "opendss": [],
+      "opf_tests": [
+        "mutual_coupling_tests.jl"
+      ],
+      "pmd_values": [],
+      "scaling": [],
+      "spec_equations": [],
+      "xfmr_ybus": []
+    },
     "backend": {
       "Ipopt": "1.16.0",
       "Ipopt_jll": "300.1400.1902+0",
@@ -9,17 +22,151 @@
       "julia": "1.12.6"
     },
     "commit": "78873ada4e80312047a77848513156469d035bb1",
+    "environment": {
+      "manifest_sha256": "9e325276302be0e17c37d5016c9d27eecbdcc1fca3b38626a94e49dcc70b83db",
+      "packages": {
+        "AMD": "0.5.4",
+        "ASL_jll": "0.1.5+0",
+        "Aqua": "0.8.19",
+        "ArgTools": "1.1.2",
+        "ArnoldiMethod": "0.4.0",
+        "Artifacts": "1.11.0",
+        "BMOPFTools": "0.1.0",
+        "Base64": "1.11.0",
+        "Bzip2_jll": "1.0.9+0",
+        "CEnum": "0.5.0",
+        "CodecBzip2": "0.8.5",
+        "CodecZlib": "0.7.9",
+        "CommonSubexpressions": "0.3.1",
+        "Compat": "4.18.1",
+        "CompilerSupportLibraries_jll": "1.3.0+1",
+        "Crayons": "4.2.0",
+        "DataAPI": "1.16.0",
+        "DataStructures": "0.19.6",
+        "DataValueInterfaces": "1.0.0",
+        "Dates": "1.11.0",
+        "DiffResults": "1.1.0",
+        "DiffRules": "1.16.0",
+        "DocStringExtensions": "0.9.5",
+        "Downloads": "1.7.0",
+        "ExplicitImports": "1.15.0",
+        "ExprTools": "0.1.11",
+        "FastClosures": "0.3.2",
+        "FileWatching": "1.11.0",
+        "ForwardDiff": "1.4.6",
+        "Gamma": "1.2.0",
+        "Graphs": "1.15.0",
+        "HiGHS": "1.27.0",
+        "HiGHS_jll": "1.16.0+0",
+        "Hwloc_jll": "2.15.0+0",
+        "HypergeometricFunctions": "0.3.31",
+        "Inflate": "0.1.5",
+        "InteractiveUtils": "1.11.0",
+        "Ipopt": "1.16.0",
+        "Ipopt_jll": "300.1400.1902+0",
+        "IrrationalConstants": "0.2.7",
+        "IteratorInterfaceExtensions": "1.0.0",
+        "JLLWrappers": "1.8.0",
+        "JSON": "1.13.0",
+        "JSON3": "1.14.4",
+        "JSONSchema": "1.6.0",
+        "JuMP": "1.32.1",
+        "JuliaSyntaxHighlighting": "1.12.0",
+        "LDLFactorizations": "0.10.2",
+        "LaTeXStrings": "1.4.1",
+        "LazyArtifacts": "1.11.0",
+        "LibCURL": "0.6.4",
+        "LibCURL_jll": "8.15.0+0",
+        "LibGit2": "1.11.0",
+        "LibGit2_jll": "1.9.0+0",
+        "LibSSH2_jll": "1.11.3+1",
+        "Libdl": "1.11.0",
+        "Libiconv_jll": "1.18.0+0",
+        "LinearAlgebra": "1.12.0",
+        "LinearOperators": "2.14.3",
+        "LogExpFunctions": "1.0.3",
+        "Logging": "1.11.0",
+        "METIS_jll": "5.1.4+0",
+        "MUMPS_seq_jll": "500.900.100+0",
+        "MacroTools": "0.5.16",
+        "MadNLP": "0.10.3",
+        "Markdown": "1.11.0",
+        "MathOptIIS": "0.2.1",
+        "MathOptInterface": "1.54.0",
+        "Mmap": "1.11.0",
+        "MozillaCACerts_jll": "2025.11.4",
+        "MutableArithmetics": "1.9.2",
+        "NLPModels": "0.21.12",
+        "NaNMath": "1.1.5",
+        "NetworkOptions": "1.3.0",
+        "OpenBLAS32_jll": "0.3.34+1",
+        "OpenBLAS_jll": "0.3.29+0",
+        "OpenDSSDirect": "0.9.9",
+        "OpenLibm_jll": "0.8.7+0",
+        "OpenSSL_jll": "3.5.4+0",
+        "OpenSpecFun_jll": "0.5.6+0",
+        "OrderedCollections": "2.0.3",
+        "Parsers": "2.8.10",
+        "Pkg": "1.12.1",
+        "PowerIO": "0.11.11",
+        "PrecompileTools": "1.3.4",
+        "Preferences": "1.6.1",
+        "PrettyTables": "3.5.0",
+        "Printf": "1.11.0",
+        "REPL": "1.11.0",
+        "Random": "1.11.0",
+        "Reexport": "1.2.2",
+        "Rmath": "0.9.0",
+        "Rmath_jll": "0.5.2+0",
+        "SHA": "0.7.0",
+        "SPRAL_jll": "2025.9.18+1",
+        "Serialization": "1.11.0",
+        "SimpleTraits": "0.9.6",
+        "Sockets": "1.11.0",
+        "SolverCore": "0.3.10",
+        "SparseArrays": "1.12.0",
+        "SpecialFunctions": "2.9.1",
+        "StaticArrays": "1.9.24",
+        "StaticArraysCore": "1.4.4",
+        "Statistics": "1.11.5",
+        "StatsFuns": "2.2.1",
+        "StringManipulation": "0.6.1",
+        "StructTypes": "1.11.1",
+        "StructUtils": "2.11.2",
+        "StyledStrings": "1.11.0",
+        "SuiteSparse": "path",
+        "SuiteSparse_jll": "7.8.3+2",
+        "TOML": "1.0.3",
+        "TableTraits": "1.0.1",
+        "Tables": "1.14.0",
+        "Tar": "1.10.0",
+        "Test": "1.11.0",
+        "TimerOutputs": "1.2.2",
+        "TranscodingStreams": "0.11.3",
+        "URIs": "1.7.2",
+        "UUIDs": "1.11.0",
+        "Unicode": "1.11.0",
+        "XML2_jll": "2.15.4+0",
+        "Xorg_libpciaccess_jll": "0.19.0+0",
+        "Zlib_jll": "1.3.1+2",
+        "libblastrampoline_jll": "5.15.0+0",
+        "nghttp2_jll": "1.64.0+1",
+        "p7zip_jll": "17.7.0+0"
+      }
+    },
     "groups": {
       "bound_binding": [
         "pmd_opf_bounds_tests.jl",
-        "network_limit_tests.jl"
+        "network_limit_tests.jl",
+        "limit_boundary_tests.jl"
       ],
       "opendss": [
         "powerflow_comparison_tests.jl",
         "opf_review_opendss_tests.jl"
       ],
       "opf_tests": [
-        "opf_tests.jl"
+        "opf_tests.jl",
+        "mutual_coupling_tests.jl"
       ],
       "pmd_values": [
         "pmd_opf_port_tests.jl"
@@ -37,9 +184,9 @@
       ]
     },
     "inputs": {
-      "faults.toml": "2b52a249d4bdaa5f68e1f50df734101837ce9dd7a79d426ba80dd0a126b803cb",
-      "run_fault_study.py": "d74456c6ea317cd977c6ad17e0f4f3db2f680947789aae619588453840bdbad9",
-      "run_group.jl": "530e1c0a679fd2cadc6c4847bfe2652ad259922192ab63b0e3d7b5290e071b01"
+      "faults.toml": "ad629bed74f984c402a449612afaf5c39b25c5cb23de436d2f51c9a18642bc57",
+      "run_fault_study.py": "cc507aea09359d0efa8272019233ff3752a0374d2697f4ae758fb379f79c63b5",
+      "run_group.jl": "cfe286a818c7825f53a6ab107fb52f8dd2fe2bcf81289b0075d7493d780aff24"
     }
   },
   "runs": {
@@ -47,80 +194,107 @@
       "bound_binding": {
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 35
+        "seconds": 36,
+        "unmatched": []
       },
       "opendss": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 77
+        "seconds": 64,
+        "unmatched": []
       },
       "opf_tests": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 78
+        "seconds": 78,
+        "unmatched": []
       },
       "pmd_values": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 32
+        "seconds": 33,
+        "unmatched": []
       },
       "scaling": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 48
+        "seconds": 49,
+        "unmatched": []
       },
       "spec_equations": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 60
+        "seconds": 55,
+        "unmatched": []
       },
       "xfmr_ybus": {
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 50,
+        "unmatched": []
       }
     },
     "bus-angle-sign": {
@@ -128,11 +302,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 7,
           "pass": 238,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"LOCALLY_INFEASIBLE\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -148,7 +324,7 @@
             "exception": null,
             "expression": "-win - 0.001 <= centered <= win + 0.001",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 100,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           },
@@ -157,7 +333,7 @@
             "exception": null,
             "expression": "abs(abs(raw) - 2.0943951) < win + 0.01",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 102,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           },
@@ -166,7 +342,7 @@
             "exception": null,
             "expression": "-win - 0.001 <= centered <= win + 0.001",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 100,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           },
@@ -175,7 +351,7 @@
             "exception": null,
             "expression": "abs(abs(raw) - 2.0943951) < win + 0.01",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 102,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           },
@@ -184,7 +360,7 @@
             "exception": null,
             "expression": "-win - 0.001 <= centered <= win + 0.001",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 100,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           },
@@ -193,90 +369,121 @@
             "exception": null,
             "expression": "abs(abs(raw) - 2.0943951) < win + 0.01",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 102,
             "testset": "L-B1: 3\u03c6 centered angle diff \u2014 recompute via atan2"
           }
         ],
         "kinds": {
-          "assertion": 6,
+          "after_failed_solve": 6,
           "solve_status": 1
         },
         "outcome": "detected",
-        "seconds": 40
+        "seconds": 36,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 66
+        "seconds": 62,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 81
+        "seconds": 74,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 34
+        "seconds": 31,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 52
+        "seconds": 48,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 60
+        "seconds": 52,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 51
+        "seconds": 45,
+        "unmatched": []
       }
     },
     "center-tap-winding3-polarity": {
@@ -284,23 +491,30 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 39
+        "seconds": 37,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 9,
           "pass": 1585,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isempty([(\"hv.1\", 8.212434042360357)])",
@@ -388,52 +602,71 @@
           "assertion": 9
         },
         "outcome": "detected",
-        "seconds": 66
+        "seconds": 62,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 81
+        "seconds": 72,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 33
+        "seconds": 32,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 50,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 24,
           "pass": 1592,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "0.5522043192556013 < 2.4e-6",
@@ -656,20 +889,26 @@
           "assertion": 24
         },
         "outcome": "detected",
-        "seconds": 59
+        "seconds": 53,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 47
+        "seconds": 45,
+        "unmatched": []
       }
     },
     "delta-load-phase-to-ground": {
@@ -677,23 +916,30 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 37
+        "seconds": 34,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 27,
           "pass": 1567,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isempty([(\"lb.1\", 21.418597566129385), (\"lb.2\", 15.273762919058314), (\"lb.3\", 19.165499922955636)])",
@@ -880,7 +1126,7 @@
             "exception": null,
             "expression": "isempty(comparison.over)",
             "file": "powerflow_comparison_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 1711,
             "testset": "PF comparison \u2014 Yd/Dy fixed tap across the schema band vs OpenDSS"
           },
@@ -898,7 +1144,7 @@
             "exception": null,
             "expression": "isempty(comparison.over)",
             "file": "powerflow_comparison_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 1711,
             "testset": "PF comparison \u2014 Yd/Dy fixed tap across the schema band vs OpenDSS"
           },
@@ -916,7 +1162,7 @@
             "exception": null,
             "expression": "isempty(comparison.over)",
             "file": "powerflow_comparison_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 1711,
             "testset": "PF comparison \u2014 Yd/Dy fixed tap across the schema band vs OpenDSS"
           },
@@ -934,26 +1180,31 @@
             "exception": null,
             "expression": "isempty(comparison.over)",
             "file": "powerflow_comparison_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 1711,
             "testset": "PF comparison \u2014 Yd/Dy fixed tap across the schema band vs OpenDSS"
           }
         ],
         "kinds": {
-          "assertion": 22,
+          "after_failed_solve": 4,
+          "assertion": 18,
           "solve_status": 5
         },
         "outcome": "detected",
-        "seconds": 66
+        "seconds": 61,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 7,
           "pass": 1149,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"ITERATION_LIMIT\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -978,7 +1229,7 @@
             "exception": null,
             "expression": "isapprox((((r_pu[\"bus\"])[bid])[t])[\"vm\"], tv[\"vm\"]; rtol = 0.001, atol = 0.01)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 2302,
             "testset": "wye_delta"
           },
@@ -987,7 +1238,7 @@
             "exception": null,
             "expression": "isapprox((((r_pu[\"bus\"])[bid])[t])[\"vm\"], tv[\"vm\"]; rtol = 0.001, atol = 0.01)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 2302,
             "testset": "wye_delta"
           },
@@ -996,7 +1247,7 @@
             "exception": null,
             "expression": "isapprox(get(ls_pu, \"p_loss\", 0.0), get(ls_si, \"p_loss\", 0.0); rtol = 0.002, atol = 1.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 2305,
             "testset": "wye_delta"
           },
@@ -1005,7 +1256,7 @@
             "exception": null,
             "expression": "isapprox(get(ls_pu, \"q_loss\", 0.0), get(ls_si, \"q_loss\", 0.0); rtol = 0.002, atol = 1.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 2306,
             "testset": "wye_delta"
           },
@@ -1020,20 +1271,24 @@
           }
         ],
         "kinds": {
-          "assertion": 4,
+          "after_failed_solve": 4,
           "solve_status": 3
         },
         "outcome": "detected",
-        "seconds": 81
+        "seconds": 79,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 5,
           "pass": 31,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "38.97254812883404 \u2248 42.0464 (atol=1.0)",
@@ -1085,16 +1340,20 @@
           "assertion": 5
         },
         "outcome": "detected",
-        "seconds": 34
+        "seconds": 33,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 9,
           "pass": 516,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"LOCALLY_INFEASIBLE\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -1119,7 +1378,7 @@
             "exception": null,
             "expression": "\u2248((((scaled[\"bus\"])[bus])[terminal])[\"vr\"], voltage[\"vr\"], rtol = 2.0e-5, atol = 0.0002)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 374,
             "testset": "wye_delta"
           },
@@ -1128,7 +1387,7 @@
             "exception": null,
             "expression": "\u2248((((scaled[\"bus\"])[bus])[terminal])[\"vi\"], voltage[\"vi\"], rtol = 2.0e-5, atol = 0.0002)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 375,
             "testset": "wye_delta"
           },
@@ -1137,7 +1396,7 @@
             "exception": null,
             "expression": "\u2248((((scaled[\"bus\"])[bus])[terminal])[\"vr\"], voltage[\"vr\"], rtol = 2.0e-5, atol = 0.0002)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 374,
             "testset": "wye_delta"
           },
@@ -1146,7 +1405,7 @@
             "exception": null,
             "expression": "\u2248((((scaled[\"bus\"])[bus])[terminal])[\"vi\"], voltage[\"vi\"], rtol = 2.0e-5, atol = 0.0002)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 375,
             "testset": "wye_delta"
           },
@@ -1155,7 +1414,7 @@
             "exception": null,
             "expression": "\u2248((((scaled[\"voltage_source\"])[\"src\"])[\"1\"])[\"ps\"], (((si[\"voltage_source\"])[\"src\"])[\"1\"])[\"ps\"], rtol = 2.0e-5, atol = 0.001)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 377,
             "testset": "wye_delta"
           },
@@ -1164,7 +1423,7 @@
             "exception": null,
             "expression": "\u2248((scaled[\"losses\"])[\"p_loss\"], (si[\"losses\"])[\"p_loss\"], rtol = 0.0002, atol = 0.01)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 379,
             "testset": "wye_delta"
           },
@@ -1173,42 +1432,53 @@
             "exception": null,
             "expression": "\u2248((scaled[\"losses\"])[\"q_loss\"], (si[\"losses\"])[\"q_loss\"], rtol = 0.0002, atol = 0.01)",
             "file": "scaling_policy_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 380,
             "testset": "wye_delta"
           }
         ],
         "kinds": {
-          "assertion": 7,
+          "after_failed_solve": 7,
           "solve_status": 2
         },
         "outcome": "detected",
-        "seconds": 52
+        "seconds": 49,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 54,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 47,
+        "unmatched": []
       }
     },
     "delta-roll-reversed": {
@@ -1216,23 +1486,30 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 36
+        "seconds": 35,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 9,
           "pass": 1585,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isempty([(\"lv.1\", 2395.846199792271), (\"lv.2\", 2395.8461997892514), (\"lv.3\", 2395.8462000230247), (\"mv.1\", 14333.262051885757), (\"mv.2\", 14333.262051864835), (\"mv.3\", 14333.262053263394)])",
@@ -1320,52 +1597,71 @@
           "assertion": 9
         },
         "outcome": "detected",
-        "seconds": 63
+        "seconds": 65,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 75
+        "seconds": 75,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 32
+        "seconds": 31,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 49,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 8,
           "pass": 1608,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "1.0664667146773628 < 4.0e-6",
@@ -1444,20 +1740,26 @@
           "assertion": 8
         },
         "outcome": "detected",
-        "seconds": 54
+        "seconds": 55,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 47
+        "seconds": 48,
+        "unmatched": []
       }
     },
     "line-from-shunt-dropped": {
@@ -1465,11 +1767,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 22,
           "pass": 223,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "25.369227229126086 \u2248 25.0 (atol=0.01)",
@@ -1674,80 +1978,111 @@
           "assertion": 22
         },
         "outcome": "detected",
-        "seconds": 38
+        "seconds": 38,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 65
+        "seconds": 63,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 81
+        "seconds": 74,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 32
+        "seconds": 31,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 51
+        "seconds": 47,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 57
+        "seconds": 54,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 51
+        "seconds": 48,
+        "unmatched": []
       }
     },
     "line-mutual-coupling-dropped": {
@@ -1755,23 +2090,30 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 36
+        "seconds": 36,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 145,
           "pass": 1449,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isempty([(\"lb.1\", 1.7825226120656394), (\"lb.2\", 1.203473136732758), (\"lb.3\", 3.032037150375948), (\"lb.4\", 1.5453558354519175)])",
@@ -3083,28 +3425,37 @@
           "assertion": 145
         },
         "outcome": "detected",
-        "seconds": 65
+        "seconds": 60,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 78
+        "seconds": 76,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 7,
           "pass": 29,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "18.591060576859658 \u2248 18.345 (atol=0.01)",
@@ -3174,28 +3525,37 @@
           "assertion": 7
         },
         "outcome": "detected",
-        "seconds": 34
+        "seconds": 33,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 51,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 1,
           "pass": 1615,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"SLOW_PROGRESS\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -3211,20 +3571,26 @@
           "solve_status": 1
         },
         "outcome": "detected",
-        "seconds": 56
+        "seconds": 54,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 46,
+        "unmatched": []
       }
     },
     "line-rating-series-only": {
@@ -3232,11 +3598,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 22,
           "pass": 223,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "25.369227229126086 \u2248 25.0 (atol=0.01)",
@@ -3441,80 +3809,111 @@
           "assertion": 22
         },
         "outcome": "detected",
-        "seconds": 37
+        "seconds": 42,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 62
+        "seconds": 62,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 77
+        "seconds": 78,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 32
+        "seconds": 34,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 51
+        "seconds": 52,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 54
+        "seconds": 57,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 46
+        "seconds": 48,
+        "unmatched": []
       }
     },
     "negative-sequence-rotation": {
@@ -3522,11 +3921,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 19,
           "pass": 226,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"LOCALLY_INFEASIBLE\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -3542,7 +3943,7 @@
             "exception": null,
             "expression": "\u2248(abs(vp), 236.0, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 746,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3551,7 +3952,7 @@
             "exception": null,
             "expression": "\u2248(abs(vn), 3.9685, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 748,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3560,7 +3961,7 @@
             "exception": null,
             "expression": "\u2248(abs(b[\"vr\"] + im * b[\"vi\"]), vm, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 752,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3569,7 +3970,7 @@
             "exception": null,
             "expression": "\u2248(abs(b[\"vr\"] + im * b[\"vi\"]), vm, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 752,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3578,7 +3979,7 @@
             "exception": null,
             "expression": "\u2248(abs(b[\"vr\"] + im * b[\"vi\"]), vm, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 752,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3587,7 +3988,7 @@
             "exception": null,
             "expression": "\u2248((((res[\"generator\"])[\"der_m\"])[ph])[\"pg\"], 6000.0, atol = 1.0)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 755,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3596,7 +3997,7 @@
             "exception": null,
             "expression": "\u2248(pg_e, 13243.3, atol = 10.0)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 758,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3605,7 +4006,7 @@
             "exception": null,
             "expression": "\u2248(res[\"objective\"], -67.2433, atol = 0.001)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 759,
             "testset": "S1: vpos_max binds \u2014 |V\u208a|=236 V, der_m 18 kW, der_e 13.2433 kW"
           },
@@ -3623,7 +4024,7 @@
             "exception": null,
             "expression": "\u2248(abs(vn), 3.0, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 781,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3632,7 +4033,7 @@
             "exception": null,
             "expression": "\u2248(abs(v0), 2.9818, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 782,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3641,7 +4042,7 @@
             "exception": null,
             "expression": "\u2248(abs(vp), 221.6653, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 783,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3650,7 +4051,7 @@
             "exception": null,
             "expression": "\u2248(abs(vnm), 1.5185, atol = 0.01)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 786,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3659,7 +4060,7 @@
             "exception": null,
             "expression": "\u2248((((res[\"generator\"])[\"der_m\"])[\"3\"])[\"pg\"], 3410.1, atol = 10.0)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 787,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3668,7 +4069,7 @@
             "exception": null,
             "expression": "\u2248((((res[\"generator\"])[\"der_e\"])[\"1\"])[\"pg\"], 2415.8, atol = 10.0)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 788,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3677,7 +4078,7 @@
             "exception": null,
             "expression": "\u2248(res[\"objective\"], -12.6461, atol = 0.001)",
             "file": "pmd_opf_bounds_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 789,
             "testset": "S2: vneg_max binds \u2014 |V\u208b|=3 V, der_m 3.4101 kW, der_e 2.4158 kW"
           },
@@ -3695,38 +4096,47 @@
             "exception": null,
             "expression": "V2 <= vneg_max + 0.01",
             "file": "network_limit_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 191,
             "testset": "L-C2: negative-sequence bound \u2014 recompute via Fortescue"
           }
         ],
         "kinds": {
-          "assertion": 16,
+          "after_failed_solve": 16,
           "solve_status": 3
         },
         "outcome": "detected",
-        "seconds": 40
+        "seconds": 37,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 64
+        "seconds": 64,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 10,
           "pass": 1146,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "\"LOCALLY_INFEASIBLE\" in (\"LOCALLY_SOLVED\", \"OPTIMAL\")",
@@ -3742,7 +4152,7 @@
             "exception": null,
             "expression": "\u2248(V1, vpos_max, atol = 5.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 620,
             "testset": "T10: sequence voltage bounds \u2014 positive/negative/zero sequence"
           },
@@ -3751,7 +4161,7 @@
             "exception": null,
             "expression": "\u2248((b[\"1\"])[\"vm\"], vpos_max, atol = 5.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 628,
             "testset": "T10: sequence voltage bounds \u2014 positive/negative/zero sequence"
           },
@@ -3760,7 +4170,7 @@
             "exception": null,
             "expression": "\u2248((b[\"2\"])[\"vm\"], vpos_max, atol = 5.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 629,
             "testset": "T10: sequence voltage bounds \u2014 positive/negative/zero sequence"
           },
@@ -3769,7 +4179,7 @@
             "exception": null,
             "expression": "\u2248((b[\"3\"])[\"vm\"], vpos_max, atol = 5.0)",
             "file": "opf_tests.jl",
-            "kind": "assertion",
+            "kind": "after_failed_solve",
             "line": 630,
             "testset": "T10: sequence voltage bounds \u2014 positive/negative/zero sequence"
           },
@@ -3820,60 +4230,82 @@
           }
         ],
         "kinds": {
-          "assertion": 8,
+          "after_failed_solve": 4,
+          "assertion": 4,
           "solve_status": 2
         },
         "outcome": "detected",
-        "seconds": 81
+        "seconds": 77,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 33
+        "seconds": 31,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 49,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 53,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 48
+        "seconds": 48,
+        "unmatched": []
       }
     },
     "positive-sequence-lower-ignored": {
@@ -3881,87 +4313,121 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
+          "fail": 0,
           "pass": 245,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 37
+        "seconds": 35,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 64
+        "seconds": 58,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 80
+        "seconds": 75,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 34
+        "seconds": 32,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 49
+        "seconds": 48,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 53,
+        "unmatched": []
       },
       "verdict": "survived",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 49
+        "seconds": 47,
+        "unmatched": []
       }
     },
     "shunt-susceptance-sign": {
@@ -3969,11 +4435,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 21,
           "pass": 224,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "24.901672878797395 \u2248 25.0 (atol=0.01)",
@@ -4170,16 +4638,20 @@
           "solve_status": 2
         },
         "outcome": "detected",
-        "seconds": 40
+        "seconds": 37,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 6,
           "pass": 1588,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isempty([(\"b1.1\", 92.71610211842705), (\"b1.2\", 92.71610247414687), (\"b1.3\", 92.71610282986742)])",
@@ -4240,16 +4712,20 @@
           "assertion": 6
         },
         "outcome": "detected",
-        "seconds": 69
+        "seconds": 61,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 5,
           "pass": 1151,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "isapprox(2398.0759550259627, 2398.071270179919; rtol = 1.0e-6, atol = 1.0e-6)",
@@ -4301,16 +4777,20 @@
           "assertion": 5
         },
         "outcome": "detected",
-        "seconds": 82
+        "seconds": 75,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 5,
           "pass": 31,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "9.204054120846479 \u2248 9.194 (atol=0.01)",
@@ -4362,28 +4842,37 @@
           "assertion": 5
         },
         "outcome": "detected",
-        "seconds": 36
+        "seconds": 33,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 53
+        "seconds": 48,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 1,
           "pass": 1615,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "0.6772516745315806 < 4.5769424296889425e-7",
@@ -4399,17 +4888,21 @@
           "assertion": 1
         },
         "outcome": "detected",
-        "seconds": 62
+        "seconds": 52,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
           "fail": 16,
           "pass": 393,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "126.24413116903324 - 0.11938303202523788im \u2248 126.20374314304148 - 0.09919400082188677im (atol=2.0e-5, rtol=1.0e-7)",
@@ -4560,7 +5053,8 @@
           "assertion": 16
         },
         "outcome": "detected",
-        "seconds": 52
+        "seconds": 47,
+        "unmatched": []
       }
     },
     "vpn-as-phase-to-ground": {
@@ -4568,11 +5062,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 16,
           "pass": 229,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "260.7033105279289 \u2248 240.0 (atol=0.01)",
@@ -4723,80 +5219,111 @@
           "assertion": 16
         },
         "outcome": "detected",
-        "seconds": 39
+        "seconds": 38,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 61
+        "seconds": 62,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 74
+        "seconds": 78,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 31
+        "seconds": 32,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 48
+        "seconds": 54,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 55,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 46
+        "seconds": 49,
+        "unmatched": []
       }
     },
     "zero-sequence-missing-third": {
@@ -4804,11 +5331,13 @@
         "assertions_vs_baseline": 0,
         "counts": {
           "broken": 2,
+          "error": 0,
           "fail": 14,
           "pass": 231,
           "total": 247
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [
           {
             "evaluated": "1.333330876790204 \u2248 4.0 (atol=0.01)",
@@ -4941,80 +5470,111 @@
           "assertion": 14
         },
         "outcome": "detected",
-        "seconds": 36
+        "seconds": 40,
+        "unmatched": []
       },
       "opendss": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1594,
           "total": 1594
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 65
+        "seconds": 70,
+        "unmatched": []
       },
       "opf_tests": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1156,
           "total": 1156
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 77
+        "seconds": 85,
+        "unmatched": []
       },
       "pmd_values": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 36,
           "total": 36
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 32
+        "seconds": 36,
+        "unmatched": []
       },
       "scaling": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 525,
           "total": 525
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 49
+        "seconds": 52,
+        "unmatched": []
       },
       "spec_equations": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 1616,
           "total": 1616
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 56
+        "seconds": 56,
+        "unmatched": []
       },
       "verdict": "detected",
       "xfmr_ybus": {
         "assertions_vs_baseline": 0,
         "counts": {
+          "broken": 0,
+          "error": 0,
+          "fail": 0,
           "pass": 409,
           "total": 409
         },
-        "end": "completed",
+        "coverage_loss": false,
+        "end": "finished",
         "failures": [],
         "kinds": {},
         "outcome": "passed",
-        "seconds": 50
+        "seconds": 50,
+        "unmatched": []
       }
     }
   }

@@ -12,8 +12,13 @@ page *Fault-detection study* in the verification section.
   test groups, each a list of test files selected by exact name.
 - `run_fault_study.py`: the driver.
 - `run_group.jl`: runs one test group in a fresh Julia process and reports the
-  paths of the loaded package and extension and a completion marker.
-- `results.json`: the published results, copied from the work directory.
+  paths of the loaded package and extension, the test totals Julia recorded,
+  and a marker that the process reached the end.
+- `test_harness.py`: a self-test of the classifier on synthetic output and,
+  with `--julia`, of `run_group.jl` end to end.
+- `results_before.json`, `results_after.json`: the published results, at the
+  commit the study was first run on and after the tests it led to (see
+  Published runs below).
 
 ## Setting up from a clean checkout
 
@@ -31,44 +36,60 @@ missing one fails rather than skips.
 ## Running
 
 ```sh
+python3 scripts/fault_study/test_harness.py --julia
 python3 scripts/fault_study/run_fault_study.py --workdir /some/scratch/dir --fresh
 python3 scripts/fault_study/run_fault_study.py --workdir /some/scratch/dir --faults bus-angle-sign
-cp /some/scratch/dir/results.json scripts/fault_study/results.json
+python3 scripts/fault_study/run_fault_study.py --workdir /other/dir --commit 78873ada4 --fresh
 ```
 
-The driver never edits this checkout:
+`--commit` studies another revision (default `HEAD`) with the harness of this
+checkout: the faults, the groups and the classification stay the same, and
+only the engine and the tests under study change. The driver never edits this
+checkout:
 
-1. It creates a detached git worktree of `HEAD` under the work directory. An
-   existing worktree there must be a clean worktree of this repository at
-   `HEAD`, or the driver stops.
+1. It creates a detached git worktree of the studied revision under the work
+   directory. An existing worktree there must be a clean worktree of this
+   repository at that revision, or the driver stops.
 2. It copies the test environment and points it at the worktree.
 3. For the baseline and then each fault, it applies the edits in the
    worktree, runs every test group in its own process, and reverts.
 
 Each group runs
 `julia --project=<env> scripts/fault_study/run_group.jl <worktree> <files>`,
-which selects exactly those files through `test/run_selected.jl --exact`. The
-baseline must pass in every group.
+which selects exactly those files through `test/run_selected.jl --exact`.
+Every requested file must be one the worktree's `runtests.jl` includes, or the
+run stops before any test. The selection runs inside one outer test set, and
+the process prints that test set's pass, fail, error and broken totals as
+Julia recorded them. The baseline must pass in every group.
 
 ## What a result records
 
 For every fault and every group:
 
-- **Outcome:** `passed`, `detected`, `incomplete` (the process stopped, or
-  printed no summary), or `wrong_source` (the package or extension was not
-  loaded from the worktree; the driver then stops).
-- **Failures by kind:** a failing assertion, a failed solve-status check, or
-  an error.
+- **Outcome:** `passed`, `detected`, `incomplete` (the process stopped, printed
+  no totals, or passed with fewer tests than the baseline and no error to
+  explain it), `unreconciled` (the totals and the printed failures disagree),
+  `selection_failed` or `wrong_source` (the driver then stops).
+- **Failures by kind:**
+  - `assertion`: a failing comparison, credited as numerical evidence;
+  - `solve_status`: a failed status check, recognized by the termination
+    status in its expression or MathOptInterface status strings in its value;
+  - `after_failed_solve`: a failing comparison in a test set whose solve had
+    already failed, which may read a rejected point and is not credited as
+    numerical evidence;
+  - `error`: an exception, inside or outside a test.
 - **Each failure:** its test set, file, line, expression and evaluated value.
-- **Assertion count** against the baseline's; fewer means some assertions
-  were never reached.
+- **Totals and coverage:** the totals, the assertion count against the
+  baseline's, and a `coverage_loss` flag when fewer tests ran.
 
 A fault is *detected* when any group detects it, *survived* when every group
-completed and passed, and *incomplete* otherwise.
+passed with the baseline's coverage, and *incomplete* otherwise.
 
-The results carry the commit, the SHA-256 of `faults.toml`, `run_group.jl`
-and `run_fault_study.py`, and the backend versions (Julia, Ipopt, Ipopt_jll,
-JuMP, OpenDSSDirect, DSS C-API). A results file with different metadata is
+The results carry the studied commit, the SHA-256 of `faults.toml`,
+`run_group.jl` and `run_fault_study.py`, the backend versions (Julia, Ipopt,
+Ipopt_jll, JuMP, OpenDSSDirect, DSS C-API), and every package version of the
+resolved test environment with the SHA-256 of its Manifest (the worktree path
+replaced by a placeholder). A results file with different metadata is
 refused unless `--fresh` is given, so a partial rerun never mixes revisions.
 Each group's full output is kept under `<workdir>/logs/`.
 
@@ -83,3 +104,20 @@ otherwise), and say whether a fixture was built for it after it was known
 (`targeted`). Keep each edit to the smallest change that expresses the wrong
 reading, and check that it compiles. The driver refuses an edit whose `old`
 text does not occur the stated number of times.
+
+## Published runs
+
+Both were produced with the harness at the commit that added
+`results_before.json` and `results_after.json`:
+
+```sh
+git checkout <that commit>
+julia --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+python3 scripts/fault_study/run_fault_study.py --workdir /tmp/fs-before --commit 78873ada4 --fresh
+python3 scripts/fault_study/run_fault_study.py --workdir /tmp/fs-after --commit cd5a064c7 --fresh
+```
+
+`78873ada4` is the revision the study was first run on; `cd5a064c7` includes
+the tests the study led to (#563, #564, #575, #576). A rerun matches only if the
+resolved environment does: compare `meta.environment.manifest_sha256` and
+`meta.environment.packages` in the published files.
