@@ -110,6 +110,15 @@ the edge of the AC feasible region *is* the loadability boundary, and beyond the
 equations have **no real solution** — genuine infeasibility, not a modeling slip. So an
 `INFEASIBLE` on a heavily loaded sub-network is frequently the model telling you the truth.
 
+!!! warning "The feasibility OPF needs a voltage window to locate a collapse"
+    On a two-bus feeder loaded 4 % past its nose, [`solve_feasibility_opf`](@ref)
+    reaches the closed-form least slack current (39.6 A at 509.9 V) once the load
+    bus has any voltage window, even a loose 100–1,100 V one. Without bounds it does
+    not converge, even when started at that optimum. The test is
+    `test/two_bus_feasibility_tests.jl`; the behavior is tracked in issue #562. Give
+    every terminal at least a wide voltage window before reading a feasibility
+    result on a heavily loaded case.
+
 The hedge is nonconvexity: restoration is start-dependent. Two cheap cross-checks promote
 the signal toward certainty:
 
