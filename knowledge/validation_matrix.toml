@@ -650,7 +650,7 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — single-phase autotransformer (Type B regulator)"]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, a known difference (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
 atol = 0.01
 rtol = 5e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
@@ -663,7 +663,7 @@ testsets = [
 ]
 observable = "complex node voltages, in SI and per unit"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, a known difference (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
 atol = 0.01
 rtol = 5e-4
 fixtures = [

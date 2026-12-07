@@ -18,7 +18,8 @@
 #     mismatches whose removal made this possible (the source-bus neutral
 #     reactor, and the hand-built transformers' missing no-load branch).
 #   · The autotransformer is held to ORACLE_AUTOTRANSFORMER_RTOL, a documented
-#     model difference (#559), and its series drop is checked separately.
+#     observed difference (#559), and its no-load-to-load change is checked
+#     separately.
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -613,15 +614,16 @@ end
 # OpenDSS reference here; the regulated line-to-line magnitudes are checked
 # against the taps instead. The open-delta cases in test/data/opf_review_oracles do converge
 # and are compared with OpenDSS in opf_review_opendss_tests.jl.
-# The series drop of each transformer deck, against OpenDSS (#555). A node
-# voltage comparison holds the drop only as well as its relative tolerance
-# allows on the full node voltage; this compares the drop itself, the
-# difference between the no-load and the loaded voltage magnitude, with both
-# operating points solved by both tools.
-@testset "PF comparison — transformer series drop against OpenDSS" begin
-    DROP_RTOL = 0.01                  # of the OpenDSS drop; observed agreement is far closer
-    DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the drop
-    AUTOTRANSFORMER_DROP_RTOL = 0.05  # known difference of 3.8 % (#559)
+# How far each transformer deck's voltage magnitude falls from no load to
+# load, against OpenDSS (#555). A node voltage comparison holds this change
+# only as well as its relative tolerance allows on the full node voltage; this
+# compares the change itself, the no-load minus the loaded magnitude, with both
+# operating points solved by both tools. It is a difference of magnitudes, not
+# the complex voltage across the series impedance.
+@testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
+    DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
+    DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
+    AUTOTRANSFORMER_DROP_RTOL = 0.05  # observed difference of 3.8 % (#559)
     cases = (
         ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
         ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
@@ -641,7 +643,7 @@ end
             drop_bm = abs(bm_noload[node]) - abs(bm_loaded[node])
             @test drop_ods > DROP_MIN_V
             ok = abs(drop_bm - drop_ods) <= rel * drop_ods
-            ok || @warn "$deck $node: series drop $(round(drop_bm; digits=4)) V against OpenDSS $(round(drop_ods; digits=4)) V"
+            ok || @warn "$deck $node: no-load-to-load change $(round(drop_bm; digits=4)) V against OpenDSS $(round(drop_ods; digits=4)) V"
             @test ok
         end
     end

@@ -142,21 +142,26 @@ measurement of every node of every OpenDSS comparison (issue #555):
 | Node below 300 V | 3.3 mV (single-phase transformer LV) | 0.01 V, or 0.048 V on a 240 V node | 3 |
 | Relative, all nodes | 6.5e-5 (n-winding HV) | 2e-4 | 3 |
 | Line and load decks | under 1 mV on phase nodes | as above | — |
-| Series drop of the transformer decks | well under 1 % of the drop | 1 % of the drop | — |
+| No-load-to-load magnitude change, transformer decks | well under 1 % of the change | 1 % of the change | — |
 
 `isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·max(|V_ref|, |V|))`, so
 the relative part binds on any node above 50 V and the absolute part, in
 volts, below it: on the neutrals and other near-zero nodes. On the 233 V LV
-nodes of the Dy deck the allowed error is about 0.8 % of the 6 V series drop.
-Because a node tolerance holds the drop only as tightly as the relative
-tolerance on the whole node voltage, the transformer decks also compare the
-drop itself, loaded minus no-load voltage, against OpenDSS within 1 %.
+nodes of the Dy deck the allowed error is about 0.8 % of the 6 V by which the
+magnitude falls from no load to load. Because a node tolerance holds that
+change only as tightly as the relative tolerance on the whole node voltage,
+the transformer decks also compare the change itself, the no-load minus the
+loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
+magnitudes at two operating points, not the complex voltage across the series
+impedance.
 
 One unit is held to a wider envelope: the single-phase step-voltage regulator,
-`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4` and 5 % on its drop. The two tools agree
-exactly at no load, but under load this package's series drop is 3.8 % smaller
-than OpenDSS's, a difference in how the impedance is referred at tap 1.05
-(issue #559). It is a known model difference, not a floor of agreement.
+`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4` and 5 % on its no-load-to-load change.
+The two tools agree exactly at no load, but at tap 1.05 this package's
+regulated magnitude falls 3.8 % less under load than OpenDSS's. That is an
+observed difference, not a floor of agreement. Its cause is not established:
+the referral of the series impedance at an off-nominal tap is a hypothesis
+until the primitive is compared across taps (issue #559).
 
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the
@@ -242,8 +247,8 @@ and saturation regimes) in `test/powerflow_comparison_tests.jl`.
 **Each case must produce a meaningful voltage difference between its buses.** If
 every terminal sat at ≈ 1 pu there would be nothing for a model error to
 perturb and agreement would be trivial, so each fixture is loaded to create a
-real drop: the line and load cases sag 5–11 % under load, and the transformers
-add 2–3.5 % of series drop on top of the turns ratio (the autotransformer is
+real change: the line and load cases sag 5–11 % under load, and the
+transformers' magnitudes fall a further 2–3.5 % beyond the turns ratio (the autotransformer is
 loaded to ≈ 82 % of rating for exactly this reason — at light load it would only
 exercise the fixed tap, not the series impedance). A dedicated **load-scaling
 sweep** solves `pf_3ph_line` at ×0.5 / ×1.0 / ×1.5 and asserts that agreement

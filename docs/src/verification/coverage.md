@@ -59,10 +59,12 @@ Markdown.parse(String(take!(io)))
 Differences between the two sides of a comparison that are understood and
 accepted, with where each is described:
 
-- **The single-phase step-voltage regulator.** Its series drop under load is
-  3.8 % smaller than OpenDSS's at tap 1.05 (losses 4.7 % lower); the two agree
-  at no load. It is held to a named wider envelope until issue #559 is
-  resolved. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
+- **The single-phase step-voltage regulator.** At tap 1.05, its regulated
+  voltage magnitude falls 3.8 % less from no load to load than OpenDSS's
+  (losses 4.7 % lower); the two agree at no load. The cause is not
+  established: how the series impedance is referred at an off-nominal tap is a
+  hypothesis, to be checked against the primitive across taps (issue #559).
+  Until then the unit is held to a named wider envelope. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the
