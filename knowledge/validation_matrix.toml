@@ -131,7 +131,7 @@ threshold = "1e-6 relative"
 
 [[row.evidence]]
 kind = "opendss"
-note = "Unbalanced four-wire loading with a load-scaling sweep, through both the feasibility formulation and the determined power flow; neutral phasors along a two-section feeder, in SI and per unit."
+note = "Unbalanced four-wire loading with a load-scaling sweep, through both the feasibility formulation and the determined power flow; neutral phasors along a two-section feeder, in SI and per unit; the charging current of an 11 kV cable with a full nodal capacitance matrix, with a control showing that the same network without its shunts misses OpenDSS by more than ten times the tolerance."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -144,9 +144,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_1ph_line.dss",
   "test/data/pf_comparison/pf_3ph_line.dss",
@@ -157,10 +157,20 @@ test = "test/opf_review_opendss_tests.jl"
 testsets = ["OpenDSS oracle — neutral phasors under a line angle window"]
 observable = "complex node voltages, neutral included"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_4w_two_section.dss"]
+
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = ["OpenDSS oracle — line capacitance of a cable"]
+observable = "complex node voltages of a 15 km, 11 kV cable with π-model shunts"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = ["test/data/opf_review_oracles/pf_cable_charging.dss"]
 
 [[row.evidence]]
 kind = "invariance"
@@ -240,9 +250,9 @@ testsets = [
 ]
 observable = "complex node voltages, neutral included"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_1ph_freeneutral.dss",
   "test/data/pf_comparison/pf_1ph_impedanceneutral.dss",
@@ -286,9 +296,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_zip_1ph.dss",
   "test/data/pf_comparison/pf_exp_1ph.dss",
@@ -315,9 +325,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_cap_wye.dss",
   "test/data/pf_comparison/pf_cap_delta.dss",
@@ -357,9 +367,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_1ph_xfmr.dss"]
 
 [[row.evidence.check]]
@@ -371,9 +381,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.1 V absolute or 1e-3 relative, whichever is larger"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger, on the fixed-tap units; 0.1 V absolute for the optimized-tap unit"
 atol = 0.1
-rtol = 1e-3
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_yd_xfmr.dss",
   "test/data/pf_comparison/pf_dy_xfmr.dss",
@@ -544,9 +554,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_3wdg_nwinding.dss",
   "test/data/pf_comparison/pf_3wdg_nwinding_unbalanced.dss",
@@ -640,9 +650,9 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — single-phase autotransformer (Type B regulator)"]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, a known difference (#559)"
+atol = 0.01
+rtol = 5e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
 
 [[row.evidence.check]]
@@ -653,9 +663,9 @@ testsets = [
 ]
 observable = "complex node voltages, in SI and per unit"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, a known difference (#559)"
+atol = 0.01
+rtol = 5e-4
 fixtures = [
   "test/data/pf_comparison/pf_autotransformer.dss",
   "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
@@ -724,9 +734,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
 
 [[row.evidence]]
@@ -810,9 +820,9 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.3 V absolute or 1e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 1e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_pv_1ph.dss",
   "test/data/pf_comparison/pf_pv_4leg.dss",
