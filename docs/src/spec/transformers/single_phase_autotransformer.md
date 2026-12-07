@@ -45,7 +45,7 @@ not change the voltage base.
 | `tap_ratio` | $\textcolor{red}{a_x}$ (or $a_x$) | |
 | `regulator_type` | $\textcolor{purple}{t_x}$ | |
 | | $\textcolor{red}{n^{\text{eff}}_x}=1/\textcolor{red}{a_x}$ (type B), $\textcolor{red}{a_x}$ (type A) | effective from→to ratio |
-| `r/x_series_from`, `r/x_series_to` | $\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$ | not rescaled with the tap |
+| `r/x_series_from`, `r/x_series_to` | $\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$ | ohms at the nominal ratio; per-unit leakage constant on the tapped (regulated) winding's base, so their source-referred sum does not change with the tap |
 | `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | |
 
 ## 3. Variables
@@ -61,18 +61,16 @@ the bond current $\textcolor{blue}{J^{\text{bond}}_x}$.
 ### Regulating pair
 
 ```math
-\textcolor{blue}{V^{\text{fr}}_x}-\textcolor{brown}{Z^{\text{fr}}_x}\textcolor{blue}{J^{\text{fr}}_x}
-=\textcolor{red}{n^{\text{eff}}_x}\bigl(\textcolor{blue}{V^{\text{to}}_x}-\textcolor{brown}{Z^{\text{to}}_x}\textcolor{blue}{J^{\text{to}}_x}\bigr),
+\textcolor{blue}{V^{\text{fr}}_x}-\textcolor{red}{n^{\text{eff}}_x}\textcolor{blue}{V^{\text{to}}_x}
+=\bigl(\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}\bigr)\textcolor{blue}{J^{\text{fr}}_x},
 \qquad
-\textcolor{red}{n^{\text{eff}}_x}\,\textcolor{blue}{J^{\text{fr}}_x}+\textcolor{blue}{J^{\text{to}}_x}=0,
+\textcolor{red}{n^{\text{eff}}_x}\,\textcolor{blue}{J^{\text{fr}}_x}+\textcolor{blue}{J^{\text{to}}_x}=0 .
 ```
 
-equivalently
-$\textcolor{blue}{V^{\text{fr}}_x}-\textcolor{red}{n^{\text{eff}}_x}\textcolor{blue}{V^{\text{to}}_x}
-=(\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{(n^{\text{eff}}_x)}^2\textcolor{brown}{Z^{\text{to}}_x})\textcolor{blue}{J^{\text{fr}}_x}$.
-Unlike the isolating subtypes the leakage is **not** rescaled with the tap. The
-stamped form keeps the to-side term on $\textcolor{blue}{J^{\text{to}}_x}$, which is
-quadratic for a variable ratio.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it.
+For a variable ratio the constraint stays quadratic, since
+$\textcolor{red}{n^{\text{eff}}_x}$ multiplies only
+$\textcolor{blue}{V^{\text{to}}_x}$.
 
 ### From the two coils
 
@@ -123,8 +121,8 @@ above, with the two coils eliminated. Three consequences follow.
   $\textcolor{red}{a_x}=1$, an approximation otherwise. `no_load_shunt` with
   `winding = 2` places it on the regulated side.
 - **Leakage.** The series-coil leakage physically grows with the turns in use.
-  The model keeps the equivalent leakages
-  $\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$
+  The model keeps the source-referred leakage
+  $\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
   constant over the tap range.
 
 The common-coil current $\textcolor{blue}{J_c}=\varepsilon\textcolor{blue}{J_s}$
@@ -226,4 +224,6 @@ $\textcolor{blue}{J^{\text{fr}}_x}$, implied by their circles.
 is not registered with the ideal-loop check, so three units with three bonds
 build and solve; their individual bond currents are then not meaningful. The bond
 current is the extra from-side current index 2. The tap variable, when free, is
-$n^{\text{eff}}$ itself.
+$n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
+`YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
+$1/a$ for type A) at taps 0.95 to 1.10 (issue #559).

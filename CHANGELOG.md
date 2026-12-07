@@ -21,6 +21,23 @@ Initial General release candidate. Registration has not yet been requested.
   operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
   masters whose power split the DC network leaves open. Code that matched the
   two retired codes must match the new ones.
+- Step-voltage regulators (`single_phase_autotransformer`,
+  `open_delta_regulator`) refer their series impedance as OpenDSS does at an
+  off-nominal tap. OpenDSS holds each winding's per-unit leakage constant on
+  its tapped voltage base; a regulator's two-winding equivalent is tapped on
+  the regulated winding (`a` for Type B, `1/a` for Type A), so the
+  source-referred impedance `Z_from + Z_to` does not change with the tap. This
+  is a convention for OpenDSS parity in the absence of per-tap impedance data;
+  a physical regulator's impedance varies slightly with the tap.
+  The regulated-winding impedance was previously referred by `n_eff² = 1/tap²`,
+  which left a Type B regulator at tap 1.05 with a 3.8 % smaller no-load-to-load
+  voltage change than OpenDSS. The OPF builder, the `transformer_yprim` export
+  and network Ybus assembly change together; the primitive now agrees with
+  OpenDSS's within 1.4e-8 at taps 0.95 to 1.10, Type B and Type A, and both regulator comparisons
+  meet the default OpenDSS tolerances (#559). The reference is OpenDSS's
+  two-winding equivalent of a regulator, tapped on its regulated winding, not
+  its physical series/common-winding representation. The schema descriptions
+  of the regulator series fields now state their base.
 - Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
   active and reactive power across every load, generator, IBR and
   voltage-source coil of a solved OPF, and across any terminal pair named as a
