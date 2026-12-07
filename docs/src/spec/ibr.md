@@ -136,7 +136,8 @@ A **Volt-Watt droop** (from `volt_watt`) adds a voltage-dependent curtailment ca
 $P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\,f^{\text{VW}}(U_k)$ on top, so the
 effective limit is the tighter of the two. $\textcolor{red}{P^{\text{base}}_{r,k}}$
 is selected by the profile's `p_ref`: the coil's `s_max` (`S_MAX`, default), its
-`p_max` (`P_MAX`), or `p_avail` divided equally over the coils (`P_AVAILABLE`).
+`p_max` (`P_MAX`), or its share of `p_avail` (`P_AVAILABLE`): the device total split
+over the coils in proportion to `s_max`, in equal shares when the ratings sum to zero.
 
 **Apparent-power circle** (the converter rating; stamped by OPF and feasibility
 OPF, omitted in power flow):

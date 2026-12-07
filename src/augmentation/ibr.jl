@@ -4,8 +4,9 @@
 #
 # P bounds
 # ────────
-# If p_max is absent, it is derived per phase from p_avail (split in proportion to
-# the per-phase s_max ratings when present, else equally) or from s_max. When
+# If p_max is absent, it is derived per phase from p_avail (split by
+# `_ibr_p_avail_per_coil`: in proportion to the per-phase s_max ratings when
+# present, else equally) or from s_max. When
 # p_min is absent, PV gets p_min = 0 (no active-power absorption) and BATTERY
 # gets p_min = -p_max (charge limit assumed equal to discharge limit).
 #
@@ -123,18 +124,16 @@ function _apply_ibr_augmentation!(net′::Dict{String,Any},
         # ── P bounds ─────────────────────────────────────────────────────────
         if !haskey(inv, "p_max")
             p_avail = get(inv, "p_avail", nothing)
-            has_smax = length(smax_arr) >= n_phase && sum(@view smax_arr[1:n_phase]) > 0
+            has_smax = length(smax_arr) >= n_phase &&
+                all(x -> isfinite(x) && x >= 0, @view smax_arr[1:n_phase]) &&
+                sum(@view smax_arr[1:n_phase]) > 0
             p_max_vec = if p_avail isa Number
-                if has_smax
-                    # Split p_avail PROPORTIONALLY to each phase's s_max so no
-                    # phase's p_max exceeds its own apparent-power rating. An equal
-                    # ÷n_phase split puts p_max[k] > s_max[k] on a lightly loaded
-                    # phase when s_max mirrors an unbalanced load shape.
-                    sm = smax_arr[1:n_phase]
-                    Float64(p_avail) .* (sm ./ sum(sm))
-                else
-                    fill(Float64(p_avail) / n_phase, n_phase)
-                end
+                # The one rule for splitting p_avail over the coils, shared with
+                # the Volt-Watt P_AVAILABLE base in the builder and in
+                # solution_check: in proportion to each coil's s_max (so no
+                # coil's p_max exceeds its own rating when s_max mirrors an
+                # unbalanced load shape), else in equal shares.
+                _ibr_p_avail_per_coil(inv, n_phase)
             elseif length(smax_arr) >= n_phase
                 smax_arr[1:n_phase]
             else

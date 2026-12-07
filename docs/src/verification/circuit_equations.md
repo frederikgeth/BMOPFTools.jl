@@ -186,6 +186,14 @@ regulating-winding equations, and its primitive (the two OpenDSS units summed)
 agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to
 the defaults, with a largest error of 15 mV on a 2.5 kV node.
 
+Every other OpenDSS node-voltage comparison uses the defaults. The ones that
+used to pass looser tolerances of their own (center-tap, combined, `from_dss`
+transformer, four-winding, tap-optimization, droop and unequal-kVA decks)
+were re-measured under issue #569; the measurements are recorded with the
+constants in `test/tolerances.jl`. The three-phase PV droop decks bonded both
+neutrals to earth through 1 mΩ, where the BMOPF network holds them at 0 V;
+made solid, the droop cases agree within 7.0e-5 relative.
+
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the
 impedance on the wrong side, is a separate question; the primitive-admittance
