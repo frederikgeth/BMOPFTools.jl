@@ -565,7 +565,7 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-5 V absolute on the HV voltage magnitude of the loaded center-tap deck"
 atol = 0.01
 rtol = 2e-4
 fixtures = [

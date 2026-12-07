@@ -1231,8 +1231,12 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
 
     # Load-sensitive HV bus must match OpenDSS (spurious power would inflate it; the
-    # pre-fix model put it hundreds of volts high on a long feeder).
-    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
+    # pre-fix model put it hundreds of volts high on a long feeder). Held tighter
+    # than the whole-network comparison below, whose relative part allows 1.4 V on
+    # this 7.19 kV node: the magnitudes agree within 1.39e-5 V, the same in SI and
+    # per unit and with SOLVER_TIGHT, so this is a margin of 3.6 (#569).
+    CT_LOADED_HV_ATOL_V = 5e-5
+    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=CT_LOADED_HV_ATOL_V)
     # Power must be conserved: a passive transformer cannot generate active power.
     @test res["losses"]["p_loss"] > 0
     # Coupled-coil model: every node matches OpenDSS at the default tolerances.
