@@ -43,6 +43,23 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
     @test isempty(comparison.missing_nodes)
     @test comparison.n_nodes_compared >= 9
     @test pf_ok(comparison)
+
+    # The other reading of the same nameplate: winding 3's %R on its own
+    # 5 MVA rating instead of winding 1's 20 MVA. OpenDSS's primitive rejects
+    # it by far more than the 1e-6 agreement above. The node voltages do not:
+    # the two readings move them by much less than the 2 V comparison
+    # tolerance, so that comparison cannot tell them apart. Which reading a
+    # nameplate means is not settled here; the importer follows OpenDSS.
+    own_rating = deepcopy(net)
+    own_rating["transformer"]["n_winding"]["t1"]["windings"][3]["r_winding"] = 0.008 * 400^2 / 5e6
+    YPRIM_SEPARATION = 1e-3   # relative: a thousand times the agreement above
+    @test relative_error(BMOPFTools.nwinding_yprim(own_rating["transformer"]["n_winding"]["t1"])[2]) >
+          YPRIM_SEPARATION
+    other = solve_pf(own_rating; optimizer=Ipopt.Optimizer)
+    @test other["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+    VOLTAGE_TOLERANCE_V = 2.0   # the absolute part of the comparison above
+    v_ours, v_other = result_volts(result), result_volts(other)
+    @test maximum(abs(v_other[node] - v_ours[node]) for node in keys(v_ours)) < VOLTAGE_TOLERANCE_V
 end
 
 @testset "DSS CVR powers against OpenDSS across voltage scales (#333)" begin

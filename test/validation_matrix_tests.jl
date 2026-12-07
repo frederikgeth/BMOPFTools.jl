@@ -10,7 +10,15 @@
 #     tool refers to that tool;
 #   * where a cell records `atol` and `rtol`, they equal the loosest values the
 #     cited test sets pass to the voltage-comparison helpers, with the helper's
-#     own defaults filled in.
+#     own defaults filled in;
+#   * each kind of a row is evidence, a gap or not applicable at most once;
+#   * the optional fields of a check take values from the recorded
+#     vocabularies, an evidence record (a check with an `id`) that names an
+#     alternative also names the control test sets that run it, a check said
+#     to run in CI cites no skipped test set, and a check run by hand names
+#     its script and when it was reproduced;
+#   * every limit of the inventory cites existing source files and test sets,
+#     none of them a skipped scaffold, or states its gap.
 #
 # It does not verify the scientific claim. Whether an assertion is the right
 # one, and whether its expected value is independent of the code under test,
@@ -144,9 +152,16 @@ end
     kinds = matrix["kinds"]
     rows = matrix["row"]
 
-    @test matrix["schema"] == "bmopftools.validation_matrix/v2"
+    @test matrix["schema"] == "bmopftools.validation_matrix/v3"
     @test allunique(kinds)
+    @test "empirical" in kinds && !isempty(strip(matrix["empirical_note"]))
     @test allunique(row["id"] for row in rows)
+    vocabulary = Dict(field => Set(matrix[field * "s"]) for field in ("origin", "claim", "execution"))
+    limit_statuses = Set(matrix["limit_statuses"])
+    record_ids = [check["id"] for row in rows for cell in get(row, "evidence", [])
+                  for check in get(cell, "check", []) if haskey(check, "id")]
+    @test allunique(record_ids)
+    @test all(id -> occursin(r"^[a-z0-9]+(-[a-z0-9]+)*$", id), record_ids)
 
     parsed = Dict{String,Any}()
     parse_test(path) = get!(parsed, path) do
@@ -171,17 +186,52 @@ end
             @test !isempty(strip(row["component"]))
             evidence = get(row, "evidence", [])
             gaps = get(row, "gaps", Dict())
+            inapplicable = get(row, "not_applicable", Dict())
             @test !isempty(evidence)
-            # One cell per kind, and a kind is evidence or a stated gap, not both.
+            # One cell per kind, and a kind is evidence, a stated gap or not
+            # applicable, never two of these. Any other kind is not attempted.
             evidence_kinds = [cell["kind"] for cell in evidence]
             @test allunique(evidence_kinds)
             @test issubset(evidence_kinds, kinds)
             @test issubset(keys(gaps), kinds)
+            @test issubset(keys(inapplicable), kinds)
             @test isempty(intersect(evidence_kinds, keys(gaps)))
+            @test isempty(intersect(evidence_kinds, keys(inapplicable)))
+            @test isempty(intersect(keys(gaps), keys(inapplicable)))
             @test all(reason -> !isempty(strip(reason)), values(gaps))
+            @test all(reason -> !isempty(strip(reason)), values(inapplicable))
 
             for cell in evidence, check in get(cell, "check", [Dict()])
-                @testset "$(cell["kind"]): $(get(check, "test", "no check"))" begin
+                @testset "$(cell["kind"]): $(get(check, "test", get(check, "script", "no check")))" begin
+                    # The optional fields take values from the vocabularies.
+                    for (field, allowed) in vocabulary
+                        haskey(check, field) && @test check[field] in allowed
+                    end
+                    for field in ("reference", "reproduced", "question", "alternative",
+                                  "data_path", "shared", "open_question")
+                        haskey(check, field) && @test !isempty(strip(check[field]))
+                    end
+                    # A comparison run by hand names its script and when it
+                    # was reproduced, and is the only kind that may lack a test.
+                    if haskey(check, "script")
+                        @test !haskey(check, "test")
+                        @test get(check, "execution", "") == "manual"
+                        @test haskey(check, "reproduced")
+                        @test isfile(joinpath(root, check["script"]))
+                        for field in ("observable", "unit", "threshold")
+                            @test !isempty(strip(get(check, field, "")))
+                        end
+                        continue
+                    end
+                    get(check, "execution", "") == "manual" && @test haskey(check, "reproduced")
+                    # An evidence record that names an alternative says
+                    # whether the cited assertions reject it and which test
+                    # sets run it.
+                    if haskey(check, "alternative")
+                        @test haskey(check, "id")
+                        @test get(check, "rejects_alternative", nothing) isa Bool
+                        @test !isempty(get(check, "controls", String[]))
+                    end
                     # Every cell cites at least one test set, with what it
                     # compares, in which unit, and within what threshold.
                     for field in ("test", "observable", "unit", "threshold")
@@ -202,6 +252,14 @@ end
                     bodies = [body for name in names if haskey(testsets, name)
                               for body in testsets[name]]
                     tokens = [_vm_tokens(body) for body in bodies]
+                    controls = get(check, "controls", String[])
+                    missing_controls = filter(name -> !haskey(testsets, name), controls)
+                    isempty(missing_controls) ||
+                        @error "No such control test set in $path" missing_controls
+                    @test isempty(missing_controls)
+                    if get(check, "execution", "") == "ci"
+                        @test !any(body -> "@test_skip" in body, tokens)
+                    end
 
                     for fixture in get(check, "fixtures", String[])
                         @test isfile(joinpath(root, fixture))
@@ -227,6 +285,37 @@ end
                             @test maximum(c.rtol for c in flat) == check["rtol"]
                         end
                     end
+                end
+            end
+        end
+    end
+
+    # The limit inventory: every limit cites existing sources and test sets,
+    # none of them a skipped scaffold, or states its gap.
+    @testset "limit inventory" begin
+        limits = matrix["limit"]
+        @test allunique(limit["name"] for limit in limits)
+        for limit in limits
+            @testset "$(limit["name"])" begin
+                @test limit["class"] in ("A", "B", "C", "D")
+                @test !isempty(strip(limit["encoding"]))
+                @test !isempty(limit["source"])
+                @test all(path -> isfile(joinpath(root, path)), limit["source"])
+                @test issubset(get(limit, "records", String[]), record_ids)
+                evidence = get(limit, "evidence", [])
+                @test isempty(evidence) == haskey(limit, "gap")
+                for entry in evidence
+                    @test entry["status"] in limit_statuses && entry["status"] != "gap"
+                    path = entry["test"]
+                    @test isfile(joinpath(root, path))
+                    isfile(joinpath(root, path)) || continue
+                    testsets = _vm_testsets(parse_test(path))
+                    missing_names = filter(name -> !haskey(testsets, name), entry["testsets"])
+                    isempty(missing_names) || @error "No such test set in $path" missing_names
+                    @test isempty(missing_names)
+                    bodies = [_vm_tokens(body) for name in entry["testsets"]
+                              if haskey(testsets, name) for body in testsets[name]]
+                    @test !any(body -> "@test_skip" in body, bodies)
                 end
             end
         end

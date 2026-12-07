@@ -288,6 +288,52 @@
     end
 
     # ─────────────────────────────────────────────────────────────────────────
+    # Controls for G1: what the fixture rejects. The plausible wrong reading
+    # of vpn_max is a phase-to-ground cap, which is what a three-wire model or
+    # a grounded-neutral fixture would impose. Two re-solves of the same
+    # feeder show that the reading matters here:
+    #   · without the limit, der_e exports more and the phase-to-neutral
+    #     voltage rises past 240 V, so the limit is active, not merely met;
+    #   · with a 240 V phase-to-ground cap in its place, phase-to-ground binds
+    #     and the phase-to-neutral voltage ends far above 240 V, at a different
+    #     dispatch, so an encoding that measured phase-to-ground would fail G1.
+    # The margins are chosen far outside the 0.01 V / 0.01 kW lock tolerance
+    # of G1; the control asserts only directions and margins, not values.
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "G1 control: no limit, or a phase-to-ground cap, moves the optimum" begin
+        G1_LOCK_V = 1e-2         # V: the lock tolerance of G1
+        G1_MARGIN_V = 5.0        # far outside the 0.01 V lock tolerance
+        G1_MARGIN_W = 1000.0     # far outside the 10 W lock tolerance
+        target_der_e_W = 3394.3  # the G1 target, reproduced in PMD
+        vpn_max = 240.0
+        load(case) = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "$case.json"))
+        function measure(res)
+            b = res["bus"]["buse"]
+            vn = b["n"]["vr"] + im * b["n"]["vi"]
+            v1 = b["1"]["vr"] + im * b["1"]["vi"]
+            return (vpn=abs(v1 - vn), vpg=abs(v1), der_e=res["generator"]["der_e"]["1"]["pg"])
+        end
+
+        free = load("G1_vpn_max")
+        delete!(free["bus"]["buse"], "vpn_max")
+        res = solve_opf(free)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        m = measure(res)
+        @test m.vpn > vpn_max + G1_MARGIN_V
+        @test m.der_e > target_der_e_W + G1_MARGIN_W
+
+        to_ground = load("G1_vpn_max")
+        delete!(to_ground["bus"]["buse"], "vpn_max")
+        to_ground["bus"]["buse"]["v_max"] = fill(vpn_max, 3)
+        res = solve_opf(to_ground)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        m = measure(res)
+        @test m.vpg ≈ vpn_max atol = G1_LOCK_V   # the substituted cap binds
+        @test m.vpn > vpn_max + G1_MARGIN_V
+        @test abs(m.der_e - target_der_e_W) > G1_MARGIN_W
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
     # Case G2 — phase-to-neutral LOWER bound (vpn_min) binds (#157).
     # Mirror of Case C in the pn quantity: the same four-wire two-DER feeder,
     # phase-2-heavy loads (busm [5,9,4] kW, buse [2,12,2] kW) sag the end-bus
@@ -494,6 +540,43 @@
             @test res["generator"]["der_e"][ph]["pg"] ≈ 2848.8 atol=10.0
         end
         @test res["objective"] ≈ -80.5463 atol=1e-3   # (−3·24 − 1·8.5463) $/h
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # W1 reconstruction: the current at each end of l1, rebuilt from the solved
+    # terminal voltages and the fixture's own impedance and shunt data, by a
+    # route independent of the line constraints. The from-end current,
+    # series current plus the from-side shunt current, sits at the 25 A
+    # rating; the series current alone is below it. A limit applied to the
+    # series current, or at the end without the shunt, would therefore not
+    # bind here, and the optimum would differ.
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "W1 reconstruction: end currents from voltages, impedance and shunt" begin
+        W1_LOCK_A = 1e-2           # A: the lock tolerance of W1
+        W1_SEPARATION_A = 0.1      # A: ten times the lock tolerance
+        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "W1_imax_shunt.json"))
+        res = solve_opf(net)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        line = net["line"]["l1"]
+        code = net["linecode"][line["linecode"]]
+        len = line["length"]
+        voltage(bus, t) = res["bus"][bus][t]["vr"] + im * res["bus"][bus][t]["vi"]
+        for (k, t) in enumerate(line["terminal_map_from"])
+            z = (code["R_series_$(k)_$(k)"] + im * code["X_series_$(k)_$(k)"]) * len
+            y_from = im * code["B_from_$(k)_$(k)"] * len
+            v_from = voltage(line["bus_from"], t)
+            v_to = voltage(line["bus_to"], line["terminal_map_to"][k])
+            i_series = (v_from - v_to) / z
+            i_from = i_series + y_from * v_from
+            # the rating binds on the total from-end current
+            @test abs(i_from) ≈ code["i_max"][k] atol = W1_LOCK_A
+            # the series current, the to-end current here, is clearly below it
+            @test abs(i_series) < code["i_max"][k] - W1_SEPARATION_A
+            # the engine reports the same currents as the reconstruction
+            reported = res["line"]["l1"][t]
+            @test hypot(reported["cr_fr"], reported["ci_fr"]) ≈ abs(i_from) atol = W1_LOCK_A
+            @test hypot(reported["cr_to"], reported["ci_to"]) ≈ abs(i_series) atol = W1_LOCK_A
+        end
     end
 
     # ─────────────────────────────────────────────────────────────────────────
