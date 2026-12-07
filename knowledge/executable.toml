@@ -128,12 +128,13 @@
 # package-local diagnostic with explicit inapplicable/indeterminate statuses and
 # PRICE Findings defined in docs/src/findings.md; it asserts no PSK claim, adds
 # no contract or JSON adapter, and awaits a book-side claim.
-# Default voltage floor (issue #562): solve_pf and solve_feasibility_opf take
-# default_v_floor_pu (0.5, or nothing), record result["default_voltage_floor"],
-# and profile_solution raises W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE when a solved
-# phase-to-phase (multi-phase bus) or phase-to-neutral magnitude sits on it. A solver default and a SOL Finding defined in
-# docs/src/findings.md; it asserts no PSK claim, does not widen
-# claimed_solution_validity (declared bounds only), and adds no JSON adapter.
+# Optional study voltage floor (issue #562): solve_pf and solve_feasibility_opf
+# take v_floor_pu (off by default; it changes the feasible set), record
+# result["voltage_floor"], and profile_solution raises W.SOL.VOLTAGE_FLOOR_ACTIVE
+# (on the floor) or E.SOL.VOLTAGE_FLOOR_VIOLATION (below it, a failed check).
+# A solver option and SOL Findings defined in docs/src/findings.md; it asserts
+# no PSK claim, does not widen claimed_solution_validity (declared bounds only),
+# and adds no JSON adapter.
 schema_version = "0.6.0"
 
 [[contract]]

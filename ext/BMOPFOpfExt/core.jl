@@ -2540,11 +2540,11 @@ function _build_and_solve(net::Dict{String,Any};
                           model_hook!::Union{Function,Nothing}=nothing,
                           solution_hook!::Union{Function,Nothing}=nothing,
                           marginal_prices::Union{Bool,Symbol}=false,
-                          default_v_floor_pu::Union{Float64,Nothing}=nothing)
+                          v_floor_pu::Union{Float64,Nothing}=nothing)
 
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy;
-        default_v_floor_pu=default_v_floor_pu)
+        v_floor_pu=v_floor_pu)
 
     model = JuMP.Model(optimizer)
     _silence_if_supported!(model, verbose)
@@ -2628,7 +2628,7 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
                               per_unit::Bool, s_base::Float64,
                               scaling_policy::Union{
                                   BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing;
-                              default_v_floor_pu::Union{Float64,Nothing}=nothing)
+                              v_floor_pu::Union{Float64,Nothing}=nothing)
     # Preserve private ownership of non-JSON payloads (e.g. matrices) as well
     # as converting nested typed dictionaries used by programmatic callers.
     #
@@ -2656,13 +2656,13 @@ function _prepare_working_net(net::Dict{String,Any}, t_index::Int,
     BMOPFTools._validate_delta_loads(working)
 
     policy = _resolve_scaling_policy(per_unit, s_base, scaling_policy)
-    # The default voltage floor (#562) is fixed in volts on the SI network,
+    # The optional study voltage floor (#562) is fixed in volts on the SI network,
     # then carried into the working coordinates with the bus voltage base.
-    _stamp_default_voltage_floor!(working, default_v_floor_pu)
+    _stamp_voltage_floor!(working, v_floor_pu)
     bases = nothing
     !(policy isa BMOPFTools.SIUnitsScaling) &&
         ((working, bases) = _to_per_unit(working, policy; copy=false))
-    _scale_default_voltage_floor!(working, bases)
+    _scale_voltage_floor!(working, bases)
     return working, bases
 end
 

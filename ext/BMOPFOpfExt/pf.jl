@@ -29,7 +29,7 @@
                         per_unit=true, s_base=1e6,
                         softplus=:user_defined,
                         build_spec=OpfBuildSpec(),
-                        default_v_floor_pu=0.5) -> Dict
+                        v_floor_pu=nothing) -> Dict
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict.
@@ -48,18 +48,29 @@ to misread as a numerical failure (healthy voltages, no other limits). To
 solve without the nameplate — e.g. to compare against a limit-free OpenDSS
 solve — delete `s_rating` from the transformer dicts in the input net first.
 
-**Default voltage floor.** A power flow near voltage collapse has a
-high-voltage and a low-voltage root. This solver prefers the high-voltage one:
+**Start and voltage branch.** A power flow near voltage collapse has a
+high-voltage and a low-voltage root. The default start is the flat nominal start
+(each bus at its voltage level's nominal magnitude), which favors the
+high-voltage root but does not guarantee it; a start near the low root can reach
+it. Verify a returned point against the original equations (e.g.
+[`profile_solution`](@ref)) rather than assuming which root it is.
+
+**Optional study floor (`v_floor_pu`, off by default).** With `v_floor_pu = x`,
 a bus that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min` or
 `vpos_min`) keeps every phase-to-phase magnitude (or, on a single-phase bus, its
-phase-to-neutral or phase-to-earth magnitude) at or above
-`default_v_floor_pu · V_base`, with `V_base` the bus's classic per-unit voltage
-base (the same volts in SI and per unit). Declared bounds are still not enforced, so a bus that declares one
-has no lower bound here. A load past the nose then still fails to solve, and a
-low-voltage root below the floor is excluded. Pass `default_v_floor_pu=nothing`
-for the unbounded power flow. The result's `"default_voltage_floor"` entry lists
-the floored magnitudes and any that sit on the floor; [`profile_solution`](@ref)
-raises `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for those.
+phase-to-neutral or phase-to-earth magnitude) at or above `x · V_base`, with
+`V_base` the bus's classic per-unit voltage base (the same volts in SI and per
+unit; `x/√3` of the line-to-line nominal on a three-phase wye bus). **The floor
+changes the feasible set**: `V_base` is a coordinate scale, not an operating
+limit, so a valid power flow below it (a resistive divider at 0.4 pu, an island
+energized by its own lower-voltage source, a lateral whose base is propagated
+from a winding rating) then returns `LOCALLY_INFEASIBLE`. Nor does it reliably
+select the high root: from a start near the low root the solver can still stop
+there, reporting infeasibility. Declared bounds are still not enforced, so a bus
+that declares one gets no floor. The result's `"voltage_floor"` entry records
+the definition, the floored magnitudes and any that sit on the floor;
+[`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` for those and
+`E.SOL.VOLTAGE_FLOOR_VIOLATION` for a magnitude materially below it.
 
 Generators must be specified as **fixed setpoints** (`p_min == p_max` and
 `q_min == q_max`); a non-degenerate P/Q range is rejected, since a power flow has
@@ -96,27 +107,27 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               solver_options=(),
                               model_hook!::Union{Function,Nothing}=nothing,
                               solution_hook!::Union{Function,Nothing}=nothing,
-                              default_v_floor_pu::Union{Real,Nothing}=0.5)
-    floor_pu = _check_default_v_floor(default_v_floor_pu)
+                              v_floor_pu::Union{Real,Nothing}=nothing)
+    floor_pu = _check_v_floor(v_floor_pu)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow,
                      softplus=softplus, build_spec=build_spec,
-                     build! = ctx -> build_pf!(ctx; default_v_floor_pu=floor_pu),
+                     build! = ctx -> build_pf!(ctx; v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
                      verbose, solver_options, model_hook!, solution_hook!,
-                     default_v_floor_pu=floor_pu)
+                     v_floor_pu=floor_pu)
 end
 
 """
-    build_pf!(ctx; default_v_floor_pu=nothing)
+    build_pf!(ctx; v_floor_pu=nothing)
 
 Build recipe for the determined power flow: strip operational limits, warm-start,
 require fixed generator setpoints, add the device constraints, and set a trivial
 (feasibility) objective. No declared voltage/bus/current bounds are added; with
-`default_v_floor_pu`, the default voltage floor is (see `voltage_floor.jl`).
+`v_floor_pu`, the optional study voltage floor is (see `voltage_floor.jl`).
 """
-function build_pf!(ctx::OpfContext; default_v_floor_pu::Union{Float64,Nothing}=nothing)
+function build_pf!(ctx::OpfContext; v_floor_pu::Union{Float64,Nothing}=nothing)
     # ctx.net is the engine's private working copy (snapshot + per-unit already
     # applied), so removing limit fields here cannot affect the caller's dict.
     _strip_operational_limits!(ctx.net)
@@ -127,9 +138,9 @@ function build_pf!(ctx::OpfContext; default_v_floor_pu::Union{Float64,Nothing}=n
     _validate_pf_ibrs(ctx.net)
     _validate_pf_dc_sources(ctx.net)
 
-    # Device constraints only — no _add_voltage_and_bus_bounds!. The default
-    # floor (#562) keeps the solve on the high-voltage branch.
-    _add_default_voltage_floor!(ctx, default_v_floor_pu)
+    # Device constraints only — no _add_voltage_and_bus_bounds!. The optional
+    # study floor (#562) is added only when the caller asks for it.
+    _add_voltage_floor!(ctx, v_floor_pu)
     BMOPFTools.add_opf_device_constraints!(ctx)
 
     # The checks above read the case. A coefficient provider can still replace

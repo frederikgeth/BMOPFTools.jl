@@ -561,10 +561,13 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "wye_delta")
     # The ungrounded delta has no defined voltage to earth (a corner solves at
-    # 0 V), so the default floor (#562) bounds its phase-to-phase magnitudes.
-    lv_floors = [e for e in res["default_voltage_floor"]["floors"] if e["bus"] == "lv"]
+    # 0 V), so an optional study floor (#562) bounds its phase-to-phase
+    # magnitudes, and a 0.5 pu floor leaves this solution feasible (zero slack).
+    res_fl = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, v_floor_pu=0.5)
+    lv_floors = [e for e in res_fl["voltage_floor"]["floors"] if e["bus"] == "lv"]
     @test length(lv_floors) == 3
     @test all(e -> e["kind"] == "phase_to_phase", lv_floors)
+    @test res_fl["total_slack_magnitude_A"] < 1e-3
 
     _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ")
 
