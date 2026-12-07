@@ -35,6 +35,35 @@ For a two-terminal unit (a single-phase `WYE`/`SINGLE_PHASE` unit, or a one-coil
 `i_max` entries collapse to one circle at the tighter limit. Any other configuration
 is refused with an `ArgumentError`.
 
+### Missing reactive-power bounds
+
+The optional fields `p_min`, `p_max`, `q_min`, `q_max` and `s_max` each add
+their constraint only when present: **a missing `q_min` or `q_max` means no
+bound on that side, not zero.** A generator that declares only
+`p_min`/`p_max` and no `s_max` has no explicit bound on its reactive power.
+Its current limit `i_max`, together with voltage limits, can still limit Q
+implicitly (a single-phase coil with `i_max = 30 A` and `|U| ≤ 250 V` has
+`|Q| ≤ 7.5 kvar`); without them Q is unbounded. An unbounded reactive source
+is a valid model, but rarely what a DER is meant to be, and it makes an OPF
+optimistic.
+
+- Pre-flight ([`infeasibility_preflight`](@ref)) reports every generator with
+  a phase that lacks an explicit Q bound, at any bus, as
+  `W.PRE.GENERATOR_Q_BOUND_MISSING`, with the affected phases, whether `i_max`
+  is declared, and a suggested `s_max` in the evidence. It does not try to
+  prove an implicit bound.
+- [`bound_generator_reactive_power`](@ref), also pass 11 of
+  [`fix_case`](@ref) (opt-in), sets
+  `s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|))` over the declared entries of each affected phase. The circle
+  contains the finite points used to size it (the declared corners of the P/Q
+  box), but it cuts into the open side of a missing Q bound, so it can remove
+  dispatches that were feasible and make a case that solved before infeasible
+  (a generator held at its `p_max` can no longer supply reactive power). It is
+  a study assumption: never overwrites a declared bound, records each change
+  in the manifest, and should be reviewed before use.
+- [`augment_case`](@ref) (pass 3) instead fills `q_min`/`q_max` from a power
+  factor, `|Q| ≤ P_max · tan(arccos 0.9)` by default.
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)

@@ -24,6 +24,7 @@ idealization and grounding changes are opt-in approximations.
 | 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default 0.1 % on the rating base). |
+| 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | For a generator with a phase that has no explicit reactive-power bound (no `q_min`/`q_max` and no `s_max`; a missing bound adds no constraint, it does not mean zero), sets `s_max[k] = hypot(max(\|p_min[k]\|, \|p_max[k]\|), max(\|q_min[k]\|, \|q_max[k]\|))` over the declared entries, so the apparent-power circle caps `\|Q_k\|`. The circle contains the finite points used to size it (the declared corners of the P/Q box), but it cuts into the open side of a missing Q bound: it can remove dispatches that were feasible and make a case that solved before infeasible. A study assumption (`:heuristic`), so opt-in. Never overwrites a declared bound; an earlier phase that already has both Q bounds gets a non-binding filler entry; a generator with no safe value is skipped. Also available alone as [`bound_generator_reactive_power`](@ref); preflight reports the gap as `W.PRE.GENERATOR_Q_BOUND_MISSING`. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -66,6 +67,7 @@ because their rating base differs.
 ```@docs
 fix_case
 FixRecipe
+bound_generator_reactive_power
 ```
 
 ## `augment_case` — audited study assumptions
