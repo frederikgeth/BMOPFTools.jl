@@ -13,7 +13,10 @@ Initial General release candidate. Registration has not yet been requested.
   voltage change than OpenDSS. The OPF builder, the `transformer_yprim` export
   and network Ybus assembly change together; the primitive now agrees with
   OpenDSS's within 1.4e-8 at taps 0.95 to 1.10, and both regulator comparisons
-  meet the default OpenDSS tolerances (#559).
+  meet the default OpenDSS tolerances (#559). The reference is OpenDSS's
+  two-winding equivalent of a regulator, tapped on its regulated winding, not
+  its physical series/common-winding representation. The schema descriptions
+  of the regulator series fields now state their base.
 - Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
   active and reactive power across every load, generator, IBR and
   voltage-source coil of a solved OPF, and across any terminal pair named as a

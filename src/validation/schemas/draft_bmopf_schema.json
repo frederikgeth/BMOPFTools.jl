@@ -1707,19 +1707,19 @@
                     },
                     "r_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series-winding resistance referred to the 'from' side [Ohm]"
+                        "description": "Series-winding resistance on the 'from' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "x_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series-winding reactance referred to the 'from' side [Ohm]"
+                        "description": "Series-winding reactance on the 'from' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "r_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series resistance referred to the 'to' side [Ohm]"
+                        "description": "Series resistance on the 'to' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "x_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series reactance referred to the 'to' side [Ohm]"
+                        "description": "Series reactance on the 'to' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "no_load_shunt": {
                         "type": "object",
@@ -1800,19 +1800,19 @@
                     },
                     "r_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series-winding resistance referred to the 'from' side [Ohm]"
+                        "description": "Per-regulator series-winding resistance on the 'from' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "x_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series-winding reactance referred to the 'from' side [Ohm]"
+                        "description": "Per-regulator series-winding reactance on the 'from' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "r_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series resistance referred to the 'to' side [Ohm]"
+                        "description": "Per-regulator series resistance on the 'to' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "x_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series reactance referred to the 'to' side [Ohm]"
+                        "description": "Per-regulator series reactance on the 'to' side [Ohm]. On the unit's 1:1 nominal winding voltage, independent of the tap: the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap, as in OpenDSS's two-winding equivalent tapped on the regulated winding."
                     },
                     "no_load_shunt": {
                         "type": "object",

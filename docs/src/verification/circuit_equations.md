@@ -177,7 +177,7 @@ winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$. OpenDSS taps that
 winding, so its ohms scale with $a^2$ and the source-referred impedance
 $Z_\text{from} + Z_\text{to}$ does not change with the tap. With that referral the
 primitives agree within 1.4e-8 at every tap and the no-load-to-load change
-within 1.0e-4 of the change (issue #559). The open-delta regulator shares the
+within 1.0e-4 of the change (issue #559). The evidence is agreement with OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding; it says nothing about OpenDSS's physical series/common-winding representation. The open-delta regulator shares the
 regulating-winding equations, and its primitive (the two OpenDSS units summed)
 agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to
 the defaults, with a largest error of 15 mV on a 2.5 kV node.

@@ -72,7 +72,9 @@ The leakages are given at the 1:1 nominal ratio. The tap changes the turns of
 the coil on the regulated side, and that coil's impedance scales with the
 square of its turns, which cancels its
 $\textcolor{red}{(n^{\text{eff}}_x)}^2$ referral. A two-winding transformer
-whose regulated winding carries the tap refers its impedance the same way. For
+whose regulated winding carries the tap refers its impedance the same way. A
+physical series/common-winding representation, whose leakage changes with the
+turns in use, is a different model. For
 a variable ratio the constraint stays quadratic, since
 $\textcolor{red}{n^{\text{eff}}_x}$ multiplies only
 $\textcolor{blue}{V^{\text{to}}_x}$.

@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "a1547bb651880116091a1c314c9c9b2ef06d434bc88e0ee92954ee8c477f1a15",
+  "corpus_sha256": "b3c790f46b2d75cd47dbac3d2b3c032af7541061cf90b0f538ecc4de44310165",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -158,7 +158,7 @@
     },
     {
       "path": "docs/src/opf_transformers.md",
-      "sha256": "1b7c3fc578792607c6363f54f9c43798c94a52bafd499d6ad04d5f180e73e375"
+      "sha256": "4042790a904a404e336c192e1a0dc7f0e67d42a4bc45c8e257761eac9f42b2c2"
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
@@ -194,11 +194,11 @@
     },
     {
       "path": "docs/src/spec/transformer-admittance.md",
-      "sha256": "13e5fc22769911ceee8b4eac53fdc89517ad46869d21b2978dc45b855832da54"
+      "sha256": "14c74867d04fe956ea286f20a29e891a275dccaeed48184da6aac74b087b2c76"
     },
     {
       "path": "docs/src/transformer_models.md",
-      "sha256": "8cc499ebb2c8f61ff0847b7f34361052f3cc3ce65dfe1a6dbf61940a9b560169"
+      "sha256": "7e76d749f84a3a2e3e7adc143d287c20756aec44aac7a2bb992d8521e7a06a6b"
     },
     {
       "path": "docs/src/transformer_phase.md",
@@ -242,7 +242,7 @@
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "edd37a123727298323dd486df01db3e2caa9ed370d14379ad7a4c690d9e52fc6"
+      "sha256": "50c416fbfe07f4d2588990058db0a5057c9771d23816c4840c7135a87ffb2719"
     },
     {
       "path": "docs/src/verification/coverage.md",
@@ -430,7 +430,7 @@
     },
     {
       "path": "schemas/bundled-schema.toml",
-      "sha256": "bd3219a14e748e60fe877559579d541c8bdd403846d737e49c487231b50163e6"
+      "sha256": "189026f52f14d8acf60165786e79126a9e719cc10678435fb5fd40bc231efc30"
     },
     {
       "path": "schemas/executable-knowledge.schema.json",
@@ -750,7 +750,7 @@
     },
     {
       "path": "src/validation/schemas/draft_bmopf_schema.json",
-      "sha256": "3eff7afd167aa5895bb8c848627835badea153f6f0dcdbcee63b34cf8e1421f6"
+      "sha256": "76d00298370b6e13ab2fffa4b152b44a0683070202cebda2d237877c00447881"
     },
     {
       "path": "src/validation/solution.jl",

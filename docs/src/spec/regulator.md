@@ -85,7 +85,7 @@ becomes a decision variable.
 
 Across one winding spanning terminal pair $(p,q)$ on each side, the voltage and
 ampere-turn relations have the **same form** as the isolated single-phase transformer,
-with the combined leakage $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{n_{\text{eff}}}^2\textcolor{brown}{Z^{\text{to}}_x}$:
+with the combined leakage $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$, independent of the tap:
 
 ```math
 \textcolor{blue}{V^{\text{fr}}_{x,k}} - \textcolor{red}{n_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}_{x,k}} = \textcolor{brown}{Z_x}\,\textcolor{blue}{I_{x,\text{fr},k}},
@@ -97,9 +97,11 @@ where $\textcolor{blue}{V^{\sigma}_{x,k}}$ is phase-to-neutral (single-phase L-N
 line-to-line (open-delta, and single-phase L-L). A lossless ideal regulator collapses to
 $\textcolor{blue}{V^{\text{to}}}=\textcolor{red}{n_{\text{eff}}}^{-1}\textcolor{blue}{V^{\text{fr}}}$.
 
+The series fields are on the unit's 1:1 nominal base, independent of the tap. The tap changes the turns of the regulated winding, whose ohms scale with the square of the tap and cancel its $\textcolor{red}{n_{\text{eff}}}^2$ referral, so the source-referred series impedance is the same at every tap. This is how OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding, refers the impedance; the primitive agrees with that equivalent at taps 0.95 to 1.10 ([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)). OpenDSS also documents a physical series/common-winding (autotransformer) representation, whose leakage changes with the turns in use; this model does not claim to match it.
+
 The loss elements are two of the three in the transformer
 [loss equivalent circuit](transformer.md#The-loss-equivalent-circuit): the **series
-leakage** $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{n_{\text{eff}}}^2\textcolor{brown}{Z^{\text{to}}_x}$
+leakage** $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
 (from `r/x_series_from`, `r/x_series_to`) and the **no-load shunt**
 $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
 (from `g_no_load`, `b_no_load`). A regulator has **no** isolated secondary, so — unlike a
@@ -173,9 +175,10 @@ two line-to-line open-delta cores — given in closed form on the
 [Transformer primitive admittance](transformer-admittance.md#6.-Regulators) page.
 
 - The shared **regulating-winding** relation is stamped by
-  [`transformer.jl:_add_regulating_winding!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/transformer.jl); it writes the to-side leakage via
-  $\textcolor{blue}{I_{x,\text{to}}}$ so a free tap stays degree-2, and reduces to
-  $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{n_{\text{eff}}}^2\textcolor{brown}{Z^{\text{to}}_x}$ at nominal.
+  [`transformer.jl:_add_regulating_winding!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/transformer.jl); it stamps the
+  tap-independent $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$ on
+  $\textcolor{blue}{I_{x,\text{fr}}}$, so a free tap stays degree-2 (the tap multiplies
+  only $\textcolor{blue}{V^{\text{to}}}$).
 - **`single_phase_autotransformer`** (`_add_autotransformer!`) — one winding across the
   from/to pair, the no-load shunt on the from side, and the galvanic bond (an extra
   from-side current index) tying the shared reference terminals. Getting the shared-node

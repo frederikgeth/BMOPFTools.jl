@@ -271,9 +271,9 @@ Both regulator subtypes replace the nameplate ratio with the fixed-tap **effecti
 ratio** $\textcolor{red}{n^{\text{eff}}}$ from `tap_ratio` $\textcolor{red}{a}$ and
 `regulator_type`: $\textcolor{red}{n^{\text{eff}}}=1/\textcolor{red}{a}$ (Type B,
 default) or $\textcolor{red}{a}$ (Type A). Because an autotransformer is not galvanically
-isolated, the leakage is the autotransformer sum
-$\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+(\textcolor{red}{n^{\text{eff}}})^2\textcolor{brown}{Z^{\text{to}}_x}$
-and the no-load shunt sits on the **from** side.
+isolated, the no-load shunt sits on the **from** side. The leakage is
+$\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$,
+independent of the tap. The series fields are on the unit's 1:1 nominal base, independent of the tap. The tap changes the turns of the regulated winding, whose ohms scale with the square of the tap and cancel its $(\textcolor{red}{n^{\text{eff}}})^2$ referral, so the source-referred series impedance is the same at every tap. This is how OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding, refers the impedance; the primitive agrees with that equivalent at taps 0.95 to 1.10 ([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)). OpenDSS also documents a physical series/common-winding (autotransformer) representation, whose leakage changes with the turns in use; this model does not claim to match it.
 
 **`single_phase_autotransformer`.** Nodes
 $[\,t^{\text{ph}}_{\text{fr}},\,t^{\text{ph}}_{\text{to}},\,t^{n}_{\text{fr}},\,t^{n}_{\text{to}}\,]$,

@@ -391,8 +391,8 @@ changes the turns of the regulated coil, whose impedance scales with
 $1/n_\text{eff}^2$ and cancels its $n_\text{eff}^2$ referral. This is how
 OpenDSS refers a two-winding transformer tapped on its regulated winding, and
 the primitive admittance agrees with OpenDSS's at taps 0.95 to 1.10
-([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)). The
-no-load branch $Y_0$ sits across the **from** coil.
+([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)).
+OpenDSS also documents a physical series/common-winding (autotransformer) representation, whose leakage changes with the turns in use; the model does not claim to match that representation. The no-load branch $Y_0$ sits across the **from** coil.
 
 *The shared bushing.* The data model exposes the one physical reference
 bushing as two terminals, one on each bus. When both sides list a reference
