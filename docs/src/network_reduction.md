@@ -56,7 +56,7 @@ voltage-magnitude error over all covered bus-phases (kept and eliminated) and
 test loadings, relative to Ē. Opti-KRON uses the convex hull of the training
 samples. On the European LV feeder the 48 test loadings are the half-hour
 points of the 1,440 training minutes (minutes 15, 45, …); the
-[Opti-KRON validation](@ref opti-kron-validation) measures eliminated buses only on a
+[Opti-KRON validation](@ref opti-kron-replication) measures eliminated buses only on a
 different sample set, so its numbers differ.
 
 | Feeder | Strategy | Buses | Ybus nodes | Coverage | AC error / Ē | after lift |

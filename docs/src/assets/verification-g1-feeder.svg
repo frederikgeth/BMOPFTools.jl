@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 330" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="790" height="330" rx="8" fill="#ffffff"/>
+  <!-- phase conductors -->
+  <g stroke="#1f4e79" stroke-width="2" fill="none">
+    <path d="M72 70 H700 M72 100 H700 M72 130 H700"/>
+  </g>
+  <!-- neutral conductor -->
+  <path d="M120 175 H700" stroke="#b5651d" stroke-width="2" fill="none"/>
+  <!-- source -->
+  <circle cx="50" cy="100" r="22" fill="#eaf2fb" stroke="#1f4e79" stroke-width="2"/>
+  <text x="50" y="105" text-anchor="middle" fill="#1f4e79">~</text>
+  <text x="50" y="145" text-anchor="middle" fill="#333" font-size="12">230 V</text>
+  <!-- buses -->
+  <g fill="#333" text-anchor="middle" font-weight="bold">
+    <text x="120" y="40">sourcebus</text><text x="400" y="40">busm</text><text x="640" y="40">buse</text>
+  </g>
+  <g stroke="#999" stroke-dasharray="4 3" stroke-width="1" fill="none">
+    <rect x="100" y="52" width="40" height="138" rx="5"/>
+    <rect x="380" y="52" width="40" height="138" rx="5"/>
+    <rect x="620" y="52" width="40" height="138" rx="5"/>
+  </g>
+  <g fill="#1f4e79">
+    <circle cx="120" cy="70" r="4"/><circle cx="120" cy="100" r="4"/><circle cx="120" cy="130" r="4"/>
+    <circle cx="400" cy="70" r="4"/><circle cx="400" cy="100" r="4"/><circle cx="400" cy="130" r="4"/>
+    <circle cx="640" cy="70" r="4"/><circle cx="640" cy="100" r="4"/><circle cx="640" cy="130" r="4"/>
+  </g>
+  <g fill="#b5651d">
+    <circle cx="120" cy="175" r="4"/><circle cx="400" cy="175" r="4"/><circle cx="640" cy="175" r="4"/>
+  </g>
+  <!-- conductor labels -->
+  <g fill="#555" font-size="11">
+    <text x="704" y="66">a</text><text x="704" y="96">b</text><text x="704" y="126">c</text><text x="704" y="171">n</text>
+  </g>
+  <!-- line labels -->
+  <g fill="#555" font-size="11" text-anchor="middle">
+    <text x="260" y="60">l1: 4 wires, 0.4 + j0.15 Ω each</text>
+    <text x="520" y="60">l2: the same</text>
+  </g>
+  <!-- earth at the source neutral only -->
+  <g stroke="#333" stroke-width="2" fill="none">
+    <path d="M120 175 V205"/>
+    <path d="M104 205 H136 M109 211 H131 M114 217 H126"/>
+  </g>
+  <text x="120" y="236" text-anchor="middle" fill="#333" font-size="11">earthed here only</text>
+  <!-- der_m at busm -->
+  <rect x="345" y="210" width="110" height="34" rx="5" fill="#f4f4f4" stroke="#555" stroke-width="1.5"/>
+  <text x="400" y="225" text-anchor="middle" fill="#333" font-size="11">der_m, three-phase</text>
+  <text x="400" y="239" text-anchor="middle" fill="#555" font-size="11">cost −3, box 9 kW/phase</text>
+  <path d="M400 190 V210" stroke="#555" stroke-width="1.5"/>
+  <!-- der_e between phase a and neutral at buse -->
+  <path d="M672 70 H690 V110 M690 135 V175 H672" stroke="#2e7d32" stroke-width="2" fill="none"/>
+  <circle cx="690" cy="122" r="13" fill="#e8f5e9" stroke="#2e7d32" stroke-width="2"/>
+  <text x="690" y="127" text-anchor="middle" fill="#2e7d32" font-size="12">~</text>
+  <text x="690" y="206" text-anchor="middle" fill="#2e7d32" font-size="11">der_e, a–n</text>
+  <text x="690" y="220" text-anchor="middle" fill="#2e7d32" font-size="11">cost −1</text>
+  <!-- measured quantities at buse -->
+  <g stroke="#c62828" stroke-width="1.5" fill="none">
+    <path d="M610 74 V171"/>
+    <path d="M605 80 L610 72 L615 80 M605 165 L610 173 L615 165"/>
+  </g>
+  <rect x="508" y="107" width="96" height="17" fill="#ffffff"/>
+  <rect x="496" y="141" width="108" height="16" fill="#ffffff"/>
+  <text x="602" y="120" text-anchor="end" fill="#c62828" font-size="12">|V_an| ≤ 240 V</text>
+  <text x="602" y="153" text-anchor="end" fill="#c62828" font-size="11">the limit (vpn_max)</text>
+  <g stroke="#6a1b9a" stroke-width="1.5" fill="none" stroke-dasharray="5 3">
+    <path d="M690 70 H748 V292"/>
+    <path d="M520 296 H760"/>
+  </g>
+  <path d="M743 286 L748 294 L753 286" stroke="#6a1b9a" stroke-width="1.5" fill="none"/>
+  <text x="740" y="270" text-anchor="end" fill="#6a1b9a" font-size="12">|V_a| to earth</text>
+  <text x="520" y="290" fill="#6a1b9a" font-size="11">earth</text>
+  <text x="380" y="290" text-anchor="end" fill="#333" font-size="11">loads on every phase at busm and buse (not drawn)</text>
+</svg>
