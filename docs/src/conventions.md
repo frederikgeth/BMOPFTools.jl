@@ -501,19 +501,22 @@ grounding (the terminal's `v_dc` is fixed to 0, with a free earth-return current
 with the electrode floating to the ground-potential rise $i\,r$). Every connected DC
 network needs at least one connection to earth, else `E.INT.NO_DC_VOLTAGE_REFERENCE`
 fires: a grounding in either encoding, a terminal fixed by equal voltage bounds, or
-a one-terminal port of a `"V"` converter or of a `"droop"` converter without a dead
-band. A one-terminal load, source or `"P"` converter returns through earth but fixes
-a voltage only while it carries current; a network referenced only that way is
-reported as indeterminate (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid and make earth a
+a one-terminal port of a `"V"` converter. A network referenced only through other
+devices (a one-terminal load, source, `"P"` or `"droop"` converter, which fix a
+voltage only at some operating points) is reported as indeterminate
+(`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid and make earth a
 current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 **Converters are lossless** at this fidelity: a converter's DC-port power equals
 its AC active power, so a back-to-back SOP conserves power exactly and an MVDC tie
 loses only the $I^2 R$ of its DC line.
 
-**DC-voltage control (`dc_control`).** Like an AC network needs a slack/reference,
-an MVDC zone needs a converter that sets the DC voltage — otherwise `v_dc` is
-underdetermined. Mirroring HVDC/MVDC practice (master–slave and droop):
+**DC-voltage control (`dc_control`).** An MVDC zone normally has a converter that
+regulates the DC voltage, holding it when a power changes, much as an AC network has
+a slack. Regulation is not what makes `v_dc` determined: a resistive zone of
+constant-power devices can have a determined operating point without it, and
+whether the voltages to earth are fixed is a question of grounding and references.
+Mirroring HVDC/MVDC practice (master–slave and droop):
 - `"P"` (default) — constant power; the OPF dispatches the converter's power.
 - `"V"` — DC-voltage **master**: holds the pole-to-return $v_\text{dc}$ at
   `dc_v_set` (a fixed setpoint, like an AC source's `v_magnitude`); its AC power

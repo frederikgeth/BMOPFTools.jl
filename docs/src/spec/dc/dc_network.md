@@ -319,23 +319,25 @@ of voltage references) are shared with validation in
   are treated alike by the builder.
 - **Voltage reference per terminal group, with three outcomes.** The
   integrity check groups terminals by relations that tie their voltages
-  whatever the currents: conductors, exact pair bounds, and two-terminal ports
-  of `V` converters and sloped droop converters (`_dc_reference_groups`). A
-  group is anchored by a grounding (perfect or resistive, either encoding), a
-  terminal fixed by equal bounds, or a one-terminal `V` or sloped droop port. A
-  group with no anchor but with a relation that may supply one at some
-  operating point (a constant-power port not at zero power, or a droop
-  converter with a dead band) is indeterminate
-  (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`); a group with neither floats
-  (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A constant-power port at zero power
-  relates nothing, and a two-terminal constant-power device never ties groups.
-  A grounded return therefore does not reference a conductor tied to nothing
-  but itself. Earth connections, groundings and one-terminal ports of any
-  kind, joined by current paths (`_dc_current_groups`), are counted for
-  `I.DOM.DC_MULTIPOINT_GROUNDING`: earth is a current path between two or more
-  of them, and the earth current depends on the operating point. For a
-  resistive grounding the finding adds the loss the result omits. A droop
-  converter at a power limit has no slope either; the check does not see that.
+  whatever the currents: conductors, exact pair bounds and two-terminal `V`
+  converter ports (`_dc_reference_groups`). Its rule is strict: an error only
+  where topology proves floating, a warning wherever the answer depends on
+  the operating point. A group is anchored by an unconditional anchor: a
+  grounding (perfect or resistive, either encoding), a terminal fixed by equal
+  bounds, or a one-terminal `V` converter port. A group with no unconditional
+  anchor but with a device that could supply one at some operating point is
+  indeterminate (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Such devices are
+  constant-power ports, droop converters (flat in the dead band and at the
+  power limits), and zero-power ports through which a current can be forced
+  (U·I = 0 then holds U = 0). A group with neither floats
+  (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A zero-power port whose current
+  Kirchhoff's current law forces to zero (no other path joins its ends)
+  relates nothing. A grounded return therefore does not reference a conductor
+  tied to nothing but itself. Earth connections of any kind, joined by
+  current paths (`_dc_current_groups`), are counted for
+  `I.DOM.DC_MULTIPOINT_GROUNDING`: earth is a current path between two or
+  more of them, and the earth current depends on the operating point. For a
+  resistive grounding the finding adds the loss the result omits.
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
   `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
   terminal whose declared interval excludes zero is rejected when the model is

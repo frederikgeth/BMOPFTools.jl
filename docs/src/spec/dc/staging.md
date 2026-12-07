@@ -89,17 +89,26 @@ them to be resolved, not a rule that either wins.
    absent. One would do. BMOPFTools treats both alike, in the builder and in
    its reference check (#521).
 3. **Is a grounding required?** A network of one-terminal ports is referenced
-   to earth without any grounding object if one of the ports holds its
-   voltage at any current (a `V` converter, or a droop converter where its law
-   has a slope). A constant-power port fixes a voltage only while it carries
-   current, and never at zero power: two of them exchanging power through
-   earth are referenced, the same pair at zero power is not. BMOPFTools'
-   integrity check therefore has three outcomes per group of tied terminals:
-   anchored (a grounding, a terminal fixed by equal bounds, a one-terminal `V`
-   or sloped droop port), indeterminate where the reference depends on a
-   power port's current or a droop slope (a warning), and floating (an
-   error) (#521). The question for the text is which of these to state
-   normatively.
+   to earth without any grounding object if one of them holds its voltage at
+   any current, as a `V` converter does. Other ports reference it only at some
+   operating points:
+   - A constant-power port fixes its voltage only while it carries current.
+     Two such ports exchanging power through earth are referenced; the same
+     pair at zero power is not.
+   - A zero-power port holds zero voltage only while a current is forced
+     through it.
+   - A droop converter has flat sections in its dead band and at its power
+     limits.
+
+   BMOPFTools' integrity check therefore uses a strict rule per group of tied
+   terminals (#521):
+   - *anchored* only by groundings, terminals fixed by equal bounds and
+     one-terminal `V` ports;
+   - *floating* (an error) only where topology alone proves it;
+   - *indeterminate* (a warning) wherever the answer depends on the operating
+     point.
+
+   The question for the text is which of these to state normatively.
 4. **Multipoint grounding** is a valid configuration with an earth current
    path; the current itself depends on the operating point and can be
    zero. BMOPFTools reports it for information

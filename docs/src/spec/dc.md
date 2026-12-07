@@ -94,9 +94,9 @@ grounding ($v^{\text{dc}}=0$ with a free earth current); `r > 0` is grounding th
 a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$ from the
 node. Each group of tied DC terminals needs a voltage reference: a grounding,
 a `perfectly_grounded_terminals` entry, a terminal fixed by equal bounds, or a
-one-terminal port of a `V` converter or a droop converter without a dead band
-(`E.INT.NO_DC_VOLTAGE_REFERENCE`). A reference that depends on a constant-power
-port's current or a droop slope is indeterminate
+one-terminal port of a `V` converter (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A
+reference that depends on a constant-power port's current or a droop slope is
+indeterminate
 (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid;
 earth is then a current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 

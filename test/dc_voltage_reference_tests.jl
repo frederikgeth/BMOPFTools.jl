@@ -170,11 +170,13 @@ end
         @test r["termination_status"] in _DCR_SOLVED
         @test r["dc_bus"]["B"]["p"]["v_dc"] ≈ _dcr_high_root(800.0, 1.0, 8000.0) rtol=_DCR_RTOL_V
 
-        # A droop converter on a one-terminal port anchors too: its law is in
-        # the port voltage to earth.
+        # A droop converter on a one-terminal port may reference the network,
+        # depending on its slope at the operating point: indeterminate.
         net["ibr"]["c1"]["dc_control"] = "droop"
         net["ibr"]["c1"]["dc_droop"] = 0.01
-        @test !_dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        @test _dcr_has(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE")
     end
 
     @testset "a constant-power earth-return port is not a voltage anchor" begin
@@ -233,19 +235,58 @@ end
         @test h.detail["depends_on"] == ["dc_load 'lx'"]
     end
 
-    @testset "a droop converter anchors only where its law has a slope" begin
+    @testset "a droop converter is never an unconditional anchor" begin
+        maybe = "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"
+        # The law is flat at its power limits: with p_min = 0 it has a plateau
+        # at 0 W below the voltage where the slope reaches it, on which the
+        # voltage is free. No dead band, positive slope, still conditional.
         net = _dcr_net()
         net["dc_bus"]["A"] = _dcr_single()
         net["ibr"]["c1"] = _dcr_converter(1, "A", ["p"]; dc_control="droop",
-            dc_v_set=800.0, dc_droop=0.01)
-        @test !any(x -> x.code in ("E.INT.NO_DC_VOLTAGE_REFERENCE",
-            "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"), _dcr_findings(net))
-        # With a dead band the law is flat around its reference: indeterminate.
+            dc_v_set=800.0, dc_droop=0.01, p_min=[0.0], p_max=[8000.0])
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        h = only(_dcr_hits(f, maybe))
+        @test h.detail["depends_on"] == ["ibr 'c1'"]
+        # With a dead band the law is also flat around its reference.
         net["ibr"]["c1"]["dc_deadband"] = 10.0
+        @test only(_dcr_hits(_dcr_findings(net), maybe)).detail["depends_on"] == ["ibr 'c1'"]
+    end
+
+    @testset "zero-power ports: a forced current makes them conditional" begin
+        # A V converter holds 120 V across A.p-A.m; a 2 ohm pole conductor
+        # feeds a 1 kW load across B.p-B.m; the returns A.m and B.m are not
+        # joined by a conductor but each has a 0 W earth-return load. KCL
+        # forces the return current through both, so U*I = 0 holds them at
+        # 0 V: I = 10 A, U_B = 120 - 2*10 = 100 V, and 100 V * 10 A = 1 kW.
+        net = _dcr_net()
+        net["dc_bus"]["A"] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [120.0, 0.0]))
+        net["dc_bus"]["B"] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [100.0, 0.0]))
+        net["dc_branch"]["ln"] = Dict{String,Any}("dc_bus_from" => "A", "dc_bus_to" => "B",
+            "terminal_map_from" => ["p"], "terminal_map_to" => ["p"], "r" => [2.0])
+        net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "B", "terminal_map" => ["p", "m"],
+            "p" => 1000.0)
+        for b in ("A", "B")
+            net["dc_load"]["z$b"] = Dict{String,Any}("dc_bus" => b, "terminal_map" => ["m"],
+                "p" => 0.0)
+        end
+        net["ibr"]["c1"] = _dcr_converter(1, "A", ["p", "m"]; dc_control="V", dc_v_set=120.0)
         f = _dcr_findings(net)
         @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
         h = only(_dcr_hits(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"))
-        @test h.detail["depends_on"] == ["ibr 'c1'"]
+        @test h.detail["depends_on"] == ["dc_load 'ld'", "dc_load 'zA'", "dc_load 'zB'"]
+        r = solve_pf(net; solver_options=("print_level" => 0,))
+        @test r["termination_status"] in _DCR_SOLVED
+        # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
+        rtol_default = 1e-6
+        @test r["dc_branch"]["ln"]["1"]["i_dc"] ≈ 10.0 rtol=rtol_default
+        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 120.0 rtol=rtol_default
+        @test r["dc_bus"]["B"]["p"]["v_dc"] - r["dc_bus"]["B"]["m"]["v_dc"] ≈ 100.0 rtol=rtol_default
+        # Boundary: with one return port only, nothing else joins earth, so
+        # KCL forces its current to zero and it relates nothing: floating.
+        delete!(net["dc_load"], "zB")
+        @test BMOPFTools._dc_current_forced_zero(net, "dc_load 'zA'")
+        @test _dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
     end
 
     @testset "power exchanged through earth: indeterminate, not floating" begin

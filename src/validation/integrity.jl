@@ -217,19 +217,20 @@ function integrity_check(net::Dict{String,Any},
                     :network, nothing,
                     "DC terminals $(join(names, ", ")) are tied to each other but to " *
                     "nothing that fixes or could fix a voltage to earth (no grounding, " *
-                    "no voltage fixed by equal v_dc_min and v_dc_max, no V or droop " *
-                    "converter port to earth, and no constant-power port at nonzero " *
-                    "power), so their voltages to earth float.",
+                    "no voltage fixed by equal v_dc_min and v_dc_max, no V converter " *
+                    "port to earth, and no power port or droop converter that could " *
+                    "relate them to one), so their voltages to earth float.",
                     Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
             else
                 push!(findings, Finding(WARNING, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE",
                     :integrity, :network, nothing,
                     "DC terminals $(join(names, ", ")) have no grounding, fixed voltage " *
-                    "or voltage-fixing converter port to earth. Their voltages to earth " *
-                    "can only be fixed through $(join(group.depends_on, ", ")): a " *
-                    "constant-power port fixes a voltage only while it carries current, " *
-                    "and a droop converter only where its law has a slope (not in its " *
-                    "dead band or at a power limit). Whether they do depends on the " *
+                    "or V converter port to earth. Their voltages to earth can only be " *
+                    "fixed through $(join(group.depends_on, ", ")): a constant-power " *
+                    "port (U·I = P) fixes a voltage only while it carries current, and " *
+                    "at zero power it holds U = 0 only if a current is forced through " *
+                    "it; a droop converter does only where its law has a slope (not in " *
+                    "its dead band or at a power limit). Whether they do depends on the " *
                     "operating point; ground the network or add a voltage master if " *
                     "the reference is meant to be certain.",
                     Dict{String,Any}("dc_buses" => group_buses, "terminals" => names,

@@ -149,33 +149,64 @@ _dc_all_zero(x) = x isa AbstractVector && !isempty(x) &&
     all(v -> v isa Real && v == 0, x)
 
 # How a device port relates its voltage to the rest of the network, for the
-# reference check: `:fixes` (it states the port voltage whatever its current:
-# a V converter, or a droop converter whose law has a slope at its reference),
-# `:depends` (it constrains the voltage only through its power or a droop slope
-# that may be zero at the operating point), or `:none` (zero power by data: a
-# constant-power port at P = 0 carries no current and states nothing).
+# reference check: `:fixes` (a V converter: it states its port voltage whatever
+# its current), `:zero` (a constant-power port at zero power by data: U·I = 0,
+# which relates its voltage only if a current is forced through it), or
+# `:depends` (everything else: a constant-power port, or a droop converter,
+# whose law has flat sections in its dead band and at its power limits).
 function _dc_port_voltage_role(family, obj)
     if family == "ibr"
         mode = get(obj, "dc_control", "P")
         mode == "V" && return :fixes
-        if mode == "droop"
-            k = get(obj, "dc_droop", 0.0); band = get(obj, "dc_deadband", 0.0)
-            sloped = k isa Real && k > 0 && isfinite(k) && band isa Real && band <= 0
-            return sloped ? :fixes : :depends
-        end
+        mode == "droop" && return :depends
         return _dc_all_zero(get(obj, "p_min", nothing)) &&
-               _dc_all_zero(get(obj, "p_max", nothing)) ? :none : :depends
+               _dc_all_zero(get(obj, "p_max", nothing)) ? :zero : :depends
     elseif family == "dc_load"
         p = get(obj, "p", nothing)
-        return p isa Real && p == 0 ? :none : :depends
+        return p isa Real && p == 0 ? :zero : :depends
     else   # dc_source: bounded by p_min/p_max, else fixed at p
         lo = get(obj, "p_min", nothing); hi = get(obj, "p_max", nothing)
         if lo !== nothing || hi !== nothing
-            return lo isa Real && hi isa Real && lo == 0 && hi == 0 ? :none : :depends
+            return lo isa Real && hi isa Real && lo == 0 && hi == 0 ? :zero : :depends
         end
         p = get(obj, "p", nothing)
-        return p isa Real && p == 0 ? :none : :depends
+        return p isa Real && p == 0 ? :zero : :depends
     end
+end
+
+# The two ends of a device port as a current-path edge: its terminals, or its
+# terminal and earth for a one-terminal port.
+_dc_port_edge(nodes) = length(nodes) == 1 ? (nodes[1], _DC_EARTH) : (nodes[1], nodes[2])
+
+"""
+    _dc_current_forced_zero(net, owner) -> Bool
+
+Whether Kirchhoff's current law forces the current of device port `owner` to
+zero: no other current path joins its two ends (earth counting as one node,
+joined to grounded terminals and to one-terminal ports). Such a port is a
+bridge in the network of current paths.
+"""
+function _dc_current_forced_zero(net::Dict{String,Any}, owner::String)
+    known = _dc_known_terminals(net)
+    ds = _DisjointSets{Tuple{String,String}}()
+    join!(x, y) = ((x == _DC_EARTH || x in known) && (y == _DC_EARTH || y in known)) &&
+        _ds_union!(ds, x, y)
+    for (_, br) in get(net, "dc_branch", Dict())
+        br isa AbstractDict || continue
+        for (_, x, y, _) in _dc_branch_conductors(br)
+            join!(x, y)
+        end
+    end
+    for c in _dc_earth_connections(net)
+        c.kind in (:perfect_grounding, :resistive_grounding) && join!(c.node, _DC_EARTH)
+    end
+    ends = nothing
+    for (o, _, _, b, tm) in _dc_device_ports(net)
+        e = _dc_port_edge([(b, t) for t in tm])
+        o == owner ? (ends = e) : join!(e...)
+    end
+    ends === nothing && return true
+    !_ds_same(ds, ends[1], ends[2])
 end
 
 """
@@ -219,30 +250,33 @@ const _DCReferenceGroup = NamedTuple{(:terminals, :status, :depends_on),
     _dc_reference_groups(net) -> Vector{NamedTuple}
 
 Whether each group of DC terminals has its voltages to earth determined, as
-`(terminals, status, depends_on)`. Terminals are grouped by the relations that
-tie their voltages whatever the currents: `dc_branch` conductors (Ohm's law),
-exact voltage-pair bounds, and two-terminal ports that fix their voltage (`V`
-converters, droop converters with a slope at their reference). `status` is
+`(terminals, status, depends_on)`. The rule is strict: a group floats only
+where topology alone proves it, and every case that depends on the operating
+point is indeterminate.
 
-- `:anchored`: a terminal of the group has a voltage to earth that holds at any
-  current: a grounding (perfect or resistive, `_dc_grounded_terminals` and
-  `dc_grounding` with `r > 0`), a terminal fixed by equal `v_dc_min` and
-  `v_dc_max` (`_dc_fixed_terminals`), or a one-terminal port that fixes its
-  voltage;
-- `:indeterminate`: no such anchor, but a relation that may supply one
-  depending on the operating point: a constant-power port not at zero power, or
-  a droop converter with a dead band or no slope, either on a one-terminal port
-  (to earth) or on a two-terminal port to a group that may be anchored. Whether
-  it does depends on its current or slope at the solution. `depends_on` names
-  those devices;
+Terminals are grouped by the relations that tie their voltages whatever the
+currents: `dc_branch` conductors (Ohm's law), exact voltage-pair bounds, and
+two-terminal ports of `V` converters. `status` is
+
+- `:anchored`: the group holds an unconditional anchor, a voltage to earth that
+  holds at any current: a grounding (perfect or resistive,
+  `_dc_grounded_terminals` and `dc_grounding` with `r > 0`), a terminal fixed by
+  equal `v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`), or a one-terminal
+  port of a `V` converter;
+- `:indeterminate`: no unconditional anchor, but a device whose voltage
+  relation could constrain the group at some operating point, on a one-terminal
+  port (to earth) or on a two-terminal port to a group that may be anchored.
+  These are constant-power ports (U·I = P fixes U only while a current flows;
+  at P = 0 it also allows U = 0 with a current) and droop converters (whose law
+  is flat in its dead band and at its power limits). `depends_on` names them;
 - `:floating`: neither. Every equation of the group contains only differences
   of its own voltages, so adding a constant to all of them changes nothing.
 
-Groups without an anchor that a conditional relation joins are returned as one
-entry. A constant-power port at zero power (by data) relates nothing: its current is
-zero. Converter modes on two-terminal ports never anchor; they fix or relate a
-difference. Only groups touched by a conductor or a device port are returned;
-groups and the list are sorted.
+A port at zero power by data whose current Kirchhoff's current law forces to
+zero (`_dc_current_forced_zero`: no other current path joins its ends) relates
+nothing. Groups without an anchor that a conditional relation joins are
+returned as one entry. Only groups touched by a conductor or a device port are
+returned; groups and the list are sorted.
 """
 function _dc_reference_groups(net::Dict{String,Any})
     known = _dc_known_terminals(net)
@@ -270,7 +304,9 @@ function _dc_reference_groups(net::Dict{String,Any})
         all(in(known), nodes) || continue
         union!(touched, nodes)
         role = _dc_port_voltage_role(family, obj)
-        role == :none && continue
+        # U·I = 0 relates nothing when KCL forces I = 0; otherwise it allows
+        # U = 0 with a current, which depends on the operating point.
+        role == :zero && (_dc_current_forced_zero(net, owner) ? continue : (role = :depends))
         if length(nodes) == 1
             role == :fixes ? push!(anchors, nodes[1]) :
                 push!(get!(maybe_anchor, nodes[1], String[]), owner)

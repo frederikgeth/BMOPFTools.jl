@@ -8,8 +8,11 @@
 # Issue #559 states the regulator series-field convention (OpenDSS's tapped-base
 # rule, the equivalent tapped on the regulated winding) in the regulator descriptions; description
 # text only, validation rules are unchanged.
+# Issue #521 separates DC voltage regulation from the existence of an operating
+# point in the ibr.dc_control description; description text only, validation
+# rules are unchanged.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "6cb40b4ac5395da693a4494cadd3c8b6054ae795a57217ded554840961a18ede"
+sha256 = "25b0bc7f98b288e64f424b6eb923bfa6c6222230da06f3a7f983bef8bdca802c"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"

@@ -8,12 +8,13 @@ Initial General release candidate. Registration has not yet been requested.
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps
   (`perfectly_grounded_terminals`, perfect and resistive `dc_grounding`,
-  terminals fixed by equal bounds, one-terminal ports of `V` converters and
-  droop converters without a dead band), so it no longer fires on networks
+  terminals fixed by equal bounds, one-terminal ports of `V` converters) and
+  fires only where topology proves floating, so it no longer fires on networks
   referenced without a `dc_grounding` object, and now fires on a conductor
   that only shares buses with a grounded one. New
   `W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE` reports groups whose reference
-  depends on a constant-power port's current or a droop slope.
+  depends on the operating point (constant-power ports, droop converters,
+  zero-power ports carrying a forced current).
   `W.DOM.DC_MULTIPOINT_GROUNDING` is replaced by
   `I.DOM.DC_MULTIPOINT_GROUNDING` (a valid configuration with earth current),
   and `E.INT.DC_NO_VOLTAGE_CONTROL` by `W.INT.DC_NO_VOLTAGE_REGULATION` (a

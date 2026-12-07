@@ -587,7 +587,7 @@
                     },
                     "dc_control": {
                         "$ref": "#/$defs/dc_control_type",
-                        "description": "DC-side control mode for a dc_bus-coupled converter: P (constant power, default), V (DC-voltage master holding dc_v_set), or droop (saturated V-P droop). Each connected DC island needs at least one V or droop converter, else the DC voltage is underdetermined."
+                        "description": "DC-side control mode for a dc_bus-coupled converter: P (constant power, default), V (DC-voltage master holding dc_v_set), or droop (saturated V-P droop). Only V and droop regulate the DC voltage, holding it when a power changes. Regulation is not required for an operating point: a resistive DC network of constant-power devices can still determine its voltages, through the conductor losses. Whether the voltages to earth are determined is a separate question, of grounding and references."
                     },
                     "dc_v_set": {
                         "type": "number",
