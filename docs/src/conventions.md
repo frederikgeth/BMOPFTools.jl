@@ -501,9 +501,10 @@ grounding (the terminal's `v_dc` is fixed to 0, with a free earth-return current
 with the electrode floating to the ground-potential rise $i\,r$). Every connected DC
 network needs at least one connection to earth, else `E.INT.NO_DC_VOLTAGE_REFERENCE`
 fires: a grounding in either encoding, a terminal fixed by equal voltage bounds, or
-a one-terminal port of a `"V"` or `"droop"` converter. A one-terminal load, source
-or `"P"` converter returns through earth but does not count: at zero current it
-leaves the voltage free. Two or more earth connections are valid and make earth a
+a one-terminal port of a `"V"` converter or of a `"droop"` converter without a dead
+band. A one-terminal load, source or `"P"` converter returns through earth but fixes
+a voltage only while it carries current; a network referenced only that way is
+reported as indeterminate (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid and make earth a
 current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 **Converters are lossless** at this fidelity: a converter's DC-port power equals

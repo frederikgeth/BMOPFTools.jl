@@ -326,13 +326,13 @@ function _check_dc_network(net, findings, n_checks)
     # information, with the earth connections the OPF builder stamps.
     if !isempty(dc_buses)
         connections = _dc_earth_connections(net)
-        for group in _dc_terminal_groups(net)
-            members = Set(group.terminals)
+        for terminals in _dc_current_groups(net)
+            members = Set(terminals)
             inside = [c for c in connections if c.node in members]
             nodes = unique(c.node for c in inside)
             length(nodes) > 1 || continue
             resistive = any(c -> c.kind == :resistive_grounding, inside)
-            group_buses = sort!(unique(first.(group.terminals)))
+            group_buses = sort!(unique(first.(terminals)))
             push!(findings, Finding(INFO, "I.DOM.DC_MULTIPOINT_GROUNDING",
                 :domain_rules, :network, nothing,
                 "DC terminals tied together on dc_bus(es) $(join(group_buses, ", ")) are " *

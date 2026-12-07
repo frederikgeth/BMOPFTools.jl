@@ -75,7 +75,8 @@ Every connection of a DC terminal to earth that the OPF builder stamps, each as
   second side the builder takes as earth.
 
 Any kind is a path to earth, and one per group of tied terminals is what makes
-its voltages to earth determined (`_dc_terminal_groups`). The list is in
+its voltages to earth determined (`_dc_reference_groups`, which counts only
+the groundings among them as unconditional anchors). The list is in
 a fixed order: by kind, then by owner.
 """
 function _dc_earth_connections(net::Dict{String,Any})
@@ -128,139 +129,205 @@ function _dc_networks(net::Dict{String,Any})
     sort!([sort!(g) for g in values(groups)]; by=first)
 end
 
-const _DCTerminalGroup = NamedTuple{(:terminals, :anchored),
-    Tuple{Vector{Tuple{String,String}},Bool}}
+# Every DC device port as (owner, family, object, dc_bus, terminals).
+function _dc_device_ports(net)
+    out = Tuple{String,String,Any,String,Vector{String}}[]
+    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
+                            ("dc_source", "terminal_map"))
+        objects = get(net, family, Dict())
+        for id in sort!(collect(String.(keys(objects))))
+            obj = objects[id]; obj isa AbstractDict || continue
+            b = _bus_id(get(obj, "dc_bus", "")); isempty(b) && continue
+            tm = _terminal_list(get(obj, field, String[]))
+            isempty(tm) || push!(out, ("$family '$id'", family, obj, b, tm))
+        end
+    end
+    out
+end
+
+_dc_all_zero(x) = x isa AbstractVector && !isempty(x) &&
+    all(v -> v isa Real && v == 0, x)
+
+# How a device port relates its voltage to the rest of the network, for the
+# reference check: `:fixes` (it states the port voltage whatever its current:
+# a V converter, or a droop converter whose law has a slope at its reference),
+# `:depends` (it constrains the voltage only through its power or a droop slope
+# that may be zero at the operating point), or `:none` (zero power by data: a
+# constant-power port at P = 0 carries no current and states nothing).
+function _dc_port_voltage_role(family, obj)
+    if family == "ibr"
+        mode = get(obj, "dc_control", "P")
+        mode == "V" && return :fixes
+        if mode == "droop"
+            k = get(obj, "dc_droop", 0.0); band = get(obj, "dc_deadband", 0.0)
+            sloped = k isa Real && k > 0 && isfinite(k) && band isa Real && band <= 0
+            return sloped ? :fixes : :depends
+        end
+        return _dc_all_zero(get(obj, "p_min", nothing)) &&
+               _dc_all_zero(get(obj, "p_max", nothing)) ? :none : :depends
+    elseif family == "dc_load"
+        p = get(obj, "p", nothing)
+        return p isa Real && p == 0 ? :none : :depends
+    else   # dc_source: bounded by p_min/p_max, else fixed at p
+        lo = get(obj, "p_min", nothing); hi = get(obj, "p_max", nothing)
+        if lo !== nothing || hi !== nothing
+            return lo isa Real && hi isa Real && lo == 0 && hi == 0 ? :none : :depends
+        end
+        p = get(obj, "p", nothing)
+        return p isa Real && p == 0 ? :none : :depends
+    end
+end
 
 """
-    _dc_terminal_groups(net) -> Vector{NamedTuple}
+    _dc_current_groups(net) -> Vector{Vector{(dc_bus, terminal)}}
 
-The DC terminals grouped by the relations that tie their voltages together,
-each group as `(terminals, anchored)`. Two terminals are in one group when a
-chain of these joins them:
-
-- a `dc_branch` conductor (resistive or ideal) between its two ends;
-- a two-terminal port of a converter, `dc_load` or `dc_source`, across its
-  terminals (the port equation contains their difference);
-- an exact voltage-pair bound (`_dc_exact_pair_references`).
-
-Earth is not a member: two groups that both touch earth stay two groups, so
-that the earth connections of each group can be counted on their own
-(`I.DOM.DC_MULTIPOINT_GROUNDING`). A group is `anchored` when one of its
-terminals carries a relation to earth that holds its voltage even at zero
-current (`_dc_voltage_anchors`).
-
-Only groups that a conductor or a device port touches are returned; a
-declared terminal with nothing attached is in no group. Groups are sorted, and so is the list.
+DC terminals grouped by current paths: `dc_branch` conductors and device
+ports across their terminals. Earth is not a member, so two groups that both
+touch earth stay two groups. Used to count the earth connections of one
+group (`I.DOM.DC_MULTIPOINT_GROUNDING`): earth is a current path between two
+earth connections only if the network joins them. Groups with no conductor
+or port are omitted; groups and the list are sorted.
 """
-function _dc_terminal_groups(net::Dict{String,Any})
+function _dc_current_groups(net::Dict{String,Any})
     known = _dc_known_terminals(net)
     ds = _DisjointSets{Tuple{String,String}}()
     link!(x, y) = (x in known && y in known) && _ds_union!(ds, x, y)
-    touch!(x) = x in known && _ds_find!(ds, x)
     for (_, br) in get(net, "dc_branch", Dict())
         br isa AbstractDict || continue
         for (_, x, y, _) in _dc_branch_conductors(br)
             link!(x, y)
         end
     end
-    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
-                            ("dc_source", "terminal_map"))
-        for (_, obj) in get(net, family, Dict())
-            obj isa AbstractDict || continue
-            b = _bus_id(get(obj, "dc_bus", "")); isempty(b) && continue
-            nodes = [(b, t) for t in _terminal_list(get(obj, field, String[]))]
-            foreach(touch!, nodes)
-            for k in 2:length(nodes)
-                link!(nodes[1], nodes[k])
-            end
+    for (_, _, _, b, tm) in _dc_device_ports(net)
+        nodes = [(b, t) for t in tm if (b, t) in known]
+        foreach(x -> _ds_find!(ds, x), nodes)
+        for k in 2:length(nodes)
+            link!(nodes[1], nodes[k])
         end
     end
-    for ref in _dc_exact_pair_references(net)
-        link!(ref.from, ref.to)
-    end
-    foreach(c -> touch!(c.node), _dc_earth_connections(net))
-    anchors = _dc_voltage_anchors(net)
     groups = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
     for x in collect(_ds_nodes(ds))
         push!(get!(groups, _ds_find!(ds, x), Tuple{String,String}[]), x)
     end
-    # Terminals touched only by groundings, fixed voltages or pair bounds, with
-    # no conductor or port, are not a network of interest.
-    out = _DCTerminalGroup[]
-    for g in values(groups)
-        sort!(g)
-        any(x -> _dc_terminal_has_device(net, x), g) || continue
-        push!(out, (terminals=g, anchored=any(in(anchors), g)))
-    end
-    sort!(out; by=g -> first(g.terminals))
+    sort!([sort!(g) for g in values(groups)]; by=first)
 end
 
-# Whether a conductor or a device port touches DC terminal `x`.
-function _dc_terminal_has_device(net, x)
+const _DCReferenceGroup = NamedTuple{(:terminals, :status, :depends_on),
+    Tuple{Vector{Tuple{String,String}},Symbol,Vector{String}}}
+
+"""
+    _dc_reference_groups(net) -> Vector{NamedTuple}
+
+Whether each group of DC terminals has its voltages to earth determined, as
+`(terminals, status, depends_on)`. Terminals are grouped by the relations that
+tie their voltages whatever the currents: `dc_branch` conductors (Ohm's law),
+exact voltage-pair bounds, and two-terminal ports that fix their voltage (`V`
+converters, droop converters with a slope at their reference). `status` is
+
+- `:anchored`: a terminal of the group has a voltage to earth that holds at any
+  current: a grounding (perfect or resistive, `_dc_grounded_terminals` and
+  `dc_grounding` with `r > 0`), a terminal fixed by equal `v_dc_min` and
+  `v_dc_max` (`_dc_fixed_terminals`), or a one-terminal port that fixes its
+  voltage;
+- `:indeterminate`: no such anchor, but a relation that may supply one
+  depending on the operating point: a constant-power port not at zero power, or
+  a droop converter with a dead band or no slope, either on a one-terminal port
+  (to earth) or on a two-terminal port to a group that may be anchored. Whether
+  it does depends on its current or slope at the solution. `depends_on` names
+  those devices;
+- `:floating`: neither. Every equation of the group contains only differences
+  of its own voltages, so adding a constant to all of them changes nothing.
+
+Groups without an anchor that a conditional relation joins are returned as one
+entry. A constant-power port at zero power (by data) relates nothing: its current is
+zero. Converter modes on two-terminal ports never anchor; they fix or relate a
+difference. Only groups touched by a conductor or a device port are returned;
+groups and the list are sorted.
+"""
+function _dc_reference_groups(net::Dict{String,Any})
+    known = _dc_known_terminals(net)
+    sure = _DisjointSets{Tuple{String,String}}()       # relations that always hold
+    link!(ds, x, y) = (x in known && y in known) && _ds_union!(ds, x, y)
+    touched = Set{Tuple{String,String}}()
     for (_, br) in get(net, "dc_branch", Dict())
         br isa AbstractDict || continue
-        any(c -> c[2] == x || c[3] == x, _dc_branch_conductors(br)) && return true
-    end
-    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
-                            ("dc_source", "terminal_map"))
-        for (_, obj) in get(net, family, Dict())
-            obj isa AbstractDict || continue
-            _bus_id(get(obj, "dc_bus", "")) == x[1] &&
-                x[2] in _terminal_list(get(obj, field, String[])) && return true
+        for (_, x, y, _) in _dc_branch_conductors(br)
+            link!(sure, x, y)
+            (x in known && y in known) && push!(touched, x, y)
         end
     end
-    false
-end
-
-"""
-    _dc_voltage_anchors(net) -> Set{(dc_bus, terminal)}
-
-DC terminals whose voltage to earth the case holds by a relation that does not
-depend on the current through it:
-
-- a grounding, perfect (`v = 0`) or resistive (`v = r·i`, which fixes `v` once
-  KCL fixes `i`, including `v = 0` at zero current);
-- a voltage fixed by equal `v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`);
-- the terminal of a one-terminal port of a converter in mode `V` (port voltage
-  to earth = setpoint) or `droop` (a law in the port voltage to earth).
-
-A one-terminal port at constant power (a `P`-mode converter, a `dc_load`, a
-`dc_source`) is an earth connection (`_dc_earth_connections`) but not an
-anchor: its equation `U·I = P` leaves `U` free when the current is zero, which
-KCL forces when no other earth path exists, and always when `P = 0`. Such a
-port can still determine the voltage in particular cases (two of them at
-nonzero power exchanging current through earth); the check does not try to
-recognize those, so it may report a group that is referenced only that way.
-"""
-function _dc_voltage_anchors(net::Dict{String,Any})
-    anchors = Set{Tuple{String,String}}()
+    for ref in _dc_exact_pair_references(net)
+        link!(sure, ref.from, ref.to)
+    end
+    anchors = Set{Tuple{String,String}}(keys(_dc_fixed_terminals(net)))
     for c in _dc_earth_connections(net)
         c.kind in (:perfect_grounding, :resistive_grounding) && push!(anchors, c.node)
     end
-    union!(anchors, keys(_dc_fixed_terminals(net)))
-    for (_, inv) in get(net, "ibr", Dict())
-        inv isa AbstractDict || continue
-        get(inv, "dc_control", "P") in ("V", "droop") || continue
-        b = _bus_id(get(inv, "dc_bus", "")); isempty(b) && continue
-        tm = _terminal_list(get(inv, "dc_terminal_map", String[]))
-        length(tm) == 1 && push!(anchors, (b, tm[1]))
+    maybe_anchor = Dict{Tuple{String,String},Vector{String}}()   # node => owners
+    maybe_links = Tuple{Tuple{String,String},Tuple{String,String},String}[]
+    for (owner, family, obj, b, tm) in _dc_device_ports(net)
+        nodes = [(b, t) for t in tm]
+        all(in(known), nodes) || continue
+        union!(touched, nodes)
+        role = _dc_port_voltage_role(family, obj)
+        role == :none && continue
+        if length(nodes) == 1
+            role == :fixes ? push!(anchors, nodes[1]) :
+                push!(get!(maybe_anchor, nodes[1], String[]), owner)
+        else
+            for k in 2:length(nodes)
+                role == :fixes ? link!(sure, nodes[1], nodes[k]) :
+                    push!(maybe_links, (nodes[1], nodes[k], owner))
+            end
+        end
     end
-    anchors
+    foreach(x -> _ds_find!(sure, x), touched)
+    groups = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
+    for x in touched
+        push!(get!(groups, _ds_find!(sure, x), Tuple{String,String}[]), x)
+    end
+    # Groups that could be anchored once the operating-point-dependent relations
+    # are allowed: join over the conditional links, and mark a joined group
+    # reachable when it holds an anchor or a conditional anchor.
+    maybe = _DisjointSets{Tuple{String,String}}()
+    for x in touched
+        _ds_union!(maybe, x, _ds_find!(sure, x))
+    end
+    for (x, y, _) in maybe_links
+        _ds_union!(maybe, x, y)
+    end
+    reach = Set(_ds_find!(maybe, x) for x in touched
+                if x in anchors || haskey(maybe_anchor, x))
+    out = _DCReferenceGroup[]
+    # Non-anchored groups that share a conditional link are reported together.
+    pending = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
+    for g in values(groups)
+        if any(in(anchors), g)
+            push!(out, (terminals=sort!(g), status=:anchored, depends_on=String[]))
+        else
+            append!(get!(pending, _ds_find!(maybe, g[1]), Tuple{String,String}[]), g)
+        end
+    end
+    for (root, g) in pending
+        sort!(g)
+        if root in reach
+            owners = String[]
+            for (x, owns) in maybe_anchor
+                _ds_find!(maybe, x) == root && append!(owners, owns)
+            end
+            # Only links between groups of tied terminals can carry a reference.
+            for (x, y, owner) in maybe_links
+                _ds_find!(maybe, x) == root && _ds_find!(sure, x) != _ds_find!(sure, y) &&
+                    push!(owners, owner)
+            end
+            push!(out, (terminals=g, status=:indeterminate,
+                        depends_on=sort!(unique(owners))))
+        else
+            push!(out, (terminals=g, status=:floating, depends_on=String[]))
+        end
+    end
+    sort!(out; by=g -> first(g.terminals))
 end
-
-"""
-    _dc_floating_groups(net) -> Vector{Vector{(dc_bus, terminal)}}
-
-Terminal groups (`_dc_terminal_groups`) that are not anchored. Every equation
-of such a group contains only differences of its own terminal voltages, so
-adding a constant to all of them changes nothing and their voltages to earth
-float, whatever the rest of its buses is tied to. Converter modes do not
-enter: a `V` converter on a two-terminal port fixes a difference, not a
-voltage to earth. The integrity check reports exactly these groups
-(`E.INT.NO_DC_VOLTAGE_REFERENCE`).
-"""
-_dc_floating_groups(net::Dict{String,Any}) =
-    [g.terminals for g in _dc_terminal_groups(net) if !g.anchored]
 
 """
     _dc_voltage_master_loops(net; free = (id, inv) -> true) -> Vector{NamedTuple}

@@ -317,20 +317,25 @@ of voltage references) are shared with validation in
 - **Perfect grounding has two encodings.** A terminal listed in
   `perfectly_grounded_terminals` and a `dc_grounding` with `r` zero or absent
   are treated alike by the builder.
-- **Voltage reference per terminal group.** The integrity check
-  (`E.INT.NO_DC_VOLTAGE_REFERENCE`) groups terminals tied by conductors,
-  two-terminal ports and exact pair bounds (`_dc_terminal_groups`), and asks
-  each group for an anchor (`_dc_voltage_anchors`): a relation to earth that
-  holds the voltage even at zero current. Anchors are perfect and resistive
-  groundings (either encoding), terminals fixed by equal bounds, and
-  one-terminal ports of `V` and `droop` converters. A grounded return
-  therefore does not reference a conductor tied to nothing but itself. A
-  one-terminal constant-power port (a `P` converter, a load, a source) is an
-  earth connection but not an anchor, so the check is conservative: it can
-  report a group that is referenced only through such ports at nonzero power. Two or more earth connections in one group are reported for
-  information (`I.DOM.DC_MULTIPOINT_GROUNDING`): earth is a current path, and
-  the earth current depends on the operating point. For a resistive grounding
-  the finding adds the loss the result omits.
+- **Voltage reference per terminal group, with three outcomes.** The
+  integrity check groups terminals by relations that tie their voltages
+  whatever the currents: conductors, exact pair bounds, and two-terminal ports
+  of `V` converters and sloped droop converters (`_dc_reference_groups`). A
+  group is anchored by a grounding (perfect or resistive, either encoding), a
+  terminal fixed by equal bounds, or a one-terminal `V` or sloped droop port. A
+  group with no anchor but with a relation that may supply one at some
+  operating point (a constant-power port not at zero power, or a droop
+  converter with a dead band) is indeterminate
+  (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`); a group with neither floats
+  (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A constant-power port at zero power
+  relates nothing, and a two-terminal constant-power device never ties groups.
+  A grounded return therefore does not reference a conductor tied to nothing
+  but itself. Earth connections, groundings and one-terminal ports of any
+  kind, joined by current paths (`_dc_current_groups`), are counted for
+  `I.DOM.DC_MULTIPOINT_GROUNDING`: earth is a current path between two or more
+  of them, and the earth current depends on the operating point. For a
+  resistive grounding the finding adds the loss the result omits. A droop
+  converter at a power limit has no slope either; the check does not see that.
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
   `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
   terminal whose declared interval excludes zero is rejected when the model is

@@ -203,22 +203,38 @@ function integrity_check(net::Dict{String,Any},
     # Connected DC networks (dc_buses joined by dc_branches): each needs a path
     # to earth and, as reported here, a converter that regulates its voltage.
     if !isempty(dc_busset)
-        # Voltage reference, per group of terminals whose voltages are tied by
-        # conductors, ports and exact pair bounds: each group needs an earth
-        # connection the OPF builder stamps or a terminal voltage it fixes,
-        # from the shared topology helpers.
-        for group in _dc_floating_groups(net)
-            group_buses = sort!(unique(first.(group)))
-            names = ["$(b).$(t)" for (b, t) in group]
-            push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
-                :network, nothing,
-                "DC terminals $(join(names, ", ")) are tied to each other by " *
-                "conductors or ports but to nothing that fixes a voltage to earth " *
-                "(no grounding, no voltage fixed by equal v_dc_min and v_dc_max, " *
-                "no one-terminal port of a V or droop converter), so their voltages " *
-                "to earth float. A one-terminal constant-power port does not count: " *
-                "it leaves the voltage free when its current is zero.",
-                Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
+        # Voltage reference, per group of terminals whose voltages are tied
+        # whatever the currents. A group with no anchor and no relation that
+        # could supply one floats (error); a group whose reference depends on a
+        # power port's current or a droop slope is indeterminate until there is
+        # operating-point evidence (warning). Shared topology helpers.
+        for group in _dc_reference_groups(net)
+            group.status == :anchored && continue
+            group_buses = sort!(unique(first.(group.terminals)))
+            names = ["$(b).$(t)" for (b, t) in group.terminals]
+            if group.status == :floating
+                push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
+                    :network, nothing,
+                    "DC terminals $(join(names, ", ")) are tied to each other but to " *
+                    "nothing that fixes or could fix a voltage to earth (no grounding, " *
+                    "no voltage fixed by equal v_dc_min and v_dc_max, no V or droop " *
+                    "converter port to earth, and no constant-power port at nonzero " *
+                    "power), so their voltages to earth float.",
+                    Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
+            else
+                push!(findings, Finding(WARNING, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE",
+                    :integrity, :network, nothing,
+                    "DC terminals $(join(names, ", ")) have no grounding, fixed voltage " *
+                    "or voltage-fixing converter port to earth. Their voltages to earth " *
+                    "can only be fixed through $(join(group.depends_on, ", ")): a " *
+                    "constant-power port fixes a voltage only while it carries current, " *
+                    "and a droop converter only where its law has a slope (not in its " *
+                    "dead band or at a power limit). Whether they do depends on the " *
+                    "operating point; ground the network or add a voltage master if " *
+                    "the reference is meant to be certain.",
+                    Dict{String,Any}("dc_buses" => group_buses, "terminals" => names,
+                        "depends_on" => group.depends_on)))
+            end
         end
 
         # DC-voltage regulation: a network with no converter on V or droop

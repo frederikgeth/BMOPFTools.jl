@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "15730fbb8655b21cd2915853ed2a88e523166a84dc960fec7181247ea80e8d01",
+  "corpus_sha256": "c401b60039247a4f3eb57dd3d87906717b134c37d8da91d42fd61b71175824c9",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "82eb23e577066fd17343be77145dda558ee3f6ad4bcfa5a11e6d936150ddb00a"
+      "sha256": "c705ef15db2b5bfd4d1acd22545530340dc390361d18315e44e059d39372d5ae"
     },
     {
       "path": "docs/src/conversion.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "fc545e95b80de22dee867e2acc532d480c94ef67a9d1bf60eb31acb4443be52b"
+      "sha256": "3de5b4a43f2426164aeb0c8a6cc29ad36df0d059d4f8ae27253df6201c8016fe"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "95a0d959787520445dcdf0b851abd1526a58f3f3845972c7eab82378e0e77f60"
+      "sha256": "99f3888e139b47c570f3737a287a1cd2c6b38b7c62c400e63322c81b14da25dd"
     },
     {
       "path": "knowledge/executable.toml",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "aa9407c1e51abd11f7c41b1532c1a10dc9add2173f08d48767b46796993ac46c"
+      "sha256": "160a15ec2345b3d44210f3d5e46abce2a3c7254b22ed3398c1f77acc3f6198ab"
     },
     {
       "path": "src/report/formatting.jl",
@@ -726,15 +726,15 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "a6158926f7492c76408bc5e446673c9337a96d00fe36a191492be1dcc89d6a09"
+      "sha256": "664ab3944c7735002acb63bae0566bfa0d5919f3321b1faddf6a6daf881fd601"
     },
     {
       "path": "src/validation/ideal_topology.jl",
-      "sha256": "543c76135d634efdf4bd404fbc10d7abdeac31ff74335cd7ce44235c0bb8ef8c"
+      "sha256": "097c4c8bcb6013812b865f4820f2643bf822b5862e8965d0babd51c15cc1375d"
     },
     {
       "path": "src/validation/integrity.jl",
-      "sha256": "8bc84892474c9d34a97b71490408b39121016c8828ccdb2446f11d284a21e06d"
+      "sha256": "7111a8240c47b146f729c6ff3ac0e86a5c6b05de2494baaedaf858f5451a25c8"
     },
     {
       "path": "src/validation/power_factor.jl",

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "fc545e95b80de22dee867e2acc532d480c94ef67a9d1bf60eb31acb4443be52b"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "3de5b4a43f2426164aeb0c8a6cc29ad36df0d059d4f8ae27253df6201c8016fe"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2799,7 +2799,16 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A group of DC terminals tied to each other (by `dc_branch` conductors, two-terminal device ports and exact voltage-pair bounds) has **nothing that fixes a voltage to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive), no terminal pinned by equal `v_dc_min` and `v_dc_max`, and no one-terminal port of a `V` or `droop` converter (which holds its voltage to earth at any current). Every equation of the group then contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). The check is per terminal group, not per bus: a grounded return does not reference a conductor that is tied to nothing but itself, even on the same buses. It uses the groundings and fixed terminals the OPF builder stamps, from the same helpers. A one-terminal constant-power port (a `P` converter, `dc_load` or `dc_source` returning through earth) is not counted: its equation U·I = P leaves the voltage free at zero current, which holds at zero power and whenever it is the only earth path. The check is therefore conservative and can report a group referenced only through such ports at nonzero power. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        meaning="A group of DC terminals has **nothing that fixes or could fix a voltage to earth**. Terminals are grouped by relations that tie their voltages whatever the currents: `dc_branch` conductors, exact voltage-pair bounds, and two-terminal ports of `V` converters and of droop converters whose law has a slope at their reference. The group has no anchor (a terminal in `perfectly_grounded_terminals`, a perfect or resistive `dc_grounding`, a terminal pinned by equal `v_dc_min` and `v_dc_max`, or a one-terminal `V` or sloped droop port) and no relation that could supply one depending on the operating point (see `W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Every equation of the group then contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). A constant-power port at zero power by data (a `dc_load` with `p = 0`, a source or `P` converter bounded to zero) relates nothing, since it carries no current, and a two-terminal constant-power device never ties two groups. The check is per terminal group, not per bus: a grounded return does not reference a conductor tied to nothing but itself. The anchors are the groundings and fixed terminals the OPF builder stamps, from the same helpers. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE" => (
+        severity="WARNING",
+        namespace="INT",
+        catalogue_section="DC",
+        section_title="MVDC/LVDC network",
+        meaning="A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no anchor, but a relation that **may** fix its voltage to earth depending on the operating point: a constant-power port not at zero power, or a droop converter with a dead band (or no slope), on a one-terminal port to earth or on a two-terminal port to a group that may be anchored. A constant-power port (`U·I = P`) fixes a voltage only while it carries current, and a droop law only where it has a slope, not in its dead band or at a power limit. Whether the group is referenced is therefore not decidable from the data alone. Example: a 1200 W source and a 1000 W load on one-terminal ports exchanging power through earth and a 2 Ω line are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a voltage master if the reference is meant to be certain. A droop converter without a dead band counts as an anchor; at a power limit its slope is zero too, which the check does not see.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2997,7 +3006,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A group of tied DC terminals (see `E.INT.NO_DC_VOLTAGE_REFERENCE`) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
+        meaning="A group of DC terminals joined by current paths (conductors and device ports) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

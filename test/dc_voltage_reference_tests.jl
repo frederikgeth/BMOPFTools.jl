@@ -178,24 +178,101 @@ end
     end
 
     @testset "a constant-power earth-return port is not a voltage anchor" begin
-        # The reviewer's case: an otherwise floating two-wire feeder (V
-        # converter across p-m) with a 0 W one-terminal load on B.p. Its port
-        # equation U*I = 0 with I = 0 (the only earth path) leaves the
-        # common-mode voltage free, so the group is floating.
+        floating = "E.INT.NO_DC_VOLTAGE_REFERENCE"
+        maybe = "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"
+        # An otherwise floating two-wire feeder (V converter across p-m) with
+        # a 0 W one-terminal load on B.p: U*I = 0 with I = 0 leaves the
+        # common-mode voltage free, so the group floats.
         zero = _dcr_fed(n -> n["dc_load"]["le"] = Dict{String,Any}("dc_bus" => "B",
             "terminal_map" => ["p"], "p" => 0.0))
         f = _dcr_findings(zero)
-        h = only(_dcr_hits(f, "E.INT.NO_DC_VOLTAGE_REFERENCE"))
+        h = only(_dcr_hits(f, floating))
         @test h.detail["terminals"] == ["A.m", "A.p", "B.m", "B.p"]
-        # Conservative at nonzero power too: one constant-power earth return is
-        # not counted (with no other earth path KCL forces its current to zero).
+        @test !_dcr_has(f, maybe)
+        # At nonzero power the load could fix the voltage while it carries
+        # current, which depends on the operating point: indeterminate.
         zero["dc_load"]["le"]["p"] = 500.0
-        @test _dcr_has(_dcr_findings(zero), "E.INT.NO_DC_VOLTAGE_REFERENCE")
-        # A P-mode converter on a one-terminal port is the same.
+        f = _dcr_findings(zero)
+        @test !_dcr_has(f, floating)
+        h = only(_dcr_hits(f, maybe))
+        @test h.severity == WARNING
+        @test h.detail["depends_on"] == ["dc_load 'le'"]
+        # A P-mode converter on a one-terminal port, power not fixed at zero.
         pmode = _dcr_fed(n -> nothing)
         pmode["ibr"]["c1"]["dc_terminal_map"] = ["p"]
         pmode["ibr"]["c1"]["dc_control"] = "P"
-        @test _dcr_has(_dcr_findings(pmode), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        @test _dcr_has(_dcr_findings(pmode), maybe)
+        pmode["ibr"]["c1"]["p_min"] = [0.0]; pmode["ibr"]["c1"]["p_max"] = [0.0]
+        @test _dcr_has(_dcr_findings(pmode), floating)
+    end
+
+    @testset "a two-terminal power device does not tie a floating conductor" begin
+        floating = "E.INT.NO_DC_VOLTAGE_REFERENCE"
+        maybe = "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"
+        # The grounded feeder with a third conductor x, tied to the rest only
+        # by a 0 W load between B.p and B.x: it carries no current, so x floats.
+        net = _dcr_fed(n -> n["dc_bus"]["A"]["perfectly_grounded_terminals"] = ["m"])
+        for b in ("A", "B")
+            net["dc_bus"][b]["terminal_names"] = ["p", "m", "x"]
+            net["dc_bus"][b]["v_dc_nom"] = [800.0, 0.0, -400.0]
+        end
+        net["dc_branch"]["ln"]["terminal_map_from"] = ["p", "m", "x"]
+        net["dc_branch"]["ln"]["terminal_map_to"] = ["p", "m", "x"]
+        net["dc_branch"]["ln"]["r"] = [0.5, 0.5, 0.5]
+        net["dc_load"]["lx"] = Dict{String,Any}("dc_bus" => "B", "terminal_map" => ["p", "x"],
+            "p" => 0.0)
+        h = only(_dcr_hits(_dcr_findings(net), floating))
+        @test h.detail["terminals"] == ["A.x", "B.x"]
+        # At nonzero power the load relates x to a referenced pole only through
+        # its current: indeterminate.
+        net["dc_load"]["lx"]["p"] = 500.0
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, floating)
+        h = only(_dcr_hits(f, maybe))
+        @test h.detail["terminals"] == ["A.x", "B.x"]
+        @test h.detail["depends_on"] == ["dc_load 'lx'"]
+    end
+
+    @testset "a droop converter anchors only where its law has a slope" begin
+        net = _dcr_net()
+        net["dc_bus"]["A"] = _dcr_single()
+        net["ibr"]["c1"] = _dcr_converter(1, "A", ["p"]; dc_control="droop",
+            dc_v_set=800.0, dc_droop=0.01)
+        @test !any(x -> x.code in ("E.INT.NO_DC_VOLTAGE_REFERENCE",
+            "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"), _dcr_findings(net))
+        # With a dead band the law is flat around its reference: indeterminate.
+        net["ibr"]["c1"]["dc_deadband"] = 10.0
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        h = only(_dcr_hits(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"))
+        @test h.detail["depends_on"] == ["ibr 'c1'"]
+    end
+
+    @testset "power exchanged through earth: indeterminate, not floating" begin
+        # A 1200 W source and a 1000 W load on one-terminal ports, joined by a
+        # 2 ohm conductor and returning through earth. The 200 W loss fixes
+        # I = sqrt(200 W / 2 ohm) = 10 A, hence 1200 W / 10 A = 120 V at the
+        # source and 1000 W / 10 A = 100 V at the load (positive branch).
+        net = _dcr_net()
+        net["dc_bus"]["A"] = merge(_dcr_single(), Dict{String,Any}("v_dc_nom" => [120.0]))
+        net["dc_bus"]["B"] = merge(_dcr_single(), Dict{String,Any}("v_dc_nom" => [100.0]))
+        net["dc_branch"]["ln"] = Dict{String,Any}("dc_bus_from" => "A", "dc_bus_to" => "B",
+            "terminal_map_from" => ["p"], "terminal_map_to" => ["p"], "r" => [2.0])
+        net["dc_source"] = Dict{String,Any}("s" => Dict{String,Any}("dc_bus" => "A",
+            "terminal_map" => ["p"], "p" => 1200.0))
+        net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "B", "terminal_map" => ["p"],
+            "p" => 1000.0)
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        h = only(_dcr_hits(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"))
+        @test h.detail["depends_on"] == ["dc_load 'ld'", "dc_source 's'"]
+        r = solve_pf(net; solver_options=("print_level" => 0,))
+        @test r["termination_status"] in _DCR_SOLVED
+        # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
+        rtol_default = 1e-6
+        @test r["dc_branch"]["ln"]["1"]["i_dc"] ≈ 10.0 rtol=rtol_default
+        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 120.0 rtol=rtol_default
+        @test r["dc_bus"]["B"]["p"]["v_dc"] ≈ 100.0 rtol=rtol_default
     end
 
     @testset "I.DOM.DC_MULTIPOINT_GROUNDING on a valid two-grounding bipole" begin
@@ -234,8 +311,9 @@ end
             net = _dcr_net(2)
             net["dc_bus"]["A"] = _dcr_bipole()
             net["dc_bus"]["A"]["perfectly_grounded_terminals"] = ["m"]
+            # The load sits across the masters' port, so their currents feed it.
             net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "A",
-                "terminal_map" => ["p", "q"], "p" => 4000.0)
+                "terminal_map" => ["p", "m"], "p" => 4000.0)
             net["ibr"]["c1"] = _dcr_converter(1, "A", ports[1]; dc_control="V", dc_v_set=400.0)
             net["ibr"]["c2"] = _dcr_converter(2, "A", ports[2]; dc_control="V", dc_v_set=400.0,
                 second...)
@@ -281,6 +359,12 @@ end
         @test !_dcr_has(_dcr_findings(fixed), code)
         r = solve_pf(fixed; per_unit=false, solver_options=_DCR_OPTS)
         @test r["termination_status"] in _DCR_SOLVED
+        # The port holds 400 V; the lossless masters supply the 4 kW load, c2
+        # its fixed 1 kW (AC power negative: drawn from the AC side) and c1
+        # the remaining 3 kW.
+        @test r["dc_bus"]["A"]["p"]["v_dc"] - r["dc_bus"]["A"]["m"]["v_dc"] ≈ 400.0 rtol=_DCR_RTOL_V
+        @test r["ibr"]["c2"]["a"]["pg"] ≈ -1000.0 rtol=_DCR_RTOL_V
+        @test r["ibr"]["c1"]["a"]["pg"] ≈ -3000.0 rtol=_DCR_RTOL_V
 
         # Contradictory masters are a conflict, not a dependent pair.
         conflict = masters(["p", "m"], ["p", "m"]; second=(dc_v_set=390.0,))
