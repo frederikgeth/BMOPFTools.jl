@@ -191,16 +191,16 @@ description = "Specification equations of transformers and IBRs recomputed on so
 files = ["transformer_spec_equations_tests.jl", "ibr_spec_equations_tests.jl"]
 
 [groups.opf_tests]
-description = "Closed-form targets, conservation, sequence and device-limit tests in opf_tests.jl"
-files = ["opf_tests.jl"]
+description = "Closed-form targets, conservation, sequence and device-limit tests, and the closed-form mutual-coupling fixture"
+files = ["opf_tests.jl", "mutual_coupling_tests.jl"]
 
 [groups.pmd_values]
 description = "Dispatch totals asserted by PowerModelsDistribution's own test suite"
 files = ["pmd_opf_port_tests.jl"]
 
 [groups.bound_binding]
-description = "Limits driven onto their bound and recomputed; PMD reproductions of bound-binding optima"
-files = ["pmd_opf_bounds_tests.jl", "network_limit_tests.jl"]
+description = "Limits driven onto their bound and recomputed, and rejected 1 % beyond an operating point; PMD reproductions of bound-binding optima"
+files = ["pmd_opf_bounds_tests.jl", "network_limit_tests.jl", "limit_boundary_tests.jl"]
 
 [groups.scaling]
 description = "SI against per unit, and scaling-policy solves (several assertions are solve-status checks)"

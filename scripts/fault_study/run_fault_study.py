@@ -92,6 +92,14 @@ def backend_versions(env: Path) -> dict:
     return dict(line.split("=", 1) for line in out.strip().splitlines() if "=" in line)
 
 
+def present_files(wt: Path, groups) -> dict:
+    """For each group, the files the worktree's runtests.jl includes. A file
+    the group lists that does not exist at the studied revision (a test added
+    later) is recorded as absent and not requested."""
+    included = set(re.findall(r'include\("([^"]+_tests\.jl)"\)', (wt / "test" / "runtests.jl").read_text()))
+    return {g: [f for f in groups[g]["files"] if f in included] for g in groups}
+
+
 def apply(wt: Path, fault):
     for edit in fault["edits"]:
         path = wt / edit["file"]
@@ -232,6 +240,10 @@ def main():
         "environment": environment_record(env, wt),
         "groups": {g: groups[g]["files"] for g in groups},
     }
+    present = present_files(wt, groups)
+    meta["absent_files"] = {g: [f for f in groups[g]["files"] if f not in present[g]] for g in groups}
+    if any(not files for files in present.values()):
+        sys.exit("a group has none of its test files at this revision")
     out_path = args.workdir / "results.json"
     results = {"meta": meta, "runs": {}}
     if out_path.exists():
@@ -249,7 +261,7 @@ def main():
         try:
             apply(wt, fault)
             for g in groups:
-                record[g], output = run_group(wt, env, groups[g]["files"], args.timeout)
+                record[g], output = run_group(wt, env, present[g], args.timeout)
                 (log_dir / f"{fault['id']}__{g}.log").write_text(output)
                 print(f"   {g}: {record[g]['outcome']} {record[g]['kinds']} ({record[g]['seconds']} s)", flush=True)
         finally:
