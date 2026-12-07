@@ -1623,6 +1623,15 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
     for (F, S) in JuMP.list_of_constraint_types(model)
         (S <: JuMP.MOI.LessThan || S <: JuMP.MOI.GreaterThan ||
          S <: JuMP.MOI.Interval) || continue
+        # A label is built only for a row that is reported. Formatting the type
+        # names for every unnamed row dominated this scan on large models.
+        prefix = nothing
+        function label(constraint, ordinal)
+            name = JuMP.name(constraint)
+            isempty(name) || return name
+            prefix === nothing && (prefix = "$(F) in $(S) #")
+            return string(prefix, ordinal)
+        end
         for (ordinal, constraint) in enumerate(JuMP.all_constraints(model, F, S))
             value = try
                 JuMP.value(constraint)
@@ -1636,13 +1645,10 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
             slack === nothing && continue
             scale = 1.0 + abs(value) + _activity_bound_scale(set)
             normalized_slack = slack / scale
-            name = JuMP.name(constraint)
-            label = isempty(name) ?
-                "$(F) in $(S) #$ordinal" : name
             if normalized_slack < -active_tolerance
-                push!(violated, label)
+                push!(violated, label(constraint, ordinal))
             elseif abs(normalized_slack) <= active_tolerance
-                push!(active, label)
+                push!(active, label(constraint, ordinal))
                 if has_duals
                     multiplier = try
                         abs(JuMP.dual(constraint))
@@ -1651,11 +1657,12 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                         NaN
                     end
                     (!isfinite(multiplier) || multiplier <= dual_tolerance) &&
-                        push!(weak, label)
+                        push!(weak, label(constraint, ordinal))
                 end
             else
                 push!(inactive_slacks, normalized_slack)
-                normalized_slack <= transition_tolerance && push!(near, label)
+                normalized_slack <= transition_tolerance &&
+                    push!(near, label(constraint, ordinal))
             end
         end
     end
@@ -2532,7 +2539,7 @@ function _build_and_solve(net::Dict{String,Any};
                           solver_options=(),
                           model_hook!::Union{Function,Nothing}=nothing,
                           solution_hook!::Union{Function,Nothing}=nothing,
-                          marginal_prices::Bool=false)
+                          marginal_prices::Union{Bool,Symbol}=false)
 
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy)
@@ -2567,8 +2574,9 @@ function _build_and_solve(net::Dict{String,Any};
     solution_hook! === nothing || solution_hook!(ctx, result)
 
     # Already in physical units; per-unit unwrapping below leaves it untouched.
-    marginal_prices && (result["marginal_prices"] =
-        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx)))
+    _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
+        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
+            decompose=marginal_prices === :decomposed)))
 
     # Optimization fingerprint of the best-known solution — must be captured here,
     # while `model` is live (it is discarded when this function returns).
@@ -3124,7 +3132,7 @@ per-unit back to SI. Safe to call once per snapshot `ctx` after a single solve.
 """
 function BMOPFTools.extract_result(ctx::OpfContext;
                                    solution_hook!::Union{Function,Nothing}=nothing,
-                                   marginal_prices::Bool=false)
+                                   marginal_prices::Union{Bool,Symbol}=false)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "enforce_kcl! was never called on this staged OPF context. " *
         "$_KCL_SKIPPED_MESSAGE Call `enforce_kcl!(ctx)` before optimizing, " *
@@ -3134,8 +3142,9 @@ function BMOPFTools.extract_result(ctx::OpfContext;
                               bases=ctx.bases)
     _run_result_extractors!(ctx, result)
     solution_hook! === nothing || solution_hook!(ctx, result)
-    marginal_prices && (result["marginal_prices"] =
-        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx)))
+    _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
+        _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
+            decompose=marginal_prices === :decomposed)))
     per_unit = ctx.bases !== nothing
     result["opt_profile"] = _optimization_profile(ctx.model; per_unit=per_unit)
     per_unit ? _from_per_unit(result, ctx.bases, ctx.net) : result
