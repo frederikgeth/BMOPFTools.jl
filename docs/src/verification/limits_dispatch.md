@@ -266,6 +266,8 @@ end
 println(io)
 println(io, "*Rejects* entries from `test/limit_boundary_tests.jl` come from a ",
         "determined operating point re-solved with the limit 1 % inside it, on it, ",
-        "and 1 % outside it; the outside case must not solve.")
+        "and 1 % outside it. The outside case must be reported infeasible; a solve that ",
+        "stops for any other reason is inconclusive and fails the test. Each test set ",
+        "states from its fixture why no operating point satisfies the outside limit.")
 Markdown.parse(String(take!(io)))
 ```

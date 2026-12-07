@@ -970,11 +970,13 @@ testsets = [
   "positive-sequence vpos_min binds a costly generator",
   "IBR s_max: inside, on, outside",
   "IBR s_max binds a rewarded unit (replaces scaffold L-A8)",
+  "generator s_max: inside, on, outside",
+  "generator s_max binds a rewarded unit",
   "n-winding s_max: inside, on, outside",
 ]
 observable = "the limited quantity recomputed from the primal solution (|V·conj(I)|, |I| from terminal voltages, V₁ by Fortescue), with the limit 1 % inside, on, and 1 % outside a determined operating point"
 unit = "VA, A, V"
-threshold = "1e-5 relative on the bound; the outside case must not report a solved status"
+threshold = "1e-5 relative on the bound; the outside case must be reported infeasible (an inconclusive status fails)"
 origin = "derived"
 claim = "binding"
 execution = "ci"
@@ -1435,7 +1437,7 @@ test = "test/limit_boundary_tests.jl"
 testsets = [
   "positive-sequence vpos_min: inside, on, outside",
 ]
-note = "lower bound, 1 % inside the operating point"
+note = "lower bound, rejected 1 % above the operating point"
 
 [[limit]]
 name = "Negative-sequence voltage (`vneg_max`)"
@@ -1511,7 +1513,7 @@ test = "test/limit_boundary_tests.jl"
 testsets = [
   "line i_max: inside, on, outside",
 ]
-note = "1 % inside the operating point"
+note = "rejected 1 % below the operating point"
 
 [[limit]]
 name = "Branch apparent power (`s_max`)"
@@ -1580,7 +1582,7 @@ test = "test/limit_boundary_tests.jl"
 testsets = [
   "switch s_max: inside, on, outside",
 ]
-note = "1 % inside the operating point"
+note = "rejected 1 % below the operating point"
 
 [[limit]]
 name = "Transformer winding and terminal currents"
@@ -1643,7 +1645,7 @@ test = "test/limit_boundary_tests.jl"
 testsets = [
   "n-winding s_max: inside, on, outside",
 ]
-note = "1 % inside the operating point"
+note = "rejected 1 % below the operating point, per coil: the load is unbalanced and the winding's total VA is below the rejected limit"
 
 [[limit]]
 name = "Generator and source P, Q limits"
@@ -1686,15 +1688,19 @@ test = "test/limit_boundary_tests.jl"
 testsets = [
   "IBR s_max binds a rewarded unit (replaces scaffold L-A8)",
   "IBR s_max: inside, on, outside",
+  "generator s_max binds a rewarded unit",
+  "generator s_max: inside, on, outside",
 ]
+note = "generator and IBR each, through their own encodings"
 
 [[limit.evidence]]
 status = "rejects"
 test = "test/limit_boundary_tests.jl"
 testsets = [
   "IBR s_max: inside, on, outside",
+  "generator s_max: inside, on, outside",
 ]
-note = "1 % inside the operating point"
+note = "rejected 1 % below the operating point, generator and IBR each"
 
 [[limit]]
 name = "Generator and IBR current magnitude (`i_max`)"
