@@ -83,6 +83,15 @@ active-power cap. A Volt-watt cap alone does not determine active dispatch;
 provide fixed active-power setpoints for a determined case, or use `solve_opf`
 with an explicit dispatch objective.
 
+In per unit (`per_unit=true`, the default) with Ipopt, `solve_pf` sets
+Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at the default 1 MVA base) instead
+of Ipopt's absolute default `1e-4` (100 W). A power flow is a square problem,
+and when Ipopt stalls on one it stops once the constraint violation is below
+`constr_viol_tol` and reports `LOCALLY_SOLVED` (issue #561). A
+`"constr_viol_tol"` in `solver_options` overrides this default. The tolerance is in per-unit
+coordinates, so a larger `s_base` admits proportionally more power (10 W at
+1 GVA). SI solves keep Ipopt's default, which is then in watts and amperes.
+
 The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 `generator`, `transformer`, `voltage_source`, …) plus `is_power_flow == true`.
 Custom ownership follows the same `build_spec` contract, after the private
@@ -109,14 +118,52 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               solution_hook!::Union{Function,Nothing}=nothing,
                               v_floor_pu::Union{Real,Nothing}=nothing)
     floor_pu = _check_v_floor(v_floor_pu)
+    scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow,
                      softplus=softplus, build_spec=build_spec,
+                     configure! = scaled ? _configure_pf_per_unit! : nothing,
                      build! = ctx -> build_pf!(ctx; v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
                      verbose, solver_options, model_hook!, solution_hook!,
                      v_floor_pu=floor_pu)
+end
+
+# Ipopt's `constr_viol_tol` for a per-unit power flow (issue #561). A power
+# flow has as many equality constraints as free variables, a square problem.
+# When Ipopt's iteration stalls on such a problem (it enters restoration), it
+# stops as soon as the unscaled constraint violation is below
+# `constr_viol_tol`, returns Feasible_Point_Found, and Ipopt.jl reports
+# LOCALLY_SOLVED. Ipopt's default, 1e-4, is absolute; in per unit at the
+# default 1 MVA base it is 100 W on a power-balance row. A constant-power
+# load up to 100 W beyond the voltage-collapse limit of its feeder, which has
+# no power-flow solution, was reported solved with that power missing.
+# 1e-8 equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base. Measured
+# on the OpenDSS comparison decks in test/data/pf_comparison, it changes no
+# iteration count or status of a solvable power flow (their final violation is
+# already below it) and turns the beyond-collapse cases into
+# LOCALLY_INFEASIBLE down to an excess of 1 W. The tolerance is in model
+# coordinates, so its physical size scales with the power base: 0.01 W at
+# 1 MVA, 10 W at 1 GVA (where a load 5 W beyond collapse is still reported
+# solved). It does not replace a physical-residual check, which #561 tracks.
+# SI solves are left at the default: there 1e-4 is in watts and amperes.
+const _PF_PER_UNIT_CONSTR_VIOL_TOL = 1e-8
+
+# Set before the caller's `solver_options`, which therefore override it.
+# Ipopt-specific: skipped (with a warning) for any other optimizer instead of
+# erroring on an unsupported attribute.
+function _configure_pf_per_unit!(model)
+    if occursin("Ipopt", JuMP.solver_name(model))
+        JuMP.set_optimizer_attribute(model, "constr_viol_tol",
+                                     _PF_PER_UNIT_CONSTR_VIOL_TOL)
+    else
+        @warn "solve_pf: skipping the Ipopt-specific per-unit `constr_viol_tol` " *
+              "default — solver is $(JuMP.solver_name(model)). On a square " *
+              "problem its own absolute feasibility tolerance may accept a " *
+              "per-unit residual of physical size; tighten it via " *
+              "`solver_options` or solve with `per_unit=false`."
+    end
 end
 
 """
