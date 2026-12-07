@@ -481,11 +481,10 @@ end
     # The reported cr_fr/cm_fr are series + π-shunt, the same quantity the
     # thermal magnitude limit is enforced on.
     # ─────────────────────────────────────────────────────────────────────────
-    @testset "T9: total current limit includes from-end π-shunt" begin
-        V_s = 1000.0;  G_fr = 0.1   # shunt draws 100 A from source bus to ground
-        I_sh_exp = G_fr * V_s        # = 100 A; series current ≈ 0 (no load)
-
-        net = parse_bmopf("""
+    # The source injection is compared relative to G·|V|² = 100 kW: far above
+    # the solver tolerance, while a missing shunt misses by 100 %.
+    T9_INJECTION_RTOL = 1e-4
+    t9_net(G_fr) = parse_bmopf("""
         {"bus":{
             "sourcebus":{"terminal_names":["1","n"],
                          "perfectly_grounded_terminals":["n"]},
@@ -493,11 +492,18 @@ end
                          "perfectly_grounded_terminals":["n"]}},
          "voltage_source":{"vs":{"bus":"sourcebus","terminal_map":["1"],
              "v_magnitude":[1000.0],"v_angle":[0.0]}},
-         "linecode":{"lc":{"R_series_1_1":1.0e-4,"G_from_1_1":0.1,"i_max":[120.0]}},
+         "linecode":{"lc":{"R_series_1_1":1.0e-4,"G_from_1_1":$(G_fr),"i_max":[120.0]}},
          "line":{"l1":{"bus_from":"sourcebus","bus_to":"bus1",
              "terminal_map_from":["1"],"terminal_map_to":["1"],
              "linecode":"lc","length":1.0}}}
         """; from_string=true)
+    t9_source_power(res) = sum(res["voltage_source"]["vs"][t]["ps"] for t in keys(res["voltage_source"]["vs"]))
+
+    @testset "T9: total current limit includes from-end π-shunt" begin
+        V_s = 1000.0;  G_fr = 0.1   # shunt draws 100 A from source bus to ground
+        I_sh_exp = G_fr * V_s        # = 100 A; series current ≈ 0 (no load)
+
+        net = t9_net(G_fr)
 
         res = solve_opf(net)
         @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -515,10 +521,18 @@ end
         # still read 100 A if the model omitted the shunt. The source injection
         # comes from the model's own currents: it must supply the shunt's
         # G·|V|² = 100 kW. A model without the shunt supplies nothing (#557).
-        T9_INJECTION_RTOL = 1e-4   # far above the solver tolerance; a missing shunt misses by 100 %
-        P_src = sum(res["voltage_source"]["vs"][t]["ps"] for t in keys(res["voltage_source"]["vs"]))
+        P_src = t9_source_power(res)
         @test P_src ≈ G_fr * V_s^2   rtol = T9_INJECTION_RTOL
         @test I_sh_computed < 120.0   # within the thermal limit
+    end
+
+    # The alternative T9 must reject: the same line without its from-end
+    # shunt. The source then supplies no power, so the injection assertion
+    # above separates the two readings by the full 100 kW.
+    @testset "T9 control: without the from-end shunt the source supplies nothing" begin
+        res = solve_opf(t9_net(0.0))
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        @test abs(t9_source_power(res)) < T9_INJECTION_RTOL * 0.1 * 1000.0^2
     end
 
     # ─────────────────────────────────────────────────────────────────────────
