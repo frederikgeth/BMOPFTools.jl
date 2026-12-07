@@ -3,6 +3,12 @@ using BMOPFTools
 
 const REPOSITORY_ROOT = normpath(joinpath(@__DIR__, ".."))
 
+# The evidence-records page is generated from knowledge/validation_matrix.toml
+# (not committed): each record needs a heading with its own anchor, which an
+# `@eval` block cannot produce.
+include(joinpath(@__DIR__, "evidence_records.jl"))
+write_evidence_records(REPOSITORY_ROOT, joinpath(@__DIR__, "src", "verification", "evidence_records.md"))
+
 makedocs(
     sitename = "BMOPFTools.jl",
     modules  = [BMOPFTools],
@@ -193,6 +199,16 @@ makedocs(
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
         ],
+        # How the engine itself is tested: methods, evidence and gaps. The
+        # landing page keeps the published URL /validation/ and its anchors.
+        "Verification methods & evidence" => [
+            "Overview & evidence matrix" => "validation.md",
+            "Evidence records" => "verification/evidence_records.md",
+            "Verification design" => "verification/design.md",
+            "Circuit equations & external comparisons" => "verification/circuit_equations.md",
+            "Operating limits & dispatch" => "verification/limits_dispatch.md",
+            "Coverage, discrepancies & reproduction" => "verification/coverage.md",
+        ],
         "Advanced formulations & numerics" => [
             "Choose an advanced route" => "advanced.md",
             "Nodal admittance builders" => "spec/nodal-admittance.md",
@@ -227,7 +243,6 @@ makedocs(
             "API reference" => "api.md",
             "Finding-code reference" => "findings.md",
             "Scientific-contract reference" => "scientific_contracts.md",
-            "Engine validation evidence" => "validation.md",
             "Bibliography" => "references.md",
             "Developer guide" => [
                 "Contributing & workflow" => "dev/contributing.md",

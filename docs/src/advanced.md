@@ -41,5 +41,5 @@ For input-data concerns, use [How network diagnostics work](methodology.md) in
 **Inspect & prepare cases**. For a returned solution, start with
 [Trust but verify](tutorial_trust_but_verify.md), then
 [solution projection and power-flow comparison](solution_projection.md) in
-**Verify & diagnose results**. The [engine validation page](validation.md)
+**Verify & diagnose results**. The [verification evidence pages](validation.md)
 describes implementation evidence and its coverage.

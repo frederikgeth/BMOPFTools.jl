@@ -4,7 +4,7 @@
     Not yet linked to a scientific-knowledge (`PSK-*`) claim or exposed
     through the JSON execution interface. Its behavior is tested and compared
     against the paper's published results
-    ([validation evidence](@ref opti-kron-validation)).
+    ([validation against the paper](@ref opti-kron-replication)).
 
 Robust Opti-KRON [1] chooses which buses of a distribution network to keep so
 that the reduced network has as few buses as possible, while every original
@@ -175,15 +175,74 @@ error remains; in the Opti-KRON rows of the comparison on
 | eliminated-bus voltage limits, via tightening, within the certificate | currents and current limits of eliminated lines |
 | minimality among the admitted assignments, if the final master solved to optimality (`:optimal`) | minimality when the final master hit its time limit (`:feasible`) |
 
-## Validation against the paper
+## [Validation against the paper](@id opti-kron-replication)
 
-On the IEEE European LV test feeder, the implementation reproduces the paper's
-candidate count (11,227 pairs) and structural maximum (88.6% of buses
-removed). For the scenario baseline, convex hull and box, the reductions at
-Ē = 0.001 agree with the paper to within 0.7 percentage points; the ellipsoid
-and Wasserstein results depend on calibration choices the paper leaves open.
-The full table, the AC check and the reproduction scripts are in
-[Opti-KRON against the published results](@ref opti-kron-validation).
+This section compares the implementation with the
+paper's results on the IEEE European LV test feeder: 907 nodes, all 1,440
+one-minute load samples as training data, H = 5, ε = 0.01, 95% quantile
+radii, and `K = 3` worst-case loadings added per iteration. The numbers come
+from `scripts/opti_kron_eulv.jl` with Gurobi as the MILP solver and a 1 h time
+limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s); the feeder data come from the IEEE
+European LV test case.
+
+**Structure.** The candidate set has 11,227 pairs and the structural maximum
+(no error bound) is 88.6% of buses removed (103 super-nodes), both as in the
+paper. The maximum is reproduced only when the reduced network must stay
+radial (`preserve_radial=true`, the default); the paper does not state this
+constraint, and without it the maximum is 91.1%.
+
+**Reduction (% of buses removed) by set and threshold.** Unmarked cells are
+certified for their set and minimal. Cells marked † hit the time limit before
+the adversary certified an assignment; the value shown is a proven upper bound
+on the reduction, the tighter of the master's lower bound and the certified
+result at the next threshold (a larger Ē never needs more super-nodes).
+
+| Set | Ē = 0.001 | 0.002 | 0.003 | 0.004 | 0.005 | Paper, Ē = 0.001 |
+|---|---|---|---|---|---|---|
+| scenario baseline | 86.7 | 88.2 | 88.3 | 88.5 | 88.6 | 86.7 |
+| convex hull | 83.7 | 87.4 | 87.9 | 88.2 | 88.5 | 83.0 |
+| box | 79.4 | 85.2 | 86.7 | 87.5 | 88.0 | ≈ 79.5 |
+| ellipsoid | ≤ 68.8 † | 68.8 | 76.2 | 79.3 | 81.6 | ≈ 76 |
+| Wasserstein ℓ1 | ≤ 83.1 † | 87.1 | 87.7 | 88.4 | 88.6 | 75.0 |
+| Wasserstein ℓ2 | ≤ 84.9 † | 87.4 | 88.2 | 88.3 | 88.5 | ≈ 81 |
+| Wasserstein ℓ∞ | 69.1 | 78.1 | 84.6 | 86.4 | 87.4 | ≈ 80 |
+
+Paper values marked ≈ are read from its Fig. 2(a); the others are stated in
+its text. Screening keeps 64–89% of the candidate pairs at Ē = 0.001 and
+90–100% at Ē = 0.005 (paper: 54–70% and 89–98%).
+
+- **The scenario baseline, convex hull and box agree with the paper** to
+  within 0.7 percentage points. These sets have no tuning parameters: the
+  samples fix them.
+- **The ellipsoid and Wasserstein sets depend on calibration choices the paper
+  does not fully specify** (the POET covariance tuning and the Wasserstein
+  radius; see [Differences from the paper](#Differences-from-the-paper)). At
+  the paper's threshold Ē = 0.001, ours are more conservative for the
+  ellipsoid (a proven upper bound of 68.8 % against ≈ 76 %) and for ℓ∞
+  (certified 69.1 % against ≈ 80 %). For ℓ1 and ℓ2 the run hit its time limit
+  and gives only upper bounds, 83.1 % and 84.9 %, above the paper's 75.0 % and
+  ≈ 81 %, so whether ours are more or less conservative there is not
+  established. All sets approach the structural maximum as Ē grows, as in the
+  paper.
+- **A Wasserstein certificate bounds a CVaR, per node and sign.** For each
+  eliminated bus and each sign of its linear voltage error, it bounds the
+  worst-case CVaR at level 1 − ε of that signed error over the Wasserstein
+  ball around the training samples. With N = 1,440 and ε = 0.01 that is an
+  average over the worst 1 % of the distribution, not a bound on every
+  sample, so the linear error of a single training sample can exceed Ē (by up
+  to 1.9 Ē in this sweep). The certificate concerns the linear model; the AC
+  errors are a separate, sampled check, below.
+
+**AC check.** On the same feeder (convex hull, Ē = 0.001), the largest AC
+error at the eliminated buses is 0.96 Ē, against 0.92 Ē for the linear model,
+and 0.07 Ē after the linear lift ([`lift_solution`](@ref)). The metric
+compares each eliminated bus's super-node voltage in the reduced case with its
+voltage in an AC power flow of the full network, over 48 training samples
+(every 30th minute, starting at minute 1), from
+`scripts/opti_kron_ac_validation.jl` (Gurobi for the reduction, Ipopt for the
+power flows). The comparison on [Network reduction](@ref network-reduction)
+covers kept and eliminated buses on a different sample set, so its numbers
+differ.
 
 ## Differences from the paper
 

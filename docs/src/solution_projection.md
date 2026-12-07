@@ -10,7 +10,7 @@ can help investigate discrepancies, subject to the conversion coverage below.
 The BMOPF comparison needs no external dataset; the additional OpenDSS
 comparison requires OpenDSS and a supported export. The file-based code below
 is a workflow template, not an example executed during the docs build.
-For the package's test fixtures and coverage, see [engine validation](validation.md).
+For the package's test fixtures and coverage, see [verification methods & evidence](validation.md).
 
 ## The idea: pin the solution, re-solve as a determined power flow
 
@@ -99,7 +99,7 @@ export_warnings = to_dss(deck, "snap.dss"; allow_unverified_ratings=true)  # ins
 # before comparing its voltages with result and res_B.
 ```
 
-[Engine validation evidence](validation.md#Feasibility-—-agreement-with-OpenDSS) describes
+[Circuit equations and external comparisons](verification/circuit_equations.md) describes
 how terminal names are matched when the package compares voltages with
 OpenDSS; use the same rules for your own comparison. Compare every node,
 including a neutral at zero volts, and exclude only the earth reference and

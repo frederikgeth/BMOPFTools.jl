@@ -36,10 +36,11 @@ needs them; they are not prerequisites for the first walkthrough.
 | **Inspect & prepare cases** | Read the evidence, select justified changes, record assumptions, and recheck. Inspection and transformation are separate steps. | [Section overview](inspect_prepare.md), [Profile your first messy case](tutorial_profile_messy_case.md), [Case augmentation](augmentation.md), [Network reduction](network_reduction.md) |
 | **Power flow & OPF studies** | Choose a study question, solver and objective; compare operating scenarios and controls. | [OPF guide](opf.md), [Case families](tutorial_case_development.md) |
 | **Verify & diagnose results** | Check a returned solution against its case and investigate failures. | [Trust but verify](tutorial_trust_but_verify.md), [Power-flow comparison](solution_projection.md), [Infeasibility diagnosis](tutorial_infeasibility.md) |
+| **Verification methods & evidence** | See how the engine itself is tested, what each kind of evidence shows, and what is not covered. | [Overview & evidence matrix](validation.md), [Verification design](verification/design.md), [Coverage & gaps](verification/coverage.md) |
 | **Advanced formulations & numerics** | Understand encodings, numerical limitations, and formulation extension points. | [Choose an advanced route](advanced.md), [Extending the OPF model](differentiable_extensions.md), [Scaling & diagnostics](numerical_workflows.md) |
 | **Automation & integration** | Run established checks through JSON recipes, MCP, or an AI-assisted workflow. | [JSON execution](execution_interface.md), [AI-assistant guide](ai_assistants.md) |
 | **About BMOPFTools** | Why the package exists and how it relates to other tools. | [Positioning & ecosystem](positioning.md), [Why benchmarks matter](benchmarking_gap.md) |
-| **Reference & development** | Look up APIs, Finding codes and contract domains, inspect implementation evidence, or contribute. | [API](api.md), [Findings](findings.md), [Engine validation evidence](validation.md), [Developer guide](dev/contributing.md) |
+| **Reference & development** | Look up APIs, Finding codes and contract domains, or contribute. | [API](api.md), [Findings](findings.md), [Developer guide](dev/contributing.md) |
 
 ### Three different kinds of checking
 
@@ -47,9 +48,9 @@ needs them; they are not prerequisites for the first walkthrough.
   domains. Begin with [Analysis & reports](analysis.md).
 - **Solution verification** checks a returned result against the supplied case.
   Begin with [Trust but verify](tutorial_trust_but_verify.md).
-- **Engine validation evidence** documents how the implementation is tested,
+- **Verification of the engine** documents how the implementation is tested,
   including external comparisons and their limits. See
-  [Engine validation evidence](validation.md).
+  [Verification methods & evidence](validation.md).
 
 These answer different questions. Passing one does not substitute for the others.
 

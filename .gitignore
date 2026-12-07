@@ -1,5 +1,7 @@
 **/.DS_Store
 docs/build/
+# Generated at build time by docs/make.jl from knowledge/validation_matrix.toml.
+docs/src/verification/evidence_records.md
 docs/dev/
 
 # Stray local build and coverage scratch directories.

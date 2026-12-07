@@ -167,6 +167,28 @@ julia --project=test --startup-file=no -e 'using Test, BMOPFTools; include("test
 julia --project=test --startup-file=no test/runtests.jl
 ```
 
+### Fixtures used as evidence
+
+A fixture that supports a claim about the engine's physics or limits follows
+the rules on [Verification design](../verification/design.md):
+
+- **Name the wrong answer it is built against.** Choose a circuit on which two
+  plausible readings of the quantity give different results, and load it hard
+  enough that the difference exceeds the tolerance.
+- **Take the expected value from evidence independent of the code under
+  test**: an OpenDSS comparison, a closed form, a published value, or a
+  conservation law. Never paste the implementation's output.
+- **Recompute the checked quantity by another route** than the expression that
+  produced it.
+- **Take tolerances from `test/tolerances.jl`**, or name a local constant and
+  say what sets it.
+- **Where the fixture tells two readings apart, run the other reading as a
+  control** and assert that it lands elsewhere, by margins rather than pasted
+  values.
+- **Record it in `knowledge/validation_matrix.toml`.** Give a check an `id` and
+  the record fields (`question`, `alternative`, `controls`, `origin`) when it
+  answers a review question; the integrity test checks the references.
+
 ### Executable discovery export
 
 `knowledge/executable.toml` is the package-owned registry for executable contracts and Findings. The generator validates its source paths, exported API, fixture metadata, Finding definitions, and source hashes, then writes:

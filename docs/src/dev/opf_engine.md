@@ -27,7 +27,7 @@ established, not exploratory:
   cross-check against OpenDSSDirect in the test suite.
 - The [bounds & feasibility](../bounds/index.md) series documents *why* a given
   bound/objective combination is well-posed (or not), and
-  [Engine validation evidence](../validation.md) is the practical checklist.
+  [Verification methods & evidence](../validation.md) is the practical checklist.
 
 The expectation for a new formulation, constraint, or element is therefore:
 
@@ -40,7 +40,7 @@ The expectation for a new formulation, constraint, or element is therefore:
    Prefer the **external** reference where one can express the case:
    agreement between the per-unit and SI builds of this engine is a useful
    supplement, but it cannot detect an error both builds share (see the
-   review oracles in [Engine validation evidence](../validation.md)).
+   review oracles in [Circuit equations and external comparisons](../verification/circuit_equations.md)).
 
 !!! warning "Not a model zoo"
     It is **not in scope** to accumulate every state-of-the-art formulation here
@@ -560,5 +560,5 @@ be scaled by the matching `opf_bases(ctx)` base.
   and known limitations.
 - [OPF result dictionary](../results.md) — the result-dict shape (part of the
   public API; see [Versioning](versioning.md)).
-- [Engine validation evidence](../validation.md) and
+- [Verification methods & evidence](../validation.md) and
   [Bounds & feasibility](../bounds/index.md) — the correctness machinery.
