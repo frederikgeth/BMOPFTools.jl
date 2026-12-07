@@ -215,10 +215,9 @@ for how the source/slack convention is matched).
 
 On the BMOPF side the optimizer is **Ipopt at its defaults** — `tol = 1e-8`,
 `max_iter = 3000`, the MUMPS linear solver — with output silenced. The one
-change is in the feasibility variant, which sets `acceptable_tol = 1e-8`. That
-tightens one criterion of Ipopt's "acceptable" termination; it does not
-disable that termination path, which `acceptable_iter = 0` would do, and the
-other acceptable criteria keep their defaults. A tolerance setting is not by
+change is in the feasibility variant, which sets `acceptable_iter = 0`, switching
+off Ipopt's "acceptable" termination, and `acceptable_tol = 1e-8`. A solved
+status then means the regular tolerances were met. A tolerance setting is not by
 itself a bound on the error of the solution; the voltage, slack and loss
 assertions below are the observed checks. A residual difference can reflect an
 implementation/model mismatch or incomplete convergence; the comparison helper

@@ -224,9 +224,13 @@ gives a reproducible comparison. See also
 - `bound_relax_factor` is useful for a diagnostic comparison. Setting it to
   `0.0` makes the solver respect declared bounds without its initial relaxation,
   but may make a difficult boundary solve less forgiving.
-- `acceptable_tol` can allow early termination at a looser KKT residual. Use it
-  deliberately: for feasibility checks and published comparisons, inspect the
-  final residuals and consider requiring the regular `tol` instead.
+- Ipopt's *acceptable* termination stops early after `acceptable_iter`
+  consecutive iterates (default 15) that meet looser criteria, and reports
+  `ALMOST_LOCALLY_SOLVED`. `acceptable_tol` tightens only one of those
+  criteria; the unscaled constraint violation (`acceptable_constr_viol_tol`,
+  default `1e-2`) stays loose. Only `acceptable_iter = 0` switches the path
+  off. [`solve_feasibility_opf`](@ref) sets it to `0`; for other feasibility
+  checks and published comparisons, do the same.
 
 For example, to expose the Ipopt log while investigating convergence:
 
