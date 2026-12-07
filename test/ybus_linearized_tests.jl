@@ -156,15 +156,20 @@ include(joinpath(@__DIR__, "voltage_comparison.jl"))
                 odsv = node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),
                                      OpenDSSDirect.Circuit.AllBusVolts(); rename=lowercase)
                 net = from_dss(path)
-                # Take each network terminal's voltage from OpenDSS through the
-                # shared comparator's pairing: a terminal OpenDSS does not
-                # report is left out here and caught below, where every node of
-                # the linearized system must have a voltage.
-                terminals = collect_node_voltages("$(bid).$(get(_TN, t, t))" => 0.0im
-                                                  for (bid, b) in net["bus"] for t in b["terminal_names"])
-                pairing = compare_node_voltages(odsv, terminals; atol=Inf, rtol=Inf)
-                # Every OpenDSS node other than earth must be a network terminal.
-                @test isempty(pairing.missing_nodes)
+                # Node identity between OpenDSS and the imported network. Each
+                # network terminal names one OpenDSS node, no two terminals
+                # name the same node, and every OpenDSS node other than earth
+                # (node 0, identified by name) is a network terminal. Terminals
+                # OpenDSS does not report are the PowerIO source EMF nodes,
+                # filled with their prescribed phasors below; any other is
+                # caught there, where every linearized node needs a voltage.
+                terminal_nodes = ["$(bid).$(get(_TN, t, t))"
+                                  for (bid, b) in net["bus"] for t in b["terminal_names"]]
+                @test allunique(terminal_nodes)
+                ods_nodes = Set(node for node in keys(odsv) if !is_earth_node(node))
+                @test isempty(setdiff(ods_nodes, terminal_nodes))
+                # The residual is evaluated at these values, so they must be finite.
+                @test all(isfinite, values(odsv))
                 v0 = Dict{Tuple{String,String},ComplexF64}()
                 for (bid, b) in net["bus"], t in b["terminal_names"]
                     k = "$(bid).$(get(_TN, t, t))"
