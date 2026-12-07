@@ -134,6 +134,7 @@ include("per_unit.jl")
 include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
 include("marginal_prices.jl")
+include("marginal_price_decomposition.jl")
 include("feasibility_opf.jl")
 include("pf.jl")
 include("opti_kron.jl")
@@ -181,7 +182,8 @@ migration records.
   results are converted to SI.
 - `marginal_prices` — when `true`, write the marginal prices of power across
   every device coil to `result["marginal_prices"]`, read from the KCL duals as
-  in [`opf_marginal_prices`](@ref).
+  in [`opf_marginal_prices`](@ref). `:decomposed` also splits each price into
+  its energy, loss, voltage, congestion and device parts.
 
 # Formulation
 - Voltage variables `vr`/`vi` at every bus terminal, neutral included. A neutral
@@ -220,7 +222,7 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                solver_options=(),
                                model_hook!::Union{Function,Nothing}=nothing,
                                solution_hook!::Union{Function,Nothing}=nothing,
-                               marginal_prices::Bool=false)
+                               marginal_prices::Union{Bool,Symbol}=false)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:opf, marginal_prices,

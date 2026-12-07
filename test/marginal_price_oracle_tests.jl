@@ -57,10 +57,22 @@ const _ORACLE15_PUBLISHED = Dict(
                    1.023, 1.031, 1.034, 0.959, 0.950, 0.944],
              root = (1.282, 0.459), g11_p = 0.143))
 
+# Table IV, case with line limits: the loss and transmission parts of the
+# price at buses 1 to 14 ($/MWh). The energy part is 50 and the voltage part 0
+# at every bus.
+const _ORACLE15_LOSS = [0.08, -1.31, -3.46, -3.33, -3.25, -3.15, -5.34, -4.42,
+                        -4.50, -4.73, -4.85, 0.07, 0.45, 0.68]
+const _ORACLE15_TRANSMISSION = [-0.002, -0.02, -0.04, -0.04, -0.04, -0.04,
+                                -34.78, -35.50, -35.44, -35.25, -35.16, 0.0, 0.0, 0.0]
+
 # The paper prints prices to 0.01 $/MWh and voltages and powers to 0.001 pu.
 # One unit of the last printed digit covers its rounding and ours.
 const ORACLE15_PRICE_ATOL = 0.01       # $/MWh
 const ORACLE15_PU_ATOL = 0.001         # pu: squared voltage, MW, Mvar
+# Table IV prints the parts of each price to 0.01 $/MWh, and says that the
+# parts and the price differ slightly through numerical error and rounding:
+# its loss part and its price disagree by up to 0.015.
+const ORACLE15_LOSS_ATOL = 0.02        # $/MWh
 # The same network solved twice by Ipopt at tol = 1e-10, per phase and as
 # three coupled phases.
 const ORACLE15_EMBEDDING_RTOL = 1e-6
@@ -110,13 +122,13 @@ function _oracle15_case(; limits::Bool, phases=["a"], mutual=0.0)
     return net
 end
 
-function _oracle15_report(; kwargs...)
+function _oracle15_report(; decompose=false, kwargs...)
     ctx = build_opf_model(_oracle15_case(; kwargs...))
     model = BMOPFTools.opf_model(ctx)
     JuMP.set_silent(model)
     JuMP.set_attribute(model, "tol", 1e-10)
     optimize_opf!(ctx)
-    return opf_marginal_prices(ctx)
+    return opf_marginal_prices(ctx; decompose)
 end
 
 _oracle15_ports(report, id) =
@@ -172,6 +184,37 @@ end
         # power, every voltage and every price agree with the table.
         @test 1000 * only(_oracle15_ports(report, "d11")).active_price ≈
               10.0 atol=ORACLE15_PRICE_ATOL
+    end
+
+    @testset "15-bus decomposition against the published parts" begin
+        # The paper's implicit-function decomposition holds the generator at
+        # bus 11 and lets the root balance, as the decomposition here does.
+        report = _oracle15_report(; limits=true, decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test 1000 * report.decomposition["reference_energy_price"] ≈ 50.0
+        for bus in 1:14
+            load = only(_oracle15_ports(report, "d$bus"))
+            parts = load.components
+            @test 1000 * real(parts[:energy]) ≈ 50.0
+            @test 1000 * real(parts[:loss]) ≈ _ORACLE15_LOSS[bus] atol=ORACLE15_LOSS_ATOL
+            @test 1000 * real(parts[:congestion]) ≈
+                  _ORACLE15_TRANSMISSION[bus] atol=ORACLE15_PRICE_ATOL
+            @test 1000 * abs(parts[:voltage]) ≤ ORACLE15_PRICE_ATOL
+            @test sum(values(parts)) ≈ complex(load.active_price, load.reactive_price)
+        end
+        # Without line limits nothing is congested and the binding limit is the
+        # voltage at bus 11, which lowers the price inside the feeder.
+        report = _oracle15_report(; limits=false, decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        for bus in 1:14
+            load = only(_oracle15_ports(report, "d$bus"))
+            @test 1000 * abs(load.components[:congestion]) ≤ ORACLE15_PRICE_ATOL
+            @test sum(values(load.components)) ≈
+                  complex(load.active_price, load.reactive_price)
+        end
+        @test 1000 * real(only(_oracle15_ports(report, "d11")).components[:voltage]) < -0.3
+        @test 1000 * abs(only(_oracle15_ports(report, "d14")).components[:voltage]) ≤
+              ORACLE15_PRICE_ATOL
     end
 
     @testset "balanced three-phase embedding keeps the published prices" begin
