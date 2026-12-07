@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+    "sha256": "c83677ca4be06c84a9e132ad31ff7feb0922e18c952bed60b8ad1a06a87542a7"
   },
-  "finding_count": 402,
+  "finding_count": 403,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -608,6 +608,16 @@
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
       "meaning": "A *bounded* generator sits at a voltage-source bus. Well-posed (the generator is bounded, the source takes the remainder), but if its bounds/cost are meant to limit or price grid import, set them on the voltage source (`p_min`/`p_max`/`q_min`/`q_max`/`cost`) instead.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PRE.GENERATOR_Q_UNBOUNDED",
+      "severity": "WARNING",
+      "namespace": "PRE",
+      "catalogue_section": "PRE",
+      "section_title": "infeasibility pre-flight",
+      "meaning": "A generator, at any bus, declares neither `q_min`/`q_max` nor `s_max` for a phase, so its reactive power is unbounded on that phase in the OPF: a missing `q_min` or `q_max` means unbounded on that side, not zero (`i_max` is not counted, since it bounds Q only together with the voltage). The OPF then treats the unit as having unlimited reactive capability, which makes objectives optimistic and leaves the Q variable without a box. `detail` holds `generator`, `bus`, `phases`, `missing_q_min`, `missing_q_max`, `at_source_bus`, `suggested_s_max` (or `nothing` when no nonzero power bound exists) and `suggested_fix`. **Fix:** declare `q_min`/`q_max` or `s_max`, or run [`bound_generator_reactive_power`](@ref) (pass 11 of [`fix_case`](@ref)), which sets `s_max[k] = max(\\|p_min[k]\\|, \\|p_max[k]\\|, \\|q_min[k]\\|, \\|q_max[k]\\|)`; `augment_case` instead fills `q_min`/`q_max` from a power factor. At a voltage-source bus it can fire alongside `W.PRE.SOURCE_BUS_GENERATOR`, which reports a different problem (a degenerate dispatch split).",
       "contract_id": null,
       "knowledge_ids": []
     },

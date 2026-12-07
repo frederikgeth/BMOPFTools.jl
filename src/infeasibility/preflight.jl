@@ -8,6 +8,7 @@ Covers:
 - Generation adequacy (local capacity vs load)
 - Voltage bound tightness
 - Constraint conflict detection (v_min > v_max, p_min > p_max)
+- Generators whose reactive power is unbounded (no q_min/q_max and no s_max)
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},
@@ -21,6 +22,7 @@ function infeasibility_preflight(net::Dict{String,Any},
     result["constraint_conflicts"]    = _check_constraint_conflicts(net, findings)
     result["source_setpoints"]        = _check_source_setpoints(net, findings)
     result["source_bus_generators"]   = _check_source_bus_generators(net, findings)
+    result["generator_reactive_bounds"] = _check_generator_reactive_bounds(net, findings)
     result["topological_risk"]        = _check_topological_risk(net, findings)
     result["tpia_status"]           = "not_run"   # stub for future TPIA module
 
@@ -276,6 +278,58 @@ function _check_source_bus_generators(net::Dict{String,Any},
         "n_unbounded_source_bus_generators" => n_unbounded,
         "n_bounded_source_bus_generators"   => n_bounded,
         "generators"                        => flagged,
+    )
+end
+
+function _check_generator_reactive_bounds(net::Dict{String,Any},
+                                          findings::Vector{Finding})::Dict{String,Any}
+    # A missing q_min/q_max means unbounded, not zero: without either bound and
+    # without s_max, the OPF lets a generator supply or absorb any reactive
+    # power on that coil (issue #560). This applies at every bus; the
+    # source-bus degeneracy is the separate W.PRE.SOURCE_BUS_GENERATOR.
+    nlabels = _neutral_labels(net)
+    source_buses = Set{String}()
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa Dict || continue
+        b = get(vs, "bus", nothing)
+        b isa AbstractString && push!(source_buses, b)
+    end
+
+    gens = get(net, "generator", Dict())
+    flagged = Dict{String,Any}[]
+    for gid in sort!(collect(keys(gens)))
+        g = gens[gid]
+        g isa Dict || continue
+        gaps = _generator_q_gaps(g, nlabels)
+        isempty(gaps.coils) && continue
+        bus = get(g, "bus", nothing)
+        proposal = _generator_s_max_proposal(g, gaps.coils)
+        detail = Dict{String,Any}(
+            "generator"      => gid,
+            "bus"            => bus,
+            "phases"         => gaps.coils,
+            "missing_q_min"  => gaps.missing_q_min,
+            "missing_q_max"  => gaps.missing_q_max,
+            "at_source_bus"  => bus isa AbstractString && bus in source_buses,
+            "suggested_s_max" => proposal,
+            "suggested_fix"  => "set q_min/q_max or s_max on the affected phases, " *
+                                "or run bound_generator_reactive_power (also a " *
+                                "fix_case pass), which sets s_max[k] = " *
+                                "max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)",
+        )
+        push!(flagged, detail)
+        push!(findings, Finding(WARNING, "W.PRE.GENERATOR_Q_UNBOUNDED",
+            :preflight, :generator, String(gid),
+            "Generator '$gid' has unbounded reactive power on phase(s) " *
+            "$(join(gaps.coils, ", ")): it declares neither q_min/q_max nor s_max " *
+            "there, and a missing bound means unbounded, not zero. Set q_min/q_max " *
+            "or s_max, or run bound_generator_reactive_power.",
+            detail))
+    end
+
+    Dict{String,Any}(
+        "n_q_unbounded_generators" => length(flagged),
+        "generators"               => flagged,
     )
 end
 

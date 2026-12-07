@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "882a30e4b60ae47944f73da933eb8c3267ceff64bd3c01361c6c7b5d1906e16e",
+  "corpus_sha256": "fcb42cf9a114e9e1ae7d97d5125c1889db3a677b0e3c25942a7b1e19871b48b0",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -78,11 +78,11 @@
     },
     {
       "path": "docs/src/analysis.md",
-      "sha256": "f1786916f2242042fd18ffcb362fc303472c44ef77dded6c179846c7f1720544"
+      "sha256": "48821cf97bf1c4f6c5c1f8c26915a197a171b26fa7c3e19503ca1ee57b2927e2"
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "b1a5a86161b008712d39bc862b6c19cd44b9bff28cb73faa3d5373794913fe89"
+      "sha256": "f7bef87782edd5d30722b5e728c42c7b82562789a423e37077645a7cce497bdb"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "2df7a57fd4a7139341386ac634e591f16ff6f398a3c51319f6ca14b5a5fead91"
+      "sha256": "c464784c1b30a142768686c8c9765ace28e4b7127c0112b69bb4b5e5691e2d8e"
     },
     {
       "path": "docs/src/conversion.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+      "sha256": "c83677ca4be06c84a9e132ad31ff7feb0922e18c952bed60b8ad1a06a87542a7"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,11 +338,11 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "7740529c89065103f4e97caaf7984fa4cb607c05758a6149fb0f20b147a71cd4"
+      "sha256": "f1475193e51ca0d12b47e1a022d08e45d1fcf3bcb9c2613dba6b45921be54de1"
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "d8f73147b4bc92d97f61128300b6c57b0ec136373905294d1bf0607959dc2d82"
+      "sha256": "c5c5fd4c57f0788bf723fff1447a5009c6489f9bfdee90d6bf81e3471bf1a8af"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "ec2edd8cee96acb7d51ed789837afe8872040cbc762111f1e061b43555547e52"
+      "sha256": "7712e58f74a61ccd342962123c199364a64ad07fecb0f32e644437122529b535"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -570,7 +570,7 @@
     },
     {
       "path": "src/augmentation/fix.jl",
-      "sha256": "3473cfac16e55e7b28f8a03add0286a3daa2344b7644114790aaa46341d930dd"
+      "sha256": "d13e8674eacc56147799b9f18bb0102c1ec6514f921eb645f01d8dd3dd584312"
     },
     {
       "path": "src/augmentation/ibr_placement.jl",
@@ -602,7 +602,7 @@
     },
     {
       "path": "src/infeasibility/preflight.jl",
-      "sha256": "2e6a7e382035f240a149e14aad5e7334291537ab346b9c708aacb2390457f3ae"
+      "sha256": "ddab2331f469571323450fed4fea15e6bf8274323d079e9b2955b87284d35838"
     },
     {
       "path": "src/infeasibility/transformer_headroom.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "43b1396b52f46f49b7a19e8cbd17e756b79115aca5dddcd31d3e56cb6164bdbb"
+      "sha256": "217d2872f1de3a46316f720d9627cc11749b1bed025f77f072c02f88864b504f"
     },
     {
       "path": "src/report/formatting.jl",

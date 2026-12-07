@@ -18,6 +18,7 @@ Base.@kwdef struct FixRecipe
     apply_remove_earthed_ideal_conductors :: Bool = true  # exact; needed for a solvable model
     apply_shunt_to_capacitor      :: Bool    = false  # opt-in: re-represent capacitive shunts
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
+    apply_generator_s_max         :: Bool    = true   # rate Q-unbounded generators (#560)
 
     # ── Thresholds ────────────────────────────────────────────────────────────
     # Absolute total series impedance (Ω) below which a line is replaced by a
@@ -75,6 +76,14 @@ controlled by the corresponding `apply_*` flag in `recipe`.
    together create the pattern (a low-impedance four-wire line becomes a
    switch, and its neutral ends become perfect grounds). An element left with
    no conductor is removed.
+9. **Capacitive shunts → capacitors** *(opt-in, default off)*.
+10. **Snap placeholder transformer leakage** *(opt-in, default off)*.
+11. **Generator apparent-power rating** — for every generator whose reactive
+   power is unbounded on some phase (no `q_min`/`q_max` and no `s_max`; a
+   missing bound means unbounded, not zero), set `s_max[k] = max(|p_min[k]|,
+   |p_max[k]|, |q_min[k]|, |q_max[k]|)` over the declared entries. Declared
+   bounds are never overwritten; a generator with no nonzero power bound on an
+   affected phase is left unchanged. See [`bound_generator_reactive_power`](@ref).
 
 # Example
 ```julia
@@ -137,6 +146,10 @@ function fix_case(net::Dict{String,Any};
         _fix_snap_transformer_impedance!(net′, entries,
                                          recipe.snap_transformer_z_min_pu)
 
+    # Pass 11 — apparent-power rating for generators with unbounded Q
+    recipe.apply_generator_s_max &&
+        _fix_generator_apparent_power!(net′, entries)
+
     fa = Finding[]
     benchmark_readiness_check(net′, fa)
 
@@ -149,6 +162,38 @@ function fix_case(net::Dict{String,Any};
     )
 
     (net′, manifest)
+end
+
+"""
+    bound_generator_reactive_power(net) -> (net′, TransformationManifest)
+
+Give every generator whose reactive power is unbounded an apparent-power
+rating, and nothing else. A generator coil `k` with no `s_max[k]` and a missing
+`q_min[k]` or `q_max[k]` can supply or absorb any reactive power in the OPF (a
+missing bound means unbounded, not zero; preflight reports it as
+`W.PRE.GENERATOR_Q_UNBOUNDED`). For each such generator this sets
+
+    s_max[k] = max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)
+
+over the entries the generator declares for coil `k`, so the circle
+`P_k² + Q_k² ≤ s_max[k]²` caps `|Q_k|`. With only `p_min`/`p_max` declared,
+this is `max(|p_min[k]|, |p_max[k]|)`: the unit's active-power rating is read
+as its apparent-power rating, a conservative assumption.
+
+Declared `q_min`/`q_max`/`s_max` entries are never overwritten. A generator with
+no nonzero power bound on an affected coil is left unchanged (an `s_max` of zero
+would also pin its active power) and keeps its warning.
+
+`net` is never mutated. This runs only pass 11 of [`fix_case`](@ref), which
+applies it by default (`FixRecipe(apply_generator_s_max = true)`); each change
+is a `TransformEntry` with rule `"s_max_from_declared_power_bounds"`.
+"""
+function bound_generator_reactive_power(net::Dict{String,Any})::Tuple{Dict{String,Any},
+                                                                       TransformationManifest}
+    flags = Dict{Symbol,Any}(f => false for f in fieldnames(FixRecipe)
+                             if startswith(String(f), "apply_"))
+    flags[:apply_generator_s_max] = true
+    fix_case(net; recipe = FixRecipe(; flags...))
 end
 
 # ── Pass helpers ─────────────────────────────────────────────────────────────

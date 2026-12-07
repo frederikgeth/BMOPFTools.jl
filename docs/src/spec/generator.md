@@ -35,6 +35,26 @@ For a two-terminal unit (a single-phase `WYE`/`SINGLE_PHASE` unit, or a one-coil
 `i_max` entries collapse to one circle at the tighter limit. Any other configuration
 is refused with an `ArgumentError`.
 
+### Missing reactive-power bounds
+
+The optional fields `p_min`, `p_max`, `q_min`, `q_max` and `s_max` each add
+their constraint only when present: **a missing `q_min` or `q_max` means
+unbounded on that side, not zero.** A generator that declares only
+`p_min`/`p_max` and no `s_max` gets no bound on its reactive power at all.
+This is a valid model of an ideal reactive source, but rarely what a DER is
+meant to be, and it makes an OPF optimistic.
+
+- Pre-flight ([`infeasibility_preflight`](@ref)) reports every such generator,
+  at any bus, as `W.PRE.GENERATOR_Q_UNBOUNDED`, with the affected phases and a
+  suggested `s_max` in the evidence.
+- [`bound_generator_reactive_power`](@ref), also pass 11 of
+  [`fix_case`](@ref) (on by default), sets
+  `s_max[k] = max(|p_min[k]|, |p_max[k]|, |q_min[k]|, |q_max[k]|)` over the
+  declared entries of each affected phase. It never overwrites a declared bound
+  and records each change in the manifest.
+- [`augment_case`](@ref) (pass 3) instead fills `q_min`/`q_max` from a power
+  factor, `|Q| ≤ P_max · tan(arccos 0.9)` by default.
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)

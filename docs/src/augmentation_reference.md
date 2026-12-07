@@ -24,6 +24,7 @@ idealization and grounding changes are opt-in approximations.
 | 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default 0.1 % on the rating base). |
+| 11 | Generator apparent-power rating | `apply_generator_s_max` | `true` | For a generator whose reactive power is unbounded on some phase (no `q_min`/`q_max` and no `s_max`; a missing bound means unbounded, not zero), sets `s_max[k] = max(\|p_min[k]\|, \|p_max[k]\|, \|q_min[k]\|, \|q_max[k]\|)` over the declared entries, so the apparent-power circle caps `\|Q_k\|`. Never overwrites a declared bound; skips a generator with no nonzero power bound on an affected phase. Also available alone as [`bound_generator_reactive_power`](@ref); preflight reports the gap as `W.PRE.GENERATOR_Q_UNBOUNDED`. |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
@@ -66,6 +67,7 @@ because their rating base differs.
 ```@docs
 fix_case
 FixRecipe
+bound_generator_reactive_power
 ```
 
 ## `augment_case` — audited study assumptions
