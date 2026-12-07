@@ -30,6 +30,8 @@
 #   W.SOL.INIT_LEVEL_MISMATCH — init voltage differs from solved by > 10× (wrong voltage level)
 #   W.SOL.INIT_LARGE_ERROR   — init voltage error > 20 % of solved value on a phase terminal
 #   I.SOL.INIT_NEUTRAL_NONZERO — neutral terminal initialized non-zero
+#   W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE — a solved terminal sits on the solver's
+#                              default voltage floor (result["default_voltage_floor"])
 
 # Resolve a per-conductor rating at conductor `k` from a field that may be a
 # per-conductor vector OR a scalar (applied to every conductor). Returns nothing
@@ -203,6 +205,62 @@ function _result_coil_terminals(family, device, neutral_labels)
     kind == "SINGLE_PHASE" && (family == "ibr" || length(tm) == 2) && return [tm[1]]
     kind in ("DELTA", "THREE_LEG") && return length(tm) == 2 && kind == "DELTA" ? [tm[1]] : tm
     return phases()
+end
+
+# A solved terminal sits on the default voltage floor (issue #562) when its
+# magnitude is at most (1 + this) times the floor. Interior-point solutions at
+# an active bound land within the solver tolerance (≈1e-8 relative) of it; 1e-3
+# is far above that, and far below the 2 % between the two-bus case's
+# least-residual voltage and a 0.5 pu floor. The solver uses the same constant.
+const _DEFAULT_V_FLOOR_ACTIVE_RTOL = 1e-3
+
+# Raise W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE for each bus with a terminal whose
+# solved magnitude sits on the default floor recorded by solve_pf or
+# solve_feasibility_opf. The magnitude is recomputed from the result's
+# rectangular voltage, not read from the solver's own at-floor list.
+function _check_default_voltage_floor(result, findings)
+    record = get(result, "default_voltage_floor", nothing)
+    record isa AbstractDict || return 0
+    floor_pu = get(record, "v_floor_pu", nothing)
+    feasibility = get(result, "is_feasibility_opf", false) === true
+    n = 0
+    for (bid, terms) in sort!(collect(get(record, "terminals", Dict())); by=first)
+        terms isa AbstractDict || continue
+        hits = Dict{String,Any}[]
+        for (t, floor_V) in sort!(collect(terms); by=first)
+            vals = get(get(get(result, "bus", Dict()), bid, Dict()), t, Dict())
+            vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
+            (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || continue
+            vm = hypot(vr, vi)
+            vm <= Float64(floor_V) * (1 + _DEFAULT_V_FLOOR_ACTIVE_RTOL) || continue
+            push!(hits, Dict{String,Any}("terminal" => t, "vm_V" => vm,
+                                         "floor_V" => Float64(floor_V)))
+        end
+        isempty(hits) && continue
+        n += 1
+        meaning = feasibility ?
+            "The reported residual current measures infeasibility within the " *
+            "window the default floor imposes, not the distance to the nearest " *
+            "power flow." :
+            "The reported state is a power flow only within the window the " *
+            "default floor imposes."
+        push!(findings, Finding(WARNING, "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE",
+            :solution, :bus, bid,
+            "Bus '$bid' sits on the default voltage floor ($(floor_pu) pu) at " *
+            "$(length(hits)) terminal(s). " * meaning,
+            Dict{String,Any}(
+                "terminals" => hits,
+                "v_floor_pu" => floor_pu,
+                "active_rtol" => _DEFAULT_V_FLOOR_ACTIVE_RTOL,
+                "problem" => feasibility ? "feasibility_opf" :
+                    (get(result, "is_power_flow", false) === true ? "power_flow" : "unknown"),
+                "measures" => feasibility ?
+                    "infeasibility_within_floored_window" : "power_flow_within_floored_window",
+                "not_measured" => "distance_to_nearest_power_flow",
+                "remedy" => "declare a lower voltage bound (v_min) on the bus, or " *
+                    "pass default_v_floor_pu (a lower value, or nothing) to the solver")))
+    end
+    return n
 end
 
 function _check_solution_references(net, result, findings)
@@ -516,6 +574,7 @@ function solution_check(net::Dict{String,Any},
     result, missing = _canonical_solution_voltages(net, result, findings)
     out["missing_result_fields"] = missing
     _check_solution_references(net, result, findings)
+    out["n_default_voltage_floor_active"] = _check_default_voltage_floor(result, findings)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.

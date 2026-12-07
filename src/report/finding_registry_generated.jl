@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "abf1444053b5abe89541891ee050c8b2b16e807f8ba6d4019eb0f07b5f48eddc"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2656,6 +2656,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SOL",
         section_title="solution profiling",
         meaning="One or more neutral terminals were initialized with non-zero voltage. Neutral start values should be zero; non-zero values indicate an initialization inconsistency.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="A solved terminal's voltage magnitude is within 0.1 % of (or below) the default voltage floor that `solve_pf` or `solve_feasibility_opf` placed on it, because its bus declares no lower voltage bound (`result[\"default_voltage_floor\"]`, issue #562). The floor is part of the solved problem: for a feasibility OPF the reported residual current measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the terminals with their magnitude and floor in volts, the floor in per unit, the tolerance, and `measures`/`not_measured` fields stating this. Declare `v_min` on the bus or pass a lower `default_v_floor_pu` (or `nothing`) to change the window.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

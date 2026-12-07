@@ -57,8 +57,11 @@ cause and location of network infeasibility.
   squared total slack; the shares of all buses sum to one), `failure_mode`
   (`voltage_bound` when a phase voltage is within 0.5 % of a bound, else
   `power_balance`), and `voltage_violations`, the near-bound phases as strings
-  such as `"at_lower_bound:1 222.01 V (v_min 222.0 V)"`
+  such as `"at_lower_bound:1 222.01 V (v_min 222.0 V)"`, or
+  `"at_default_floor:1 500.0 V (default floor 500.0 V)"` for a phase held by
+  the solver's default voltage floor
 - `"failure_mode_summary"`   — count of `voltage_bound` vs `power_balance` buses
+- `"default_voltage_floor"`  — the solver's default-floor record, or `nothing`
 """
 function diagnose_infeasibility(fopf_result::Dict{String,Any},
                                  net::Dict{String,Any};
@@ -88,6 +91,7 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
                 "voltage_bound" => 0, "power_balance" => 0),
             "voltage_violations"    => String[],
             "n_voltage_violations"  => 0,
+            "default_voltage_floor" => get(fopf_result, "default_voltage_floor", nothing),
             "note" => "Feasibility NLP did not converge: a hard voltage/angle " *
                       "bound cannot be satisfied by any nodal current (e.g. a " *
                       "source voltage contradicting a bound on the same terminal). " *
@@ -114,6 +118,9 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
     load_net = get(net, "load",      Dict())
     gen_net  = get(net, "generator", Dict())
     v_nom_by_bus = _assign_nominal_voltages(net)
+    floor_record = get(fopf_result, "default_voltage_floor", nothing)
+    floor_terms  = floor_record isa AbstractDict ?
+        get(floor_record, "terminals", Dict()) : Dict()
 
     top_buses      = Dict{String,Any}[]
     voltage_driven = 0
@@ -141,6 +148,12 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
             if ub !== nothing && vm > Float64(ub) * 0.995
                 push!(viol, "at_upper_bound:$t " *
                             "$(round(vm, digits=2)) V (v_max $(round(Float64(ub), digits=2)) V)")
+            end
+            # The solver's default voltage floor (#562) holds the voltage too.
+            fl = get(get(floor_terms, bid, Dict()), t, nothing)
+            if fl !== nothing && vm < Float64(fl) * 1.005
+                push!(viol, "at_default_floor:$t " *
+                            "$(round(vm, digits=2)) V (default floor $(round(Float64(fl), digits=2)) V)")
             end
         end
 
@@ -223,5 +236,8 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
         ),
         "voltage_violations"     => volt_violations,
         "n_voltage_violations"   => length(volt_violations),
+        # The solver's default voltage floor, when one was applied (#562): a
+        # bus held on it is classified "voltage_bound" above.
+        "default_voltage_floor"  => floor_record,
     )
 end

@@ -110,22 +110,36 @@ the edge of the AC feasible region *is* the loadability boundary, and beyond the
 equations have **no real solution** — genuine infeasibility, not a modeling slip. So an
 `INFEASIBLE` on a heavily loaded sub-network is frequently the model telling you the truth.
 
-!!! warning "Without a voltage window, the feasibility OPF depends on its start"
+!!! warning "A default voltage floor selects the high-voltage side"
     On a two-bus feeder loaded 4 % past its nose, the closed-form least slack
-    current is 39.6 A at 509.9 V. Without voltage bounds,
+    current is 39.6 A at 509.9 V. With no lower voltage bound at all,
     [`solve_feasibility_opf`](@ref) reached it only when started at that optimum,
     currents included; from the default start, and from starts at 0.9, 1.1 or
-    1.5 times the optimal voltage, it ran to the iteration limit. With a loose
-    100–1,100 V window it reached the optimum from every one of those starts.
-    The test is `test/two_bus_feasibility_tests.jl`; the behavior is tracked in
-    issue #562.
+    1.5 times the optimal voltage, it ran to the iteration limit (issue #562).
+    With a loose 100–1,100 V window it reached the optimum from every one of
+    those starts.
 
-    A window is also part of the problem. It changes the feasible set, and so
-    the least slack current: a 600–1,000 V window excludes the unconstrained
-    optimum, and the feasibility OPF then reports 66.7 A at the 600 V bound,
-    correctly for that window. Use the operating limits you mean to assess. A
-    result whose voltage sits on a bound measures infeasibility within that
-    window, not the distance to the nearest power flow.
+    So [`solve_feasibility_opf`](@ref) and [`solve_pf`](@ref) now give every
+    phase terminal of a bus that declares no lower voltage bound (`v_min`,
+    `vpn_min`, `vpp_min` or `vpos_min`) a default floor of
+    `default_v_floor_pu = 0.5` times the bus's per-unit voltage base, the same
+    volts in SI and per unit. They prefer the high-voltage solution, which local
+    solvers find far more reliably than a low-voltage one. On the two-bus case
+    the floor is 500 V, the optimum at 509.9 V lies above it, and the default
+    start now converges to 39.6 A. A declared bound is never tightened, and
+    `default_v_floor_pu=nothing` switches the floor off. `solve_opf` has no
+    default floor: its declared bounds and cost define the problem the user
+    posed. The test is `test/two_bus_feasibility_tests.jl`.
+
+    A window, the default floor included, is part of the problem. It changes the
+    feasible set, and so the least slack current: a 600–1,000 V window (or a
+    0.6 pu floor) excludes the unconstrained optimum, and the feasibility OPF
+    then reports 66.7 A at 600 V, correctly for that window. Use the operating
+    limits you mean to assess. A result whose voltage sits on a bound measures
+    infeasibility within that window, not the distance to the nearest power
+    flow. The result's `"default_voltage_floor"` entry lists the floored
+    terminals and those on the floor, and [`profile_solution`](@ref) raises
+    `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for them.
 
 The hedge is nonconvexity: restoration is start-dependent. Two cheap cross-checks promote
 the signal toward certainty:

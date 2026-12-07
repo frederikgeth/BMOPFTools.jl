@@ -28,7 +28,8 @@
     BMOPFTools.solve_pf(net; optimizer=_default_optimizer(), t_index=1,
                         per_unit=true, s_base=1e6,
                         softplus=:user_defined,
-                        build_spec=OpfBuildSpec()) -> Dict
+                        build_spec=OpfBuildSpec(),
+                        default_v_floor_pu=0.5) -> Dict
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict.
@@ -46,6 +47,18 @@ alone is not a global infeasibility certificate. This is easy
 to misread as a numerical failure (healthy voltages, no other limits). To
 solve without the nameplate — e.g. to compare against a limit-free OpenDSS
 solve — delete `s_rating` from the transformer dicts in the input net first.
+
+**Default voltage floor.** A power flow near voltage collapse has a
+high-voltage and a low-voltage root. This solver prefers the high-voltage one:
+each phase terminal of a bus that declares no lower voltage bound (`v_min`,
+`vpn_min`, `vpp_min` or `vpos_min`) is kept at `|v| ≥ default_v_floor_pu · V_base`,
+with `V_base` the bus's classic per-unit voltage base (the same volts in SI and
+per unit). Declared bounds are still not enforced, so a bus that declares one
+has no lower bound here. A load past the nose then still fails to solve, and a
+low-voltage root below the floor is excluded. Pass `default_v_floor_pu=nothing`
+for the unbounded power flow. The result's `"default_voltage_floor"` entry lists
+the floored terminals and any that sit on the floor; [`profile_solution`](@ref)
+raises `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for those.
 
 Generators must be specified as **fixed setpoints** (`p_min == p_max` and
 `q_min == q_max`); a non-degenerate P/Q range is rejected, since a power flow has
@@ -81,24 +94,28 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               verbose::Bool=false,
                               solver_options=(),
                               model_hook!::Union{Function,Nothing}=nothing,
-                              solution_hook!::Union{Function,Nothing}=nothing)
+                              solution_hook!::Union{Function,Nothing}=nothing,
+                              default_v_floor_pu::Union{Real,Nothing}=0.5)
+    floor_pu = _check_default_v_floor(default_v_floor_pu)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow,
                      softplus=softplus, build_spec=build_spec,
-                     build! = build_pf!,
+                     build! = ctx -> build_pf!(ctx; default_v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
-                     verbose, solver_options, model_hook!, solution_hook!)
+                     verbose, solver_options, model_hook!, solution_hook!,
+                     default_v_floor_pu=floor_pu)
 end
 
 """
-    build_pf!(ctx)
+    build_pf!(ctx; default_v_floor_pu=nothing)
 
 Build recipe for the determined power flow: strip operational limits, warm-start,
 require fixed generator setpoints, add the device constraints, and set a trivial
-(feasibility) objective. No voltage/bus/current bounds are added.
+(feasibility) objective. No declared voltage/bus/current bounds are added; with
+`default_v_floor_pu`, the default voltage floor is (see `voltage_floor.jl`).
 """
-function build_pf!(ctx::OpfContext)
+function build_pf!(ctx::OpfContext; default_v_floor_pu::Union{Float64,Nothing}=nothing)
     # ctx.net is the engine's private working copy (snapshot + per-unit already
     # applied), so removing limit fields here cannot affect the caller's dict.
     _strip_operational_limits!(ctx.net)
@@ -109,7 +126,9 @@ function build_pf!(ctx::OpfContext)
     _validate_pf_ibrs(ctx.net)
     _validate_pf_dc_sources(ctx.net)
 
-    # Device constraints only — no _add_voltage_and_bus_bounds!.
+    # Device constraints only — no _add_voltage_and_bus_bounds!. The default
+    # floor (#562) keeps the solve on the high-voltage branch.
+    _add_default_voltage_floor!(ctx, default_v_floor_pu)
     BMOPFTools.add_opf_device_constraints!(ctx)
 
     # The checks above read the case. A coefficient provider can still replace

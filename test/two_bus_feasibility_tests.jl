@@ -28,6 +28,16 @@
 # optimum to its bound, where s = s(V_bound) is again in closed form. The test
 # asserts the converged cases only; a failure to converge is not evidence.
 #
+# Since #562 both solve_pf and solve_feasibility_opf give a terminal whose bus
+# declares no lower voltage bound a default floor of default_v_floor_pu (0.5)
+# times its voltage base, here 0.5 × 1,000 V = 500 V, preferring the
+# high-voltage solution. Past the nose V* = √(PR) ≥ √(P*R) = V_s/2, so V* is
+# never below this default floor on this fixture: the unbounded solve from the
+# default start now reaches V*, and a floor that binds is tested with a raised
+# floor (0.6 pu, 600 V), where s = s(600 V). The low root, below 500 V at the
+# loads used here, is reachable only with the floor switched off
+# (default_v_floor_pu=nothing).
+#
 # All solves are in SI with SOLVER_TIGHT, so voltages and currents are in volts
 # and amperes and the solver tolerance is not a confound (see #561).
 
@@ -36,6 +46,11 @@ const TB_R = 0.5         # Ω
 const TB_NOSE = TB_VS^2 / (4 * TB_R)   # W, 500 kW
 # Relative agreement with a closed form, set by the tight solver tolerance.
 const TB_RTOL = 1e-8
+# The default floor and the per-unit voltage base of bus b (the source's
+# phase-to-neutral magnitude), so the floor in volts is TB_FLOOR_PU × TB_VS.
+const TB_FLOOR_PU = 0.5
+
+tb_codes(net, res) = Set(f.code for f in profile_solution(net, res).findings)
 
 tb_roots(P) = ((TB_VS + sqrt(TB_VS^2 - 4 * TB_R * P)) / 2, (TB_VS - sqrt(TB_VS^2 - 4 * TB_R * P)) / 2)
 
@@ -87,10 +102,30 @@ end
         end
 
         @testset "the second root exists and is reached from a start near it" begin
+            # 52.8 V is below the default floor, so the floor is switched off.
             res = solve_pf(tb_net(P); optimizer=Ipopt.Optimizer, per_unit=false,
-                           solver_options=SOLVER_TIGHT, model_hook! = tb_start_at(60.0, P))
+                           solver_options=SOLVER_TIGHT, model_hook! = tb_start_at(60.0, P),
+                           default_v_floor_pu=nothing)
             @test res["termination_status"] in SOLVED_STATUSES
             @test isapprox(real(tb_voltage(res)), lower; rtol=TB_RTOL)
+            @test !haskey(res, "default_voltage_floor")
+        end
+
+        @testset "the default floor excludes the low root from the same start" begin
+            for per_unit in (false, true)
+                res = solve_pf(tb_net(P); optimizer=Ipopt.Optimizer, per_unit,
+                               solver_options=SOLVER_TIGHT, model_hook! = tb_start_at(60.0, P))
+                @test res["termination_status"] in SOLVED_STATUSES
+                @test isapprox(real(tb_voltage(res)), upper; rtol=TB_RTOL)
+                rec = res["default_voltage_floor"]
+                @test rec["v_floor_pu"] == TB_FLOOR_PU
+                # The floor is the same number of volts in SI and per unit.
+                @test isapprox(rec["terminals"]["b"]["1"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
+                # The source bus is fixed and the neutral earthed: nothing else is floored.
+                @test collect(keys(rec["terminals"])) == ["b"]
+                @test isempty(rec["terminals_at_floor"])
+                @test !("W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" in tb_codes(tb_net(P), res))
+            end
         end
 
         @testset "a voltage floor excludes the low root" begin
@@ -107,8 +142,11 @@ end
             res = solve_pf(tb_net(Pn); optimizer=Ipopt.Optimizer, per_unit=false, solver_options=SOLVER_TIGHT)
             @test res["termination_status"] in SOLVED_STATUSES
             @test isapprox(real(tb_voltage(res)), hi; rtol=TB_RTOL)
+            # The low root, 450 V, is below the default 500 V floor.
+            @test lo < TB_FLOOR_PU * TB_VS
             res = solve_pf(tb_net(Pn); optimizer=Ipopt.Optimizer, per_unit=false,
-                           solver_options=SOLVER_TIGHT, model_hook! = tb_start_at(lo, Pn))
+                           solver_options=SOLVER_TIGHT, model_hook! = tb_start_at(lo, Pn),
+                           default_v_floor_pu=nothing)
             @test res["termination_status"] in SOLVED_STATUSES
             @test isapprox(real(tb_voltage(res)), lo; rtol=TB_RTOL)
         end
@@ -132,27 +170,121 @@ end
                 @test feas["termination_status"] in SOLVED_STATUSES
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
+                # A declared v_min means no default floor on the bus.
+                @test isempty(feas["default_voltage_floor"]["terminals"])
                 d = diagnose_infeasibility(feas, windowed)
                 @test d["is_feasible"] == false
                 @test d["top_buses"][1]["bus"] == "b"
             end
         end
 
+        @testset "above the nose, default floor: the default start reaches the closed form" begin
+            # Without a declared bound the default 500 V floor applies. V* =
+            # 509.9 V lies above it, so the floor is inactive at the optimum,
+            # the answer is the unbounded closed form, and no floor Finding is
+            # raised. Before #562 this solve ran to the iteration limit.
+            Pi = 1.04 * TB_NOSE
+            V_star = sqrt(Pi * TB_R)
+            s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
+            @test V_star > TB_FLOOR_PU * TB_VS
+            for per_unit in (false, true)
+                feas = solve_feasibility_opf(tb_net(Pi); optimizer=Ipopt.Optimizer, per_unit,
+                                             solver_options=SOLVER_TIGHT)
+                @test feas["termination_status"] in SOLVED_STATUSES
+                @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
+                @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
+                rec = feas["default_voltage_floor"]
+                @test isapprox(rec["terminals"]["b"]["1"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
+                @test isempty(rec["terminals_at_floor"])
+                @test !("W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" in tb_codes(tb_net(Pi), feas))
+                # diagnose_infeasibility separately assumes 0.85–1.1 pu on a bus
+                # with no declared bounds; the default floor adds no entry here.
+                d = diagnose_infeasibility(feas, tb_net(Pi))
+                @test !any(startswith("at_default_floor"), d["top_buses"][1]["voltage_violations"])
+            end
+        end
+
+        @testset "above the nose: a binding default floor moves the optimum to it" begin
+            # A 0.6 pu floor (600 V) excludes V* = 509.9 V. |s(V)| grows with V
+            # above V*, so the optimum sits on the floor with
+            # s = P/600 − (V_s − 600)/R = 66.67 A, and the Finding fires.
+            Pi = 1.04 * TB_NOSE
+            floor_pu = 0.6
+            V_fl = floor_pu * TB_VS
+            s_floor = Pi / V_fl - (TB_VS - V_fl) / TB_R
+            net = tb_net(Pi)
+            for per_unit in (false, true)
+                feas = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, per_unit,
+                                             solver_options=SOLVER_TIGHT,
+                                             default_v_floor_pu=floor_pu)
+                @test feas["termination_status"] in SOLVED_STATUSES
+                @test isapprox(feas["total_slack_magnitude_A"], s_floor; rtol=TB_RTOL)
+                @test isapprox(abs(tb_voltage(feas)), V_fl; rtol=TB_RTOL)
+                rec = feas["default_voltage_floor"]
+                @test rec["v_floor_pu"] == floor_pu
+                @test [(h["bus"], h["terminal"]) for h in rec["terminals_at_floor"]] == [("b", "1")]
+                report = profile_solution(net, feas)
+                hits = [f for f in report.findings if f.code == "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE"]
+                @test length(hits) == 1
+                f = only(hits)
+                @test f.component_id == "b"
+                @test f.detail["measures"] == "infeasibility_within_floored_window"
+                @test f.detail["not_measured"] == "distance_to_nearest_power_flow"
+                @test isapprox(only(f.detail["terminals"])["floor_V"], V_fl; rtol=RTOL_IDENTITY)
+                d = diagnose_infeasibility(feas, net)
+                @test d["top_buses"][1]["failure_mode"] == "voltage_bound"
+                @test any(startswith("at_default_floor:1"), d["top_buses"][1]["voltage_violations"])
+                # Serialization: the record and the Finding survive a JSON round trip.
+                back = read_result(sprint(io -> write_result(feas, io)); from_string=true)
+                @test back["default_voltage_floor"]["v_floor_pu"] == floor_pu
+                @test "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" in tb_codes(net, back)
+            end
+        end
+
+        @testset "a declared v_min is never overridden by the default floor" begin
+            # v_min = 100 V on bus b, no upper bound. A 0.6 pu floor (600 V)
+            # would exclude V*; the declared bound wins and the optimum is V*.
+            Pi = 1.04 * TB_NOSE
+            V_star = sqrt(Pi * TB_R)
+            s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
+            for per_unit in (false, true)
+                feas = solve_feasibility_opf(tb_net(Pi; v_min=100.0); optimizer=Ipopt.Optimizer,
+                                             per_unit, solver_options=SOLVER_TIGHT,
+                                             default_v_floor_pu=0.6)
+                @test feas["termination_status"] in SOLVED_STATUSES
+                @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
+                @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
+                @test isempty(feas["default_voltage_floor"]["terminals"])
+            end
+        end
+
+        @testset "default_v_floor_pu outside (0, 1) is rejected" begin
+            for bad in (0.0, 1.0, -0.5, 1.5, NaN, Inf)
+                @test_throws ArgumentError solve_feasibility_opf(tb_net(P); optimizer=Ipopt.Optimizer,
+                                                                 default_v_floor_pu=bad)
+                @test_throws ArgumentError solve_pf(tb_net(P); optimizer=Ipopt.Optimizer,
+                                                    default_v_floor_pu=bad)
+            end
+        end
+
         @testset "above the nose, unbounded: the closed-form optimum is a solution" begin
             # Started at the optimum, currents included, the unbounded
-            # feasibility OPF stays there: the closed form is a stationary
-            # point of the implemented model. From other starts it does not
-            # converge (#562); that is recorded above, not asserted.
+            # feasibility OPF (default floor switched off) stays there: the
+            # closed form is a stationary point of the implemented model. From
+            # other starts it does not converge (#562); that is recorded above,
+            # not asserted.
             Pi = 1.04 * TB_NOSE
             V_star = sqrt(Pi * TB_R)
             s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
             for per_unit in (false, true)
                 feas = solve_feasibility_opf(tb_net(Pi); optimizer=Ipopt.Optimizer, per_unit,
                                              solver_options=SOLVER_TIGHT,
-                                             model_hook! = tb_start_at(V_star, Pi))
+                                             model_hook! = tb_start_at(V_star, Pi),
+                                             default_v_floor_pu=nothing)
                 @test feas["termination_status"] in SOLVED_STATUSES
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
+                @test !haskey(feas, "default_voltage_floor")
             end
         end
 

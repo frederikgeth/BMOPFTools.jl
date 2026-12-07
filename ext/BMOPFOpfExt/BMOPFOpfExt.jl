@@ -135,6 +135,7 @@ include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
 include("marginal_prices.jl")
 include("marginal_price_decomposition.jl")
+include("voltage_floor.jl")
 include("feasibility_opf.jl")
 include("pf.jl")
 include("opti_kron.jl")
