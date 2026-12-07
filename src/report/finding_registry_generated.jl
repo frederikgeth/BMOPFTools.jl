@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "a0c1e06fdc24bd499a233197e1c1c95dec63117c04e65fce001b3a35d11f4cbc"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2781,7 +2781,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A connected DC island (dc_buses joined by dc_branches) has no `dc_grounding` (perfect or resistive) — the signed DC voltages float (rank-deficient). The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        meaning="A connected DC network (dc_buses joined by dc_branches) has **no connection to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive) and no one-terminal port (a converter, `dc_load` or `dc_source` whose port has one terminal and returns through earth). Every equation then contains only voltage differences, so adding a constant to every terminal voltage changes nothing and the voltages to earth float (rank-deficient). The earth connections counted are the ones the OPF builder stamps, from the same helper. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2800,6 +2800,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
         meaning="The case makes two **exact statements about the same DC voltage** and they disagree. Exact statements come from four sources: a terminal fixed at a potential (a perfect ground, or `v_dc_min == v_dc_max`), an ideal conductor (its two ends are at one voltage), an exact voltage-pair bound (`vdc_ln_min == vdc_ln_max`, or the line-to-line equivalent), and a voltage-master converter (`dc_control = \"V\"` holds its port at `dc_v_set`). Each is a line in a ledger of voltage differences. Following the ledger from one node to another must give one answer whichever path is taken; here two paths give different answers, for example two masters asking for 800 V and 790 V on one port, a master asking for 790 V across a pole already fixed at 800 V, a zero-ohm conductor between terminals held at 800 V and 700 V, or the three sides of a bipole that do not add up (p−m plus m−n must equal p−n). No operating point satisfies both, so this is a contradiction in the data, not an infeasibility for a solver to discover. Statements that *agree* are no problem: the OPF keeps one equation and drops the restatements. The detail gives the kind of statement, its value and the value already implied. Decide which statement is intended and remove or correct the other; if two converters are meant to share voltage control, one should be the master and the others on droop or power control.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.INT.DC_DEPENDENT_VOLTAGE_MASTER" => (
+        severity="INFO",
+        namespace="INT",
+        catalogue_section="DC",
+        section_title="MVDC/LVDC network",
+        meaning="A `dc_control = \"V\"` converter holds a DC port at a voltage that other voltage masters already fix, and its active power is not a fixed setpoint (`p_min == p_max`). The masters agree (else `E.INT.DC_REFERENCE_CONFLICT`), so the OPF stamps the reference once, but a master takes whatever current the network asks of it: a set of masters whose ports form a cycle over the DC nodes (a shared port, the two ends of an ideal conductor, a ring of ports, or a one-terminal master beside a master across a perfectly grounded return) has only its total current determined. The split of active power between them is not fixed by the DC side. `solve_opf` lets the objective choose it; `solve_pf` asks for a fixed active power on one master of the loop. The finding names the master that closes the cycle in sorted order. Fix one master's active power, or put the others on droop, if a definite split is intended.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2965,12 +2974,12 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "W.DOM.DC_MULTIPOINT_GROUNDING" => (
-        severity="WARNING",
+    "I.DOM.DC_MULTIPOINT_GROUNDING" => (
+        severity="INFO",
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A connected DC island has more than one grounding point — this closes an earth loop and permits circulating earth-return current (often deliberate for bipoles; verify).",
+        meaning="A connected DC network is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends: earth then carries current, as a path in parallel with the metallic conductors, and an unbalance current divides between the two in inverse proportion to the path resistances. With one earth connection no earth current flows. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

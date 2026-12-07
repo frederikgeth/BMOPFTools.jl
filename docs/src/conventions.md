@@ -498,8 +498,12 @@ bounds are measured against.
 reference and provides the earth-return path. `r = 0`/omitted is **perfect**
 grounding (the terminal's `v_dc` is fixed to 0, with a free earth-return current);
 `r > 0` is grounding **through impedance** (earth current $i = v_\text{dc}/r$,
-with the electrode floating to the ground-potential rise $i\,r$). Every connected DC island
-needs at least one grounding, else `E.INT.NO_DC_VOLTAGE_REFERENCE` fires.
+with the electrode floating to the ground-potential rise $i\,r$). Every connected DC
+network needs at least one connection to earth, else `E.INT.NO_DC_VOLTAGE_REFERENCE`
+fires: a grounding in either encoding, or a one-terminal port (a converter, load or
+source whose port has a single terminal returns through earth). Two or more earth
+connections are valid and make earth carry current
+(`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 **Converters are lossless** at this fidelity: a converter's DC-port power equals
 its AC active power, so a back-to-back SOP conserves power exactly and an MVDC tie

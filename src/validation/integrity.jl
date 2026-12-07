@@ -200,52 +200,41 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
-    # DC islands: union-find over dc_buses joined by dc_branches; require a
-    # grounding in each island.
+    # Connected DC networks (dc_buses joined by dc_branches): each needs a path
+    # to earth and, as reported here, a converter that regulates its voltage.
     if !isempty(dc_busset)
-        parent = Dict(b => b for b in dc_busset)
-        find(x) = (parent[x] == x ? x : (parent[x] = find(parent[x])))
-        for (_, br) in get(net, "dc_branch", Dict())
-            br isa Dict || continue
-            a = get(br, "dc_bus_from", nothing); c = get(br, "dc_bus_to", nothing)
-            (a in dc_busset && c in dc_busset) && (parent[find(a)] = find(c))
-        end
-        grounded_dc = Set(find(get(g, "dc_bus", "")) for (_, g) in
-                          get(net, "dc_grounding", Dict())
-                          if g isa Dict && get(g, "dc_bus", "") in dc_busset)
-        dc_islands = Dict{String,Vector{String}}()
-        for b in dc_busset
-            push!(get!(dc_islands, find(b), String[]), b)
-        end
-        for (root, members) in dc_islands
-            root in grounded_dc && continue
+        # Voltage reference: the same earth connections the OPF builder stamps
+        # (perfect groundings in either encoding, resistive groundings, and
+        # one-terminal earth-return ports), from the shared topology helpers.
+        for members in _dc_unreferenced_networks(net)
             push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
                 :network, nothing,
-                "DC island of $(length(members)) dc_bus(es) has no grounding " *
-                "(perfect or resistive) — signed DC voltages float: " *
-                "$(join(sort(members), ", ")).",
-                Dict{String,Any}("dc_buses" => sort(members))))
+                "DC network of $(length(members)) dc_bus(es) has no connection to " *
+                "earth (no perfectly grounded terminal, no dc_grounding and no " *
+                "one-terminal earth-return port), so its voltages to earth float: " *
+                "$(join(members, ", ")).",
+                Dict{String,Any}("dc_buses" => members)))
         end
 
-        # DC-voltage control: each island needs ≥1 converter on V or droop control,
-        # else the DC operating voltage is underdetermined (the DC analog of needing
-        # an AC slack). Master-slave / droop per MTDC practice.
+        # DC-voltage control: each network needs ≥1 converter on V or droop
+        # control, else the DC operating voltage is underdetermined (the DC analog
+        # of needing an AC slack). Master-slave / droop per MTDC practice.
         controlled = Set{String}()
         for (_, inv) in get(net, "ibr", Dict())
             inv isa Dict && haskey(inv, "dc_bus") || continue
             String(get(inv, "dc_control", "P")) in ("V", "droop") || continue
             b = get(inv, "dc_bus", "")
-            b in dc_busset && push!(controlled, find(b))
+            b isa AbstractString && push!(controlled, String(b))
         end
-        for (root, members) in dc_islands
-            root in controlled && continue
+        for members in _dc_networks(net)
+            any(in(controlled), members) && continue
             push!(findings, Finding(ERROR, "E.INT.DC_NO_VOLTAGE_CONTROL", :integrity,
                 :network, nothing,
                 "DC island of $(length(members)) dc_bus(es) has no converter on " *
                 "DC-voltage control (dc_control = \"V\" or \"droop\") — the DC " *
                 "operating voltage is underdetermined. Designate a master/droop " *
-                "converter: $(join(sort(members), ", ")).",
-                Dict{String,Any}("dc_buses" => sort(members))))
+                "converter: $(join(members, ", ")).",
+                Dict{String,Any}("dc_buses" => members)))
         end
     end
 
@@ -919,6 +908,34 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
             Dict{String,Any}("kind"=>String(conflict.kind), "owner"=>conflict.owner,
                 "stated_V"=>conflict.stated, "implied_V"=>conflict.implied,
                 "dc_bus"=>conflict.from[1], "terminal"=>conflict.from[2])))
+    end
+    # Dependent voltage masters: their references agree (else the conflict
+    # above), so the OPF stamps one, but the DC side fixes only the sum of
+    # their port currents. A master whose active power is a fixed setpoint in
+    # the data takes no part in the split.
+    conflicted = Set(c.owner for c in _dc_reference_conflicts(net) if c.kind == :voltage_master)
+    p_fixed(inv) = let lo = get(inv, "p_min", nothing), hi = get(inv, "p_max", nothing)
+        lo isa AbstractVector && hi isa AbstractVector && !isempty(lo) &&
+            length(lo) == length(hi) && all(x -> x isa Real, lo) &&
+            all(x -> x isa Real, hi) && all(lo .== hi)
+    end
+    for loop in _dc_voltage_master_loops(net;
+            free=(id, inv) -> !(id in conflicted) && !p_fixed(inv))
+        port = loop.to == _DC_EARTH ? "$(loop.from[1]).$(loop.from[2]) to earth" :
+            "$(loop.from[1]).$(loop.from[2]) to $(loop.to[1]).$(loop.to[2])"
+        push!(findings, Finding(INFO, "I.INT.DC_DEPENDENT_VOLTAGE_MASTER", :integrity,
+            :ibr, loop.ibr,
+            "IBR '$(loop.ibr)' (dc_control=\"V\") holds its DC port ($port) at a " *
+            "voltage that other voltage masters already fix, through a shared port, " *
+            "an ideal conductor or perfect groundings. The OPF stamps the reference " *
+            "once; the DC network then determines only the total current of these " *
+            "masters, not how active power divides between them. solve_opf lets the " *
+            "objective choose the split; solve_pf asks for a fixed active power on " *
+            "one of them.",
+            Dict{String,Any}("dc_bus_from"=>loop.from[1], "terminal_from"=>loop.from[2],
+                "dc_bus_to"=>loop.to[1], "terminal_to"=>loop.to[2],
+                "earth_return"=>loop.to == _DC_EARTH,
+                "remedy"=>"fix_active_power_on_one_master_or_use_droop")))
     end
     return nothing
 end

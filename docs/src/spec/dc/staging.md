@@ -86,12 +86,15 @@ them to be resolved, not a rule that either wins.
    leave real expressions such as $P$ uncolored.
 2. **Two encodings of a perfect grounding**: `perfectly_grounded_terminals` on
    the bus, as on an AC bus, and a `dc_grounding` object with `r` zero or
-   absent. One would do. BMOPFTools' reference check counts only the second.
+   absent. One would do. BMOPFTools treats both alike, in the builder and in
+   its reference check (#521).
 3. **Is a grounding required?** A network of one-terminal ports is referenced
-   to earth without any grounding object. BMOPFTools' integrity check still
-   asks for one.
+   to earth without any grounding object. BMOPFTools' integrity check counts
+   such ports as earth connections (#521); the question for the text is
+   whether to say so normatively.
 4. **Multipoint grounding** is a valid configuration with a defined earth
-   current. BMOPFTools warns about it.
+   current. BMOPFTools reports it for information, with the earth-current
+   split (`I.DOM.DC_MULTIPOINT_GROUNDING`, replacing a warning, #521).
 5. **Branch `p_max`** bounds the product of the first conductor's current and
    its `from`-end voltage to earth. It depends on which conductor is listed
    first, it is not the power transferred by a bipole, and for a first
@@ -115,7 +118,8 @@ them to be resolved, not a rule that either wins.
     are one statement and leaves the power split between such converters
     undetermined. BMOPFTools' power flow rejects such a loop of masters
     without fixed power; its optimal power flow accepts it and lets the
-    objective choose, without a finding.
+    objective choose, and validation reports it for information
+    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`, #521).
 12. **Constant-power DC loads only.** A resistive load and a constant-current
     load are natural DC models and are not in the schema.
 13. **A DC source has no cost and no curtailment price**, so it cannot be

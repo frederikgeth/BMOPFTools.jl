@@ -307,7 +307,7 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # --- dc_grounding: r ≥ 0; multi-point grounding heads-up per DC island ---
+    # --- dc_grounding: r ≥ 0 ---
     groundings = get(net, "dc_grounding", Dict())
     for (id, g) in groundings
         g isa Dict || continue
@@ -321,31 +321,30 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # multi-point grounding: union-find dc_buses over dc_branches, count groundings
-    if !isempty(dc_buses) && length(groundings) > 1
-        dc_busset = Set(keys(dc_buses))
-        parent = Dict(b => b for b in dc_busset)
-        find(x) = (parent[x] == x ? x : (parent[x] = find(parent[x])))
-        for (_, br) in get(net, "dc_branch", Dict())
-            br isa Dict || continue
-            a = get(br, "dc_bus_from", nothing); c = get(br, "dc_bus_to", nothing)
-            (a in dc_busset && c in dc_busset) && (parent[find(a)] = find(c))
-        end
-        per_island = Dict{String,Int}()
-        for (_, g) in groundings
-            g isa Dict || continue
-            b = get(g, "dc_bus", nothing)
-            b in dc_busset || continue
-            per_island[find(b)] = get(per_island, find(b), 0) + 1
-        end
-        for (_, cnt) in per_island
-            cnt > 1 || continue
-            push!(findings, Finding(WARNING, "W.DOM.DC_MULTIPOINT_GROUNDING",
-                :domain_rules, :dc_grounding, nothing,
-                "A connected DC island has $cnt grounding points — this closes an " *
-                "earth loop and permits circulating earth-return current " *
-                "(often intentional for bipoles; verify it is deliberate).",
-                Dict{String,Any}("groundings" => cnt)))
+    # Several earth connections in one connected DC network: a valid
+    # configuration in which earth carries current. Reported for information,
+    # with the earth connections the OPF builder stamps (shared helper).
+    if !isempty(dc_buses)
+        connections = _dc_earth_connections(net)
+        for members in _dc_networks(net)
+            inside = [c for c in connections if c.node[1] in members]
+            nodes = unique(c.node for c in inside)
+            length(nodes) > 1 || continue
+            resistive = any(c -> c.kind == :resistive_grounding, inside)
+            push!(findings, Finding(INFO, "I.DOM.DC_MULTIPOINT_GROUNDING",
+                :domain_rules, :network, nothing,
+                "DC network $(join(members, ", ")) is connected to earth at " *
+                "$(length(nodes)) terminals ($(join(sort!(unique(c.owner for c in inside)), ", "))). " *
+                "Earth then carries current: it is a path in parallel with the " *
+                "metallic conductors, and an unbalance current divides between " *
+                "them in inverse proportion to the path resistances." *
+                (resistive ? " losses.p_loss_dc reports the conductor loss only; " *
+                    "the loss in the grounding resistances is not included." : ""),
+                Dict{String,Any}("dc_buses" => members,
+                    "n_earth_terminals" => length(nodes),
+                    "earth_connections" => [Dict{String,Any}("kind" => String(c.kind),
+                        "owner" => c.owner, "dc_bus" => c.node[1],
+                        "terminal" => c.node[2]) for c in inside])))
         end
     end
 

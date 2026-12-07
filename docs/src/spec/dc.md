@@ -92,9 +92,10 @@ Sets the signed-voltage reference of a DC island: fields `dc_bus`, `terminal`
 (required) and `r` [Ω]. `r = 0` (or omitted) is **perfect**
 grounding ($v^{\text{dc}}=0$ with a free earth current); `r > 0` is grounding through
 a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$ from the
-node. Each connected DC island needs at least one grounding
-(`E.INT.NO_DC_VOLTAGE_REFERENCE`); more than one warns
-(`W.DOM.DC_MULTIPOINT_GROUNDING`).
+node. Each connected DC island needs at least one connection to earth: a
+grounding, a `perfectly_grounded_terminals` entry, or a one-terminal port
+(`E.INT.NO_DC_VOLTAGE_REFERENCE`). Two or more are valid; earth then carries
+current (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 ### `dc_load` and `dc_source`
 
@@ -148,7 +149,8 @@ Each connected DC island needs at least one `V` or `droop` converter, else the D
 voltage is underdetermined (`E.INT.DC_NO_VOLTAGE_CONTROL`). Two exact voltage
 statements that disagree (for example two masters on one port with different
 setpoints) are a data error (`E.INT.DC_REFERENCE_CONFLICT`); statements that agree
-are stamped once.
+are stamped once. Masters that agree but leave their power split open, such as two
+on one port, are reported for information (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`).
 
 ## Implementation in BMOPFTools
 

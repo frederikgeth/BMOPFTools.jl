@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "246645cf66c9c6b682aa578d99bb8254080e00c127ab688aaae69ff0054dcd33",
+  "corpus_sha256": "8d8bf1ff64b9ddd9ea0307fc6cc3ddd7b50b54cb70ea69f830198bfb10e28473",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "2df7a57fd4a7139341386ac634e591f16ff6f398a3c51319f6ca14b5a5fead91"
+      "sha256": "3c42dff1723179bd286cf8f8d4003c8f071f43af268789be6993fadceed03098"
     },
     {
       "path": "docs/src/conversion.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+      "sha256": "a0c1e06fdc24bd499a233197e1c1c95dec63117c04e65fce001b3a35d11f4cbc"
     },
     {
       "path": "docs/src/first_case.md",
@@ -314,7 +314,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/pf.jl",
-      "sha256": "305335ae1a6498d8100fe145da2a2a5a8a3499c539d21d68b5b21d54b3e9994b"
+      "sha256": "49f1b743b723f592902d5c8ec73e6b2d979909b170d1c483406b0c53ee050695"
     },
     {
       "path": "ext/BMOPFOpfExt/profile.jl",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "7740529c89065103f4e97caaf7984fa4cb607c05758a6149fb0f20b147a71cd4"
+      "sha256": "e8d6aa899cf76ac24a1b94b5ef1251d98d3fb9a459597020614752be5ecf0f42"
     },
     {
       "path": "knowledge/executable.toml",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "43b1396b52f46f49b7a19e8cbd17e756b79115aca5dddcd31d3e56cb6164bdbb"
+      "sha256": "ccc502754fa045615be11c1ba3948d812c83370f3c2b0f8095403b2d199fa223"
     },
     {
       "path": "src/report/formatting.jl",
@@ -726,15 +726,15 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "c362bcbbb0e84b339d110e40be0f36fee3fe4c6c0a39f3deda9257421dcf1151"
+      "sha256": "be5b82803d1e9c27b57bd4a2edde413909e3d2ebc18357d7107a6f19fc27ce80"
     },
     {
       "path": "src/validation/ideal_topology.jl",
-      "sha256": "16d8b12c15784fe0c71f572d9051ad3bd211b2bb9bc29c799210357491e87071"
+      "sha256": "0df61d86d8e2aa2bea6bc34fc0d2a2645450301f6fccb33ba5c358dd595336b9"
     },
     {
       "path": "src/validation/integrity.jl",
-      "sha256": "c75284cf8207d493ac12b660445feaebea517e00631d01dae8e093e1540dcaa3"
+      "sha256": "798988fd0fb6035440629c0dd727734f49df132090537516ad4a8b28916f05a4"
     },
     {
       "path": "src/validation/power_factor.jl",

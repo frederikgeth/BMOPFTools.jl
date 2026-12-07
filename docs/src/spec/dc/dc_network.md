@@ -309,10 +309,15 @@ of voltage references) are shared with validation in
   source and earth currents are not reported.
 - **Perfect grounding has two encodings.** A terminal listed in
   `perfectly_grounded_terminals` and a `dc_grounding` with `r` zero or absent
-  are treated alike by the builder. The integrity check that requires a
-  voltage reference per connected DC network (`E.INT.NO_DC_VOLTAGE_REFERENCE`)
-  counts `dc_grounding` objects only, and does not count one-terminal ports.
-  More than one grounding per network warns (`W.DOM.DC_MULTIPOINT_GROUNDING`).
+  are treated alike by the builder.
+- **Earth connections.** The integrity check that requires a path to earth per
+  connected DC network (`E.INT.NO_DC_VOLTAGE_REFERENCE`) counts the earth
+  connections the builder stamps, from the same helper
+  (`_dc_earth_connections`): perfect groundings in either encoding, resistive
+  groundings, and one-terminal ports. Two or more earth connections in one
+  network are reported for information (`I.DOM.DC_MULTIPOINT_GROUNDING`), with
+  the earth-current split and, for a resistive grounding, the loss the result
+  omits.
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
   `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
   terminal whose declared interval excludes zero is rejected when the model is

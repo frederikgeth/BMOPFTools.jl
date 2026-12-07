@@ -3979,6 +3979,7 @@ include("mcp_execution_tests.jl")
             include("two_bus_feasibility_tests.jl")
             include("mutual_coupling_tests.jl")
             include("dc_network_tests.jl")
+            include("dc_voltage_reference_tests.jl")
         end
     end
 

@@ -383,17 +383,6 @@ function _validate_pf_resolved_dispatch(ctx::OpfContext)
                 fail("Generator '$gid'", label, k)
         end
     end
-    classes = haskey(net, "dc_bus") ?
-        get!(() -> _dc_node_classes(net), ctx.vars, :dc_node_classes) : nothing
-    loops = Dict{Tuple{String,String},Tuple{String,String}}()   # forest of free masters
-    function root(x)
-        get!(loops, x, x)
-        while loops[x] != x
-            loops[x] = loops[loops[x]]
-            x = loops[x]
-        end
-        return x
-    end
     for id in sort!(collect(keys(get(net, "ibr", Dict()))))
         inv = net["ibr"][id]
         (inv isa Dict && native(:ibr, id)) || continue
@@ -404,22 +393,19 @@ function _validate_pf_resolved_dispatch(ctx::OpfContext)
             dc_sets_p || _pf_rows_fix(ctx, :ibr_p, (string(id), k)) || fail("IBR '$id'", :p, k)
             q_law || _pf_rows_fix(ctx, :ibr_q, (string(id), k)) || fail("IBR '$id'", :q, k)
         end
-        # Free voltage masters: one unknown current each, between two DC nodes.
-        (classes !== nothing && dc_sets_p && haskey(inv, "dc_bus") &&
-         String(get(inv, "dc_control", "P")) == "V") || continue
-        _pf_rows_fix(ctx, :ibr_p, (string(id), 1)) && continue
-        terminals = string.(get(inv, "dc_terminal_map", String[]))
-        isempty(terminals) && continue
-        a = root(classes(String(inv["dc_bus"]), terminals[1]))
-        b = root(length(terminals) >= 2 ?
-                 classes(String(inv["dc_bus"]), terminals[2]) : _DC_EARTH)
-        a == b && throw(ArgumentError(
-            "solve_pf: voltage-master IBR '$id' has no fixed active-power " *
-            "setpoint and its DC port closes a loop with other free voltage " *
-            "masters (a shared port, an ideal tie, or a ring of ports). Power " *
-            "can circulate among them, so their dispatch is undetermined. Fix " *
-            "p_min == p_max on one master of the loop, or use solve_opf."))
-        loops[a] = b
     end
+    # Free voltage masters: one unknown current each, between two DC nodes. The
+    # cycle test is the one validation reports as I.INT.DC_DEPENDENT_VOLTAGE_MASTER;
+    # here a master is free unless its active power is a fixed setpoint.
+    free_master(id, inv) = native(:ibr, id) &&
+        _ibr_coil_count(inv, nlabels) == 1 && _dc_side_fixes_active_power(inv) &&
+        !_pf_rows_fix(ctx, :ibr_p, (string(id), 1))
+    loops = BMOPFTools._dc_voltage_master_loops(net; free=free_master)
+    isempty(loops) || throw(ArgumentError(
+        "solve_pf: voltage-master IBR '$(first(loops).ibr)' has no fixed active-power " *
+        "setpoint and its DC port closes a loop with other free voltage " *
+        "masters (a shared port, an ideal tie, or a ring of ports). Power " *
+        "can circulate among them, so their dispatch is undetermined. Fix " *
+        "p_min == p_max on one master of the loop, or use solve_opf."))
     return nothing
 end

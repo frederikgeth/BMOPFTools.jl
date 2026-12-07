@@ -56,6 +56,137 @@ function _dc_grounded_terminals(net::Dict{String,Any})
     g
 end
 
+const _DCEarthConnection = NamedTuple{(:kind, :owner, :node),
+    Tuple{Symbol,String,Tuple{String,String}}}
+
+"""
+    _dc_earth_connections(net) -> Vector{NamedTuple}
+
+Every connection of a DC terminal to earth that the OPF builder stamps, each as
+`(kind, owner, node)` with `node = (dc_bus, terminal)`:
+
+- `:perfect_grounding`: a terminal in `dc_bus.perfectly_grounded_terminals`,
+  or a `dc_grounding` with `r` absent or not positive
+  (`_dc_grounded_terminals`, which also decides what the builder fixes at 0 V);
+- `:resistive_grounding`: a `dc_grounding` with a positive `r`, whose earth
+  current `U/r` the builder adds to the terminal's balance;
+- `:earth_return_port`: the terminal of a one-terminal port of a converter
+  (`ibr.dc_terminal_map`), `dc_load` or `dc_source` (`terminal_map`), whose
+  second side the builder takes as earth.
+
+Either kind is a path to earth, and one per connected DC network is what makes
+its voltages to earth determined (`_dc_unreferenced_networks`). The list is in
+a fixed order: by kind, then by owner.
+"""
+function _dc_earth_connections(net::Dict{String,Any})
+    out = _DCEarthConnection[]
+    for key in sort!(collect(_dc_grounded_terminals(net)))
+        push!(out, (kind=:perfect_grounding, owner="$(key[1]).$(key[2])", node=key))
+    end
+    groundings = get(net, "dc_grounding", Dict())
+    for id in sort!(collect(String.(keys(groundings))))
+        gr = groundings[id]; gr isa AbstractDict || continue
+        b = get(gr, "dc_bus", nothing); t = get(gr, "terminal", nothing)
+        r = get(gr, "r", nothing)
+        (b isa AbstractString && t isa AbstractString && r isa Real && r > 0) || continue
+        push!(out, (kind=:resistive_grounding, owner=id, node=(String(b), String(t))))
+    end
+    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
+                            ("dc_source", "terminal_map"))
+        objects = get(net, family, Dict())
+        for id in sort!(collect(String.(keys(objects))))
+            obj = objects[id]; obj isa AbstractDict || continue
+            b = get(obj, "dc_bus", nothing); b isa AbstractString || continue
+            tm = _terminal_list(get(obj, field, String[]))
+            length(tm) == 1 || continue
+            push!(out, (kind=:earth_return_port, owner="$family '$id'",
+                        node=(String(b), tm[1])))
+        end
+    end
+    out
+end
+
+"""
+    _dc_networks(net) -> Vector{Vector{String}}
+
+The connected DC networks: `dc_bus` ids joined by `dc_branch`es, each sorted,
+and the list sorted by first member. A branch end that names no `dc_bus` joins
+nothing.
+"""
+function _dc_networks(net::Dict{String,Any})
+    buses = Set(String.(keys(get(net, "dc_bus", Dict()))))
+    ds = _DisjointSets(collect(buses))
+    for (_, br) in get(net, "dc_branch", Dict())
+        br isa AbstractDict || continue
+        a = _bus_id(get(br, "dc_bus_from", "")); c = _bus_id(get(br, "dc_bus_to", ""))
+        (a in buses && c in buses) && _ds_union!(ds, a, c)
+    end
+    groups = Dict{String,Vector{String}}()
+    for b in buses
+        push!(get!(groups, _ds_find!(ds, b), String[]), b)
+    end
+    sort!([sort!(g) for g in values(groups)]; by=first)
+end
+
+"""
+    _dc_unreferenced_networks(net) -> Vector{Vector{String}}
+
+Connected DC networks (`_dc_networks`) with no earth connection
+(`_dc_earth_connections`) on any of their buses. In such a network every
+equation contains only voltage differences, so adding a constant to every
+terminal voltage changes nothing and the voltages to earth float. Converter
+modes do not enter: a `V` converter on a two-terminal port fixes a difference,
+not a voltage to earth. The integrity check reports exactly these networks
+(`E.INT.NO_DC_VOLTAGE_REFERENCE`).
+"""
+function _dc_unreferenced_networks(net::Dict{String,Any})
+    earthed = Set(c.node[1] for c in _dc_earth_connections(net))
+    [g for g in _dc_networks(net) if !any(in(earthed), g)]
+end
+
+"""
+    _dc_voltage_master_loops(net; free = (id, inv) -> true) -> Vector{NamedTuple}
+
+`dc_control = "V"` converters whose port current the DC network does not
+determine, each as `(ibr, from, to)` with the two DC nodes of its port.
+
+A voltage master fixes a voltage difference and takes whatever current the
+network asks of it, like a perfect grounding. Its current, and with it its
+active power, is fixed by Kirchhoff's current law as long as the masters form
+a forest over the DC nodes, where terminals joined by an ideal conductor are
+one node and every perfectly grounded terminal is earth (`_dc_node_classes`).
+A master that closes a cycle (a second master on the same port, a master at
+the far end of an ideal tie, a ring of ports, or a one-terminal master on a
+pole whose return is perfectly grounded beside another) shares its current
+with the others in a way the DC side leaves open: only their sum is
+determined. Masters whose active power is fixed by other means can be
+excluded with `free`.
+
+Converters are visited in sorted order; the master named is the one that
+closes the cycle in that order. Whether the references agree is a separate
+question (`_dc_reference_conflicts`).
+"""
+function _dc_voltage_master_loops(net::Dict{String,Any}; free = (id, inv) -> true)
+    loops = NamedTuple{(:ibr, :from, :to),
+        Tuple{String,Tuple{String,String},Tuple{String,String}}}[]
+    haskey(net, "dc_bus") || return loops
+    classes = _dc_node_classes(net)
+    known = _dc_known_terminals(net)
+    forest = _DisjointSets{Tuple{String,String}}()
+    ibrs = get(net, "ibr", Dict())
+    for id in sort!(collect(String.(keys(ibrs))))
+        inv = ibrs[id]
+        (inv isa AbstractDict && haskey(inv, "dc_bus") &&
+         get(inv, "dc_control", "P") == "V" && free(id, inv)) || continue
+        b = _bus_id(inv["dc_bus"]); tm = _terminal_list(get(inv, "dc_terminal_map", String[]))
+        (isempty(tm) || !all(t -> (b, t) in known, tm)) && continue
+        a = (b, tm[1]); c = length(tm) >= 2 ? (b, tm[2]) : _DC_EARTH
+        ka = classes(a...); kc = c == _DC_EARTH ? _DC_EARTH : classes(c...)
+        _ds_union!(forest, ka, kc) || push!(loops, (ibr=id, from=a, to=c))
+    end
+    loops
+end
+
 """
     _dc_fixed_terminals(net) -> Dict{(dc_bus, terminal), Float64}
 

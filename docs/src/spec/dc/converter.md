@@ -253,7 +253,9 @@ powers.
 - **Several voltage masters.** `solve_pf` rejects a loop of voltage masters
   without fixed active power (a shared port, an ideal tie, a ring of ports),
   because their dispatch is undetermined, and asks for one fixed power.
-  `solve_opf` accepts the same case and lets the objective choose.
+  `solve_opf` accepts the same case and lets the objective choose. Validation
+  reports such a loop for information (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`),
+  with the same cycle test (`_dc_voltage_master_loops`) as `solve_pf`.
 - **Solution check.** `solution_check` compares the DC port power, from the
   reported terminal voltages and port current, with the sum of the coil
   powers (`W.SOL.DC_CONVERTER_BALANCE`), and a voltage master with its
