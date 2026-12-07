@@ -123,14 +123,18 @@ end
         P = PFSQ_PMAX + PFSQ_LARGE_BASE_EXCESS
         res = solve_pf(pfsq_net(P); s_base=PFSQ_LARGE_BASE, solver_options=quiet)
         status = res["termination_status"]
-        shortfall = P - pfsq_delivered(res)
-        if !(status in PFSQ_REJECTED)
-            # Whatever is accepted stays within tolerance × base.
+        # The run must end in a definite outcome: solved (the documented
+        # limitation) or rejected. An iteration limit or a solver error fails
+        # here, as a status, not as a residual.
+        @test status in SOLVED_STATUSES || status in PFSQ_REJECTED
+        if status in SOLVED_STATUSES
+            shortfall = P - pfsq_delivered(res)
+            # Whatever a solved status accepts stays within tolerance × base.
             @test shortfall <= PFSQ_ROWS * PFSQ_DEFAULT_TOL * PFSQ_LARGE_BASE
+            # The base-independent behavior #561 asks for; marked broken until
+            # a physical-residual check exists. Fails loudly once it holds.
+            @test_broken shortfall <= PFSQ_RESIDUAL_W
         end
-        # The base-independent behavior #561 asks for; marked broken until a
-        # physical-residual check exists. Fails loudly once it holds.
-        @test_broken status in PFSQ_REJECTED || shortfall <= PFSQ_RESIDUAL_W
     end
 
     @testset "a solvable case near collapse still solves to the nameplate" begin
