@@ -3976,6 +3976,7 @@ include("mcp_execution_tests.jl")
             include("opf_optimize_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
+            include("two_bus_feasibility_tests.jl")
             include("dc_network_tests.jl")
         end
     end
