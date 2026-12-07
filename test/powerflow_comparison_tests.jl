@@ -1631,7 +1631,7 @@ function _ods_volts_tap(dss_path::String, xfname::String, wdg::Int, tapval::Real
     _ods_require_converged("$(basename(dss_path)) at tap $tapval")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """

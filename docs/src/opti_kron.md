@@ -216,13 +216,22 @@ its text. Screening keeps 64–89% of the candidate pairs at Ē = 0.001 and
   samples fix them.
 - **The ellipsoid and Wasserstein sets depend on calibration choices the paper
   does not fully specify** (the POET covariance tuning and the Wasserstein
-  radius; see [Differences from the paper](#Differences-from-the-paper)). Ours come out
-  more conservative for the ellipsoid and ℓ∞ and less conservative for ℓ1 and
-  ℓ2. All of them approach the structural maximum as Ē grows, as in the paper.
-- **A Wasserstein certificate is a CVaR bound.** With N = 1,440 and ε = 0.01
-  it bounds the average error over the worst 1% of the distribution, not
-  every individual sample, so single training samples can exceed Ē (by up to
-  1.9 Ē in this sweep).
+  radius; see [Differences from the paper](#Differences-from-the-paper)). At
+  the paper's threshold Ē = 0.001, ours are more conservative for the
+  ellipsoid (a proven upper bound of 68.8 % against ≈ 76 %) and for ℓ∞
+  (certified 69.1 % against ≈ 80 %). For ℓ1 and ℓ2 the run hit its time limit
+  and gives only upper bounds, 83.1 % and 84.9 %, above the paper's 75.0 % and
+  ≈ 81 %, so whether ours are more or less conservative there is not
+  established. All sets approach the structural maximum as Ē grows, as in the
+  paper.
+- **A Wasserstein certificate bounds a CVaR, per node and sign.** For each
+  eliminated bus and each sign of its linear voltage error, it bounds the
+  worst-case CVaR at level 1 − ε of that signed error over the Wasserstein
+  ball around the training samples. With N = 1,440 and ε = 0.01 that is an
+  average over the worst 1 % of the distribution, not a bound on every
+  sample, so the linear error of a single training sample can exceed Ē (by up
+  to 1.9 Ē in this sweep). The certificate concerns the linear model; the AC
+  errors are a separate, sampled check, below.
 
 **AC check.** On the same feeder (convex hull, Ē = 0.001), the largest AC
 error at the eliminated buses is 0.96 Ē, against 0.92 Ē for the linear model,

@@ -39,7 +39,7 @@ and dispatch/cost tests pin the objective directly:
 | T3 — forced generator dispatch | `V ≈ 974.342 V`, `objective = cost·P_gen/1000` (\$/h) | 0.01 V / 1e-4 \$/h |
 | T4 — negative cost ⇒ `p_max` binding | each phase at `p_max = 50 kW`, `objective = −3·P_max/1000` (\$/h) | 1.0 W / 0.01 \$/h |
 | T5 — power-balance identity | `P_source = P_load + P_line_loss` | 0.1 W |
-| T10 — positive-sequence bound | balanced case, `vpos_max = 1050 V` binds ⇒ `V₁ = V_phase = 1050 V`; the 1 V negative- and zero-sequence bounds are only shown satisfied (`< 2 V`) | 5.0 V |
+| T10 — positive-sequence bound | balanced case, `vpos_max = 1050 V` binds ⇒ `V₁ = V_phase = 1050 V`; the 1 V negative- and zero-sequence bounds are only shown satisfied (at most 1 V) | 5.0 V |
 
 The suite also pins per-unit ⇄ SI agreement, immutability of the input network,
 and the result-dictionary contract (see [the result schema](../results.md)).
@@ -103,8 +103,10 @@ droop curve in every regime:
 
 Source: [`test/pmd_opf_bounds_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/pmd_opf_bounds_tests.jl).
 Where the PMD test-suite cases leave the operating bounds slack, these fixtures make the target
-bound the binding (active) constraint at the optimum — a stable, non-degenerate
-boundary solution. DER generators driven by per-phase linear `cost` push the
+bound active at the optimum. Other constraints can be active at the same point:
+in G1 and several other two-generator cases one unit sits at its dispatch box,
+and in S1 the zero-sequence cap is active alongside the positive-sequence one.
+No claim is made that the optimum is unique or non-degenerate. DER generators driven by per-phase linear `cost` push the
 network onto the limit, and the dispatch and binding value are pinned. Each
 target is reproduced in a matching PMD formulation and hardcoded, so no PMD
 dependency is needed at test time. The committed scripts in
@@ -197,8 +199,8 @@ This needs its own axis for two reasons:
 ### The method: bind, then recompute from the primal
 
 Source: [`test/network_limit_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/network_limit_tests.jl).
-Each test (1) builds a minimal case where the target limit is the **single active
-constraint** and drives the network onto it; (2) solves; (3) **recomputes the
+Each test (1) builds a minimal case in which the **target limit is active** at
+the optimum, driving the network onto it (other constraints may be active too); (2) solves; (3) **recomputes the
 limited quantity from the primal solution by an independent route** — `sqrt(vr²+vi²)`,
 `atan2(vi, vr)` differences, an explicit Fortescue matrix, `sqrt(pg²+qg²)` — *never*
 by reading back the constraint's own expression — and asserts it equals the named

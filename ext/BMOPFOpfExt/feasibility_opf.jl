@@ -76,11 +76,13 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                      verbose, solver_options, model_hook!, solution_hook!)
 end
 
-# Disable "acceptable level" early stopping so Ipopt must meet the regular
-# tolerance (1e-8) before reporting normal convergence. Without this, problems with bilinear P/Q
-# constraints and active thermal limits can exit prematurely, producing
-# inaccurate voltages. Ipopt-specific: skipped (with a warning) for any other
-# optimizer instead of erroring on an unsupported attribute.
+# Tighten Ipopt's "acceptable level" criterion on the scaled overall error to
+# the regular tolerance (1e-8). This does NOT disable acceptable termination:
+# the other acceptable criteria (constraint violation, dual infeasibility,
+# complementarity) keep their looser defaults, and only `acceptable_iter = 0`
+# would switch the path off (issue #556). Ipopt-specific: skipped (with a
+# warning) for any other optimizer instead of erroring on an unsupported
+# attribute.
 function _configure_feasibility!(model)
     if occursin("Ipopt", JuMP.solver_name(model))
         JuMP.set_optimizer_attribute(model, "acceptable_tol", 1e-8)

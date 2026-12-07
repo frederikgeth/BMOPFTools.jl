@@ -34,17 +34,27 @@ fixture.
 The comparisons reach a BMOPF power-flow solution by two routes, and both are
 used:
 
-- [`solve_pf`](@ref), a determined power flow: the network equations hold
-  exactly, operating limits are removed, and there is no slack beyond the
-  voltage source.
-- [`solve_feasibility_opf`](../opf.md#Feasibility-relaxation), which keeps the
-  network equations but adds an **elastic slack current** at every non-source
-  terminal and minimizes the sum of the squared slack currents. The objective
-  is that sum; the result also reports `total_slack_magnitude_A`, the
-  Euclidean norm of the slack currents in amperes. A converged solution with
-  that norm near zero is a power flow of the implemented equations; it does
-  not by itself show that the residuals of those equations, recomputed
-  independently, are small.
+- [`solve_pf`](@ref), a determined power flow: Kirchhoff's current law holds
+  exactly, there is no objective, and the operating limits are removed with
+  two kinds of exception. A transformer that declares a nameplate `s_rating`
+  keeps its per-coil apparent-power cap, so an overloaded unit can make the
+  power flow infeasible; and supported controller equations stay in force
+  (the Volt-var reactive-power equality and the Volt-watt active-power cap).
+  A limit-free OpenDSS solve is comparable only where neither binds.
+- [`solve_feasibility_opf`](../opf.md#Feasibility-relaxation), which relaxes
+  Kirchhoff's current law with an **elastic slack current** at every bus
+  terminal that is not perfectly grounded, ungrounded source-bus phases
+  included. It keeps every other hard constraint of
+  [`solve_opf`](@ref): voltage bounds, angle limits and device limits. Its
+  objective is the sum of the squared slack currents in A², plus a
+  documented tie-break term for the degenerate Yd/Dy transformer
+  parametrization. The result reports `total_slack_magnitude_A`, the
+  Euclidean norm of the slack currents. A converged solution with that norm
+  near zero is a point at which the implemented equations hold with the
+  hard constraints satisfied; it does not by itself show that the residuals
+  of those equations, recomputed independently, are small. The comparison
+  decks carry no operating limits, so the hard constraints are inactive
+  there.
 
 ```julia
 res     = solve_feasibility_opf(net; optimizer = Ipopt.Optimizer)
