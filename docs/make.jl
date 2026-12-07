@@ -208,6 +208,7 @@ makedocs(
             "Circuit equations & external comparisons" => "verification/circuit_equations.md",
             "Operating limits & dispatch" => "verification/limits_dispatch.md",
             "Coverage, discrepancies & reproduction" => "verification/coverage.md",
+            "Fault-detection study" => "verification/fault_study.md",
         ],
         "Advanced formulations & numerics" => [
             "Choose an advanced route" => "advanced.md",

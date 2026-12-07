@@ -128,11 +128,18 @@
 # package-local diagnostic with explicit inapplicable/indeterminate statuses and
 # PRICE Findings defined in docs/src/findings.md; it asserts no PSK claim, adds
 # no contract or JSON adapter, and awaits a book-side claim.
+# Optional study voltage floor (issue #562): solve_pf and solve_feasibility_opf
+# take v_floor_pu (off by default; it changes the feasible set), record
+# result["voltage_floor"], and profile_solution raises W.SOL.VOLTAGE_FLOOR_ACTIVE
+# (on the floor) or E.SOL.VOLTAGE_FLOOR_VIOLATION (below it, a failed check).
+# A solver option and SOL Findings defined in docs/src/findings.md; it asserts
+# no PSK claim, does not widen claimed_solution_validity (declared bounds only),
+# and adds no JSON adapter.
 # Generator reactive-power coverage (issue #560): W.PRE.GENERATOR_Q_BOUND_MISSING is a
 # package-local preflight screen for a missing explicit Q bound (no proof of implicit
 # current/voltage limits), and bound_generator_reactive_power / opt-in fix_case pass 11
-# is a manifest-recorded heuristic (s_max keeps the declared P/Q box feasible). Neither asserts a
-# PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
+# is a manifest-recorded heuristic (the circle contains the finite points used to size it but can
+# remove feasible dispatches or make a case infeasible). Neither asserts a PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
 schema_version = "0.6.0"
 
 [[contract]]

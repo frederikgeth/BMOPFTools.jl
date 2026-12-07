@@ -78,6 +78,88 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Load-law reconstruction for DELTA loads (#566).
+#
+# A delta coil sits line to line, from terminal k to terminal k+1 cyclically
+# (one coil across the pair for a two-terminal delta). The checker once
+# evaluated the load law at the phase-to-ground voltage, so tightly solved
+# delta ZIP and constant-impedance loads raised false W.SOL.LOAD_MODEL_RESIDUAL
+# warnings (pd ≈ 7770 W against a "model" 2606 W). The closed-form
+# constant-impedance law p = p_nom·|V_k − V_k+1|²/v_nom², evaluated here from
+# the solved bus voltages, is the independent evidence that the engine is
+# right; the checker must agree with it, and must still flag a tampered coil.
+# ─────────────────────────────────────────────────────────────────────────────
+@testset "Solution checker: delta load-law reconstruction (#566)" begin
+    # SOLVER_TIGHT closes the load-law constraints to about 1e-11 in per-unit;
+    # 1e-8 relative leaves margin for the per-unit-to-SI scaling.
+    DELTA_LAW_RTOL = 1e-8
+    # Tamper size: far above the checker's 1 W residual threshold.
+    DELTA_TAMPER_W = 100.0
+    v_nom = 230.0 * sqrt(3)
+    zip_coeffs = "\"alpha_z\":0.3,\"alpha_i\":0.3,\"alpha_p\":0.4," *
+                 "\"beta_z\":0.5,\"beta_i\":0.2,\"beta_p\":0.3,"
+    function delta_net(model, coeffs)
+        parse_bmopf("""
+        {"bus":{"src":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]},
+                "b":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]}},
+         "voltage_source":{"vs":{"bus":"src","terminal_map":["1","2","3"],"v_magnitude":[230.0,230.0,230.0],
+             "v_angle":[0.0,-2.0943951023931953,2.0943951023931953]}},
+         "linecode":{"lc":{"R_series_1_1":0.1,"R_series_2_2":0.1,"R_series_3_3":0.1,
+                           "X_series_1_1":0.05,"X_series_2_2":0.05,"X_series_3_3":0.05}},
+         "line":{"l":{"bus_from":"src","bus_to":"b","terminal_map_from":["1","2","3"],
+                      "terminal_map_to":["1","2","3"],"linecode":"lc","length":1.0}},
+         "load":{"d3":{"bus":"b","terminal_map":["1","2","3"],"configuration":"DELTA",
+                       "model":"$model",$coeffs "v_nom":$v_nom,
+                       "p_nom":[8000.0,6000.0,4000.0],"q_nom":[1500.0,1000.0,500.0]},
+                 "d2":{"bus":"b","terminal_map":["2","3"],"configuration":"DELTA",
+                       "model":"$model",$coeffs "v_nom":$v_nom,
+                       "p_nom":[3000.0],"q_nom":[600.0]}}}
+        """; from_string=true)
+    end
+    model_warnings(net, r) =
+        [f for f in profile_solution(net, r).findings if f.code == "W.SOL.LOAD_MODEL_RESIDUAL"]
+
+    for (model, coeffs) in (("constant_impedance", ""), ("zip", zip_coeffs))
+        @testset "$model" begin
+            net = delta_net(model, coeffs)
+            res = solve_opf(net; solver_options=SOLVER_TIGHT)
+            @test res["termination_status"] in SOLVED_STATUSES
+
+            if model == "constant_impedance"
+                # Closed-form law per coil, from the solved line-to-line voltages.
+                V(t) = complex(res["bus"]["b"][t]["vr"], res["bus"]["b"][t]["vi"])
+                coils = (("d3", "1", "2", 8000.0), ("d3", "2", "3", 6000.0),
+                         ("d3", "3", "1", 4000.0), ("d2", "2", "3", 3000.0))
+                for (lid, tp, tn, p0) in coils
+                    @test isapprox(res["load"][lid][tp]["pd"],
+                                   p0 * abs2(V(tp) - V(tn)) / v_nom^2; rtol=DELTA_LAW_RTOL)
+                end
+            end
+
+            # Positive: no false warning for three- or two-terminal delta coils.
+            @test isempty(model_warnings(net, res))
+
+            # Negative: one tampered delta coil is flagged, and only that coil.
+            for (lid, t) in (("d3", "2"), ("d2", "2"))
+                r = deepcopy(res)
+                r["load"][lid][t]["pd"] += DELTA_TAMPER_W
+                w = model_warnings(net, r)
+                @test length(w) == 1
+                @test w[1].component_id == lid && w[1].detail["terminal"] == t
+            end
+
+            # Null coil endpoint: the second terminal of the two-terminal
+            # delta coil d2 (2 → 3) reads `nothing`, as JSON null restores it.
+            # The checker reports an incomplete result instead of throwing.
+            r = deepcopy(res)
+            r["bus"]["b"]["3"]["vr"] = nothing
+            rep = profile_solution(net, r)
+            @test "W.SOL.INCOMPLETE_RESULT" in Set(f.code for f in rep.findings)
+        end
+    end
+end
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Attribution: native network, imported deck, and OpenDSS.
 #
 # For each deck there is a BMOPF network written by hand from the same

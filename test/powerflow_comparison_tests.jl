@@ -560,6 +560,14 @@ end
 
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "wye_delta")
+    # The ungrounded delta has no defined voltage to earth (a corner solves at
+    # 0 V), so an optional study floor (#562) bounds its phase-to-phase
+    # magnitudes, and a 0.5 pu floor leaves this solution feasible (zero slack).
+    res_fl = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, v_floor_pu=0.5)
+    lv_floors = [e for e in res_fl["voltage_floor"]["floors"] if e["bus"] == "lv"]
+    @test length(lv_floors) == 3
+    @test all(e -> e["kind"] == "phase_to_phase", lv_floors)
+    @test res_fl["total_slack_magnitude_A"] < 1e-3
 
     _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ")
 
@@ -1514,8 +1522,9 @@ end
     _cmp_volts(V_ods, V_bm; label="dy-rneut: ", atol=0.5, rtol=3e-3)
     # The island reference is anchored by the internal branch: lv.4 agrees with
     # OpenDSS at ≈0 V (the star absorbs the zero-sequence load current
-    # metallically, so the grounding branch carries only the residual).
-    @test abs(V_bm["lv.4"] - V_ods["lv.4"]) < 0.5
+    # metallically, so the grounding branch carries only the residual). The
+    # comparison above requires lv.4, and near 0 V its bound is atol = 0.5 V.
+    @test "lv.4" in keys(V_ods) && abs(V_ods["lv.4"]) < 0.5
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
 

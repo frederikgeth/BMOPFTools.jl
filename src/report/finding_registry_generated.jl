@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "fd644df37242ceb75efcf9a50186613914020f82675c3e6a5b0ebf7db251c14f"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "88f6ad9714d3ce23b910a2e7407e7edfe3835a6ac158a260f725eef460195299"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2665,6 +2665,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SOL",
         section_title="solution profiling",
         meaning="One or more neutral terminals were initialized with non-zero voltage. Neutral start values should be zero; non-zero values indicate an initialization inconsistency.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SOL.VOLTAGE_FLOOR_ACTIVE" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="The caller passed the optional study floor `v_floor_pu` to `solve_pf` or `solve_feasibility_opf` (off by default; issue #562), and a floored voltage magnitude lies within [−0.2 %, +0.1 %] of it: a phase-to-phase magnitude on a multi-phase bus, or the phase-to-neutral (phase-to-earth without a neutral) magnitude on a single-phase bus, of a bus that declares no lower voltage bound (`result[\"voltage_floor\"]`). The floor is a study assumption that changes the feasible set; its base is a coordinate scale, not an operating limit. For a feasibility OPF the reported residual current then measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the floored magnitudes (kind and terminals) with value, floor and shortfall in volts, the floor in per unit, its recorded definition, its effective value on a three-phase wye bus (`v_floor_pu/√3` of the line-to-line nominal, about 0.29 pu at 0.5), the tolerances, and `measures`/`not_measured` fields. Solve without the floor, with a lower one, or declare the intended `v_min`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.SOL.VOLTAGE_FLOOR_VIOLATION" => (
+        severity="ERROR",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="A floored voltage magnitude is more than 0.2 % below the study floor recorded in `result[\"voltage_floor\"]` (the same relative acceptance as for declared voltage bounds). The result does not satisfy the problem it claims to solve, so the assessed checks fail (`verification_status = \"failed\"`, `feasible = false`). Evidence lists the violating magnitudes with value, floor and shortfall in volts, plus the floor's definition and tolerances.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

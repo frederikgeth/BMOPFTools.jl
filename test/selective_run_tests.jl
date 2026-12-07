@@ -53,6 +53,31 @@ isdefined(Main, :SelectiveRun) || include("run_selected.jl")
         @test count(["shared_helpers"]) == 0
     end
 
+    @testset "exact matching selects only the named file" begin
+        exact_count(patterns) = last(prune(program, patterns; exact=true))
+        @test exact_count(["alpha_tests.jl"]) == 1
+        @test exact_count(["alpha"]) == 0        # a substring no longer matches
+        @test runs(string(first(prune(program, ["alpha_tests.jl"]; exact=true))), "alpha_tests.jl")
+        @test count(["alpha"]) == 1              # substring matching is the default
+    end
+
+    @testset "exact mode is not global state" begin
+        # Selecting with exact=true leaves later calls on substring matching,
+        # so the runner's own tests behave the same inside an exact run.
+        prune(program, ["alpha_tests.jl"]; exact=true)
+        @test count(["alpha"]) == 1
+    end
+
+    @testset "exact mode names every unmatched name" begin
+        mktempdir() do dir
+            path = joinpath(dir, "runtests.jl")
+            write(path, source)
+            @test SelectiveRun.unmatched(["alpha_tests.jl", "Other"]; path) == String[]
+            @test SelectiveRun.unmatched(["alpha_tests.jl", "alpah_tests.jl"]; path) == ["alpah_tests.jl"]
+            @test SelectiveRun.unmatched(["alpha"]; path) == ["alpha"]
+        end
+    end
+
     @testset "a gated include keeps its gate" begin
         out = text(["beta"])
         @test count(["beta"]) == 1

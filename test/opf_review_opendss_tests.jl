@@ -129,10 +129,9 @@ end
     # neutral voltages included, held to a tolerance fit for a few volts.
     for per_unit in (true, false)
         V_bm, _ = _review_pf_volts(_net_4w_two_section(; window); per_unit, solver=solve_opf)
+        # The neutrals b1.4 and b2.4 are required nodes of this comparison, at
+        # max(ORACLE_PF_ATOL_V, ORACLE_PF_RTOL·|V|), tighter than a few volts need.
         _cmp_volts(V_ods, V_bm; label="4w window pu=$per_unit: ")
-        for node in ("b1.4", "b2.4")
-            @test V_bm[node] ≈ V_ods[node] atol=0.05
-        end
     end
 end
 
@@ -184,6 +183,13 @@ function _net_open_delta_neutral(; jumper_ohm::Float64=0.0)
     return net
 end
 
+"""
+Absolute agreement, in volts, of the downstream and regulated-side neutrals past
+the open-delta bank. They sit a few volts from earth; half a volt still
+separates a neutral that carries the return from one that does not.
+"""
+const OPEN_DELTA_NEUTRAL_ATOL_V = 0.5
+
 @testset "OpenDSS oracle — explicit neutral path past an open-delta bank" begin
     for (deck, jumper_ohm) in (("pf_open_delta_neutral.dss", 0.0),
                                ("pf_open_delta_neutral_jumper.dss", 0.5))
@@ -199,9 +205,13 @@ end
             # two tools (see the open-delta comparison above), hence rtol = 2e-3.
             _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ",
                        atol=1.0, rtol=2e-3)
-            for node in ("reg.4", "lb.4")
-                @test V_bm[node] ≈ V_ods[node] atol=0.5
-            end
+            # The neutrals, a few volts, are held to an absolute half volt,
+            # tighter than the whole-network envelope above allows them.
+            neutrals = compare_node_voltages(
+                Dict(node => V_ods[node] for node in ("reg.4", "lb.4")), V_bm;
+                atol=OPEN_DELTA_NEUTRAL_ATOL_V, rtol=zero(OPEN_DELTA_NEUTRAL_ATOL_V))
+            voltage_comparison_ok(neutrals) || @warn "open-delta neutrals: $(describe(neutrals))"
+            @test voltage_comparison_ok(neutrals)
             return_current = result["line"]["through_n"]["n"]["cm_fr"]
             @test return_current > 5.0
             # The jumper carries the whole return: its drop is the neutral rise.
@@ -308,7 +318,7 @@ end
     V_open, r_open = _review_pf_volts(_net_cable_charging(; with_shunt=false); per_unit=false)
     @test all(abs.(imag.(source_power(r_open)) .- imag.(S_ods)) .> CABLE_CONTROL_VAR)
     @test _oracle_rejects(() -> _cmp_volts(V_ods, V_open))
-    miss = maximum(abs(V_open[n] - V_ods[n]) for n in keys(V_ods) if haskey(V_open, n))
+    miss = compare_node_voltages(V_ods, V_open; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL).worst_error
     CABLE_CONTROL_MARGIN = 10   # the miss must exceed ten times the allowed error
     @test miss > CABLE_CONTROL_MARGIN * ORACLE_PF_RTOL * abs(V_ods["lb.1"])
 end
