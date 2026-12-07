@@ -5,21 +5,27 @@
 
 include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
 #
-# Two questions. First, when a comparison with OpenDSS passes or fails, which
-# part is responsible: the network physics, the conversion of the deck, or the
-# reading of the result? Second, what can the solution checker reconstruct on
-# its own from a result, and what does it take on trust?
+# Two questions. First, what does each of three voltage comparisons between a
+# hand-built network, the imported deck and OpenDSS show, and what can it not
+# show? Second, what can the solution checker reconstruct on its own from a
+# result, and what does it take on trust?
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Fault injection into a solved result: what profile_solution detects.
 #
 # One fault at a time is injected into the result of a three-phase feeder and
-# the new warning or error Findings are recorded. This is a characterization:
-# the checker compares reported scalars (load power against nameplate, the
-# network balance from reported injections and losses, bounds, internal phasor
-# consistency) and does not re-derive quantities from the physics, so five of
-# the faults pass undetected. Issue #566 proposes the reconstructions that
-# would catch them; when it lands, these expectations change.
+# the new warning or error Findings are recorded. This is a characterization
+# of the checks this feeder exercises: constant-power load against nameplate,
+# the network balance from reported injections and losses, bounds, and
+# internal phasor consistency. The checker also reconstructs some relations
+# from the solved voltages (voltage-dependent load laws, shunt power, the
+# volt-watt cap, DC branch Ohm's law) that this feeder does not exercise. It
+# does not reconstruct AC branch currents, device power S = V·conj(I), or
+# nodal current balance, so five of the faults pass undetected. Issue #566
+# proposes those reconstructions; when it lands, these expectations change.
+#
+# Every injection must change the result: an edit whose target field is
+# missing raises instead of passing as "not detected".
 # ─────────────────────────────────────────────────────────────────────────────
 @testset "Solution checker: which injected faults it detects (#553)" begin
     begin
@@ -43,9 +49,16 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         @test isempty(flagged(res))     # the clean result raises nothing
 
         function inject(edit!)
-            r = deepcopy(res); edit!(r); return flagged(r)
+            r = deepcopy(res); edit!(r)
+            r == res && error("the injected edit left the result unchanged")
+            return flagged(r)
         end
-        scale!(d, keys, f) = foreach(k -> haskey(d, k) && (d[k] *= f), keys)
+        function scale!(d, keys, f)
+            for k in keys
+                haskey(d, k) || error("injected field '$k' is missing from the result")
+                d[k] *= f
+            end
+        end
 
         # Detected.
         @test inject(r -> delete!(r["load"], "ld")) ==
@@ -69,19 +82,24 @@ end
 #
 # For each deck there is a BMOPF network written by hand from the same
 # specification as the deck (native), and the deck imported with from_dss
-# (import). Comparing the three pairwise separates what each comparison tests:
+# (import). The three pairwise comparisons differ in what their sides share:
 #
-#   native against OpenDSS   the network physics, with no conversion involved
-#   import against native    the conversion of the deck
-#   import against OpenDSS   physics and conversion together
+#   native against OpenDSS   only the specification; no conversion involved
+#   import against native    the solver; differs by the conversion of the deck
+#   import against OpenDSS   the deck itself
 #
-# Measured on these decks: the import agrees with OpenDSS within 5.3e-6 V
+# Measured on these five decks: the import agrees with OpenDSS within 5.3e-6 V
 # (1.1e-7 relative), the native networks within 0.025 V (1.4e-5 relative). The
 # native residual sits at the source bus: OpenDSS's `model=ideal` keeps a
 # µΩ-scale source impedance, which the importer reproduces as an internal
-# source branch and the hand-built networks omit. What the native comparison
-# shares with OpenDSS is only the specification; the import shares the deck
-# itself, so an error in reading the deck would reach both of its sides.
+# source branch and the hand-built networks omit, so the native networks are
+# not exactly the circuit of the deck.
+#
+# These are node-voltage comparisons on five fixtures. They show agreement of
+# voltages there; they do not show that the conversion is exact (a field the
+# fixtures do not exercise, or one that leaves the voltages unchanged, is not
+# tested), and a difference in one pairing cannot be attributed to the physics
+# or the conversion alone, since differences can compensate.
 # ─────────────────────────────────────────────────────────────────────────────
 const IMPORT_ODS_ATOL_V = 1e-4     # V: 19 times the worst observed (5.3e-6 V)
 const IMPORT_ODS_RTOL = 1e-6       # 9 times the worst observed (1.1e-7)
@@ -114,8 +132,8 @@ const IMPORT_ODS_RTOL = 1e-6       # 9 times the worst observed (1.1e-7)
                 voltage_comparison_ok(c) || @warn "$deck $name: $(describe(c))"
                 @test voltage_comparison_ok(c)
             end
-            # The import is the closer of the two to OpenDSS: it carries the
-            # source impedance that the native network omits.
+            # Observed: the import is the closer of the two to OpenDSS. It
+            # carries the source impedance that the native network omits.
             @test together.worst_error <= physics.worst_error
         end
     end

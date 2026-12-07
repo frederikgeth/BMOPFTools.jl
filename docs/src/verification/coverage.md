@@ -59,16 +59,20 @@ Markdown.parse(String(take!(io)))
 Differences between the two sides of a comparison that are understood and
 accepted, with where each is described:
 
-- **The single-phase step-voltage regulator.** Its series drop under load is
-  3.8 % smaller than OpenDSS's at tap 1.05 (losses 4.7 % lower); the two agree
-  at no load. It is held to a named wider envelope until issue #559 is
-  resolved. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
+- **The single-phase step-voltage regulator.** At tap 1.05, its regulated
+  voltage magnitude falls 3.8 % less from no load to load than OpenDSS's
+  (losses 4.7 % lower); the two agree at no load. The cause is not
+  established: how the series impedance is referred at an off-nominal tap is a
+  hypothesis, to be checked against the primitive across taps (issue #559).
+  Until then the unit is held to a named wider envelope. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
 - **The hand-built networks omit the source's residual impedance.** OpenDSS
   keeps a micro-ohm source impedance under `model=ideal`; the `from_dss` import
-  reproduces it and agrees with OpenDSS within 5.3e-6 V, while the hand-built
-  networks agree within 0.025 V, the difference sitting at the source bus. The
-  attribution test in `test/independence_tests.jl` separates this physics
-  residual from conversion, which is exact on the decks tested (#553).
+  carries it as an internal source branch, and the hand-built networks do not.
+  On the five decks of the attribution test in `test/independence_tests.jl`,
+  the imported networks' node voltages agree with OpenDSS within 5.3e-6 V and
+  the hand-built networks' within 0.025 V, the larger error at the source bus.
+  That is agreement of node voltages on those decks, not evidence that the
+  conversion is exact (#553).
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the
@@ -88,16 +92,30 @@ accepted, with where each is described:
 
 ## What the solution checker takes on trust
 
-[`profile_solution`](@ref) compares reported scalars: load power against its
-nameplate, the network balance from reported injections and losses, bounds,
-and the internal consistency of each phasor. It does not re-derive a quantity
-from the physics. Injected into a solved result, a deleted load, power moved
-between load phases, an inconsistent phasor and tampered losses are detected;
-a line current with its sign flipped, two phase voltages swapped at a bus, a
-self-consistent voltage error, a load current inconsistent with its reported
-power and a self-consistent error in a line current are not. The outcomes are
-pinned in `test/independence_tests.jl`; issue #566 proposes reconstructing
-device power, branch currents and nodal KCL from the raw result.
+[`profile_solution`](@ref) checks reported values against the case data:
+constant-power load against its nameplate, the network balance from reported
+injections and losses, bounds, and the internal consistency of each phasor.
+Some relations it reconstructs from the solved voltages: the power of a
+voltage-dependent load from its load law, shunt power, the volt-watt cap, and
+Ohm's law on DC branches. It does not reconstruct AC branch currents, device
+power S = V·conj(I) from terminal voltages and currents, or nodal current
+balance.
+
+Injected one at a time into the result of a three-phase feeder with
+constant-power loads, a deleted load, power moved between load phases, an
+inconsistent phasor and tampered losses are detected; a line current with its
+sign flipped, two phase voltages swapped at a bus, a self-consistent voltage
+error, a load current inconsistent with its reported power and a
+self-consistent error in a line current are not. That feeder does not exercise
+the load-law, shunt, volt-watt or DC reconstructions. The outcomes are pinned
+in `test/independence_tests.jl`; issue #566 proposes reconstructing device
+power, branch currents and nodal KCL from the raw result.
+
+One existing reconstruction is wrong for delta loads with three or more
+terminals: the load law is evaluated at the phase-to-ground voltage, where the
+load is connected line to line, so a tightly solved delta ZIP or
+constant-impedance load raises false `W.SOL.LOAD_MODEL_RESIDUAL` warnings. It
+is tracked under issue #566.
 
 ## Reusing this for your own tool
 

@@ -288,9 +288,25 @@ end
         V_bm, _ = _review_pf_volts(_net_cable_charging(); per_unit)
         _cmp_volts(V_ods, V_bm; label="cable pu=$per_unit: ")
     end
+    # The source power, per phase, against OpenDSS. Voltages alone can agree
+    # while a shunt current is misplaced; the source injection comes from the
+    # model's own currents and carries the cable's charging power (#557).
+    # OpenDSS reports power into the source element, BMOPF power supplied by it.
+    CABLE_POWER_RTOL = 1e-4      # about 20 times the worst observed (4.5e-6)
+    CABLE_CONTROL_VAR = 10e3     # var: the no-shunt control must miss by more
+    OpenDSSDirect.Circuit.SetActiveElement("Vsource.source")
+    S_ods = -1000 .* OpenDSSDirect.CktElement.Powers()[1:3]
+    source_power(r) = [complex(r["voltage_source"]["source"][t]["ps"], r["voltage_source"]["source"][t]["qs"])
+                       for t in ("1", "2", "3")]
+    for per_unit in (false, true)
+        _, r = _review_pf_volts(_net_cable_charging(); per_unit)
+        @test all(isapprox.(source_power(r), S_ods; rtol=CABLE_POWER_RTOL))
+    end
     # Control: the same network without its shunts misses OpenDSS by far more
-    # than the tolerance, so the comparison does test the line capacitance.
-    V_open, _ = _review_pf_volts(_net_cable_charging(; with_shunt=false); per_unit=false)
+    # than the tolerance, in voltage and in reactive power, so the comparison
+    # does test the line capacitance.
+    V_open, r_open = _review_pf_volts(_net_cable_charging(; with_shunt=false); per_unit=false)
+    @test all(abs.(imag.(source_power(r_open)) .- imag.(S_ods)) .> CABLE_CONTROL_VAR)
     @test _oracle_rejects(() -> _cmp_volts(V_ods, V_open))
     miss = maximum(abs(V_open[n] - V_ods[n]) for n in keys(V_ods) if haskey(V_open, n))
     CABLE_CONTROL_MARGIN = 10   # the miss must exceed ten times the allowed error
