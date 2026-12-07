@@ -415,7 +415,7 @@ threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load cur
 
 [[row.evidence]]
 kind = "opendss"
-note = "Node voltages under load for YY, Yd and Dy, a fixed off-nominal tap, an optimized tap, and an internal neutral impedance; and the primitive admittance matrix against the one OpenDSS reports. Decks read through the importer use a wider threshold than hand-built networks."
+note = "Node voltages under load for YY, Yd and Dy, a fixed off-nominal tap, an optimized tap, and an internal neutral impedance; and the primitive admittance matrix against the one OpenDSS reports. Decks read through the importer and hand-built networks are held to the same default threshold."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -441,8 +441,8 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger, on the fixed-tap units; 0.1 V absolute for the optimized-tap unit"
-atol = 0.1
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
 rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_yd_xfmr.dss",
@@ -460,9 +460,9 @@ testsets = [
 ]
 observable = "complex node voltages of the imported deck"
 unit = "V"
-threshold = "0.5 V absolute or 3e-3 relative, whichever is larger"
-atol = 0.5
-rtol = 3e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_1ph_xfmr.dss",
   "test/data/pf_comparison/pf_yd_xfmr.dss",
@@ -533,7 +533,7 @@ threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load cur
 
 [[row.evidence]]
 kind = "opendss"
-note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. The tolerances are wider than the default for hand-built networks."
+note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. The node voltages are held to the default threshold."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -545,16 +545,16 @@ testsets = [
 ]
 observable = "complex node voltages; total losses"
 unit = "V, W"
-threshold = "0.3 V absolute or 3e-3 relative, whichever is larger; 3 % on losses"
-atol = 0.3
-rtol = 3e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 3 % on losses"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_center_tap_balanced_heavy.dss",
   "test/data/pf_comparison/pf_center_tap_240.dss",
   "test/data/pf_comparison/pf_center_tap_singleleg_pn.dss",
   "test/data/pf_comparison/pf_center_tap_oneleg_extreme.dss",
 ]
-shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -565,14 +565,14 @@ testsets = [
 ]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.5 V absolute or 2e-3 relative, whichever is larger"
-atol = 0.5
-rtol = 2e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-5 V absolute on the HV voltage magnitude of the loaded center-tap deck"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_center_tap_loaded.dss",
   "test/data/pf_comparison/pf_combined_3ph_split.dss",
 ]
-shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -652,9 +652,9 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — from_dss n_winding (native PowerIO export)"]
 observable = "complex node voltages of the imported deck"
 unit = "V"
-threshold = "2.0 V absolute or 3e-3 relative, whichever is larger, on the four-winding unit; the default on the others"
-atol = 2.0
-rtol = 3e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 [[row.evidence.check]]
@@ -663,9 +663,9 @@ test = "test/powerio_numerical_tests.jl"
 testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
 observable = "primitive admittance matrix; complex node voltages"
 unit = "S, V"
-threshold = "1e-6 relative on the matrix; 2.0 V absolute or 3e-3 relative on node voltages"
-atol = 2.0
-rtol = 3e-3
+threshold = "1e-6 relative on the matrix; 0.01 V absolute or 2e-4 relative on node voltages"
+atol = 0.01
+rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_3wdg_unequal_kva.dss"]
 origin = "recomputed_live"
 claim = "distinguishes"
@@ -675,10 +675,10 @@ question = "On which kVA base is the %R of a winding with a smaller rating than 
 alternative = "Each winding's %R on that winding's own rating (5 MVA for winding 3) instead of on winding 1's rating (20 MVA)."
 rejects_alternative = true
 controls = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
-alternative_detail = "The primitive admittance rejects the alternative by more than 1e-3 relative (the importer's reading agrees within 1e-6). The voltage comparison does not: run against the same OpenDSS voltages, the alternative passes the 2 V tolerance with a worst error of 0.14 V, while the importer's reading agrees within 0.7 mV."
+alternative_detail = "The primitive admittance rejects the alternative by more than 1e-3 relative (the importer's reading agrees within 1e-6). So does the voltage comparison: against the same OpenDSS voltages the alternative misses by 0.14 V (6.2e-4 relative, three times the tolerance) on the LV phase nodes, while the importer's reading agrees within 0.7 mV (1.4e-7 relative). At the 2 V tolerance this comparison carried before #569, the alternative passed."
 data_path = "The deck is imported with from_dss; OpenDSS solves the same deck. The primitive admittance is compared entry by entry after permuting to the same node order."
 shared = "Both sides read the same deck. The test also rebuilds winding 3's resistance by hand from the declared %R, voltage and winding 1's rating."
-open_question = "The voltage comparison fails to reject the alternative because its tolerance (2 V) is set far above the observed agreement (0.7 mV); a tolerance derived from the agreement would reject it. Which tolerance this import comparison should carry is open, and so is the physical question: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
+open_question = "The physical question is open: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
 
 [[row.evidence]]
 kind = "invariance"
@@ -731,11 +731,40 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — single-phase autotransformer (Type B regulator)"]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
-rtol = 5e-4
+rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+id = "regulator-tap-referral"
+test = "test/powerflow_comparison_tests.jl"
+testsets = [
+  "Yprim — single-phase autotransformer against OpenDSS across taps",
+  "Yprim — open-delta regulator against OpenDSS across taps",
+]
+observable = "primitive admittance matrix of the single-phase regulator, Type B and Type A, at taps 0.95, 1.0, 1.05 and 1.10, and of the open-delta bank at four tap pairs, unequal pairs included"
+unit = "S"
+threshold = "1e-6 relative (largest entry difference over the largest entry)"
+fixtures = [
+  "test/data/pf_comparison/pf_autotransformer.dss",
+  "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
+]
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+question = "How is the series impedance of a step-voltage regulator referred at an off-nominal tap, against OpenDSS's two-winding equivalent tapped on the regulated winding?"
+alternative = "The regulated-winding impedance referred to the source side by n_eff² = 1/tap², as an isolated two-winding transformer with a fixed ratio would be."
+rejects_alternative = true
+controls = [
+  "Yprim — single-phase autotransformer against OpenDSS across taps",
+  "Yprim — open-delta regulator against OpenDSS across taps",
+]
+alternative_detail = "OpenDSS holds each winding's per-unit leakage constant on its tapped voltage base, and its two-winding equivalent of a regulator is tapped on the regulated winding (tap a for Type B, 1/a for Type A), so the source-referred impedance r_from + r_to does not change with the tap. The package adopts this convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap. The single-phase unit agrees within 1.4e-8 at every tap, Type B and Type A, and the open-delta bank, whose two regulators share one set of series fields, within 1e-6 at every tap pair once its ohms are taken from the deck's kv. The alternative agrees at tap 1.0 and is 3.4 % off at 1.05 and 6.4 % at 1.10, which made the regulated magnitude fall 3.8 % less than OpenDSS's from no load to load at tap 1.05 (#559)."
+data_path = "The hand-built regulator record of the power-flow comparison, with its tap set to each value; OpenDSS loads the deck with the same tap. The primitive is compared entry by entry after permuting to OpenDSS's node order."
+shared = "The deck and the hand-built record are written from one specification, so a misreading of the specification would reach both sides. The reference is OpenDSS's two-winding equivalent at that tap placement; OpenDSS's physical series/common-winding representation is not compared."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -745,9 +774,9 @@ testsets = [
 ]
 observable = "complex node voltages, in SI and per unit"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
-rtol = 5e-4
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_autotransformer.dss",
   "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
@@ -759,9 +788,9 @@ test = "test/opf_review_opendss_tests.jl"
 testsets = ["OpenDSS oracle — explicit neutral path past an open-delta bank"]
 observable = "complex node voltages, neutral included, in SI and per unit"
 unit = "V"
-threshold = "1.0 V absolute or 2e-3 relative, whichever is larger"
-atol = 1.0
-rtol = 2e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
   "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
@@ -992,7 +1021,7 @@ threshold = "1e-3 var absolute"
 
 [[row.evidence]]
 kind = "opendss"
-note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. The thresholds are much wider than for a plain power flow. The OpenDSS control loop is required to settle before its iteration limit."
+note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. Node voltages are held to the default threshold of a plain power flow; the power threshold is wider. The OpenDSS control loop is required to settle before its iteration limit."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -1007,7 +1036,7 @@ testsets = [
 ]
 observable = "node voltages; active and reactive power per phase"
 unit = "V, W, var"
-threshold = "1.0 V absolute; 60 W and 60 var absolute, on a unit of 10 kW or more"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger, on node voltages; 60 W and 60 var absolute, on a unit of 10 kW or more"
 
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."

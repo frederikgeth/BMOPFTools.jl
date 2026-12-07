@@ -5,8 +5,11 @@
 # The ibr per-coil array descriptions state one entry per coil, and ibr.i_max
 # states that a THREE_LEG entry bounds a coil current (description text only;
 # validation rules are unchanged).
+# Issue #559 states the regulator series-field convention (OpenDSS's tapped-base
+# rule, the equivalent tapped on the regulated winding) in the regulator descriptions; description
+# text only, validation rules are unchanged.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "3eff7afd167aa5895bb8c848627835badea153f6f0dcdbcee63b34cf8e1421f6"
+sha256 = "6cb40b4ac5395da693a4494cadd3c8b6054ae795a57217ded554840961a18ede"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"

@@ -380,14 +380,12 @@ the second phase for a line-to-line one):
 
 ```math
 U_\text{fr} - n_\text{eff}\,U_\text{to}
-= Z_1\,c^{x}_{x,\text{fr}} - n_\text{eff}\,Z_2\,c^{x}_{x,\text{to}},
+= (Z_1 + Z_2)\,c^{x}_{x,\text{fr}},
 \qquad
-n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 ,
+n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 .
 ```
 
-equivalent to a series impedance $Z_1 + n_\text{eff}^2 Z_2$ on the from
-current. The leakage is not rescaled with the tap. The no-load branch $Y_0$
-sits across the **from** coil.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z_2/n_\text{eff}^2$ in ohms and $Z_2$ referred to the source side, where $Z_1$ and $Z_2$ are the ohms at the nominal ratio. The source-referred series impedance $Z_1+Z_2$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10 ([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)). The no-load branch $Y_0$ sits across the **from** coil.
 
 *The shared bushing.* The data model exposes the one physical reference
 bushing as two terminals, one on each bus. When both sides list a reference

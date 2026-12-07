@@ -684,6 +684,15 @@ end
 
 # ── single_phase_autotransformer ──────────────────────────────────────────────
 
+# From-referred series impedance of one regulating winding. The series fields
+# are ohms at the nominal ratio. OpenDSS holds each winding's per-unit leakage
+# constant on its tapped voltage base, and the regulator's two-winding
+# equivalent is tapped on the regulated winding (tap a for Type B, 1/a for
+# Type A), so that winding's ohms are z_to/n_eff² and refer to the from side as
+# z_to: the result does not depend on the tap (#559). A convention for OpenDSS
+# parity; a physical regulator's impedance varies slightly with the tap.
+_regulator_series_impedance(r1, x1, r2, x2) = complex(r1 + r2, x1 + x2)
+
 # Step voltage regulator / autotransformer. Structurally a YY core with the
 # fixed-tap effective ratio n_eff (= 1/tap_ratio for Type B, tap_ratio for
 # Type A) and a SHARED neutral: the from and to windings reference their own
@@ -711,7 +720,11 @@ function _yprim_autotransformer(xfmr::Dict{String,Any}; series::Bool=true)
     x1 = Float64(get(xfmr, "x_series_from", 0.0))
     r2 = Float64(get(xfmr, "r_series_to",   0.0))
     x2 = Float64(get(xfmr, "x_series_to",   0.0))
-    Z  = (r1 + n_eff^2 * r2) + im*(x1 + n_eff^2 * x2)
+    # Tap-independent from-referred impedance (OpenDSS's tapped-base
+    # convention, see `_regulator_series_impedance`). It matches OpenDSS's
+    # two-winding equivalent at every tap (#559) and the OPF builder
+    # `_add_regulating_winding!`.
+    Z  = _regulator_series_impedance(r1, x1, r2, x2)
     G0 = Float64(get(xfmr, "g_no_load", 0.0))
     B0 = Float64(get(xfmr, "b_no_load", 0.0))
 
@@ -794,7 +807,7 @@ function _yprim_open_delta(xfmr::Dict{String,Any}; series::Bool=true)
 
     for (j, (p, q)) in enumerate(pairs)
         ne = n_eff[j]
-        Z  = (r1 + ne^2 * r2) + im*(x1 + ne^2 * x2)
+        Z  = _regulator_series_impedance(r1, x1, r2, x2)
         if series
             c = _xfmr_core_row(nodes, inc[j])
             Y .+= (c * transpose(c)) / Z
