@@ -19,7 +19,8 @@
 #
 # Whether the feasibility OPF reaches that optimum depends on its start and on
 # the voltage window (issue #562). Observed with this fixture, in SI and per
-# unit, with tight and default solver settings: without bounds it converged
+# unit (with the start values scaled to the working coordinates, see
+# tb_start_at), with tight and default solver settings: without bounds it converged
 # only when started at the optimum itself, currents included; started at V*
 # with the default currents, or at 0.9, 1.1 or 1.5 V*, or from the default
 # start, it ran to the iteration limit. With a 100–1,100 V window it reached
@@ -56,13 +57,16 @@ end
 
 tb_voltage(res) = complex(res["bus"]["b"]["1"]["vr"], res["bus"]["b"]["1"]["vi"])
 
-# Start the load-bus voltage, and the currents it implies, at V0.
+# Start the load-bus voltage, and the currents it implies, at V0 (volts). The
+# model's variables are in its working coordinates, per unit in a per-unit
+# solve, so the start values are divided by the bus's coordinate bases.
 function tb_start_at(V0, P)
     return function (ctx)
-        JuMP.set_start_value(ctx.vars[:vr][("b", "1")], V0)
+        base = BMOPFTools.opf_ac_coordinate_bases(ctx, "b")
+        JuMP.set_start_value(ctx.vars[:vr][("b", "1")], V0 / base.voltage)
         JuMP.set_start_value(ctx.vars[:vi][("b", "1")], 0.0)
         for key in keys(ctx.vars[:crd])
-            JuMP.set_start_value(ctx.vars[:crd][key], P / V0)
+            JuMP.set_start_value(ctx.vars[:crd][key], P / V0 / base.current)
             JuMP.set_start_value(ctx.vars[:cid][key], 0.0)
         end
     end
