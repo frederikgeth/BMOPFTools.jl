@@ -55,21 +55,21 @@ no-load branch their decks declare. The largest error on a node below 300 V is
 50 V, has a margin of 3. The largest relative error is 6.5e-5 (n-winding HV
 nodes), so the relative part, which binds above 50 V, has a margin of 3; on a
 240 V node it allows 0.048 V, about 0.8 % of the Dy deck's no-load-to-load change.
-The autotransformer is the one exception; see ORACLE_AUTOTRANSFORMER_RTOL.
+The step-voltage regulator now meets the same tolerance: its 2.5 kV regulated
+node agrees to about 1e-6 relative once the series impedance is referred as
+OpenDSS refers it at an off-nominal tap (issue #559).
 """
 const ORACLE_PF_ATOL_V = 0.01
 const ORACLE_PF_RTOL = 2e-4
 
 """
-Relative envelope for the single-phase step-voltage regulator (Type B
-autotransformer at tap 1.05) against OpenDSS. It is not a floor of agreement
-but an observed difference: the two tools agree exactly at no load, and from
-no load to load this package's regulated magnitude falls 3.8 % less than
-OpenDSS's (24.55 V against 25.51 V; losses 4.7 % lower), which is 3.9e-4 of
-the 2.5 kV node voltage. The cause is not established; the referral of the
-series impedance at an off-nominal tap is a hypothesis (issue #559).
+Relative tolerance on a step-voltage regulator's primitive admittance against
+OpenDSS's `CktElement.YPrim()`: the largest entry difference over the largest
+entry. Measured 1.4e-8 at taps 0.95, 1.0, 1.05 and 1.10 on
+`pf_autotransformer.dss` (December 2026, issue #559), so the margin is 70; the
+referral error it guards against was 3.4e-2 at tap 1.05.
 """
-const ORACLE_AUTOTRANSFORMER_RTOL = 5e-4
+const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
 
 """
 Coarse agreement with OpenDSS after a lossy round trip or a projected
@@ -112,4 +112,4 @@ suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
 test fails when the count rises above this; lower it when literals are
 replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1146
+const RAW_TOLERANCE_LITERALS = 1144
