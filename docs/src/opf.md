@@ -1623,25 +1623,35 @@ it, and contradictory remaining hard constraints can still make it empty.
 **Default voltage floor.** Past the nose of a collapse case the problem with
 no lower voltage bound has no preferred voltage branch, and the solver may not
 converge from the default start (issue #562). `solve_feasibility_opf` (and
-`solve_pf`) therefore add, at every phase terminal of a bus that declares no
-lower voltage bound (`v_min`, `vpn_min`, `vpp_min`, `vpos_min`),
+`solve_pf`) therefore add, on a bus $b$ that declares no lower voltage bound
+(`v_min`, `vpn_min`, `vpp_min`, `vpos_min`),
 
 ```math
-|V_{b,t}| \ge \underline{v}^{\text{def}} \, V_{\text{base},b},
+|V_{b,s} - V_{b,t}| \ge \underline{v}^{\text{def}} \, V_{\text{base},b}
+\quad \text{for every pair of phase terminals } s \ne t,
 \qquad \underline{v}^{\text{def}} = \texttt{default\_v\_floor\_pu} = 0.5,
 ```
 
-where $V_{\text{base},b}$ is the bus's classic per-unit voltage base (the
-source's phase-to-neutral magnitude propagated through isolating transformers),
-so the floor is the same number of volts in SI and per unit. Neutral, earthed
-and source-fixed terminals are excluded, a declared bound is never tightened,
-and `default_v_floor_pu=nothing` removes the floor. The floor is part of the
+or, on a bus with a single phase terminal $t$, the same bound on
+$|V_{b,t} - V_{b,n}|$ (its neutral $n$) or on $|V_{b,t}|$ when it has no neutral.
+$V_{\text{base},b}$ is the bus's classic per-unit voltage base (the source's
+phase-to-neutral magnitude propagated through isolating transformers), so the
+floor is the same number of volts in SI and per unit. Phase-to-phase magnitudes
+are used on multi-phase buses because they do not depend on the earth reference:
+an ungrounded delta has no defined voltage to earth, and the legs of a high-leg
+or split-phase bank sit at half the per-unit base, while their phase-to-phase
+magnitudes are at least $V_{\text{base},b}$. The price is a weaker floor on a
+three-phase wye bus: $0.5\,V_{\text{base},b}$ phase to phase is
+$0.5/\sqrt{3} \approx 0.29$ pu of the line-to-line nominal. A pair of grounded or source-fixed
+terminals is skipped, a declared bound is never tightened, and
+`default_v_floor_pu=nothing` removes the floor. The floor is part of the
 relaxed problem: when the solution sits on it, the slack measures infeasibility
 within the floored window, not the distance to the nearest power flow. The
 result's `"default_voltage_floor"` entry records the floor in per unit, the
-floored terminals with their floor in volts, and the terminals on the floor;
-[`profile_solution`](@ref) raises `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for each
-bus with such a terminal, and [`diagnose_infeasibility`](@ref) lists them as
+floored magnitudes (bus, kind, terminals) with their floor in volts, and those
+on the floor, together with the floor's `definition` and its effective value on
+a three-phase wye bus; [`profile_solution`](@ref) raises
+`W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for each bus with one, and [`diagnose_infeasibility`](@ref) lists them as
 `at_default_floor`. `solve_opf` adds no default floor: there the declared
 bounds and the cost are the problem the caller posed, and a cost objective does
 not leave the voltage branch undetermined the way a residual norm near collapse
@@ -1741,7 +1751,7 @@ are **kept**:
 
 It also **adds** one bound of its own: the default voltage floor
 (`default_v_floor_pu = 0.5`; see [Feasibility relaxation](#Feasibility-relaxation))
-on the phase terminals of buses that declare no lower voltage bound, so that a
+on buses that declare no lower voltage bound, so that a
 start near collapse lands on the high-voltage root rather than the low one.
 Buses that declare a bound get no floor, because the power flow ignores declared
 bounds. Pass `default_v_floor_pu=nothing` to reach a low-voltage root.

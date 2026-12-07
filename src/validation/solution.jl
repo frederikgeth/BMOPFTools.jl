@@ -214,43 +214,63 @@ end
 # least-residual voltage and a 0.5 pu floor. The solver uses the same constant.
 const _DEFAULT_V_FLOOR_ACTIVE_RTOL = 1e-3
 
-# Raise W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE for each bus with a terminal whose
-# solved magnitude sits on the default floor recorded by solve_pf or
+# Solved magnitude of one floored quantity of the default-floor record: |v_t|
+# for "phase_to_earth", |v_t1 − v_t2| otherwise. `nothing` if data are missing.
+function _default_floor_magnitude(result, entry)
+    bus = get(get(result, "bus", Dict()), get(entry, "bus", ""), Dict())
+    z = ComplexF64[]
+    for t in get(entry, "terminals", String[])
+        vals = get(bus, t, Dict())
+        vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
+        (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return nothing
+        push!(z, complex(vr, vi))
+    end
+    length(z) == 1 && return abs(z[1])
+    length(z) == 2 && return abs(z[1] - z[2])
+    return nothing
+end
+
+# Raise W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE for each bus with a floored quantity
+# whose solved magnitude sits on the default floor recorded by solve_pf or
 # solve_feasibility_opf. The magnitude is recomputed from the result's
-# rectangular voltage, not read from the solver's own at-floor list.
+# rectangular voltages, not read from the solver's own at-floor list.
 function _check_default_voltage_floor(result, findings)
     record = get(result, "default_voltage_floor", nothing)
     record isa AbstractDict || return 0
     floor_pu = get(record, "v_floor_pu", nothing)
     feasibility = get(result, "is_feasibility_opf", false) === true
-    n = 0
-    for (bid, terms) in sort!(collect(get(record, "terminals", Dict())); by=first)
-        terms isa AbstractDict || continue
-        hits = Dict{String,Any}[]
-        for (t, floor_V) in sort!(collect(terms); by=first)
-            vals = get(get(get(result, "bus", Dict()), bid, Dict()), t, Dict())
-            vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
-            (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || continue
-            vm = hypot(vr, vi)
-            vm <= Float64(floor_V) * (1 + _DEFAULT_V_FLOOR_ACTIVE_RTOL) || continue
-            push!(hits, Dict{String,Any}("terminal" => t, "vm_V" => vm,
-                                         "floor_V" => Float64(floor_V)))
-        end
-        isempty(hits) && continue
-        n += 1
-        meaning = feasibility ?
-            "The reported residual current measures infeasibility within the " *
-            "window the default floor imposes, not the distance to the nearest " *
-            "power flow." :
-            "The reported state is a power flow only within the window the " *
-            "default floor imposes."
+    by_bus = Dict{String,Vector{Dict{String,Any}}}()
+    for entry in get(record, "floors", Any[])
+        entry isa AbstractDict || continue
+        floor_V = get(entry, "floor_V", nothing)
+        floor_V isa Real || continue
+        vm = _default_floor_magnitude(result, entry)
+        vm === nothing && continue
+        vm <= Float64(floor_V) * (1 + _DEFAULT_V_FLOOR_ACTIVE_RTOL) || continue
+        push!(get!(by_bus, String(entry["bus"]), Dict{String,Any}[]), Dict{String,Any}(
+            "kind" => get(entry, "kind", ""), "terminals" => get(entry, "terminals", String[]),
+            "vm_V" => vm, "floor_V" => Float64(floor_V)))
+    end
+    meaning = feasibility ?
+        "The reported residual current measures infeasibility within the " *
+        "window the default floor imposes, not the distance to the nearest " *
+        "power flow." :
+        "The reported state is a power flow only within the window the " *
+        "default floor imposes."
+    for (bid, hits) in sort!(collect(by_bus); by=first)
         push!(findings, Finding(WARNING, "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE",
             :solution, :bus, bid,
-            "Bus '$bid' sits on the default voltage floor ($(floor_pu) pu) at " *
-            "$(length(hits)) terminal(s). " * meaning,
+            "Bus '$bid' sits on the default voltage floor ($(floor_pu) pu) in " *
+            "$(length(hits)) floored magnitude(s). " * meaning,
             Dict{String,Any}(
-                "terminals" => hits,
+                "at_floor" => hits,
                 "v_floor_pu" => floor_pu,
+                "definition" => get(record, "definition", nothing),
+                # Phase-to-phase floors on a three-phase wye bus are weaker
+                # than the per-unit value suggests: v_floor_pu / √3 of the
+                # line-to-line nominal.
+                "three_phase_wye_effective_floor_pu_of_line_to_line" =>
+                    floor_pu isa Real ? floor_pu / sqrt(3) : nothing,
                 "active_rtol" => _DEFAULT_V_FLOOR_ACTIVE_RTOL,
                 "problem" => feasibility ? "feasibility_opf" :
                     (get(result, "is_power_flow", false) === true ? "power_flow" : "unknown"),
@@ -260,7 +280,7 @@ function _check_default_voltage_floor(result, findings)
                 "remedy" => "declare a lower voltage bound (v_min) on the bus, or " *
                     "pass default_v_floor_pu (a lower value, or nothing) to the solver")))
     end
-    return n
+    return length(by_bus)
 end
 
 function _check_solution_references(net, result, findings)

@@ -119,11 +119,16 @@ equations have **no real solution** — genuine infeasibility, not a modeling sl
     With a loose 100–1,100 V window it reached the optimum from every one of
     those starts.
 
-    So [`solve_feasibility_opf`](@ref) and [`solve_pf`](@ref) now give every
-    phase terminal of a bus that declares no lower voltage bound (`v_min`,
-    `vpn_min`, `vpp_min` or `vpos_min`) a default floor of
-    `default_v_floor_pu = 0.5` times the bus's per-unit voltage base, the same
-    volts in SI and per unit. They prefer the high-voltage solution, which local
+    So [`solve_feasibility_opf`](@ref) and [`solve_pf`](@ref) now give a bus
+    that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min` or
+    `vpos_min`) a default floor of `default_v_floor_pu = 0.5` times its per-unit
+    voltage base, the same volts in SI and per unit. On a multi-phase bus it
+    bounds the phase-to-phase magnitudes, which do not depend on the earth
+    reference; on a single-phase bus, the phase-to-neutral magnitude. On a
+    three-phase wye bus this is about 0.29 pu of the line-to-line nominal, a
+    weaker floor than 0.5 pu to earth, chosen because a voltage to earth is
+    undefined on an ungrounded delta and the legs of a high-leg bank sit at
+    half the per-unit base. They prefer the high-voltage solution, which local
     solvers find far more reliably than a low-voltage one. On the two-bus case
     the floor is 500 V, the optimum at 509.9 V lies above it, and the default
     start now converges to 39.6 A. A declared bound is never tightened, and
@@ -138,7 +143,7 @@ equations have **no real solution** — genuine infeasibility, not a modeling sl
     limits you mean to assess. A result whose voltage sits on a bound measures
     infeasibility within that window, not the distance to the nearest power
     flow. The result's `"default_voltage_floor"` entry lists the floored
-    terminals and those on the floor, and [`profile_solution`](@ref) raises
+    magnitudes and those on the floor, and [`profile_solution`](@ref) raises
     `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for them.
 
 The hedge is nonconvexity: restoration is start-dependent. Two cheap cross-checks promote

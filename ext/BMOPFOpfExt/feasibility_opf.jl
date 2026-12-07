@@ -35,14 +35,17 @@ current wherever they are present, but cannot reconcile mutually contradictory
 hard constraints or guarantee convergence of the nonconvex NLP.
 
 **Default voltage floor.** A bus that declares no lower voltage bound (`v_min`,
-`vpn_min`, `vpp_min` or `vpos_min`) gets `|v| ≥ default_v_floor_pu · V_base` on
-each phase terminal, where `V_base` is the bus's classic per-unit voltage base,
-so the floor is the same number of volts in SI and per unit. Past the nose of a
+`vpn_min`, `vpp_min` or `vpos_min`) gets a floor of `default_v_floor_pu · V_base`
+on every phase-to-phase magnitude if it has two or more phase terminals, or on
+the phase-to-neutral magnitude (phase-to-earth without a neutral) if it has one.
+`V_base` is the bus's classic per-unit voltage base, so the floor is the same
+number of volts in SI and per unit. Phase-to-earth magnitudes of multi-phase
+buses are not floored: an ungrounded delta has no defined voltage to earth. Past the nose of a
 collapse case the unbounded problem has no preferred voltage branch and the
 solver may not converge (issue #562); the floor selects the high-voltage side.
 A declared bound is never tightened. Pass `default_v_floor_pu=nothing` to solve
 without it. The result's `"default_voltage_floor"` entry lists the floored
-terminals (in volts) and those whose solution sits on the floor; at such a
+magnitudes (in volts) and those whose solution sits on the floor; at such a
 solution the residual measures infeasibility within the floored window, not the
 distance to the nearest power flow, and [`profile_solution`](@ref) raises
 `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE`.

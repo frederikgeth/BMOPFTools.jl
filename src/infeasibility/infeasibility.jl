@@ -58,8 +58,8 @@ cause and location of network infeasibility.
   (`voltage_bound` when a phase voltage is within 0.5 % of a bound, else
   `power_balance`), and `voltage_violations`, the near-bound phases as strings
   such as `"at_lower_bound:1 222.01 V (v_min 222.0 V)"`, or
-  `"at_default_floor:1 500.0 V (default floor 500.0 V)"` for a phase held by
-  the solver's default voltage floor
+  `"at_default_floor:1-n 600.0 V (default floor 600.0 V)"` for a magnitude
+  (terminal, or terminal pair) held by the solver's default voltage floor
 - `"failure_mode_summary"`   — count of `voltage_bound` vs `power_balance` buses
 - `"default_voltage_floor"`  — the solver's default-floor record, or `nothing`
 """
@@ -119,8 +119,8 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
     gen_net  = get(net, "generator", Dict())
     v_nom_by_bus = _assign_nominal_voltages(net)
     floor_record = get(fopf_result, "default_voltage_floor", nothing)
-    floor_terms  = floor_record isa AbstractDict ?
-        get(floor_record, "terminals", Dict()) : Dict()
+    floor_at     = floor_record isa AbstractDict ?
+        get(floor_record, "at_floor", Any[]) : Any[]
 
     top_buses      = Dict{String,Any}[]
     voltage_driven = 0
@@ -149,12 +149,14 @@ function diagnose_infeasibility(fopf_result::Dict{String,Any},
                 push!(viol, "at_upper_bound:$t " *
                             "$(round(vm, digits=2)) V (v_max $(round(Float64(ub), digits=2)) V)")
             end
-            # The solver's default voltage floor (#562) holds the voltage too.
-            fl = get(get(floor_terms, bid, Dict()), t, nothing)
-            if fl !== nothing && vm < Float64(fl) * 1.005
-                push!(viol, "at_default_floor:$t " *
-                            "$(round(vm, digits=2)) V (default floor $(round(Float64(fl), digits=2)) V)")
-            end
+        end
+        # The solver's default voltage floor (#562) holds the voltage too; the
+        # solver lists the floored magnitudes that sit on it.
+        for e in floor_at
+            get(e, "bus", "") == bid || continue
+            push!(viol, "at_default_floor:$(join(e["terminals"], "-")) " *
+                        "$(round(Float64(e["vm_V"]), digits=2)) V " *
+                        "(default floor $(round(Float64(e["floor_V"]), digits=2)) V)")
         end
 
         # Loads and generators at this bus

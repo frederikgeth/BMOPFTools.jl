@@ -50,14 +50,15 @@ solve — delete `s_rating` from the transformer dicts in the input net first.
 
 **Default voltage floor.** A power flow near voltage collapse has a
 high-voltage and a low-voltage root. This solver prefers the high-voltage one:
-each phase terminal of a bus that declares no lower voltage bound (`v_min`,
-`vpn_min`, `vpp_min` or `vpos_min`) is kept at `|v| ≥ default_v_floor_pu · V_base`,
-with `V_base` the bus's classic per-unit voltage base (the same volts in SI and
-per unit). Declared bounds are still not enforced, so a bus that declares one
+a bus that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min` or
+`vpos_min`) keeps every phase-to-phase magnitude (or, on a single-phase bus, its
+phase-to-neutral or phase-to-earth magnitude) at or above
+`default_v_floor_pu · V_base`, with `V_base` the bus's classic per-unit voltage
+base (the same volts in SI and per unit). Declared bounds are still not enforced, so a bus that declares one
 has no lower bound here. A load past the nose then still fails to solve, and a
 low-voltage root below the floor is excluded. Pass `default_v_floor_pu=nothing`
 for the unbounded power flow. The result's `"default_voltage_floor"` entry lists
-the floored terminals and any that sit on the floor; [`profile_solution`](@ref)
+the floored magnitudes and any that sit on the floor; [`profile_solution`](@ref)
 raises `W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE` for those.
 
 Generators must be specified as **fixed setpoints** (`p_min == p_max` and

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "abf1444053b5abe89541891ee050c8b2b16e807f8ba6d4019eb0f07b5f48eddc"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "74496662b6f9e1145303877d4f8db5ea5f2600f4c4d77b435632105d784da4cd"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2664,7 +2664,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="SOL",
         section_title="solution profiling",
-        meaning="A solved terminal's voltage magnitude is within 0.1 % of (or below) the default voltage floor that `solve_pf` or `solve_feasibility_opf` placed on it, because its bus declares no lower voltage bound (`result[\"default_voltage_floor\"]`, issue #562). The floor is part of the solved problem: for a feasibility OPF the reported residual current measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the terminals with their magnitude and floor in volts, the floor in per unit, the tolerance, and `measures`/`not_measured` fields stating this. Declare `v_min` on the bus or pass a lower `default_v_floor_pu` (or `nothing`) to change the window.",
+        meaning="A solved voltage magnitude is within 0.1 % of (or below) the default voltage floor that `solve_pf` or `solve_feasibility_opf` placed on it because its bus declares no lower voltage bound: a phase-to-phase magnitude on a multi-phase bus, or the phase-to-neutral (phase-to-earth without a neutral) magnitude on a single-phase bus (`result[\"default_voltage_floor\"]`, issue #562). The floor is part of the solved problem: for a feasibility OPF the reported residual current measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the floored magnitudes (kind and terminals) with their value and floor in volts, the floor in per unit, the floor's definition, its effective value on a three-phase wye bus (`v_floor_pu/√3` of the line-to-line nominal, about 0.29 pu), the tolerance, and `measures`/`not_measured` fields stating this. Declare `v_min` on the bus or pass a lower `default_v_floor_pu` (or `nothing`) to change the window.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

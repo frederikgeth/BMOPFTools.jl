@@ -28,10 +28,11 @@
 # optimum to its bound, where s = s(V_bound) is again in closed form. The test
 # asserts the converged cases only; a failure to converge is not evidence.
 #
-# Since #562 both solve_pf and solve_feasibility_opf give a terminal whose bus
-# declares no lower voltage bound a default floor of default_v_floor_pu (0.5)
-# times its voltage base, here 0.5 × 1,000 V = 500 V, preferring the
-# high-voltage solution. Past the nose V* = √(PR) ≥ √(P*R) = V_s/2, so V* is
+# Since #562 both solve_pf and solve_feasibility_opf give a bus that declares
+# no lower voltage bound a default floor of default_v_floor_pu (0.5) times its
+# voltage base, preferring the high-voltage solution. Bus b has one phase
+# terminal, so the floor is on its phase-to-neutral magnitude (the neutral is
+# earthed), here 0.5 × 1,000 V = 500 V. Past the nose V* = √(PR) ≥ √(P*R) = V_s/2, so V* is
 # never below this default floor on this fixture: the unbounded solve from the
 # default start now reaches V*, and a floor that binds is tested with a raised
 # floor (0.6 pu, 600 V), where s = s(600 V). The low root, below 500 V at the
@@ -120,10 +121,13 @@ end
                 rec = res["default_voltage_floor"]
                 @test rec["v_floor_pu"] == TB_FLOOR_PU
                 # The floor is the same number of volts in SI and per unit.
-                @test isapprox(rec["terminals"]["b"]["1"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
-                # The source bus is fixed and the neutral earthed: nothing else is floored.
-                @test collect(keys(rec["terminals"])) == ["b"]
-                @test isempty(rec["terminals_at_floor"])
+                # Bus b has one phase terminal and an earthed neutral, so the
+                # floor is on its phase-to-neutral magnitude; the source bus is
+                # fixed, so nothing else is floored.
+                e = only(rec["floors"])
+                @test (e["bus"], e["kind"], e["terminals"]) == ("b", "phase_to_neutral", ["1", "n"])
+                @test isapprox(e["floor_V"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
+                @test isempty(rec["at_floor"])
                 @test !("W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" in tb_codes(tb_net(P), res))
             end
         end
@@ -171,7 +175,7 @@ end
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
                 # A declared v_min means no default floor on the bus.
-                @test isempty(feas["default_voltage_floor"]["terminals"])
+                @test isempty(feas["default_voltage_floor"]["floors"])
                 d = diagnose_infeasibility(feas, windowed)
                 @test d["is_feasible"] == false
                 @test d["top_buses"][1]["bus"] == "b"
@@ -194,8 +198,8 @@ end
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
                 rec = feas["default_voltage_floor"]
-                @test isapprox(rec["terminals"]["b"]["1"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
-                @test isempty(rec["terminals_at_floor"])
+                @test isapprox(only(rec["floors"])["floor_V"], TB_FLOOR_PU * TB_VS; rtol=RTOL_IDENTITY)
+                @test isempty(rec["at_floor"])
                 @test !("W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE" in tb_codes(tb_net(Pi), feas))
                 # diagnose_infeasibility separately assumes 0.85–1.1 pu on a bus
                 # with no declared bounds; the default floor adds no entry here.
@@ -222,7 +226,7 @@ end
                 @test isapprox(abs(tb_voltage(feas)), V_fl; rtol=TB_RTOL)
                 rec = feas["default_voltage_floor"]
                 @test rec["v_floor_pu"] == floor_pu
-                @test [(h["bus"], h["terminal"]) for h in rec["terminals_at_floor"]] == [("b", "1")]
+                @test [(h["bus"], h["terminals"]) for h in rec["at_floor"]] == [("b", ["1", "n"])]
                 report = profile_solution(net, feas)
                 hits = [f for f in report.findings if f.code == "W.SOL.DEFAULT_VOLTAGE_FLOOR_ACTIVE"]
                 @test length(hits) == 1
@@ -230,7 +234,10 @@ end
                 @test f.component_id == "b"
                 @test f.detail["measures"] == "infeasibility_within_floored_window"
                 @test f.detail["not_measured"] == "distance_to_nearest_power_flow"
-                @test isapprox(only(f.detail["terminals"])["floor_V"], V_fl; rtol=RTOL_IDENTITY)
+                @test isapprox(f.detail["three_phase_wye_effective_floor_pu_of_line_to_line"],
+                               floor_pu / sqrt(3); rtol=RTOL_IDENTITY)
+                @test f.detail["definition"] == rec["definition"]
+                @test isapprox(only(f.detail["at_floor"])["floor_V"], V_fl; rtol=RTOL_IDENTITY)
                 d = diagnose_infeasibility(feas, net)
                 @test d["top_buses"][1]["failure_mode"] == "voltage_bound"
                 @test any(startswith("at_default_floor:1"), d["top_buses"][1]["voltage_violations"])
@@ -254,7 +261,7 @@ end
                 @test feas["termination_status"] in SOLVED_STATUSES
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
-                @test isempty(feas["default_voltage_floor"]["terminals"])
+                @test isempty(feas["default_voltage_floor"]["floors"])
             end
         end
 
