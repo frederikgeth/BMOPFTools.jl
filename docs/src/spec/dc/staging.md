@@ -89,10 +89,15 @@ them to be resolved, not a rule that either wins.
    absent. One would do. BMOPFTools treats both alike, in the builder and in
    its reference check (#521).
 3. **Is a grounding required?** A network of one-terminal ports is referenced
-   to earth without any grounding object. BMOPFTools' integrity check counts
-   such ports as earth connections, and a terminal fixed by equal bounds as an
-   anchor, per group of tied terminals rather than per bus (#521); the
-   question for the text is whether to say so normatively.
+   to earth without any grounding object, if one of the ports holds its
+   voltage at zero current (a `V` or `droop` converter); a constant-power port
+   leaves the voltage free at zero current, and always at zero power.
+   BMOPFTools' integrity check counts as anchors groundings, terminals fixed
+   by equal bounds, and one-terminal `V` and `droop` ports, per group of tied
+   terminals rather than per bus (#521). It does not count constant-power
+   ports, so it can flag a network referenced only through two of them at
+   nonzero power. The question for the text is which of these to state
+   normatively.
 4. **Multipoint grounding** is a valid configuration with an earth current
    path; the current itself depends on the operating point and can be
    zero. BMOPFTools reports it for information

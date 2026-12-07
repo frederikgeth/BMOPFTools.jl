@@ -156,9 +156,11 @@ AC side, and the bounds on the DC voltages and currents are those of the
 **Reference, operating point and regulation are three questions.**
 
 - *Reference to earth*: whether the voltages to earth follow from the voltage
-  differences. That needs a grounding or a one-terminal port, see
-  [DC networks](dc_network.md#6.-Properties-and-boundary-cases), and no
-  converter mode provides it or removes the need.
+  differences. That needs a path to earth, a grounding or a one-terminal
+  port, see [DC networks](dc_network.md#6.-Properties-and-boundary-cases). A
+  one-terminal port in mode `V` or `droop` fixes its voltage to earth at any
+  current; a constant-power one does not at zero current. On a two-terminal
+  port no converter mode provides the reference or removes the need.
 - *Existence of an operating point*: whether the equations have a solution. A
   network with every converter in mode `P` and every load and source at
   constant power can have one. The powers injected and drawn differ by the

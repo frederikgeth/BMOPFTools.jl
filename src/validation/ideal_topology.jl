@@ -146,11 +146,8 @@ chain of these joins them:
 Earth is not a member: two groups that both touch earth stay two groups, so
 that the earth connections of each group can be counted on their own
 (`I.DOM.DC_MULTIPOINT_GROUNDING`). A group is `anchored` when one of its
-terminals has a voltage to earth that the case fixes or relates to earth: an
-earth connection (`_dc_earth_connections`: a grounding in either encoding, a
-resistive grounding, a one-terminal port), or a voltage fixed by equal
-`v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`, which the builder fixes
-rather than bounds).
+terminals carries a relation to earth that holds its voltage even at zero
+current (`_dc_voltage_anchors`).
 
 Only groups that a conductor or a device port touches are returned; a
 declared terminal with nothing attached is in no group. Groups are sorted, and so is the list.
@@ -181,9 +178,8 @@ function _dc_terminal_groups(net::Dict{String,Any})
     for ref in _dc_exact_pair_references(net)
         link!(ref.from, ref.to)
     end
-    earthed = Set(c.node for c in _dc_earth_connections(net))
-    foreach(touch!, earthed)
-    anchors = union(earthed, keys(_dc_fixed_terminals(net)))
+    foreach(c -> touch!(c.node), _dc_earth_connections(net))
+    anchors = _dc_voltage_anchors(net)
     groups = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
     for x in collect(_ds_nodes(ds))
         push!(get!(groups, _ds_find!(ds, x), Tuple{String,String}[]), x)
@@ -214,6 +210,42 @@ function _dc_terminal_has_device(net, x)
         end
     end
     false
+end
+
+"""
+    _dc_voltage_anchors(net) -> Set{(dc_bus, terminal)}
+
+DC terminals whose voltage to earth the case holds by a relation that does not
+depend on the current through it:
+
+- a grounding, perfect (`v = 0`) or resistive (`v = r·i`, which fixes `v` once
+  KCL fixes `i`, including `v = 0` at zero current);
+- a voltage fixed by equal `v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`);
+- the terminal of a one-terminal port of a converter in mode `V` (port voltage
+  to earth = setpoint) or `droop` (a law in the port voltage to earth).
+
+A one-terminal port at constant power (a `P`-mode converter, a `dc_load`, a
+`dc_source`) is an earth connection (`_dc_earth_connections`) but not an
+anchor: its equation `U·I = P` leaves `U` free when the current is zero, which
+KCL forces when no other earth path exists, and always when `P = 0`. Such a
+port can still determine the voltage in particular cases (two of them at
+nonzero power exchanging current through earth); the check does not try to
+recognize those, so it may report a group that is referenced only that way.
+"""
+function _dc_voltage_anchors(net::Dict{String,Any})
+    anchors = Set{Tuple{String,String}}()
+    for c in _dc_earth_connections(net)
+        c.kind in (:perfect_grounding, :resistive_grounding) && push!(anchors, c.node)
+    end
+    union!(anchors, keys(_dc_fixed_terminals(net)))
+    for (_, inv) in get(net, "ibr", Dict())
+        inv isa AbstractDict || continue
+        get(inv, "dc_control", "P") in ("V", "droop") || continue
+        b = _bus_id(get(inv, "dc_bus", "")); isempty(b) && continue
+        tm = _terminal_list(get(inv, "dc_terminal_map", String[]))
+        length(tm) == 1 && push!(anchors, (b, tm[1]))
+    end
+    anchors
 end
 
 """

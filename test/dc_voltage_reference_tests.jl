@@ -170,16 +170,32 @@ end
         @test r["termination_status"] in _DCR_SOLVED
         @test r["dc_bus"]["B"]["p"]["v_dc"] ≈ _dcr_high_root(800.0, 1.0, 8000.0) rtol=_DCR_RTOL_V
 
-        # A one-terminal port of a load alone is an earth connection too: the
-        # converter now holds a pole-to-return difference, not a voltage to
-        # earth, and the load's earth return is what references the network.
-        net["dc_bus"]["A"] = _dcr_monopole()
-        net["ibr"]["c1"]["dc_terminal_map"] = ["p", "m"]
-        net["dc_branch"]["ln"]["terminal_map_from"] = ["p"]
+        # A droop converter on a one-terminal port anchors too: its law is in
+        # the port voltage to earth.
+        net["ibr"]["c1"]["dc_control"] = "droop"
+        net["ibr"]["c1"]["dc_droop"] = 0.01
         @test !_dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
-        # Removing the load's earth return leaves a floating network.
-        delete!(net["dc_load"], "ld")
-        @test _dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+    end
+
+    @testset "a constant-power earth-return port is not a voltage anchor" begin
+        # The reviewer's case: an otherwise floating two-wire feeder (V
+        # converter across p-m) with a 0 W one-terminal load on B.p. Its port
+        # equation U*I = 0 with I = 0 (the only earth path) leaves the
+        # common-mode voltage free, so the group is floating.
+        zero = _dcr_fed(n -> n["dc_load"]["le"] = Dict{String,Any}("dc_bus" => "B",
+            "terminal_map" => ["p"], "p" => 0.0))
+        f = _dcr_findings(zero)
+        h = only(_dcr_hits(f, "E.INT.NO_DC_VOLTAGE_REFERENCE"))
+        @test h.detail["terminals"] == ["A.m", "A.p", "B.m", "B.p"]
+        # Conservative at nonzero power too: one constant-power earth return is
+        # not counted (with no other earth path KCL forces its current to zero).
+        zero["dc_load"]["le"]["p"] = 500.0
+        @test _dcr_has(_dcr_findings(zero), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        # A P-mode converter on a one-terminal port is the same.
+        pmode = _dcr_fed(n -> nothing)
+        pmode["ibr"]["c1"]["dc_terminal_map"] = ["p"]
+        pmode["ibr"]["c1"]["dc_control"] = "P"
+        @test _dcr_has(_dcr_findings(pmode), "E.INT.NO_DC_VOLTAGE_REFERENCE")
     end
 
     @testset "I.DOM.DC_MULTIPOINT_GROUNDING on a valid two-grounding bipole" begin

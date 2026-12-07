@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "4d6d6c920151669705ebad2118e27d009a81559a6d96417cdadacb2fc5d101e0"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "fc545e95b80de22dee867e2acc532d480c94ef67a9d1bf60eb31acb4443be52b"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2799,7 +2799,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A group of DC terminals tied to each other (by `dc_branch` conductors, two-terminal device ports and exact voltage-pair bounds) has **nothing that fixes a voltage to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive), no one-terminal port (a converter, `dc_load` or `dc_source` whose port has one terminal and returns through earth), and no terminal pinned by equal `v_dc_min` and `v_dc_max`. Every equation of the group then contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). The check is per terminal group, not per bus: a grounded return does not reference a conductor that is tied to nothing but itself, even on the same buses. It uses the earth connections and fixed terminals the OPF builder stamps, from the same helpers. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        meaning="A group of DC terminals tied to each other (by `dc_branch` conductors, two-terminal device ports and exact voltage-pair bounds) has **nothing that fixes a voltage to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive), no terminal pinned by equal `v_dc_min` and `v_dc_max`, and no one-terminal port of a `V` or `droop` converter (which holds its voltage to earth at any current). Every equation of the group then contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). The check is per terminal group, not per bus: a grounded return does not reference a conductor that is tied to nothing but itself, even on the same buses. It uses the groundings and fixed terminals the OPF builder stamps, from the same helpers. A one-terminal constant-power port (a `P` converter, `dc_load` or `dc_source` returning through earth) is not counted: its equation U·I = P leaves the voltage free at zero current, which holds at zero power and whenever it is the only earth path. The check is therefore conservative and can report a group referenced only through such ports at nonzero power. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

@@ -237,7 +237,12 @@ voltages. Both therefore need the roles they refer to.
 the grounding ones contain only voltage differences within the network, or,
 for a one-terminal port, voltages to earth. Without a grounding and without a
 one-terminal port, adding a constant to every terminal voltage changes
-nothing, and the voltages to earth are undetermined.
+nothing, and the voltages to earth are undetermined. A path to earth is
+necessary but not always sufficient: a one-terminal port at constant power
+states $U\,I=P$, which leaves $U$ free when its current is zero, as it always
+is at $P=0$ and as Kirchhoff's current law forces when it is the only path to
+earth. A grounding, or a converter that holds its one-terminal port voltage,
+fixes the voltage at any current.
 
 **One grounding carries no current.** With a single grounding and no
 one-terminal port, no path closes through earth and the earth current is zero:
@@ -315,11 +320,14 @@ of voltage references) are shared with validation in
 - **Voltage reference per terminal group.** The integrity check
   (`E.INT.NO_DC_VOLTAGE_REFERENCE`) groups terminals tied by conductors,
   two-terminal ports and exact pair bounds (`_dc_terminal_groups`), and asks
-  each group for an anchor the builder stamps: an earth connection
-  (`_dc_earth_connections`: perfect groundings in either encoding, resistive
-  groundings, one-terminal ports) or a terminal fixed by equal bounds. A
-  grounded return therefore does not reference a conductor tied to nothing but
-  itself. Two or more earth connections in one group are reported for
+  each group for an anchor (`_dc_voltage_anchors`): a relation to earth that
+  holds the voltage even at zero current. Anchors are perfect and resistive
+  groundings (either encoding), terminals fixed by equal bounds, and
+  one-terminal ports of `V` and `droop` converters. A grounded return
+  therefore does not reference a conductor tied to nothing but itself. A
+  one-terminal constant-power port (a `P` converter, a load, a source) is an
+  earth connection but not an anchor, so the check is conservative: it can
+  report a group that is referenced only through such ports at nonzero power. Two or more earth connections in one group are reported for
   information (`I.DOM.DC_MULTIPOINT_GROUNDING`): earth is a current path, and
   the earth current depends on the operating point. For a resistive grounding
   the finding adds the loss the result omits.

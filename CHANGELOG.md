@@ -5,10 +5,13 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
-  changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` now counts every earth connection
-  the builder stamps (`perfectly_grounded_terminals`, perfect and resistive
-  `dc_grounding`, one-terminal earth-return ports), so it no longer fires on
-  networks referenced without a `dc_grounding` object.
+  changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
+  terminals and counts every voltage anchor the builder stamps
+  (`perfectly_grounded_terminals`, perfect and resistive `dc_grounding`,
+  terminals fixed by equal bounds, one-terminal ports of `V` and `droop`
+  converters), so it no longer fires on networks referenced without a
+  `dc_grounding` object, and now fires on a conductor that only shares buses
+  with a grounded one.
   `W.DOM.DC_MULTIPOINT_GROUNDING` is replaced by
   `I.DOM.DC_MULTIPOINT_GROUNDING` (a valid configuration with earth current),
   and `E.INT.DC_NO_VOLTAGE_CONTROL` by `W.INT.DC_NO_VOLTAGE_REGULATION` (a

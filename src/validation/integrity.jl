@@ -214,8 +214,10 @@ function integrity_check(net::Dict{String,Any},
                 :network, nothing,
                 "DC terminals $(join(names, ", ")) are tied to each other by " *
                 "conductors or ports but to nothing that fixes a voltage to earth " *
-                "(no grounding, no one-terminal earth-return port, no voltage fixed " *
-                "by equal v_dc_min and v_dc_max), so their voltages to earth float.",
+                "(no grounding, no voltage fixed by equal v_dc_min and v_dc_max, " *
+                "no one-terminal port of a V or droop converter), so their voltages " *
+                "to earth float. A one-terminal constant-power port does not count: " *
+                "it leaves the voltage free when its current is zero.",
                 Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
         end
 

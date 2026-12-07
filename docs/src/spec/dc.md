@@ -92,10 +92,11 @@ Sets the signed-voltage reference of a DC island: fields `dc_bus`, `terminal`
 (required) and `r` [Ω]. `r = 0` (or omitted) is **perfect**
 grounding ($v^{\text{dc}}=0$ with a free earth current); `r > 0` is grounding through
 a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$ from the
-node. Each connected DC island needs at least one connection to earth: a
-grounding, a `perfectly_grounded_terminals` entry, or a one-terminal port
-(`E.INT.NO_DC_VOLTAGE_REFERENCE`). Two or more are valid; earth then carries
-current (`I.DOM.DC_MULTIPOINT_GROUNDING`).
+node. Each group of tied DC terminals needs a voltage reference: a grounding,
+a `perfectly_grounded_terminals` entry, a terminal fixed by equal bounds, or a
+one-terminal port of a `V` or `droop` converter
+(`E.INT.NO_DC_VOLTAGE_REFERENCE`). Two or more earth connections are valid;
+earth is then a current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 ### `dc_load` and `dc_source`
 
