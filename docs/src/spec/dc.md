@@ -145,8 +145,9 @@ through DC KCL.
   clamped at $\sum_k$`p_min`/$\sum_k$`p_max` (or $\mp\sum_k$`s_max` when those are
   absent).
 
-Each connected DC island needs at least one `V` or `droop` converter, else the DC
-voltage is underdetermined (`E.INT.DC_NO_VOLTAGE_CONTROL`). Two exact voltage
+A connected DC island with no `V` or `droop` converter has nothing that regulates
+its voltage (`W.INT.DC_NO_VOLTAGE_REGULATION`); a resistive network of
+constant-power devices can still have a determined operating point. Two exact voltage
 statements that disagree (for example two masters on one port with different
 setpoints) are a data error (`E.INT.DC_REFERENCE_CONFLICT`); statements that agree
 are stamped once. Masters that agree but leave their power split open, such as two

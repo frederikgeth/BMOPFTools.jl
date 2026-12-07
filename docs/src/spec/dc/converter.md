@@ -244,12 +244,13 @@ powers.
   equal bounds and ideal conductors go through one reference graph. A
   dependent reference is not stamped; a contradictory one is an error
   (`E.INT.DC_REFERENCE_CONFLICT`).
-- **Voltage control is reported as required.** A connected DC network with no
-  `V` or `droop` converter is reported as `E.INT.DC_NO_VOLTAGE_CONTROL`, with
-  a message that calls the voltage underdetermined. That is stricter than the
-  page: a resistive network with every converter in mode `P` can have a
-  determined operating point, and `solve_pf` solves it. The finding is sound
-  as a statement that nothing regulates the voltage.
+- **Missing regulation is a warning.** A connected DC network with no `V` or
+  `droop` converter is reported as `W.INT.DC_NO_VOLTAGE_REGULATION`: nothing
+  regulates the voltage, though a resistive network with every converter in
+  mode `P` can have a determined operating point, which `solve_pf` solves.
+  This replaced the error `E.INT.DC_NO_VOLTAGE_CONTROL` (#521). The check reads
+  the modes only, so a `droop` converter in its dead band or at a limit
+  silences it although it does not regulate there.
 - **Several voltage masters.** `solve_pf` rejects a loop of voltage masters
   without fixed active power (a shared port, an ideal tie, a ring of ports),
   because their dispatch is undetermined, and asks for one fixed power.

@@ -216,9 +216,13 @@ function integrity_check(net::Dict{String,Any},
                 Dict{String,Any}("dc_buses" => members)))
         end
 
-        # DC-voltage control: each network needs ≥1 converter on V or droop
-        # control, else the DC operating voltage is underdetermined (the DC analog
-        # of needing an AC slack). Master-slave / droop per MTDC practice.
+        # DC-voltage regulation: a network with no converter on V or droop
+        # control has nothing that holds its voltage when a power changes. That
+        # is a warning, not an error: a resistive network of constant-power
+        # devices can still have a determined operating point (staged
+        # converter.md, section 6). Known limitation: a droop converter in its
+        # dead band or at a power limit does not regulate either, yet silences
+        # this warning; that depends on the operating point, not the data.
         controlled = Set{String}()
         for (_, inv) in get(net, "ibr", Dict())
             inv isa Dict && haskey(inv, "dc_bus") || continue
@@ -228,12 +232,14 @@ function integrity_check(net::Dict{String,Any},
         end
         for members in _dc_networks(net)
             any(in(controlled), members) && continue
-            push!(findings, Finding(ERROR, "E.INT.DC_NO_VOLTAGE_CONTROL", :integrity,
+            push!(findings, Finding(WARNING, "W.INT.DC_NO_VOLTAGE_REGULATION", :integrity,
                 :network, nothing,
-                "DC island of $(length(members)) dc_bus(es) has no converter on " *
-                "DC-voltage control (dc_control = \"V\" or \"droop\") — the DC " *
-                "operating voltage is underdetermined. Designate a master/droop " *
-                "converter: $(join(members, ", ")).",
+                "DC network of $(length(members)) dc_bus(es) has no converter on " *
+                "DC-voltage control (dc_control = \"V\" or \"droop\"), so nothing " *
+                "regulates its voltage: the operating point, if any, follows from " *
+                "the constant powers and the conductor losses, and moves with every " *
+                "change of power. Designate a voltage master or droop converter if " *
+                "the voltage is meant to be held: $(join(members, ", ")).",
                 Dict{String,Any}("dc_buses" => members)))
         end
     end

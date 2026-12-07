@@ -139,8 +139,12 @@ them to be resolved, not a rule that either wins.
     reference to earth, the existence of an operating point and the regulation
     of the voltage, and does not require a `V` or `droop` converter: a
     resistive network of constant-power devices can have a determined
-    operating point. BMOPFTools reports the absence of one as an error. A
-    specification could instead require regulation as a modeling rule.
+    operating point. BMOPFTools reports the absence of one as a warning
+    (`W.INT.DC_NO_VOLTAGE_REGULATION`, replacing an error, #521). Its check
+    reads converter modes only, so a `droop` converter in its dead band or at
+    a power limit silences the warning although it regulates nothing there; a
+    check that sees this needs the operating point. A specification could
+    instead require regulation as a modeling rule.
 19. **Droop under polarity reversal.** The law is written on the port voltage
     in the direction of its setpoint, which is what BMOPFTools implements. A
     port whose voltage has the opposite sign to its setpoint is then held at

@@ -525,8 +525,9 @@ underdetermined. Mirroring HVDC/MVDC practice (master–slave and droop):
   Ipopt-friendly). Higher `dc_droop` = softer droop; `dc_droop → 0` is the stiff
   (constant-V) limit.
 
-Every connected DC island must have ≥1 `"V"` or `"droop"` converter, else
-`E.INT.DC_NO_VOLTAGE_CONTROL` fires. Line-to-neutral / line-to-line bounds require
+A connected DC island with no `"V"` or `"droop"` converter has nothing that
+regulates its voltage and raises `W.INT.DC_NO_VOLTAGE_REGULATION`; it can still
+have a determined operating point. Line-to-neutral / line-to-line bounds require
 `pole` roles to orient them (`E.DOM.DC_POLE_ROLE_REQUIRED`).
 
 ## Transformer subtypes

@@ -224,4 +224,48 @@ end
         @test _dcr_has(f, "E.INT.DC_REFERENCE_CONFLICT")
         @test !_dcr_has(f, code)
     end
+
+    @testset "W.INT.DC_NO_VOLTAGE_REGULATION replaces an error" begin
+        # The issue comment's reproduction (the case of "an operating point
+        # without a regulating converter" in dc_spec_equations_tests.jl): every
+        # device at constant power, 1100 W injected and 1000 W drawn through a
+        # 1 ohm loop. The 100 W loss fixes I = sqrt(100 W / 1 ohm) = 10 A, and
+        # with it 1100 W / 10 A = 110 V and 1000 W / 10 A = 100 V.
+        net = _dcr_net()
+        # Nominal voltages near the solution, as in the spec test: they set the
+        # start point and the per-unit base of an otherwise unanchored problem.
+        net["dc_bus"]["A"] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [110.0, 0.0]))
+        net["dc_bus"]["B"] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [100.0, 0.0]))
+        net["dc_grounding"]["g"] = Dict{String,Any}("dc_bus" => "A", "terminal" => "m")
+        net["dc_branch"]["ln"] = Dict{String,Any}("dc_bus_from" => "A", "dc_bus_to" => "B",
+            "terminal_map_from" => ["p", "m"], "terminal_map_to" => ["p", "m"], "r" => [0.5, 0.5])
+        net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "B", "terminal_map" => ["p", "m"],
+            "p" => 1000.0)
+        net["ibr"]["c1"] = _dcr_converter(1, "A", ["p", "m"]; p_min=[-1100.0], p_max=[-1100.0])
+        f = _dcr_findings(net)
+        h = only(_dcr_hits(f, "W.INT.DC_NO_VOLTAGE_REGULATION"))
+        @test h.severity == WARNING
+        @test h.detail["dc_buses"] == ["A", "B"]
+        @test !_dcr_has(f, "E.INT.DC_NO_VOLTAGE_CONTROL")
+        @test !any(x -> x.severity == ERROR, f)
+        # It solves (in per unit at the default tolerances: without a held
+        # voltage the problem is poorly scaled in volts and amperes).
+        r = solve_pf(net; solver_options=("print_level" => 0,))
+        @test r["termination_status"] in _DCR_SOLVED
+        # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
+        rtol_default = 1e-6
+        @test r["dc_branch"]["ln"]["1"]["i_dc"] ≈ 10.0 rtol=rtol_default
+        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 110.0 rtol=rtol_default
+        @test r["dc_bus"]["B"]["p"]["v_dc"] - r["dc_bus"]["B"]["m"]["v_dc"] ≈ 100.0 rtol=rtol_default
+
+        # Boundary: a voltage master or a droop converter silences it. (The
+        # droop converter silences it even when it would sit in its dead
+        # band: a documented limitation, the check reads modes only.)
+        for mode in ("V", "droop")
+            regulated = deepcopy(net)
+            regulated["ibr"]["c2"] = _dcr_converter(1, "A", ["p", "m"]; dc_control=mode,
+                dc_v_set=110.0, dc_droop=0.01, dc_deadband=50.0)
+            @test !_dcr_has(_dcr_findings(regulated), "W.INT.DC_NO_VOLTAGE_REGULATION")
+        end
+    end
 end

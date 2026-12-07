@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "a0c1e06fdc24bd499a233197e1c1c95dec63117c04e65fce001b3a35d11f4cbc"
+    "sha256": "c04fe9c14b8b17e61e2770608ff7bb87f8c7d08cfc6118b5b42810f3abb03833"
   },
   "finding_count": 403,
   "findings": [
@@ -3163,12 +3163,12 @@
       "knowledge_ids": []
     },
     {
-      "code": "E.INT.DC_NO_VOLTAGE_CONTROL",
-      "severity": "ERROR",
+      "code": "W.INT.DC_NO_VOLTAGE_REGULATION",
+      "severity": "WARNING",
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A connected DC island has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`) — the DC operating voltage is underdetermined. The DC analog of needing an AC slack; designate a master/droop converter (master–slave or droop, per MTDC practice).",
+      "meaning": "A connected DC network has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`), so **nothing regulates its voltage**. That is not the same as an undetermined voltage: with resistive conductors and constant-power devices the injected and drawn powers differ by the conductor loss, which fixes the currents and the voltages (1100 W injected and 1000 W drawn through 1 Ω give 10 A, 110 V and 100 V). The operating point then moves with every change of power, and there is none when the powers would need a negative loss. Designate a voltage master or a droop converter if the voltage is meant to be held. Limitation: the check reads converter modes only, so a `droop` converter inside its dead band or at a power limit, which does not regulate there, silences it. Replaces the error `E.INT.DC_NO_VOLTAGE_CONTROL` (issue #521), which called the voltage underdetermined.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -4,6 +4,18 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- DC reference and grounding checks follow the OPF builder (#521). Finding-code
+  changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` now counts every earth connection
+  the builder stamps (`perfectly_grounded_terminals`, perfect and resistive
+  `dc_grounding`, one-terminal earth-return ports), so it no longer fires on
+  networks referenced without a `dc_grounding` object.
+  `W.DOM.DC_MULTIPOINT_GROUNDING` is replaced by
+  `I.DOM.DC_MULTIPOINT_GROUNDING` (a valid configuration with earth current),
+  and `E.INT.DC_NO_VOLTAGE_CONTROL` by `W.INT.DC_NO_VOLTAGE_REGULATION` (a
+  network without a `V` or `droop` converter can still have a determined
+  operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
+  masters whose power split the DC network leaves open. Code that matched the
+  two retired codes must match the new ones.
 - Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
   active and reactive power across every load, generator, IBR and
   voltage-source coil of a solved OPF, and across any terminal pair named as a
