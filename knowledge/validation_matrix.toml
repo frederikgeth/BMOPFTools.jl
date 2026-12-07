@@ -1099,6 +1099,18 @@ observable = "active and reactive prices of phase-to-neutral, phase-to-phase and
 unit = "currency/kWh, currency/kvarh"
 threshold = "1e-6 relative on active prices (PRICE_RTOL_SOLVE); 1e-7 absolute on reactive prices (PRICE_ATOL)"
 
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = [
+  "decomposition into energy, loss and limit parts",
+  "decomposition: loss and demand response are separate parts",
+  "decomposition: the energy split needs a closed inventory",
+  "decomposition: DC network, held DC source, free tap, control law",
+]
+observable = "energy and loss parts of the port prices against the prices of a second solve with the generator fixed at the dispatch found and the voltage limit removed; the loss and demand parts against the closed-form marginal loss of a feeder with a constant-impedance load; the loss part at a DC load; the sum of the parts against the price"
+unit = "currency/kWh, currency/kvarh"
+threshold = "1e-5 relative (PRICE_RTOL_UNIT_MODE); 1e-7 absolute on the sum (PRICE_ATOL)"
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against per unit, and a single-phase network against three mutually coupled phases with the same positive-sequence impedance under balanced loading."
@@ -1130,6 +1142,13 @@ testsets = [
 observable = "price of real power at 14 buses; squared voltage; root and generator dispatch"
 unit = "$/MWh, pu"
 threshold = "0.01 $/MWh absolute (ORACLE15_PRICE_ATOL); 0.001 pu absolute (ORACLE15_PU_ATOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_oracle_tests.jl"
+testsets = ["15-bus decomposition against the published parts"]
+observable = "loss and transmission parts of the price at 14 buses with the line limit binding (Table IV)"
+unit = "$/MWh"
+threshold = "0.01 $/MWh absolute on the transmission part (ORACLE15_PRICE_ATOL); 0.02 $/MWh absolute on the loss part (ORACLE15_LOSS_ATOL)"
 
 [row.gaps]
 opendss = "OpenDSS solves a power flow and returns no multipliers. A price could be compared only through differences of repeated power-flow solves, which this package does not use as evidence for prices."

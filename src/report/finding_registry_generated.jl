@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "8ca834dd941158453ed2b00803e09800bec02ac8fa50a13ee638571c27b19ab1"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3064,12 +3064,12 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "W.PRICE.MULTIPLIERS_NOT_UNIQUE" => (
+    "W.PRICE.SENSITIVITY_UNCERTAIN" => (
         severity="WARNING",
         namespace="PRICE",
         catalogue_section="PRICE",
         section_title="marginal prices",
-        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The price of an increase can then differ from the price of a decrease, and the report is `indeterminate`. The detail lists the constraints.",
+        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3088,6 +3088,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRICE",
         section_title="marginal prices",
         meaning="The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.PRICE.DECOMPOSITION_INDETERMINATE" => (
+        severity="WARNING",
+        namespace="PRICE",
+        catalogue_section="PRICE",
+        section_title="marginal prices",
+        meaning="A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate or a legacy nonlinear constraint, the duals do not satisfy stationarity, or the equations and the held quantities do not determine every free variable (checked from the numerical rank). The prices themselves are unaffected; the detail gives the residuals.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
