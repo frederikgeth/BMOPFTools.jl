@@ -66,7 +66,10 @@ accepted, with where each is described:
   the imported networks' node voltages agree with OpenDSS within 5.3e-6 V and
   the hand-built networks' within 0.025 V, the larger error at the source bus.
   That is agreement of node voltages on those decks, not evidence that the
-  conversion is exact (#553).
+  conversion is exact (#553). The hand-built networks keep omitting it: they
+  are written from the specification rather than from OpenDSS's internals,
+  and the residual (5e-6 relative on the 11 kV source bus) is forty times
+  below the default relative tolerance (#569).
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the

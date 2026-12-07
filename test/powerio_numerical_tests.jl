@@ -40,7 +40,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
     result = solve_pf(net; optimizer=Ipopt.Optimizer)
     @test result["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
     # One comparison, applied to both readings below.
-    against_opendss(r) = compare_volts(reference_volts, result_volts(r); atol=2.0, rtol=3e-3)
+    # At the default OpenDSS tolerances; the importer's reading agrees within
+    # 0.7 mV (1.4e-7 relative) on every node (#569).
+    against_opendss(r) = compare_volts(reference_volts, result_volts(r);
+                                       atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
     comparison = against_opendss(result)
     @test isempty(comparison.missing_nodes)
     @test comparison.n_nodes_compared >= 9
@@ -48,12 +51,13 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
 
     # The other reading of the same nameplate: winding 3's %R on its own
     # 5 MVA rating instead of winding 1's 20 MVA. OpenDSS's primitive rejects
-    # it by far more than the 1e-6 agreement above. The voltage comparison,
-    # at its 2 V tolerance, does not: the other reading also passes it against
-    # the same OpenDSS voltages (worst error 0.14 V, against 0.7 mV for the
-    # importer's reading). A tolerance set from the observed agreement would
-    # reject it; this one is not. Which reading a nameplate means is not
-    # settled here; the importer follows OpenDSS.
+    # it by far more than the 1e-6 agreement above, and so does the voltage
+    # comparison: against the same OpenDSS voltages the other reading misses
+    # by 0.14 V (6.2e-4 relative) on the LV phase nodes, three times the
+    # default relative tolerance, against 0.7 mV for the importer's reading.
+    # (At the 2 V tolerance this comparison used to carry, it passed.) Which
+    # reading a nameplate means is not settled here; the importer follows
+    # OpenDSS.
     own_rating = deepcopy(net)
     own_rating["transformer"]["n_winding"]["t1"]["windings"][3]["r_winding"] = 0.008 * 400^2 / 5e6
     YPRIM_SEPARATION = 1e-3   # relative: a thousand times the agreement above
@@ -61,10 +65,13 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
           YPRIM_SEPARATION
     other = solve_pf(own_rating; optimizer=Ipopt.Optimizer)
     @test other["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
-    @test pf_ok(against_opendss(other))
+    rejected = against_opendss(other)
+    @test !pf_ok(rejected)
+    # Rejected for its voltages, with every node observed.
+    @test isempty(rejected.missing_nodes) && !isempty(rejected.over_tol_nodes)
     # The two readings do differ in the node voltages, by more than the
     # importer's own disagreement with OpenDSS.
-    @test against_opendss(other).max_dV > 10 * comparison.max_dV
+    @test rejected.max_dV > 10 * comparison.max_dV
 end
 
 @testset "DSS CVR powers against OpenDSS across voltage scales (#333)" begin
