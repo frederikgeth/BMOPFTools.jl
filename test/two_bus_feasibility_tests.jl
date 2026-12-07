@@ -19,7 +19,8 @@
 #
 # Whether the feasibility OPF reaches that optimum depends on its start and on
 # the voltage window (issue #562). Observed with this fixture, in SI and per
-# unit, with tight and default solver settings: without bounds it converged
+# unit (with the start values scaled to the working coordinates, see
+# tb_start_at), with tight and default solver settings: without bounds it converged
 # only when started at the optimum itself, currents included; started at V*
 # with the default currents, or at 0.9, 1.1 or 1.5 V*, or from the default
 # start, it ran to the iteration limit. With a 100–1,100 V window it reached
@@ -28,19 +29,10 @@
 # optimum to its bound, where s = s(V_bound) is again in closed form. The test
 # asserts the converged cases only; a failure to converge is not evidence.
 #
-# Since #562 both solve_pf and solve_feasibility_opf give a bus that declares
-# no lower voltage bound a default floor of default_v_floor_pu (0.5) times its
-# voltage base, preferring the high-voltage solution. Bus b has one phase
-# terminal, so the floor is on its phase-to-neutral magnitude (the neutral is
-# earthed), here 0.5 × 1,000 V = 500 V. Past the nose V* = √(PR) ≥ √(P*R) = V_s/2, so V* is
-# never below this default floor on this fixture: the unbounded solve from the
-# default start now reaches V*, and a floor that binds is tested with a raised
-# floor (0.6 pu, 600 V), where s = s(600 V). The low root, below 500 V at the
-# loads used here, is reachable only with the floor switched off
-# (default_v_floor_pu=nothing).
-#
-# All solves are in SI with SOLVER_TIGHT, so voltages and currents are in volts
-# and amperes and the solver tolerance is not a confound (see #561).
+# Every assertion reads SI outputs, so voltages and currents are in volts and
+# amperes. The power-flow solves run in SI; the feasibility cases run in both
+# working coordinate systems, SI and per unit. All use SOLVER_TIGHT, so the
+# solver tolerance is not a confound (see #561).
 
 const TB_VS = 1000.0     # V
 const TB_R = 0.5         # Ω
@@ -72,13 +64,16 @@ end
 
 tb_voltage(res) = complex(res["bus"]["b"]["1"]["vr"], res["bus"]["b"]["1"]["vi"])
 
-# Start the load-bus voltage, and the currents it implies, at V0.
+# Start the load-bus voltage, and the currents it implies, at V0 (volts). The
+# model's variables are in its working coordinates, per unit in a per-unit
+# solve, so the start values are divided by the bus's coordinate bases.
 function tb_start_at(V0, P)
     return function (ctx)
-        JuMP.set_start_value(ctx.vars[:vr][("b", "1")], V0)
+        base = BMOPFTools.opf_ac_coordinate_bases(ctx, "b")
+        JuMP.set_start_value(ctx.vars[:vr][("b", "1")], V0 / base.voltage)
         JuMP.set_start_value(ctx.vars[:vi][("b", "1")], 0.0)
         for key in keys(ctx.vars[:crd])
-            JuMP.set_start_value(ctx.vars[:crd][key], P / V0)
+            JuMP.set_start_value(ctx.vars[:crd][key], P / V0 / base.current)
             JuMP.set_start_value(ctx.vars[:cid][key], 0.0)
         end
     end
@@ -284,10 +279,19 @@ end
             V_star = sqrt(Pi * TB_R)
             s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
             for per_unit in (false, true)
+                # The start the model actually received, read back in volts:
+                # a start written in the wrong coordinates would show here
+                # even when the solver converges from it anyway.
+                start_V = Ref(NaN)
+                start_and_record = ctx -> begin
+                    tb_start_at(V_star, Pi)(ctx)
+                    base = BMOPFTools.opf_ac_coordinate_bases(ctx, "b")
+                    start_V[] = JuMP.start_value(ctx.vars[:vr][("b", "1")]) * base.voltage
+                end
                 feas = solve_feasibility_opf(tb_net(Pi); optimizer=Ipopt.Optimizer, per_unit,
                                              solver_options=SOLVER_TIGHT,
-                                             model_hook! = tb_start_at(V_star, Pi),
-                                             default_v_floor_pu=nothing)
+                                             model_hook! = start_and_record)
+                @test isapprox(start_V[], V_star; rtol=TB_RTOL)
                 @test feas["termination_status"] in SOLVED_STATUSES
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
