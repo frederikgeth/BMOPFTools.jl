@@ -35,8 +35,11 @@
 # then reads E_m, so the asserted voltage separates the two readings by the
 # full induced voltage, over 10^7 times the tolerance.
 #
-# All solves are in SI with SOLVER_TIGHT, so voltages are in volts and the
-# solver tolerance is not a confound (issue #561).
+# Every solve runs twice, with `per_unit=false` (the model works in volts and
+# amperes) and `per_unit=true` (the default: it works in per unit and the
+# results are returned in SI), so both working coordinate systems are tested
+# against the same closed form. All solves use SOLVER_TIGHT, so the solver
+# tolerance is not a confound (issue #561).
 
 const MC_E = (1000.0 + 0.0im, 1000.0 * cis(-2π / 3))   # V, source voltages
 const MC_ZS = 0.2 + 0.4im     # Ω, self impedance of each conductor
@@ -85,10 +88,10 @@ end
         @test_skip "JuMP/Ipopt not in load path"
     else
         @testset "MC1: induced voltage on an open conductor" begin
-            for k in (1, 2)
+            for per_unit in (false, true), k in (1, 2)
                 m = 3 - k
                 Vk, Vm = mc_expected(k)
-                res = solve_opf(mc_net(k); solver_options=SOLVER_TIGHT)
+                res = solve_opf(mc_net(k); per_unit, solver_options=SOLVER_TIGHT)
                 @test res["termination_status"] in SOLVED_STATUSES
                 @test isapprox(mc_voltage(res, k), Vk; atol=MC_ATOL_V)
                 @test isapprox(mc_voltage(res, m), Vm; atol=MC_ATOL_V)
@@ -98,10 +101,10 @@ end
         end
 
         @testset "MC1 control: without the mutual impedance the open end reads its source voltage" begin
-            for k in (1, 2)
+            for per_unit in (false, true), k in (1, 2)
                 m = 3 - k
                 Vk, Vm = mc_expected(k)
-                res = solve_opf(mc_net(k; zm=0.0im); solver_options=SOLVER_TIGHT)
+                res = solve_opf(mc_net(k; zm=0.0im); per_unit, solver_options=SOLVER_TIGHT)
                 @test res["termination_status"] in SOLVED_STATUSES
                 # The loaded end is unchanged; the open end reads E_m exactly.
                 @test isapprox(mc_voltage(res, k), Vk; atol=MC_ATOL_V)
