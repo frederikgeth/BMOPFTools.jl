@@ -237,10 +237,14 @@ gives a reproducible comparison. See also
   `Feasible_Point_Found`, taken once the constraint violation is below
   `constr_viol_tol` (default `1e-4`); Ipopt.jl reports it as `LOCALLY_SOLVED`
   as well. A determined power flow, or an OPF with every decision pinned, is
-  square. In per unit, `1e-4` is 100 W at a 1 MVA base (issue #561). Check the
-  physical residual of the result, such as the power balance or the
-  feasibility slack, rather than the status alone, and tighten
-  `constr_viol_tol` where the residual matters.
+  square. In per unit, `1e-4` is 100 W at a 1 MVA base (issue #561), so
+  [`solve_pf`](@ref) sets `constr_viol_tol = 1e-8` by default when
+  `per_unit = true` (0.01 W at 1 MVA, proportionally more at a larger
+  `s_base`); [`solve_opf`](@ref) does not. For a square
+  or fully pinned solve where the residual matters, solve in SI
+  (`per_unit = false`) or pass a tight `constr_viol_tol` in `solver_options`,
+  and check the physical residual of the result, such as the power balance or
+  the feasibility slack, rather than the status alone.
 
 For example, to expose the Ipopt log while investigating convergence:
 
@@ -487,11 +491,16 @@ and MadNLP, while Gurobi uses `OutputFlag`.
 
 A power flow, or an OPF in which every device is at a fixed setpoint, has as
 many equations as unknowns. There is nothing to optimize, and Ipopt treats such
-a *square* problem specially: it stops as soon as the constraint violation
-falls below `constr_viol_tol` and returns `Feasible_Point_Found`, without
-driving the residual down to `tol`. The engine reports that outcome as
-`LOCALLY_SOLVED`; the raw solver status is available from
-[`opf_research_provenance`](@ref), or `JuMP.raw_status` on a staged model.
+a *square* problem specially: when its iteration stalls and it falls back on
+its feasibility restoration, it stops as soon as the constraint violation is
+below `constr_viol_tol` and returns `Feasible_Point_Found`, without driving the
+residual down to `tol`. The engine reports that outcome as `LOCALLY_SOLVED`;
+the raw solver status is available from [`opf_research_provenance`](@ref), or
+`JuMP.raw_status` on a staged model. A well-conditioned power flow converges
+past the tolerance by Newton steps and never takes this exit. A case close to
+infeasibility does: a constant-power load slightly beyond the voltage-collapse
+limit of its feeder, which has no power-flow solution, or a pinned OPF whose
+limit is slightly too tight.
 
 Two facts make this matter in practice:
 
@@ -501,12 +510,27 @@ Two facts make this matter in practice:
   `s_base = 1 MVA`, a residual of `1e-4` in a power row is **100 W**, and in a
   KCL row on a 230 V bus (`I_base ≈ 4.3 kA`) it is about **0.4 A**.
 
-For most studies that is negligible. It is not negligible when the result is
+In per unit, [`solve_pf`](@ref) therefore sets `constr_viol_tol = 1e-8` by
+default: `1e-8` equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base. On
+the OpenDSS comparison decks it changes no iteration count, and a load as
+little as 1 W beyond voltage collapse is reported `LOCALLY_INFEASIBLE` instead
+of solved with that power missing (issue #561). A `"constr_viol_tol"` in
+`solver_options` overrides the default, and SI solves keep Ipopt's `1e-4`,
+which is then in watts and amperes. The default is in per-unit coordinates,
+so its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
+1 GVA, where a load 5 W beyond collapse is still reported `LOCALLY_SOLVED`.
+It narrows the gap; it is not a physical-residual check, which issue #561
+still tracks. [`solve_opf`](@ref) and
+[`solve_feasibility_opf`](@ref) keep Ipopt's default in per unit: an OPF with
+every decision pinned is square too, and the same residual applies to it.
+
+For most studies 100 W is negligible. It is not negligible when the result is
 compared against a reference power-flow solver, when small quantities are of
 interest (neutral voltages, losses on short lines), or when a constraint is
 homogeneous in a small voltage, so that its whole magnitude sits below the
-tolerance. In those cases tighten both tolerances, and consider a system base
-closer to the feeder's size:
+tolerance. In those cases, and for any square or fully pinned `solve_opf`,
+solve in SI (`per_unit = false`), or tighten both tolerances and consider a
+system base closer to the feeder's size:
 
 ```julia
 result = solve_pf(net;

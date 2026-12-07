@@ -81,6 +81,29 @@ a wrong sign or a dropped injection.
 const ORACLE_COARSE_ATOL_V = 2.0
 const ORACLE_COARSE_RTOL = 0.02
 
+"""
+Optimality gap between a global lower bound on the OPF objective and the
+objective of a checked feasible point, relative to the magnitude of the
+objective, with an absolute floor in \$/h (issue #574). The lower bound is
+Gurobi's, run with a relative MIPGap of 1e-7; this is ten times that. The
+other terms, Ipopt's SOLVER_TIGHT residuals and Gurobi's constraint
+feasibility tolerance of 1e-9 (kV, kW), move the objective by less than 1e-8
+relative on the cases of `test/data/global_optimality/`.
+"""
+const GLOBAL_OPTIMALITY_GAP_RTOL = 1e-6
+const GLOBAL_OPTIMALITY_GAP_ATOL = 1e-6
+
+"""
+How far a candidate operating point may violate a limit and still count as
+satisfying it, in the global-optimality check (issue #574): in V for a
+voltage limit and in W or var for a generator box. The point comes from a
+power flow solved with SOLVER_TIGHT, whose constraint residual (1e-11 on the
+scaled problem) times the voltage and power scales of the cases is far below
+these.
+"""
+const GLOBAL_OPTIMALITY_LIMIT_TOL_V = 1e-6
+const GLOBAL_OPTIMALITY_LIMIT_TOL_W = 1e-3
+
 # --- Ratchet ----------------------------------------------------------------
 
 """
