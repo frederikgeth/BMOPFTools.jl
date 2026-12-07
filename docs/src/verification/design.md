@@ -57,6 +57,14 @@ sense, comparison with measurements of the physical system, is the empirical
 column, and it is empty. "Validation" in this documentation is therefore used
 in its looser sense; the evidence matrix states the distinction cell by cell.
 
+An entry in the empirical column would have to state four things to mean
+anything: the **intended use** the model is validated for (for example,
+voltage-limit screening of LV feeders), the **operating domain** the
+measurements cover (loading, unbalance, earthing arrangement), the
+**measured observable** (which voltages or currents, at which terminals, with
+which reference), and the **uncertainty** of the measurement and of the model
+inputs it was compared against. A match without these is an anecdote.
+
 Each check can also record **where its expected value comes from**: derived
 (a closed form, or the limit itself), recomputed live by a reference tool at
 test time, stored from another tool or a publication, or this package's own
@@ -66,19 +74,26 @@ value.
 
 ## Design rules
 
-### Prefer an independent oracle
+### [Choose the reference by the claim](@id Prefer-an-independent-oracle)
 
-The engine has two cheap internal checks: solve in per unit and in SI and
-compare, or close a power balance. Both are blind to an error that the two
-sides *share*: a wrong coil count, a missing conductor, a constraint applied
-to the wrong terminal. The rule for new tests is therefore:
+No kind of reference is strongest for every claim. The choice follows from what
+the test is meant to establish:
 
-1. prefer an independent solver, where the case can be expressed in one;
-2. fall back to a closed-form answer;
-3. use agreement between per unit and SI, or a conservation law, only as a
-   supplement.
+1. **A closed-form circuit** is the strongest reference when it isolates the
+   behavior exactly: the expected value is derived, not borrowed, and no
+   second implementation can share the error. The two-bus resistive feeder,
+   the binding limit recomputed from the primal, and the reconstructed line
+   currents of W1 are of this kind.
+2. **A second engine** is the right reference when the claim concerns a richer
+   circuit than a closed form can hold (a transformer bank with a delta
+   winding, a four-wire feeder with unbalanced loads), or concerns an
+   interchange convention, such as how a nameplate or a deck is read.
+   OpenDSS plays this part here.
+3. **Internal consistency** (per unit against SI, a conservation law) is a
+   supplement. It is blind to an error that both sides share: a wrong coil
+   count, a missing conductor, a constraint applied to the wrong terminal.
 
-Several fixtures were written for a defect of the first kind found in a review
+Several fixtures were written for a defect of the last kind found in a review
 of the engine, and are held against OpenDSS for that reason (the daggered decks
 in the [fixture table](circuit_equations.md#What-the-cases-isolate)). Fixes with
 no OpenDSS counterpart at snapshot level (the DC network, inverter control
@@ -106,10 +121,11 @@ for a model error to perturb.
 Where the fixture's purpose is to tell two readings apart, the suite runs the
 wrong reading as a control and asserts that it lands elsewhere. The [evidence
 records](@ref evidence-records) give three examples. One of them shows why the
-control is needed: on the unequal-kVA three-winding transformer, the two
-readings of the nameplate move the node voltages by 0.14 V, inside the 2 V
-tolerance of the voltage comparison. Only the primitive-admittance comparison
-tells them apart.
+control is needed: on the unequal-kVA three-winding transformer the importer's
+reading agrees with OpenDSS within 0.7 mV, the other reading within 0.14 V,
+and the voltage comparison, with its 2 V tolerance, accepts both. The voltages
+could tell the readings apart; the tolerance does not. The
+primitive-admittance comparison does.
 
 ### Recompute by another route
 
@@ -195,8 +211,9 @@ not a certificate of global optimality.
 ## [References](@id refs-verification-design)
 
 - **ASHRAE Standard 140.** ANSI/ASHRAE Standard 140-2023, *Method of Test for Evaluating
-  Building Performance Simulation Software*. R. Judkoff, *Model Validation and
-  Testing: The Methodological Foundation of ASHRAE Standard 140*, NREL, 2006,
+  Building Performance Simulation Software*. R. Judkoff, J. Neymark, "Model
+  validation and testing: the methodological foundation of ASHRAE Standard
+  140," *ASHRAE Transactions* 112(2) (2006) 367–376,
   [OSTI 942081](https://www.osti.gov/biblio/942081).
 - **Barr et al. 2015.** E. T. Barr, M. Harman, P. McMinn, M. Shahbaz, S. Yoo, "The oracle
   problem in software testing: a survey," *IEEE Trans. Software Engineering*

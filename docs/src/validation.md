@@ -23,11 +23,12 @@ decide which modeling assumptions suit a real network.
     global optimality. Read the results as implementation evidence within the
     documented model scope.
 
-The section has five pages:
+The section has six pages:
 
 | Page | What it holds |
 |---|---|
-| This page | two worked examples, the evidence matrix, and the evidence records |
+| This page | two worked examples and the evidence matrix |
+| [Evidence records](@ref evidence-records-page) | the full record of each pilot check, with its question, alternative and control |
 | [Verification design](verification/design.md) | the questions the suite asks, the kinds of evidence and what each can show, and the rules a fixture follows |
 | [Circuit equations and external comparisons](verification/circuit_equations.md) | node voltages and admittance matrices against OpenDSS, fixture by fixture, with tolerances |
 | [Operating limits and dispatch](verification/limits_dispatch.md) | dispatch targets, and the evidence that each limit encodes the quantity it is named for |
@@ -39,41 +40,50 @@ and [Solution projection](solution_projection.md).
 
 ## A worked example: which voltage does the limit bind?
 
-A customer's appliance sees the voltage between its phase and the neutral. On
-a four-wire network whose neutral is earthed only at the substation, that
-voltage differs from the phase-to-earth voltage, because current in the
-neutral conductor raises its potential. A limit called `vpn_max` is meant to
-bound the first. A model that bounded the second instead would still solve,
-and would still produce a plausible optimum.
+A customer's appliance sees the voltage between its phase and the neutral,
+``V_{an} = V_a - V_n``, where ``V_a`` and ``V_n`` are the phase and neutral
+voltages to earth. On a four-wire network whose neutral is earthed only at the
+substation, ``V_n`` is not zero, because current in the neutral conductor
+raises its potential, so ``|V_{an}|`` differs from ``|V_a|``. An explicit
+neutral is what four-wire OPF formulations add over three-wire ones (Claeys,
+Geth and Deconinck 2022). A limit called `vpn_max` is meant to bound
+``|V_{an}|``. A model that bounded ``|V_a|`` instead would still solve, and
+would still produce a plausible optimum.
 
 The fixture G1 is built to tell the two apart.
 
 ![A 230 V source feeds bus busm and then bus buse over two four-wire lines. The neutral is earthed only at the source bus. A three-phase generator der_m sits at busm; a single-phase generator der_e is connected between phase a and the neutral at buse. At buse the limit bounds the phase-a-to-neutral voltage, which differs from the phase-a-to-earth voltage.](assets/verification-g1-feeder.svg)
 
-`der_e` is paid to export (cost −1 per kWh), so the optimizer pushes its output
-up until something stops it. Exporting on phase a raises phase a at `buse`, and
-the current returning on the neutral shifts the neutral away from earth.
+`der_e` is paid to generate (cost −1 per kWh), so the optimizer raises its
+output until something stops it. Raising it raises ``|V_{an}|`` at `buse`. The
+voltages there are already high: upstream, `der_m` exports 27 kW at `busm`, and
+the unbalanced loads displace the neutral. `der_e`'s output is not the same as
+export from the bus: phase a at `buse` carries a 5 kW load, so while `der_e`
+generates less than that, the phase still draws net power from the feeder.
 
 *Before reading on:* which constraint stops `der_e`? And if the fixture earthed
 the neutral at every bus, as many test cases do, what could it no longer show?
 
 !!! details "What the solves show"
-    With the limit as encoded, `der_e` stops at 3.39 kW. At that point the
-    phase-a-to-neutral voltage at `buse` is exactly 240 V, recomputed from the
-    complex voltages, while phase a sits at 229.77 V to earth and the neutral
-    at 19.53 V. The binding quantity is the phase-to-neutral one; the
-    phase-to-earth voltage is 10 V away from the cap.
+    With the limit as encoded, `der_e` stops at 3.39 kW, below the 5 kW load
+    on its phase, so phase a at `buse` still draws 1.6 kW net. At that point
+    ``|V_{an}|`` at `buse` is exactly 240 V, recomputed from the complex
+    voltages, while ``|V_a|`` is 229.77 V and ``|V_n|`` is 19.53 V. The binding
+    quantity is the phase-to-neutral one; the phase-to-earth voltage is 10 V
+    away from the cap.
 
     A control test runs the two alternatives on the same feeder:
 
-    | Limit at `buse` | `der_e` export | phase a to neutral | phase a to earth |
+    | Limit at `buse` | `der_e` output | ``V_{an}`` magnitude | ``V_a`` magnitude |
     |---|---:|---:|---:|
     | `vpn_max` = 240 V (G1) | 3.39 kW | 240.0 V | 229.8 V |
-    | no limit | 15.5 kW | 303 V | 260.0 V (the bus `v_max`) |
-    | 240 V cap on phase a to earth | 6.8 kW | 260.7 V | 240.0 V |
+    | `vpn_max` removed | 15.5 kW | 303 V | 260.0 V (the bus `v_max` binds) |
+    | 240 V cap on phase a to earth instead | 6.8 kW | 260.7 V | 240.0 V |
 
-    A model that measured the limit phase to earth would land on the third row
-    and fail G1 by more than 3 kW. The control asserts only that its results
+    The bus keeps its 260 V phase-to-earth guard `v_max` in every row; with
+    `vpn_max` removed, that guard is what stops `der_e`. A model that measured
+    the limit phase to earth would land on the third row and fail G1 by more
+    than 3 kW. The control asserts only that its results
     lie beyond 5 V and 1 kW of G1's; the other numbers in the table are
     observations.
 
@@ -82,9 +92,9 @@ the neutral at every bus, as many test cases do, what could it no longer show?
     readings would give the same answer. Such a fixture would pass either
     model. The dispatch of G1 was also reproduced in PowerModelsDistribution's
     explicit-neutral formulation, which agrees to the stated digits; the full
-    record is [`g1-phase-to-neutral-limit`](@ref evidence-records).
+    record is [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit).
 
-## A second example: a comparison that cannot tell
+## A second example: a comparison too loose to tell
 
 A three-winding transformer with ratings of 20, 20 and 5 MVA gives each
 winding's resistance as a percentage. On which rating? OpenDSS expresses every
@@ -94,13 +104,18 @@ resistance.
 
 The suite compares the imported transformer with OpenDSS in two ways. Its
 primitive admittance matrix agrees with OpenDSS's to 1e-6 relative, and the
-other reading misses it by more than 1e-3. The node voltages agree within the
-2 V tolerance; but the other reading moves them by only 0.14 V, so the voltage
-comparison would have passed it too. A voltage match on a loaded feeder can
-coexist with the wrong model of a device, which is why the transformer gates
-compare the primitive matrices term by term. The record is
-[`unequal-kva-winding-base`](@ref evidence-records); which reading a
-nameplate from another source means is listed as an open question.
+other reading misses it by more than 1e-3. Its node voltages agree within
+0.7 mV, under a comparison tolerance of 2 V; run against the same OpenDSS
+voltages, the other reading also passes that tolerance, with a worst error of
+0.14 V. The voltages do differ between the readings, but by far less than the
+tolerance allows, so the voltage comparison accepts both. A tolerance set from
+the observed agreement would reject the wrong reading; one set loose, as this
+one is, lets a voltage match on a loaded feeder coexist with the wrong model of
+a device. That is why the transformer gates compare the primitive matrices term
+by term. The record is
+[`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base); the right
+tolerance for this comparison, and which reading a nameplate from another
+source means, are listed as open questions.
 
 ## [Evidence matrix](@id validation-matrix)
 
@@ -192,17 +207,14 @@ for row in matrix["row"]
             fixtures = get(check, "fixtures", String[])
             isempty(fixtures) || push!(parts, "Fixtures: " *
                 join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
-            haskey(check, "id") && push!(parts, "Evidence record: `" * check["id"] * "`, below.")
+            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](@ref record-" * check["id"] * ").")
             println(io, "    - ", join(parts, " "))
         end
     end
-    for (kind, reason) in sort!(collect(get(row, "gaps", Dict())))
-        println(io, "  - *", labels[kind], ", gap.* ", plain(reason))
-    end
-    for (kind, reason) in sort!(collect(get(row, "not_applicable", Dict())))
-        println(io, "  - *", labels[kind], ", not applicable.* ", plain(reason))
-    end
 end
+println(io)
+println(io, "The reasons for each gap and each inapplicable kind are listed on ",
+        "[Coverage, discrepancies and reproduction](verification/coverage.md#Gaps,-open-questions-and-manual-comparisons).")
 Markdown.parse(String(take!(io)))
 ```
 
@@ -215,63 +227,17 @@ defined, with what sets each of them, in `test/tolerances.jl`; see
 
 A few checks carry a full record: the question they answer, where the expected
 value comes from, the plausible wrong interpretation the fixture is built
-against, and whether the cited assertions reject it. They answer four review
-questions: what mistake does this catch, on which circuit, which calculation
-produced the reference, and did the comparison run. The three below are
-pilots: one binding limit in a four-wire network, one line rating with a
-shunt, and one transformer where two readings of the same nameplate are
-told apart by one comparison and not by another.
+against, whether the cited assertions reject it, and the control that runs it.
+The records, each with its own anchor and with its test sets and fixtures
+linked at the documented revision, are on the [Evidence records](@ref
+evidence-records-page) page. The three pilots are:
 
-```@eval
-import TOML, Markdown
-using BMOPFTools
-matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
-plain(text) = replace(text, "\$" => "\\\$")
-origin = Dict("derived" => "derived (a closed form, or the limit or law itself)",
-    "recomputed_live" => "recomputed live by the reference tool at test time",
-    "stored_external" => "stored from another tool or a publication",
-    "self_regression" => "this package's own earlier value")
-claim = Dict("agrees" => "agrees with the reference",
-    "binding" => "the limited quantity is at its bound, recomputed independently",
-    "distinguishes" => "rejects the named alternative",
-    "satisfied" => "the quantity is shown within its bound")
-execution = Dict("ci" => "in CI", "manual" => "by hand", "skipped" => "skipped")
-io = IOBuffer()
-for row in matrix["row"], cell in get(row, "evidence", []), check in cell["check"]
-    haskey(check, "id") || continue
-    println(io, "**`", check["id"], "`** — ", row["component"])
-    println(io)
-    fields = Pair{String,String}[]
-    haskey(check, "question") && push!(fields, "Question" => check["question"])
-    haskey(check, "test") && push!(fields, "Assertions" => "`" * check["test"] * "`: " *
-        join(("`" * name * "`" for name in check["testsets"]), ", "))
-    haskey(check, "script") && push!(fields, "Script" => "`" * check["script"] * "`")
-    push!(fields, "Observable" => check["observable"] * " (" * check["unit"] * "), within " * check["threshold"])
-    haskey(check, "origin") && push!(fields, "Expected value" => origin[check["origin"]])
-    haskey(check, "reference") && push!(fields, "Reference" => check["reference"])
-    haskey(check, "data_path") && push!(fields, "Data path" => check["data_path"])
-    haskey(check, "shared") && push!(fields, "Shared by both sides" => check["shared"])
-    if haskey(check, "alternative")
-        push!(fields, "Alternative" => check["alternative"] *
-            (check["rejects_alternative"] ? " Rejected" : " Not rejected") *
-            " by the cited assertions; run in " *
-            join(("`" * name * "`" for name in check["controls"]), ", ") * ".")
-        haskey(check, "alternative_detail") && push!(fields, "Controls observe" => check["alternative_detail"])
-    end
-    haskey(check, "regression_only") && push!(fields, "Not evidence" => check["regression_only"])
-    haskey(check, "claim") && push!(fields, "Shows" => claim[check["claim"]])
-    run = execution[get(check, "execution", "ci")]
-    haskey(check, "reproduced") && (run *= "; external value reproduced " * check["reproduced"])
-    push!(fields, "Runs" => run)
-    haskey(check, "open_question") && push!(fields, "Open" => check["open_question"])
-    for (name, value) in fields
-        println(io, "- *", name, ".* ", plain(value))
-    end
-    println(io)
-end
-Markdown.parse(String(take!(io)))
-```
-
+- [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit): a
+  binding limit on a four-wire feeder, the example above;
+- [`w1-shunted-line-current`](@ref record-w1-shunted-line-current): a line
+  rating with a shunt at the rated end;
+- [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base): two
+  readings of the same transformer nameplate, the second example above.
 
 ## [Validating a solution end-to-end — projecting the OPF onto a power flow](@id opf-projection)
 
@@ -290,6 +256,39 @@ solver. The full table, the AC check and the reproduction scripts are under
 [Validation against the paper](@ref opti-kron-replication) on the Opti-KRON
 page.
 
+## Where the former sections went
+
+This page used to hold all the evidence on one page. Links to its former
+sections arrive here; each section now lives on one of the pages of this
+section.
+
+```@raw html
+<span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
+```
+
+| Former section | Now |
+|---|---|
+| Feasibility — agreement with OpenDSS | [Circuit equations and external comparisons](verification/circuit_equations.md) |
+| The method: a power flow expressed as a feasibility OPF | [The method: two ways to solve the power flow](verification/circuit_equations.md#The-method:-two-ways-to-solve-the-power-flow) |
+| Aligning the OpenDSS reference with the BMOPF model | [Aligning the OpenDSS reference with the BMOPF model](verification/circuit_equations.md#Aligning-the-OpenDSS-reference-with-the-BMOPF-model) |
+| Tolerances and their rationale | [Tolerances and their rationale](verification/circuit_equations.md#Tolerances-and-their-rationale) |
+| What the cases isolate | [What the cases isolate](verification/circuit_equations.md#What-the-cases-isolate) |
+| Source-angle convention | [Source-angle convention](verification/circuit_equations.md#Source-angle-convention) |
+| Split-phase transformer depth | [Split-phase transformer depth](verification/circuit_equations.md#Split-phase-transformer-depth) |
+| Parse-path and primitive-admittance gates | [Parse-path and primitive-admittance gates](verification/circuit_equations.md#Parse-path-and-primitive-admittance-gates) |
+| System nodal admittance gates | [System nodal admittance gates](verification/circuit_equations.md#System-nodal-admittance-gates) |
+| Reusing the feasibility setup | [Reusing this for your own tool](verification/coverage.md#Reusing-this-for-your-own-tool) |
+| Dispatch evidence — analytic targets and cross-tool regressions | [Dispatch evidence](verification/limits_dispatch.md#Dispatch-evidence) |
+| Tier 1 — closed-form analytic targets | [Closed-form analytic targets](verification/limits_dispatch.md#Closed-form-analytic-targets) |
+| Tier 2 — regression targets ported from PowerModelsDistribution | [Values from PowerModelsDistribution's test suite](verification/limits_dispatch.md#Values-from-PowerModelsDistribution's-test-suite) |
+| Tier 3 — droop optimization correctness | [Control-law targets: volt-var and volt-watt](verification/limits_dispatch.md#Control-law-targets:-volt-var-and-volt-watt) |
+| Tier 4 — bound-constrained optima | [Bound-binding optima](verification/limits_dispatch.md#Bound-binding-optima) |
+| Limit-encoding evidence and coverage | [Limit encoding](verification/limits_dispatch.md#Limit-encoding) |
+| The method: bind, then recompute from the primal | [The method: bind, then recompute from the primal](verification/limits_dispatch.md#The-method:-bind,-then-recompute-from-the-primal) |
+| The limit inventory — test backlog and discussion | [The limit inventory](verification/limits_dispatch.md#The-limit-inventory) |
+| Reusing this for your own tool | [Reusing this for your own tool](verification/coverage.md#Reusing-this-for-your-own-tool) |
+| Running the suite | [Running the suite](verification/coverage.md#Running-the-suite) |
+
 ## [References](@id refs-validation)
 
 1. D. M. Fobes, S. Claeys, F. Geth, C. Coffrin, *PowerModelsDistribution.jl: An
@@ -305,3 +304,6 @@ page.
 4. R. C. Dugan, "A perspective on transformer modeling for distribution system analysis," 
    2003 IEEE Power Engineering Society General Meeting (IEEE Cat. No.03CH37491), Toronto, 
    ON, Canada, 2003, pp. 114-119 Vol. 1, doi: 10.1109/PES.2003.1267146.
+5. S. Claeys, F. Geth, G. Deconinck, "Optimal power flow in four-wire
+   distribution networks: Formulation and benchmarking," *Electric Power
+   Systems Research* 213 (2022) 108522.

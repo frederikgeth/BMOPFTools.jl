@@ -1000,7 +1000,7 @@ alternative = "The rating applied to the series current only, without the shunt 
 rejects_alternative = true
 controls = ["W1 control: rating on the series current only"]
 data_path = "One JSON fixture; the reconstruction reads the impedance and shunt from the same network dictionary the solver used. The control moves the from-side shunt to a bus shunt at the same bus, which leaves the network equations unchanged and makes the rating bound the series current alone."
-shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. With the rating as encoded the from-end current is 25 A and the series current 24.62 A. Under the alternative the series current reaches 25.00 A, the from-end current 25.37 A, and der_e exports 8.825 kW instead of 8.546 kW; the control asserts margins of 0.1 A and 0.1 kW."
+shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. With the rating as encoded the from-end current is 25 A and the series current 24.62 A. Under the alternative the series current reaches 25.00 A, the from-end current 25.37 A, and der_e generates 8.825 kW instead of 8.546 kW; the control asserts margins of 0.1 A and 0.1 kW."
 regression_only = "The W1 test set also asserts the dispatch, 8.5463 kW for der_e. That is this package's own optimum; PowerModelsDistribution 0.16.0 gives 8.5491 kW. It is a regression value, not evidence of agreement."
 
 [[row.evidence]]
