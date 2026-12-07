@@ -1540,7 +1540,7 @@ function solution_check(net::Dict{String,Any},
             t_ref = cfg == "DELTA" ? tm[mod1(ph + 1, length(tm))] : t_n
             lvals = get(ph_res, t_ph, nothing)
             lvals isa Dict || continue
-            pd = get(lvals, "pd", NaN); qd = get(lvals, "qd", NaN)
+            pd = _evidence(get(lvals, "pd", nothing)); qd = _evidence(get(lvals, "qd", nothing))
             isfinite(pd) && isfinite(qd) || continue
             p_ref = idx <= length(p_nom) ? p_nom[idx] : 0.0
             q_ref = idx <= length(q_nom) ? q_nom[idx] : 0.0
@@ -1566,13 +1566,18 @@ function solution_check(net::Dict{String,Any},
                 # Reconstruct W from solved bus voltages.
                 b_res = get(bus_res, bus, nothing)
                 b_res isa Dict || continue
-                vr_ph = get(get(b_res, t_ph, Dict()), "vr", NaN)
-                vi_ph = get(get(b_res, t_ph, Dict()), "vi", NaN)
-                # A missing neutral entry reads as ground (as before); a missing
-                # delta terminal leaves the coil voltage unknown, so skip it.
-                ref_default = cfg == "DELTA" ? NaN : 0.0
-                vr_n  = t_ref !== nothing ? get(get(b_res, t_ref, Dict()), "vr", ref_default) : 0.0
-                vi_n  = t_ref !== nothing ? get(get(b_res, t_ref, Dict()), "vi", ref_default) : 0.0
+                # Read both coil endpoints as evidence: a missing, null or
+                # non-numeric value makes this coil indeterminate (skipped; the
+                # incomplete-result check reports it), never an error. A
+                # neutral absent from the result reads as ground, as before;
+                # a delta endpoint has no such default.
+                rec_ph = _record(b_res, t_ph)
+                vr_ph = _evidence(get(rec_ph, "vr", nothing))
+                vi_ph = _evidence(get(rec_ph, "vi", nothing))
+                rec_n = t_ref !== nothing ? _record(b_res, t_ref) : Dict{String,Any}()
+                ref_default = cfg == "DELTA" ? nothing : 0.0
+                vr_n  = t_ref !== nothing ? _evidence(get(rec_n, "vr", ref_default)) : 0.0
+                vi_n  = t_ref !== nothing ? _evidence(get(rec_n, "vi", ref_default)) : 0.0
                 isfinite(vr_ph) && isfinite(vi_ph) && isfinite(vr_n) && isfinite(vi_n) || continue
                 dvr = vr_ph - vr_n; dvi = vi_ph - vi_n
                 # JSON may restore exact phasors as integers. Work in physical

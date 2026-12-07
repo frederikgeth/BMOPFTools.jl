@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "89240ebe91d0f83c81992a6214ed02681462cfabb314a9bd0501461045a839b7",
+  "corpus_sha256": "246645cf66c9c6b682aa578d99bb8254080e00c127ab688aaae69ff0054dcd33",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -754,7 +754,7 @@
     },
     {
       "path": "src/validation/solution.jl",
-      "sha256": "ae370af4c0fd86638326ada04bbfd95dfaa5dd01e8e55b38bcd9ba4a47325343"
+      "sha256": "09bde86fcaf658ef887a66e78e00774b469060095384fe6580d4fb76a135ae5c"
     },
     {
       "path": "src/validation/spec_conformance.jl",

@@ -147,6 +147,14 @@ end
                 @test length(w) == 1
                 @test w[1].component_id == lid && w[1].detail["terminal"] == t
             end
+
+            # Null coil endpoint: the second terminal of the two-terminal
+            # delta coil d2 (2 → 3) reads `nothing`, as JSON null restores it.
+            # The checker reports an incomplete result instead of throwing.
+            r = deepcopy(res)
+            r["bus"]["b"]["3"]["vr"] = nothing
+            rep = profile_solution(net, r)
+            @test "W.SOL.INCOMPLETE_RESULT" in Set(f.code for f in rep.findings)
         end
     end
 end
