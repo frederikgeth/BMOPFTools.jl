@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "ffc15306c0ccdedf877cdfd45d61327b2bb00fbb05be3166dee7addc09012890",
+  "corpus_sha256": "46a32a740d35d66ed6ab4acb974b288fb78d5ebca06dc72eb6f5fb1384fdd207",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -238,11 +238,11 @@
     },
     {
       "path": "docs/src/validation.md",
-      "sha256": "268605155f8583dc3d652e176e581661ddbbbcfd30cab75594b46b1f9ae15cbb"
+      "sha256": "81d27684ab0eed0573e780d71161e3c3fd6d4da286799e747e96b974f7e3ed4d"
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "340c47d42a556c4045a27a9e255e758e91bd3ab988a81df912f313d5f1212a80"
+      "sha256": "9e71fd884dd4817c23bd0096123ce73ad45e5324016d235ef702786c469b0d32"
     },
     {
       "path": "docs/src/verification/coverage.md",
@@ -254,7 +254,7 @@
     },
     {
       "path": "docs/src/verification/limits_dispatch.md",
-      "sha256": "09dfb14b1f248d019a5747b5db43fc2a02c4ad7dc32751034e8bfa1cdc404224"
+      "sha256": "d78c1a0c7cf19f3613d4c14fe9903cc6c647594b245174fb1cf86e5ce66e3d10"
     },
     {
       "path": "examples/case_development.jl",
@@ -1566,7 +1566,7 @@
     },
     {
       "path": "test/opendss_oracle_helpers.jl",
-      "sha256": "501157f2f42e576c96bcbeb2da558fe83c0fa491e01a58b297fda06abfc66f54"
+      "sha256": "931f8a0335cf984d6456dae216a5bd870608ac8b73399af102e1c34d2cda231e"
     },
     {
       "path": "test/opendss_semantics_tests.jl",
@@ -1606,7 +1606,7 @@
     },
     {
       "path": "test/opf_tests.jl",
-      "sha256": "17bd2df62379dfb9baa228c10e1bcc45e20aff44b43ebcf5a4d49fcb5704a0f7"
+      "sha256": "8f6d92474003445ca0106b2b3c2ce7215f178a8c643cf0741ff207b41f318062"
     },
     {
       "path": "test/parameter_resolve_tests.jl",
@@ -1622,7 +1622,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "6080938ea7577749407d2b033008ba32f114c0dddef5789d6b4a1280edad1b6d"
+      "sha256": "95914a6c914bbb373b0d855f0b6c87bcd1725fe945553f86b9a3609fd17d2860"
     },
     {
       "path": "test/powerio_findings_tests.jl",
@@ -1630,7 +1630,7 @@
     },
     {
       "path": "test/powerio_numerical_tests.jl",
-      "sha256": "8b66661c06be4591b7216af3c200fe8d92a975290be9f91c509bb2c189250bec"
+      "sha256": "54e24d8c2425e276e0fd7a18a893130ae780e8bb21c65f2d1ae604aad0fcc2ae"
     },
     {
       "path": "test/powerio_regression_tests.jl",
@@ -1662,7 +1662,7 @@
     },
     {
       "path": "test/projection_tests.jl",
-      "sha256": "c20057b0ca01b9263380d2c42ae8632cfa13c8f190b5728e330721123b32ffb0"
+      "sha256": "a574044d5473c522a047f77d2b9e9c18e5e428fe38f6842e1aa33883a1faf48d"
     },
     {
       "path": "test/property/terminal-permutation-seed.json",
@@ -1678,7 +1678,7 @@
     },
     {
       "path": "test/roundtrip_fidelity_tests.jl",
-      "sha256": "96694105c1707cab4ad521c5bbbb68545f2ba650ebfef67fed78680ce2f753d7"
+      "sha256": "419e5cc6073dcee9a13a2be9886b8639bc19e4b35e252f2d67ef3dc6726f8ed0"
     },
     {
       "path": "test/roundtrip_review_helpers.jl",

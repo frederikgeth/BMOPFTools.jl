@@ -20,6 +20,9 @@
 #   * every limit of the inventory cites existing source files and test sets,
 #     none of them a skipped scaffold, or states its gap.
 #
+# A status such as "binding" is not checked against what the cited test sets
+# assert; that, like the scientific claim, is established by review.
+#
 # It does not verify the scientific claim. Whether an assertion is the right
 # one, and whether its expected value is independent of the code under test,
 # is a matter for review.
@@ -208,7 +211,8 @@ end
                         haskey(check, field) && @test check[field] in allowed
                     end
                     for field in ("reference", "reproduced", "question", "alternative",
-                                  "data_path", "shared", "open_question")
+                                  "alternative_detail", "data_path", "shared",
+                                  "open_question", "regression_only")
                         haskey(check, field) && @test !isempty(strip(check[field]))
                     end
                     # A comparison run by hand names its script and when it
@@ -259,6 +263,9 @@ end
                     @test isempty(missing_controls)
                     if get(check, "execution", "") == "ci"
                         @test !any(body -> "@test_skip" in body, tokens)
+                        control_tokens = [_vm_tokens(body) for name in controls
+                                          if haskey(testsets, name) for body in testsets[name]]
+                        @test !any(body -> "@test_skip" in body, control_tokens)
                     end
 
                     for fixture in get(check, "fixtures", String[])
@@ -306,6 +313,8 @@ end
                 @test isempty(evidence) == haskey(limit, "gap")
                 for entry in evidence
                     @test entry["status"] in limit_statuses && entry["status"] != "gap"
+                    # A status is a claim about test sets; it needs some.
+                    @test !isempty(get(entry, "testsets", String[]))
                     path = entry["test"]
                     @test isfile(joinpath(root, path))
                     isfile(joinpath(root, path)) || continue

@@ -52,10 +52,17 @@
 #                    against
 #   rejects_alternative  whether the cited assertions reject that alternative
 #   controls         test sets, in the same file, that run the alternative
+#   alternative_detail  what the controls observe, with numbers
 #   data_path        how the network reaches each tool
 #   shared           what the two sides of a comparison share, and so cannot
 #                    check
 #   open_question    a question the evidence leaves open
+#   regression_only  what the cited test sets also assert that is not
+#                    evidence: a value this package produced itself
+#
+# One check has one origin and one threshold. Where the cited test sets
+# assert quantities whose expected values come from different places, record
+# them as separate checks.
 #
 # Classifying a kind for a row. Each kind is exactly one of: evidence (a cell
 # under `evidence`), a gap (under `gaps`, with the reason it is missing), not
@@ -577,9 +584,10 @@ question = "On which kVA base is the %R of a winding with a smaller rating than 
 alternative = "Each winding's %R on that winding's own rating (5 MVA for winding 3) instead of on winding 1's rating (20 MVA)."
 rejects_alternative = true
 controls = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
+alternative_detail = "The primitive admittance rejects the alternative by more than 1e-3 relative (the importer's reading agrees within 1e-6). The voltage comparison does not: run against the same OpenDSS voltages, the alternative passes the 2 V tolerance with a worst error of 0.14 V, while the importer's reading agrees within 0.7 mV."
 data_path = "The deck is imported with from_dss; OpenDSS solves the same deck. The primitive admittance is compared entry by entry after permuting to the same node order."
 shared = "Both sides read the same deck. The test also rebuilds winding 3's resistance by hand from the declared %R, voltage and winding 1's rating."
-open_question = "The primitive-admittance comparison rejects the alternative by more than 1e-3 relative; the node-voltage comparison does not, because the two readings move the node voltages by much less than its 2 V tolerance. The importer follows OpenDSS. Whether nameplate data from other sources mean each winding's own rating is not settled here."
+open_question = "The voltage comparison fails to reject the alternative because its tolerance (2 V) is set far above the observed agreement (0.7 mV); a tolerance derived from the agreement would reject it. Which tolerance this import comparison should carry is open, and so is the physical question: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
 
 [[row.evidence]]
 kind = "invariance"
@@ -957,21 +965,20 @@ threshold = "5 V absolute on about 1050 V; 1e-3 relative on current"
 id = "g1-phase-to-neutral-limit"
 test = "test/pmd_opf_bounds_tests.jl"
 testsets = ["G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V"]
-observable = "phase-to-neutral, phase-to-ground and neutral voltage magnitudes at the end bus, recomputed from the complex voltages; dispatch"
-unit = "V, W"
-threshold = "0.01 V absolute on voltages; 10 W per generator"
+observable = "phase-to-neutral voltage magnitude at the end bus, recomputed from the complex voltages"
+unit = "V"
+threshold = "0.01 V absolute"
 fixtures = ["test/data/pmd_bounds/G1_vpn_max.json"]
 origin = "derived"
 claim = "distinguishes"
 execution = "ci"
-reference = "The binding value is the 240 V limit itself. The dispatch is stored from PowerModelsDistribution 0.16.0, IVRENPowerModel."
-reproduced = "December 2026, test/scripts/pmd_reproduction/ivren_cases.jl"
+reference = "The expected value is the 240 V limit of the fixture itself."
 question = "Does the phase-to-neutral limit measure the voltage across the customer connection, phase to neutral, rather than phase to ground?"
 alternative = "The limit applied phase to ground, as a three-wire model or a fixture with a grounded neutral would impose it."
 rejects_alternative = true
 controls = ["G1 control: no limit, or a phase-to-ground cap, moves the optimum"]
-data_path = "One JSON fixture, read by this package and exported with to_pmd for the reproduction."
-shared = "Both tools read the same fixture through this package's parser, so a fixture error is shared. The neutral is grounded only at the source, so at the optimum the phase-to-neutral magnitude is 240 V, the phase-to-ground magnitude 229.77 V and the neutral 19.53 V."
+data_path = "One JSON fixture, read by this package's parser."
+shared = "The neutral is earthed only at the source, so at the optimum the phase-to-neutral magnitude is 240 V, the phase-to-ground magnitude 229.77 V and the neutral 19.53 V. The control asserts only margins (5 V, 1 kW) beyond G1's values, not the values it lands on. The generator der_m sits at its dispatch box at the optimum, so the target limit is not the only active constraint."
 
 [[row.evidence.check]]
 id = "w1-shunted-line-current"
@@ -987,14 +994,14 @@ fixtures = ["test/data/pmd_bounds/W1_imax_shunt.json"]
 origin = "derived"
 claim = "distinguishes"
 execution = "ci"
-reference = "The binding value is the 25 A rating itself. The asserted dispatch, 8.5463 kW for der_e, is this package's value; PowerModelsDistribution 0.16.0 gives 8.5491 kW."
-reproduced = "December 2026, test/scripts/pmd_reproduction/ivren_cases.jl"
+reference = "The expected value is the 25 A rating of the fixture itself."
 question = "Does a line current rating apply to the total current at each end, shunt included?"
-alternative = "The rating applied to the series current only, or at an end without counting its shunt current."
+alternative = "The rating applied to the series current only, without the shunt current at that end."
 rejects_alternative = true
-controls = ["W1 reconstruction: end currents from voltages, impedance and shunt"]
-data_path = "One JSON fixture; the reconstruction reads the impedance and shunt from the same network dictionary the solver used."
-shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. The from-end current is 25 A; the series current, which here equals the to-end current, is 24.62 A."
+controls = ["W1 control: rating on the series current only"]
+data_path = "One JSON fixture; the reconstruction reads the impedance and shunt from the same network dictionary the solver used. The control moves the from-side shunt to a bus shunt at the same bus, which leaves the network equations unchanged and makes the rating bound the series current alone."
+shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. With the rating as encoded the from-end current is 25 A and the series current 24.62 A. Under the alternative the series current reaches 25.00 A, the from-end current 25.37 A, and der_e exports 8.825 kW instead of 8.546 kW; the control asserts margins of 0.1 A and 0.1 kW."
+regression_only = "The W1 test set also asserts the dispatch, 8.5463 kW for der_e. That is this package's own optimum; PowerModelsDistribution 0.16.0 gives 8.5491 kW. It is a regression value, not evidence of agreement."
 
 [[row.evidence]]
 kind = "cross_tool"
@@ -1011,6 +1018,18 @@ testsets = [
 observable = "the limited quantity at its bound; dispatch"
 unit = "A, V, rad, W"
 threshold = "0.01 A and 0.01 V absolute; 1e-4 rad; 10 W per device"
+
+[[row.evidence.check]]
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = ["G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V"]
+observable = "dispatch of the two generators at the optimum"
+unit = "W"
+threshold = "10 W per generator phase; 1 W for the unit at its box"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "PowerModelsDistribution 0.16.0, IVRENPowerModel, from the same fixture through to_pmd."
+reproduced = "December 2026, test/scripts/pmd_reproduction/ivren_cases.jl"
 
 [row.not_applicable]
 opendss = "OpenDSS is a power-flow engine with no optimization limits, so it cannot exercise a limit constraint."
