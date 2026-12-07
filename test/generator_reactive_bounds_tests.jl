@@ -371,9 +371,10 @@ if @isdefined(_HAS_JUMP_IPOPT) ? _HAS_JUMP_IPOPT : false
     # under SOLVER_TIGHT (December 2026): about 1e-12 on macOS Julia 1.10 and
     # 1.12, but 7.07e-6 W / 9.44e-6 var on macOS Julia 1.13 and 6.75e-6 W /
     # 9.00e-6 var on Linux Julia 1.10 (CI). The largest relative error is
-    # 3.1e-6; 1e-4 (0.4 W, 0.3 var) leaves a margin of about 30 and is still
-    # far below the 1 kvar a 4 kVA rating would remove (Q = 0).
-    CORNER_PQ_RTOL = 1e-4
+    # 9.44e-6 / 3000 = 3.15e-9 (Q; P is 7.07e-6 / 4000 = 1.77e-9); 1e-7
+    # (0.4 mW, 0.3 mvar) leaves a margin of about 30 and is far below the
+    # 3 kvar a 4 kVA rating would remove (Q = 0).
+    CORNER_PQ_RTOL = 1e-7
     @test isapprox(p4, 4000.0; rtol = CORNER_PQ_RTOL)
     @test isapprox(q4, 3000.0; rtol = CORNER_PQ_RTOL)
 
