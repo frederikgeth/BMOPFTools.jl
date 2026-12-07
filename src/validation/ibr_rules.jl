@@ -170,6 +170,26 @@ function _ibr_p_avail_per_coil(inv, ncoils::Int)
 end
 
 """
+    _volt_watt_base_field(ref) -> String
+
+The device field a Volt-Watt `p_ref` selects as its base: `s_max` for
+`S_MAX` (the default), `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`.
+"""
+_volt_watt_base_field(ref) = ref == "P_MAX" ? "p_max" : ref == "P_AVAILABLE" ? "p_avail" : "s_max"
+
+"""
+    _volt_watt_base_admissible(x) -> Bool
+
+Whether one declared Volt-Watt base value is a generation base: finite and
+nonnegative. The curve caps generation, `P ≤ base·f(U)` with `f` nonincreasing
+in the voltage; a negative base inverts it into a ceiling that rises with the
+voltage, so a charging-only device has no meaningful Volt-Watt curtailment.
+Shared by the integrity check (`E.INT.VOLT_WATT_BASE_NEGATIVE`) and the
+minimum-power-factor support check.
+"""
+_volt_watt_base_admissible(x) = x isa Real && !(x isa Bool) && isfinite(x) && x >= 0
+
+"""
     _ibr_dc_mode(inv) -> NamedTuple
 
 How the DC side couples the coils' active powers: `(kind=:bus,)` for a shared

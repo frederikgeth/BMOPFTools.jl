@@ -148,7 +148,10 @@ them to be resolved, not a rule that either wins.
     $[0,1]$ or out of order as a warning (`W.INT.VOLT_WATT_PLIMITS`), but still
     builds both: a missing input is a zero base, and reversed limits give a
     rising ceiling. The upper bound $p^{\text{high}}\le1$ is not in the
-    proposed text.
+    proposed text. A negative base is an error too
+    (`E.INT.VOLT_WATT_BASE_NEGATIVE`): the curve caps generation, so a
+    charging-only device has no meaningful Volt-Watt curtailment under this
+    convention. The proposed text does not yet say so.
 15. **Lossless DC link.** The default balance $\sum_kP_k=0$ has no loss term.
     A loss model (constant, or a function of the coil currents) is not
     proposed.

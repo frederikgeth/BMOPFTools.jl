@@ -130,7 +130,11 @@ w_{r,k}=
 \end{cases}
 ```
 
-with $n_r$ the number of coils of the device. The device total
+with $n_r$ the number of coils of the device. The base is a generation base
+and must be nonnegative: with a negative base the ceiling would rise with the
+voltage, so a charging-only device (for example a battery with
+$P^{\max}_{r,k}<0$) has no meaningful Volt-Watt curtailment under this
+convention. The device total
 $\textcolor{red}{P^{\text{avail}}_{r}}$ is shared in proportion to the coil
 ratings, so every coil gets the same fraction of its rating; the weights sum
 to one. With
@@ -230,6 +234,9 @@ aggregation has no effect.
   model is built anyway, the base is zero, that is $P\le0$, in the builder and
   in `solution_check` alike. Augmentation can supply a missing `p_max` (from
   `p_avail` or `s_max`); it does not supply `p_avail`.
+- A negative selected base is reported as an error
+  (`E.INT.VOLT_WATT_BASE_NEGATIVE`), with the same rule as the
+  minimum-power-factor check; a zero base is accepted.
 - `p_limits` outside $0\le p^{\text{low}}\le p^{\text{high}}\le1$ is reported
   as a warning (`W.INT.VOLT_WATT_PLIMITS`), as `W.INT.VOLT_VAR_QLIMITS` does for
   Volt-VAr; the curve is still built, so reversed entries give a ceiling that

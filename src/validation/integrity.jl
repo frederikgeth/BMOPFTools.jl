@@ -833,12 +833,28 @@ function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profil
     end
     spec === nothing && return nothing
     ref = String(spec.ref)
-    field = ref == "S_MAX" ? "s_max" : ref == "P_MAX" ? "p_max" : "p_avail"
+    field = _volt_watt_base_field(ref)
     value = get(inv, field, nothing)
     number(x) = x isa Real && !(x isa Bool)
     declared = field == "p_avail" ? number(value) :
         number(value) || (value isa AbstractVector && !isempty(value))
-    declared && return nothing
+    if declared
+        # A negative base inverts the curve: the cap rises with the voltage.
+        # Non-finite and nonnumeric entries belong to the shape and type checks.
+        entries = value isa AbstractVector ? collect(value) : [value]
+        negative = [k for (k, x) in enumerate(entries) if number(x) && x < 0]
+        isempty(negative) && return nothing
+        push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_NEGATIVE", :integrity, :ibr, id,
+            "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
+            "\"$ref\", but $field has negative entries at $(negative): the Volt-watt " *
+            "curve caps generation, and a negative base inverts it into a ceiling that " *
+            "rises with the voltage. A charging-only device has no meaningful Volt-watt " *
+            "curtailment; remove the curve or use a nonnegative base.",
+            Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                             "p_ref" => ref, "field" => field, "value" => value,
+                             "negative_entries" => negative)))
+        return nothing
+    end
     hint = field == "p_max" ? " Declare p_max, or derive it from p_avail or s_max with augment_case." :
         " Declare $field."
     push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_MISSING", :integrity, :ibr, id,

@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "8a08d82408625d224a1266f1b2df72aee1e48e30917630def72a227810452c06",
+  "corpus_sha256": "04833814d0ff3ddbcb1b76573a66c3a2ae0a1617ab44fdea8a669dd1e5def54a",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "e47907d6b140075b6d1f3b5e7284aea6a723c727c4a069da4a0bb551f0c051a4"
+      "sha256": "627f5addc44188b3d444d0c016043e19834eab6f7ad9cebed78c01bade7f10ca"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "a90e4ccce2cc76481060fb0fa79dd756661ca5dde3748dbfc4519f75ce9ffa20"
+      "sha256": "d44c4728151ce03f51ea4f3b534502670f4aa5696c4770fa44c65c0f013ab056"
     },
     {
       "path": "knowledge/executable.toml",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "a9fc2a0c3476881ae2632ec2c173a017357bcfb16afb9914f8ee82730251829d"
+      "sha256": "b3031ea3f99b582d62fec439c382f341c7990cb7375e1fada9707f83928d3392"
     },
     {
       "path": "src/report/formatting.jl",
@@ -734,11 +734,11 @@
     },
     {
       "path": "src/validation/integrity.jl",
-      "sha256": "511c507d7d2f9922b44ca291477926313e2a122241a802629e92f1f3d6c37bcf"
+      "sha256": "e392ff07febe02944f26f30388fef2731494e1e55156894baad1a70419fd7b1e"
     },
     {
       "path": "src/validation/power_factor.jl",
-      "sha256": "84e7d668cd17d447d8710591c1463ce88a0d6573ab79d2ed65016515da5d25bf"
+      "sha256": "4e2e4f108013ba9776b2a92d42a5eceddf8f2d691d8e298c0b8f3bf23dcb9eca"
     },
     {
       "path": "src/validation/redundancy.jl",

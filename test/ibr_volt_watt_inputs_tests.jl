@@ -90,6 +90,36 @@ _vw_hits(f, code) = filter(x -> x.code == code, f)
         @test isempty(_vw_hits(_vw_integrity(aug), "E.INT.VOLT_WATT_BASE_MISSING"))
     end
 
+    @testset "E.INT.VOLT_WATT_BASE_NEGATIVE" begin
+        code = "E.INT.VOLT_WATT_BASE_NEGATIVE"
+        # A charging-only battery: p_max = −1 kW per coil with ordered limits.
+        # Its cap would rise from −1 kW to −0.2 kW with the voltage.
+        net = _vw_net(p_ref="P_MAX", p_min=fill(-3000.0, 3), p_max=fill(-1000.0, 3))
+        net["ibr"]["pv"]["prime_mover"] = "BATTERY"
+        f = _vw_integrity(net)
+        h = only(_vw_hits(f, code))
+        @test h.severity == BMOPFTools.ERROR
+        @test h.component_type == :ibr && h.component_id == "pv"
+        @test h.detail["p_ref"] == "P_MAX" && h.detail["field"] == "p_max"
+        @test h.detail["negative_entries"] == [1, 2, 3]
+        @test JSON3.read(JSON3.write(h.detail), Dict{String,Any}) == h.detail
+        @test isempty(_vw_hits(f, "E.INT.VOLT_WATT_BASE_MISSING"))
+        @test isempty(_vw_hits(f, "W.INT.VOLT_WATT_PLIMITS"))
+        # One negative coil is enough, and is named.
+        h = only(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", p_max=[3000.0, -1000.0, 0.0])), code))
+        @test h.detail["negative_entries"] == [2]
+        # P_AVAILABLE: a negative device total makes every coil's share negative.
+        h = only(_vw_hits(_vw_integrity(_vw_net(p_ref="P_AVAILABLE", p_avail=-500.0)), code))
+        @test h.detail["field"] == "p_avail" && h.detail["negative_entries"] == [1]
+        # Boundary: a zero base is accepted (the cap is P ≤ 0 by intent).
+        @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", p_max=zeros(3))), code))
+        @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_AVAILABLE", p_avail=0.0)), code))
+        # Negative: a nonnegative base, and an inactive curve.
+        @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", p_max=fill(3000.0, 3))), code))
+        @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", topology="THREE_LEG",
+                                                     p_max=fill(-1000.0, 3))), code))
+    end
+
     @testset "W.INT.VOLT_WATT_PLIMITS" begin
         code = "W.INT.VOLT_WATT_PLIMITS"
         for bad in ([1.0, 0.2], [-0.1, 1.0], [0.2, 1.2], [-0.5, -0.1])

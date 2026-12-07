@@ -9,7 +9,9 @@ Initial General release candidate. Registration has not yet been requested.
   `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;
   `E.INT.VOLT_WATT_BASE_MISSING`; the base was
   silently zero, so the cap was `P ≤ 0`), and `p_limits` outside
-  `0 ≤ p_low ≤ p_high ≤ 1` (`W.INT.VOLT_WATT_PLIMITS`). The `P_AVAILABLE` base
+  `0 ≤ p_low ≤ p_high ≤ 1` (`W.INT.VOLT_WATT_PLIMITS`), and a negative selected
+  base, which inverts the curve (`E.INT.VOLT_WATT_BASE_NEGATIVE`; a
+  charging-only device has no meaningful Volt-Watt curtailment). The `P_AVAILABLE` base
   now splits `p_avail` over the coils in proportion to `s_max` (equal shares
   when the ratings sum to zero), the rule augmentation already used to derive
   `p_max`; the builder, `solution_check`, augmentation and the PV scenario
