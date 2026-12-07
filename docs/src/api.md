@@ -462,7 +462,7 @@ benchmark_readiness_check
 ## Case preparation
 
 See [Augmentation reference](augmentation_reference.md) for the full reference and worked
-examples. The main entry points are [`fix_case`](@ref) / [`FixRecipe`](@ref)
+examples. The main entry points are [`fix_case`](@ref) / [`FixRecipe`](@ref) / [`bound_generator_reactive_power`](@ref)
 (structural repairs) and [`augment_case`](@ref) / [`AugmentationRecipe`](@ref) /
 [`default_recipe`](@ref) (standards-grounded gap-filling), together with the shared
 [`TransformationManifest`](@ref) / [`TransformEntry`](@ref) /
