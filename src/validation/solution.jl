@@ -1522,8 +1522,10 @@ function solution_check(net::Dict{String,Any},
         bus = get(load, "bus", "")
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")
-        # Coils as the engine builds them: a two-terminal DELTA or SINGLE_PHASE
-        # load is one coil across its two terminals.
+        # Coils as the engine builds them (`_delta_load_coils`): a two-terminal
+        # DELTA or SINGLE_PHASE load is one coil across its two terminals; a
+        # three-terminal DELTA load has coil k from terminal k to terminal k+1,
+        # cyclically. Results are keyed by each coil's first terminal.
         two_terminal = length(tm) == 2 && cfg in ("DELTA", "SINGLE_PHASE")
         ph_pos    = two_terminal ? [1] : cfg == "DELTA" ? collect(eachindex(tm)) :
                     _phase_positions(tm, device_labels)
@@ -1533,6 +1535,9 @@ function solution_check(net::Dict{String,Any},
 
         for (idx, ph) in enumerate(ph_pos)
             t_ph = tm[ph]
+            # Second terminal of this coil: the next terminal (line to line)
+            # for DELTA, the neutral (or ground when absent) otherwise.
+            t_ref = cfg == "DELTA" ? tm[mod1(ph + 1, length(tm))] : t_n
             lvals = get(ph_res, t_ph, nothing)
             lvals isa Dict || continue
             pd = get(lvals, "pd", NaN); qd = get(lvals, "qd", NaN)
@@ -1563,9 +1568,12 @@ function solution_check(net::Dict{String,Any},
                 b_res isa Dict || continue
                 vr_ph = get(get(b_res, t_ph, Dict()), "vr", NaN)
                 vi_ph = get(get(b_res, t_ph, Dict()), "vi", NaN)
-                vr_n  = t_n !== nothing ? get(get(b_res, t_n, Dict()), "vr", 0.0) : 0.0
-                vi_n  = t_n !== nothing ? get(get(b_res, t_n, Dict()), "vi", 0.0) : 0.0
-                isfinite(vr_ph) && isfinite(vi_ph) || continue
+                # A missing neutral entry reads as ground (as before); a missing
+                # delta terminal leaves the coil voltage unknown, so skip it.
+                ref_default = cfg == "DELTA" ? NaN : 0.0
+                vr_n  = t_ref !== nothing ? get(get(b_res, t_ref, Dict()), "vr", ref_default) : 0.0
+                vi_n  = t_ref !== nothing ? get(get(b_res, t_ref, Dict()), "vi", ref_default) : 0.0
+                isfinite(vr_ph) && isfinite(vi_ph) && isfinite(vr_n) && isfinite(vi_n) || continue
                 dvr = vr_ph - vr_n; dvi = vi_ph - vi_n
                 # JSON may restore exact phasors as integers. Work in physical
                 # floating-point coordinates before squaring (also avoids
