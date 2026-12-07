@@ -103,7 +103,9 @@ function materialize_scenario(net::Dict{String,Any}, scenario::CaseScenario)
             throw(ArgumentError("PV '$id' needs matching numeric per-phase p_max"))
         total = sum(ratings)
         isfinite(total) || throw(ArgumentError("PV '$id' total rating overflowed"))
-        available = total > 0 ? (ratings ./ total) .* dev["p_avail"] : zero.(ratings)
+        # The shared p_avail split (∝ s_max); with all-zero ratings the
+        # nameplate cap below makes every share zero.
+        available = _ibr_p_avail_per_coil(dev, length(ratings))
         ceiling = min.(ratings, available)
         old !== nothing && (ceiling = min.(ceiling, old))
         dev["p_max"] = ceiling

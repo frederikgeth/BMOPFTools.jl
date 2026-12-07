@@ -505,14 +505,12 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             end
         end
 
-        # Per-phase available active power (model units) for p_ref=P_AVAILABLE.
-        p_avail_per = let pa = get(inv, "p_avail", nothing)
-            # Divide by the number of COILS, not phase terminals: a two-terminal
-            # SINGLE_PHASE unit is one coil even when both terminals are phases.
-            pa isa Number ?
-                BMOPFTools._ibr_p_avail_per_coil(inv, _ibr_coil_count(inv, nlabels)) /
-                (bases === nothing ? 1.0 : _ac_power_base(bases, bus)) : 0.0
-        end
+        # Per-coil available active power (model units) for p_ref=P_AVAILABLE,
+        # split by the one rule shared with augmentation and solution_check.
+        # Divide over COILS, not phase terminals: a two-terminal SINGLE_PHASE
+        # unit is one coil even when both terminals are phases.
+        p_avail_per = BMOPFTools._ibr_p_avail_per_coil(inv, _ibr_coil_count(inv, nlabels)) ./
+            (bases === nothing ? 1.0 : _ac_power_base(bases, bus))
 
         policy = get(minimum_pf, inv_id, nothing)
         min_pf = policy === nothing ? nothing : policy.pf_min

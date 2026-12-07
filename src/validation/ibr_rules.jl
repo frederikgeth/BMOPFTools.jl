@@ -126,26 +126,68 @@ end
     _ibr_droop_base(ref, idx, s_max, p_max, p_avail_per)
 
 Normalization base of a droop curve for coil `idx`: the coil's `s_max` entry
-for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, the per-coil
-available power for `:P_AVAILABLE`. A missing entry is a zero base.
+for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, its entry of the
+per-coil available power `p_avail_per` ([`_ibr_p_avail_per_coil`](@ref)) for
+`:P_AVAILABLE`. A missing entry is a zero base; the integrity check reports a
+selected base the device does not declare (`E.INT.VOLT_WATT_BASE_MISSING`).
 """
 function _ibr_droop_base(ref::Symbol, idx::Int, s_max, p_max, p_avail_per)
     (ref === :VAR_MAX || ref === :S_MAX) && return idx <= length(s_max) ? s_max[idx] : 0.0
     ref === :P_MAX       && return idx <= length(p_max) ? p_max[idx] : 0.0
-    ref === :P_AVAILABLE && return p_avail_per
+    ref === :P_AVAILABLE && return idx <= length(p_avail_per) ? p_avail_per[idx] : 0.0
     return 0.0
 end
 
 """
-    _ibr_p_avail_per_coil(inv, ncoils) -> Float64
+    _ibr_p_avail_per_coil(inv, ncoils) -> Vector{Float64}
 
-The scalar device `p_avail` divided equally over the coils (SI); zero when the
-field is absent.
+The scalar device `p_avail` divided over its `ncoils` coils (SI), one entry per
+coil. This is the one rule for that split, used by augmentation (to derive a
+missing `p_max`), by the builder and by `solution_check` (the `P_AVAILABLE`
+Volt-Watt base):
+
+- in proportion to the coils' `s_max` ratings when `s_max` has at least
+  `ncoils` finite, nonnegative entries with a positive sum: every coil then
+  gets the same fraction of its rating, and no share exceeds its coil's
+  rating unless `p_avail` exceeds the total rating;
+- otherwise in equal shares.
+
+All entries are zero when `p_avail` is absent or not a number.
 """
 function _ibr_p_avail_per_coil(inv, ncoils::Int)
+    n = max(ncoils, 1)
     pa = get(inv, "p_avail", nothing)
-    pa isa Number ? Float64(pa) / max(ncoils, 1) : 0.0
+    (pa isa Real && !(pa isa Bool)) || return zeros(n)
+    s = get(inv, "s_max", nothing)
+    ratings = s isa AbstractVector && length(s) >= n &&
+              all(x -> x isa Real && !(x isa Bool), @view s[1:n]) ?
+              Float64.(s[1:n]) : Float64[]
+    if !isempty(ratings) && all(x -> isfinite(x) && x >= 0, ratings)
+        total = sum(ratings)
+        isfinite(total) && total > 0 && return Float64(pa) .* (ratings ./ total)
+    end
+    fill(Float64(pa) / n, n)
 end
+
+"""
+    _volt_watt_base_field(ref) -> String
+
+The device field a Volt-Watt `p_ref` selects as its base: `s_max` for
+`S_MAX` (the default), `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`.
+"""
+_volt_watt_base_field(ref) = ref == "P_MAX" ? "p_max" : ref == "P_AVAILABLE" ? "p_avail" : "s_max"
+
+"""
+    _volt_watt_base_admissible(x) -> Bool
+
+Whether one declared Volt-Watt base value is a generation base: finite and
+nonnegative. The curve caps generation, `P ≤ base·f(U)` with `f` nonincreasing
+in the voltage; a negative base inverts it into a ceiling that rises with the
+voltage, so a charging-only device has no meaningful Volt-Watt curtailment.
+Shared by the integrity check (`E.INT.VOLT_WATT_BASE_NEGATIVE`) and the
+minimum-power-factor support check.
+"""
+_volt_watt_base_admissible(x) = x isa Real && !(x isa Bool) && isfinite(x) && x >= 0
 
 """
     _ibr_dc_mode(inv) -> NamedTuple
@@ -185,7 +227,7 @@ fail catch it and treat the device as unconstrained.
 Fields: `topology`, `n_coils`, `coils` (terminal pairs), the bound vectors
 `p_min`, `p_max`, `q_min`, `q_max`, `s_max`, `i_max` (empty when absent),
 `constant_pf`, `min_pf`, `volt_var` and `volt_watt` (specs, or `nothing` when
-inactive), `p_avail_per`, and `dc`.
+inactive), `p_avail_per` (one entry per coil), and `dc`.
 """
 function _ibr_control_rules(inv, profiles, nlabels, minimum_pf)
     topo = String(get(inv, "topology", "FOUR_LEG"))

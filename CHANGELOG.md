@@ -22,6 +22,19 @@ Initial General release candidate. Registration has not yet been requested.
   operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
   masters whose power split the DC network leaves open. Code that matched the
   two retired codes must match the new ones.
+- IBR Volt-Watt inputs (#524): the integrity check reports a device whose
+  active Volt-Watt law selects a base it does not declare (`s_max` for
+  `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;
+  `E.INT.VOLT_WATT_BASE_MISSING`; the base was
+  silently zero, so the cap was `P ≤ 0`), and `p_limits` outside
+  `0 ≤ p_low ≤ p_high ≤ 1` (`W.INT.VOLT_WATT_PLIMITS`), and a negative selected
+  base, which inverts the curve (`E.INT.VOLT_WATT_BASE_NEGATIVE`; a
+  charging-only device has no meaningful Volt-Watt curtailment). The `P_AVAILABLE` base
+  now splits `p_avail` over the coils in proportion to `s_max` (equal shares
+  when the ratings sum to zero), the rule augmentation already used to derive
+  `p_max`; the builder, `solution_check`, augmentation and the PV scenario
+  pass share one helper. A device with unequal coil ratings and a
+  `P_AVAILABLE` profile gets a different per-coil cap than before.
 - Step-voltage regulators (`single_phase_autotransformer`,
   `open_delta_regulator`) refer their series impedance as OpenDSS does at an
   off-nominal tap. OpenDSS holds each winding's per-unit leakage constant on

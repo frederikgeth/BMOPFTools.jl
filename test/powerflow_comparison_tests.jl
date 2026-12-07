@@ -20,6 +20,9 @@
 #   · The step-voltage regulator (single_phase_autotransformer) meets the same
 #     tolerances; its primitive admittance is also compared with OpenDSS's at
 #     several taps (#559).
+#   · Every OpenDSS comparison in this file uses the defaults. The ones that
+#     used to pass looser tolerances of their own were re-measured under #569,
+#     with the results recorded next to the constants.
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -364,7 +367,7 @@ end
 # curve; scenarios target regime interiors so the softplus rounding is negligible.
 
 # Shared assertions: node voltages match, and BMOPF reproduces OpenDSS P/Q.
-function _check_pv_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_droop(params, label; atolV=ORACLE_PF_ATOL_V, atolPQ=60.0)
     V_ods, P, Q = _ods_pv_droop(; params...)
     Vbm, res = _bmopf_volts_opf(_net_pv_1ph_droop(; params...))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -426,7 +429,7 @@ end
     @test P_bm  ≈ 5_000.0   atol=100.0            # BMOPF must match (was ≈ s_max)
     @test P_bm  ≤ 5_000.0 * (1 + 1e-3)            # never exceeds available power
     @test P_bm  < 0.9 * 20_000.0                  # and is nowhere near rated kVA
-    _cmp_volts(V_ods, Vbm; label="vw-Smax-available: ", atol=1.0)
+    _cmp_volts(V_ods, Vbm; label="vw-Smax-available: ")
 end
 
 @testset "PV droop vs OpenDSS — combined VV+VW (var priority)" begin
@@ -447,7 +450,7 @@ end
 
 # Per-phase comparison for the 3φ FOUR_LEG droop: every phase's node voltage and
 # injected P/Q must match the corresponding single-phase OpenDSS InvControl.
-function _check_pv_3ph_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_3ph_droop(params, label; atolPQ=60.0)
     Vods, Pods, Qods = _ods_pv_3ph_droop(; params...)
     res = solve_opf(_net_pv_3ph_droop(; params...))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -461,9 +464,9 @@ function _check_pv_3ph_droop(params, label; atolV=1.0, atolPQ=60.0)
         # phase-to-neutral node voltage matches OpenDSS phase-to-ground
         Vbm_k = abs((b["$k"]["vr"] - b["n"]["vr"]) + im * (b["$k"]["vi"] - b["n"]["vi"]))
         Vods_k = abs(Vods["lb.$k"] - Vods["lb.4"])
-        isapprox(Vbm_k, Vods_k; atol=atolV) ||
-            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=2)) ODS=$(round(Vods_k,digits=2))"
-        @test isapprox(Vbm_k, Vods_k; atol=atolV)
+        isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL) ||
+            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=4)) ODS=$(round(Vods_k,digits=4))"
+        @test isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
         @test iv["pg"] ≈ Pods[k]   atol=atolPQ
         @test iv["qg"] ≈ Qods[k]   atol=atolPQ
     end
@@ -1347,18 +1350,23 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
 
     # Load-sensitive HV bus must match OpenDSS (spurious power would inflate it; the
-    # pre-fix model put it hundreds of volts high on a long feeder).
-    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=0.5)
+    # pre-fix model put it hundreds of volts high on a long feeder). Held tighter
+    # than the whole-network comparison below, whose relative part allows 1.4 V on
+    # this 7.19 kV node: the magnitudes agree within 1.39e-5 V, the same in SI and
+    # per unit and with SOLVER_TIGHT, so this is a margin of 3.6 (#569).
+    CT_LOADED_HV_ATOL_V = 5e-5
+    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=CT_LOADED_HV_ATOL_V)
     # Power must be conserved: a passive transformer cannot generate active power.
     @test res["losses"]["p_loss"] > 0
-    # Coupled-coil model: legs now match OpenDSS at the default tight band.
-    _cmp_volts(V_ods, V_bm; label="ct-loaded: ", atol=0.5, rtol=2e-3)
+    # Coupled-coil model: every node matches OpenDSS at the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="ct-loaded: ")
 end
 
 # Shared driver for the split-phase center_tap cases below: solve via from_dss +
 # OpenDSS, compare all node voltages and the network loss, and return the BMOPF
 # leg/center voltages for case-specific symmetry assertions.
-function _run_center_tap_case(fname; atol=0.3, rtol=3e-3, ploss_rtol=0.03, label="")
+function _run_center_tap_case(fname; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                              ploss_rtol=0.03, label="")
     path  = joinpath(_PF_CMP_DIR, fname)
     net   = from_dss(path)
     V_ods = _ods_volts(path)
@@ -1588,7 +1596,7 @@ end
         res   = solve_pf(net; optimizer=Ipopt.Optimizer)
         V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                      for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-        _cmp_volts(V_ods, V_bm; label="$sub from_dss: ", atol=0.5, rtol=3e-3)
+        _cmp_volts(V_ods, V_bm; label="$sub from_dss: ")
         @test res["losses"]["p_loss"] > 0                       # passive
         @test isapprox(res["losses"]["p_loss"], P_ods; rtol=0.03)
     end
@@ -1609,7 +1617,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="dy-tap from_dss: ", atol=0.5, rtol=3e-3)
+    _cmp_volts(V_ods, V_bm; label="dy-tap from_dss: ")
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
 
@@ -1638,11 +1646,11 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="dy-rneut: ", atol=0.5, rtol=3e-3)
+    _cmp_volts(V_ods, V_bm; label="dy-rneut: ")
     # The island reference is anchored by the internal branch: lv.4 agrees with
     # OpenDSS at ≈0 V (the star absorbs the zero-sequence load current
     # metallically, so the grounding branch carries only the residual). The
-    # comparison above requires lv.4, and near 0 V its bound is atol = 0.5 V.
+    # comparison above requires lv.4, and near 0 V its bound is ORACLE_PF_ATOL_V.
     @test "lv.4" in keys(V_ods) && abs(V_ods["lv.4"]) < 0.5
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
@@ -1678,7 +1686,7 @@ end
         required_nodes = [node for (node, voltage) in V_ods4 if abs(voltage) >= 1e-4]
         @test !isempty(required_nodes)
         @test all(haskey(V_bm4, node) for node in required_nodes)
-        _cmp_volts(V_ods4, V_bm4; label="native four-winding: ", atol=2.0, rtol=3e-3)
+        _cmp_volts(V_ods4, V_bm4; label="native four-winding: ")
     end
 end
 
@@ -1797,7 +1805,7 @@ _net_combined_3ph_split() =
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="combined-a0: ", atol=0.5, rtol=2e-3)
+    _cmp_volts(V_ods, V_bm; label="combined-a0: ")
 end
 
 @testset "PF (feasibility) — combined 3φ Dy + split-phase, source angle 17° (convention)" begin
@@ -1813,7 +1821,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="combined-a17: ", atol=0.5, rtol=2e-3)
+    _cmp_volts(V_ods, V_bm; label="combined-a17: ")
 end
 
 @testset "Tagging invariance under source angle offset (vector group, voltage levels)" begin
@@ -1910,7 +1918,7 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td)
     V_ods = _ods_volts_tap(path, "t1", 1, tstar)  # winding 1 = HV (from)
     # The YY tap uses the exact tap²-scaled (to-referred) leakage, so it matches the
-    # OpenDSS turns-scaled Yprim at the optimized tap to the usual ~0.3 V floor.
+    # OpenDSS turns-scaled Yprim at the optimized tap within the default tolerances.
     _cmp_volts(V_ods, V_bm; label="1ph-tap-opt: ")
 end
 
@@ -1933,8 +1941,8 @@ end
     V_ods = _ods_volts_tap(path, "t1", 1, tstar)  # winding 1 = delta HV (from)
     # The Dy delta-arm referral uses the EXACT tap² scaling (OpenDSS's winding-1
     # self-impedance scaling), so it agrees with the OpenDSS turns-scaled Yprim
-    # at the optimized tap to the tight node-voltage floor at any tap in the band.
-    _cmp_volts(V_ods, V_bm; label="Dy-tap-opt: ", atol=0.1)
+    # at the optimized tap within the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="Dy-tap-opt: ")
 end
 
 @testset "PF comparison — Yd/Dy fixed tap across the schema band vs OpenDSS" begin
@@ -1946,10 +1954,10 @@ end
     # every tap AND keeps the two paths consistent (see the setpoint gate above).
     #
     # Validated at the ±10 % schema band EDGES directly against OpenDSS's
-    # turns-scaled Yprim (fixed tap → no optimizer variance). Agreement is at the
-    # usual node-voltage floor (~0.3 V), the same as at nominal — the tap no
-    # longer degrades it. (Before the exact referral this was ≈1.1 V/2.0 V off
-    # for Yd at ±5 %/±10 %.)
+    # turns-scaled Yprim (fixed tap → no optimizer variance). Agreement is within
+    # the default tolerances, as at nominal (worst 0.032 V at the 11 kV source
+    # bus, the omitted source impedance; #569). Before the exact referral this
+    # was ≈1.1 V/2.0 V off for Yd at ±5 %/±10 %.
     cases = ((_net_yd_xfmr, "pf_yd_xfmr.dss", "wye_delta"),
              (_net_dy_xfmr, "pf_dy_xfmr.dss", "delta_wye"))
     for (netf, fname, sub) in cases, tapv in (0.90, 0.95, 1.05, 1.10)
@@ -1961,7 +1969,7 @@ end
         V_bm  = Dict(bid * "." * (t == "n" ? "4" : t) => tv["vr"] + im*tv["vi"]
                      for (bid, td) in res["bus"] for (t, tv) in td)
         V_ods = _ods_volts_tap(path, "t1", 1, tapv)   # winding 1 = HV (from)
-        _cmp_volts(V_ods, V_bm; label="$(sub)-tap$(tapv): ", atol=0.5, rtol=3e-3)
+        _cmp_volts(V_ods, V_bm; label="$(sub)-tap$(tapv): ")
     end
 end
 
@@ -1992,7 +2000,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-opt: ", atol=0.5)
+    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-opt: ")
 
     # Losses must be passive and match OpenDSS at the optimized tap — the explicit
     # acceptance bar: correct losses under high drop + unbalance. The core loss
@@ -2036,7 +2044,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in rf["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-wide: ", atol=0.6)
+    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-wide: ")
 end
 
 @testset "PF comparison — free regulator taps (internal exactness)" begin
