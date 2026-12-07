@@ -108,8 +108,46 @@ end
         # of it; a separate network without one is reported on its own.
         two = _dcr_fed(n -> n["dc_bus"]["B"]["perfectly_grounded_terminals"] = ["m"])
         two["dc_bus"]["C"] = _dcr_monopole()
+        two["dc_load"]["lc"] = Dict{String,Any}("dc_bus" => "C", "terminal_map" => ["p", "m"],
+            "p" => 100.0)
         h = only(_dcr_hits(_dcr_findings(two), "E.INT.NO_DC_VOLTAGE_REFERENCE"))
         @test h.detail["dc_buses"] == ["C"]
+        @test h.detail["terminals"] == ["C.m", "C.p"]
+        # A declared terminal that nothing touches is not a network.
+        two["dc_bus"]["D"] = _dcr_monopole()
+        @test length(_dcr_hits(_dcr_findings(two), "E.INT.NO_DC_VOLTAGE_REFERENCE")) == 1
+    end
+
+    @testset "the reference is assessed per group of tied terminals" begin
+        # Negative: a third conductor joined end to end and to nothing else.
+        # The grounded return does not reference it: its two terminals are
+        # tied only to each other, so their common voltage is free.
+        net = _dcr_fed(n -> n["dc_bus"]["A"]["perfectly_grounded_terminals"] = ["m"])
+        for b in ("A", "B")
+            net["dc_bus"][b]["terminal_names"] = ["p", "m", "x"]
+            net["dc_bus"][b]["v_dc_nom"] = [800.0, 0.0, -400.0]
+        end
+        net["dc_branch"]["ln"]["terminal_map_from"] = ["p", "m", "x"]
+        net["dc_branch"]["ln"]["terminal_map_to"] = ["p", "m", "x"]
+        net["dc_branch"]["ln"]["r"] = [0.5, 0.5, 0.5]
+        h = only(_dcr_hits(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE"))
+        @test h.detail["terminals"] == ["A.x", "B.x"]
+        @test h.detail["dc_buses"] == ["A", "B"]
+
+        # Positive: no earth connection, but the return pinned at 0 V by equal
+        # bounds. The builder fixes that terminal, so the case is referenced
+        # and solves at the closed-form load voltage.
+        pinned = _dcr_fed(n -> begin
+            n["dc_bus"]["A"]["v_dc_min"] = [0.0, 0.0]
+            n["dc_bus"]["A"]["v_dc_max"] = [1000.0, 0.0]
+        end)
+        f = _dcr_findings(pinned)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        @test !_dcr_has(f, "I.DOM.DC_MULTIPOINT_GROUNDING")   # a pin is not an earth path
+        r = solve_pf(pinned; per_unit=false, solver_options=_DCR_OPTS)
+        @test r["termination_status"] in _DCR_SOLVED
+        U = r["dc_bus"]["B"]["p"]["v_dc"] - r["dc_bus"]["B"]["m"]["v_dc"]
+        @test U ≈ _dcr_high_root(800.0, 1.0, 8000.0) rtol=_DCR_RTOL_V
     end
 
     @testset "a one-terminal earth-return port references its network" begin
@@ -194,6 +232,7 @@ end
         h = only(_dcr_hits(_dcr_findings(shared), code))
         @test h.severity == INFO
         @test h.component_id == "c2"                 # closes the loop in sorted order
+        @test h.detail["configuration"] == "parallel"
         @test h.detail["dc_bus_from"] == "A" && h.detail["terminal_from"] == "p"
         @test !_dcr_has(_dcr_findings(shared), "E.INT.DC_REFERENCE_CONFLICT")
         # The OPF accepts it and lets the objective choose; the power flow asks
@@ -207,6 +246,15 @@ end
         # Positive through earth: a one-terminal master on p beside a master
         # across p and the perfectly grounded return.
         @test _dcr_has(_dcr_findings(masters(["p"], ["p", "m"])), code)
+
+        # A ring through different nodes: p-m and m-q masters plus a p-q
+        # master that agrees with them (400 + 400 = 800 V).
+        ring = masters(["p", "m"], ["m", "q"])
+        merge!(ring["bus"], _dcr_net(3)["bus"]); merge!(ring["voltage_source"], _dcr_net(3)["voltage_source"])
+        ring["ibr"]["c3"] = _dcr_converter(3, "A", ["p", "q"]; dc_control="V", dc_v_set=800.0)
+        h = only(_dcr_hits(_dcr_findings(ring), code))
+        @test h.component_id == "c3"
+        @test h.detail["configuration"] == "ring"
 
         # Negative: the two poles of a bipole are independent references.
         independent = masters(["p", "m"], ["m", "q"])

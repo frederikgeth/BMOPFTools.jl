@@ -203,17 +203,20 @@ function integrity_check(net::Dict{String,Any},
     # Connected DC networks (dc_buses joined by dc_branches): each needs a path
     # to earth and, as reported here, a converter that regulates its voltage.
     if !isempty(dc_busset)
-        # Voltage reference: the same earth connections the OPF builder stamps
-        # (perfect groundings in either encoding, resistive groundings, and
-        # one-terminal earth-return ports), from the shared topology helpers.
-        for members in _dc_unreferenced_networks(net)
+        # Voltage reference, per group of terminals whose voltages are tied by
+        # conductors, ports and exact pair bounds: each group needs an earth
+        # connection the OPF builder stamps or a terminal voltage it fixes,
+        # from the shared topology helpers.
+        for group in _dc_floating_groups(net)
+            group_buses = sort!(unique(first.(group)))
+            names = ["$(b).$(t)" for (b, t) in group]
             push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
                 :network, nothing,
-                "DC network of $(length(members)) dc_bus(es) has no connection to " *
-                "earth (no perfectly grounded terminal, no dc_grounding and no " *
-                "one-terminal earth-return port), so its voltages to earth float: " *
-                "$(join(members, ", ")).",
-                Dict{String,Any}("dc_buses" => members)))
+                "DC terminals $(join(names, ", ")) are tied to each other by " *
+                "conductors or ports but to nothing that fixes a voltage to earth " *
+                "(no grounding, no one-terminal earth-return port, no voltage fixed " *
+                "by equal v_dc_min and v_dc_max), so their voltages to earth float.",
+                Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
         end
 
         # DC-voltage regulation: a network with no converter on V or droop
@@ -932,15 +935,20 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
         push!(findings, Finding(INFO, "I.INT.DC_DEPENDENT_VOLTAGE_MASTER", :integrity,
             :ibr, loop.ibr,
             "IBR '$(loop.ibr)' (dc_control=\"V\") holds its DC port ($port) at a " *
-            "voltage that other voltage masters already fix, through a shared port, " *
-            "an ideal conductor or perfect groundings. The OPF stamps the reference " *
-            "once; the DC network then determines only the total current of these " *
-            "masters, not how active power divides between them. solve_opf lets the " *
-            "objective choose the split; solve_pf asks for a fixed active power on " *
-            "one of them.",
+            "voltage that other voltage masters already fix. The OPF stamps the " *
+            "reference once, but the masters' currents are not all determined: " *
+            (loop.parallel ?
+                "it is in parallel with another master on the same two DC nodes " *
+                "(a shared port, an ideal tie or perfect groundings), so their net " *
+                "current is determined and its split between them is not." :
+                "it closes a ring of masters through different DC nodes, so a " *
+                "current can circulate around the ring undetermined.") *
+            " solve_opf lets the objective choose; solve_pf asks for a fixed " *
+            "active power on one of them.",
             Dict{String,Any}("dc_bus_from"=>loop.from[1], "terminal_from"=>loop.from[2],
                 "dc_bus_to"=>loop.to[1], "terminal_to"=>loop.to[2],
                 "earth_return"=>loop.to == _DC_EARTH,
+                "configuration"=>loop.parallel ? "parallel" : "ring",
                 "remedy"=>"fix_active_power_on_one_master_or_use_droop")))
     end
     return nothing

@@ -90,11 +90,13 @@ them to be resolved, not a rule that either wins.
    its reference check (#521).
 3. **Is a grounding required?** A network of one-terminal ports is referenced
    to earth without any grounding object. BMOPFTools' integrity check counts
-   such ports as earth connections (#521); the question for the text is
-   whether to say so normatively.
-4. **Multipoint grounding** is a valid configuration with a defined earth
-   current. BMOPFTools reports it for information, with the earth-current
-   split (`I.DOM.DC_MULTIPOINT_GROUNDING`, replacing a warning, #521).
+   such ports as earth connections, and a terminal fixed by equal bounds as an
+   anchor, per group of tied terminals rather than per bus (#521); the
+   question for the text is whether to say so normatively.
+4. **Multipoint grounding** is a valid configuration with an earth current
+   path; the current itself depends on the operating point and can be
+   zero. BMOPFTools reports it for information
+   (`I.DOM.DC_MULTIPOINT_GROUNDING`, replacing a warning, #521).
 5. **Branch `p_max`** bounds the product of the first conductor's current and
    its `from`-end voltage to earth. It depends on which conductor is listed
    first, it is not the power transferred by a bipole, and for a first
@@ -119,7 +121,9 @@ them to be resolved, not a rule that either wins.
     undetermined. BMOPFTools' power flow rejects such a loop of masters
     without fixed power; its optimal power flow accepts it and lets the
     objective choose, and validation reports it for information
-    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`, #521).
+    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`, #521): masters in parallel on one
+    port have a determined net current and an open split; a ring of masters
+    through different nodes has an undetermined circulating current.
 12. **Constant-power DC loads only.** A resistive load and a constant-current
     load are natural DC models and are not in the schema.
 13. **A DC source has no cost and no curtailment price**, so it cannot be

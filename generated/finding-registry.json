@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "df18914f5644fd31b6ee22750cfa2c91e99260d6b467fbe7bd0c15401c1c0271"
+    "sha256": "4d6d6c920151669705ebad2118e27d009a81559a6d96417cdadacb2fc5d101e0"
   },
   "finding_count": 405,
   "findings": [
@@ -3138,7 +3138,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A connected DC network (dc_buses joined by dc_branches) has **no connection to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive) and no one-terminal port (a converter, `dc_load` or `dc_source` whose port has one terminal and returns through earth). Every equation then contains only voltage differences, so adding a constant to every terminal voltage changes nothing and the voltages to earth float (rank-deficient). The earth connections counted are the ones the OPF builder stamps, from the same helper. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+      "meaning": "A group of DC terminals tied to each other (by `dc_branch` conductors, two-terminal device ports and exact voltage-pair bounds) has **nothing that fixes a voltage to earth**: no terminal in `perfectly_grounded_terminals`, no `dc_grounding` (perfect or resistive), no one-terminal port (a converter, `dc_load` or `dc_source` whose port has one terminal and returns through earth), and no terminal pinned by equal `v_dc_min` and `v_dc_max`. Every equation of the group then contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). The check is per terminal group, not per bus: a grounded return does not reference a conductor that is tied to nothing but itself, even on the same buses. It uses the earth connections and fixed terminals the OPF builder stamps, from the same helpers. A converter mode neither provides nor removes the need: a `V` converter on a two-terminal port fixes a difference, not a voltage to earth. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3168,7 +3168,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_control = \"V\"` converter holds a DC port at a voltage that other voltage masters already fix, and its active power is not a fixed setpoint (`p_min == p_max`). The masters agree (else `E.INT.DC_REFERENCE_CONFLICT`), so the OPF stamps the reference once, but a master takes whatever current the network asks of it: a set of masters whose ports form a cycle over the DC nodes (a shared port, the two ends of an ideal conductor, a ring of ports, or a one-terminal master beside a master across a perfectly grounded return) has only its total current determined. The split of active power between them is not fixed by the DC side. `solve_opf` lets the objective choose it; `solve_pf` asks for a fixed active power on one master of the loop. The finding names the master that closes the cycle in sorted order. Fix one master's active power, or put the others on droop, if a definite split is intended.",
+      "meaning": "A `dc_control = \"V\"` converter holds a DC port at a voltage that other voltage masters already fix, and its active power is not a fixed setpoint (`p_min == p_max`). The masters agree (else `E.INT.DC_REFERENCE_CONFLICT`), so the OPF stamps the reference once, but a master takes whatever current the network asks of it, and masters whose ports form a cycle over the DC nodes (terminals joined by ideal conductors are one node, perfect grounds are earth) leave a current open. Two cases, in `detail[\"configuration\"]`: **parallel** masters on the same two nodes (a shared port, the two ends of an ideal conductor, or a one-terminal master beside a master across a perfectly grounded return) have a determined net current and an undetermined split between them; a **ring** of masters through different nodes carries an undetermined circulating current. `solve_opf` lets the objective choose; `solve_pf` asks for a fixed active power on one master of the loop. The finding names the master that closes the cycle in sorted order. Fix one master's active power, or put the others on droop, if a definite dispatch is intended.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3358,7 +3358,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A connected DC network is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends: earth then carries current, as a path in parallel with the metallic conductors, and an unbalance current divides between the two in inverse proportion to the path resistances. With one earth connection no earth current flows. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
+      "meaning": "A group of tied DC terminals (see `E.INT.NO_DC_VOLTAGE_REFERENCE`) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
       "contract_id": null,
       "knowledge_ids": []
     },

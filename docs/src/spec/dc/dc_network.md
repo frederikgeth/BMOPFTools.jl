@@ -241,10 +241,12 @@ nothing, and the voltages to earth are undetermined.
 
 **One grounding carries no current.** With a single grounding and no
 one-terminal port, no path closes through earth and the earth current is zero:
-the grounding fixes the voltages and nothing else. Earth current flows when
-there are two or more earth connections. A bipole grounded at both ends
-returns its unbalance partly in the metallic conductor and partly in earth, in
-inverse proportion to the resistances of the two paths.
+the grounding fixes the voltages and nothing else. Earth current can flow
+only when there are two or more earth connections, and then its value depends
+on the operating point; it can be zero. For passive groundings at the two
+ends of a metallic return, a bipole returns its unbalance partly in the
+metallic conductor and partly in earth, in inverse proportion to the
+resistances of the two paths.
 
 **The metallic return is not at earth potential** away from its grounding. It
 rises by its resistance times the return current. A signed bound on the return
@@ -310,14 +312,17 @@ of voltage references) are shared with validation in
 - **Perfect grounding has two encodings.** A terminal listed in
   `perfectly_grounded_terminals` and a `dc_grounding` with `r` zero or absent
   are treated alike by the builder.
-- **Earth connections.** The integrity check that requires a path to earth per
-  connected DC network (`E.INT.NO_DC_VOLTAGE_REFERENCE`) counts the earth
-  connections the builder stamps, from the same helper
-  (`_dc_earth_connections`): perfect groundings in either encoding, resistive
-  groundings, and one-terminal ports. Two or more earth connections in one
-  network are reported for information (`I.DOM.DC_MULTIPOINT_GROUNDING`), with
-  the earth-current split and, for a resistive grounding, the loss the result
-  omits.
+- **Voltage reference per terminal group.** The integrity check
+  (`E.INT.NO_DC_VOLTAGE_REFERENCE`) groups terminals tied by conductors,
+  two-terminal ports and exact pair bounds (`_dc_terminal_groups`), and asks
+  each group for an anchor the builder stamps: an earth connection
+  (`_dc_earth_connections`: perfect groundings in either encoding, resistive
+  groundings, one-terminal ports) or a terminal fixed by equal bounds. A
+  grounded return therefore does not reference a conductor tied to nothing but
+  itself. Two or more earth connections in one group are reported for
+  information (`I.DOM.DC_MULTIPOINT_GROUNDING`): earth is a current path, and
+  the earth current depends on the operating point. For a resistive grounding
+  the finding adds the loss the result omits.
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
   `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
   terminal whose declared interval excludes zero is rejected when the model is

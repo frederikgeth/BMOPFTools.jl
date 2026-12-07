@@ -321,26 +321,29 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # Several earth connections in one connected DC network: a valid
-    # configuration in which earth carries current. Reported for information,
-    # with the earth connections the OPF builder stamps (shared helper).
+    # Several earth connections in one group of tied DC terminals: a valid
+    # configuration in which earth is a current path. Reported for
+    # information, with the earth connections the OPF builder stamps.
     if !isempty(dc_buses)
         connections = _dc_earth_connections(net)
-        for members in _dc_networks(net)
-            inside = [c for c in connections if c.node[1] in members]
+        for group in _dc_terminal_groups(net)
+            members = Set(group.terminals)
+            inside = [c for c in connections if c.node in members]
             nodes = unique(c.node for c in inside)
             length(nodes) > 1 || continue
             resistive = any(c -> c.kind == :resistive_grounding, inside)
+            group_buses = sort!(unique(first.(group.terminals)))
             push!(findings, Finding(INFO, "I.DOM.DC_MULTIPOINT_GROUNDING",
                 :domain_rules, :network, nothing,
-                "DC network $(join(members, ", ")) is connected to earth at " *
-                "$(length(nodes)) terminals ($(join(sort!(unique(c.owner for c in inside)), ", "))). " *
-                "Earth then carries current: it is a path in parallel with the " *
-                "metallic conductors, and an unbalance current divides between " *
-                "them in inverse proportion to the path resistances." *
+                "DC terminals tied together on dc_bus(es) $(join(group_buses, ", ")) are " *
+                "connected to earth at $(length(nodes)) terminals " *
+                "($(join(sort!(unique(c.owner for c in inside)), ", "))). Earth is " *
+                "then a current path between them: an earth current is possible, " *
+                "and its value depends on the operating point (it can be zero, for " *
+                "example in balanced operation)." *
                 (resistive ? " losses.p_loss_dc reports the conductor loss only; " *
                     "the loss in the grounding resistances is not included." : ""),
-                Dict{String,Any}("dc_buses" => members,
+                Dict{String,Any}("dc_buses" => group_buses,
                     "n_earth_terminals" => length(nodes),
                     "earth_connections" => [Dict{String,Any}("kind" => String(c.kind),
                         "owner" => c.owner, "dc_bus" => c.node[1],

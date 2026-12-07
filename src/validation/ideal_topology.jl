@@ -74,8 +74,8 @@ Every connection of a DC terminal to earth that the OPF builder stamps, each as
   (`ibr.dc_terminal_map`), `dc_load` or `dc_source` (`terminal_map`), whose
   second side the builder takes as earth.
 
-Either kind is a path to earth, and one per connected DC network is what makes
-its voltages to earth determined (`_dc_unreferenced_networks`). The list is in
+Any kind is a path to earth, and one per group of tied terminals is what makes
+its voltages to earth determined (`_dc_terminal_groups`). The list is in
 a fixed order: by kind, then by owner.
 """
 function _dc_earth_connections(net::Dict{String,Any})
@@ -128,38 +128,126 @@ function _dc_networks(net::Dict{String,Any})
     sort!([sort!(g) for g in values(groups)]; by=first)
 end
 
-"""
-    _dc_unreferenced_networks(net) -> Vector{Vector{String}}
+const _DCTerminalGroup = NamedTuple{(:terminals, :anchored),
+    Tuple{Vector{Tuple{String,String}},Bool}}
 
-Connected DC networks (`_dc_networks`) with no earth connection
-(`_dc_earth_connections`) on any of their buses. In such a network every
-equation contains only voltage differences, so adding a constant to every
-terminal voltage changes nothing and the voltages to earth float. Converter
-modes do not enter: a `V` converter on a two-terminal port fixes a difference,
-not a voltage to earth. The integrity check reports exactly these networks
+"""
+    _dc_terminal_groups(net) -> Vector{NamedTuple}
+
+The DC terminals grouped by the relations that tie their voltages together,
+each group as `(terminals, anchored)`. Two terminals are in one group when a
+chain of these joins them:
+
+- a `dc_branch` conductor (resistive or ideal) between its two ends;
+- a two-terminal port of a converter, `dc_load` or `dc_source`, across its
+  terminals (the port equation contains their difference);
+- an exact voltage-pair bound (`_dc_exact_pair_references`).
+
+Earth is not a member: two groups that both touch earth stay two groups, so
+that the earth connections of each group can be counted on their own
+(`I.DOM.DC_MULTIPOINT_GROUNDING`). A group is `anchored` when one of its
+terminals has a voltage to earth that the case fixes or relates to earth: an
+earth connection (`_dc_earth_connections`: a grounding in either encoding, a
+resistive grounding, a one-terminal port), or a voltage fixed by equal
+`v_dc_min` and `v_dc_max` (`_dc_fixed_terminals`, which the builder fixes
+rather than bounds).
+
+Only groups that a conductor or a device port touches are returned; a
+declared terminal with nothing attached is in no group. Groups are sorted, and so is the list.
+"""
+function _dc_terminal_groups(net::Dict{String,Any})
+    known = _dc_known_terminals(net)
+    ds = _DisjointSets{Tuple{String,String}}()
+    link!(x, y) = (x in known && y in known) && _ds_union!(ds, x, y)
+    touch!(x) = x in known && _ds_find!(ds, x)
+    for (_, br) in get(net, "dc_branch", Dict())
+        br isa AbstractDict || continue
+        for (_, x, y, _) in _dc_branch_conductors(br)
+            link!(x, y)
+        end
+    end
+    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
+                            ("dc_source", "terminal_map"))
+        for (_, obj) in get(net, family, Dict())
+            obj isa AbstractDict || continue
+            b = _bus_id(get(obj, "dc_bus", "")); isempty(b) && continue
+            nodes = [(b, t) for t in _terminal_list(get(obj, field, String[]))]
+            foreach(touch!, nodes)
+            for k in 2:length(nodes)
+                link!(nodes[1], nodes[k])
+            end
+        end
+    end
+    for ref in _dc_exact_pair_references(net)
+        link!(ref.from, ref.to)
+    end
+    earthed = Set(c.node for c in _dc_earth_connections(net))
+    foreach(touch!, earthed)
+    anchors = union(earthed, keys(_dc_fixed_terminals(net)))
+    groups = Dict{Tuple{String,String},Vector{Tuple{String,String}}}()
+    for x in collect(_ds_nodes(ds))
+        push!(get!(groups, _ds_find!(ds, x), Tuple{String,String}[]), x)
+    end
+    # Terminals touched only by groundings, fixed voltages or pair bounds, with
+    # no conductor or port, are not a network of interest.
+    out = _DCTerminalGroup[]
+    for g in values(groups)
+        sort!(g)
+        any(x -> _dc_terminal_has_device(net, x), g) || continue
+        push!(out, (terminals=g, anchored=any(in(anchors), g)))
+    end
+    sort!(out; by=g -> first(g.terminals))
+end
+
+# Whether a conductor or a device port touches DC terminal `x`.
+function _dc_terminal_has_device(net, x)
+    for (_, br) in get(net, "dc_branch", Dict())
+        br isa AbstractDict || continue
+        any(c -> c[2] == x || c[3] == x, _dc_branch_conductors(br)) && return true
+    end
+    for (family, field) in (("ibr", "dc_terminal_map"), ("dc_load", "terminal_map"),
+                            ("dc_source", "terminal_map"))
+        for (_, obj) in get(net, family, Dict())
+            obj isa AbstractDict || continue
+            _bus_id(get(obj, "dc_bus", "")) == x[1] &&
+                x[2] in _terminal_list(get(obj, field, String[])) && return true
+        end
+    end
+    false
+end
+
+"""
+    _dc_floating_groups(net) -> Vector{Vector{(dc_bus, terminal)}}
+
+Terminal groups (`_dc_terminal_groups`) that are not anchored. Every equation
+of such a group contains only differences of its own terminal voltages, so
+adding a constant to all of them changes nothing and their voltages to earth
+float, whatever the rest of its buses is tied to. Converter modes do not
+enter: a `V` converter on a two-terminal port fixes a difference, not a
+voltage to earth. The integrity check reports exactly these groups
 (`E.INT.NO_DC_VOLTAGE_REFERENCE`).
 """
-function _dc_unreferenced_networks(net::Dict{String,Any})
-    earthed = Set(c.node[1] for c in _dc_earth_connections(net))
-    [g for g in _dc_networks(net) if !any(in(earthed), g)]
-end
+_dc_floating_groups(net::Dict{String,Any}) =
+    [g.terminals for g in _dc_terminal_groups(net) if !g.anchored]
 
 """
     _dc_voltage_master_loops(net; free = (id, inv) -> true) -> Vector{NamedTuple}
 
 `dc_control = "V"` converters whose port current the DC network does not
-determine, each as `(ibr, from, to)` with the two DC nodes of its port.
+determine, each as `(ibr, from, to, parallel)` with the two DC nodes of its
+port. `parallel` is true when an earlier master spans the same two nodes.
 
 A voltage master fixes a voltage difference and takes whatever current the
 network asks of it, like a perfect grounding. Its current, and with it its
 active power, is fixed by Kirchhoff's current law as long as the masters form
 a forest over the DC nodes, where terminals joined by an ideal conductor are
 one node and every perfectly grounded terminal is earth (`_dc_node_classes`).
-A master that closes a cycle (a second master on the same port, a master at
-the far end of an ideal tie, a ring of ports, or a one-terminal master on a
-pole whose return is perfectly grounded beside another) shares its current
-with the others in a way the DC side leaves open: only their sum is
-determined. Masters whose active power is fixed by other means can be
+A master that closes a cycle leaves a current open. Masters in parallel on
+one pair of nodes (a second master on the same port, a master at the far end
+of an ideal tie, or a one-terminal master beside a master across a perfectly
+grounded return) have a determined net current and an open split between
+them. A ring of masters through different nodes carries an undetermined
+circulating current. Masters whose active power is fixed by other means can be
 excluded with `free`.
 
 Converters are visited in sorted order; the master named is the one that
@@ -167,9 +255,10 @@ closes the cycle in that order. Whether the references agree is a separate
 question (`_dc_reference_conflicts`).
 """
 function _dc_voltage_master_loops(net::Dict{String,Any}; free = (id, inv) -> true)
-    loops = NamedTuple{(:ibr, :from, :to),
-        Tuple{String,Tuple{String,String},Tuple{String,String}}}[]
+    loops = NamedTuple{(:ibr, :from, :to, :parallel),
+        Tuple{String,Tuple{String,String},Tuple{String,String},Bool}}[]
     haskey(net, "dc_bus") || return loops
+    spans = Set{Set{Tuple{String,String}}}()
     classes = _dc_node_classes(net)
     known = _dc_known_terminals(net)
     forest = _DisjointSets{Tuple{String,String}}()
@@ -182,7 +271,10 @@ function _dc_voltage_master_loops(net::Dict{String,Any}; free = (id, inv) -> tru
         (isempty(tm) || !all(t -> (b, t) in known, tm)) && continue
         a = (b, tm[1]); c = length(tm) >= 2 ? (b, tm[2]) : _DC_EARTH
         ka = classes(a...); kc = c == _DC_EARTH ? _DC_EARTH : classes(c...)
-        _ds_union!(forest, ka, kc) || push!(loops, (ibr=id, from=a, to=c))
+        span = Set([ka, kc])
+        _ds_union!(forest, ka, kc) ||
+            push!(loops, (ibr=id, from=a, to=c, parallel=span in spans))
+        push!(spans, span)
     end
     loops
 end
