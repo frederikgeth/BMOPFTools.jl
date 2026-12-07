@@ -154,6 +154,7 @@ measurement of every node of every OpenDSS comparison (issue #555):
 | Relative, all nodes | 6.5e-5 (n-winding HV) | 2e-4 | 3 |
 | Line and load decks | under 1 mV on phase nodes | as above | — |
 | No-load-to-load magnitude change, transformer decks | well under 1 % of the change | 1 % of the change | — |
+| Step-voltage regulator primitive admittance, taps 0.95–1.10 | 1.4e-8 relative | 1e-6 relative | 70 |
 
 `isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·max(|V_ref|, |V|))`, so
 the relative part binds on any node above 50 V and the absolute part, in
@@ -166,13 +167,19 @@ loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
 magnitudes at two operating points, not the complex voltage across the series
 impedance.
 
-One unit is held to a wider envelope: the single-phase step-voltage regulator,
-`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4` and 5 % on its no-load-to-load change.
-The two tools agree exactly at no load, but at tap 1.05 this package's
-regulated magnitude falls 3.8 % less under load than OpenDSS's. That is an
-observed difference, not a floor of agreement. Its cause is not established:
-the referral of the series impedance at an off-nominal tap is a hypothesis
-until the primitive is compared across taps (issue #559).
+The single-phase step-voltage regulator meets the same tolerances. Until
+December 2026 it was held to a wider envelope (`5e-4`, and 5 % on its
+no-load-to-load change): at tap 1.05 its regulated magnitude fell 3.8 % less
+under load than OpenDSS's. Comparing the primitive admittance with OpenDSS's at
+taps 0.95, 1.0, 1.05 and 1.10 located the cause. The two agreed at tap 1.0 and
+differed by 3.7 %, 3.4 % and 6.4 % at the others, because the regulated
+winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$. OpenDSS taps that
+winding, so its ohms scale with $a^2$ and the source-referred impedance
+$Z_\text{from} + Z_\text{to}$ does not change with the tap. With that referral the
+primitives agree within 1.4e-8 at every tap and the no-load-to-load change
+within 1.0e-4 of the change (issue #559). The open-delta regulator shares the
+regulating-winding equations; its comparison tightened from 1 V and `2e-3` to
+the defaults, with a largest error of 15 mV on a 2.5 kV node.
 
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the

@@ -615,7 +615,9 @@ from and to sides are galvanically tied — not isolated.  The ratio is the
 **fixed** `tap_ratio` $a$ (regulated/source); `regulator_type` selects the ANSI
 connection, giving the effective from→to ratio $n_\text{eff}=1/a$ (Type B,
 default) or $n_\text{eff}=a$ (Type A).  The OPF voltage/current constraints are
-the `single_phase` YY form with $N:=n_\text{eff}$, plus a **shared-neutral KCL**
+the `single_phase` YY form with $N:=n_\text{eff}$ and the tap-independent
+from-referred series impedance $Z_\text{from}+Z_\text{to}$ (the series fields
+are on the 1:1 nominal base, as OpenDSS refers a winding-2 tap), plus a **shared-neutral KCL**
 ($I_n + I_\text{series} + I_\text{to}=0$) that closes the common-winding return.
 `v_nom_*` are not used (the ratio is `tap_ratio`); per-unit propagates the same
 base across the galvanic tie (no voltage-level change).

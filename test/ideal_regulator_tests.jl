@@ -40,7 +40,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
             ufrom=v[r.index[("f",p)]]-v[r.index[("f",q)]]
             uto=v[r.index[("t",p)]]-v[r.index[("t",q)]]
             i=r.couplings[k].scale*v[n+k]
-            @test ufrom-ne*uto ≈ z*(1+ne^2)*i atol=1e-10
+            @test ufrom-ne*uto ≈ 2z*i atol=1e-10  # Z_from+Z_to, tap-independent (#559)
         end
         currents=(K*v)[1:n]
         @test abs(sum(currents))<1e-10
@@ -48,17 +48,18 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         # series loss, with no phantom path to earth.
         power=sum(v[1:n].*conj.(currents))
         expected=sum(abs2(v[r.index[("f",p)]]-v[r.index[("f",q)]])*(.003+.002im) for (p,q) in pairs)
-        expected+=sum(abs2(c.scale*v[n+k])*z*(1+ne^2) for (k,c) in enumerate(r.couplings))
+        expected+=sum(abs2(c.scale*v[n+k])*2z for (k,c) in enumerate(r.couplings))
         @test power ≈ expected atol=1e-8
         rt_net=JSON3.read(JSON3.write(net),Dict{String,Any})
         @test ybus_augmented(rt_net;config=_leakage_config(1.)).K==r.K
     end
-    # Mixed threshold classification: retaining a finite core matters even
-    # when only its partner triggers the bordered representation.
+    # A small leakage borders both cores. The source-referred impedance
+    # Z_from + Z_to does not depend on the tap (#559), so two unequal taps
+    # still give the two cores the same bordered impedance.
     net,x=_leakage_net("open_delta_regulator";z=0.)
     x["tap_ratio"]=[.5,2.]; x["r_series_to"]=1e-6
     r=ybus_augmented(net); n=length(r.nodes)
-    @test Matrix(r.K[n+1:end,n+1:end]) ≈ -Diagonal([.25e-6,4e-6])
+    @test Matrix(r.K[n+1:end,n+1:end]) ≈ -Diagonal([1e-6,1e-6])
     for (connection,shared) in (("ABBC","b"),("BCAC","c"),("CABA","a"))
         x["connection"]=connection
         r=ybus_augmented(net)

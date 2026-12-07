@@ -380,14 +380,19 @@ the second phase for a line-to-line one):
 
 ```math
 U_\text{fr} - n_\text{eff}\,U_\text{to}
-= Z_1\,c^{x}_{x,\text{fr}} - n_\text{eff}\,Z_2\,c^{x}_{x,\text{to}},
+= (Z_1 + Z_2)\,c^{x}_{x,\text{fr}},
 \qquad
-n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 ,
+n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 .
 ```
 
-equivalent to a series impedance $Z_1 + n_\text{eff}^2 Z_2$ on the from
-current. The leakage is not rescaled with the tap. The no-load branch $Y_0$
-sits across the **from** coil.
+The series impedance referred to the from side, $Z_1 + Z_2$, does not change
+with the tap. $Z_1$ and $Z_2$ are given at the 1:1 nominal ratio. The tap
+changes the turns of the regulated coil, whose impedance scales with
+$1/n_\text{eff}^2$ and cancels its $n_\text{eff}^2$ referral. This is how
+OpenDSS refers a two-winding transformer tapped on its regulated winding, and
+the primitive admittance agrees with OpenDSS's at taps 0.95 to 1.10
+([issue #559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)). The
+no-load branch $Y_0$ sits across the **from** coil.
 
 *The shared bushing.* The data model exposes the one physical reference
 bushing as two terminals, one on each bus. When both sides list a reference

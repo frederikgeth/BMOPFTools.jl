@@ -1213,7 +1213,12 @@ end
 #
 # The voltage and current-coupling constraints are then IDENTICAL in form to the
 # wye-wye transformer with N := n_eff and series impedance Z = R + jX referred to
-# the from side (R = r_series_from + n_eff²·r_series_to, etc.):
+# the from side. The series fields are on the unit's 1:1 nominal base, and the
+# tap changes the turns of the REGULATED winding (as an OpenDSS regulator taps
+# its controlled winding), so that winding's ohms scale with tap² and the
+# from-referred impedance is tap-independent (#559):
+#
+#   R = r_series_from + r_series_to,   X = x_series_from + x_series_to
 #
 #   Voltage : ΔV_fr − n_eff·ΔV_to = R·cr_series − X·ci_series   (+ conjugate for imag)
 #   Current : n_eff·I_series_fr + I_to = 0
@@ -1242,7 +1247,8 @@ matching `*_to_*` voltage variable refs, plus `Isr, Isi, Itr, Iti`. The voltage
 drop is taken across (p − q) on each side, so a phase-to-neutral pair gives the
 single-phase regulator and a phase-to-phase pair gives an open-delta winding.
 
-Voltage : (V_fr_p − V_fr_q) − n_eff·(V_to_p − V_to_q) = R·Isr − X·Isi  (+ imag)
+Voltage : (V_fr_p − V_fr_q) − n_eff·(V_to_p − V_to_q) = R·Isr − X·Isi  (+ imag),
+          with R = r_fr + r_to and X = x_fr + x_to independent of the tap (#559)
 Current : n_eff·Isr + Itr = 0  (+ imag)
 """
 function _add_regulating_winding!(model, refs, n_eff,
@@ -1258,15 +1264,17 @@ function _add_regulating_winding!(model, refs, n_eff,
 
     has_series = (r_fr != 0.0 || x_fr != 0.0 || r_to != 0.0 || x_to != 0.0)
     if has_series
-        # Series drop with the to-side-referred impedance written via I_to (using the
-        # coupling n_eff·Isr = −Itr below): degree-2 when n_eff is a tap VARIABLE and
-        # exactly equivalent to R = r_fr + n_eff²·r_to when n_eff is fixed.
+        # Series drop with the tap-independent from-referred impedance
+        # R = r_fr + r_to, X = x_fr + x_to: the tap scales the regulated
+        # winding's ohms by tap², which cancels its n_eff² referral. This is
+        # OpenDSS's primitive at every tap (#559), and the row stays degree-2
+        # when n_eff is a tap VARIABLE (it multiplies only dv_to).
+        R = r_fr + r_to
+        X = x_fr + x_to
         register(:transformer_voltage_real, @constraint(model, dvr_fr - n_eff * dvr_to ==
-            r_fr * refs.Isr - n_eff * r_to * refs.Itr
-            - x_fr * refs.Isi + n_eff * x_to * refs.Iti))
+            R * refs.Isr - X * refs.Isi))
         register(:transformer_voltage_imag, @constraint(model, dvi_fr - n_eff * dvi_to ==
-            r_fr * refs.Isi - n_eff * r_to * refs.Iti
-            + x_fr * refs.Isr - n_eff * x_to * refs.Itr))
+            R * refs.Isi + X * refs.Isr))
     else
         _record_ideal_transformer_row!(model, "A regulating winding",
             refs.vr_fr_p, refs.vr_fr_q, refs.vr_to_p, refs.vr_to_q, n_eff)

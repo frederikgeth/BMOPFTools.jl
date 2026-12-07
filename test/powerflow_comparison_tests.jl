@@ -17,9 +17,9 @@
 #     See test/tolerances.jl for the measurement and #555 for the two fixture
 #     mismatches whose removal made this possible (the source-bus neutral
 #     reactor, and the hand-built transformers' missing no-load branch).
-#   · The autotransformer is held to ORACLE_AUTOTRANSFORMER_RTOL, a documented
-#     observed difference (#559), and its no-load-to-load change is checked
-#     separately.
+#   · The step-voltage regulator (single_phase_autotransformer) meets the same
+#     tolerances; its primitive admittance is also compared with OpenDSS's at
+#     several taps (#559).
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -614,7 +614,60 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "single_phase_autotransformer")
 
-    _cmp_volts(V_ods, V_bm; label="autotrafo: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
+    _cmp_volts(V_ods, V_bm; label="autotrafo: ")
+end
+
+# Primitive admittance of the step-voltage regulator against OpenDSS's
+# `CktElement.YPrim()` at several taps, tap 1.0 included (#559). OpenDSS taps
+# the regulated winding, so that winding's ohms scale with tap² and the series
+# impedance referred to the source side does not change with the tap. Referring
+# the to-winding impedance by n_eff² instead left the primitive 3.4 % off at tap
+# 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this test fails on that error.
+@testset "Yprim — single-phase autotransformer against OpenDSS across taps" begin
+    # Largest entry difference over the largest entry, measured 1.4e-8 at every
+    # tap (December 2026); 1e-6 leaves a margin of 70 and is 3e4 times smaller
+    # than the referral error it guards against.
+    YPRIM_RTOL = 1e-6
+    deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
+    @test occursin("tap=1.05", deck)
+    order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
+    for tap in (0.95, 1.0, 1.05, 1.10)
+        mktempdir() do dir
+            path = joinpath(dir, "pf_autotransformer.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$tap"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
+            ce = OpenDSSDirect.CktElement
+            # OpenDSS orders the nodes src.1, src.4, reg.1, reg.4.
+            @test ce.NodeOrder() == [1, 4, 1, 4]
+            @test lowercase.(first.(split.(ce.BusNames(), '.'))) == ["src", "reg"]
+            Y_ods = reshape(ce.YPrim(), 4, 4)
+            x = _net_autotransformer()["transformer"]["single_phase_autotransformer"]["reg"]
+            x["tap_ratio"] = tap
+            nodes, Y = BMOPFTools.transformer_yprim(x, "single_phase_autotransformer")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            Y_bm = Y[perm, perm]
+            err = maximum(abs.(Y_bm .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= YPRIM_RTOL || @warn "autotransformer Yprim at tap $tap: relative error $err"
+            @test err <= YPRIM_RTOL
+            # Control: the alternative referral, to-winding impedance referred by
+            # n_eff² = 1/tap², built by hand on the same coil incidence. It
+            # coincides with OpenDSS at tap 1.0 and is rejected at every other tap.
+            n = 1 / tap
+            Z_alt = complex(x["r_series_from"] + n^2 * x["r_series_to"],
+                            x["x_series_from"] + n^2 * get(x, "x_series_to", 0.0))
+            c = ComplexF64[1, -1, -n, n]   # src.1, src.n, reg.1, reg.n
+            Y_alt = (c * transpose(c)) / Z_alt
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if tap == 1.0
+                @test err_alt <= YPRIM_RTOL
+            else
+                @test err_alt > 1e3 * YPRIM_RTOL
+            end
+        end
+    end
 end
 
 # Open-delta regulator (open_delta_regulator). OpenDSS does not converge on the
@@ -631,13 +684,13 @@ end
 @testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
     DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
     DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
-    AUTOTRANSFORMER_DROP_RTOL = 0.05  # observed difference of 3.8 % (#559)
     cases = (
         ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
         ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
         # lv.1 of the Yd deck is earthed, so lv.2 and lv.3 carry line voltages.
         ("pf_yd_xfmr", _net_yd_xfmr, ["lv.2", "lv.3"], DROP_RTOL),
-        ("pf_autotransformer", _net_autotransformer, ["reg.1"], AUTOTRANSFORMER_DROP_RTOL),
+        # Agrees to 1.0e-4 of the change at every tap from 0.95 to 1.10 (#559).
+        ("pf_autotransformer", _net_autotransformer, ["reg.1"], DROP_RTOL),
     )
     for (deck, build, nodes, rel) in cases
         path = joinpath(_PF_CMP_DIR, deck * ".dss")

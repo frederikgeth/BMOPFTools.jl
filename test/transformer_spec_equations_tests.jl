@@ -219,7 +219,8 @@ end
             Vto = _spec_v(r, "t", "p") - _spec_v(r, "t", "n")
             Jfr = _spec_i(r, "tx", "fr", 1); Jto = _spec_i(r, "tx", "to", 1)
             @test abs(ne * Jfr + Jto) < 1e-8 * abs(Jto)
-            @test abs(Vfr - ne * Vto - (zfr + ne^2 * zto) * Jfr) < 1e-8 * abs(Vfr)
+            # The source-referred series impedance does not depend on the tap.
+            @test abs(Vfr - ne * Vto - (zfr + zto) * Jfr) < 1e-8 * abs(Vfr)
             @test abs(_spec_v(r, "f", "n") - _spec_v(r, "t", "n")) < 1e-8 * abs(Vfr)
             if zfr == 0 && zto == 0 && rt == "B"
                 @test Vto ≈ a * Vfr rtol=1e-8
@@ -376,7 +377,8 @@ end
                 Vto = _spec_v(r, "reg", string(p)) - _spec_v(r, "reg", string(q))
                 Jfr = _spec_i(r, "od", "fr", m); Jto = _spec_i(r, "od", "to", m)
                 @test abs(ne * Jfr + Jto) < 1e-8 * abs(Jto)
-                @test abs(Vfr - ne * Vto - (zfr * Jfr - ne * zto * Jto)) < 1e-8 * abs(Vfr)
+                # The source-referred series impedance does not depend on the tap.
+                @test abs(Vfr - ne * Vto - (zfr + zto) * Jfr) < 1e-8 * abs(Vfr)
             end
             # Straight-through phase; the neutral is not part of the bank.
             @test abs(_spec_v(r, "src", string(s)) - _spec_v(r, "reg", string(s))) < 1e-5

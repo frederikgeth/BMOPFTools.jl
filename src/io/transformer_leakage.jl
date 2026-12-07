@@ -111,10 +111,10 @@ function _xfmr_leakage_values(x, subtype)
         n0 = yd ? sqrt(3.0)/n : sqrt(3.0)*n
         return ComplexF64[(yd ? t^2 : 1.0) * ((yd ? zf : zt) + np/n0^2 * (yd ? zt : zf))]
     elseif subtype == "single_phase_autotransformer"
-        n = only(_ybus_regulator_ratios(x, subtype))
-        return ComplexF64[zf + n^2 * zt]
+        _ybus_regulator_ratios(x, subtype) # validate the taps
+        return ComplexF64[zf + zt]          # tap-independent (#559)
     elseif subtype == "open_delta_regulator"
-        return ComplexF64[zf + n^2 * zt for n in _ybus_regulator_ratios(x, subtype)]
+        return ComplexF64[zf + zt for _ in _ybus_regulator_ratios(x, subtype)]
     end
     throw(ArgumentError("unknown transformer subtype: $subtype"))
 end

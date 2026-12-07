@@ -731,11 +731,31 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — single-phase autotransformer (Type B regulator)"]
 observable = "complex node voltages"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
-rtol = 5e-4
+rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+id = "regulator-tap-referral"
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["Yprim — single-phase autotransformer against OpenDSS across taps"]
+observable = "primitive admittance matrix of the single-phase regulator at taps 0.95, 1.0, 1.05 and 1.10"
+unit = "S"
+threshold = "1e-6 relative (largest entry difference over the largest entry)"
+fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+question = "How is the series impedance of a step-voltage regulator referred at an off-nominal tap?"
+alternative = "The regulated-winding impedance referred to the source side by n_eff² = 1/tap², as an isolated two-winding transformer with a fixed ratio would be."
+rejects_alternative = true
+controls = ["Yprim — single-phase autotransformer against OpenDSS across taps"]
+alternative_detail = "OpenDSS taps the regulated winding, so its ohms scale with tap² and the source-referred impedance r_from + r_to does not change with the tap. The package agrees within 1.4e-8 at every tap. The alternative agrees at tap 1.0 and is 3.4 % off at 1.05 and 6.4 % at 1.10, which made the regulated magnitude fall 3.8 % less than OpenDSS's from no load to load at tap 1.05 (#559)."
+data_path = "The hand-built regulator record of the power-flow comparison, with its tap set to each value; OpenDSS loads the deck with the same tap. The primitive is compared entry by entry after permuting to OpenDSS's node order."
+shared = "The deck and the hand-built record are written from one specification, so a misreading of the specification would reach both sides."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -745,9 +765,9 @@ testsets = [
 ]
 observable = "complex node voltages, in SI and per unit"
 unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relative on the step-voltage regulator, an observed difference whose cause is open (#559)"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
-rtol = 5e-4
+rtol = 2e-4
 fixtures = [
   "test/data/pf_comparison/pf_autotransformer.dss",
   "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
@@ -759,9 +779,9 @@ test = "test/opf_review_opendss_tests.jl"
 testsets = ["OpenDSS oracle — explicit neutral path past an open-delta bank"]
 observable = "complex node voltages, neutral included, in SI and per unit"
 unit = "V"
-threshold = "1.0 V absolute or 2e-3 relative, whichever is larger"
-atol = 1.0
-rtol = 2e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 fixtures = [
   "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
   "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",

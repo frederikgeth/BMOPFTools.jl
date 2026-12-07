@@ -4,6 +4,16 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Step-voltage regulators (`single_phase_autotransformer`,
+  `open_delta_regulator`) refer their series impedance as OpenDSS does at an
+  off-nominal tap: the source-referred impedance `Z_from + Z_to` does not change
+  with the tap, because the tap scales the regulated winding's ohms by tap².
+  The regulated-winding impedance was previously referred by `n_eff² = 1/tap²`,
+  which left a Type B regulator at tap 1.05 with a 3.8 % smaller no-load-to-load
+  voltage change than OpenDSS. The OPF builder, the `transformer_yprim` export
+  and network Ybus assembly change together; the primitive now agrees with
+  OpenDSS's within 1.4e-8 at taps 0.95 to 1.10, and both regulator comparisons
+  meet the default OpenDSS tolerances (#559).
 - Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
   active and reactive power across every load, generator, IBR and
   voltage-source coil of a solved OPF, and across any terminal pair named as a
