@@ -287,7 +287,14 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
     # without s_max, the OPF lets a generator supply or absorb any reactive
     # power on that coil (issue #560). This applies at every bus; the
     # source-bus degeneracy is the separate W.PRE.SOURCE_BUS_GENERATOR.
-    nlabels = _neutral_labels(net)
+    # Coil counts need the terminal roles. A malformed `terminal_conventions`
+    # block is reported by the conventions check; without usable roles this
+    # screen is not made.
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing && return Dict{String,Any}(
+        "status" => "not_assessed", "reason" => "terminal_roles_unresolved",
+        "n_q_unbounded_generators" => nothing, "generators" => Dict{String,Any}[])
+    nlabels = roles.neutral
     source_buses = Set{String}()
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa Dict || continue
@@ -328,6 +335,7 @@ function _check_generator_reactive_bounds(net::Dict{String,Any},
     end
 
     Dict{String,Any}(
+        "status"                   => "assessed",
         "n_q_unbounded_generators" => length(flagged),
         "generators"               => flagged,
     )

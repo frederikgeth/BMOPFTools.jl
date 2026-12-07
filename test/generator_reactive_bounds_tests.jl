@@ -61,6 +61,7 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         @test f.detail["at_source_bus"] == false
         @test f.detail["suggested_s_max"] == [4000.0]   # max(|0|, |4000|)
         @test f.detail["suggested_fix"] isa String
+        @test r["generator_reactive_bounds"]["status"] == "assessed"
         @test r["generator_reactive_bounds"]["n_q_unbounded_generators"] == 1
 
         # Negative: both q bounds, or s_max, close the gap.
@@ -110,6 +111,20 @@ _gq_gen3(fields...) = Dict{String,Any}("bus" => "b1",
         @test d["code"] == _GQ_CODE
         @test d["detail"]["generator"] == "g0"
         @test collect(d["detail"]["phases"]) == [1]
+    end
+
+    @testset "unresolvable terminal roles: not assessed, not changed" begin
+        net = _gq_net("""
+            "g":{"bus":"b1","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+                 "p_min":[0.0],"p_max":[4000.0],"cost":[0.0]}""")
+        net["terminal_conventions"] = "not an object"
+        findings, r = _gq_run(net)
+        @test isempty(_gq_hits(findings, "g"))
+        @test r["generator_reactive_bounds"]["status"] == "not_assessed"
+        @test r["generator_reactive_bounds"]["n_q_unbounded_generators"] === nothing
+        net′, mf = bound_generator_reactive_power(net)
+        @test !haskey(net′["generator"]["g"], "s_max")
+        @test isempty(mf.entries)
     end
 
     @testset "per-coil rule: coil counts and partial s_max" begin

@@ -205,7 +205,11 @@ function _fix_generator_apparent_power!(net′::Dict{String,Any},
                                         entries::Vector{TransformEntry})
     gens = get(net′, "generator", nothing)
     gens isa AbstractDict || return
-    nlabels = _neutral_labels(net′)
+    # Without resolvable terminal roles (a malformed `terminal_conventions`
+    # block, reported elsewhere) the coil counts are unknown: change nothing.
+    roles = _terminal_roles_or_nothing(net′)
+    roles === nothing && return
+    nlabels = roles.neutral
     for gid in sort!(collect(keys(gens)))
         g = gens[gid]
         g isa AbstractDict || continue
