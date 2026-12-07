@@ -3975,6 +3975,7 @@ include("mcp_execution_tests.jl")
             include("kcl_guard_tests.jl")
             include("opf_optimize_tests.jl")
             include("network_limit_tests.jl")
+            include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
             include("dc_network_tests.jl")
         end
@@ -4126,6 +4127,7 @@ include("mcp_execution_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
+            include("independence_tests.jl")
         end
     end
 

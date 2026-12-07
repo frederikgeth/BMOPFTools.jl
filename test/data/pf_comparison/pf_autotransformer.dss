@@ -24,7 +24,10 @@ Set DefaultBaseFreq=50
 New Circuit.pf_autotransformer basekv=2.4 pu=1.0 angle=0 phases=1 bus1=src.1.0 model=ideal
 
 ! Source neutral earthed.
-New Reactor.g_src bus1=src.4 bus2=src.0 R=0.001 X=0 phases=1
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.g_src bus1=src.4 bus2=src.0 R=1e-7 X=0 phases=1
 
 ! Regulator as a 1:1 two-winding transformer with secondary tap = 1.05.
 New Transformer.reg phases=1 windings=2

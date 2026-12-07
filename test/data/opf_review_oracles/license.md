@@ -12,6 +12,7 @@ itself (see `test/opf_review_opendss_tests.jl`):
 | `pf_delta_gen_1ph.dss` | a single line-to-line generator delivering its setpoint once |
 | `pf_open_delta_neutral.dss` | an explicit ideal neutral jumper past an open-delta regulator bank, feeding an unearthed downstream neutral |
 | `pf_open_delta_neutral_jumper.dss` | the same with a 0.5 Ω jumper, which the regulator model must not short out |
+| `pf_cable_charging.dss` | the charging current of an 11 kV cable with a full nodal capacitance matrix (#555) |
 
 Not derived from utility data. They are kept apart from
 `test/data/pf_comparison/`, whose decks are also swept by the `from_dss`
