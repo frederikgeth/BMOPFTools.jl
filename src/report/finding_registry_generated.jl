@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "27eceb1355ed8ca9ed3c9fd7ce82f2026d0d4327544fff06ac13b9fde4e68137"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "8de74f822be97b0eea1946523891d9d26ccc260e9ac2ddf80f4e567acae0d423"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -1917,7 +1917,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="INT",
         section_title="structural integrity",
-        meaning="An IBR whose active `volt_watt` law selects `p_ref = \"P_MAX\"` or `\"P_AVAILABLE\"` declares no `p_max` or `p_avail`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. Not raised for a `THREE_LEG` device (no droop) or a profile that also declares a power factor (`E.INT.CONTROL_PROFILE_CONFLICT`).",
+        meaning="An IBR whose active `volt_watt` law selects a base the IBR does not declare: `s_max` for `p_ref = \"S_MAX\"` (the default, including an empty `s_max`), `p_max` for `\"P_MAX\"`, `p_avail` for `\"P_AVAILABLE\"`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. A curve the builder does not act on is not checked: a `THREE_LEG` device (no droop), a profile that also declares a power factor (`E.INT.CONTROL_PROFILE_CONFLICT`), or a curve with an unsupported shape or option (`E.INT.VOLT_WATT_SHAPE`, `E.INT.DROOP_UNSUPPORTED`).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

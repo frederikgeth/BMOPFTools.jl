@@ -50,7 +50,22 @@ _vw_hits(f, code) = filter(x -> x.code == code, f)
         h = only(_vw_hits(f, "E.INT.VOLT_WATT_BASE_MISSING"))
         @test h.detail["p_ref"] == "P_AVAILABLE" && h.detail["missing_field"] == "p_avail"
 
-        # Negative: the selected base is declared, or the base is S_MAX.
+        # S_MAX (the default) with an empty s_max: the cap is P ≤ 0 on every coil.
+        net = _vw_net(p_ref="S_MAX", p_max=fill(3000.0, 3))
+        net["ibr"]["pv"]["s_max"] = Float64[]
+        h = only(_vw_hits(_vw_integrity(net), "E.INT.VOLT_WATT_BASE_MISSING"))
+        @test h.detail["p_ref"] == "S_MAX" && h.detail["missing_field"] == "s_max"
+        delete!(net["control_profile"]["cp"]["volt_watt"], "p_ref")     # default
+        @test only(_vw_hits(_vw_integrity(net), "E.INT.VOLT_WATT_BASE_MISSING")).detail["p_ref"] == "S_MAX"
+        # A curve the builder skips (unsupported p_unit) is not checked here;
+        # E.INT.DROOP_UNSUPPORTED owns it.
+        net = _vw_net(p_ref="P_MAX", p_avail=6000.0)
+        net["control_profile"]["cp"]["volt_watt"]["p_unit"] = "W"
+        f = _vw_integrity(net)
+        @test isempty(_vw_hits(f, "E.INT.VOLT_WATT_BASE_MISSING"))
+        @test !isempty(_vw_hits(f, "E.INT.DROOP_UNSUPPORTED"))
+
+        # Negative: the selected base is declared.
         @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_MAX", p_max=fill(5000.0, 3))),
                                "E.INT.VOLT_WATT_BASE_MISSING"))
         @test isempty(_vw_hits(_vw_integrity(_vw_net(p_ref="P_AVAILABLE", p_avail=6000.0)),

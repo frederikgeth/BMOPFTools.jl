@@ -809,38 +809,45 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
     end
 end
 
-# A device whose active Volt-watt law selects a base (`p_ref = "P_MAX"` or
-# `"P_AVAILABLE"`) that the device does not declare gets a zero base in the
-# builder and in solution_check (`_ibr_droop_base`): the cap is P ≤ 0 and the
-# device cannot generate. Report it as an error, since the model is then not
-# what the data intends. Only laws the builder acts on are checked: a
-# THREE_LEG device carries no droop, and a profile that also declares a power
-# factor is E.INT.CONTROL_PROFILE_CONFLICT.
+# A device whose active Volt-watt law selects a base the device does not
+# declare (`s_max` for `S_MAX`, the default; `p_max` for `P_MAX`; `p_avail` for
+# `P_AVAILABLE`) gets a zero base in the builder and in solution_check
+# (`_ibr_droop_base`): the cap is P ≤ 0 and the device cannot generate. Report
+# it as an error, since the model is then not what the data intends. Whether
+# the curve is active is decided by the builder's own resolvers
+# (`_ibr_active_laws`, `_volt_watt_spec`): a THREE_LEG device carries no droop,
+# a power factor drops the curves (E.INT.CONTROL_PROFILE_CONFLICT), and a curve
+# with an unsupported shape or option is skipped (E.INT.VOLT_WATT_SHAPE,
+# E.INT.DROOP_UNSUPPORTED), so none of these is checked here.
 function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profiles)
     cp_id = get(inv, "control_profile", nothing)
-    cp_id isa AbstractString || return false
-    cp = get(profiles, cp_id, nothing)
-    cp isa Dict || return false
-    vw = get(cp, "volt_watt", nothing)
-    vw isa Dict || return false
-    get(cp, "power_factor", nothing) isa Dict && return false
-    get(inv, "topology", "FOUR_LEG") == "THREE_LEG" && return false
-    ref = get(vw, "p_ref", "S_MAX")
-    field = ref == "P_MAX" ? "p_max" : ref == "P_AVAILABLE" ? "p_avail" : nothing
-    field === nothing && return false
+    cp_id isa AbstractString || return nothing
+    profiles isa AbstractDict || return nothing
+    spec = try
+        laws = _ibr_active_laws(inv, profiles)
+        laws.volt_watt === nothing ? nothing : first(_volt_watt_spec(laws.volt_watt))
+    catch e
+        # Malformed values are reported by their own shape and type checks.
+        e isa Union{ArgumentError,MethodError,InexactError} || rethrow()
+        nothing
+    end
+    spec === nothing && return nothing
+    ref = String(spec.ref)
+    field = ref == "S_MAX" ? "s_max" : ref == "P_MAX" ? "p_max" : "p_avail"
     value = get(inv, field, nothing)
-    declared = field == "p_avail" ? (value isa Real && !(value isa Bool)) :
-        (value isa Real && !(value isa Bool)) || (value isa AbstractVector && !isempty(value))
-    declared && return false
+    number(x) = x isa Real && !(x isa Bool)
+    declared = field == "p_avail" ? number(value) :
+        number(value) || (value isa AbstractVector && !isempty(value))
+    declared && return nothing
     hint = field == "p_max" ? " Declare p_max, or derive it from p_avail or s_max with augment_case." :
-        " Declare p_avail."
+        " Declare $field."
     push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_MISSING", :integrity, :ibr, id,
         "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
         "\"$ref\", but the IBR declares no $field: the Volt-watt base is zero and the " *
         "cap is P ≤ 0." * hint,
         Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
-                         "p_ref" => String(ref), "missing_field" => field)))
-    true
+                         "p_ref" => ref, "missing_field" => field)))
+    nothing
 end
 
 # Reject option values outside the subset the OPF builder currently supports, so

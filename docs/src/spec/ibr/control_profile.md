@@ -222,9 +222,11 @@ aggregation has no effect.
   factor and drops both curves, the Volt-Watt cap included, with a warning.
   The combination of `power_factor` and `volt_watt`, which this page allows, is
   therefore not available.
-- A device whose active Volt-Watt law selects `P_MAX` or `P_AVAILABLE`
-  without declaring `p_max` or `p_avail` is reported as an error by the
-  integrity check (`E.INT.VOLT_WATT_BASE_MISSING`, one per device). If the
+- A device whose active Volt-Watt law selects a base it does not declare
+  (`s_max` for `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`) is
+  reported as an error by the integrity check
+  (`E.INT.VOLT_WATT_BASE_MISSING`, one per device). A curve the builder skips
+  is not checked. If the
   model is built anyway, the base is zero, that is $P\le0$, in the builder and
   in `solution_check` alike. Augmentation can supply a missing `p_max` (from
   `p_avail` or `s_max`); it does not supply `p_avail`.
