@@ -1104,6 +1104,7 @@ test = "test/marginal_price_tests.jl"
 testsets = [
   "decomposition into energy, loss and limit parts",
   "decomposition: loss and demand response are separate parts",
+  "decomposition: the energy split needs a closed inventory",
   "decomposition: DC network, held DC source, free tap, control law",
 ]
 observable = "energy and loss parts of the port prices against the prices of a second solve with the generator fixed at the dispatch found and the voltage limit removed; the loss and demand parts against the closed-form marginal loss of a feeder with a constant-impedance load; the loss part at a DC load; the sum of the parts against the price"

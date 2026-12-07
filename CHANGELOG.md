@@ -29,7 +29,10 @@ Initial General release candidate. Registration has not yet been requested.
   `:other` parts
   that sum to it, by the response of the network to a withdrawal with the
   dispatch held; the parts of the published 15-bus case agree with the paper's
-  decomposition. New code `W.PRICE.DECOMPOSITION_INDETERMINATE`. The prices reproduce the published 15-bus case of Papavasiliou
+  decomposition. The energy, loss and demand parts are given only when the
+  solved objective is the generation cost, the sources share one tariff, and
+  an inventory of losses and consumption accounts for the objective part;
+  otherwise that part is given whole as `:objective`. New code `W.PRICE.DECOMPOSITION_INDETERMINATE`. The prices reproduce the published 15-bus case of Papavasiliou
   (2018), with and without a binding line limit, to the last printed digit.
 - Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
   every load as `LoadComponent` values, each with its terminal pair, nominal

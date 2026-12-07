@@ -578,6 +578,57 @@ end
         end
     end
 
+    @testset "decomposition: the energy split needs a closed inventory" begin
+        # A standalone shunt conductance in place of the load. The package's
+        # loss total does not count what a shunt draws, so the line loss rises
+        # by 95 W per kW withdrawn and the shunt draws 95 W less.
+        vs, resistance, conductance = 1000.0, 0.5, 0.1
+        v = vs / (1 + resistance * conductance)
+        marginal_loss = 2 * (vs - v) / (v * (1 + resistance * conductance))
+        net = _price_two_bus(; vs, resistance, p0=0.0)
+        net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}("bus" => "bus1",
+            "terminal_map" => ["1"], "G_1_1" => conductance, "B_1_1" => 0.0))
+        for per_unit in (false, true)
+            ctx = _price_solve(net; per_unit)
+            report = opf_marginal_prices(ctx; decompose=true,
+                                         ports=[("bus1", "1", "n")])
+            @test report.decomposition["energy_split"]
+            parts = _price_port(report, :probe, "bus1:1-n").components
+            @test real(parts[:energy]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(parts[:loss]) ≈ _PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+            @test real(parts[:demand]) ≈ -_PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+        end
+
+        # A lossless DC feeder whose voltage-controlling converter has a cost.
+        # Its active power is fixed by the DC voltage control, not held, so it
+        # moves with a DC withdrawal and its cost enters the price. No loss
+        # exists to explain the difference from the tariff, and none is named.
+        net = _price_dc_feeder(800.0, 0.0, 20_000.0)
+        net["ibr"]["vsc"]["cost"] = [0.10]
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(net; per_unit); decompose=true)
+            @test report.decomposition["status"] == "assessed"
+            @test !report.decomposition["energy_split"]
+            @test report.decomposition["inventory_mismatch"] > 0.05
+            load = _price_port(report, :dc_load, "dl")
+            @test load.active_price ≈ _PRICE_SOURCE_COST - 0.10 rtol=PRICE_RTOL_SOLVE
+            @test real(load.components[:objective]) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+            @test !haskey(load.components, :loss)
+            @test !haskey(load.components, :energy)
+        end
+
+        # Zero tariffs: the split is assessed and every documented key is there.
+        net = _price_two_bus()
+        net["voltage_source"]["vs"]["cost"] = [0.0]
+        report = opf_marginal_prices(_price_solve(net); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["reference_energy_price"] == 0.0
+        parts = _price_port(report, :load, "ld1").components
+        @test Set(keys(parts)) == Set((:energy, :loss, :demand, :voltage,
+                                       :congestion, :device, :other))
+        @test all(part -> abs(part) ≤ PRICE_ATOL, values(parts))
+    end
+
     @testset "decomposition: the energy tariff is that of the solved objective" begin
         # A staged caller minimizes twice the registered cost. The objective is
         # then not the generation cost, and no energy tariff is assigned.
@@ -640,10 +691,25 @@ end
         report = opf_marginal_prices(ctx; decompose=true)
         @test report.decomposition["status"] == "indeterminate"
         @test occursin("not unique", report.decomposition["reason"])
-        @test report.decomposition["rank"] == report.decomposition["n_variables"] - 1
         @test "W.PRICE.DECOMPOSITION_INDETERMINATE" in _price_codes(report)
         @test isempty(_price_port(report, :load, "ld1").components)
         @test _price_port(report, :load, "ld1").active_price > _PRICE_SOURCE_COST
+
+        # The same variable fixed by an equation written in small numbers is
+        # determined, in SI and in per unit: the system is scaled before its
+        # rank is taken.
+        for per_unit in (false, true)
+            ctx = build_opf_model(_price_two_bus(); add_objective=false, per_unit)
+            model = BMOPFTools.opf_model(ctx)
+            JuMP.set_silent(model)
+            z = JuMP.@variable(model, base_name="auxiliary")
+            JuMP.@constraint(model, 1e-11 * z == 0)
+            JuMP.@objective(model, Min, BMOPFTools.generation_cost(ctx) + z^2)
+            optimize_opf!(ctx)
+            report = opf_marginal_prices(ctx; decompose=true)
+            @test report.decomposition["status"] == "assessed"
+            @test report.decomposition["rank"] == report.decomposition["n_variables"]
+        end
     end
 
     @testset "decomposition: an inverter current limit is a device limit" begin

@@ -2649,9 +2649,10 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
 - `components` — the parts of the price when a decomposition was requested and
   succeeded, otherwise empty. The real part of an entry is its share of
   `active_price` and the imaginary part its share of `reactive_price`. The keys
-  are `:energy`, `:loss` and `:demand` (or `:objective` when there is no
-  single energy tariff), `:voltage`, `:congestion`, `:device`, and `:other`;
-  the entries sum to the price.
+  are `:energy`, `:loss` and `:demand` (or `:objective` when the energy split
+  is not made), `:voltage`, `:congestion`, `:device`, and `:other`. Every key
+  is present, zero-valued where nothing contributes, and the entries sum to
+  the price.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -2758,12 +2759,18 @@ With `decompose=true` each port price is split into the part owed to the
 objective and one part per kind of active limit: `:voltage` (bus voltage
 limits), `:congestion` (line, switch, transformer and DC-branch limits),
 `:device` (generator, IBR, source and tap limits, an inverter's current limit
-included) and `:other`. When the solved objective is the generation cost and
-every voltage-source coil has the same tariff in physical units, the objective
-part is given as `:energy` (the tariff), `:loss` (the tariff times the change
-in network losses) and `:demand` (the tariff times the change in what the
-voltage-dependent loads draw); otherwise as `:objective`. `:loss` and `:demand`
-can cancel. The parts sum to the price.
+included) and `:other`. The parts sum to the price.
+
+The objective part is given as `:energy` (the tariff), `:loss` (the tariff
+times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
+the change in what the loads and the standalone shunts draw) only when that
+split can be justified: the solved objective is the generation cost itself,
+every voltage-source coil has the same tariff in physical units, and the
+inventory closes, meaning that at every node the objective part equals the
+tariff plus the loss and demand shares. It does not close when a priced power
+moves under the holds, such as the cost of a converter that controls its DC
+voltage. Otherwise the objective part is given whole as `:objective`.
+`decomposition["energy_split"]` says which. `:loss` and `:demand` can cancel.
 
 A part is the multiplier of its source times the response of the network to a
 marginal withdrawal at the port **with the dispatch held**: every generator and
@@ -2780,8 +2787,9 @@ sparse solves per model. It is `"indeterminate"`, with
 `W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
 minimization, the model has a constraint it cannot differentiate or a legacy
 nonlinear constraint, the duals do not satisfy stationarity, or the equations
-and the held quantities do not determine every free variable, which is checked
-from the numerical rank of the system. The prices themselves are unaffected,
+and the held quantities do not determine every free variable, which is decided
+from the numerical rank of the system after its rows are scaled, in the
+model's working coordinates. The prices themselves are unaffected,
 and `decomposition["price_status"]` repeats their status.
 
 # Applicability

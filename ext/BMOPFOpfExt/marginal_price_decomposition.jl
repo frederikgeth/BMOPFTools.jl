@@ -184,6 +184,11 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         end
         MOI.Nonlinear.set_objective(nlp,
             JuMP.moi_function(JuMP.objective_function(model)))
+        # The package's own loss total, as one more row to differentiate.
+        if energy_price !== nothing
+            MOI.Nonlinear.add_constraint(nlp, JuMP.moi_function(
+                1.0 * BMOPFTools.opf_total_loss(ctx)), MOI.EqualTo(0.0))
+        end
     catch err
         _rethrow_fatal(err)
         return _failed_decomposition(
@@ -200,7 +205,7 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         gradient = zeros(n)
         MOI.eval_objective_gradient(evaluator, gradient, x)
         sparse(first.(structure), last.(structure), values,
-               length(constraints), n), gradient
+               length(constraints) + (energy_price !== nothing), n), gradient
     catch err
         _rethrow_fatal(err)
         return _failed_decomposition(
@@ -244,7 +249,8 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
     end
 
     scale = max(1.0, norm(gradient, Inf), norm(multipliers, Inf))
-    stationarity = norm((gradient .- by_row * multipliers .- bound_total)[free], Inf)
+    stationarity = norm((gradient .- by_row[:, 1:length(constraints)] * multipliers .-
+                         bound_total)[free], Inf)
     diagnostics = Dict{String,Any}("n_variables" => length(free),
         "stationarity_residual" => stationarity)
     stationarity <= tolerance * scale || return _failed_decomposition(
@@ -271,8 +277,17 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
         push!(hold, ([column(taps[key])], [1.0]))
         push!(hold_labels, "tap/$(key isa Tuple ? join(key, "/") : key)")
     end
-    # What the voltage-dependent loads draw, priced at the energy tariff.
+    # An inventory of where the power the sources supply can go, each priced
+    # at the energy tariff: the package's loss total, and what the loads and the
+    # standalone shunts draw. Whether it is complete is checked below.
     if energy_price !== nothing
+        per_watt = energy_price / 1000.0
+        loss = source!(:loss)
+        loss_row = length(constraints) + 1
+        loss_watts = BMOPFTools.opf_physical_scale(ctx, :W)
+        for k in SparseArrays.nzrange(by_row, loss_row)
+            loss[row_columns[k]] += per_watt * loss_watts * row_values[k]
+        end
         demand = source!(:demand)
         for port in ports
             port.kind in (:load, :dc_load) || continue
@@ -281,7 +296,26 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
                 BMOPFTools.opf_physical_scale(ctx, :W; bus=port.bus)
             columns, values = first(_hold_rows(ctx, port, column))
             for (c, v) in zip(columns, values)
-                demand[c] += energy_price / 1000.0 * watts * v
+                demand[c] += per_watt * watts * v
+            end
+        end
+        # A shunt conductance draws Σ G_ij (vr_i vr_j + vi_i vi_j). A shunt that
+        # stands for a transformer core is already in the loss total.
+        vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
+        core = BMOPFTools._core_shunt_owners(ctx.net)
+        for (id, shunt) in get(ctx.net, "shunt", Dict())
+            shunt isa Dict && !haskey(core, string(id)) || continue
+            conductance = _pkm(shunt, "G_")
+            conductance === nothing && continue
+            bus = String(get(shunt, "bus", ""))
+            terminals = string.(get(shunt, "terminal_map", String[]))
+            watts = BMOPFTools.opf_physical_scale(ctx, :W; bus=bus)
+            for (i, ti) in enumerate(terminals), (j, tj) in enumerate(terminals)
+                weight = per_watt * watts * (conductance[i, j] + conductance[j, i])
+                iszero(weight) && continue
+                haskey(vr, (bus, ti)) && haskey(vr, (bus, tj)) || continue
+                demand[column(vr[(bus, ti)])] += weight * JuMP.value(vr[(bus, tj)])
+                demand[column(vi[(bus, ti)])] += weight * JuMP.value(vi[(bus, tj)])
             end
         end
     end
@@ -301,6 +335,17 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
     diagnostics["n_equality_rows"] = n_equations
     diagnostics["n_hold_candidates"] = length(hold)
     system = hcat(by_row[free, equality_rows], hold_columns)
+    # Scale every equation and held quantity to unit size, so that a row
+    # written in small numbers is not mistaken for a dependent one.
+    column_scale = ones(size(system, 2))
+    system_rows = SparseArrays.nonzeros(system)
+    for j in 1:size(system, 2)
+        entries = SparseArrays.nzrange(system, j)
+        isempty(entries) && continue
+        largest = maximum(abs, @view system_rows[entries])
+        largest > 0 && (column_scale[j] = 1 / largest)
+    end
+    system = system * LinearAlgebra.Diagonal(column_scale)
     dropped = String[]
     factorization = try
         if size(system, 2) > size(system, 1)
@@ -318,6 +363,7 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
                     diagnostics)
             dropped = hold_labels[setdiff(1:length(hold), kept[n_equations+1:end] .- n_equations)]
             system = system[:, kept]
+            column_scale = column_scale[kept]
         end
         LinearAlgebra.qr(system)
     catch err
@@ -335,22 +381,27 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
     diagnostics["rank"] = numerical_rank
     diagnostics["pivot_ratio"] = isempty(pivots) ? 0.0 :
         minimum(pivots) / maximum(pivots)
-    (size(system, 2) == length(free) && numerical_rank == length(free)) ||
-        return _failed_decomposition(
-            "a degree of freedom of the model is neither determined by its " *
-            "equations nor held, so the response to a withdrawal is not unique",
-            diagnostics)
+    size(system, 2) < length(free) && return _failed_decomposition(
+        "the model has more free variables than equations and held " *
+        "quantities, so the response to a withdrawal is not unique",
+        diagnostics)
+    numerical_rank == length(free) || return _failed_decomposition(
+        "the equations and held quantities are numerically rank deficient in " *
+        "the working coordinates (rank $numerical_rank of $(length(free))), " *
+        "so a unique response to a withdrawal is not established",
+        diagnostics)
 
     # ── One solve per source ────────────────────────────────────────────────
     solutions = Dict{Symbol,Vector{Float64}}()
     max_residual = 0.0
     for (group, source) in sources
-        any(!iszero, source) || continue
+        # The objective part is always reported, as zero when nothing is priced.
+        group == :objective || any(!iszero, source) || continue
         rhs = source[free]
-        solution = factorization \ rhs
-        residual = norm(system * solution .- rhs, Inf)
+        scaled = factorization \ rhs
+        residual = norm(system * scaled .- rhs, Inf)
         max_residual = max(max_residual, residual)
-        solutions[group] = solution
+        solutions[group] = column_scale .* scaled
     end
     diagnostics["max_residual"] = max_residual
     max_residual <= tolerance * scale || return _failed_decomposition(
@@ -379,8 +430,8 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
             dc[group][(String(key[1]), String(key[2]))] = solution[position[row]]
         end
     end
-    # `:demand` is a share of the objective part, not a part beside it.
-    summed = [group for group in keys(solutions) if group != :demand]
+    # `:loss` and `:demand` are shares of the objective part, not parts beside it.
+    summed = [group for group in keys(solutions) if group ∉ (:loss, :demand)]
     for key in keys(kcl_dc)
         row = get(ctx.objects,
             BMOPFTools.OpfModelKey(:constraint, :kcl_dc, key), nothing)
@@ -400,6 +451,54 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
     diagnostics["sum_mismatch"] = sum_mismatch
     sum_mismatch <= tolerance * scale || return _failed_decomposition(
         "the parts do not sum to the KCL duals", diagnostics)
+
+    # ── Does the inventory account for the whole objective part? ────────────
+    # If the sources supply only the withdrawal, the losses and the listed
+    # consumption, then at every node the objective part less the loss and
+    # demand shares is the tariff on a withdrawal to earth: conj(μ/V) equal to
+    # the tariff, with no reactive part. A priced power that moves under the
+    # holds, such as the cost of a voltage-controlling converter, or a
+    # consumption the inventory does not list, breaks that, and the objective
+    # part is then left whole.
+    if energy_price !== nothing
+        share(table, group, node, zero_value) =
+            haskey(table, group) ? get(table[group], node, zero_value) : zero_value
+        worst = 0.0
+        for (bus, terminals) in ctx.bus_terminals
+            largest = maximum((abs(complex(JuMP.value(ctx.vars[:vr][(bus, t)]),
+                JuMP.value(ctx.vars[:vi][(bus, t)]))) for t in terminals); init=0.0)
+            watts = BMOPFTools.opf_physical_scale(ctx, :W; bus=bus)
+            for t in terminals
+                v = complex(JuMP.value(ctx.vars[:vr][(bus, t)]),
+                            JuMP.value(ctx.vars[:vi][(bus, t)]))
+                abs(v) > 0.1 * largest > 0 || continue
+                node = (bus, t)
+                rest = share(ac, :objective, node, zero(ComplexF64)) -
+                       share(ac, :loss, node, zero(ComplexF64)) -
+                       share(ac, :demand, node, zero(ComplexF64))
+                worst = max(worst, abs(1000.0 * conj(rest / v) / watts - energy_price))
+            end
+        end
+        v_dc = get(ctx.vars, :v_dc, Dict())
+        for key in keys(v_dc)
+            node = (String(key[1]), String(key[2]))
+            haskey(get(dc, :objective, Dict()), node) || continue
+            v = JuMP.value(v_dc[key])
+            largest = maximum((abs(JuMP.value(v_dc[k])) for k in keys(v_dc)
+                               if k[1] == key[1]); init=0.0)
+            abs(v) > 0.1 * largest > 0 || continue
+            watts = BMOPFTools.opf_dc_coordinate_bases(ctx, node[1]).power
+            rest = share(dc, :objective, node, 0.0) - share(dc, :loss, node, 0.0) -
+                   share(dc, :demand, node, 0.0)
+            worst = max(worst, abs(1000.0 * rest / v / watts - energy_price))
+        end
+        diagnostics["inventory_mismatch"] = worst
+        diagnostics["energy_split"] =
+            worst <= 1e-6 * max(abs(energy_price), 1e-9) + 1000.0 * tolerance * scale /
+                     BMOPFTools.opf_physical_scale(ctx, :W)
+    else
+        diagnostics["energy_split"] = false
+    end
     return _PriceDecomposition(:assessed, "", ac, dc, diagnostics)
 end
 

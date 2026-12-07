@@ -226,7 +226,10 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     parts = decompose ? _price_decomposition(ctx;
         tolerance=Float64(decomposition_tolerance), energy_price) : nothing
     decomposed = parts !== nothing && parts.status == :assessed
-    decomposed || (energy_price = nothing)
+    # No tariff is used when the inventory of losses and consumption does not
+    # account for the objective part: the objective part is then left whole.
+    (decomposed && get(parts.diagnostics, "energy_split", false)) ||
+        (energy_price = nothing)
     decomposition = copy(_NO_DECOMPOSITION)
     if parts !== nothing
         decomposition = Dict{String,Any}("status" => string(parts.status),
@@ -245,16 +248,17 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         decomposed || return result
         part(nodes) = complex(to_price(get(nodes, (bus, t_from), zero_value) -
             (t_to === nothing ? zero_value : get(nodes, (bus, t_to), zero_value))))
+        share(group) = haskey(table, group) ? part(table[group]) : zero(ComplexF64)
         for (group, nodes) in table
-            group == :demand && continue
+            group in (:loss, :demand) && continue
             if group == :objective && energy_price !== nothing
-                # The sources supply the withdrawal itself, the change in what
-                # the voltage-dependent loads draw, and the change in losses.
-                demand = haskey(table, :demand) ? part(table[:demand]) :
-                         zero(ComplexF64)
-                result[:energy] = complex(energy_price)
-                result[:demand] = demand
-                result[:loss] = part(nodes) - energy_price - demand
+                # The sources supply the withdrawal itself, the change in
+                # losses, and the change in what loads and shunts draw. The
+                # inventory was checked to close, so the energy share is the
+                # tariff to within the decomposition tolerance.
+                result[:loss] = share(:loss)
+                result[:demand] = share(:demand)
+                result[:energy] = part(nodes) - result[:loss] - result[:demand]
             else
                 result[group] = part(nodes)
             end

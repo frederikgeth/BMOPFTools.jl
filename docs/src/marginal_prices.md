@@ -24,27 +24,46 @@ Both are handled by pricing power on a terminal pair, called a port here.
 
 ## The port price
 
-Let ``\mu_k`` be the complex dual of the real and imaginary KCL rows at
-terminal ``k`` of a bus, and ``U_k`` the terminal voltage. The price of active
-and reactive power withdrawn across the port between terminals ``a`` and ``b``
-is
+### Where the formula comes from
+
+Each terminal ``k`` of a bus has two KCL rows, for the real and the imaginary
+part of the current. Each row says that the currents into the terminal sum to
+zero. Write ``\mu_k`` for the complex number made of their two duals. For a
+minimization, ``\mu_k`` is what the objective gains per ampere drawn out of the
+terminal by something the model does not contain.
+
+Now add such a thing: a small constant-power withdrawal ``dS = dP + j\,dQ``
+across the port between terminals ``a`` and ``b``, at the solved port voltage
+``U_{ab} = U_a - U_b``. To draw ``dS`` it must carry the current
+
+```math
+dI = \left(\frac{dS}{U_{ab}}\right)^{*}
+```
+
+out of terminal ``a`` and back into terminal ``b``. The objective therefore
+changes by the real inner product of ``\mu_a - \mu_b`` with ``dI``: one dual
+with a plus sign for the current leaving ``a``, the other with a minus sign for
+the current returning to ``b``. Collecting the factors of ``dP`` and ``dQ``
+gives the price of active and reactive power across the port,
 
 ```math
 \pi_P + j\,\pi_Q = \left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
 ```
 
-Earth has ``\mu = 0`` and ``U = 0``, so a port to earth is the per-phase nodal
-price of a three-wire model. A phase-to-neutral port, a phase-to-phase port and
-each coil of a delta device are the same expression with different terminals.
+The difference of duals is the two terminals, the conjugate is the one in
+``dI``, and the sign is that of a withdrawal. Earth has ``\mu = 0`` and
+``U = 0``, so a port to earth is the per-phase nodal price of a three-wire
+model. A phase-to-neutral port, a phase-to-phase port and each coil of a delta
+device are the same expression with different terminals.
 
-For a load, the expression is the stationarity condition of the coil current,
-so it equals the dual of the load's own `P = Re(U I*)` row.
+For a load, the expression is also the stationarity condition of the coil
+current, so it equals the dual of the load's own `P = Re(U I*)` row.
 `opf_marginal_prices` checks that agreement for AC and DC loads and reports the
 largest mismatch. The same is not true of a generator or an IBR: its cost is
 written on the same current, and a current limit acts on it too, so the dual of
 its power row is not its port price.
 
-Three consequences are worth knowing before reading a report:
+### What to expect
 
 - **Phases differ.** In an unbalanced feeder the three phase-to-neutral prices
   at one bus are different numbers, and one of them can be negative.
@@ -96,11 +115,13 @@ For a load, two different questions have two different answers:
 - `nominal_active_price` and `nominal_reactive_price` are the price of the
   load's **nominal demand**: what raising `p_nom` or `q_nom` by one unit costs.
 
-For a constant-power load they are the same number. A voltage-dependent load
-(constant impedance, constant current, ZIP, exponential) draws only a share of
-its nominal power at the solved voltage, and its nominal-demand price is the
-delivered-power price times that share. Below nominal voltage it is the
-smaller of the two in magnitude.
+The rule that links them is one multiplication: the nominal-demand price is
+the delivered-power price times the load law's factor at the solved voltage,
+the power the load draws per unit of its nominal power. For a constant-power
+load the factor is one and the two prices are the same number. For a
+constant-impedance load at 95 % of nominal voltage it is 0.95² ≈ 0.90. The
+factor can exceed one, below nominal voltage for a load whose exponent is
+negative, and above nominal voltage for one whose exponent is positive.
 
 ## DC network ports
 
@@ -113,50 +134,120 @@ with real quantities. These ports appear with `component_type` `:dc_load`,
 
 ## Decomposing a price
 
+### Two different questions
+
+The **price** answers: what does the objective gain if the withdrawal grows
+and the OPF is solved again? Everything the optimizer controls is free to
+respond. The price is a property of the optimum and involves no convention.
+
+The **parts** of a price answer a narrower question: with the dispatch held
+where the optimizer left it, which source or limit accounts for how much of
+that price? Holding the dispatch turns the model into a power flow whose
+response to the withdrawal is fixed by the network, and each part is one
+multiplier times that response. The parts sum to the price exactly. How the
+total is shared among them depends on what is held.
+
 ```julia
 report = opf_marginal_prices(ctx; decompose=true)
 port = first(report.port_prices)
-port.components          # Dict: :energy, :loss, :voltage, :congestion, :device, :other
+port.components   # Dict: :energy, :loss, :demand, :voltage, :congestion, :device, :other
 ```
 
-With `decompose=true` every price is split into parts that sum to it. The real
-part of an entry is its share of the active price, the imaginary part its
-share of the reactive price.
+The real part of an entry is its share of the active price, the imaginary part
+its share of the reactive price. In the one-call form, ask for it with
+`marginal_prices=:decomposed`.
+
+### What is held
+
+Every generator and IBR coil keeps its active and reactive power, every DC
+source its power, every free tap its position, and the voltage sources
+balance. A quantity that an equation of the model already determines is not
+held as well; `report.decomposition["dropped_holds"]` lists those. Such a
+quantity can still move. The reactive power of an IBR on a Volt-var curve
+follows the voltage. The active power of a converter that controls its DC
+voltage follows the DC load.
+
+This is a held-dispatch convention. Papavasiliou (2018), Section III-A,
+Proposition 3.1, derives the price as a sum of such terms by treating the
+power-flow equations as an implicit function of the injections, and compares
+that decomposition with two others. With several devices that balance the
+network, the attribution depends on the response prescribed for each. Hanif et
+al. (2018) give a related decomposition for multiphase networks with wye and
+delta connections, on a linear approximation of the power flow.
+
+### The parts
 
 | Part | Source |
 |---|---|
 | `:energy` | The tariff shared by the voltage sources: the withdrawal itself. |
-| `:loss` | The tariff times the change in network losses. |
-| `:demand` | The tariff times the change in what the voltage-dependent loads draw as the voltage moves. Zero when every load is constant power. |
+| `:loss` | The tariff times the change in the package's loss total ([`opf_total_loss`](@ref): lines, transformers, DC branches). |
+| `:demand` | The tariff times the change in what the loads and the standalone shunts draw as the voltage moves. Zero when every load is constant power and there is no shunt conductance. |
 | `:voltage` | Active bus voltage limits. |
 | `:congestion` | Active line, switch, transformer and DC-branch limits. |
-| `:device` | Active generator, IBR, source and tap limits that are not held (see below). |
+| `:device` | Active generator, IBR, source and tap limits that are not held. |
 | `:other` | Active limits the engine does not classify, such as constraints added by a hook. |
 
-`:energy`, `:loss` and `:demand` are the objective part, split by where the
-power that the sources supply goes. The split needs one tariff: when the
-solved objective is not the generation cost, or the voltage sources do not
-share one cost in physical units, the three are given together as
-`:objective`.
+`:energy`, `:loss` and `:demand` split the part owed to the objective by where
+the power that the sources supply goes. That split is made only when it can be
+justified, and otherwise the three are given together as `:objective`:
 
-`:loss` and `:demand` can cancel. On a feeder whose load is a constant
-impedance, a withdrawal lowers the voltage, the line loss rises, and the
-impedance draws less by the same amount: the price is the tariff, with a
-positive `:loss` and an equal negative `:demand`.
+- the solved objective must be the generation cost itself;
+- the voltage sources must share one tariff in physical units;
+- the inventory must close: at every node the objective part must equal the
+  tariff plus the loss and demand shares.
 
-A part is the multiplier of its source times the response of the network to a
-marginal withdrawal at the port **with the dispatch held**: every generator and
-IBR coil keeps its active and reactive power, every DC source its power, every
-free tap its position, and the voltage sources balance. A quantity that an
-equation of the model already determines, such as the reactive power of an IBR
-on a Volt-var curve, is not held twice; `report.decomposition["dropped_holds"]`
-lists those. This is a held-dispatch convention. It reproduces the
-implicit-function decomposition of Papavasiliou (2018) on the 15-bus case
-(the paper's Table IV); that paper compares three decompositions, and with
-several balancing devices the attribution depends on the response prescribed
-for each.
+The third condition fails when a priced power moves under the holds. A
+converter with a cost on its active power that controls its DC voltage is the
+example: its cost enters the price of a DC withdrawal, and no loss exists to
+call that difference. It also fails if something draws power that the
+inventory does not list. `report.decomposition["energy_split"]` says whether
+the split was made, and `"inventory_mismatch"` by how much the inventory
+missed.
 
-Two things follow from that convention:
+Every key in the table is present when the decomposition is assessed, with
+`:objective` in place of `:energy`, `:loss` and `:demand` when the split is
+not made.
+
+### Worked example: loss and demand cancel
+
+A 1000 V source feeds a constant-impedance load of 100 kW nominal through
+0.5 Ω, at a tariff of 0.30 per kWh.
+
+```julia
+using BMOPFTools, JuMP, Ipopt
+
+net = parse_bmopf("""
+{"bus":{
+    "sourcebus":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+    "bus1":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
+ "voltage_source":{"vs":{"bus":"sourcebus","terminal_map":["1"],
+     "v_magnitude":[1000.0],"v_angle":[0.0],"cost":[0.30]}},
+ "linecode":{"lc":{"R_series_1_1":0.5}},
+ "line":{"l1":{"bus_from":"sourcebus","bus_to":"bus1",
+     "terminal_map_from":["1"],"terminal_map_to":["1"],
+     "linecode":"lc","length":1.0}},
+ "load":{"ld1":{"bus":"bus1","terminal_map":["1","n"],
+     "configuration":"SINGLE_PHASE","p_nom":[100000.0],"q_nom":[0.0],
+     "model":"constant_impedance","v_nom":[1000.0]}}}
+"""; from_string=true)
+
+ctx = build_opf_model(net)
+optimize_opf!(ctx)
+report = opf_marginal_prices(ctx; decompose=true, ports=[("bus1", "1", "n")])
+probe = only(filter(p -> p.component_type == :probe, report.port_prices))
+1000 .* real.((probe.active_price, probe.components[:energy],
+               probe.components[:loss], probe.components[:demand]))
+# (300.0, 300.0, 28.57, -28.57)   per MWh
+```
+
+The load bus sits at 952.4 V. One more kilowatt drawn there lowers the
+voltage, which raises the line loss by 95.2 W and lowers what the impedance
+draws by the same 95.2 W. The source supplies the kilowatt and nothing else,
+so the price is the tariff, 300 per MWh, made of 300 for energy, +28.57 for
+loss and −28.57 for demand. A loss part of zero would have been wrong here:
+the losses do rise. The numbers are pinned by a closed-form test.
+
+### What follows from the convention
 
 - **The parts are a description, not prices.** Holding something else shares
   the same total differently. Only the total is the sensitivity of the
@@ -170,19 +261,23 @@ Two things follow from that convention:
   algebraically while the report itself is `indeterminate`;
   `report.decomposition["price_status"]` repeats the status of the prices.
 
+### Cost and applicability
+
 The decomposition differentiates the solved model once and makes a bounded
 number of sparse solves per model: one factorization (two when held candidates
 have to be dropped) and one solve per kind of source. Reading the parts then
-grows with the number of ports. Its status is in `report.decomposition`. It is
-`"indeterminate"`, with `W.PRICE.DECOMPOSITION_INDETERMINATE`, when the
-objective is not a minimization, the model has a constraint it cannot
-differentiate or a legacy nonlinear constraint, or the equations and the held
-quantities do not determine every free variable (a variable added by a hook,
-or a model built from several contexts). That last condition is checked from
-the numerical rank of the system, not from its residuals. The prices are
-unaffected.
+grows with the number of ports.
 
-In the one-call form, ask for it with `marginal_prices=:decomposed`.
+Its status is in `report.decomposition`. It is `"indeterminate"`, with
+`W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
+minimization, the model has a constraint it cannot differentiate or a legacy
+nonlinear constraint, or the equations and the held quantities do not
+determine every free variable (a variable added by a hook, or a model built
+from several contexts). That last condition is decided from the numerical rank
+of the system in the model's working coordinates, after its rows are scaled to
+unit size; small residuals alone do not show it. A refusal on rank means a
+unique response was not established, not that none exists. The prices are
+unaffected.
 
 ## Reading the report
 
@@ -193,7 +288,7 @@ In the one-call form, ask for it with `marginal_prices=:decomposed`.
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
 | `settlement` | Per hour: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
-| `decomposition` | Status of the optional decomposition, what was held, the reference energy price and the residuals. |
+| `decomposition` | Status of the optional decomposition, what was held and dropped, whether the energy split was made, the reference energy price, the rank and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
 
 Prices carry the unit of the objective. With the default generation-cost
@@ -221,37 +316,52 @@ what it detected; it does not establish that the multipliers are nonunique.
 
 ## Evidence
 
-- **Published values.** The 15-bus radial network of Papavasiliou (2018),
-  Section IV, is reproduced: the price of real power at all 14 load buses
-  agrees with the paper's Tables II and III to 0.01 \$/MWh, the last printed
-  digit, both without line limits and with a binding line limit. The paper is
-  single-phase and writes the balance in power; here the prices come from the
-  KCL duals of a current-voltage model.
-- **Balanced embedding.** The same network built as three mutually coupled
+Agreement with published values:
+
+- **Prices.** The 15-bus radial network of Papavasiliou (2018), Section IV, is
+  reproduced: the price of real power at all 14 load buses agrees with the
+  paper's Tables II and III to 0.01 \$/MWh, the last printed digit, both
+  without line limits and with a binding line limit. The paper is single-phase
+  and writes the balance in power; here the prices come from the KCL duals of
+  a current-voltage model.
+- **Decomposition.** With the line limit binding, the loss and transmission
+  parts agree with the paper's Section IV-B, Table IV: the transmission part
+  to 0.01 \$/MWh, the loss part to 0.02 \$/MWh, which is the rounding the
+  paper itself reports between its parts and its prices.
+
+Both comparisons are single-phase and concern the price of active power. They
+do not test the explicit neutral, phase-to-phase ports, reactive prices,
+voltage-dependent loads or the DC network. No published prices for a network
+with an explicit neutral were found to compare against. The evidence for those
+is the package's own:
+
+- **Balanced embedding.** The 15-bus network built as three mutually coupled
   phases with the same positive-sequence impedance gives the published price
   on every phase-to-neutral port.
-- **Independent routes.** On a four-wire feeder with a floating neutral, the
-  prices agree with the duals of explicit power rows in an independently
-  written model, and with the sensitivity of the optimal cost that DiffOpt
-  computes through the optimality conditions.
-- **Published decomposition.** With the line limit binding, the loss and
-  transmission parts of the 15-bus case agree with the paper's Table IV: the
-  transmission part to 0.01 \$/MWh, the loss part to 0.02 \$/MWh, which is the
-  rounding the paper itself reports between its parts and its prices.
-- **Held-dispatch route.** On the four-wire feeder with a binding voltage
-  limit, the energy and loss parts equal the prices of a second solve in which
-  the generator is fixed at the dispatch found and the limit is removed.
+- **Independent formulation.** On a four-wire feeder with a floating neutral,
+  the prices of phase-to-neutral and phase-to-phase ports agree with the duals
+  of explicit power rows in an independently written model, and with the
+  sensitivity of the optimal cost that DiffOpt computes through the optimality
+  conditions.
+- **Held-dispatch route.** On the same feeder with a binding voltage limit,
+  the energy and loss parts equal the prices of a second solve in which the
+  generator is fixed at the dispatch found and the limit is removed.
 - **Closed forms.** A resistive feeder gives the load price, the
-  nominal-demand price of a constant-impedance load, and the price at a DC
-  load fed through a converter and a DC branch.
+  nominal-demand price of a constant-impedance load, the loss and demand parts
+  of the worked example above, and the price and loss part at a DC load fed
+  through a converter and a DC branch. A ZIP load is checked against DiffOpt.
 
-No published prices for a network with an explicit neutral were found to
-compare against. The [validation matrix](@ref validation-matrix) lists the
-test sets and thresholds.
+The [validation matrix](@ref validation-matrix) lists the test sets and
+thresholds.
 
-A. Papavasiliou, "Analysis of distribution locational marginal prices", *IEEE
-Transactions on Smart Grid* 9(5), 2018,
-[doi:10.1109/TSG.2017.2673860](https://doi.org/10.1109/TSG.2017.2673860).
+## References
+
+- A. Papavasiliou, "Analysis of distribution locational marginal prices",
+  *IEEE Transactions on Smart Grid* 9(5), 2018,
+  [doi:10.1109/TSG.2017.2673860](https://doi.org/10.1109/TSG.2017.2673860).
+- S. Hanif, M. Barati, A. Kargarian, H. B. Gooi and T. Hamacher, "Multiphase
+  distribution locational marginal prices: approximation and decomposition",
+  *IEEE Power & Energy Society General Meeting*, 2018.
 
 ## Scope
 
