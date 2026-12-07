@@ -41,6 +41,15 @@ function _ods_require_converged(context::AbstractString; controls::Bool=false)
 end
 
 """
+    _ods_node_voltages() -> Dict{String, ComplexF64}
+
+The node voltages of the circuit OpenDSS has just solved, keyed by node name.
+The two arrays OpenDSS returns are checked to have the same length.
+"""
+_ods_node_voltages() =
+    node_voltages(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts())
+
+"""
     _ods_volts(dss_path) -> Dict{String, ComplexF64}
 
 Load and solve the DSS file with OpenDSS.  Returns a dict mapping every
@@ -52,7 +61,7 @@ function _ods_volts(dss_path::String)::Dict{String,ComplexF64}
     _ods_require_converged(basename(dss_path))
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -83,7 +92,7 @@ function _ods_volts_loadmult(dss_path::String, mult::Real)::Dict{String,ComplexF
     _ods_require_converged("$(basename(dss_path)) at LoadMult=$mult")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -103,7 +112,7 @@ function _ods_volts_angle(dss_path::String, deg::Real)::Dict{String,ComplexF64}
     _ods_require_converged("$(basename(dss_path)) at source angle $(deg)°")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -240,8 +249,7 @@ function _ods_pv(dss_path::String)
     OpenDSSDirect.dss("Clear")
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     _ods_require_converged(basename(dss_path))
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    volts = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     powers = OpenDSSDirect.CktElement.Powers()
     return volts, powers
@@ -1304,8 +1312,7 @@ function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    volts = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     pw = OpenDSSDirect.CktElement.Powers()
     P = -real(pw[1]) * 1e3
@@ -1407,8 +1414,7 @@ function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    d = _ods_node_voltages()
     P = zeros(3); Q = zeros(3)
     for k in 1:3
         OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv$k")
@@ -1504,8 +1510,7 @@ function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
         OpenDSSDirect.dss(c)
     end
     _ods_require_converged("the inline InvControl circuit (mode $mode)"; controls=true)
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
+    d = _ods_node_voltages()
     OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
     pw = OpenDSSDirect.CktElement.Powers()       # per-phase terminal powers, phases 1..3
     P = [-real(pw[k]) * 1e3 for k in 1:3]

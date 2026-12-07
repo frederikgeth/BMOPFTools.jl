@@ -178,6 +178,46 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
             @test iid in loaded["_meta"]["dispatch_as_loads"]["converted"]
         end
 
+        # ── A verdict needs solved, complete sides ─────────────────────────────
+        @testset "the projection verdict refuses unsolved or incomplete sides" begin
+            net = from_dss(joinpath(_PROJ_DIR, "pf_1ph_line.dss"))
+            net2, _ = add_ibrs(net)
+            result = solve_opf(net2; optimizer = opt)
+            @test result["termination_status"] in SOLVED_STATUSES
+            # A re-solve stopped by its iteration limit is not an operating
+            # point, even when its voltages sit within the tolerance.
+            capped = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "max_iter" => 1)
+            rep = run_projection_case("capped", net2, result; optimizer = capped,
+                                      atol = _PROJ_ATOL, rtol = _PROJ_RTOL)
+            @test !pf_ok(rep.ab)
+            @test occursin("status", rep.ab.note)
+            @test any(contains("solve_pf ended with status"), rep.errors)
+            # A result that omits a terminal of the network gets no verdict.
+            partial = deepcopy(result)
+            bus = first(b for b in keys(partial["bus"]) if length(partial["bus"][b]) > 1)
+            dropped = last(sort!(collect(keys(partial["bus"][bus]))))
+            delete!(partial["bus"][bus], dropped)
+            rep = run_projection_case("partial", net2, partial; optimizer = opt,
+                                      atol = _PROJ_ATOL, rtol = _PROJ_RTOL)
+            @test !pf_ok(rep.ab)
+            @test !isempty(rep.ab.missing_nodes)
+            @test any(contains("reports no voltage"), rep.errors)
+            # A result that did not solve is not projected at all.
+            unsolved = merge(result, Dict("termination_status" => "ITERATION_LIMIT"))
+            rep = run_projection_case("unsolved", net2, unsolved; optimizer = opt)
+            @test !rep.projected_ok
+            @test !pf_ok(rep.ab) && !pf_ok(rep.ac) && !pf_ok(rep.bc)
+        end
+
+        @testset "export warnings are classified, unknown ones as physical" begin
+            @test export_warning_class("EMIT.DSS.VALUE_SUBSTITUTED: bus lb: terminal `a` is not a dss node number; emitted as node 1, its position on the bus") === :naming
+            @test export_warning_class("EMIT.DSS.EXTRAS_DROPPED: linecode lc: matrix provenance `source` has no dss field; dropped") === :metadata
+            @test export_warning_class("W.EXPORT.DSS_RATING_UNVERIFIED: DSS rating preservation is unverified") === :rating
+            @test export_warning_class("EMIT.DSS.SOURCE_EQUIVALENT: source source: emitted with exact resistance cancellation") === :exact_equivalent
+            @test export_warning_class("EMIT.DSS.VALUE_SUBSTITUTED: load ld1: exponential voltage model has no OpenDSS load model code; emitted constant power") === :physical
+            @test export_warning_class("EMIT.DSS.SOMETHING_NEW: anything") === :physical
+        end
+
         # ── A≈B: solve_pf on the projected net reproduces the OPF (tight) ─────
         @testset "A≈B self-consistency — $case" for case in _PROJ_DER_CASES
             net = from_dss(joinpath(_PROJ_DIR, "$case.dss"))
@@ -204,8 +244,17 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
                                           atol = _PROJ_ATOL, rtol = _PROJ_RTOL)
                 @test isempty(rep.errors)
                 @test pf_ok(rep.ab)
-                @test pf_ok(rep.ac)             # OpenDSS agrees with the OPF
-                @test pf_ok(rep.bc)
+                if case == "pf_exp_1ph"
+                    # The exporter writes the exponential load as constant
+                    # power, so OpenDSS would solve a different circuit: the
+                    # OpenDSS verdicts are withheld, not passed.
+                    @test rep.ac.skipped && rep.bc.skipped
+                    @test occursin("exponential", rep.ac.note)
+                    @test !pf_ok(rep.ac)
+                else
+                    @test pf_ok(rep.ac)         # OpenDSS agrees with the OPF
+                    @test pf_ok(rep.bc)
+                end
             end
 
             # Transformer snapshot: projection, BMOPF re-solve, and the OpenDSS
