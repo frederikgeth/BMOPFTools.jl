@@ -105,7 +105,7 @@ component = "Line: series impedance and shunt, one to four conductors"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A single resistive conductor, three uncoupled conductors, and a line shunt at no load. No closed-form case has reactance or mutual coupling; the OpenDSS comparison carries those."
+note = "A single resistive conductor, three uncoupled conductors, a line shunt at no load, and a two-conductor line with reactance and mutual coupling whose open conductor carries an induced voltage."
 
 [[row.evidence.check]]
 test = "test/opf_tests.jl"
@@ -134,6 +134,23 @@ alternative = "The from-end shunt omitted from the constraints. The reported end
 rejects_alternative = true
 controls = ["T9 control: without the from-end shunt the source supplies nothing"]
 alternative_detail = "The control solves the same line without the shunt and finds the source supplies under 10 W, so the assertion separates the two readings by the full 100 kW. The control cannot reproduce the reconstruction that hides the omission from the reported currents; that was checked once by mutation for the fault study (#557): with the from-end shunt removed from the constraints only, the five other T9 assertions passed and this one failed at 0 W against 100 kW. The mutation is not run in CI."
+
+[[row.evidence.check]]
+id = "mc1-mutual-coupling-induced-voltage"
+test = "test/mutual_coupling_tests.jl"
+testsets = ["MC1: induced voltage on an open conductor"]
+observable = "complex voltage at the open end of one conductor of a two-conductor linecode line whose other conductor feeds a 1 S shunt, and at the loaded end; each conductor loaded in turn, solved with the model in SI and in per unit"
+unit = "V"
+threshold = "1e-6 V absolute on the complex voltage"
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+reference = "With the open end carrying no current, KVL along the line gives V_k = E_k / (1 + Zs G) on the loaded conductor and V_m = E_m − Zm G V_k on the open one, for Zs = 0.2 + 0.4j Ω, Zm = 0.05 + 0.15j Ω, G = 1 S and 1 kV sources at 0° and −120°."
+question = "Does the line model stamp the off-diagonal (mutual) entries of a linecode's series impedance, in both positions of the matrix?"
+alternative = "Mutual coupling dropped: only the diagonal of the linecode's impedance matrix kept. The open end would then sit at its source voltage, about 125 V from the closed form."
+rejects_alternative = true
+controls = ["MC1 control: without the mutual impedance the open end reads its source voltage"]
+alternative_detail = "The control solves the same network with Zm = 0 and finds the open end at its source voltage within 1e-6 V, more than 10 V (10^7 times the tolerance) from the coupled closed form; the induced voltage is 125 V. Checked once by mutation (#570): with the linecode matrices reduced to their diagonal in the line builder, the four open-end assertions of MC1 failed by the full induced voltage and the loaded-end assertions passed. The mutation is not run in CI."
 
 [[row.evidence]]
 kind = "equation"
@@ -457,14 +474,27 @@ shared = "Some cited test sets compare a hand-built network written from the dec
 
 [[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
-testsets = [
-  "OpenDSS nominal transformer bases and excitation (#393, #279)",
-  "Loaded imported OpenDSS states at fixed taps (#393)",
-]
-observable = "primitive admittance matrix; complex node voltages under load"
-unit = "S, V"
-threshold = "1e-11 relative on the matrix; 2e-5 V absolute on node voltages"
-shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+testsets = ["OpenDSS nominal transformer bases and excitation (#393, #279)"]
+observable = "primitive admittance matrix of single-phase, center-tap, wye-delta and delta-wye transformers, at three taps, with and without excitation"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "The BMOPF transformer record is written by hand from the deck's specification, so no conversion is involved, and a misreading of the specification would reach both sides. The same test also imports the deck with from_dss and compares that record's primitive with OpenDSS's."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Loaded imported OpenDSS states at fixed taps (#393)"]
+observable = "complex node voltages under load, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the perfectly grounded n_ref returns) disposed of by name, the returns held at earth"
+unit = "V"
+threshold = "2e-5 V absolute or 1e-7 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: the solved node voltages"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
 
 [[row.evidence]]
 kind = "invariance"
@@ -1218,7 +1248,7 @@ testsets = ["power-flow residual at OpenDSS solution"]
 observable = "nodal current residual at the OpenDSS voltages"
 unit = "A"
 threshold = "1e-4 to 1e-2 A absolute, by deck"
-shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+shared = "Both paths share the deck's data: OpenDSS solves it directly, and this package imports it with from_dss and evaluates the residual at OpenDSS's voltages. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
 
 [[row.evidence]]
 kind = "published"
