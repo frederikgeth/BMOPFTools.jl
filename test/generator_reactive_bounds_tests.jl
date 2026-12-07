@@ -365,8 +365,17 @@ if @isdefined(_HAS_JUMP_IPOPT) ? _HAS_JUMP_IPOPT : false
     res4 = solve(fixed)
     @test res4["termination_status"] in SOLVED_STATUSES
     p4, q4 = pq(res4, "g")
-    @test isapprox(p4, 4000.0; rtol = S_ON_CIRCLE_RTOL)
-    @test isapprox(q4, 3000.0; rtol = S_ON_CIRCLE_RTOL)
+    # The feasible set here is the single point where p_min = p_max, q_min and
+    # the circle meet, so the constraint gradients are dependent and Ipopt
+    # approaches the point more slowly than on a regular optimum. Measured
+    # under SOLVER_TIGHT (December 2026): about 1e-12 on macOS Julia 1.10 and
+    # 1.12, but 7.07e-6 W / 9.44e-6 var on macOS Julia 1.13 and 6.75e-6 W /
+    # 9.00e-6 var on Linux Julia 1.10 (CI). The largest relative error is
+    # 3.1e-6; 1e-4 (0.4 W, 0.3 var) leaves a margin of about 30 and is still
+    # far below the 1 kvar a 4 kVA rating would remove (Q = 0).
+    CORNER_PQ_RTOL = 1e-4
+    @test isapprox(p4, 4000.0; rtol = CORNER_PQ_RTOL)
+    @test isapprox(q4, 3000.0; rtol = CORNER_PQ_RTOL)
 
     # Documented limit (review of #583): the circle contains only the finite
     # points used to size it and cuts into an open Q side. Load 4 kW + 3 kvar at
