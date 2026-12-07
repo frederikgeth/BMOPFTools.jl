@@ -144,6 +144,88 @@ function _price_four_wire_reference()
            objective_value(m)
 end
 
+# A converter at the AC source holds `v0` on a DC bus; a DC branch of
+# resistance `resistance` feeds a DC load `p`.
+function _price_dc_feeder(v0, resistance, p)
+    return parse_bmopf("""
+    {"bus":{"ac":{"terminal_names":["a","n"],
+        "perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"grid":{"bus":"ac","terminal_map":["a","n"],
+        "v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],
+        "cost":[$_PRICE_SOURCE_COST]}},
+     "ibr":{"vsc":{"bus":"ac","terminal_map":["a","n"],
+        "topology":"SINGLE_PHASE","prime_mover":"GENERIC",
+        "s_max":[100000.0],"dc_bus":"dcA","dc_terminal_map":["p","m"],
+        "dc_control":"V","dc_v_set":$v0}},
+     "dc_bus":{
+        "dcA":{"terminal_names":["p","m"],
+               "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+               "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]},
+        "dcB":{"terminal_names":["p","m"],
+               "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+               "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]}},
+     "dc_grounding":{"gA":{"dc_bus":"dcA","terminal":"m","r":0.0},
+                     "gB":{"dc_bus":"dcB","terminal":"m","r":0.0}},
+     "dc_branch":{"line":{"dc_bus_from":"dcA","dc_bus_to":"dcB",
+        "terminal_map_from":["p"],"terminal_map_to":["p"],"r":[$resistance]}},
+     "dc_load":{"dl":{"dc_bus":"dcB","terminal_map":["p","m"],"p":$p}}}
+    """; from_string=true)
+end
+
+# An IBR on a Volt-var curve with its active power fixed by equal bounds: both
+# of its powers are determined by equations of the model.
+_price_volt_var_net() = parse_bmopf("""
+    {"bus":{
+        "src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"],
+               "v_min":[200.0],"v_max":[280.0]},
+        "b1": {"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"],
+               "v_min":[200.0],"v_max":[280.0]}},
+     "voltage_source":{"vs":{"bus":"src","terminal_map":["1"],
+         "v_magnitude":[258.0],"v_angle":[0.0],"cost":[$_PRICE_SOURCE_COST]}},
+     "linecode":{"lc":{"R_series_1_1":0.02}},
+     "line":{"l1":{"bus_from":"src","bus_to":"b1",
+         "terminal_map_from":["1"],"terminal_map_to":["1"],
+         "linecode":"lc","length":1.0}},
+     "load":{"ld":{"bus":"b1","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[200.0],"q_nom":[0.0]}},
+     "control_profile":{"vv":{"volt_var":{
+         "voltage_reference":"PN_PER_PHASE",
+         "breakpoints":[207.0,220.0,240.0,258.0],"q_limits":[-0.60,0.44],
+         "q_unit":"VA_FRACTION","q_ref":"VAR_MAX"}}},
+     "ibr":{"pv1":{"bus":"b1","terminal_map":["1","n"],
+         "topology":"SINGLE_PHASE","prime_mover":"PV",
+         "s_max":[3000.0],"p_max":[0.0],"p_min":[0.0],
+         "control_profile":"vv","cost":[0.1]}}}
+    """; from_string=true)
+
+# Two voltage zones joined by a transformer, with a source in each.
+function _price_two_zone_net(lv_cost)
+    parse_bmopf("""
+    {"bus":{
+        "hv":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"]},
+        "lv":{"terminal_names":["x","n"],"perfectly_grounded_terminals":["n"]},
+        "loadbus":{"terminal_names":["x","n"],
+                   "perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{
+        "source":{"bus":"hv","terminal_map":["a"],
+            "v_magnitude":[2400.0],"v_angle":[0.0],"cost":[0.2]},
+        "local":{"bus":"loadbus","terminal_map":["x"],
+            "v_magnitude":[238.0],"v_angle":[0.0],"cost":[$lv_cost],
+            "p_min":[0.0],"p_max":[4000.0]}},
+     "transformer":{"single_phase":{"tx":{"bus_from":"hv","bus_to":"lv",
+         "terminal_map_from":["a","n"],"terminal_map_to":["x","n"],
+         "v_nom_from":2400.0,"v_nom_to":240.0,"s_rating":50000.0,
+         "r_series_from":1.0,"x_series_from":2.0,
+         "r_series_to":0.01,"x_series_to":0.02}}},
+     "linecode":{"lc":{"R_series_1_1":0.02,"X_series_1_1":0.01}},
+     "line":{"line":{"bus_from":"lv","bus_to":"loadbus",
+         "terminal_map_from":["x"],"terminal_map_to":["x"],
+         "linecode":"lc","length":1.0}},
+     "load":{"load":{"bus":"lv","terminal_map":["x","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[10000.0],"q_nom":[3000.0]}}}
+    """; from_string=true)
+end
+
 @testset "Marginal prices" begin
 
     @testset "analytic two-bus price, SI and per-unit" begin
@@ -338,29 +420,7 @@ end
         v0, resistance, p = 800.0, 2.0, 20_000.0
         v = (v0 + sqrt(v0^2 - 4resistance * p)) / 2
         expected = _PRICE_SOURCE_COST * v0 / (2v - v0)
-        net = parse_bmopf("""
-        {"bus":{"ac":{"terminal_names":["a","n"],
-            "perfectly_grounded_terminals":["n"]}},
-         "voltage_source":{"grid":{"bus":"ac","terminal_map":["a","n"],
-            "v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],
-            "cost":[$_PRICE_SOURCE_COST]}},
-         "ibr":{"vsc":{"bus":"ac","terminal_map":["a","n"],
-            "topology":"SINGLE_PHASE","prime_mover":"GENERIC",
-            "s_max":[100000.0],"dc_bus":"dcA","dc_terminal_map":["p","m"],
-            "dc_control":"V","dc_v_set":$v0}},
-         "dc_bus":{
-            "dcA":{"terminal_names":["p","m"],
-                   "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
-                   "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]},
-            "dcB":{"terminal_names":["p","m"],
-                   "pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
-                   "v_dc_min":[600.0,0.0],"v_dc_max":[900.0,0.0]}},
-         "dc_grounding":{"gA":{"dc_bus":"dcA","terminal":"m","r":0.0},
-                         "gB":{"dc_bus":"dcB","terminal":"m","r":0.0}},
-         "dc_branch":{"line":{"dc_bus_from":"dcA","dc_bus_to":"dcB",
-            "terminal_map_from":["p"],"terminal_map_to":["p"],"r":[$resistance]}},
-         "dc_load":{"dl":{"dc_bus":"dcB","terminal_map":["p","m"],"p":$p}}}
-        """; from_string=true)
+        net = _price_dc_feeder(v0, resistance, p)
         for per_unit in (false, true)
             report = opf_marginal_prices(_price_solve(net; per_unit))
             @test report.status == :assessed
@@ -386,6 +446,364 @@ end
         @test prices["dc_node_dual"]["dcB"]["p"] ≈ expected * v / 1000 rtol=PRICE_RTOL_SOLVE
         dc = only(filter(port -> port["component_type"] == "dc_load", prices["port"]))
         @test dc["reactive_price"] === nothing
+    end
+
+    @testset "decomposition into energy, loss and limit parts" begin
+        # Four-wire feeder with a binding phase-to-neutral voltage limit.
+        net = _price_four_wire()
+        net["bus"]["b2"]["vpn_min"] = [219.0, 200.0, 200.0]
+        ctx = _price_solve(net)
+        plain = opf_marginal_prices(ctx)
+        @test plain.decomposition["status"] == "not_requested"
+        @test all(port -> isempty(port.components), plain.port_prices)
+
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.status == :assessed
+        @test report.decomposition["status"] == "assessed"
+        @test 1000 * report.decomposition["reference_energy_price"] ≈
+              1000 * _PRICE_SOURCE_COST
+        @test report.decomposition["sum_mismatch"] ≤ 1e-9
+        # The parts sum to the price, for the active and the reactive price.
+        for port in report.port_prices
+            port.status == :assessed || continue
+            @test Set(keys(port.components)) == Set((:energy, :loss, :demand,
+                  :voltage, :congestion, :device, :other))
+            # Every load here is constant power, so no demand responds.
+            @test abs(port.components[:demand]) ≤ PRICE_ATOL
+            @test sum(values(port.components)) ≈
+                  complex(port.active_price, port.reactive_price) atol=PRICE_ATOL
+            @test real(port.components[:energy]) ≈ _PRICE_SOURCE_COST
+            @test abs(port.components[:congestion]) ≤ PRICE_ATOL
+        end
+        # The limit on a-n raises the price of ports that load phase a, and
+        # leaves the ideal source alone.
+        an = _price_port(report, :load, "an")
+        @test real(an.components[:voltage]) > 0.05
+        @test real(an.components[:loss]) > 0
+        @test abs(_price_port(report, :voltage_source, "vs").components[:voltage]) ≤ PRICE_ATOL
+        @test abs(_price_port(report, :voltage_source, "vs").components[:loss]) ≤ PRICE_ATOL
+
+        # Independent route to the energy and loss parts. Fix the generator at
+        # the dispatch found above and drop the voltage limit: what is left is
+        # a power flow with a cost, at the same operating point, whose price is
+        # the source cost times the response of the source with the dispatch
+        # held. That is the definition of the energy and loss parts.
+        der = _price_port(report, :generator, "der")
+        held = _price_four_wire()
+        merge!(held["generator"]["der"], Dict{String,Any}(
+            "p_min" => [-der.active_power], "p_max" => [-der.active_power],
+            "q_min" => [-der.reactive_power], "q_max" => [-der.reactive_power]))
+        reference = opf_marginal_prices(_price_solve(held))
+        for id in ("an", "bn", "ab", "cn")
+            parts = _price_port(report, :load, id).components
+            expected = _price_port(reference, :load, id)
+            @test parts[:energy] + parts[:loss] ≈
+                  complex(expected.active_price, expected.reactive_price) rtol=PRICE_RTOL_UNIT_MODE
+        end
+
+        # Unit mode does not change a part.
+        si = opf_marginal_prices(_price_solve(net; per_unit=false); decompose=true)
+        for (a, b) in zip(report.port_prices, si.port_prices)
+            a.status == :assessed || continue
+            for name in keys(a.components)
+                @test a.components[name] ≈ b.components[name] rtol=PRICE_RTOL_UNIT_MODE atol=PRICE_ATOL
+            end
+        end
+
+        # The one-call form writes the parts to the result dictionary.
+        result = solve_opf(net; marginal_prices=:decomposed,
+                           solver_options=("tol" => 1e-10,))
+        prices = result["marginal_prices"]
+        @test prices["decomposition"]["status"] == "assessed"
+        port = only(filter(p -> p["component_id"] == "an", prices["port"]))
+        @test port["components"]["voltage"]["active"] ≈
+              real(an.components[:voltage]) rtol=PRICE_RTOL_UNIT_MODE
+        @test JSON3.read(JSON3.write(prices), Dict{String,Any})["port"][1]["components"] isa AbstractDict
+        @test_throws ArgumentError solve_opf(net; marginal_prices=:parts)
+
+        # A generator whose active power is fixed by equal bounds: that power
+        # is already determined by an equation, so only its reactive power is
+        # held, and the decomposition still closes.
+        fixed = _price_four_wire()
+        merge!(fixed["generator"]["der"], Dict{String,Any}(
+            "p_min" => [1500.0], "p_max" => [1500.0]))
+        report = opf_marginal_prices(_price_solve(fixed); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["n_hold_candidates"] == 2
+        @test report.decomposition["n_hold_rows"] == 1
+        port = _price_port(report, :load, "an")
+        @test sum(values(port.components)) ≈
+              complex(port.active_price, port.reactive_price) atol=PRICE_ATOL
+
+        # A maximization is priced but not decomposed. The objective is the
+        # negative cost, so a withdrawal lowers it: the price is negative.
+        ctx = build_opf_model(_price_two_bus(); add_objective=false)
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        JuMP.@objective(model, Max, -BMOPFTools.generation_cost(ctx))
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.decomposition["status"] == "indeterminate"
+        @test "W.PRICE.DECOMPOSITION_INDETERMINATE" in _price_codes(report)
+        @test _price_port(report, :load, "ld1").active_price < -_PRICE_SOURCE_COST
+        @test isempty(_price_port(report, :load, "ld1").components)
+    end
+
+    @testset "decomposition: loss and demand response are separate parts" begin
+        # A resistive feeder with a constant-impedance load G. A constant-power
+        # withdrawal at the load bus lowers the voltage, which raises the line
+        # loss and lowers what the impedance draws by the same amount. The
+        # source's response is the withdrawal alone, so the price is the
+        # tariff, while the marginal loss is 2(Vs − V)/(V(1 + R·G)).
+        vs, resistance, p0, vn = 1000.0, 0.5, 100_000.0, 1000.0
+        conductance = p0 / vn^2
+        v = vs / (1 + resistance * conductance)
+        marginal_loss = 2 * (vs - v) / (v * (1 + resistance * conductance))
+        net = _price_two_bus(; vs, resistance, p0)
+        merge!(net["load"]["ld1"], Dict{String,Any}(
+            "model" => "constant_impedance", "v_nom" => [vn]))
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(net; per_unit);
+                decompose=true, ports=[("bus1", "1", "n")])
+            @test report.decomposition["status"] == "assessed"
+            for port in (_price_port(report, :load, "ld1"),
+                         _price_port(report, :probe, "bus1:1-n"))
+                @test port.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+                parts = port.components
+                @test real(parts[:energy]) ≈ _PRICE_SOURCE_COST
+                @test real(parts[:loss]) ≈ _PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+                @test real(parts[:demand]) ≈ -_PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+                @test marginal_loss > 0.09
+            end
+        end
+    end
+
+    @testset "decomposition: the energy split needs a closed inventory" begin
+        # A standalone shunt conductance in place of the load. The package's
+        # loss total does not count what a shunt draws, so the line loss rises
+        # by 95 W per kW withdrawn and the shunt draws 95 W less.
+        vs, resistance, conductance = 1000.0, 0.5, 0.1
+        v = vs / (1 + resistance * conductance)
+        marginal_loss = 2 * (vs - v) / (v * (1 + resistance * conductance))
+        net = _price_two_bus(; vs, resistance, p0=0.0)
+        net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}("bus" => "bus1",
+            "terminal_map" => ["1"], "G_1_1" => conductance, "B_1_1" => 0.0))
+        for per_unit in (false, true)
+            ctx = _price_solve(net; per_unit)
+            report = opf_marginal_prices(ctx; decompose=true,
+                                         ports=[("bus1", "1", "n")])
+            @test report.decomposition["energy_split"]
+            parts = _price_port(report, :probe, "bus1:1-n").components
+            @test real(parts[:energy]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(parts[:loss]) ≈ _PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+            @test real(parts[:demand]) ≈ -_PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
+        end
+
+        # A lossless DC feeder whose voltage-controlling converter has a cost.
+        # Its active power is fixed by the DC voltage control, not held, so it
+        # moves with a DC withdrawal and its cost enters the price. No loss
+        # exists to explain the difference from the tariff, and none is named.
+        net = _price_dc_feeder(800.0, 0.0, 20_000.0)
+        net["ibr"]["vsc"]["cost"] = [0.10]
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(net; per_unit); decompose=true)
+            @test report.decomposition["status"] == "assessed"
+            @test !report.decomposition["energy_split"]
+            @test report.decomposition["inventory_mismatch"] > 0.05
+            load = _price_port(report, :dc_load, "dl")
+            @test load.active_price ≈ _PRICE_SOURCE_COST - 0.10 rtol=PRICE_RTOL_SOLVE
+            @test real(load.components[:objective]) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+            @test !haskey(load.components, :loss)
+            @test !haskey(load.components, :energy)
+        end
+
+        # Zero tariffs: the split is assessed and every documented key is there.
+        net = _price_two_bus()
+        net["voltage_source"]["vs"]["cost"] = [0.0]
+        report = opf_marginal_prices(_price_solve(net); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["reference_energy_price"] == 0.0
+        parts = _price_port(report, :load, "ld1").components
+        @test Set(keys(parts)) == Set((:energy, :loss, :demand, :voltage,
+                                       :congestion, :device, :other))
+        @test all(part -> abs(part) ≤ PRICE_ATOL, values(parts))
+    end
+
+    @testset "decomposition: the energy tariff is that of the solved objective" begin
+        # A staged caller minimizes twice the registered cost. The objective is
+        # then not the generation cost, and no energy tariff is assigned.
+        ctx = build_opf_model(_price_two_bus(); add_objective=false)
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        JuMP.set_attribute(model, "tol", 1e-10)
+        JuMP.@objective(model, Min, 2 * BMOPFTools.generation_cost(ctx))
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.objective_kind == :custom
+        @test "I.PRICE.OBJECTIVE_NOT_PURE_COST" in _price_codes(report)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["reference_energy_price"] === nothing
+        load = _price_port(report, :load, "ld1")
+        @test haskey(load.components, :objective)
+        @test !haskey(load.components, :energy)
+        @test real(load.components[:objective]) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+        plain = opf_marginal_prices(_price_solve(_price_two_bus()))
+        @test plain.objective_kind == :generation_cost
+        @test load.active_price ≈ 2 * _price_port(plain, :load, "ld1").active_price rtol=PRICE_RTOL_SOLVE
+
+        # Tariffs are compared in physical units. Under zone-local scaling the
+        # two sources store different working costs for one tariff, and equal
+        # working costs for two different tariffs.
+        zone = OpfScaling(name=:two_zone,
+            voltage_bases=Dict("hv" => 2400.0, "lv" => 240.0, "loadbus" => 240.0),
+            power_bases=Dict("hv" => 1.0e6, "lv" => 25.0e3, "loadbus" => 25.0e3))
+        for (lv_cost, shared) in ((0.2, true), (0.2 * 1.0e6 / 25.0e3, false))
+            for scaling in (OpfScaling(:si), zone)
+                ctx = build_opf_model(_price_two_zone_net(lv_cost);
+                                      scaling_policy=scaling)
+                model = BMOPFTools.opf_model(ctx)
+                JuMP.set_silent(model)
+                optimize_opf!(ctx)
+                report = opf_marginal_prices(ctx; decompose=true)
+                @test report.decomposition["status"] == "assessed"
+                load = _price_port(report, :load, "load")
+                if shared
+                    @test report.decomposition["reference_energy_price"] ≈ 0.2
+                    @test real(load.components[:energy]) ≈ 0.2
+                else
+                    @test report.decomposition["reference_energy_price"] === nothing
+                    @test haskey(load.components, :objective)
+                end
+            end
+        end
+    end
+
+    @testset "decomposition: the response must be unique" begin
+        # An auxiliary variable that no equation determines and nothing holds.
+        # At z = 0 its objective gradient vanishes, so every adjoint residual
+        # is small; the rank of the system is what shows the gap.
+        ctx = build_opf_model(_price_two_bus(); add_objective=false)
+        model = BMOPFTools.opf_model(ctx)
+        JuMP.set_silent(model)
+        z = JuMP.@variable(model, base_name="auxiliary")
+        JuMP.@objective(model, Min, BMOPFTools.generation_cost(ctx) + z^2)
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true)
+        @test report.decomposition["status"] == "indeterminate"
+        @test occursin("not unique", report.decomposition["reason"])
+        @test "W.PRICE.DECOMPOSITION_INDETERMINATE" in _price_codes(report)
+        @test isempty(_price_port(report, :load, "ld1").components)
+        @test _price_port(report, :load, "ld1").active_price > _PRICE_SOURCE_COST
+
+        # The same variable fixed by an equation written in small numbers is
+        # determined, in SI and in per unit: the system is scaled before its
+        # rank is taken.
+        for per_unit in (false, true)
+            ctx = build_opf_model(_price_two_bus(); add_objective=false, per_unit)
+            model = BMOPFTools.opf_model(ctx)
+            JuMP.set_silent(model)
+            z = JuMP.@variable(model, base_name="auxiliary")
+            JuMP.@constraint(model, 1e-11 * z == 0)
+            JuMP.@objective(model, Min, BMOPFTools.generation_cost(ctx) + z^2)
+            optimize_opf!(ctx)
+            report = opf_marginal_prices(ctx; decompose=true)
+            @test report.decomposition["status"] == "assessed"
+            @test report.decomposition["rank"] == report.decomposition["n_variables"]
+        end
+    end
+
+    @testset "decomposition: an inverter current limit is a device limit" begin
+        net = _price_four_wire()
+        net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["b", "n"], "topology" => "SINGLE_PHASE",
+            "prime_mover" => "PV", "s_max" => [3000.0], "p_min" => [0.0],
+            "p_max" => [2500.0], "q_min" => [-1500.0], "q_max" => [1500.0],
+            "i_max" => [6.0, 6.0], "cost" => [0.0]))
+        report = opf_marginal_prices(_price_solve(net); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        pv = _price_port(report, :ibr, "pv")
+        # The cap binds: the inverter injects less than its power limit.
+        @test hypot(pv.active_power, pv.reactive_power) / pv.voltage ≈ 6.0 rtol=PRICE_RTOL_BOUND
+        @test -pv.active_power < 2400
+        # Its power is held, but its current still moves with the voltage, so
+        # the cap prices the ports near it, as a device limit.
+        bn = _price_port(report, :load, "bn")
+        @test abs(bn.components[:device]) > 1e-5
+        @test abs(bn.components[:congestion]) ≤ PRICE_ATOL
+        @test sum(values(bn.components)) ≈
+              complex(bn.active_price, bn.reactive_price) atol=PRICE_ATOL
+    end
+
+    @testset "decomposition: DC network, held DC source, free tap, control law" begin
+        # Converter-fed DC feeder: the DC load price is energy plus DC loss.
+        v0, resistance, p = 800.0, 2.0, 20_000.0
+        v = (v0 + sqrt(v0^2 - 4resistance * p)) / 2
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(
+                _price_dc_feeder(v0, resistance, p); per_unit); decompose=true)
+            @test report.decomposition["status"] == "assessed"
+            @test report.decomposition["price_status"] == "assessed"
+            load = _price_port(report, :dc_load, "dl")
+            @test real(load.components[:energy]) ≈ _PRICE_SOURCE_COST
+            @test real(load.components[:loss]) ≈
+                  _PRICE_SOURCE_COST * (v0 / (2v - v0) - 1) rtol=PRICE_RTOL_UNIT_MODE
+            @test abs(load.components[:demand]) ≤ PRICE_ATOL
+            @test real(sum(values(load.components))) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+            # Settlement is what the load pays and the external source earns;
+            # the two sides of the converter are inside the network.
+            source = _price_port(report, :voltage_source, "grid")
+            @test report.settlement["payments"] ≈ load.active_price * p / 1000 rtol=PRICE_RTOL_SOLVE
+            @test report.settlement["revenues"] ≈
+                  -source.active_price * source.active_power / 1000 rtol=PRICE_RTOL_SOLVE
+            @test report.settlement["surplus"] > 0
+            @test abs(report.settlement["converter_net"]) ≤ PRICE_ATOL
+        end
+
+        # A DC source at its limit is held like a generator.
+        net = _price_dc_feeder(v0, resistance, p)
+        net["dc_source"] = Dict{String,Any}("ds" => Dict{String,Any}(
+            "dc_bus" => "dcB", "terminal_map" => ["p", "m"],
+            "p_min" => 0.0, "p_max" => 5000.0))
+        report = opf_marginal_prices(_price_solve(net); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test _price_port(report, :dc_source, "ds").active_power ≈ -5000 rtol=PRICE_RTOL_BOUND
+        load = _price_port(report, :dc_load, "dl")
+        @test real(sum(values(load.components))) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+
+        # A free transformer tap is held at its position.
+        tap_net = parse_bmopf("""
+        {"bus":{
+            "hv":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+            "lv":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"],
+                  "v_min":[225.0],"v_max":[250.0]}},
+         "voltage_source":{"src":{"bus":"hv","terminal_map":["1"],
+             "v_magnitude":[11000.0],"v_angle":[0.0],"cost":[$_PRICE_SOURCE_COST]}},
+         "load":{"ld":{"bus":"lv","terminal_map":["1","n"],
+             "configuration":"SINGLE_PHASE","p_nom":[5000.0],"q_nom":[0.0]}},
+         "transformer":{"single_phase":{"t1":{
+             "bus_from":"hv","bus_to":"lv",
+             "terminal_map_from":["1","n"],"terminal_map_to":["1","n"],
+             "v_nom_from":11000.0,"v_nom_to":240.0,"s_rating":50000.0,
+             "r_series_to":0.05,"x_series_to":0.1,
+             "tap":1.0,"tap_min":0.9,"tap_max":1.1}}}}
+        """; from_string=true)
+        report = opf_marginal_prices(_price_solve(tap_net); decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["n_hold_rows"] == 1
+        @test isempty(report.decomposition["dropped_holds"])
+        load = _price_port(report, :load, "ld")
+        @test real(sum(values(load.components))) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
+
+        # Volt-var with fixed active power: both candidates are dropped, and
+        # the report says which.
+        report = opf_marginal_prices(_price_solve(_price_volt_var_net());
+                                     decompose=true)
+        @test report.decomposition["status"] == "assessed"
+        @test report.decomposition["n_hold_rows"] == 0
+        @test Set(report.decomposition["dropped_holds"]) ==
+              Set(["ibr/pv1/1/P", "ibr/pv1/1/Q"])
+        load = _price_port(report, :load, "ld")
+        @test real(sum(values(load.components))) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
     end
 
     @testset "applicability gates" begin
@@ -419,7 +837,7 @@ end
         optimize_opf!(ctx)
         report = opf_marginal_prices(ctx)
         @test report.status == :indeterminate
-        @test "W.PRICE.MULTIPLIERS_NOT_UNIQUE" in _price_codes(report)
+        @test "W.PRICE.SENSITIVITY_UNCERTAIN" in _price_codes(report)
         @test _price_port(report, :load, "ld1").active_price !== nothing
 
         # A loss objective is priced in its own unit and says so.
