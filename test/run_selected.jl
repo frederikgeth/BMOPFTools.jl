@@ -35,9 +35,10 @@ const RUNTESTS = joinpath(@__DIR__, "runtests.jl")
 
 # With `--exact`, a pattern must equal a test-set name or an included file name
 # (case-insensitively) rather than occur in it: `opf_tests.jl` then selects that
-# file and not `case_development_opf_tests.jl`.
-const EXACT = Ref(false)
-_matches(name::AbstractString, patterns) = EXACT[] ?
+# file and not `case_development_opf_tests.jl`. The mode is an argument of the
+# selection, not global state, so tests that call `prune` while an exact run
+# is in progress still get substring matching.
+_matches(name::AbstractString, patterns; exact::Bool=false) = exact ?
     any(p -> lowercase(p) == lowercase(name), patterns) :
     any(p -> occursin(lowercase(p), lowercase(name)), patterns)
 
@@ -130,7 +131,7 @@ function setup_only(ex)
 end
 
 """
-    prune(ex, patterns) -> (pruned, selected)
+    prune(ex, patterns; exact=false) -> (pruned, selected)
 
 Remove from `ex` every test set and `include` that matches none of `patterns`.
 `selected` counts the selectable units that were kept. A statement that is
@@ -138,22 +139,22 @@ neither a test set nor an `include` is setup: it is returned unchanged with a
 count of zero, and its container decides whether it survives. An unselected
 test file is replaced by an include of its setup (see [`setup_only`](@ref)).
 """
-function prune(ex, patterns)
+function prune(ex, patterns; exact::Bool=false)
     file = _include_file(ex)
     if file !== nothing
-        return _matches(file, patterns) ? (ex, 1) : (_setup_include(file), 0)
+        return _matches(file, patterns; exact) ? (ex, 1) : (_setup_include(file), 0)
     end
     ex isa Expr || return (ex, 0)
     if _is_macro(ex, Symbol("@testset"))
-        _matches(_testset_name(ex), patterns) && return (ex, 1)
-        body, selected = prune(ex.args[end], patterns)
+        _matches(_testset_name(ex), patterns; exact) && return (ex, 1)
+        body, selected = prune(ex.args[end], patterns; exact)
         selected == 0 && return (_include_skeleton(ex.args[end]), 0)
         return (Expr(:macrocall, ex.args[1:end-1]..., body), selected)
     elseif ex.head === :block || ex.head === :toplevel
         kept = Any[]
         total = 0
         for arg in ex.args
-            pruned, selected = prune(arg, patterns)
+            pruned, selected = prune(arg, patterns; exact)
             total += selected
             # Setup statements stay; an unselected test set or include goes.
             pruned === nothing || push!(kept, pruned)
@@ -162,7 +163,7 @@ function prune(ex, patterns)
     elseif ex.head === :&& || ex.head === :||
         # `condition && include("file.jl")`
         _is_selectable(ex.args[end]) || return (ex, 0)
-        pruned, selected = prune(ex.args[end], patterns)
+        pruned, selected = prune(ex.args[end], patterns; exact)
         pruned === nothing && return (nothing, 0)
         return (Expr(ex.head, ex.args[1:end-1]..., pruned), selected)
     elseif ex.head === :if || ex.head === :elseif
@@ -170,7 +171,7 @@ function prune(ex, patterns)
         args = Any[ex.args[1]]
         total = 0
         for branch in ex.args[2:end]
-            pruned, selected = prune(branch, patterns)
+            pruned, selected = prune(branch, patterns; exact)
             total += selected
             push!(args, pruned === nothing ? Expr(:block) : pruned)
         end
@@ -213,11 +214,22 @@ parse_runtests(path::AbstractString=RUNTESTS) =
     Meta.parseall(read(path, String); filename=path)
 
 """
-    select(patterns; path) -> (statements, selected)
+    unmatched(names; path) -> Vector{String}
+
+The names that equal no test-set name and no included file name of
+`runtests.jl` (case-insensitively), for `--exact`.
+"""
+function unmatched(names; path::AbstractString=RUNTESTS)
+    known = Set(lowercase(strip(n)) for n in selectable_names(parse_runtests(path)))
+    return [n for n in names if !(lowercase(n) in known)]
+end
+
+"""
+    select(patterns; path, exact=false) -> (statements, selected)
 
 The top-level statements of `runtests.jl` that a selected run evaluates.
 """
-function select(patterns; path::AbstractString=RUNTESTS)
+function select(patterns; path::AbstractString=RUNTESTS, exact::Bool=false)
     statements = Any[]
     total = 0
     location = LineNumberNode(1, Symbol(path))
@@ -226,7 +238,7 @@ function select(patterns; path::AbstractString=RUNTESTS)
             location = ex
             continue
         end
-        pruned, selected = prune(ex, patterns)
+        pruned, selected = prune(ex, patterns; exact)
         total += selected
         # Keep the source location so a failure points into runtests.jl.
         pruned === nothing || push!(statements, Expr(:toplevel, location, pruned))
@@ -236,19 +248,29 @@ end
 
 function main(args)
     list = "--list" in args
-    EXACT[] = "--exact" in args
+    exact = "--exact" in args
     patterns = filter(!startswith("--"), args)
     if list
         names = selectable_names(parse_runtests())
-        isempty(patterns) || filter!(n -> _matches(strip(n), patterns), names)
+        isempty(patterns) || filter!(n -> _matches(strip(n), patterns; exact), names)
         foreach(println, names)
         return 0
     end
     if isempty(patterns)
-        println(stderr, "usage: run_selected.jl [--list] PATTERN...")
+        println(stderr, "usage: run_selected.jl [--list] [--exact] PATTERN...")
         return 2
     end
-    statements, selected = select(patterns)
+    if exact
+        # Every name must select something: one valid name must not let a
+        # misspelled companion go unnoticed.
+        missing_names = unmatched(patterns)
+        if !isempty(missing_names)
+            println(stderr, "No test set or included file is named: ",
+                    join(missing_names, ", "), ". Try --list.")
+            return 2
+        end
+    end
+    statements, selected = select(patterns; exact)
     if selected == 0
         println(stderr, "No test set or included file matches: ",
                 join(patterns, ", "), ". Try --list.")
