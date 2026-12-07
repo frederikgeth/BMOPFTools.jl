@@ -619,9 +619,11 @@ end
         # vpos_max binding: generator drives V₁ to the positive-sequence bound
         @test V1 ≈ vpos_max   atol=5.0
         @test V1 <= vpos_max + 1.0
-        # vneg_max=1, vzero_max=1 honored: sequence components within their bounds
-        @test V2 < 2.0
-        @test V0 < 2.0
+        # vneg_max = vzero_max = 1 V hold. Only satisfaction can be shown here:
+        # the case is balanced, so V2 and V0 are near zero either way.
+        SEQ_CAP_SLACK_V = 1e-6   # V: solver tolerance on a satisfied cap
+        @test V2 <= 1.0 + SEQ_CAP_SLACK_V
+        @test V0 <= 1.0 + SEQ_CAP_SLACK_V
         # Tight neg/zero bounds force balance: all phases at vpos_max magnitude
         @test b["1"]["vm"] ≈ vpos_max   atol=5.0
         @test b["2"]["vm"] ≈ vpos_max   atol=5.0

@@ -6,10 +6,11 @@
 # objectives for cases whose only active constraints are the power-flow
 # equations themselves — the operating bounds (voltage, thermal/current and
 # reactive limits) are left slack. These fixtures close that gap (issue #138):
-# each is a small DER-hosting network engineered so that exactly ONE operating
-# bound is the binding (active) constraint at the optimum — the "non-obvious
-# binding constraints, line current limits or voltage restrictions" the issue
-# asks to lock in.
+# each is a small DER-hosting network engineered so that the target operating
+# bound is active at the optimum — the "non-obvious binding constraints, line
+# current limits or voltage restrictions" the issue asks to lock in. Other
+# constraints may be active at the same point (a generator dispatch box, or in
+# S1 the zero-sequence cap); no case claims a unique or non-degenerate optimum.
 #
 # The locked-in targets were reproduced independently by exporting the same
 # network with `to_pmd` and solving it in PMD's explicit-neutral IVR formulation
@@ -261,8 +262,8 @@
     # reproduction script). PMD IVREN target (flat start, identical digits):
     # der_m Σpg = 27.0 kW, der_e Σpg = 3.3943 kW, |V_pn(buse)| =
     # [240.0, 188.6497, 233.4057] V. Cost-ratio perturbations move the split
-    # (der_e at −9 pulls der_m phase 1 off its box), so the arbitration is
-    # non-degenerate. Reproduce with test/scripts/pmd_reproduction/ivren_cases.jl.
+    # (der_e at −9 pulls der_m phase 1 off its box): the split responds to the
+    # cost under that perturbation. Reproduce with test/scripts/pmd_reproduction/ivren_cases.jl.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V" begin
         net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "G1_vpn_max.json"))
@@ -301,7 +302,7 @@
     # Fixture: test/data/pmd_bounds/G2_vpn_min.json. PMD IVREN target (flat
     # start, identical digits): der_m Σpg = 23.7793 kW ([2.3358, 19.8182,
     # 1.6253]), der_e Σpg = 4.0 kW. A der_e ×9 cost perturbation flips the
-    # split (der_m → 34.03 kW), so the arbitration is non-degenerate.
+    # split (der_m → 34.03 kW): the split responds to the cost.
     # Reproduce with test/scripts/pmd_reproduction/ivren_cases.jl.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "G2: vpn_min binds — der_e 4 kW (box), der_m 23.7793 kW, |Vpn|=218 V" begin
@@ -336,7 +337,7 @@
     # budget whose curved boundary arbitrates the two units continuously —
     # both land interior with the cap exactly active. Cost-ratio perturbations
     # slide the split along the boundary (×9 on either unit moves both
-    # dispatches), so the arbitration is non-degenerate.
+    # dispatches): the split responds to the cost.
     # Fixture: test/data/pmd_bounds/F_vn_max.json. PMD IVREN target (flat
     # start, identical digits): der_e = 0.4008 kW, der_m = 0.5809 kW,
     # |Vₙ(buse)| = 6.0 V, |Vₙ(busm)| = 3.577 V (strictly inside — the bound is
