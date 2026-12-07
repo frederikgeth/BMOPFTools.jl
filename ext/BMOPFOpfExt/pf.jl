@@ -63,8 +63,9 @@ Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at the default 1 MVA base) instead
 of Ipopt's absolute default `1e-4` (100 W). A power flow is a square problem,
 and when Ipopt stalls on one it stops once the constraint violation is below
 `constr_viol_tol` and reports `LOCALLY_SOLVED` (issue #561). A
-`"constr_viol_tol"` in `solver_options` overrides this default. SI solves keep
-Ipopt's default, which is then in watts and amperes.
+`"constr_viol_tol"` in `solver_options` overrides this default. The tolerance is in per-unit
+coordinates, so a larger `s_base` admits proportionally more power (10 W at
+1 GVA). SI solves keep Ipopt's default, which is then in watts and amperes.
 
 The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 `generator`, `transformer`, `voltage_source`, …) plus `is_power_flow == true`.
@@ -114,8 +115,11 @@ end
 # on the OpenDSS comparison decks in test/data/pf_comparison, it changes no
 # iteration count or status of a solvable power flow (their final violation is
 # already below it) and turns the beyond-collapse cases into
-# LOCALLY_INFEASIBLE down to an excess of 1 W. SI solves are left at the
-# default: there 1e-4 is in watts and amperes.
+# LOCALLY_INFEASIBLE down to an excess of 1 W. The tolerance is in model
+# coordinates, so its physical size scales with the power base: 0.01 W at
+# 1 MVA, 10 W at 1 GVA (where a load 5 W beyond collapse is still reported
+# solved). It does not replace a physical-residual check, which #561 tracks.
+# SI solves are left at the default: there 1e-4 is in watts and amperes.
 const _PF_PER_UNIT_CONSTR_VIOL_TOL = 1e-8
 
 # Set before the caller's `solver_options`, which therefore override it.

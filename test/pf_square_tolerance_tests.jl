@@ -27,11 +27,21 @@ const PFSQ_EXCESS = 50.0                # W
 # Load below the collapse limit, for a solvable case close to the nose where
 # Newton's method converges slowly.
 const PFSQ_MARGIN = 20.0                # W
-# Bound on the recomputed power mismatch of a solved per-unit power flow:
-# ten times the 0.01 W that `constr_viol_tol = 1e-8` admits on one row at a
+# Bound on the recomputed power mismatch of a solved per-unit power flow at
+# the default 1 MVA base: ten times the 0.01 W that `constr_viol_tol = 1e-8` admits on one row at a
 # 1 MVA base, since the recomputation passes through the line and load rows;
 # four orders of magnitude below the 100 W the previous default admitted.
 const PFSQ_RESIDUAL_W = 0.1
+# A power base far above the feeder's size. The per-unit tolerances are in
+# model coordinates, so at this base 1e-8 pu is 10 W (issue #561 stays open
+# for a base-independent check).
+const PFSQ_LARGE_BASE = 1e9             # VA
+# Load in excess of the collapse limit for the large-base case: above
+# PFSQ_RESIDUAL_W, below the 10 W that 1e-8 pu is at PFSQ_LARGE_BASE.
+const PFSQ_LARGE_BASE_EXCESS = 5.0      # W
+# The shortfall a solved status may hide at a base is about tolerance × base
+# per row; the recomputation passes through two rows (line and load).
+const PFSQ_ROWS = 2
 # The statuses that report no power-flow solution.
 const PFSQ_REJECTED = ("LOCALLY_INFEASIBLE", "INFEASIBLE")
 # The per-unit default `solve_pf` sets (issue #561), and Ipopt's documented
@@ -103,6 +113,24 @@ end
         shortfall = (PFSQ_PMAX + PFSQ_EXCESS) - pfsq_delivered(res)
         @test shortfall > PFSQ_RESIDUAL_W
         @test pfsq_delivered(res) <= PFSQ_PMAX + PFSQ_RESIDUAL_W
+    end
+
+    @testset "the residual a solved status admits grows with the power base" begin
+        # Known limitation, documented rather than fixed (issue #561): the
+        # default is 1e-8 in model coordinates, so its physical size is
+        # proportional to s_base. At 1 GVA a load 5 W beyond collapse can be
+        # reported solved with the excess missing.
+        P = PFSQ_PMAX + PFSQ_LARGE_BASE_EXCESS
+        res = solve_pf(pfsq_net(P); s_base=PFSQ_LARGE_BASE, solver_options=quiet)
+        status = res["termination_status"]
+        shortfall = P - pfsq_delivered(res)
+        if !(status in PFSQ_REJECTED)
+            # Whatever is accepted stays within tolerance × base.
+            @test shortfall <= PFSQ_ROWS * PFSQ_DEFAULT_TOL * PFSQ_LARGE_BASE
+        end
+        # The base-independent behavior #561 asks for; marked broken until a
+        # physical-residual check exists. Fails loudly once it holds.
+        @test_broken status in PFSQ_REJECTED || shortfall <= PFSQ_RESIDUAL_W
     end
 
     @testset "a solvable case near collapse still solves to the nameplate" begin
