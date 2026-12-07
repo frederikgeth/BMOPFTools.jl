@@ -1,4 +1,12 @@
 using Test, BMOPFTools, PowerIO, JSON3, LinearAlgebra
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+
+"""
+Absolute agreement, in volts, of the grounded-star neutral on the low-voltage
+bus with OpenDSS. The neutral sits near earth, so an absolute bound in volts
+is what applies; 2 mV is the bound this check has always used.
+"""
+const STAR_NEUTRAL_ATOL_V = 2e-3
 
 @testset "OpenDSS reference preservation and qualified reporting" begin
     source=read(joinpath(@__DIR__,"data","opendss_semantics","Master.dss"),String)
@@ -167,13 +175,16 @@ using Test, BMOPFTools, PowerIO, JSON3, LinearAlgebra
                 @test norm(Y-y[rows,rows])/norm(y[rows,rows])<1e-6
                 if isdefined(@__MODULE__,:Ipopt) && isdefined(@__MODULE__,:JuMP)
                     @test D.Solution.Converged()
-                    D.Circuit.SetActiveBus("lv")
-                    native_neutral=D.Bus.Voltages()[findfirst(==(4),D.Bus.Nodes())]
+                    native=node_voltages(D.Circuit.AllNodeNames(),D.Circuit.AllBusVolts();rename=lowercase)
+                    native_neutral=Dict("lv.4"=>native["lv.4"])
                     for pu in (false,true)
                         result=solve_pf(net;optimizer=Ipopt.Optimizer,per_unit=pu)
                         @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
                         b=result["bus"]["lv"]["n"]
-                        @test complex(b["vr"],b["vi"])≈native_neutral atol=2e-3
+                        neutral=compare_node_voltages(native_neutral,Dict("lv.4"=>complex(b["vr"],b["vi"]));
+                            atol=STAR_NEUTRAL_ATOL_V,rtol=zero(STAR_NEUTRAL_ATOL_V))
+                        voltage_comparison_ok(neutral) || @warn "star neutral (pu=$pu): $(describe(neutral))"
+                        @test voltage_comparison_ok(neutral)
                     end
                 end
             end

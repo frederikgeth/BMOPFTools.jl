@@ -1616,9 +1616,77 @@ slack fields instead.
 
 All device models and non-KCL hard constraints — including voltage, sequence,
 thermal, and angle limits — are built identically to `solve_opf`. The deliberate
-changes are the elastic KCL currents and the slack-norm objective. Thus the
-relaxed feasible set contains the original feasible set; it is not identical to
-it, and contradictory remaining hard constraints can still make it empty.
+changes are the elastic KCL currents and the slack-norm objective. Thus, without
+the optional study floor below, the relaxed feasible set contains the original
+feasible set; it is not identical to it, and contradictory remaining hard
+constraints can still make it empty. With `v_floor_pu` set, the containment no
+longer holds: the floor can remove valid operating points.
+
+**Start and voltage branch.** Past the nose of a collapse case the problem with
+no lower voltage bound has no preferred voltage branch, and the solver may not
+converge (issue #562): on a two-bus feeder loaded 4 % past its nose it ran to
+the iteration limit from the default start. The default start of
+`solve_feasibility_opf` and `solve_pf` is the flat nominal start, each bus at its
+voltage level's nominal magnitude with zero current, which favors the
+high-voltage branch but does not guarantee it. Verify the returned point against
+the original equations ([`profile_solution`](@ref), and for the feasibility OPF
+[`diagnose_infeasibility`](@ref)) rather than assuming which branch it is on.
+Continuation (tracing the solution from a light load) would select the branch
+more reliably and is a possible follow-up.
+
+**Optional study floor (`v_floor_pu`, off by default).** A caller can add, on a
+bus $b$ that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min`,
+`vpos_min`),
+
+```math
+|V_{b,s} - V_{b,t}| \ge \underline{v} \, V_{\text{base},b}
+\quad \text{for every pair of phase terminals } s \ne t,
+\qquad \underline{v} = \texttt{v\_floor\_pu},
+```
+
+or, on a bus with a single phase terminal $t$, the same bound on
+$|V_{b,t} - V_{b,n}|$ (its neutral $n$) or on $|V_{b,t}|$ when it has no neutral.
+$V_{\text{base},b}$ is the bus's classic per-unit voltage base (the first
+source's phase-to-neutral magnitude propagated through isolating transformers),
+so the floor is the same number of volts in SI and per unit.
+
+**The floor changes the feasible set.** $V_{\text{base},b}$ is a coordinate
+scale chosen for numerical conditioning, not an operating limit, and a floor on
+it can exclude valid operating points. Each of these is a test in
+`test/two_bus_feasibility_tests.jl`:
+
+- a resistive divider (1,000 V, 0.5 Ω, 3 S to earth) whose unique solution is
+  400 V: with a 0.5 floor the power flow reports infeasibility, and the
+  feasibility OPF returns 500 V with 500 A of slack;
+- a second island energized at 100 V: the bases propagate from one source, so it
+  can inherit a 500 V floor from the 1,000 V island;
+- a single-phase lateral off a 120/240 V high-leg service: its base can be the
+  240 V winding rating, so it is floored at its own 120 V nominal.
+
+Nor does the floor reliably pick the high root: from a 60 V start on the two-bus
+feeder, the floored power flow reached the high root in SI but stopped at the
+low root and reported infeasibility in per unit. When it helps, as for the
+feasibility OPF 4 % past the nose (it converges from the default start with a
+0.5 floor, which is inactive at the 509.9 V optimum), it is a study assumption
+to state with the result.
+
+Phase-to-phase magnitudes are used on multi-phase buses because they do not
+depend on the earth reference: an ungrounded delta has no defined voltage to
+earth, and the legs of a high-leg or split-phase bank sit at half the per-unit
+base, while their phase-to-phase magnitudes are at least $V_{\text{base},b}$.
+On a three-phase wye bus the floor is therefore weaker:
+$\underline{v}/\sqrt{3}$ of the line-to-line nominal, about 0.29 pu at 0.5. A
+pair of grounded or source-fixed terminals is skipped, and a declared bound is
+never tightened. When the solution sits on the floor, the slack measures
+infeasibility within the floored window, not the distance to the nearest power
+flow. The result's `"voltage_floor"` entry records the floor's `definition`, its
+per-unit value and effective three-phase-wye value, the floored magnitudes (bus,
+kind, terminals) with their floor in volts, and those on the floor.
+[`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` for a bus on the
+floor and `E.SOL.VOLTAGE_FLOOR_VIOLATION` (a failed check) for one more than
+0.2 % below it; [`diagnose_infeasibility`](@ref) lists floored magnitudes as
+`at_voltage_floor`. `solve_opf` takes no floor: its declared bounds and cost are
+the problem the caller posed.
 
 A converged, independently residual-checked zero-slack point demonstrates
 numerical feasibility. Non-zero slacks at $(b,t)$ show where that local relaxed
@@ -1711,6 +1779,12 @@ are **kept**:
   per-winding `s_max` and `i_max` of an `n_winding` transformer;
 - voltage-source P/Q bounds;
 - declared IBR `q_min`/`q_max`.
+
+The optional study floor `v_floor_pu` (off by default; see
+[Feasibility relaxation](#Feasibility-relaxation)) adds a lower bound on buses
+that declare none. It changes the feasible set: a valid power flow below the
+floor then returns `LOCALLY_INFEASIBLE`. Buses that declare a bound get no
+floor, because the power flow ignores declared bounds.
 
 An inverter's `s_max` is retained as the normalization base for `S_MAX`
 Volt-watt and `VAR_MAX` Volt-var curves, while its apparent-power constraint is

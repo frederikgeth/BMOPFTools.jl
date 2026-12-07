@@ -30,6 +30,9 @@
 #   W.SOL.INIT_LEVEL_MISMATCH — init voltage differs from solved by > 10× (wrong voltage level)
 #   W.SOL.INIT_LARGE_ERROR   — init voltage error > 20 % of solved value on a phase terminal
 #   I.SOL.INIT_NEUTRAL_NONZERO — neutral terminal initialized non-zero
+#   W.SOL.VOLTAGE_FLOOR_ACTIVE — a floored magnitude sits on the optional study
+#                              voltage floor (result["voltage_floor"])
+#   E.SOL.VOLTAGE_FLOOR_VIOLATION — a floored magnitude is materially below it
 
 # Resolve a per-conductor rating at conductor `k` from a field that may be a
 # per-conductor vector OR a scalar (applied to every conductor). Returns nothing
@@ -203,6 +206,107 @@ function _result_coil_terminals(family, device, neutral_labels)
     kind == "SINGLE_PHASE" && (family == "ibr" || length(tm) == 2) && return [tm[1]]
     kind in ("DELTA", "THREE_LEG") && return length(tm) == 2 && kind == "DELTA" ? [tm[1]] : tm
     return phases()
+end
+
+# Optional study voltage floor (issue #562), recorded by solve_pf or
+# solve_feasibility_opf in result["voltage_floor"] when the caller passed
+# v_floor_pu. A floored magnitude is ACTIVE (on the floor) within
+# floor·(1 − _V_FLOOR_VIOLATION_RTOL) ≤ vm ≤ floor·(1 + _V_FLOOR_ACTIVE_RTOL).
+# Interior-point solutions at an active bound land within the solver tolerance
+# (≈1e-8 relative) of it; 1e-3 is far above that and far below the 2 % between
+# the two-bus case's least-residual voltage and a 0.5 pu floor. The solver uses
+# the same constant for its own at-floor list.
+const _V_FLOOR_ACTIVE_RTOL = 1e-3
+# Below floor·(1 − this) the result VIOLATES the floor it claims to satisfy.
+# The same relative acceptance as for declared bounds in solution_check
+# (`viol_frac`), so a floor and a declared v_min are judged alike.
+const _V_FLOOR_VIOLATION_RTOL = 2e-3
+
+# Solved magnitude of one floored quantity of the floor record: |v_t| for
+# "phase_to_earth", |v_t1 − v_t2| otherwise. `nothing` if data are missing.
+function _voltage_floor_magnitude(result, entry)
+    bus = get(get(result, "bus", Dict()), get(entry, "bus", ""), Dict())
+    z = ComplexF64[]
+    for t in get(entry, "terminals", String[])
+        vals = get(bus, t, Dict())
+        vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
+        (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return nothing
+        push!(z, complex(vr, vi))
+    end
+    length(z) == 1 && return abs(z[1])
+    length(z) == 2 && return abs(z[1] - z[2])
+    return nothing
+end
+
+# Check every floored magnitude of a recorded study floor against the result's
+# rectangular voltages (recomputed here, not read from the solver's own list):
+#   E.SOL.VOLTAGE_FLOOR_VIOLATION — materially below the floor (fails the check);
+#   W.SOL.VOLTAGE_FLOOR_ACTIVE    — on the floor (the floor shapes the answer).
+# One Finding per bus and code. Returns (n_active_buses, n_violation_buses).
+function _check_voltage_floor(result, findings)
+    record = get(result, "voltage_floor", nothing)
+    record isa AbstractDict || return (0, 0)
+    floor_pu = get(record, "v_floor_pu", nothing)
+    feasibility = get(result, "is_feasibility_opf", false) === true
+    active = Dict{String,Vector{Dict{String,Any}}}()
+    violated = Dict{String,Vector{Dict{String,Any}}}()
+    for entry in get(record, "floors", Any[])
+        entry isa AbstractDict || continue
+        floor_V = get(entry, "floor_V", nothing)
+        floor_V isa Real || continue
+        vm = _voltage_floor_magnitude(result, entry)
+        vm === nothing && continue
+        fl = Float64(floor_V)
+        hit = Dict{String,Any}("kind" => get(entry, "kind", ""),
+            "terminals" => get(entry, "terminals", String[]),
+            "vm_V" => vm, "floor_V" => fl, "shortfall_V" => max(fl - vm, 0.0))
+        if vm < fl * (1 - _V_FLOOR_VIOLATION_RTOL)
+            push!(get!(violated, String(entry["bus"]), Dict{String,Any}[]), hit)
+        elseif vm <= fl * (1 + _V_FLOOR_ACTIVE_RTOL)
+            push!(get!(active, String(entry["bus"]), Dict{String,Any}[]), hit)
+        end
+    end
+    problem = feasibility ? "feasibility_opf" :
+        (get(result, "is_power_flow", false) === true ? "power_flow" : "unknown")
+    common = Dict{String,Any}(
+        "v_floor_pu" => floor_pu,
+        "definition" => get(record, "definition", nothing),
+        # Phase-to-phase floors on a three-phase wye bus are weaker than the
+        # per-unit value suggests: v_floor_pu / √3 of the line-to-line nominal.
+        "three_phase_wye_effective_floor_pu_of_line_to_line" =>
+            floor_pu isa Real ? floor_pu / sqrt(3) : nothing,
+        "active_rtol" => _V_FLOOR_ACTIVE_RTOL,
+        "violation_rtol" => _V_FLOOR_VIOLATION_RTOL,
+        "problem" => problem)
+    for (bid, hits) in sort!(collect(violated); by=first)
+        push!(findings, Finding(ERROR, "E.SOL.VOLTAGE_FLOOR_VIOLATION",
+            :solution, :bus, bid,
+            "Bus '$bid' is below the study voltage floor ($(floor_pu) pu) recorded " *
+            "with the result in $(length(hits)) floored magnitude(s); the result " *
+            "does not satisfy the problem it claims to solve.",
+            merge(common, Dict{String,Any}("violations" => hits))))
+    end
+    meaning = feasibility ?
+        "The reported residual current measures infeasibility within the " *
+        "window the study floor imposes, not the distance to the nearest " *
+        "power flow." :
+        "The reported state is a power flow only within the window the " *
+        "study floor imposes."
+    for (bid, hits) in sort!(collect(active); by=first)
+        push!(findings, Finding(WARNING, "W.SOL.VOLTAGE_FLOOR_ACTIVE",
+            :solution, :bus, bid,
+            "Bus '$bid' sits on the study voltage floor ($(floor_pu) pu) in " *
+            "$(length(hits)) floored magnitude(s). " * meaning,
+            merge(common, Dict{String,Any}(
+                "at_floor" => hits,
+                "measures" => feasibility ?
+                    "infeasibility_within_floored_window" : "power_flow_within_floored_window",
+                "not_measured" => "distance_to_nearest_power_flow",
+                "remedy" => "the floor is a study assumption: solve without " *
+                    "v_floor_pu, or with a lower value, or declare the intended " *
+                    "lower voltage bound (v_min) on the bus"))))
+    end
+    return (length(active), length(violated))
 end
 
 function _check_solution_references(net, result, findings)
@@ -516,6 +620,8 @@ function solution_check(net::Dict{String,Any},
     result, missing = _canonical_solution_voltages(net, result, findings)
     out["missing_result_fields"] = missing
     _check_solution_references(net, result, findings)
+    out["n_voltage_floor_active"], out["n_voltage_floor_violations"] =
+        _check_voltage_floor(result, findings)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
