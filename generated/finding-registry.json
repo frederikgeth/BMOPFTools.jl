@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "de140eff33113070403995d2643eba277ae1b44bad12ff4febb76e0ddf2961f3"
+    "sha256": "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
   },
   "finding_count": 402,
   "findings": [
@@ -3433,12 +3433,12 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.PRICE.MULTIPLIERS_NOT_UNIQUE",
+      "code": "W.PRICE.SENSITIVITY_UNCERTAIN",
       "severity": "WARNING",
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the code name notwithstanding the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
+      "meaning": "An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
       "contract_id": null,
       "knowledge_ids": []
     },

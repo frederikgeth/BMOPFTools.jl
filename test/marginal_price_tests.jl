@@ -771,7 +771,7 @@ end
         optimize_opf!(ctx)
         report = opf_marginal_prices(ctx)
         @test report.status == :indeterminate
-        @test "W.PRICE.MULTIPLIERS_NOT_UNIQUE" in _price_codes(report)
+        @test "W.PRICE.SENSITIVITY_UNCERTAIN" in _price_codes(report)
         @test _price_port(report, :load, "ld1").active_price !== nothing
 
         # A loss objective is priced in its own unit and says so.

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "de140eff33113070403995d2643eba277ae1b44bad12ff4febb76e0ddf2961f3"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3064,12 +3064,12 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "W.PRICE.MULTIPLIERS_NOT_UNIQUE" => (
+    "W.PRICE.SENSITIVITY_UNCERTAIN" => (
         severity="WARNING",
         namespace="PRICE",
         catalogue_section="PRICE",
         section_title="marginal prices",
-        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the code name notwithstanding the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
+        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

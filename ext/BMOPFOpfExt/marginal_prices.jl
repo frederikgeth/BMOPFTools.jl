@@ -434,7 +434,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             "an active limit has a vanishing multiplier" :
             "a blocking differentiability annotation is declared")
         push!(findings, _price_finding(BMOPFTools.WARNING,
-            "W.PRICE.MULTIPLIERS_NOT_UNIQUE",
+            "W.PRICE.SENSITIVITY_UNCERTAIN",
             "$(length(weak)) active inequality constraint(s) have a vanishing " *
             "multiplier and $(length(blocking)) blocking differentiability " *
             "annotation(s) are declared. The solution may sit where a limit " *
