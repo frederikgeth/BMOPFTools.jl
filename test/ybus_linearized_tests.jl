@@ -7,6 +7,8 @@
 #      node) for BOTH fold modes — the strongest end-to-end validation of the
 #      passive Y *and* the load folding against an independent power flow.
 
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+
 @testset "ybus_linearized" begin
     using LinearAlgebra, SparseArrays
 
@@ -151,10 +153,18 @@
                 # The residual is evaluated at the OpenDSS voltages, so they
                 # must be a converged solution.
                 @test OpenDSSDirect.Solution.Converged()
-                names = lowercase.(OpenDSSDirect.Circuit.AllNodeNames())
-                volts = OpenDSSDirect.Circuit.AllBusVolts()
-                odsv = Dict(n => v for (n, v) in zip(names, volts))
+                odsv = node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),
+                                     OpenDSSDirect.Circuit.AllBusVolts(); rename=lowercase)
                 net = from_dss(path)
+                # Take each network terminal's voltage from OpenDSS through the
+                # shared comparator's pairing: a terminal OpenDSS does not
+                # report is left out here and caught below, where every node of
+                # the linearized system must have a voltage.
+                terminals = collect_node_voltages("$(bid).$(get(_TN, t, t))" => 0.0im
+                                                  for (bid, b) in net["bus"] for t in b["terminal_names"])
+                pairing = compare_node_voltages(odsv, terminals; atol=Inf, rtol=Inf)
+                # Every OpenDSS node other than earth must be a network terminal.
+                @test isempty(pairing.missing_nodes)
                 v0 = Dict{Tuple{String,String},ComplexF64}()
                 for (bid, b) in net["bus"], t in b["terminal_names"]
                     k = "$(bid).$(get(_TN, t, t))"
