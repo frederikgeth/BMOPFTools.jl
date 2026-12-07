@@ -15,9 +15,18 @@
 # terminal and minimizes its square, has a closed-form optimum too: with
 # s(V) = P/V − (V_s − V)/R, the smallest |s| is at V* = √(PR), where
 # s_min = 2√(P/R) − V_s/R. A complex voltage does not lower it: the magnitude
-# |e^{iθ}(P/r + r/R) − V_s/R| is smallest at θ = 0. The feasibility OPF reaches
-# it only when the load bus has a voltage window; without one it does not
-# converge, even started at V* (issue #562), so the test gives it a loose one.
+# |e^{iθ}(P/r + r/R) − V_s/R| is smallest at θ = 0.
+#
+# Whether the feasibility OPF reaches that optimum depends on its start and on
+# the voltage window (issue #562). Observed with this fixture, in SI and per
+# unit, with tight and default solver settings: without bounds it converged
+# only when started at the optimum itself, currents included; started at V*
+# with the default currents, or at 0.9, 1.1 or 1.5 V*, or from the default
+# start, it ran to the iteration limit. With a 100–1,100 V window it reached
+# the optimum from every one of those starts. A window is part of the
+# feasible set, not only a numerical aid: one that excludes V* moves the
+# optimum to its bound, where s = s(V_bound) is again in closed form. The test
+# asserts the converged cases only; a failure to converge is not evidence.
 #
 # All solves are in SI with SOLVER_TIGHT, so voltages and currents are in volts
 # and amperes and the solver tolerance is not a confound (see #561).
@@ -126,6 +135,40 @@ end
                 d = diagnose_infeasibility(feas, windowed)
                 @test d["is_feasible"] == false
                 @test d["top_buses"][1]["bus"] == "b"
+            end
+        end
+
+        @testset "above the nose, unbounded: the closed-form optimum is a solution" begin
+            # Started at the optimum, currents included, the unbounded
+            # feasibility OPF stays there: the closed form is a stationary
+            # point of the implemented model. From other starts it does not
+            # converge (#562); that is recorded above, not asserted.
+            Pi = 1.04 * TB_NOSE
+            V_star = sqrt(Pi * TB_R)
+            s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
+            for per_unit in (false, true)
+                feas = solve_feasibility_opf(tb_net(Pi); optimizer=Ipopt.Optimizer, per_unit,
+                                             solver_options=SOLVER_TIGHT,
+                                             model_hook! = tb_start_at(V_star, Pi))
+                @test feas["termination_status"] in SOLVED_STATUSES
+                @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
+                @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
+            end
+        end
+
+        @testset "above the nose: a window that excludes V* moves the optimum to its bound" begin
+            # A 600–1,000 V window excludes V* = 509.9 V. |s(V)| grows with V
+            # above V*, so the optimum is the lower bound, with
+            # s = P/600 − (V_s − 600)/R = 66.67 A instead of 39.61 A.
+            Pi = 1.04 * TB_NOSE
+            V_lo = 600.0
+            s_bound = Pi / V_lo - (TB_VS - V_lo) / TB_R
+            for per_unit in (false, true)
+                feas = solve_feasibility_opf(tb_net(Pi; v_min=V_lo, v_max=1000.0); optimizer=Ipopt.Optimizer,
+                                             per_unit, solver_options=SOLVER_TIGHT)
+                @test feas["termination_status"] in SOLVED_STATUSES
+                @test isapprox(feas["total_slack_magnitude_A"], s_bound; rtol=TB_RTOL)
+                @test isapprox(abs(tb_voltage(feas)), V_lo; rtol=TB_RTOL)
             end
         end
 

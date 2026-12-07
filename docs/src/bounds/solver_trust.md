@@ -110,14 +110,22 @@ the edge of the AC feasible region *is* the loadability boundary, and beyond the
 equations have **no real solution** — genuine infeasibility, not a modeling slip. So an
 `INFEASIBLE` on a heavily loaded sub-network is frequently the model telling you the truth.
 
-!!! warning "The feasibility OPF needs a voltage window to locate a collapse"
-    On a two-bus feeder loaded 4 % past its nose, [`solve_feasibility_opf`](@ref)
-    reaches the closed-form least slack current (39.6 A at 509.9 V) once the load
-    bus has any voltage window, even a loose 100–1,100 V one. Without bounds it does
-    not converge, even when started at that optimum. The test is
-    `test/two_bus_feasibility_tests.jl`; the behavior is tracked in issue #562. Give
-    every terminal at least a wide voltage window before reading a feasibility
-    result on a heavily loaded case.
+!!! warning "Without a voltage window, the feasibility OPF depends on its start"
+    On a two-bus feeder loaded 4 % past its nose, the closed-form least slack
+    current is 39.6 A at 509.9 V. Without voltage bounds,
+    [`solve_feasibility_opf`](@ref) reached it only when started at that optimum,
+    currents included; from the default start, and from starts at 0.9, 1.1 or
+    1.5 times the optimal voltage, it ran to the iteration limit. With a loose
+    100–1,100 V window it reached the optimum from every one of those starts.
+    The test is `test/two_bus_feasibility_tests.jl`; the behavior is tracked in
+    issue #562.
+
+    A window is also part of the problem. It changes the feasible set, and so
+    the least slack current: a 600–1,000 V window excludes the unconstrained
+    optimum, and the feasibility OPF then reports 66.7 A at the 600 V bound,
+    correctly for that window. Use the operating limits you mean to assess. A
+    result whose voltage sits on a bound measures infeasibility within that
+    window, not the distance to the nearest power flow.
 
 The hedge is nonconvexity: restoration is start-dependent. Two cheap cross-checks promote
 the signal toward certainty:

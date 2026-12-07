@@ -267,8 +267,10 @@ testsets = [
   "a voltage floor excludes the low root",
   "just below the nose both roots are still found",
   "above the nose: infeasibility is proved, not inferred from the solver",
+  "above the nose, unbounded: the closed-form optimum is a solution",
+  "above the nose: a window that excludes V* moves the optimum to its bound",
 ]
-observable = "load-bus voltage against both roots of V² − V_s V + RP = 0; above the nose, the feasibility OPF's least slack current and voltage against 2√(P/R) − V_s/R at √(PR)"
+observable = "load-bus voltage against both roots of V² − V_s V + RP = 0; above the nose, the feasibility OPF's least slack current and voltage against 2√(P/R) − V_s/R at √(PR), or against s(V) at the voltage bound when the window excludes √(PR)"
 unit = "V, A"
 threshold = "1e-8 relative"
 origin = "derived"
