@@ -11,7 +11,8 @@ phase-to-ground voltage cap binds, so the optimum is not at a dispatch box.
 
 The neutral of every device is perfectly grounded and every device bus has a
 voltage floor. That is the domain of the hand-written formulation in
-`scripts/global_optimality/certify_global_optimality.jl`: it is what bounds
+`scripts/global_optimality/hand_opf.jl`, which rejects other input at
+intake: it is what bounds
 the device currents, so Gurobi's branch-and-bound is finite and its bound
 valid. The script computes the global lower bounds that
 `test/global_optimality_tests.jl` stores; rerun it after changing a case.
