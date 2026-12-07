@@ -509,4 +509,38 @@ end
         @test BMOPFTools._dc_bridges(2, [(1, 1), (1, 2)]) == [false, true]
         @test BMOPFTools._dc_bridges(3, [(1, 2), (2, 3), (3, 1)]) == [false, false, false]
     end
+
+    @testset "a branch power limit is a conditional reference (#522)" begin
+        # No earth connection. A V converter holds 120 V across A.p-A.m; ideal
+        # conductors carry it to a 1200 W load at C, so 1200 W / 120 V = 10 A
+        # flows out on p and back on m. ln1 lists p first, ln2 lists m first:
+        # their p_max bounds |V_A.p * 10 A| <= 600 W and |V_B.m * 10 A| <= 600
+        # W, with V_B.m = V_A.m, leave only V_A.p = +60 V and V_A.m = -60 V.
+        net = _dcr_net()
+        for b in ("A", "B", "C")
+            net["dc_bus"][b] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [60.0, -60.0]))
+        end
+        net["dc_branch"]["ln1"] = Dict{String,Any}("dc_bus_from" => "A", "dc_bus_to" => "B",
+            "terminal_map_from" => ["p", "m"], "terminal_map_to" => ["p", "m"],
+            "r" => [0.0, 0.0], "p_max" => 600.0)
+        net["dc_branch"]["ln2"] = Dict{String,Any}("dc_bus_from" => "B", "dc_bus_to" => "C",
+            "terminal_map_from" => ["m", "p"], "terminal_map_to" => ["m", "p"],
+            "r" => [0.0, 0.0], "p_max" => 600.0)
+        net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "C", "terminal_map" => ["p", "m"],
+            "p" => 1200.0)
+        net["ibr"]["c1"] = _dcr_converter(1, "A", ["p", "m"]; dc_control="V", dc_v_set=120.0)
+        f = _dcr_findings(net)
+        @test !_dcr_has(f, "E.INT.NO_DC_VOLTAGE_REFERENCE")
+        h = only(_dcr_hits(f, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE"))
+        @test h.detail["depends_on"] == ["dc_branch 'ln1' p_max", "dc_branch 'ln2' p_max"]
+        r = solve_opf(net; per_unit=false, solver_options=("print_level" => 0,))
+        @test r["termination_status"] in _DCR_SOLVED
+        # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
+        atol_v = 1e-3
+        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 60.0 atol=atol_v
+        @test r["dc_bus"]["A"]["m"]["v_dc"] ≈ -60.0 atol=atol_v
+        # Without the limits nothing relates the group to earth: floating.
+        for id in ("ln1", "ln2"); delete!(net["dc_branch"][id], "p_max"); end
+        @test _dcr_has(_dcr_findings(net), "E.INT.NO_DC_VOLTAGE_REFERENCE")
+    end
 end

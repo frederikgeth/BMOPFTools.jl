@@ -329,7 +329,8 @@ two-terminal ports of `V` converters. `status` is
   `v_dc_min` or `v_dc_max` also counts: the bounds confine the common mode and,
   with a fixed difference, can fix it (790 ≤ V_p ≤ 800, 0 ≤ V_m ≤ 10 and
   V_p − V_m = 800 force V_p = 800 and V_m = 0), which only an interval
-  computation would decide. `depends_on` names them;
+  computation would decide. So does a `dc_branch.p_max`, stamped on the first
+  conductor's from-end voltage to earth (issue #522). `depends_on` names them;
 - `:floating`: neither. Every equation of the group contains only differences
   of its own voltages, so adding a constant to all of them changes nothing.
 
@@ -369,6 +370,17 @@ function _dc_reference_groups(net::Dict{String,Any})
             (finite(lo, k) || finite(hi, k)) &&
                 push!(get!(maybe_anchor, (String(b), t), String[]), "dc_bus '$b' voltage bounds")
         end
+    end
+    # A dc_branch power limit is stamped on the first conductor's from-end
+    # voltage to earth times its current (|v_from,1 · i_1| <= p_max, issue
+    # #522), so a binding limit can fix the common mode.
+    for (id, br) in get(net, "dc_branch", Dict())
+        br isa AbstractDict || continue
+        pmax = get(br, "p_max", nothing)
+        pmax isa Real || continue
+        conductors = _dc_branch_conductors(br)
+        isempty(conductors) && continue
+        push!(get!(maybe_anchor, conductors[1][2], String[]), "dc_branch '$id' p_max")
     end
     zero_current = _dc_zero_current_ports(net)
     maybe_links = Tuple{Tuple{String,String},Tuple{String,String},String}[]

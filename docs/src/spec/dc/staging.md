@@ -100,7 +100,8 @@ them to be resolved, not a rule that either wins.
    - A droop converter has flat sections in its dead band and at its power
      limits.
    - Finite voltage bounds confine the common mode; with a fixed difference
-     they can fix it.
+     they can fix it. So can a binding branch `p_max`, which bounds a voltage
+     to earth times a current (open point 5).
 
    BMOPFTools' integrity check therefore uses a strict rule per group of tied
    terminals (#521):

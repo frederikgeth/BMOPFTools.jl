@@ -330,7 +330,9 @@ of voltage references) are shared with validation in
   constant-power ports, droop converters (flat in the dead band and at the
   power limits), zero-power ports through which a current can be forced
   (U·I = 0 then holds U = 0), and finite voltage bounds on a terminal, which
-  confine the common mode and with a fixed difference can fix it. A group with neither floats
+  confine the common mode and with a fixed difference can fix it, and a
+  `dc_branch.p_max`, which bounds a from-end voltage to earth times a current
+  (open point 5, issue #522). A group with neither floats
   (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A zero-power port whose current
   Kirchhoff's current law forces to zero (no other path joins its ends, found
   in one bridge-finding pass) relates nothing. A grounded return therefore does not reference a conductor
