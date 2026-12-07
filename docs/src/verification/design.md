@@ -114,8 +114,8 @@ engineering quantity different answers. A generic feeder solve can converge,
 balance its power, and still hide such an error. Each fixture therefore
 isolates one modeling concern, so that a failure points at the responsible
 component, and is loaded hard enough that the concern matters: the line and
-load decks sag 5–11 % under load, and the transformer decks add 2–3.5 % of
-series drop on top of the turns ratio. A network that sits at 1 pu has nothing
+load decks sag 5–11 % under load, and the transformer decks' magnitudes fall a
+further 2–3.5 % beyond the turns ratio. A network that sits at 1 pu has nothing
 for a model error to perturb.
 
 Where the fixture's purpose is to tell two readings apart, the suite runs the

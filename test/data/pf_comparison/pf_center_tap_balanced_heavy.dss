@@ -15,7 +15,10 @@ Set DefaultBaseFreq=50
 
 New Circuit.pf_ct_bal basekv=7.2 pu=1.0 angle=0 phases=1 bus1=src.1.0
 
-New Reactor.grnd_src bus1=src.4 bus2=src.0 R=0.001 X=0 phases=1
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd_src bus1=src.4 bus2=src.0 R=1e-7 X=0 phases=1
 
 New Linecode.sp1w nphases=1 Rmatrix=[0.6] Xmatrix=[0.4] Cmatrix=[0] units=km
 New Line.l1 bus1=src.1 bus2=hv.1 linecode=sp1w length=20 units=km phases=1
