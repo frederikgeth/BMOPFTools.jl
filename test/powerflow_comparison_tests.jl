@@ -17,12 +17,12 @@
 #     See test/tolerances.jl for the measurement and #555 for the two fixture
 #     mismatches whose removal made this possible (the source-bus neutral
 #     reactor, and the hand-built transformers' missing no-load branch).
-#   · The regulators are held to ORACLE_AUTOTRANSFORMER_RTOL, a documented
-#     tap-referral difference (#559), and the regulator's no-load-to-load
-#     change is checked separately. Every other OpenDSS comparison in this file
-#     uses the defaults; the ones that used to pass looser tolerances of their
-#     own were re-measured under #569, with the results recorded next to the
-#     constants.
+#   · The step-voltage regulator (single_phase_autotransformer) meets the same
+#     tolerances; its primitive admittance is also compared with OpenDSS's at
+#     several taps (#559).
+#   · Every OpenDSS comparison in this file uses the defaults. The ones that
+#     used to pass looser tolerances of their own were re-measured under #569,
+#     with the results recorded next to the constants.
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -617,7 +617,126 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "single_phase_autotransformer")
 
-    _cmp_volts(V_ods, V_bm; label="autotrafo: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
+    _cmp_volts(V_ods, V_bm; label="autotrafo: ")
+end
+
+# Primitive admittance of the step-voltage regulator against OpenDSS's
+# `CktElement.YPrim()` at several taps, tap 1.0 included (#559). OpenDSS holds a
+# winding's per-unit leakage constant on its tapped voltage base. The
+# regulator's two-winding equivalent carries the tap on the regulated winding:
+# tap a for Type B (n_eff = 1/a) and tap 1/a for Type A (n_eff = a). Either way
+# the series impedance referred to the source side is Z_from + Z_to at every
+# tap. Referring the to-winding impedance by n_eff² instead left the Type B
+# primitive 3.4 % off at tap 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this
+# test fails on that error.
+@testset "Yprim — single-phase autotransformer against OpenDSS across taps" begin
+    YPRIM_RTOL = ORACLE_YPRIM_REGULATOR_RTOL  # basis in test/tolerances.jl
+    deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
+    @test occursin("tap=1.05", deck)
+    order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
+    for rt in ("B", "A"), tap in (0.95, 1.0, 1.05, 1.10)
+        # The equivalent's winding-2 tap: a for Type B, 1/a for Type A.
+        deck_tap = rt == "B" ? tap : 1 / tap
+        mktempdir() do dir
+            path = joinpath(dir, "pf_autotransformer.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$deck_tap"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
+            ce = OpenDSSDirect.CktElement
+            # OpenDSS orders the nodes src.1, src.4, reg.1, reg.4.
+            @test ce.NodeOrder() == [1, 4, 1, 4]
+            @test lowercase.(first.(split.(ce.BusNames(), '.'))) == ["src", "reg"]
+            Y_ods = reshape(ce.YPrim(), 4, 4)
+            x = _net_autotransformer()["transformer"]["single_phase_autotransformer"]["reg"]
+            x["tap_ratio"] = tap
+            x["regulator_type"] = rt
+            nodes, Y = BMOPFTools.transformer_yprim(x, "single_phase_autotransformer")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            Y_bm = Y[perm, perm]
+            err = maximum(abs.(Y_bm .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= YPRIM_RTOL || @warn "autotransformer Yprim, type $rt at tap $tap: relative error $err"
+            @test err <= YPRIM_RTOL
+            # Control: the alternative referral, to-winding impedance referred by
+            # n_eff², built by hand on the same coil incidence. It coincides with
+            # OpenDSS at tap 1.0 and is rejected at every other tap.
+            n = rt == "B" ? 1 / tap : tap
+            Z_alt = complex(x["r_series_from"] + n^2 * x["r_series_to"],
+                            x["x_series_from"] + n^2 * get(x, "x_series_to", 0.0))
+            c = ComplexF64[1, -1, -n, n]   # src.1, src.n, reg.1, reg.n
+            Y_alt = (c * transpose(c)) / Z_alt
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if tap == 1.0
+                @test err_alt <= YPRIM_RTOL
+            else
+                @test err_alt > 1e3 * YPRIM_RTOL
+            end
+        end
+    end
+end
+
+# Primitive admittance of the open-delta regulator against OpenDSS (#559). The
+# deck models the bank as two single-phase transformers, each tapped on its
+# regulated winding; their YPrim matrices summed on the six phase nodes are the
+# bank's primitive. The two taps are varied together, unequal pairs included.
+@testset "Yprim — open-delta regulator against OpenDSS across taps" begin
+    deck = read(joinpath(@__DIR__, "data", "opf_review_oracles",
+                         "pf_open_delta_neutral.dss"), String)
+    @test occursin("tap=1.05", deck) && occursin("tap=1.025", deck)
+    order = [("src", "1"), ("src", "2"), ("src", "3"), ("reg", "1"), ("reg", "2"), ("reg", "3")]
+    pos = Dict(o => k for (k, o) in enumerate(order))
+    # Ohms from the deck's own kv=4.1569, %r=0.5 and xhl=1.0 on 500 kVA. The
+    # power-flow fixture uses 2400·√3 V, which differs by 1.1e-5 in z_base.
+    zb = 4156.9^2 / 500_000
+    for (a1, a2) in ((0.95, 1.10), (1.0, 1.0), (1.05, 1.025), (1.10, 0.95))
+        mktempdir() do dir
+            path = joinpath(dir, "pf_open_delta_neutral.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$a1", "tap=1.025" => "tap=$a2"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            Y_ods = zeros(ComplexF64, 6, 6)
+            for name in ("reg1", "reg2")
+                OpenDSSDirect.Circuit.SetActiveElement("Transformer.$name")
+                ce = OpenDSSDirect.CktElement
+                buses = lowercase.(first.(split.(ce.BusNames(), '.')))
+                no = ce.NodeOrder(); nc = ce.NumConductors()
+                ids = [(buses[cld(i, nc)], string(no[i])) for i in eachindex(no)]
+                @test all(in(keys(pos)), ids)
+                Y = reshape(ce.YPrim(), length(no), length(no))
+                for i in eachindex(ids), j in eachindex(ids)
+                    Y_ods[pos[ids[i]], pos[ids[j]]] += Y[i, j]
+                end
+            end
+            x = first(values(_net_open_delta_reg()["transformer"]["open_delta_regulator"]))
+            x["tap_ratio"] = [a1, a2]
+            x["r_series_from"] = x["r_series_to"] = 0.005 * zb
+            x["x_series_from"] = 0.01 * zb
+            nodes, Y = BMOPFTools.transformer_yprim(x, "open_delta_regulator")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            rest = setdiff(eachindex(nodes), perm)   # the neutrals carry no bank current
+            @test isempty(rest) || iszero(Y[rest, :])
+            err = maximum(abs.(Y[perm, perm] .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= ORACLE_YPRIM_REGULATOR_RTOL ||
+                @warn "open-delta Yprim at taps ($a1, $a2): relative error $err"
+            @test err <= ORACLE_YPRIM_REGULATOR_RTOL
+            # Control: the n_eff² referral, built by hand on the ABBC cores.
+            Y_alt = zeros(ComplexF64, 6, 6)
+            for (a, (p, q)) in ((a1, (1, 2)), (a2, (2, 3)))
+                n = 1 / a
+                c = zeros(ComplexF64, 6)
+                c[p] = 1; c[q] = -1; c[3 + p] = -n; c[3 + q] = n
+                Y_alt .+= (c * transpose(c)) / complex(0.005 * zb * (1 + n^2), 0.01 * zb)
+            end
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if a1 == a2 == 1.0
+                @test err_alt <= ORACLE_YPRIM_REGULATOR_RTOL
+            else
+                @test err_alt > 1e3 * ORACLE_YPRIM_REGULATOR_RTOL
+            end
+        end
+    end
 end
 
 # Open-delta regulator (open_delta_regulator). OpenDSS does not converge on the
@@ -634,13 +753,13 @@ end
 @testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
     DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
     DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
-    AUTOTRANSFORMER_DROP_RTOL = 0.05  # observed difference of 3.8 % (#559)
     cases = (
         ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
         ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
         # lv.1 of the Yd deck is earthed, so lv.2 and lv.3 carry line voltages.
         ("pf_yd_xfmr", _net_yd_xfmr, ["lv.2", "lv.3"], DROP_RTOL),
-        ("pf_autotransformer", _net_autotransformer, ["reg.1"], AUTOTRANSFORMER_DROP_RTOL),
+        # Agrees to 1.0e-4 of the change at every tap from 0.95 to 1.10 (#559).
+        ("pf_autotransformer", _net_autotransformer, ["reg.1"], DROP_RTOL),
     )
     for (deck, build, nodes, rel) in cases
         path = joinpath(_PF_CMP_DIR, deck * ".dss")

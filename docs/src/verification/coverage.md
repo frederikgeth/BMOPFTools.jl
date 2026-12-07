@@ -59,14 +59,6 @@ Markdown.parse(String(take!(io)))
 Differences between the two sides of a comparison that are understood and
 accepted, with where each is described:
 
-- **The step-voltage regulators.** At tap 1.05, the single-phase regulator's
-  regulated voltage magnitude falls 3.8 % less from no load to load than
-  OpenDSS's (losses 4.7 % lower), and the open-delta bank at taps 1.05 and
-  1.025 differs by 1.7e-4 relative; the open-delta bank agrees at taps 1.0.
-  OpenDSS holds the source-referred series impedance constant across taps,
-  and this package refers the to-side impedance through the tap. Until the
-  model-side fix (issue #559), the regulators are held to a named wider
-  envelope. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
 - **The hand-built networks omit the source's residual impedance.** OpenDSS
   keeps a micro-ohm source impedance under `model=ideal`; the `from_dss` import
   carries it as an internal source branch, and the hand-built networks do not.

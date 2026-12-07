@@ -71,26 +71,22 @@ the 11 kV source bus. That one is the micro-ohm source impedance OpenDSS keeps
 under `model=ideal`, which the hand-built networks omit on purpose: they are
 written from the specification, not from OpenDSS's internals, and it is forty
 times below the relative tolerance there.
-The step-voltage regulator and the open-delta bank are the exception; see
-ORACLE_AUTOTRANSFORMER_RTOL.
+The step-voltage regulator and the open-delta bank meet the same tolerance
+since their series impedance is referred as OpenDSS refers it at an
+off-nominal tap (issue #559): the 2.5 kV regulated node agrees to about 1e-6
+relative, the open-delta bank to 6e-6.
 """
 const ORACLE_PF_ATOL_V = 0.01
 const ORACLE_PF_RTOL = 2e-4
 
 """
-Relative envelope for the step-voltage regulators against OpenDSS: the
-single-phase Type B regulator at tap 1.05, and the open-delta bank at taps
-1.05 and 1.025. It is not a floor of agreement but an observed difference.
-The single-phase regulator differs by 3.9e-4 of the 2.5 kV node voltage
-(from no load to load its regulated magnitude falls 3.8 % less than
-OpenDSS's), the open-delta bank by 1.7e-4. The open-delta bank agrees
-within 6e-6 at taps 1.0, and its difference grows with the tap offset
-(2.1e-4 at taps 0.95 and 1.08) and with load (#569). The cause is how the to-side series impedance is
-referred at an off-nominal tap: OpenDSS holds the source-referred series
-impedance constant across taps, and this package does not. The model-side
-fix is issue #559, which will move both to the defaults.
+Relative tolerance on a step-voltage regulator's primitive admittance against
+OpenDSS's `CktElement.YPrim()`: the largest entry difference over the largest
+entry. Measured 1.4e-8 at taps 0.95, 1.0, 1.05 and 1.10 on
+`pf_autotransformer.dss` (December 2026, issue #559), so the margin is 70; the
+referral error it guards against was 3.4e-2 at tap 1.05.
 """
-const ORACLE_AUTOTRANSFORMER_RTOL = 5e-4
+const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
 
 """
 Coarse agreement with OpenDSS after a lossy round trip or a projected

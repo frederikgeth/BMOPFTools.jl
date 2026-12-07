@@ -44,7 +44,7 @@ end
         net = _net_autotransformer()
         merge!(net["transformer"]["single_phase_autotransformer"]["reg"], nameplate)
         V_bm, _ = _review_pf_volts(net; per_unit)
-        _cmp_volts(V_ods, V_bm; label="regulator pu=$per_unit: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
+        _cmp_volts(V_ods, V_bm; label="regulator pu=$per_unit: ")
     end
 end
 
@@ -194,12 +194,12 @@ end
         jumper_ohm > 0 && @test abs(V_ods["reg.4"]) > 3.0
         for per_unit in (true, false)
             V_bm, result = _review_pf_volts(_net_open_delta_neutral(; jumper_ohm); per_unit)
-            # The phases carry the regulators' tap-referral difference (1.7e-4
-            # relative; #559), hence ORACLE_AUTOTRANSFORMER_RTOL. The neutrals,
-            # a few volts from earth, are below 50 V, so the absolute part
-            # (0.01 V) binds on them; they agree within 3.3 mV.
-            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ",
-                       rtol=ORACLE_AUTOTRANSFORMER_RTOL)
+            # The default oracle tolerances hold since the regulator series
+            # impedance is referred as OpenDSS refers it at an off-nominal tap
+            # (#559): the largest error is 15 mV on a 2.5 kV node (6e-6), where
+            # the old referral left 0.44 V. The neutrals, a few volts from
+            # earth, are below 50 V, so the absolute part (0.01 V) binds on them.
+            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ")
             return_current = result["line"]["through_n"]["n"]["cm_fr"]
             @test return_current > 5.0
             # The jumper carries the whole return: its drop is the neutral rise.

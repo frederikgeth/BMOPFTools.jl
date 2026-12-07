@@ -1707,19 +1707,19 @@
                     },
                     "r_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series-winding resistance referred to the 'from' side [Ohm]"
+                        "description": "Series-winding resistance on the 'from' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "x_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series-winding reactance referred to the 'from' side [Ohm]"
+                        "description": "Series-winding reactance on the 'from' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "r_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series resistance referred to the 'to' side [Ohm]"
+                        "description": "Series resistance on the 'to' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "x_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Series reactance referred to the 'to' side [Ohm]"
+                        "description": "Series reactance on the 'to' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "no_load_shunt": {
                         "type": "object",
@@ -1800,19 +1800,19 @@
                     },
                     "r_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series-winding resistance referred to the 'from' side [Ohm]"
+                        "description": "Per-regulator series-winding resistance on the 'from' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "x_series_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series-winding reactance referred to the 'from' side [Ohm]"
+                        "description": "Per-regulator series-winding reactance on the 'from' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "r_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series resistance referred to the 'to' side [Ohm]"
+                        "description": "Per-regulator series resistance on the 'to' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "x_series_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Per-regulator series reactance referred to the 'to' side [Ohm]"
+                        "description": "Per-regulator series reactance on the 'to' side [Ohm]. Ohms at the nominal ratio. OpenDSS's convention: per-unit leakage constant on the tapped winding's voltage base, with the regulator's two-winding equivalent tapped on the regulated winding (tap a for type B, 1/a for type A), so the source-referred series impedance r/x_series_from + r/x_series_to is the same at every tap. A convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap."
                     },
                     "no_load_shunt": {
                         "type": "object",

@@ -154,6 +154,7 @@ measurement of every node of every OpenDSS comparison (issue #555):
 | Relative, all nodes | 6.5e-5 (n-winding HV) | 2e-4 | 3 |
 | Line and load decks | under 1 mV on phase nodes | as above | — |
 | No-load-to-load magnitude change, transformer decks | well under 1 % of the change | 1 % of the change | — |
+| Step-voltage regulator primitive admittance, taps 0.95–1.10 (`ORACLE_YPRIM_REGULATOR_RTOL`) | 1.4e-8 relative | 1e-6 relative | 70 |
 
 `isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·max(|V_ref|, |V|))`, so
 the relative part binds on any node above 50 V and the absolute part, in
@@ -166,15 +167,24 @@ loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
 magnitudes at two operating points, not the complex voltage across the series
 impedance.
 
-The regulators are held to a wider envelope,
-`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4`, and the single-phase regulator to 5 %
-on its no-load-to-load change. At tap 1.05 the single-phase regulator's
-regulated magnitude falls 3.8 % less under load than OpenDSS's, and the
-open-delta bank at taps 1.05 and 1.025 differs by 1.7e-4. These are observed
-differences, not floors of agreement. The cause is how the to-side series
-impedance is referred at an off-nominal tap: OpenDSS holds the
-source-referred series impedance constant across taps. The open-delta bank
-agrees within 6e-6 at taps 1.0. The model-side fix is issue #559.
+The single-phase step-voltage regulator meets the same tolerances. Until
+December 2026 it was held to a wider envelope (`5e-4`, and 5 % on its
+no-load-to-load change): at tap 1.05 its regulated magnitude fell 3.8 % less
+under load than OpenDSS's. Comparing the primitive admittance with OpenDSS's at
+taps 0.95, 1.0, 1.05 and 1.10 located the cause. The two agreed at tap 1.0 and
+differed by 3.7 %, 3.4 % and 6.4 % at the others, because the regulated
+winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$ with its ohms held
+fixed. OpenDSS holds a winding's per-unit leakage constant on its tapped
+voltage base, and its equivalent of the regulator is tapped on the regulated
+winding, so the source-referred impedance $Z_\text{from} + Z_\text{to}$ does not
+change with the tap. The package adopts that convention for parity with
+OpenDSS; a physical regulator's impedance varies slightly with the tap. With
+it the primitives agree within 1.4e-8 at every tap, for Type B and for Type A
+(the equivalent tapped at $1/a$), and the no-load-to-load change
+within 1.0e-4 of the change (issue #559). The evidence is agreement with OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding; it says nothing about OpenDSS's physical series/common-winding representation. The open-delta regulator shares the
+regulating-winding equations, and its primitive (the two OpenDSS units summed)
+agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to
+the defaults, with a largest error of 15 mV on a 2.5 kV node.
 
 Every other OpenDSS node-voltage comparison uses the defaults. The ones that
 used to pass looser tolerances of their own (center-tap, combined, `from_dss`
