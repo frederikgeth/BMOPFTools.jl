@@ -468,7 +468,7 @@ is a separate island; provenance reports it as `E.PROV.FLOATING_NEUTRAL`, and a
 phase-to-neutral load there has no return path unless that neutral is earthed.
 Two OpenDSS cases pin the behavior, one with an ideal and one with a 0.5 Ω
 neutral jumper (`pf_open_delta_neutral`, `pf_open_delta_neutral_jumper`; see
-[Engine validation evidence](validation.md)).
+[Verification methods & evidence](validation.md)).
 
 ## `n_winding` — general n-winding (ZB model, WYE and/or DELTA)
 

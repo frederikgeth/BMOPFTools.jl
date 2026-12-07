@@ -109,7 +109,7 @@ For a worked explanation of independent checks, read
 [Trust but verify](tutorial_trust_but_verify.md). If your own case fails to solve,
 use [Infeasibility diagnosis](tutorial_infeasibility.md). To assess how the
 package's solver implementation is tested, read
-[Engine validation evidence](validation.md)—a different question from checking
+[Verification methods & evidence](validation.md)—a different question from checking
 this particular result.
 
 ## Choose the next task

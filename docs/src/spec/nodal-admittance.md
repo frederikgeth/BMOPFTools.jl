@@ -276,7 +276,7 @@ The OpenDSS documentation describes the related compensation-current approach
 - **Screening and initialization.** Combine a matrix, source boundaries and
   compensation currents in an external power-flow or initialization algorithm.
 - **Cross-validation.** Both matrices are checked against OpenDSS — see
-  [Engine validation evidence](@ref) → *System nodal admittance gates*.
+  [System nodal admittance gates](../verification/circuit_equations.md#System-nodal-admittance-gates).
 
 ## Validation summary
 

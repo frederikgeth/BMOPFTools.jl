@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "43831d4a19bac2925e21470668cc8f2b74b84442dedaee53a646f88a8f9bf7b8",
+  "corpus_sha256": "071873957a7f4a645e27927750d1d1f71d1ffc7520b87f9ced6fdd7de119b7f7",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -114,7 +114,7 @@
     },
     {
       "path": "docs/src/dev/opf_engine.md",
-      "sha256": "6c381e592e41d47ae9354e7266176b77cd03e52e2d2373afb31ea11773ecfd1d"
+      "sha256": "5db2c165cf6679e3eb3636317145f7161aa5ec0c943b9472cd006dc2fe90eef0"
     },
     {
       "path": "docs/src/dev/versioning.md",
@@ -138,7 +138,7 @@
     },
     {
       "path": "docs/src/first_case.md",
-      "sha256": "9e8b6216d31463af3307556e496704a6c9789d177b10510e30c3448948757520"
+      "sha256": "a1a222ed5a5f772b5057b27dfdea32b1a3f864539ea54b83eff50e6b08c9dbd0"
     },
     {
       "path": "docs/src/formulation_substitutions.md",
@@ -158,7 +158,7 @@
     },
     {
       "path": "docs/src/opf_transformers.md",
-      "sha256": "4e2ce7c19c46d020d29807e59a0e4503c9b60874a0437da02779ed4b2c156b20"
+      "sha256": "c6b334f1b694da3d2cc8ef5ef9d46f8b4dc91b3499dd3b7ee2b32f46593d1e23"
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
@@ -174,11 +174,11 @@
     },
     {
       "path": "docs/src/solution_projection.md",
-      "sha256": "935a6e1bbab0acc6958e810a4d44d040680759f459cbbf351b9d4e3c775ae0e3"
+      "sha256": "cee31c09dfe6cd6a6ca743f06397f7a3bf563a2d6fa783df65e326d93a4c21c3"
     },
     {
       "path": "docs/src/solvers.md",
-      "sha256": "fb15d2a2c629b74c9e9493f5ad775766ffe5311ad6b8aa20ccaf462173370d19"
+      "sha256": "b841112159d752e419d04299a2fa0655a6e0fb547b21016a6946cd407afa65c4"
     },
     {
       "path": "docs/src/spatial_diagnostics.md",
@@ -190,7 +190,7 @@
     },
     {
       "path": "docs/src/spec/nodal-admittance.md",
-      "sha256": "a35939c21f87764abae4a9bd42890742295a4bea71b1830a9be32128fd883e31"
+      "sha256": "8eb7f3b84b5f0849f72b03a32e69ee3a2c0a21dd49e3164e160abe95355598c0"
     },
     {
       "path": "docs/src/spec/transformer-admittance.md",
@@ -198,7 +198,7 @@
     },
     {
       "path": "docs/src/transformer_models.md",
-      "sha256": "9806f2c80c838f1e6d91ed3521fea6232924ffd132d62bcca75544ee617d2544"
+      "sha256": "0f8c71cb5dea2427e1c040a29e69450b33587f9c8bed950f89471c370b560a34"
     },
     {
       "path": "docs/src/transformer_phase.md",
@@ -230,7 +230,7 @@
     },
     {
       "path": "docs/src/tutorial_trust_but_verify.md",
-      "sha256": "64cca1f1011aa82c2ca1cda82950ef12a0bb04da9295465b737eaa04838a59c0"
+      "sha256": "87233a3f08da72d43ffa4d87f4346c9f973ec248aed878bc06d515374fe8268d"
     },
     {
       "path": "docs/src/tutorial_units.md",
@@ -238,7 +238,23 @@
     },
     {
       "path": "docs/src/validation.md",
-      "sha256": "4b9266a25a9458c460899456fbf123738f4771d84a72c957fee8d63eecf4c249"
+      "sha256": "cb560ffbdc8b1babd56b018f053fab86fdb9ae2efb66537f4679791fa1a13dc0"
+    },
+    {
+      "path": "docs/src/verification/circuit_equations.md",
+      "sha256": "9e71fd884dd4817c23bd0096123ce73ad45e5324016d235ef702786c469b0d32"
+    },
+    {
+      "path": "docs/src/verification/coverage.md",
+      "sha256": "e05bf529cc19f667e5a36fc23fdc3bb5da468573e88fe79837bf65c5a38785b1"
+    },
+    {
+      "path": "docs/src/verification/design.md",
+      "sha256": "f94755c86b0cdc17de7a4630fa929439c3428fca3a065c75a38660f5b2e18736"
+    },
+    {
+      "path": "docs/src/verification/limits_dispatch.md",
+      "sha256": "d78c1a0c7cf19f3613d4c14fe9903cc6c647594b245174fb1cf86e5ce66e3d10"
     },
     {
       "path": "examples/case_development.jl",
@@ -326,7 +342,7 @@
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "161f4eaf35fc6f887d27639c8f1cf7fad6c8d8ec0c27fb9e72b441e58e842023"
+      "sha256": "d8f73147b4bc92d97f61128300b6c57b0ec136373905294d1bf0607959dc2d82"
     },
     {
       "path": "recipes/README.md",
@@ -1614,7 +1630,7 @@
     },
     {
       "path": "test/powerio_numerical_tests.jl",
-      "sha256": "d66adf5f2eaf0fe8464a63e643e4129a10446f488b53ce555f3f8318a4586e26"
+      "sha256": "54e24d8c2425e276e0fd7a18a893130ae780e8bb21c65f2d1ae604aad0fcc2ae"
     },
     {
       "path": "test/powerio_regression_tests.jl",
