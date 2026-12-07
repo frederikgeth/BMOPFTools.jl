@@ -1239,11 +1239,22 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — Queensland isolated SWER feeder (from_dss)"]
 observable = "complex node voltages of an imported feeder"
 unit = "V"
-threshold = "0.3 V absolute or 3e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 3e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — Queensland SWER feeder, branch currents"]
+observable = "terminal current of each of OpenDSS's ten conductors at terminal 1 of every line and transformer and terminal 2 of every line, matched by element, terminal, bus and node; for a single-phase winding the second conductor carries the negative of the reported coil current. Transformer terminals 2 and 3 are not compared: the result reports coil currents there, before the no-load branch"
+unit = "A"
+threshold = "1e-4 relative or 1e-4 A absolute (FEEDER_CURRENT_RTOL, FEEDER_CURRENT_ATOL_A); observed 2.5e-5 relative"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss."
 [row.not_applicable]
 empirical = "Import and export translate a model between formats; there is no measured quantity."
 
