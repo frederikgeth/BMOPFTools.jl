@@ -545,18 +545,20 @@ end
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # T10: Sequence voltage bounds — all three sequence components constrained
+    # T10: Sequence voltage bounds — the positive-sequence bound binds
     #
     # Balanced 3-phase source at V_s=1000 V feeds a generator-only bus lb
     # through a diagonal resistive line (R=0.5 Ω/phase).
     # Generator cost = -1 (incentivizes maximum output → drives V_lb above V_s).
-    # Three simultaneous sequence bounds are tested:
     #   vpos_max  = 1050 V   → positive-sequence upper bound (binding)
-    #   vneg_max  =    1 V   → negative-sequence near-zero (forces balance)
-    #   vzero_max =    1 V   → zero-sequence near-zero (forces balance)
+    #   vneg_max  =    1 V   → shown satisfied only
+    #   vzero_max =    1 V   → shown satisfied only
     #
-    # Tight vneg_max and vzero_max force the solution to be balanced, so
-    # V₁ = |V_phase| and the analytic result V_phase = vpos_max = 1050 V applies.
+    # The network, source and generator are balanced, so the negative- and
+    # zero-sequence voltages are near zero whether or not those bounds are
+    # encoded; this test does not show them binding (S2 and S3 in
+    # pmd_opf_bounds_tests.jl do). With a balanced solution V₁ = |V_phase|, and
+    # the analytic result V_phase = vpos_max = 1050 V applies.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "T10: sequence voltage bounds — positive/negative/zero sequence" begin
         V_s = 1000.0;  R = 0.5;  vpos_max = 1050.0
@@ -617,9 +619,11 @@ end
         # vpos_max binding: generator drives V₁ to the positive-sequence bound
         @test V1 ≈ vpos_max   atol=5.0
         @test V1 <= vpos_max + 1.0
-        # vneg_max=1, vzero_max=1 honored: sequence components within their bounds
-        @test V2 < 2.0
-        @test V0 < 2.0
+        # vneg_max = vzero_max = 1 V hold. Only satisfaction can be shown here:
+        # the case is balanced, so V2 and V0 are near zero either way.
+        SEQ_CAP_SLACK_V = 1e-6   # V: solver tolerance on a satisfied cap
+        @test V2 <= 1.0 + SEQ_CAP_SLACK_V
+        @test V0 <= 1.0 + SEQ_CAP_SLACK_V
         # Tight neg/zero bounds force balance: all phases at vpos_max magnitude
         @test b["1"]["vm"] ≈ vpos_max   atol=5.0
         @test b["2"]["vm"] ≈ vpos_max   atol=5.0

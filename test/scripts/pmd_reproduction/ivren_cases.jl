@@ -26,7 +26,8 @@ end
 # ─────────────────────────────────────────────────────────────────────────────
 # Case G1 — vpn_max binds (four-wire, two DERs). See the testset provenance
 # comment. PMD converges to the BMOPF optimum from a FLAT start; the two
-# cost-ratio perturbations must move the dispatch split (non-degeneracy gate).
+# cost-ratio perturbations must move the dispatch split (a responsiveness
+# check; it does not show the optimum is non-degenerate).
 # ─────────────────────────────────────────────────────────────────────────────
 let
     costs0 = gen_costs_from_fixture(load_fixture("G1_vpn_max"))

@@ -12,19 +12,19 @@
 #
 # Comparison tolerances (empirically grounded — agreement is already close to the
 # achievable floor, so these are deliberately modest):
-#   · atol=0.3 V, rtol=1e-3 (Yd/Dy keep atol=0.1 V).  For the ~240 V line/load
-#     cases atol binds: lowering it from 1.0→0.3 V tightens those ~3.3x while still
-#     leaving ≈3.4x over the worst observed phase-node error (≈0.088 V, in the
-#     4-wire neutral cases).
+#   · atol=0.3 V, rtol=1e-3 (the Yd/Dy calls pass atol=0.1 V, but rtol binds on
+#     every energized node there, so 0.1 V acts only on the zero-volt neutrals).
+#     For the ~240 V line/load cases atol binds. The largest observed errors on
+#     them, 0.03–0.09 V, are on neutral nodes: the voltage OpenDSS develops
+#     across each deck's 1 mΩ source grounding reactor, which a BMOPF voltage
+#     source does not have (it fixes its bus neutral at 0 V). Phase nodes agree
+#     within 0.01 V.
 #   · rtol is *not* tightened: the transformer LV side is the binding case
 #     (Yd/Dy ≈7e-4 relative, ≈0.28/0.16 V on the 400/233 V secondary), only ~1.4x
-#     under rtol=1e-3; the 4-wire neutral cases sit at ~2.7x.  At 75% rated load on
-#     a 500 kVA / 0.415 kV unit the series drop is ≈10 V on the LV side, so 1e-3
-#     still resolves <1% model agreement — a wrong sign/factor/impedance-side error
-#     would produce >1 V.
-#   · Per-unit and SI solves give identical voltages, so the floor is the network
-#     model (chiefly the 4-wire / transformer-LV agreement), not solver scaling;
-#     per-unit does not buy tighter agreement (and currently fails on ZIP loads).
+#     under rtol=1e-3. On the Dy LV side the allowed 0.23 V is about 4 % of the
+#     ≈6 V series drop at ≈72 % loading.
+#   · Per-unit and SI solves give identical voltages, so variable scaling does
+#     not limit the comparison.
 #
 # Parser note: BMOPF network dicts are constructed directly here (no external
 # parser dependency).  When PowerIO.jl is available, replace the hand-crafted
@@ -77,14 +77,11 @@ end
 end
 
 # A single network solved across a load sweep: agreement must hold from light to
-# heavy loading, and the voltage must sag monotonically with load — so each
-# heavier step is a strictly stronger test of the series-drop physics than the
-# last (a trivially-1pu network would expose no model error).  OpenDSS LoadMult
-# and BMOPF p_nom/q_nom scaling are applied identically.  The range stops at
-# ×1.5 (≈17% drop): this stiff 0.5 km line reaches its power-flow nose near ×2,
-# beyond which the solution is no longer unique (the flat start and OpenDSS can
-# land on different branches) — that is a property of the network, not a model
-# disagreement, so it would make the comparison meaningless rather than stronger.
+# heavy loading, and the most loaded phase must sag further at each step (5.0,
+# 11.0 and 19.4 % below nominal at ×0.5, ×1.0, ×1.5). OpenDSS LoadMult and
+# BMOPF p_nom/q_nom scaling are applied identically. The range stops at ×1.5 by
+# choice: OpenDSS stops converging on this deck between ×1.6 and ×1.7, and where
+# the loadability limit lies has not been established.
 @testset "PF comparison — 3-phase line, load-scaling sweep" begin
     path     = joinpath(_PF_CMP_DIR, "pf_3ph_line.dss")
     base_net = _net_3ph_line()

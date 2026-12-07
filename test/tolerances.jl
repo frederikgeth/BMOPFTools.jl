@@ -46,11 +46,14 @@ const RTOL_IDENTITY = 1e-12
 
 """
 Power-flow voltages against OpenDSS on the same network, in volts and relative.
-Empirically grounded on the `pf_comparison` decks: the absolute part binds the
-roughly 240 V line and load nodes and sits about 3.4 times above the worst
-observed phase-node error (about 0.088 V, four-wire neutral cases). The
-relative part is set by the transformer low-voltage side (Yd/Dy, about 7e-4)
-and has only about 1.4 times of margin, so it is not tightened.
+Empirically grounded on the `pf_comparison` decks. The absolute part binds on
+nodes below 300 V. There the largest observed errors, 0.03 to 0.09 V, are on
+neutral nodes; they are the voltage OpenDSS develops across each deck's 1 mOhm
+source grounding reactor, which a BMOPF voltage source does not have because
+it fixes its bus neutral at 0 V. Phase nodes agree within 0.01 V. The relative
+part binds above 300 V and on the transformer decks; the Yd low-voltage side
+(about 7e-4, 0.28 V on 400 V) leaves only about 1.4 times of margin, so it is
+not tightened.
 """
 const ORACLE_PF_ATOL_V = 0.3
 const ORACLE_PF_RTOL = 1e-3
