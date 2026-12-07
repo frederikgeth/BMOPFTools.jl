@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "b3c790f46b2d75cd47dbac3d2b3c032af7541061cf90b0f538ecc4de44310165",
+  "corpus_sha256": "778d79cd8c3d75ef3778175b6a7cf4f1909339d4449aced036b40eef0d0c311a",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "ccc5e14eb4e9ccf009f5d15d89780b67dc02edd65a082a1e3c66148789e88b51"
+      "sha256": "a1d08e1778019f0aade63b7fdca4703462997fae1912076e0384783196cb7078"
     },
     {
       "path": "docs/src/conversion.md",
@@ -158,7 +158,7 @@
     },
     {
       "path": "docs/src/opf_transformers.md",
-      "sha256": "4042790a904a404e336c192e1a0dc7f0e67d42a4bc45c8e257761eac9f42b2c2"
+      "sha256": "913ea5f86ed8a81f5e0fa588c4736c49de67a81f24ca826a8e4207708704e7b3"
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
@@ -194,11 +194,11 @@
     },
     {
       "path": "docs/src/spec/transformer-admittance.md",
-      "sha256": "14c74867d04fe956ea286f20a29e891a275dccaeed48184da6aac74b087b2c76"
+      "sha256": "e5788e7034924f3bec13f654622a7e6e62982096aa597365c6c03d792fee140c"
     },
     {
       "path": "docs/src/transformer_models.md",
-      "sha256": "7e76d749f84a3a2e3e7adc143d287c20756aec44aac7a2bb992d8521e7a06a6b"
+      "sha256": "1d82b7266f19dba119449cd9849805a1943da2c121a441d873db01dcae2f3d14"
     },
     {
       "path": "docs/src/transformer_phase.md",
@@ -242,7 +242,7 @@
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "50c416fbfe07f4d2588990058db0a5057c9771d23816c4840c7135a87ffb2719"
+      "sha256": "15fbecb070542e510f9424ca85fa0e91673e4a9777fdfd7ad47b67e2f627b916"
     },
     {
       "path": "docs/src/verification/coverage.md",
@@ -330,7 +330,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/transformer.jl",
-      "sha256": "b11995d2765b87c444c237641cd3f8856c8c0d174c029940281ee5ba570f6a72"
+      "sha256": "6687087b1a118bf20ac6f2127db87a315a41e7eb3c72a8ae4693fbabe641c4be"
     },
     {
       "path": "ext/BMOPFOpfExt/variables.jl",
@@ -430,7 +430,7 @@
     },
     {
       "path": "schemas/bundled-schema.toml",
-      "sha256": "189026f52f14d8acf60165786e79126a9e719cc10678435fb5fd40bc231efc30"
+      "sha256": "2346aac01e926c215c667d5f8c38c788b2673ee16100d023a5c7c52b3c488889"
     },
     {
       "path": "schemas/executable-knowledge.schema.json",
@@ -654,7 +654,7 @@
     },
     {
       "path": "src/io/to_ybus.jl",
-      "sha256": "f556c26e4c254abd6b383857f6cd33fc3b9f632c03606766f1d145dd610b246e"
+      "sha256": "da2059b0c8b9df314723bcd3abf539fcedbe855f147bf69d9169a6c99167911e"
     },
     {
       "path": "src/io/transformer_leakage.jl",
@@ -750,7 +750,7 @@
     },
     {
       "path": "src/validation/schemas/draft_bmopf_schema.json",
-      "sha256": "76d00298370b6e13ab2fffa4b152b44a0683070202cebda2d237877c00447881"
+      "sha256": "6cb40b4ac5395da693a4494cadd3c8b6054ae795a57217ded554840961a18ede"
     },
     {
       "path": "src/validation/solution.jl",
@@ -1622,7 +1622,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "49538cfcd3dbf40b6973d0744ccea40f6305a70f796d29f592252051ea80b16a"
+      "sha256": "c16c619f3251c23eddfb8f4321ece43a68ddb277384a2ccadac75f6332c3a437"
     },
     {
       "path": "test/powerio_findings_tests.jl",

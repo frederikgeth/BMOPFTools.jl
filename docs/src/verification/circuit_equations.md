@@ -173,10 +173,14 @@ no-load-to-load change): at tap 1.05 its regulated magnitude fell 3.8 % less
 under load than OpenDSS's. Comparing the primitive admittance with OpenDSS's at
 taps 0.95, 1.0, 1.05 and 1.10 located the cause. The two agreed at tap 1.0 and
 differed by 3.7 %, 3.4 % and 6.4 % at the others, because the regulated
-winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$. OpenDSS taps that
-winding, so its ohms scale with $a^2$ and the source-referred impedance
-$Z_\text{from} + Z_\text{to}$ does not change with the tap. With that referral the
-primitives agree within 1.4e-8 at every tap and the no-load-to-load change
+winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$ with its ohms held
+fixed. OpenDSS holds a winding's per-unit leakage constant on its tapped
+voltage base, and its equivalent of the regulator is tapped on the regulated
+winding, so the source-referred impedance $Z_\text{from} + Z_\text{to}$ does not
+change with the tap. The package adopts that convention for parity with
+OpenDSS; a physical regulator's impedance varies slightly with the tap. With
+it the primitives agree within 1.4e-8 at every tap, for Type B and for Type A
+(the equivalent tapped at $1/a$), and the no-load-to-load change
 within 1.0e-4 of the change (issue #559). The evidence is agreement with OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding; it says nothing about OpenDSS's physical series/common-winding representation. The open-delta regulator shares the
 regulating-winding equations, and its primitive (the two OpenDSS units summed)
 agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to

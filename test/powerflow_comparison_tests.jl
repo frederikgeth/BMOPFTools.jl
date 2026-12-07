@@ -618,20 +618,25 @@ end
 end
 
 # Primitive admittance of the step-voltage regulator against OpenDSS's
-# `CktElement.YPrim()` at several taps, tap 1.0 included (#559). OpenDSS taps
-# the regulated winding, so that winding's ohms scale with tap² and the series
-# impedance referred to the source side does not change with the tap. Referring
-# the to-winding impedance by n_eff² instead left the primitive 3.4 % off at tap
-# 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this test fails on that error.
+# `CktElement.YPrim()` at several taps, tap 1.0 included (#559). OpenDSS holds a
+# winding's per-unit leakage constant on its tapped voltage base. The
+# regulator's two-winding equivalent carries the tap on the regulated winding:
+# tap a for Type B (n_eff = 1/a) and tap 1/a for Type A (n_eff = a). Either way
+# the series impedance referred to the source side is Z_from + Z_to at every
+# tap. Referring the to-winding impedance by n_eff² instead left the Type B
+# primitive 3.4 % off at tap 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this
+# test fails on that error.
 @testset "Yprim — single-phase autotransformer against OpenDSS across taps" begin
     YPRIM_RTOL = ORACLE_YPRIM_REGULATOR_RTOL  # basis in test/tolerances.jl
     deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
     @test occursin("tap=1.05", deck)
     order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
-    for tap in (0.95, 1.0, 1.05, 1.10)
+    for rt in ("B", "A"), tap in (0.95, 1.0, 1.05, 1.10)
+        # The equivalent's winding-2 tap: a for Type B, 1/a for Type A.
+        deck_tap = rt == "B" ? tap : 1 / tap
         mktempdir() do dir
             path = joinpath(dir, "pf_autotransformer.dss")
-            write(path, replace(deck, "tap=1.05" => "tap=$tap"))
+            write(path, replace(deck, "tap=1.05" => "tap=$deck_tap"))
             OpenDSSDirect.dss("Clear")
             OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
             OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
@@ -642,17 +647,18 @@ end
             Y_ods = reshape(ce.YPrim(), 4, 4)
             x = _net_autotransformer()["transformer"]["single_phase_autotransformer"]["reg"]
             x["tap_ratio"] = tap
+            x["regulator_type"] = rt
             nodes, Y = BMOPFTools.transformer_yprim(x, "single_phase_autotransformer")
             perm = [findfirst(==(o), nodes) for o in order]
             @test !any(isnothing, perm)
             Y_bm = Y[perm, perm]
             err = maximum(abs.(Y_bm .- Y_ods)) / maximum(abs.(Y_ods))
-            err <= YPRIM_RTOL || @warn "autotransformer Yprim at tap $tap: relative error $err"
+            err <= YPRIM_RTOL || @warn "autotransformer Yprim, type $rt at tap $tap: relative error $err"
             @test err <= YPRIM_RTOL
             # Control: the alternative referral, to-winding impedance referred by
-            # n_eff² = 1/tap², built by hand on the same coil incidence. It
-            # coincides with OpenDSS at tap 1.0 and is rejected at every other tap.
-            n = 1 / tap
+            # n_eff², built by hand on the same coil incidence. It coincides with
+            # OpenDSS at tap 1.0 and is rejected at every other tap.
+            n = rt == "B" ? 1 / tap : tap
             Z_alt = complex(x["r_series_from"] + n^2 * x["r_series_to"],
                             x["x_series_from"] + n^2 * get(x, "x_series_to", 0.0))
             c = ComplexF64[1, -1, -n, n]   # src.1, src.n, reg.1, reg.n

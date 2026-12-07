@@ -108,7 +108,7 @@ do not cause the legacy zero-shunt recovery to fail.
 | Yd / Dy | nominal bus-base ohms (`V_LL²/S`); delta coil impedance is three times its bus-base value | the wye-referred equivalent scales by `tap²` for Yd and is constant for Dy |
 | Yd / Dy combined fields | already wye-referred, for both hand-authored JSON and PowerIO | normalize onto the wye winding, then apply the same rule as split fields |
 | `n_winding` | `r_winding` on each nominal coil base; `x_sc` on winding 1's coil base | no tap is supported; any tap field on the unit or a winding is rejected, including a value of 1 |
-| `single_phase_autotransformer` / `open_delta_regulator` | series ohms on the 1:1 nominal base, with regulator connection and type defining `n_eff` | the regulated coil's ohms scale with the tap, so the from-referred impedance `Z_from + Z_to` is constant over the tap range, as in OpenDSS's two-winding equivalent tapped on the regulated winding (not its physical series/common-winding representation) ([#559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)) |
+| `single_phase_autotransformer` / `open_delta_regulator` | series ohms at the nominal ratio, with regulator connection and type defining `n_eff` | OpenDSS's convention: per-unit leakage constant on the tapped winding's base, the equivalent tapped on the regulated winding (`a` for Type B, `1/a` for Type A), so the from-referred `Z_from + Z_to` is constant over the tap range; matches OpenDSS's two-winding equivalent, not its physical series/common-winding representation ([#559](https://github.com/frederikgeth/BMOPFTools.jl/issues/559)) |
 
 The ordinary subtype conventions are tested against independent OpenDSS
 primitives at taps 0.95, 1.0, and 1.06 with nonzero leakage and excitation,

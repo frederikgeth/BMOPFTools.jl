@@ -1213,12 +1213,17 @@ end
 #
 # The voltage and current-coupling constraints are then IDENTICAL in form to the
 # wye-wye transformer with N := n_eff and series impedance Z = R + jX referred to
-# the from side. The series fields are on the unit's 1:1 nominal base, and the
-# tap changes the turns of the REGULATED winding (as an OpenDSS regulator taps
-# its controlled winding), so that winding's ohms scale with tap² and the
-# from-referred impedance is tap-independent (#559):
+# the from side. The series fields are ohms at the nominal ratio, and the
+# referral follows OpenDSS's convention: each winding's per-unit leakage is
+# constant on its TAPPED voltage base. The regulator's two-winding equivalent is
+# tapped on the regulated winding (tap a for Type B, 1/a for Type A), so that
+# winding's ohms are r_series_to/n_eff² and the from-referred impedance is
+# tap-independent (#559):
 #
 #   R = r_series_from + r_series_to,   X = x_series_from + x_series_to
+#
+# This is a convention for OpenDSS parity in the absence of per-tap impedance
+# data; a physical regulator's impedance varies slightly with the tap.
 #
 #   Voltage : ΔV_fr − n_eff·ΔV_to = R·cr_series − X·ci_series   (+ conjugate for imag)
 #   Current : n_eff·I_series_fr + I_to = 0
@@ -1265,9 +1270,9 @@ function _add_regulating_winding!(model, refs, n_eff,
     has_series = (r_fr != 0.0 || x_fr != 0.0 || r_to != 0.0 || x_to != 0.0)
     if has_series
         # Series drop with the tap-independent from-referred impedance
-        # R = r_fr + r_to, X = x_fr + x_to: the tap scales the regulated
-        # winding's ohms by tap², which cancels its n_eff² referral. This is
-        # OpenDSS's primitive at every tap (#559), and the row stays degree-2
+        # R = r_fr + r_to, X = x_fr + x_to (OpenDSS's tapped-base convention,
+        # see the section header). It matches OpenDSS's two-winding
+        # equivalent at every tap (#559), and the row stays degree-2
         # when n_eff is a tap VARIABLE (it multiplies only dv_to).
         R = r_fr + r_to
         X = x_fr + x_to
