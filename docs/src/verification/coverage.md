@@ -111,11 +111,12 @@ the load-law, shunt, volt-watt or DC reconstructions. The outcomes are pinned
 in `test/independence_tests.jl`; issue #566 proposes reconstructing device
 power, branch currents and nodal KCL from the raw result.
 
-One existing reconstruction is wrong for delta loads with three or more
-terminals: the load law is evaluated at the phase-to-ground voltage, where the
-load is connected line to line, so a tightly solved delta ZIP or
-constant-impedance load raises false `W.SOL.LOAD_MODEL_RESIDUAL` warnings. It
-is tracked under issue #566.
+The load-law reconstruction evaluates each delta coil at its line-to-line
+voltage, between terminal k and terminal k+1 cyclically (across the pair for a
+two-terminal delta), as the engine builds the coils. A tightly solved delta ZIP
+or constant-impedance load raises no `W.SOL.LOAD_MODEL_RESIDUAL`, and a
+tampered coil power does; `test/independence_tests.jl` pins both against the
+closed-form constant-impedance law.
 
 ## Reusing this for your own tool
 

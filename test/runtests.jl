@@ -3978,6 +3978,7 @@ include("mcp_execution_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
             include("pf_square_tolerance_tests.jl")
+            include("mutual_coupling_tests.jl")
             include("dc_network_tests.jl")
         end
     end
