@@ -24,7 +24,10 @@ Set DefaultBaseFreq=50
 New Circuit.pf_1ph_xfmr basekv=11.0 pu=1.0 angle=0 phases=1 bus1=hv.1.0 model=ideal
 
 ! HV neutral earthed at source.
-New Reactor.grnd_hv bus1=hv.4 bus2=hv.0 R=0.001 X=0 phases=1
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd_hv bus1=hv.4 bus2=hv.0 R=1e-7 X=0 phases=1
 
 ! 2-winding WYE-WYE single-phase transformer with realistic losses.
 New Transformer.t1 phases=1 windings=2

@@ -46,17 +46,30 @@ const RTOL_IDENTITY = 1e-12
 
 """
 Power-flow voltages against OpenDSS on the same network, in volts and relative.
-Empirically grounded on the `pf_comparison` decks. The absolute part binds on
-nodes below 300 V. There the largest observed errors, 0.03 to 0.09 V, are on
-neutral nodes; they are the voltage OpenDSS develops across each deck's 1 mOhm
-source grounding reactor, which a BMOPF voltage source does not have because
-it fixes its bus neutral at 0 V. Phase nodes agree within 0.01 V. The relative
-part binds above 300 V and on the transformer decks; the Yd low-voltage side
-(about 7e-4, 0.28 V on 400 V) leaves only about 1.4 times of margin, so it is
-not tightened.
+Measured on every OpenDSS comparison in `powerflow_comparison_tests.jl` and
+`opf_review_opendss_tests.jl` (December 2026, issue #555), after two fixture
+mismatches were removed: the decks now earth the source-bus neutral solidly, as
+a BMOPF voltage source does, and the hand-built transformer networks carry the
+no-load branch their decks declare. The largest error on a node below 300 V is
+3.3 mV (single-phase transformer LV), so the absolute part, which binds below
+50 V, has a margin of 3. The largest relative error is 6.5e-5 (n-winding HV
+nodes), so the relative part, which binds above 50 V, has a margin of 3; on a
+240 V node it allows 0.048 V, about 0.8 % of the Dy deck's no-load-to-load change.
+The autotransformer is the one exception; see ORACLE_AUTOTRANSFORMER_RTOL.
 """
-const ORACLE_PF_ATOL_V = 0.3
-const ORACLE_PF_RTOL = 1e-3
+const ORACLE_PF_ATOL_V = 0.01
+const ORACLE_PF_RTOL = 2e-4
+
+"""
+Relative envelope for the single-phase step-voltage regulator (Type B
+autotransformer at tap 1.05) against OpenDSS. It is not a floor of agreement
+but an observed difference: the two tools agree exactly at no load, and from
+no load to load this package's regulated magnitude falls 3.8 % less than
+OpenDSS's (24.55 V against 25.51 V; losses 4.7 % lower), which is 3.9e-4 of
+the 2.5 kV node voltage. The cause is not established; the referral of the
+series impedance at an off-nominal tap is a hypothesis (issue #559).
+"""
+const ORACLE_AUTOTRANSFORMER_RTOL = 5e-4
 
 """
 Coarse agreement with OpenDSS after a lossy round trip or a projected
@@ -76,4 +89,4 @@ suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
 test fails when the count rises above this; lower it when literals are
 replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1154
+const RAW_TOLERANCE_LITERALS = 1150

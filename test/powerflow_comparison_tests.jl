@@ -12,17 +12,14 @@
 #
 # Comparison tolerances (empirically grounded — agreement is already close to the
 # achievable floor, so these are deliberately modest):
-#   · atol=0.3 V, rtol=1e-3 (the Yd/Dy calls pass atol=0.1 V, but rtol binds on
-#     every energized node there, so 0.1 V acts only on the zero-volt neutrals).
-#     For the ~240 V line/load cases atol binds. The largest observed errors on
-#     them, 0.03–0.09 V, are on neutral nodes: the voltage OpenDSS develops
-#     across each deck's 1 mΩ source grounding reactor, which a BMOPF voltage
-#     source does not have (it fixes its bus neutral at 0 V). Phase nodes agree
-#     within 0.01 V.
-#   · rtol is *not* tightened: the transformer LV side is the binding case
-#     (Yd/Dy ≈7e-4 relative, ≈0.28/0.16 V on the 400/233 V secondary), only ~1.4x
-#     under rtol=1e-3. On the Dy LV side the allowed 0.23 V is about 4 % of the
-#     ≈6 V series drop at ≈72 % loading.
+#   · ORACLE_PF_ATOL_V = 0.01 V and ORACLE_PF_RTOL = 2e-4, each with a margin of
+#     3 over the largest observed error (3.3 mV below 300 V; 6.5e-5 relative).
+#     See test/tolerances.jl for the measurement and #555 for the two fixture
+#     mismatches whose removal made this possible (the source-bus neutral
+#     reactor, and the hand-built transformers' missing no-load branch).
+#   · The autotransformer is held to ORACLE_AUTOTRANSFORMER_RTOL, a documented
+#     observed difference (#559), and its no-load-to-load change is checked
+#     separately.
 #   · Per-unit and SI solves give identical voltages, so variable scaling does
 #     not limit the comparison.
 #
@@ -49,7 +46,7 @@
     @test _oracle_rejects(() -> _cmp_volts(reference, result; absent=["lb.4"]))
     # A node outside the tolerance is rejected; one inside it is not.
     off = merge(result, Dict("lb.1" => result["lb.1"] + 1.0))
-    near = merge(result, Dict("lb.1" => result["lb.1"] + 0.1))
+    near = merge(result, Dict("lb.1" => result["lb.1"] + ORACLE_PF_RTOL * abs(result["lb.1"]) / 2))
     @test _oracle_rejects(() -> _cmp_volts(reference, off))
     @test !_oracle_rejects(() -> _cmp_volts(reference, near))
     # Nothing to compare is rejected.
@@ -564,14 +561,14 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "wye_delta")
 
-    _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ", atol=0.1)
+    _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ")
 
     P_ods = _ods_losses_W(path)
     P_bm  = _bmopf_losses_W(res, net)
-    # Total losses (copper-dominated here; the no-load branch is a tiny
-    # placeholder in this hand-built fixture) match OpenDSS. The no-load branch
-    # on the correct winding-2 base is validated by the `from_dss` fidelity test.
-    @test isapprox(P_bm, P_ods; rtol=0.05)
+    # Total losses, copper and core, match OpenDSS. The hand-built network
+    # carries the no-load branch the deck declares (#555); the two agree to
+    # about 2e-4, so 1e-3 leaves a margin of about 5.
+    @test isapprox(P_bm, P_ods; rtol=1e-3)
 end
 
 @testset "PF comparison — delta-wye transformer (delta_wye Dy)" begin
@@ -587,13 +584,12 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "delta_wye")
 
-    _cmp_volts(V_ods, V_bm; label="Dy-xfmr: ", atol=0.1)
+    _cmp_volts(V_ods, V_bm; label="Dy-xfmr: ")
 
     P_ods = _ods_losses_W(path)
     P_bm  = _bmopf_losses_W(res, net)
-    # Total losses match OpenDSS — the no-load shunt base fix (V_LN-referred) makes
-    # the core loss exact; see the Yd testset above.
-    @test isapprox(P_bm, P_ods; rtol=0.05)
+    # Total losses, copper and core, match OpenDSS; see the Yd testset above.
+    @test isapprox(P_bm, P_ods; rtol=1e-3)
 end
 
 # Step voltage regulator (single_phase_autotransformer) vs OpenDSS. A fixed-tap
@@ -610,7 +606,7 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "single_phase_autotransformer")
 
-    _cmp_volts(V_ods, V_bm; label="autotrafo: ")
+    _cmp_volts(V_ods, V_bm; label="autotrafo: ", rtol=ORACLE_AUTOTRANSFORMER_RTOL)
 end
 
 # Open-delta regulator (open_delta_regulator). OpenDSS does not converge on the
@@ -618,6 +614,41 @@ end
 # OpenDSS reference here; the regulated line-to-line magnitudes are checked
 # against the taps instead. The open-delta cases in test/data/opf_review_oracles do converge
 # and are compared with OpenDSS in opf_review_opendss_tests.jl.
+# How far each transformer deck's voltage magnitude falls from no load to
+# load, against OpenDSS (#555). A node voltage comparison holds this change
+# only as well as its relative tolerance allows on the full node voltage; this
+# compares the change itself, the no-load minus the loaded magnitude, with both
+# operating points solved by both tools. It is a difference of magnitudes, not
+# the complex voltage across the series impedance.
+@testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
+    DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
+    DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
+    AUTOTRANSFORMER_DROP_RTOL = 0.05  # observed difference of 3.8 % (#559)
+    cases = (
+        ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
+        ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
+        # lv.1 of the Yd deck is earthed, so lv.2 and lv.3 carry line voltages.
+        ("pf_yd_xfmr", _net_yd_xfmr, ["lv.2", "lv.3"], DROP_RTOL),
+        ("pf_autotransformer", _net_autotransformer, ["reg.1"], AUTOTRANSFORMER_DROP_RTOL),
+    )
+    for (deck, build, nodes, rel) in cases
+        path = joinpath(_PF_CMP_DIR, deck * ".dss")
+        ods_noload = _ods_volts_loadmult(path, 0.0)
+        ods_loaded = _ods_volts_loadmult(path, 1.0)
+        bm_noload, slack0 = _bmopf_volts(_scale_loads(build(), 0.0))
+        bm_loaded, slack1 = _bmopf_volts(build())
+        @test slack0 < 1e-3 && slack1 < 1e-3   # A
+        for node in nodes
+            drop_ods = abs(ods_noload[node]) - abs(ods_loaded[node])
+            drop_bm = abs(bm_noload[node]) - abs(bm_loaded[node])
+            @test drop_ods > DROP_MIN_V
+            ok = abs(drop_bm - drop_ods) <= rel * drop_ods
+            ok || @warn "$deck $node: no-load-to-load change $(round(drop_bm; digits=4)) V against OpenDSS $(round(drop_ods; digits=4)) V"
+            @test ok
+        end
+    end
+end
+
 @testset "PF comparison — open-delta regulator (ABBC)" begin
     net   = _net_open_delta_reg()
     res     = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer)
@@ -1086,7 +1117,90 @@ end
     # The coupled-coil center-tap model (primitive admittance reconstructed from
     # the full XHL/XLT/XHT short-circuit set carried by the BMOPF import path)
     # matches OpenDSS across the whole feeder, including the split-phase legs.
-    _cmp_volts(V_ods, V_bm; label="swer: ", atol=0.3, rtol=3e-3)
+    # Measured agreement: 5e-4 V on the 12.7 kV backbone, under 2e-5 V on LV
+    # (#554), well inside the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="swer: ")
+end
+
+# The same feeder, compared branch by branch (#554). Node voltages alone can
+# agree while currents are misallocated between parallel paths, windings or
+# the earth return. OpenDSS's conductors are the reference: every conductor of
+# terminal 1 of each line and transformer, and of terminal 2 of each line, is
+# identified by element, terminal, bus and node, and must have a BMOPF
+# counterpart, so no conductor can drop out of the comparison unnoticed. Both
+# tools orient a terminal current into the element.
+#
+# For a single-phase or single-phase-to-phase winding the result reports one
+# series current, the coil's: it enters at the coil's first terminal and
+# leaves at its second, so the second conductor carries its negative. The
+# return conductor of dx1 and phase b of the isolating transformer are
+# compared that way.
+#
+# Not compared: transformer terminals 2 and 3. There the result reports the
+# winding's coil current, before the no-load branch, not the terminal current
+# (0.459 A against OpenDSS's 0.418 A on the isolating transformer).
+const FEEDER_CURRENT_RTOL = 1e-4     # 4 times the worst observed (2.5e-5, phase b of the isolating transformer)
+const FEEDER_CURRENT_ATOL_A = 1e-4   # A, for currents near zero
+@testset "PF comparison — Queensland SWER feeder, branch currents" begin
+    path = joinpath(@__DIR__, "data", "SWER", "Master.dss")
+    net = from_dss(path)
+    res = solve_pf(net; optimizer=Ipopt.Optimizer)
+    @test res["termination_status"] in SOLVED_STATUSES
+    OpenDSSDirect.dss("Clear")
+    OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+    _ods_require_converged("the SWER feeder")
+    # from_dss names a bus's nodes 1, 2, 3, 4 as a, b, c, n.
+    node_name = Dict(1 => "a", 2 => "b", 3 => "c", 4 => "n")
+    units = Dict(tid => (family, unit) for (family, us) in net["transformer"] for (tid, unit) in us)
+
+    # The BMOPF current into `element` at `terminal`, on `bus`, conductor `name`.
+    function bmopf_current(kind, id, terminal, bus, name)
+        if kind == "line"
+            line = net["line"][id]
+            side = terminal == 1 ? "fr" : "to"
+            @test line["bus_" * (terminal == 1 ? "from" : "to")] == bus
+            r = res["line"][id][name]
+            return complex(r["cr_" * side], r["ci_" * side])
+        end
+        family, unit = units[id]
+        @test terminal == 1 && unit["bus_from"] == bus
+        tmap = unit["terminal_map_from"]
+        k = findfirst(==(name), tmap)
+        @test k !== nothing
+        fr = res["transformer"][id]["fr"]
+        if family in ("single_phase", "single_phase_autotransformer")
+            @test length(tmap) == 2 && length(fr) == 1    # one coil across two terminals
+            coil = complex(fr["1"]["cr"], fr["1"]["ci"])
+            return k == 1 ? coil : -coil
+        end
+        return complex(fr[string(k)]["cr"], fr[string(k)]["ci"])
+    end
+
+    compared = Tuple{String,Int,String,Int}[]
+    for element in OpenDSSDirect.Circuit.AllElementNames()
+        kind = startswith(element, "Line.") ? "line" :
+               startswith(element, "Transformer.") ? "transformer" : continue
+        id = lowercase(split(element, '.'; limit=2)[2])
+        OpenDSSDirect.Circuit.SetActiveElement(element)
+        nc = OpenDSSDirect.CktElement.NumConductors()
+        currents = OpenDSSDirect.CktElement.Currents()
+        nodes = OpenDSSDirect.CktElement.NodeOrder()
+        buses = [lowercase(split(b, '.')[1]) for b in OpenDSSDirect.CktElement.BusNames()]
+        for terminal in (kind == "line" ? (1, 2) : (1,)), c in 1:nc
+            k = (terminal - 1) * nc + c
+            node = nodes[k]
+            name = node_name[node]
+            I_bm = bmopf_current(kind, id, terminal, buses[terminal], name)
+            ok = isapprox(I_bm, currents[k]; rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
+            ok || @warn "$element terminal $terminal $(buses[terminal]).$node: $I_bm against OpenDSS $(currents[k])"
+            @test ok
+            push!(compared, (element, terminal, buses[terminal], node))
+        end
+    end
+    # Two lines at both ends, and terminal 1 of the isolating transformer, dx1
+    # and dx2, two conductors each: ten conductors, each once.
+    @test length(compared) == 10
+    @test allunique(compared)
 end
 
 @testset "PF comparison — loaded center_tap (power-conservation regression)" begin

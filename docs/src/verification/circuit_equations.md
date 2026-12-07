@@ -75,12 +75,17 @@ for how the source/slack convention is matched).
 
 On the BMOPF side the optimizer is **Ipopt at its defaults** — `tol = 1e-8`,
 `max_iter = 3000`, the MUMPS linear solver — with output silenced. The one
-change is in the feasibility variant, which sets `acceptable_tol = 1e-8`. That
-tightens one criterion of Ipopt's "acceptable" termination; it does not
-disable that termination path, which `acceptable_iter = 0` would do, and the
-other acceptable criteria keep their defaults. A tolerance setting is not by
-itself a bound on the error of the solution; the voltage, slack and loss
-assertions below are the observed checks. A residual difference can reflect an
+change is in the feasibility variant, which sets `acceptable_iter = 0`, so
+Ipopt cannot stop early at an "acceptable" iterate and report
+`ALMOST_LOCALLY_SOLVED`, and `acceptable_tol = 1e-8` (issue #556). That
+removes one early exit, not every one: on a square problem Ipopt also stops
+at `Feasible_Point_Found` once the constraint violation is below
+`constr_viol_tol` (default `1e-4`), and Ipopt.jl reports that as
+`LOCALLY_SOLVED`. The feasibility formulation is not square, because of its
+slack variables, but a determined power flow is, and in per unit the default
+admits 1e-4 pu (issue #561). A solver status or tolerance setting is
+therefore not by itself a bound on the error of the solution; the slack norm
+and the voltage and loss assertions below are the observed checks. A residual difference can reflect an
 implementation/model mismatch or incomplete convergence; the comparison helper
 therefore refuses any OpenDSS solve that did not converge, including every
 re-solve at another load level, source angle or tap, and it requires the
@@ -133,36 +138,63 @@ math, don't tune the answer" claim stays honest:
 
 ## Tolerances and their rationale
 
-The voltage comparison (`_cmp_volts`) uses:
+The voltage comparison (`_cmp_volts`) uses the named tolerances
+`ORACLE_PF_ATOL_V = 0.01 V` and `ORACLE_PF_RTOL = 2e-4`. They were set from a
+measurement of every node of every OpenDSS comparison (issue #555):
 
-| Case class | `atol` | `rtol` | Observed and allowed error |
-|---|---:|---:|---|
-| Lines, loads, single-phase & autotransformer | 0.3 V | 1e-3 | on the ~240 V load nodes the allowed error is 0.3 V (`atol` binds). The largest observed errors, 0.03–0.09 V, are on neutral nodes and are explained below; phase nodes agree within 0.01 V |
-| 3-phase Yd / Dy transformers, ≈ 72 % loading | 0.1 V | 1e-3 | `rtol` binds on every energized node: the allowed error is 0.23 V on the 233 V Dy LV nodes, 0.40 V on the 400 V Yd LV nodes and 6.4 V on the 6.35 kV HV nodes. The observed LV errors are 0.16 V (Dy) and 0.28 V (Yd), so `atol = 0.1 V` binds only on the zero-volt neutral nodes. Against the ≈ 6 V series drop on the Dy LV side, the allowed error is about 4 % of the drop |
-| n-winding transformers (all-wye and delta `Dyn`/`Dyyn`) | 0.3 V | 1e-3 | the HV/MV nodes are tens of kV, so `rtol` binds: the delta cases agree to ≈ 5e-5 relative (≈ 0.7 V on a 14 kV node), well inside 1e-3 |
+| Quantity | Largest observed error | Allowed | Margin |
+|---|---:|---:|---:|
+| Node below 300 V | 3.3 mV (single-phase transformer LV) | 0.01 V, or 0.048 V on a 240 V node | 3 |
+| Relative, all nodes | 6.5e-5 (n-winding HV) | 2e-4 | 3 |
+| Line and load decks | under 1 mV on phase nodes | as above | — |
+| No-load-to-load magnitude change, transformer decks | well under 1 % of the change | 1 % of the change | — |
 
 `isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·max(|V_ref|, |V|))`, so
-`rtol` binds on any node above `atol/rtol` (300 V for the first row, 100 V for
-the second) and `atol` below it. A tolerance states what the comparison
-accepts. Whether it would reject a particular wrong model, such as a reversed
-vector-group rotation or the impedance on the wrong side, is a separate
-question that these comparisons do not test directly; the primitive-admittance
-gates below do.
+the relative part binds on any node above 50 V and the absolute part, in
+volts, below it: on the neutrals and other near-zero nodes. On the 233 V LV
+nodes of the Dy deck the allowed error is about 0.8 % of the 6 V by which the
+magnitude falls from no load to load. Because a node tolerance holds that
+change only as tightly as the relative tolerance on the whole node voltage,
+the transformer decks also compare the change itself, the no-load minus the
+loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
+magnitudes at two operating points, not the complex voltage across the series
+impedance.
 
-**Where the residual comes from.** On the four-wire line and load decks the
-phase voltages agree within 0.01 V, and the largest errors, 0.03–0.09 V, sit on
-the neutral nodes. They have an identified cause, a difference between the two
-circuits rather than between the two solvers. Each deck earths the source
-neutral through a 1 mΩ reactor, and OpenDSS reports the voltage across it:
-0.047 V on `pf_3ph_line`, where the reactor carries the 47 A neutral return. A
-BMOPF voltage source [fixes its bus neutral at 0 V](../spec/source.md), so BMOPF
-holds that node at 0 V where OpenDSS reports 0.047 V, and the same offset
-appears on the far neutral. Agreement between per-unit and SI solves (to ~1e-8 V) shows that
-variable scaling does not limit the comparison; on its own it cannot show
-where a remaining discrepancy comes from.
+One unit is held to a wider envelope: the single-phase step-voltage regulator,
+`ORACLE_AUTOTRANSFORMER_RTOL = 5e-4` and 5 % on its no-load-to-load change.
+The two tools agree exactly at no load, but at tap 1.05 this package's
+regulated magnitude falls 3.8 % less under load than OpenDSS's. That is an
+observed difference, not a floor of agreement. Its cause is not established:
+the referral of the series impedance at an off-nominal tap is a hypothesis
+until the primitive is compared across taps (issue #559).
+
+A tolerance states what the comparison accepts. Whether it would reject a
+particular wrong model, such as a reversed vector-group rotation or the
+impedance on the wrong side, is a separate question; the primitive-admittance
+gates below address it.
+
+**Two fixture mismatches set the old floor.** Until December 2026 the
+tolerances were 0.3 V and 1e-3, justified by residuals of 0.03–0.09 V on
+neutral nodes and 7e-4 relative on transformer LV nodes. Both were differences
+between the two circuits, not between the two solvers:
+
+- each four-wire deck earthed the source-bus neutral through a 1 mΩ reactor,
+  while a BMOPF voltage source [fixes its bus neutral at 0 V](../spec/source.md);
+  OpenDSS reported the voltage across the reactor (0.047 V on `pf_3ph_line`).
+  The decks now earth that neutral solidly;
+- the hand-built transformer networks computed the no-load branch on the HV
+  base, while the engine reads it on the winding-2 base, so their magnetizing
+  branch was about 2,100 times too small. At no load BMOPF sat exactly at
+  nominal while OpenDSS showed the magnetizing current's drop. The networks
+  now carry the branch their decks declare.
+
+Agreement between per-unit and SI solves (to ~1e-8 V) shows that variable
+scaling does not limit the comparison; on its own it could not have found
+either mismatch.
 
 Two further checks back up the voltage match: the feasibility slack norm
-(`< 1e-3 A`), and total transformer losses against OpenDSS (`rtol = 0.05`).
+(`< 1e-3 A`), and total transformer losses, copper and core, against OpenDSS
+(`rtol = 1e-3`; observed 2e-4).
 
 ## What the cases isolate
 
@@ -187,6 +219,7 @@ concern, so a failure points straight at the responsible component:
 | `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
 | `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
+| `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance (#555, #557) |
 | `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, validated against OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
 | `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
 
@@ -219,8 +252,8 @@ and saturation regimes) in `test/powerflow_comparison_tests.jl`.
 **Each case must produce a meaningful voltage difference between its buses.** If
 every terminal sat at ≈ 1 pu there would be nothing for a model error to
 perturb and agreement would be trivial, so each fixture is loaded to create a
-real drop: the line and load cases sag 5–11 % under load, and the transformers
-add 2–3.5 % of series drop on top of the turns ratio (the autotransformer is
+real change: the line and load cases sag 5–11 % under load, and the
+transformers' magnitudes fall a further 2–3.5 % beyond the turns ratio (the autotransformer is
 loaded to ≈ 82 % of rating for exactly this reason — at light load it would only
 exercise the fixed tap, not the series impedance). A dedicated **load-scaling
 sweep** solves `pf_3ph_line` at ×0.5 / ×1.0 / ×1.5 and asserts that agreement
