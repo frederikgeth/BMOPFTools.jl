@@ -210,7 +210,9 @@ for row in matrix["row"], cell in get(row, "evidence", []), check in cell["check
             (check["rejects_alternative"] ? " Rejected" : " Not rejected") *
             " by the cited assertions; run in " *
             join(("`" * name * "`" for name in check["controls"]), ", ") * ".")
+        haskey(check, "alternative_detail") && push!(fields, "Controls observe" => check["alternative_detail"])
     end
+    haskey(check, "regression_only") && push!(fields, "Not evidence" => check["regression_only"])
     haskey(check, "claim") && push!(fields, "Shows" => claim[check["claim"]])
     run = execution[get(check, "execution", "ci")]
     haskey(check, "reproduced") && (run *= "; external value reproduced " * check["reproduced"])

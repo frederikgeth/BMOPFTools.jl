@@ -581,6 +581,47 @@
     end
 
     # ─────────────────────────────────────────────────────────────────────────
+    # W1 control: the rating applied to the series current only. The same
+    # physical network is built with the from-side line shunt moved to a bus
+    # shunt at the same bus, so the network equations are unchanged but the
+    # line's i_max now bounds the series current alone. That is the wrong
+    # reading W1 is built against, and it lands elsewhere: the series current
+    # rises to the rating, the total from-end current exceeds it, and der_e
+    # exports more. Margins are ten times the W1 lock tolerances.
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "W1 control: rating on the series current only" begin
+        W1_LOCK_A = 1e-2          # A: the lock tolerance of W1
+        W1_SEPARATION_A = 0.1     # A: ten times the lock tolerance
+        W1_SEPARATION_KW = 0.1    # kW: ten times the 0.01 kW dispatch lock
+        target_der_e_kW = 8.5463  # the W1 target
+        net = parse_bmopf(joinpath(@__DIR__, "data", "pmd_bounds", "W1_imax_shunt.json"))
+        line = net["line"]["l1"]
+        code = net["linecode"][line["linecode"]]
+        b_from = [code["B_from_$(k)_$(k)"] for k in 1:3]
+        for k in 1:3
+            delete!(code, "B_from_$(k)_$(k)")
+        end
+        shunt = Dict{String,Any}("bus" => line["bus_from"], "terminal_map" => line["terminal_map_from"])
+        for k in 1:3
+            shunt["G_$(k)_$(k)"] = 0.0
+            shunt["B_$(k)_$(k)"] = b_from[k] * line["length"]
+        end
+        net["shunt"] = Dict{String,Any}("l1_from_shunt" => shunt)
+        res = solve_opf(net)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        voltage(bus, t) = res["bus"][bus][t]["vr"] + im * res["bus"][bus][t]["vi"]
+        for (k, t) in enumerate(line["terminal_map_from"])
+            series = res["line"]["l1"][t]
+            i_series = series["cr_fr"] + im * series["ci_fr"]
+            i_total = i_series + im * b_from[k] * line["length"] * voltage(line["bus_from"], t)
+            @test abs(i_series) ≈ code["i_max"][k] atol = W1_LOCK_A
+            @test abs(i_total) > code["i_max"][k] + W1_SEPARATION_A
+        end
+        der_e_kW = sum(res["generator"]["der_e"][ph]["pg"] for ph in ("1", "2", "3")) / 1000
+        @test der_e_kW > target_der_e_kW + W1_SEPARATION_KW
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
     # Case X1 — transformer nameplate power (s_rating) binds (#138).
     # Three single-phase 1:1 isolation transformers (10 kVA each) connect the
     # mid and end buses — the single-phase subtype makes BMOPF's per-coil cap
