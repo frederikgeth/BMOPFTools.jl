@@ -510,6 +510,14 @@ end
         vi_src = res["bus"]["sourcebus"]["1"]["vi"]
         I_sh_computed = G_fr * sqrt(vr_src^2 + vi_src^2)
         @test I_sh_computed ≈ I_sh_exp   atol=1.0
+        # The reported line currents above are reconstructed from the shunt
+        # data and the solved voltage during result extraction, so they would
+        # still read 100 A if the model omitted the shunt. The source injection
+        # comes from the model's own currents: it must supply the shunt's
+        # G·|V|² = 100 kW. A model without the shunt supplies nothing (#557).
+        T9_INJECTION_RTOL = 1e-4   # far above the solver tolerance; a missing shunt misses by 100 %
+        P_src = sum(res["voltage_source"]["vs"][t]["ps"] for t in keys(res["voltage_source"]["vs"]))
+        @test P_src ≈ G_fr * V_s^2   rtol = T9_INJECTION_RTOL
         @test I_sh_computed < 120.0   # within the thermal limit
     end
 
