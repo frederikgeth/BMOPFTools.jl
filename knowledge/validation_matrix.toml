@@ -118,6 +118,23 @@ observable = "load-bus voltage magnitude against the root of the power-flow quad
 unit = "V"
 threshold = "0.01 V absolute"
 
+[[row.evidence.check]]
+id = "t9-from-end-shunt-injection"
+test = "test/opf_tests.jl"
+testsets = ["T9: total current limit includes from-end π-shunt"]
+observable = "active power supplied by the voltage source to an unloaded line whose only path is its from-end conductance shunt"
+unit = "W"
+threshold = "1e-4 relative"
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+reference = "G·|V|² = 0.1 S · (1000 V)² = 100 kW, from the fixture's shunt conductance and the fixed source voltage."
+question = "Does the model's own current balance carry the from-end shunt, rather than only the reported line currents?"
+alternative = "The from-end shunt omitted from the constraints. The reported end currents would still read 100 A, because result extraction rebuilds them from the shunt data and the solved voltage; the source would supply 0 W."
+rejects_alternative = true
+controls = ["T9 control: without the from-end shunt the source supplies nothing"]
+alternative_detail = "The control solves the same line without the shunt and finds the source supplies under 10 W, so the assertion separates the two readings by the full 100 kW. The control cannot reproduce the reconstruction that hides the omission from the reported currents; that was checked once by mutation for the fault study (#557): with the from-end shunt removed from the constraints only, the five other T9 assertions passed and this one failed at 0 W against 100 kW. The mutation is not run in CI."
+
 [[row.evidence]]
 kind = "equation"
 note = "Reported line losses against R·|I|² and X·|I|², recomputed from the reported currents of the same solve."
@@ -151,6 +168,7 @@ fixtures = [
   "test/data/pf_comparison/pf_1ph_line.dss",
   "test/data/pf_comparison/pf_3ph_line.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -161,6 +179,7 @@ threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_4w_two_section.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -171,6 +190,7 @@ threshold = "0.01 V absolute or 2e-4 relative, whichever is larger, on voltages;
 atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_cable_charging.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "invariance"
@@ -227,6 +247,7 @@ testsets = [
 observable = "reduced series impedance and shunt susceptance matrices"
 unit = "Ω/mile, μS/mile"
 threshold = "1e-4 relative on overhead impedance, 1e-3 relative on cable impedance and on susceptance"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [row.gaps]
 published = "The former IEEE/Kersting geometry inputs were replaced by synthetic ones for licensing; no published-table comparison remains."
@@ -260,6 +281,7 @@ fixtures = [
 ]
 
 # ---------------------------------------------------------------------------
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row]]
 id = "load"
@@ -308,6 +330,7 @@ fixtures = [
 ]
 
 # ---------------------------------------------------------------------------
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row]]
 id = "capacitor"
@@ -334,6 +357,7 @@ fixtures = [
 ]
 
 # ---------------------------------------------------------------------------
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row]]
 id = "transformer_two_winding"
@@ -371,6 +395,7 @@ threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/pf_comparison/pf_1ph_xfmr.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -388,6 +413,7 @@ fixtures = [
   "test/data/pf_comparison/pf_yd_xfmr.dss",
   "test/data/pf_comparison/pf_dy_xfmr.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -409,6 +435,7 @@ fixtures = [
   "test/data/pf_comparison/pf_dy_xfmr_tap.dss",
   "test/data/pf_comparison/pf_dy_xfmr_rneut.dss",
 ]
+shared = "Some cited test sets compare a hand-built network written from the deck's specification, others the deck imported with from_dss. The attribution test on the conversion row compares the two on five decks; agreement of node voltages there does not show that the conversion is exact (#553)."
 
 [[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
@@ -419,6 +446,7 @@ testsets = [
 observable = "primitive admittance matrix; complex node voltages under load"
 unit = "S, V"
 threshold = "1e-11 relative on the matrix; 2e-5 V absolute on node voltages"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "invariance"
@@ -478,6 +506,7 @@ fixtures = [
   "test/data/pf_comparison/pf_center_tap_singleleg_pn.dss",
   "test/data/pf_comparison/pf_center_tap_oneleg_extreme.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -495,6 +524,7 @@ fixtures = [
   "test/data/pf_comparison/pf_center_tap_loaded.dss",
   "test/data/pf_comparison/pf_combined_3ph_split.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -503,6 +533,7 @@ observable = "primitive admittance matrix"
 unit = "S"
 threshold = "1e-2 relative"
 fixtures = ["test/data/pf_comparison/pf_center_tap_loaded.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "invariance"
@@ -566,6 +597,7 @@ fixtures = [
   "test/data/pf_comparison/pf_4wdg_dyyn.dss",
   "test/data/pf_comparison/pf_3wdg_dyn_zgnd.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -575,6 +607,7 @@ unit = "V"
 threshold = "2.0 V absolute or 3e-3 relative, whichever is larger, on the four-winding unit; the default on the others"
 atol = 2.0
 rtol = 3e-3
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 [[row.evidence.check]]
 id = "unequal-kva-winding-base"
@@ -654,6 +687,7 @@ threshold = "0.01 V absolute or 2e-4 relative, whichever is larger; 5e-4 relativ
 atol = 0.01
 rtol = 5e-4
 fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -670,6 +704,7 @@ fixtures = [
   "test/data/pf_comparison/pf_autotransformer.dss",
   "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -683,6 +718,7 @@ fixtures = [
   "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
   "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "invariance"
@@ -738,6 +774,7 @@ threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "cross_tool"
@@ -829,6 +866,7 @@ fixtures = [
 ]
 
 # ---------------------------------------------------------------------------
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row]]
 id = "ibr_control"
@@ -877,6 +915,7 @@ unit = "V, W, var"
 threshold = "1.0 V absolute; 60 W and 60 var absolute, on a unit of 10 kW or more"
 
 # ---------------------------------------------------------------------------
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row]]
 id = "dc_network"
@@ -1086,6 +1125,7 @@ fixtures = [
   "test/data/ybus/passive_line3ph.dss",
   "test/data/ybus/passive_yd_xfmr.dss",
 ]
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/ybus_linearized_tests.jl"
@@ -1093,6 +1133,7 @@ testsets = ["power-flow residual at OpenDSS solution"]
 observable = "nodal current residual at the OpenDSS voltages"
 unit = "A"
 threshold = "1e-4 to 1e-2 A absolute, by deck"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "published"
@@ -1124,6 +1165,7 @@ testsets = ["Kron reduction OpenDSSDirect four-wire oracle"]
 observable = "phase node voltages of the reduced network; recovered neutral current"
 unit = "V, A"
 threshold = "1e-3 V absolute; 1e-8 A absolute"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence]]
 kind = "published"
@@ -1155,11 +1197,23 @@ kind = "opendss"
 note = "Round trip: each deck and its regenerated copy, both solved in OpenDSS, which tests the importer and exporter and not this package's solver. Projection: an optimized operating point exported and solved in OpenDSS. Both use a coarse tolerance on purpose. Import semantics: the delta-wye primitive, the neutral voltage and the source clock number against OpenDSS."
 
 [[row.evidence.check]]
+test = "test/independence_tests.jl"
+testsets = ["Attribution: native, imported and OpenDSS solutions (#553)"]
+observable = "complex node voltages of five decks, pairwise between the hand-built network, the from_dss import and OpenDSS"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative for physics and conversion; 1e-4 V absolute or 1e-6 relative for the import against OpenDSS"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+shared = "The three pairings differ in what their sides share: the hand-built network shares only the specification with OpenDSS, the import shares the deck. On these five decks the import agrees with OpenDSS within 5.3e-6 V and the hand-built networks within 0.025 V, the largest difference at the source bus, where OpenDSS keeps a micro-ohm source impedance that they omit. These are voltage comparisons: they do not establish that the conversion is exact, and a difference in one pairing is not uniquely attributable to the physics or the conversion, since compensating differences are possible."
+
+[[row.evidence.check]]
 test = "test/roundtrip_fidelity_tests.jl"
 testsets = ["PF cross-check — $(first(splitext(case)))"]
 observable = "complex node voltages, original against regenerated deck"
 unit = "V"
 threshold = "2.0 V absolute or 2e-2 relative, whichever is larger (ORACLE_COARSE_ATOL_V, ORACLE_COARSE_RTOL)"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/projection_tests.jl"
@@ -1170,6 +1224,7 @@ testsets = [
 observable = "complex node voltages: optimized point, pinned power flow, OpenDSS"
 unit = "V"
 threshold = "2.0 V absolute or 2e-2 relative, whichever is larger (ORACLE_COARSE_ATOL_V, ORACLE_COARSE_RTOL)"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/opendss_semantics_tests.jl"
@@ -1177,6 +1232,7 @@ testsets = ["OpenDSS reference preservation and qualified reporting"]
 observable = "delta-wye primitive admittance; low-voltage neutral voltage; source clock number"
 unit = "S, V"
 threshold = "1e-6 relative on the matrix; 2e-3 V absolute; exact on the clock number"
+shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -1186,6 +1242,7 @@ unit = "V"
 threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
 atol = 0.01
 rtol = 2e-4
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 
 [[row.evidence.check]]
