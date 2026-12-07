@@ -1623,6 +1623,15 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
     for (F, S) in JuMP.list_of_constraint_types(model)
         (S <: JuMP.MOI.LessThan || S <: JuMP.MOI.GreaterThan ||
          S <: JuMP.MOI.Interval) || continue
+        # A label is built only for a row that is reported. Formatting the type
+        # names for every unnamed row dominated this scan on large models.
+        prefix = nothing
+        function label(constraint, ordinal)
+            name = JuMP.name(constraint)
+            isempty(name) || return name
+            prefix === nothing && (prefix = "$(F) in $(S) #")
+            return string(prefix, ordinal)
+        end
         for (ordinal, constraint) in enumerate(JuMP.all_constraints(model, F, S))
             value = try
                 JuMP.value(constraint)
@@ -1636,13 +1645,10 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
             slack === nothing && continue
             scale = 1.0 + abs(value) + _activity_bound_scale(set)
             normalized_slack = slack / scale
-            name = JuMP.name(constraint)
-            label = isempty(name) ?
-                "$(F) in $(S) #$ordinal" : name
             if normalized_slack < -active_tolerance
-                push!(violated, label)
+                push!(violated, label(constraint, ordinal))
             elseif abs(normalized_slack) <= active_tolerance
-                push!(active, label)
+                push!(active, label(constraint, ordinal))
                 if has_duals
                     multiplier = try
                         abs(JuMP.dual(constraint))
@@ -1651,11 +1657,12 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                         NaN
                     end
                     (!isfinite(multiplier) || multiplier <= dual_tolerance) &&
-                        push!(weak, label)
+                        push!(weak, label(constraint, ordinal))
                 end
             else
                 push!(inactive_slacks, normalized_slack)
-                normalized_slack <= transition_tolerance && push!(near, label)
+                normalized_slack <= transition_tolerance &&
+                    push!(near, label(constraint, ordinal))
             end
         end
     end

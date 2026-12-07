@@ -88,12 +88,22 @@ _price_finding(severity, code, message; component_type::Symbol=:network,
     BMOPFTools.Finding(severity, code, _PRICE_SECTION, component_type,
                        component_id, message, detail)
 
+# A registered generation-cost expression says what the cost is, not what was
+# minimized: a staged caller can scale it, add to it, or sum several snapshots.
+# The objective is the generation cost only if it is that expression.
 function _price_objective_kind(ctx::OpfContext)
     families = Set(key.family for key in keys(ctx.objects)
                    if key.kind == :objective)
     :composed in families && return :composed
-    :generation_cost in families && return :generation_cost
-    return :custom
+    cost = get(ctx.objects, _GENERATION_COST_KEY, nothing)
+    cost isa JuMP.AbstractJuMPScalar || return :custom
+    same = try
+        JuMP.isequal_canonical(JuMP.objective_function(ctx.model, typeof(cost)), cost)
+    catch err
+        _rethrow_fatal(err)
+        false
+    end
+    return same ? :generation_cost : :custom
 end
 
 function _wants_marginal_prices(option)
@@ -212,10 +222,11 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     port_prices = BMOPFTools.OpfPortPrice[]
 
     # ── Optional decomposition of the duals ─────────────────────────────────
+    energy_price = decompose ? _reference_energy_price(ctx, objective_kind) : nothing
     parts = decompose ? _price_decomposition(ctx;
-        tolerance=Float64(decomposition_tolerance)) : nothing
+        tolerance=Float64(decomposition_tolerance), energy_price) : nothing
     decomposed = parts !== nothing && parts.status == :assessed
-    energy_price = decomposed ? _reference_energy_price(ctx, objective_kind) : nothing
+    decomposed || (energy_price = nothing)
     decomposition = copy(_NO_DECOMPOSITION)
     if parts !== nothing
         decomposition = Dict{String,Any}("status" => string(parts.status),
@@ -232,15 +243,20 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     function components(table, zero_value, to_price, bus, t_from, t_to)
         result = Dict{Symbol,ComplexF64}()
         decomposed || return result
+        part(nodes) = complex(to_price(get(nodes, (bus, t_from), zero_value) -
+            (t_to === nothing ? zero_value : get(nodes, (bus, t_to), zero_value))))
         for (group, nodes) in table
-            mu = get(nodes, (bus, t_from), zero_value) -
-                 (t_to === nothing ? zero_value : get(nodes, (bus, t_to), zero_value))
-            part = complex(to_price(mu))
+            group == :demand && continue
             if group == :objective && energy_price !== nothing
+                # The sources supply the withdrawal itself, the change in what
+                # the voltage-dependent loads draw, and the change in losses.
+                demand = haskey(table, :demand) ? part(table[:demand]) :
+                         zero(ComplexF64)
                 result[:energy] = complex(energy_price)
-                result[:loss] = part - energy_price
+                result[:demand] = demand
+                result[:loss] = part(nodes) - energy_price - demand
             else
-                result[group == :objective ? :objective : group] = part
+                result[group] = part(nodes)
             end
         end
         for group in _DECOMPOSITION_GROUPS
@@ -253,6 +269,10 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     row_mismatches = Tuple{String,Float64}[]
     payments = 0.0
     revenues = 0.0
+    converter_net = 0.0
+    # A converter on the DC network appears twice, as AC coils that inject and
+    # as a DC port that withdraws. Both are inside the network being priced.
+    converters = Set{String}()
 
     function small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q)
         push!(findings, _price_finding(BMOPFTools.WARNING,
@@ -272,7 +292,14 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
 
     function settle!(device, value)
         device === nothing && return
-        device.withdrawal_sign > 0 ? (payments += value) : (revenues -= value)
+        if device.kind == :dc_converter ||
+           (device.kind == :ibr && device.id in converters)
+            converter_net += value
+        elseif device.withdrawal_sign > 0
+            payments += value
+        else
+            revenues -= value
+        end
         return
     end
 
@@ -360,6 +387,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
 
     ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
     if ledger !== nothing
+        union!(converters, (port.id for port in values(ledger)
+                            if port.kind == :dc_converter))
         for key in sort!(collect(keys(ledger)); by=k -> (string(k[1]), k[2], k[3]))
             port = ledger[key]
             (port.domain == :dc ? price_dc_port : price_port)(
@@ -401,13 +430,17 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     blocking = [name for (name, record) in ctx.differentiability_annotations
                 if record.blocking]
     if !isempty(weak) || !isempty(blocking)
-        push!(reasons, "the multipliers are not unique at this solution")
+        push!(reasons, isempty(blocking) ?
+            "an active limit has a vanishing multiplier" :
+            "a blocking differentiability annotation is declared")
         push!(findings, _price_finding(BMOPFTools.WARNING,
             "W.PRICE.MULTIPLIERS_NOT_UNIQUE",
             "$(length(weak)) active inequality constraint(s) have a vanishing " *
             "multiplier and $(length(blocking)) blocking differentiability " *
-            "annotation(s) are declared; the price of an increase can differ " *
-            "from the price of a decrease.";
+            "annotation(s) are declared. The solution may sit where a limit " *
+            "starts or stops binding, where a price can change with the " *
+            "direction of the change in demand; this is a warning, not a " *
+            "finding that the multipliers are nonunique.";
             detail=Dict{String,Any}(
                 "weakly_active_constraints" => first(weak, 20),
                 "n_weakly_active" => length(weak),
@@ -444,7 +477,11 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         "n_indeterminate_ports" => count(p -> p.status != :assessed, port_prices),
     )
     settlement = Dict{String,Float64}("payments" => payments,
-        "revenues" => revenues, "surplus" => payments - revenues)
+        "revenues" => revenues, "surplus" => payments - revenues,
+        "converter_net" => converter_net)
+    # A split that closes algebraically is still a split of this price.
+    decompose && (decomposition["price_status"] =
+        isempty(reasons) ? "assessed" : "indeterminate")
     return BMOPFTools.OpfMarginalPriceReport(
         isempty(reasons) ? :assessed : :indeterminate, join(reasons, "; "),
         string(status), objective_kind, node_duals, dc_node_duals, port_prices,

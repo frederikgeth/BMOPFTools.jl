@@ -25,7 +25,8 @@ Initial General release candidate. Registration has not yet been requested.
   delivered-power price times the share of the nominal power drawn at the
   solved voltage. `opf_marginal_prices(ctx; decompose=true)` and
   `solve_opf(net; marginal_prices=:decomposed)` split every price into
-  `:energy`, `:loss`, `:voltage`, `:congestion`, `:device` and `:other` parts
+  `:energy`, `:loss`, `:demand`, `:voltage`, `:congestion`, `:device` and
+  `:other` parts
   that sum to it, by the response of the network to a withdrawal with the
   dispatch held; the parts of the published 15-bus case agree with the paper's
   decomposition. New code `W.PRICE.DECOMPOSITION_INDETERMINATE`. The prices reproduce the published 15-bus case of Papavasiliou

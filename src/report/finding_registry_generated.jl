@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "3a51f534d43d49303c80fd017b14964b73e05ec1cf1cef10385e9b6564407651"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "de140eff33113070403995d2643eba277ae1b44bad12ff4febb76e0ddf2961f3"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3069,7 +3069,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRICE",
         catalogue_section="PRICE",
         section_title="marginal prices",
-        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The price of an increase can then differ from the price of a decrease, and the report is `indeterminate`. The detail lists the constraints.",
+        meaning="An active inequality has a vanishing multiplier, or a blocking differentiability annotation is declared. The solution may sit where a limit starts or stops binding, where a price can change with the direction of the change in demand, so the report is `indeterminate`. This is a conservative warning: a vanishing multiplier can also accompany a well-defined price, and the code name notwithstanding the check does not establish that the multipliers are nonunique. The detail lists the constraints.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3096,7 +3096,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRICE",
         catalogue_section="PRICE",
         section_title="marginal prices",
-        meaning="A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate, the duals do not satisfy stationarity, or a degree of freedom is neither determined by the equations nor held. The prices themselves are unaffected; the detail gives the residuals.",
+        meaning="A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate or a legacy nonlinear constraint, the duals do not satisfy stationarity, or the equations and the held quantities do not determine every free variable (checked from the numerical rank). The prices themselves are unaffected; the detail gives the residuals.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

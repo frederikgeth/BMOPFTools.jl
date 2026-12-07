@@ -35,15 +35,8 @@ function _price_limit_group(family::Symbol)
     (startswith(name, "bus_") || startswith(name, "dc_bus_") ||
      startswith(name, "vr_") || startswith(name, "vi_") ||
      startswith(name, "v_dc_")) && return :voltage
-    (occursin("thermal", name) || startswith(name, "line_") ||
-     startswith(name, "switch_") || startswith(name, "transformer_") ||
-     startswith(name, "nwind_") || startswith(name, "dc_branch_") ||
-     startswith(name, "cr_fr") || startswith(name, "ci_fr") ||
-     startswith(name, "cr_to") || startswith(name, "ci_to") ||
-     startswith(name, "cr_sw") || startswith(name, "ci_sw") ||
-     startswith(name, "cr_xf") || startswith(name, "ci_xf") ||
-     startswith(name, "cr_nw") || startswith(name, "ci_nw") ||
-     startswith(name, "idc_br")) && return :congestion
+    # Device families first: an inverter's own current limit is named
+    # `ibr_current_thermal` and is not a network limit.
     (startswith(name, "generator_") || startswith(name, "ibr_") ||
      startswith(name, "source_") || startswith(name, "apparent_power") ||
      startswith(name, "dc_source") || startswith(name, "dc_converter") ||
@@ -53,6 +46,15 @@ function _price_limit_group(family::Symbol)
      startswith(name, "p_ibr") || startswith(name, "q_ibr") ||
      startswith(name, "pdc_src") || startswith(name, "idc_src") ||
      startswith(name, "idc_conv") || startswith(name, "tap")) && return :device
+    (occursin("thermal", name) || startswith(name, "line_") ||
+     startswith(name, "switch_") || startswith(name, "transformer_") ||
+     startswith(name, "nwind_") || startswith(name, "dc_branch_") ||
+     startswith(name, "cr_fr") || startswith(name, "ci_fr") ||
+     startswith(name, "cr_to") || startswith(name, "ci_to") ||
+     startswith(name, "cr_sw") || startswith(name, "ci_sw") ||
+     startswith(name, "cr_xf") || startswith(name, "ci_xf") ||
+     startswith(name, "cr_nw") || startswith(name, "ci_nw") ||
+     startswith(name, "idc_br")) && return :congestion
     return :other
 end
 
@@ -132,10 +134,24 @@ function _leading_independent_columns(factorization)
     return sort!(unique!(isempty(permutation) ? kept : permutation[kept]))
 end
 
-function _price_decomposition(ctx::OpfContext; tolerance::Float64)
+# `energy_price` is the tariff shared by the voltage sources, in currency per
+# kWh, or `nothing`. With it the objective part can be split further, because
+# the sources then supply the withdrawal, the change in losses and the change in
+# what the voltage-dependent loads draw, all at one price.
+function _price_decomposition(ctx::OpfContext; tolerance::Float64,
+                              energy_price::Union{Float64,Nothing}=nothing)
     model = ctx.model
     JuMP.objective_sense(model) == MOI.MIN_SENSE ||
         return _failed_decomposition("the objective is not a minimization")
+    legacy_rows = try
+        JuMP.num_nonlinear_constraints(model)
+    catch err
+        _rethrow_fatal(err)
+        0
+    end
+    legacy_rows == 0 || return _failed_decomposition(
+        "the model has $legacy_rows legacy nonlinear constraint(s), which the " *
+        "decomposition does not enumerate")
     variables = JuMP.all_variables(model)
     n = length(variables)
     column_of = Dict(JuMP.index(v) => i for (i, v) in enumerate(variables))
@@ -237,28 +253,55 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
 
     # ── Held quantities: device dispatch and free taps ──────────────────────
     hold = Tuple{Vector{Int},Vector{Float64}}[]
+    hold_labels = String[]
     ledger = get(ctx.extension_state, _PORT_LEDGER_KEY, nothing)
-    if ledger !== nothing
-        for key in sort!(collect(keys(ledger)); by=k -> (string(k[1]), k[2], k[3]))
-            port = ledger[key]
-            port.kind in (:generator, :ibr, :dc_source) || continue
-            append!(hold, _hold_rows(ctx, port, column))
+    ports = ledger === nothing ? _DevicePort[] :
+        [ledger[key] for key in sort!(collect(keys(ledger));
+                                      by=k -> (string(k[1]), k[2], k[3]))]
+    for port in ports
+        port.kind in (:generator, :ibr, :dc_source) || continue
+        rows = _hold_rows(ctx, port, column)
+        append!(hold, rows)
+        base = "$(port.kind)/$(port.id)/$(port.coil)"
+        append!(hold_labels, length(rows) == 1 ? ["$base/P"] : ["$base/P", "$base/Q"])
+    end
+    taps = get(ctx.vars, :tap, Dict())
+    for key in sort!(collect(keys(taps)); by=repr)
+        JuMP.is_fixed(taps[key]) && continue
+        push!(hold, ([column(taps[key])], [1.0]))
+        push!(hold_labels, "tap/$(key isa Tuple ? join(key, "/") : key)")
+    end
+    # What the voltage-dependent loads draw, priced at the energy tariff.
+    if energy_price !== nothing
+        demand = source!(:demand)
+        for port in ports
+            port.kind in (:load, :dc_load) || continue
+            watts = port.domain == :dc ?
+                BMOPFTools.opf_dc_coordinate_bases(ctx, port.bus).power :
+                BMOPFTools.opf_physical_scale(ctx, :W; bus=port.bus)
+            columns, values = first(_hold_rows(ctx, port, column))
+            for (c, v) in zip(columns, values)
+                demand[c] += energy_price / 1000.0 * watts * v
+            end
         end
     end
-    for tap in values(get(ctx.vars, :tap, Dict()))
-        JuMP.is_fixed(tap) || push!(hold, ([column(tap)], [1.0]))
-    end
     equality_rows = findall(is_equality)
-    hold_matrix = sparse(
-        reduce(vcat, (fill(row, length(columns)) for (row, (columns, _)) in enumerate(hold)); init=Int[]),
-        reduce(vcat, (columns for (columns, _) in hold); init=Int[]),
-        reduce(vcat, (values for (_, values) in hold); init=Float64[]),
-        length(hold), n)
-    equality_columns = by_row[free, equality_rows]
-    hold_columns = sparse(hold_matrix')[free, :]
-    diagnostics["n_equality_rows"] = length(equality_rows)
+    n_entries = sum(length(columns) for (columns, _) in hold; init=0)
+    hold_i = Vector{Int}(undef, n_entries)
+    hold_j = Vector{Int}(undef, n_entries)
+    hold_v = Vector{Float64}(undef, n_entries)
+    entry = 0
+    for (row, (columns, values)) in enumerate(hold), (c, v) in zip(columns, values)
+        entry += 1
+        hold_i[entry] = c; hold_j[entry] = row; hold_v[entry] = v
+    end
+    # One column per held quantity, over all variables.
+    hold_columns = sparse(hold_i, hold_j, hold_v, n, length(hold))[free, :]
+    n_equations = length(equality_rows)
+    diagnostics["n_equality_rows"] = n_equations
     diagnostics["n_hold_candidates"] = length(hold)
-    system = hcat(equality_columns, hold_columns)
+    system = hcat(by_row[free, equality_rows], hold_columns)
+    dropped = String[]
     factorization = try
         if size(system, 2) > size(system, 1)
             # More candidates than degrees of freedom: a control law or an
@@ -269,11 +312,11 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
             ordered = LinearAlgebra.qr(system;
                 ordering=SparseArrays.SPQR.ORDERING_FIXED)
             kept = _leading_independent_columns(ordered)
-            n_equations = length(equality_rows)
             count(<=(n_equations), kept) == n_equations ||
                 return _failed_decomposition(
                     "the equality rows of the model are linearly dependent",
                     diagnostics)
+            dropped = hold_labels[setdiff(1:length(hold), kept[n_equations+1:end] .- n_equations)]
             system = system[:, kept]
         end
         LinearAlgebra.qr(system)
@@ -282,7 +325,21 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
         return _failed_decomposition(
             "the decomposition system could not be factorized", diagnostics)
     end
-    diagnostics["n_hold_rows"] = size(system, 2) - length(equality_rows)
+    diagnostics["n_hold_rows"] = size(system, 2) - n_equations
+    diagnostics["dropped_holds"] = dropped
+    # The response to a withdrawal is unique only if the equations and the held
+    # quantities together determine every free variable. Small residuals below
+    # do not show that: a direction the sources do not load leaves them small.
+    numerical_rank = LinearAlgebra.rank(factorization)
+    pivots = abs.(LinearAlgebra.diag(factorization.R))
+    diagnostics["rank"] = numerical_rank
+    diagnostics["pivot_ratio"] = isempty(pivots) ? 0.0 :
+        minimum(pivots) / maximum(pivots)
+    (size(system, 2) == length(free) && numerical_rank == length(free)) ||
+        return _failed_decomposition(
+            "a degree of freedom of the model is neither determined by its " *
+            "equations nor held, so the response to a withdrawal is not unique",
+            diagnostics)
 
     # ── One solve per source ────────────────────────────────────────────────
     solutions = Dict{Symbol,Vector{Float64}}()
@@ -297,8 +354,7 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
     end
     diagnostics["max_residual"] = max_residual
     max_residual <= tolerance * scale || return _failed_decomposition(
-        "a degree of freedom of the model is neither determined by its " *
-        "equations nor held, so the response to a withdrawal is not unique",
+        "the decomposition system was not solved to the decomposition tolerance",
         diagnostics)
 
     # ── Read the KCL rows, and check that the parts sum to the duals ────────
@@ -323,9 +379,19 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
             dc[group][(String(key[1]), String(key[2]))] = solution[position[row]]
         end
     end
+    # `:demand` is a share of the objective part, not a part beside it.
+    summed = [group for group in keys(solutions) if group != :demand]
+    for key in keys(kcl_dc)
+        row = get(ctx.objects,
+            BMOPFTools.OpfModelKey(:constraint, :kcl_dc, key), nothing)
+        row === nothing && continue
+        node = (String(key[1]), String(key[2]))
+        total = sum(dc[group][node] for group in summed; init=0.0)
+        sum_mismatch = max(sum_mismatch, abs(total - JuMP.dual(row)))
+    end
     for key in keys(ctx.kcl_r)
         node = (String(key[1]), String(key[2]))
-        total = sum(parts[node] for parts in values(ac); init=zero(ComplexF64))
+        total = sum(ac[group][node] for group in summed; init=zero(ComplexF64))
         dual = complex(
             JuMP.dual(ctx.objects[BMOPFTools.OpfModelKey(:constraint, :kcl_r, key)]),
             JuMP.dual(ctx.objects[BMOPFTools.OpfModelKey(:constraint, :kcl_i, key)]))
@@ -337,19 +403,21 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64)
     return _PriceDecomposition(:assessed, "", ac, dc, diagnostics)
 end
 
-# The cost shared by every voltage-source coil, per kWh, when there is one. It
-# is the energy part of a price; the rest of the objective part is loss.
+# The tariff shared by every voltage-source coil, in currency per kWh, when the
+# solved objective is the generation cost and there is one such tariff. Costs
+# are stored per working unit of power, so each is brought back to physical
+# units with the power base of its own bus before they are compared.
 function _reference_energy_price(ctx::OpfContext, objective_kind::Symbol)
     objective_kind == :generation_cost || return nothing
-    costs = Float64[]
+    tariffs = Float64[]
     for source in values(get(ctx.net, "voltage_source", Dict()))
         cost = get(source, "cost", nothing)
         cost isa AbstractVector || return nothing
-        append!(costs, Float64.(cost))
+        watts = BMOPFTools.opf_physical_scale(ctx, :W; bus=String(source["bus"]))
+        append!(tariffs, Float64.(cost) ./ watts)
     end
-    isempty(costs) && return nothing
-    all(c -> isapprox(c, first(costs); rtol=1e-12, atol=0.0), costs) || return nothing
-    # A cost is stored per kWh times the power base of its bus in per-unit mode.
-    bus = first(values(ctx.net["voltage_source"]))["bus"]
-    return first(costs) / BMOPFTools.opf_physical_scale(ctx, :W; bus=bus)
+    isempty(tariffs) && return nothing
+    reference = first(tariffs)
+    all(t -> isapprox(t, reference; rtol=1e-9, atol=0.0), tariffs) || return nothing
+    return reference
 end

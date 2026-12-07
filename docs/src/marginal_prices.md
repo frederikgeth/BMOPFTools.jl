@@ -37,10 +37,12 @@ Earth has ``\mu = 0`` and ``U = 0``, so a port to earth is the per-phase nodal
 price of a three-wire model. A phase-to-neutral port, a phase-to-phase port and
 each coil of a delta device are the same expression with different terminals.
 
-The expression is the stationarity condition of a device current, so it equals
-the dual of the device's own `P = Re(U I*)` row wherever the model has one.
-`opf_marginal_prices` checks that agreement for constant-power loads and
-reports the largest mismatch.
+For a load, the expression is the stationarity condition of the coil current,
+so it equals the dual of the load's own `P = Re(U I*)` row.
+`opf_marginal_prices` checks that agreement for AC and DC loads and reports the
+largest mismatch. The same is not true of a generator or an IBR: its cost is
+written on the same current, and a current limit acts on it too, so the dual of
+its power row is not its port price.
 
 Three consequences are worth knowing before reading a report:
 
@@ -97,8 +99,8 @@ For a load, two different questions have two different answers:
 For a constant-power load they are the same number. A voltage-dependent load
 (constant impedance, constant current, ZIP, exponential) draws only a share of
 its nominal power at the solved voltage, and its nominal-demand price is the
-delivered-power price times that share. Below nominal voltage it is the lower
-of the two.
+delivered-power price times that share. Below nominal voltage it is the
+smaller of the two in magnitude.
 
 ## DC network ports
 
@@ -123,24 +125,36 @@ share of the reactive price.
 
 | Part | Source |
 |---|---|
-| `:energy` | The cost shared by the voltage sources. |
-| `:loss` | The rest of the objective part: the source cost times the marginal losses of serving the port. |
+| `:energy` | The tariff shared by the voltage sources: the withdrawal itself. |
+| `:loss` | The tariff times the change in network losses. |
+| `:demand` | The tariff times the change in what the voltage-dependent loads draw as the voltage moves. Zero when every load is constant power. |
 | `:voltage` | Active bus voltage limits. |
 | `:congestion` | Active line, switch, transformer and DC-branch limits. |
 | `:device` | Active generator, IBR, source and tap limits that are not held (see below). |
 | `:other` | Active limits the engine does not classify, such as constraints added by a hook. |
 
-When the voltage sources do not share one cost there is no single energy
-price, and `:energy` and `:loss` are given together as `:objective`.
+`:energy`, `:loss` and `:demand` are the objective part, split by where the
+power that the sources supply goes. The split needs one tariff: when the
+solved objective is not the generation cost, or the voltage sources do not
+share one cost in physical units, the three are given together as
+`:objective`.
+
+`:loss` and `:demand` can cancel. On a feeder whose load is a constant
+impedance, a withdrawal lowers the voltage, the line loss rises, and the
+impedance draws less by the same amount: the price is the tariff, with a
+positive `:loss` and an equal negative `:demand`.
 
 A part is the multiplier of its source times the response of the network to a
 marginal withdrawal at the port **with the dispatch held**: every generator and
 IBR coil keeps its active and reactive power, every DC source its power, every
 free tap its position, and the voltage sources balance. A quantity that an
 equation of the model already determines, such as the reactive power of an IBR
-on a Volt-var curve, is not held twice. This is the convention of the
-single-phase literature, and with it the parts of the 15-bus case of
-Papavasiliou (2018) agree with the paper's Table IV.
+on a Volt-var curve, is not held twice; `report.decomposition["dropped_holds"]`
+lists those. This is a held-dispatch convention. It reproduces the
+implicit-function decomposition of Papavasiliou (2018) on the 15-bus case
+(the paper's Table IV); that paper compares three decompositions, and with
+several balancing devices the attribution depends on the response prescribed
+for each.
 
 Two things follow from that convention:
 
@@ -149,15 +163,24 @@ Two things follow from that convention:
   objective.
 - **A held limit does not show up.** A generator at its active-power limit has
   its power held, so the limit contributes nothing to `:device`. What it does
-  to the price appears in the other parts.
+  to the price appears in the other parts. An inverter's current limit does
+  show up under `:device`: its power is held, but its current still moves with
+  the voltage.
+- **A split of an uncertain price is uncertain.** The parts can close
+  algebraically while the report itself is `indeterminate`;
+  `report.decomposition["price_status"]` repeats the status of the prices.
 
-The decomposition costs one sparse factorization of the model's Jacobian and
-one solve per kind of source, whatever the number of ports. Its status is in
-`report.decomposition`. It is `"indeterminate"`, with
-`W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
-minimization, the model has a constraint it cannot differentiate, or a degree
-of freedom is neither determined by the equations nor held (a variable added
-by a hook, or a model built from several contexts). The prices are unaffected.
+The decomposition differentiates the solved model once and makes a bounded
+number of sparse solves per model: one factorization (two when held candidates
+have to be dropped) and one solve per kind of source. Reading the parts then
+grows with the number of ports. Its status is in `report.decomposition`. It is
+`"indeterminate"`, with `W.PRICE.DECOMPOSITION_INDETERMINATE`, when the
+objective is not a minimization, the model has a constraint it cannot
+differentiate or a legacy nonlinear constraint, or the equations and the held
+quantities do not determine every free variable (a variable added by a hook,
+or a model built from several contexts). That last condition is checked from
+the numerical rank of the system, not from its residuals. The prices are
+unaffected.
 
 In the one-call form, ask for it with `marginal_prices=:decomposed`.
 
@@ -168,7 +191,7 @@ In the one-call form, ask for it with `marginal_prices=:decomposed`.
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
-| `settlement` | Payments by withdrawing ports, revenues of injecting ports, and their difference, per hour. |
+| `settlement` | Per hour: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `decomposition` | Status of the optional decomposition, what was held, the reference energy price and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
@@ -190,8 +213,11 @@ cover revenues.
 | `indeterminate` | The solver stopped at an almost-optimal point, an active inequality has a vanishing multiplier, a blocking differentiability annotation is declared, or a self-check failed. Prices are returned with the Finding that explains the doubt. |
 | port `indeterminate` | The port voltage is below `min_port_voltage` times the largest terminal voltage at the bus. |
 
-A vanishing multiplier on an active limit means the price of an increase and
-the price of a decrease differ. The report says so; it does not choose one.
+A vanishing multiplier on an active limit is a warning about sensitivity. The
+solution may sit where the limit starts or stops binding, where a price can
+change with the direction of the change in demand. It can also accompany a
+perfectly well-defined price. The check is conservative and the report says
+what it detected; it does not establish that the multipliers are nonunique.
 
 ## Evidence
 

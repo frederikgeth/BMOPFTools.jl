@@ -2649,9 +2649,9 @@ Marginal price of power across one terminal pair (a port) of a solved OPF.
 - `components` — the parts of the price when a decomposition was requested and
   succeeded, otherwise empty. The real part of an entry is its share of
   `active_price` and the imaginary part its share of `reactive_price`. The keys
-  are `:energy` and `:loss` (or `:objective` when the voltage sources do not
-  share one cost), `:voltage`, `:congestion`, `:device`, and `:other`; the
-  entries sum to the price.
+  are `:energy`, `:loss` and `:demand` (or `:objective` when there is no
+  single energy tariff), `:voltage`, `:congestion`, `:device`, and `:other`;
+  the entries sum to the price.
 """
 struct OpfPortPrice
     component_type::Symbol
@@ -2680,7 +2680,8 @@ Result of [`opf_marginal_prices`](@ref).
 - `status` — `:assessed`, `:inapplicable`, or `:indeterminate`; `reason` says
   why when it is not `:assessed`.
 - `termination_status` — solver status the prices were read at.
-- `objective_kind` — `:generation_cost`, `:composed`, or `:custom`. Prices are
+- `objective_kind` — `:generation_cost` when the solved objective is the
+  registered generation cost itself, else `:composed` or `:custom`. Prices are
   in the objective's own unit per kWh; they are currency only for a cost
   objective.
 - `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
@@ -2690,8 +2691,11 @@ Result of [`opf_marginal_prices`](@ref).
   network in the same unit.
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
   probe port.
-- `settlement` — `"payments"`, `"revenues"`, and `"surplus"` in objective
-  units per hour, summed over assessed device ports.
+- `settlement` — in objective units per hour over assessed device ports:
+  `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
+  their difference `"surplus"`. A converter on the DC network has a port on
+  each side, both inside the network; their net is `"converter_net"` and is in
+  neither total.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
   dual on a grounded terminal, and counts.
 - `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
@@ -2753,24 +2757,32 @@ delta, and phase-to-earth connections.
 With `decompose=true` each port price is split into the part owed to the
 objective and one part per kind of active limit: `:voltage` (bus voltage
 limits), `:congestion` (line, switch, transformer and DC-branch limits),
-`:device` (generator, IBR, source and tap limits) and `:other`. When every
-voltage-source coil has the same cost, the objective part is given as `:energy`
-(that cost) and `:loss` (the rest); otherwise as `:objective`. The parts sum to
-the price.
+`:device` (generator, IBR, source and tap limits, an inverter's current limit
+included) and `:other`. When the solved objective is the generation cost and
+every voltage-source coil has the same tariff in physical units, the objective
+part is given as `:energy` (the tariff), `:loss` (the tariff times the change
+in network losses) and `:demand` (the tariff times the change in what the
+voltage-dependent loads draw); otherwise as `:objective`. `:loss` and `:demand`
+can cancel. The parts sum to the price.
 
 A part is the multiplier of its source times the response of the network to a
 marginal withdrawal at the port **with the dispatch held**: every generator and
 IBR coil keeps its active and reactive power, every DC source its power, every
-free tap its position, and the voltage sources balance. This is the convention
-of the single-phase literature. A different choice of what is held shares the
-same total differently, so the parts are a description, not a set of prices.
+free tap its position, and the voltage sources balance. A quantity an equation
+already determines is not held twice; `decomposition["dropped_holds"]` lists
+those. This held-dispatch convention reproduces the implicit-function
+decomposition of Papavasiliou (2018) on that paper's 15-bus case. A different
+choice of what is held shares the same total differently, so the parts are a
+description, not a set of prices.
 
-The decomposition makes one sparse factorization of the model's Jacobian and
-one solve per kind of source. It is `"indeterminate"`, with
+The decomposition differentiates the model once and makes a bounded number of
+sparse solves per model. It is `"indeterminate"`, with
 `W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
-minimization, the model has a constraint it cannot differentiate, the duals do
-not satisfy stationarity, or a degree of freedom is neither determined by the
-equations nor held. The prices themselves are unaffected.
+minimization, the model has a constraint it cannot differentiate or a legacy
+nonlinear constraint, the duals do not satisfy stationarity, or the equations
+and the held quantities do not determine every free variable, which is checked
+from the numerical rank of the system. The prices themselves are unaffected,
+and `decomposition["price_status"]` repeats their status.
 
 # Applicability
 The report is `:inapplicable` when the model is not solved to a locally optimal
