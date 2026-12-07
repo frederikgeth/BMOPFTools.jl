@@ -1,7 +1,9 @@
 ! Line capacitance against OpenDSS (issue #555).
 !
-! No other OpenDSS comparison deck has line capacitance, so a dropped or
-! mis-signed line shunt was caught only by the W1 bound-binding fixtures.
+! Six pf_comparison decks carry line capacitance, but only a few nF per unit
+! length: too little to move any voltage beyond the comparison tolerance, so a
+! dropped or mis-signed line shunt was caught only by the W1 bound-binding
+! fixtures.
 ! This deck charges an 11 kV three-wire cable, 15 km long, with a full nodal
 ! capacitance matrix (300 nF/km self, -60 nF/km mutual) and unbalanced
 ! phase-to-earth loads, so the charging current (about 9 A per phase) is

@@ -131,7 +131,7 @@ threshold = "1e-6 relative"
 
 [[row.evidence]]
 kind = "opendss"
-note = "Unbalanced four-wire loading with a load-scaling sweep, through both the feasibility formulation and the determined power flow; neutral phasors along a two-section feeder, in SI and per unit; the charging current of an 11 kV cable with a full nodal capacitance matrix, with a control showing that the same network without its shunts misses OpenDSS by more than ten times the tolerance."
+note = "Unbalanced four-wire loading with a load-scaling sweep, through both the feasibility formulation and the determined power flow; neutral phasors along a two-section feeder, in SI and per unit; the charging current of an 11 kV cable with a full nodal capacitance matrix, in node voltages and source power, with a control showing that the same network without its shunts misses OpenDSS by more than ten times the tolerance."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -165,9 +165,9 @@ fixtures = ["test/data/opf_review_oracles/pf_4w_two_section.dss"]
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
 testsets = ["OpenDSS oracle — line capacitance of a cable"]
-observable = "complex node voltages of a 15 km, 11 kV cable with π-model shunts"
-unit = "V"
-threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+observable = "complex node voltages of a 15 km, 11 kV cable with π-model shunts; the source's complex power per phase"
+unit = "V, VA"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger, on voltages; 1e-4 relative on source power"
 atol = 0.01
 rtol = 2e-4
 fixtures = ["test/data/opf_review_oracles/pf_cable_charging.dss"]
