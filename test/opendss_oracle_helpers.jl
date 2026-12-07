@@ -188,15 +188,16 @@ end
 """
     _bmopf_losses_W(res, net) -> Float64
 
-Compute total transformer losses (W) as the sum of complex power flowing into
-every transformer winding terminal on both sides: P_loss = Σ Re(V_t · conj(I_t)).
-This is sign-convention-agnostic and avoids the generator current direction ambiguity.
+Compute total transformer losses (W): the complex power flowing into every
+winding terminal on both sides, P = Σ Re(V_t · conj(I_t)), plus the core loss
+G·|V|² of the no-load branch across the winding-2 coils. The first part is
+sign-convention-agnostic and avoids the generator current direction ambiguity.
 """
 function _bmopf_losses_W(res::Dict, net::Dict)::Float64
     bus_v = res["bus"]
     xfmr_res = get(res, "transformer", Dict())
     p_loss = 0.0
-    for (_, subtypedict) in get(net, "transformer", Dict())
+    for (subtype, subtypedict) in get(net, "transformer", Dict())
         for (tid, xfmr) in subtypedict
             xr = get(xfmr_res, tid, nothing)
             xr === nothing && continue
@@ -218,19 +219,27 @@ function _bmopf_losses_W(res::Dict, net::Dict)::Float64
                 p_loss += tv["vr"] * cd["cr"] + tv["vi"] * cd["ci"]
             end
 
-            # Core-loss (no-load) shunt at the from-side phase terminals. The
-            # winding-current sum above is the copper loss only; the magnetizing
-            # conductance draws G·|V|² per phase that does not appear in cr_xf.
+            # Core-loss (no-load) conductance. The winding-current sum above is
+            # the copper loss only. The engine places the no-load branch across
+            # the winding-2 (to-side) coils, as OpenDSS does: phase to neutral
+            # for a wye or single-phase winding 2, phase to phase for a delta
+            # winding 2 (wye_delta). `g_no_load` is the total, split equally.
             G_total = Float64(get(xfmr, "g_no_load", 0.0))
             if G_total != 0.0
-                ph = BMOPFTools._phase_positions(
-                    Vector{String}(get(xfmr, "terminal_map_from", String[])))
-                Gph = G_total / max(length(ph), 1)
-                for pidx in ph
-                    t = tmfr[pidx]
-                    tv = get(get(bus_v, b_fr, Dict()), t, nothing)
-                    tv === nothing && continue
-                    p_loss += Gph * (tv["vr"]^2 + tv["vi"]^2)
+                volt(t) = (tv = get(get(bus_v, b_to, Dict()), t, nothing);
+                           tv === nothing ? nothing : complex(tv["vr"], tv["vi"]))
+                phases = [t for t in tmto if t != "n"]
+                coils = if subtype == "wye_delta"
+                    [(phases[k], phases[mod1(k + 1, length(phases))]) for k in eachindex(phases)]
+                else
+                    [(t, "n") for t in phases]
+                end
+                Gc = G_total / length(coils)
+                for (t1, t2) in coils
+                    v1 = volt(t1)
+                    v2 = t2 == "n" && !("n" in tmto) ? 0.0im : volt(t2)
+                    (v1 === nothing || v2 === nothing) && continue
+                    p_loss += Gc * abs2(v1 - v2)
                 end
             end
         end
@@ -475,21 +484,23 @@ function _net_1ph_xfmr()
     #   x_series_from = 0.04 × 2420 = 96.8 Ω  (all xsc on winding 1)
     #   x_series_to   = 0.0
     #
-    # No-load branch. This hand-built fixture keeps the no-load admittance tiny
-    # (its purpose is to validate the leakage/voltage behavior; the no-load
-    # branch on the correct winding-2 base is validated end-to-end by the
-    # `from_dss`-based fidelity test, whose fixture carries the real core loss).
+    # No-load branch, as the deck declares it (%noloadloss=0.3, %imag=1.5):
+    # OpenDSS places it across winding 2 and the engine reads `g/b_no_load` on
+    # winding 2's coil base, so the base is s/vt². The magnetizing susceptance
+    # is inductive, hence negative. (This fixture once used the HV base, which
+    # made the branch about 2,100 times too small, and the 6.8e-4 relative
+    # LV residual that set ORACLE_PF_RTOL was that missing current; #555.)
     s   = 50_000.0
     vf  = 11_000.0
     vt  =    240.0
     zbf = vf^2 / s
     zbt = vt^2 / s
-    yb  = s / vf^2
+    yb  = s / vt^2
     nl  = 0.003
     cm  = 0.015
     G_nl = nl * yb
     Y_nl = cm * yb
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
+    B_nl = -sqrt(max(Y_nl^2 - G_nl^2, 0.0))
 
     Dict{String,Any}(
         "bus" => Dict{String,Any}(
@@ -800,14 +811,15 @@ function _net_yd_xfmr()
     zbt = vt^2 / s
     nl  = 0.003
     cm  = 0.015
-    # No-load branch kept tiny here (this hand-built fixture validates the
-    # leakage/voltage behavior and the near-solid delta-common-mode anchor; the
-    # no-load branch on the correct winding-2 base is validated end-to-end by the
-    # `from_dss` fidelity test). Referred to V_LN = vf/√3 as a small placeholder.
-    yb_nl = s / (vf / sqrt(3))^2   # = 3·s/vf²
+    # No-load branch, as the deck declares it, across the winding-2 (LV delta)
+    # coils on their coil base: each coil carries s/3 at the line voltage vt,
+    # so the total over the three coils is on s/vt². Magnetizing susceptance is
+    # inductive, hence negative. (Formerly on the HV phase base, about 700
+    # times too small; #555.)
+    yb_nl = s / vt^2
     G_nl = nl * yb_nl
     Y_nl = cm * yb_nl
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
+    B_nl = -sqrt(max(Y_nl^2 - G_nl^2, 0.0))
 
     Dict{String,Any}(
         "bus" => Dict{String,Any}(
@@ -901,13 +913,15 @@ function _net_dy_xfmr()
     zbt = vt^2 / s
     nl  = 0.003
     cm  = 0.015
-    # No-load branch kept tiny here (this hand-built fixture validates the
-    # leakage/voltage behavior; the no-load branch on the correct winding-2 base
-    # is validated end-to-end by the `from_dss` fidelity test). Small placeholder.
-    yb_nl = s / (vf / sqrt(3))^2   # = 3·s/vf²
+    # No-load branch, as the deck declares it, across the winding-2 (LV wye)
+    # coils on their coil base: each coil carries s/3 at vt/√3, so the total
+    # over the three coils is on s/(vt/√3)². Magnetizing susceptance is
+    # inductive, hence negative. (Formerly on the HV base, about 2,100 times
+    # too small; #555.)
+    yb_nl = s / (vt / sqrt(3))^2   # = 3·s/vt²
     G_nl = nl * yb_nl
     Y_nl = cm * yb_nl
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
+    B_nl = -sqrt(max(Y_nl^2 - G_nl^2, 0.0))
 
     Dict{String,Any}(
         "bus" => Dict{String,Any}(

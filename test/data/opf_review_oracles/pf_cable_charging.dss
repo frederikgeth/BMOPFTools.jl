@@ -1,0 +1,35 @@
+! Line capacitance against OpenDSS (issue #555).
+!
+! Six pf_comparison decks carry line capacitance, but only a few nF per unit
+! length: too little to move any voltage beyond the comparison tolerance, so a
+! dropped or mis-signed line shunt was caught only by the W1 bound-binding
+! fixtures.
+! This deck charges an 11 kV three-wire cable, 15 km long, with a full nodal
+! capacitance matrix (300 nF/km self, -60 nF/km mutual) and unbalanced
+! phase-to-earth loads, so the charging current (about 9 A per phase) is
+! visible against the load current (about 10-30 A).
+!
+!   src.1/2/3  ideal 11 kV source, wye, solidly earthed
+!   lb.1/2/3   loads phase to earth (node 0)
+
+Clear
+Set DefaultBaseFreq=50
+
+New Circuit.pf_cable_charging basekv=11 pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal
+
+New Linecode.cab nphases=3 units=km
+~ Rmatrix=[0.20|0.05 0.20|0.05 0.05 0.20]
+~ Xmatrix=[0.12|0.04 0.12|0.04 0.04 0.12]
+~ Cmatrix=[300|-60 300|-60 -60 300]
+
+New Line.c1 bus1=src.1.2.3 bus2=lb.1.2.3 linecode=cab length=15 units=km
+
+New Load.l1 bus1=lb.1 phases=1 kv=6.35085 kw=200 kvar=50 model=1 Vminpu=0 Vmaxpu=2
+New Load.l2 bus1=lb.2 phases=1 kv=6.35085 kw=100 kvar=20 model=1 Vminpu=0 Vmaxpu=2
+New Load.l3 bus1=lb.3 phases=1 kv=6.35085 kw=50 kvar=10 model=1 Vminpu=0 Vmaxpu=2
+
+Set VoltageBases=[11]
+CalcVoltageBases
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve
