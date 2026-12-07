@@ -1,0 +1,192 @@
+{
+  "baseline": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {},
+    "exit_code": 0,
+    "files": {},
+    "seconds": 126,
+    "summary": "BMOPFTools    | 6734       2   6736  1m18.6s"
+  },
+  "bus-angle-sign": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 7
+    },
+    "exit_code": 1,
+    "files": {
+      "network_limit_tests.jl": 7
+    },
+    "seconds": 140,
+    "summary": "BMOPFTools                                                           | 6727     7       2   6736  1m28.6s"
+  },
+  "center-tap-winding3-polarity": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "opendss": 9,
+      "spec_equations": 24
+    },
+    "exit_code": 1,
+    "files": {
+      "powerflow_comparison_tests.jl": 9,
+      "transformer_spec_equations_tests.jl": 24
+    },
+    "seconds": 138,
+    "summary": "BMOPFTools                                                                           | 6701    33       2   6736  1m27.3s"
+  },
+  "delta-load-phase-to-ground": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "closed_form": 7,
+      "invariance": 9,
+      "opendss": 27,
+      "pmd_values": 5
+    },
+    "exit_code": 1,
+    "files": {
+      "opf_tests.jl": 7,
+      "pmd_opf_port_tests.jl": 5,
+      "powerflow_comparison_tests.jl": 27,
+      "scaling_policy_tests.jl": 9
+    },
+    "seconds": 138,
+    "summary": "BMOPFTools                                                                           | 6686    48       2   6736  1m27.1s"
+  },
+  "delta-roll-reversed": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "opendss": 9,
+      "spec_equations": 8
+    },
+    "exit_code": 1,
+    "files": {
+      "powerflow_comparison_tests.jl": 9,
+      "transformer_spec_equations_tests.jl": 8
+    },
+    "seconds": 140,
+    "summary": "BMOPFTools                                                                           | 6717    17       2   6736  1m26.9s"
+  },
+  "line-from-shunt-dropped": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 22
+    },
+    "exit_code": 1,
+    "files": {
+      "pmd_opf_bounds_tests.jl": 22
+    },
+    "seconds": 142,
+    "summary": "BMOPFTools                                                                        | 6712    22       2   6736  1m29.6s"
+  },
+  "line-mutual-coupling-dropped": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "opendss": 145,
+      "pmd_values": 7,
+      "spec_equations": 1
+    },
+    "exit_code": 1,
+    "files": {
+      "ibr_spec_equations_tests.jl": 1,
+      "opf_review_opendss_tests.jl": 9,
+      "pmd_opf_port_tests.jl": 7,
+      "powerflow_comparison_tests.jl": 136
+    },
+    "seconds": 143,
+    "summary": "BMOPFTools                                                                           | 6581   153       2   6736  1m29.7s"
+  },
+  "line-rating-series-only": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 22
+    },
+    "exit_code": 1,
+    "files": {
+      "pmd_opf_bounds_tests.jl": 22
+    },
+    "seconds": 123,
+    "summary": "BMOPFTools                                                                        | 6712    22       2   6736  1m16.9s"
+  },
+  "negative-sequence-rotation": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 19,
+      "closed_form": 10
+    },
+    "exit_code": 1,
+    "files": {
+      "network_limit_tests.jl": 2,
+      "opf_tests.jl": 10,
+      "pmd_opf_bounds_tests.jl": 17
+    },
+    "seconds": 147,
+    "summary": "BMOPFTools                                                                          | 6705    29       2   6736  1m32.6s"
+  },
+  "positive-sequence-lower-ignored": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {},
+    "exit_code": 0,
+    "files": {},
+    "seconds": 133,
+    "summary": "BMOPFTools    | 6734       2   6736  1m22.4s"
+  },
+  "shunt-susceptance-sign": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 21,
+      "closed_form": 5,
+      "opendss": 6,
+      "pmd_values": 5,
+      "primitive": 16,
+      "spec_equations": 1
+    },
+    "exit_code": 1,
+    "files": {
+      "network_limit_tests.jl": 2,
+      "opf_tests.jl": 5,
+      "pmd_opf_bounds_tests.jl": 19,
+      "pmd_opf_port_tests.jl": 5,
+      "powerflow_comparison_tests.jl": 6,
+      "transformer_opendss_tests.jl": 16,
+      "transformer_spec_equations_tests.jl": 1
+    },
+    "seconds": 142,
+    "summary": "BMOPFTools                                                                           | 6680    54       2   6736  1m28.3s"
+  },
+  "vpn-as-phase-to-ground": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 16
+    },
+    "exit_code": 1,
+    "files": {
+      "pmd_opf_bounds_tests.jl": 16
+    },
+    "seconds": 127,
+    "summary": "BMOPFTools                                                                        | 6718    16       2   6736  1m19.2s"
+  },
+  "zero-sequence-missing-third": {
+    "aborted": false,
+    "commit": "f6db115e28776ef32d1d4586b0fdf22ac610d67a",
+    "detected_by": {
+      "bound_binding": 14
+    },
+    "exit_code": 1,
+    "files": {
+      "pmd_opf_bounds_tests.jl": 14
+    },
+    "seconds": 130,
+    "summary": "BMOPFTools                                                                        | 6720    14       2   6736  1m23.3s"
+  }
+}

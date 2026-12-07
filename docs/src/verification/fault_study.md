@@ -25,7 +25,7 @@ file to its evidence class:
 | Class | Test files | Kind of evidence |
 |---|---|---|
 | OpenDSS | `powerflow_comparison`, `opf_review_opendss` | node voltages, losses and primitive-against-solution gates compared with OpenDSS |
-| Primitive | `transformer_opendss`, `ybus` | primitive and system admittance matrices compared with OpenDSS |
+| Transformer & admittance | `transformer_opendss`, `ybus` | transformer excitation bases and loaded imported transformer states at a 2e-5 V tolerance, and the system admittance matrix, compared with OpenDSS |
 | Spec equations | `transformer_spec_equations`, `ibr_spec_equations` | specification equations recomputed on solved points |
 | Closed form | `opf_tests` | hand-derived targets, conservation, sequence and device-limit tests |
 | PMD values | `pmd_opf_port` | dispatch totals asserted by PowerModelsDistribution's tests |
@@ -69,7 +69,7 @@ results = BMOPFTools.JSON3.read(read(joinpath(root, "results.json"), String), Di
 classes = collect(keys(spec["classes"]))
 order = ["opendss", "primitive", "spec_equations", "closed_form", "pmd_values", "bound_binding", "invariance"]
 classes = [c for c in order if c in classes]
-label = Dict("opendss" => "OpenDSS", "primitive" => "Primitive", "spec_equations" => "Spec eq.",
+label = Dict("opendss" => "OpenDSS", "primitive" => "Xfmr & Ybus", "spec_equations" => "Spec eq.",
              "closed_form" => "Closed form", "pmd_values" => "PMD values",
              "bound_binding" => "Bound binding", "invariance" => "Invariance")
 io = IOBuffer()
@@ -93,7 +93,57 @@ Markdown.parse(String(take!(io)))
 
 ## Findings
 
-FINDINGS_PLACEHOLDER
+Eleven of the twelve faults fail at least one assertion. What matters more is
+which classes detect which faults.
+
+- **The undetected fault is a recorded gap.** Deleting the lower bound on the
+  positive-sequence voltage from the engine leaves every test passing. The
+  [limit inventory](limits_dispatch.md#The-limit-inventory) already lists that
+  bound as having no test (issue #551); the study shows the gap is real, not
+  nominal.
+- **The classes are complementary, not redundant.** The four faults in how a
+  limit is encoded (phase-to-neutral measured to earth, a line rating on the
+  series current, the zero sequence without its factor 1/3, the bus angle
+  sign) are detected only by the bound-binding tests. The OpenDSS comparisons
+  cannot see them by construction: OpenDSS has no limits. Conversely, the
+  faults in the network physics (mutual coupling dropped, the delta-winding
+  rotation reversed, the split-phase polarity, the delta load's voltage) are
+  all detected by the OpenDSS comparisons, three of the four also by the
+  specification equations, and none by the bound-binding fixtures, which use
+  diagonal impedances and grounded neutrals.
+- **Several faults rest on a single fixture family.** Five faults are
+  detected by one class only. The dropped from-side line shunt is detected
+  only by the W1 fixtures: no OpenDSS comparison deck has line capacitance,
+  and the closed-form π-line test checks the receiving-end voltage with the
+  sending end fixed by the source, which a sending-end shunt does not affect.
+  Dropped mutual coupling is detected only by the OpenDSS decks, because no
+  closed-form or bound-binding fixture has an off-diagonal impedance.
+- **The system admittance comparison detects none of the faults.** The matrix
+  is assembled by code independent of the OPF constraint builders that the
+  faults edit. That independence is what makes it a cross-check of the
+  assembled matrix against OpenDSS, and it also means it says nothing about
+  the builders. The transformer file in the same class detects one fault,
+  the shunt sign, through its loaded imported states: an imported
+  transformer carries its no-load branch as a shunt element, and a sign
+  error there moves the node voltages far beyond its 2e-5 V tolerance. The
+  link between the exported matrices and the OPF builders is the gate that
+  compares an OPF solution with the exported primitive at a solved point,
+  which sits in the OpenDSS class.
+- **Agreement between SI and per unit detects one fault of twelve,** the delta
+  load's voltage. As expected, an error that both unit systems share passes it.
+- **Targeted faults are all detected; untargeted ones mostly are.** All seven
+  targeted faults fail. Four of the five untargeted ones do. But two of those
+  four, the dropped shunt and the angle sign, are caught by fixtures built
+  for a neighboring fault (W1 for the rating with a shunt, L-B1 for the
+  centered angle window), so the margin is thinner than the count suggests.
+
+Two gaps follow directly: an OpenDSS comparison deck with line capacitance,
+and a closed-form or bound-binding fixture with mutual coupling between
+conductors. Each would turn a single point of detection into two.
+
+The count of failing assertions is not a measure of strength: the 145
+OpenDSS failures for dropped mutual coupling reflect how many decks have
+coupled lines, not how far each one misses.
 
 ## Limits of the study
 
