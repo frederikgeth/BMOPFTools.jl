@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "f636dc1e8df7605852717a3f5ce327818534f5b945e0a58bcfd2df0ba9bfd5ca"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "27eceb1355ed8ca9ed3c9fd7ce82f2026d0d4327544fff06ac13b9fde4e68137"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -1900,6 +1900,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="INT",
         section_title="structural integrity",
         meaning="A `volt_watt` droop's voltage breakpoints are not strictly increasing — the curtailment curve is non-monotone and ill-defined.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.INT.VOLT_WATT_PLIMITS" => (
+        severity="WARNING",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="A `volt_watt` droop's `p_limits` are not `[p_low, p_high]` with `0 ≤ p_low ≤ p_high ≤ 1` (fractions of the base). Reversed entries give a ceiling that rises with the voltage; the curve still builds. Evidence carries `p_low` and `p_high`. The Volt-var counterpart is `W.INT.VOLT_VAR_QLIMITS`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.INT.VOLT_WATT_BASE_MISSING" => (
+        severity="ERROR",
+        namespace="INT",
+        catalogue_section="INT",
+        section_title="structural integrity",
+        meaning="An IBR whose active `volt_watt` law selects `p_ref = \"P_MAX\"` or `\"P_AVAILABLE\"` declares no `p_max` or `p_avail`. The base is then zero in the builder and in `solution_check`, so the cap is `P ≤ 0` and the device cannot generate. One Finding per IBR; evidence carries `ibr`, `control_profile`, `p_ref` and `missing_field`. Not raised for a `THREE_LEG` device (no droop) or a profile that also declares a power factor (`E.INT.CONTROL_PROFILE_CONFLICT`).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

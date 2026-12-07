@@ -381,8 +381,9 @@ function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
     ref = get(vw, "p_ref", "S_MAX")
     ref in ("S_MAX", "P_MAX", "P_AVAILABLE") || return nothing
 
-    # Same base rule as the engine, including its zero base for a selected
-    # input the device does not declare (the cap is then P ≤ 0).
+    # Same base rule as the engine, including its split of p_avail over the
+    # coils and its zero base for a selected input the device does not declare
+    # (the cap is then P ≤ 0; integrity reports E.INT.VOLT_WATT_BASE_MISSING).
     base = _ibr_droop_base(Symbol(ref), idx, smax_arr, p_max_arr,
                            _ibr_p_avail_per_coil(inv, n_phase))
 

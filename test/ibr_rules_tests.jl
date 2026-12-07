@@ -108,7 +108,11 @@ end
             if vw !== nothing                                     # P <= base f(U); zero when base or curve is zero
                 base = vw["p_ref"] == "S_MAX" ? something(entry("s_max", k), 0.0) :
                        vw["p_ref"] == "P_MAX" ? something(entry("p_max", k), 0.0) :
-                       get(inv, "p_avail", 0.0) / n
+                       let pa = get(inv, "p_avail", 0.0), sm = get(inv, "s_max", nothing)
+                           # p_avail ∝ coil s_max, else equal shares (issue #524)
+                           sm isa Vector && length(sm) >= n && sum(sm[1:n]) > 0 ?
+                               pa * sm[k] / sum(sm[1:n]) : pa / n
+                       end
                 (base == 0.0 || all(iszero, vw["p_limits"])) && @constraint(model, P[k] <= 0)
             end
             if vv !== nothing                                     # Q = base f(U)

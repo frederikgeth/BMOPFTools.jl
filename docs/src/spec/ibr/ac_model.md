@@ -354,7 +354,9 @@ $\textcolor{blue}{S_{r,k}}=0$ and makes the Volt-VAr law read $Q_{r,k}=0$.
 - **Solution check.** `solution_check` reads the same coils, monitored voltage
   and current limits as the builder, including the smaller `i_max` entry of a
   `SINGLE_PHASE` unit and the neutral entry of a `FOUR_LEG` unit.
-- **Defaults.** Augmentation derives a missing `p_max` from `p_avail`. It fills
+- **Defaults.** Augmentation derives a missing `p_max` from `p_avail`, split
+  over the coils by the rule of the Volt-Watt `P_AVAILABLE` base
+  ([Control profile](control_profile.md)). It fills
   missing DC-link bounds with $0/0$ for a STATCOM; for any other device the
   upper bound is `p_avail`, else the sum of `p_max` when that is declared,
   else zero. The builder itself reads a missing DC-link bound as zero.

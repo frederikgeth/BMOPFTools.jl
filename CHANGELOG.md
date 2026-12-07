@@ -4,6 +4,16 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- IBR Volt-Watt inputs (#524): the integrity check reports a device whose
+  active Volt-Watt law selects `p_ref = "P_MAX"` or `"P_AVAILABLE"` without
+  declaring `p_max` or `p_avail` (`E.INT.VOLT_WATT_BASE_MISSING`; the base was
+  silently zero, so the cap was `P ≤ 0`), and `p_limits` outside
+  `0 ≤ p_low ≤ p_high ≤ 1` (`W.INT.VOLT_WATT_PLIMITS`). The `P_AVAILABLE` base
+  now splits `p_avail` over the coils in proportion to `s_max` (equal shares
+  when the ratings sum to zero), the rule augmentation already used to derive
+  `p_max`; the builder, `solution_check`, augmentation and the PV scenario
+  pass share one helper. A device with unequal coil ratings and a
+  `P_AVAILABLE` profile gets a different per-coil cap than before.
 - Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
   active and reactive power across every load, generator, IBR and
   voltage-source coil of a solved OPF, and across any terminal pair named as a
