@@ -81,8 +81,14 @@ end
 # all of its acceptable criteria, and only some of those are tightened by
 # `acceptable_tol`; the unscaled constraint-violation criterion
 # (`acceptable_constr_viol_tol`, default 1e-2) stays loose. `acceptable_iter =
-# 0` disables the path, so a solved status means the regular tolerances were
-# met. `acceptable_tol` is kept at the regular tolerance as well. Both are set
+# 0` disables that path; `acceptable_tol` is kept at the regular tolerance as
+# well. This does not make LOCALLY_SOLVED mean the regular tolerances were met
+# in general: on a square problem (as many equality constraints as free
+# variables) Ipopt has a separate exit, Feasible_Point_Found, taken once the
+# constraint violation is below `constr_viol_tol` (default 1e-4), and Ipopt.jl
+# reports that as LOCALLY_SOLVED too (#561). The slack variables keep this
+# problem from being square, but the reported slack norm, not the status, is
+# the evidence that Kirchhoff's current law holds. Both options are set
 # before the caller's `solver_options`, which therefore override them.
 # Ipopt-specific: skipped (with a warning) for any other optimizer instead of
 # erroring on an unsupported attribute.

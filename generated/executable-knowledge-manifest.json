@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "071873957a7f4a645e27927750d1d1f71d1ffc7520b87f9ced6fdd7de119b7f7",
+  "corpus_sha256": "3d99c0c7d5370983d3aca899a30b2a927aaa95914b907993ba961b3ed85c2985",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -178,7 +178,7 @@
     },
     {
       "path": "docs/src/solvers.md",
-      "sha256": "b841112159d752e419d04299a2fa0655a6e0fb547b21016a6946cd407afa65c4"
+      "sha256": "7eb62994bcb4d6a4c2400fcc0faac3045bc8e8729a47b5134ae973cc76507635"
     },
     {
       "path": "docs/src/spatial_diagnostics.md",
@@ -242,7 +242,7 @@
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "9e71fd884dd4817c23bd0096123ce73ad45e5324016d235ef702786c469b0d32"
+      "sha256": "ce26fb546f5216ef3a0a3705e3fbf3e137492e80a7b189738ddf6d730c18dbe8"
     },
     {
       "path": "docs/src/verification/coverage.md",
