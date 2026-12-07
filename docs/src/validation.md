@@ -72,12 +72,17 @@ sets, and the sections after it give the detail.
 | Other tool | Agreement with stored results of another tool. |
 | Invariance | A result that must not change under a transformation with a known effect: SI against per unit, a terminal permutation. |
 | Published | Agreement with a value from a paper or a standard. |
+| Empirical | Agreement with field or laboratory measurements. |
 
-In a cell, **gap** means that kind is absent and the reason is given in the
-list below the table. A dash means that no evidence of that kind is recorded:
-either the kind does not apply or it has not been attempted. The matrix does
-not yet distinguish the two, nor does it say whether a cited comparison runs
-in CI or was reproduced by hand.
+A cell that names test files holds evidence. Any other cell is one of three
+things, each with its own mark:
+
+- **gap**: the evidence is missing for a stated reason, given in the list below
+  the table;
+- **n/a**: the kind cannot apply to the component, for a stated reason;
+- **·**: not attempted.
+
+A cited comparison that is run by hand rather than in CI is marked *(manual)*.
 
 The matrix is generated from
 [`knowledge/validation_matrix.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/knowledge/validation_matrix.toml).
@@ -87,9 +92,11 @@ that every cited fixture exists and is named in the code of a cited test set,
 that a test set cited as an OpenDSS comparison refers to OpenDSS, and, for the
 entries marked *checked* below, that the stated absolute and relative
 tolerances equal the loosest ones the cited test sets pass to the
-voltage-comparison helpers. It does not verify the scientific claim: whether
-an assertion is the right one, and whether its expected value is independent
-of the code under test, is established by review.
+voltage-comparison helpers. It also checks that each kind is classified once,
+that the evidence records below name test sets that exist, and that no cited
+test set is a skipped scaffold. It does not verify the scientific claim:
+whether an assertion is the right one, and whether its expected value is
+independent of the code under test, is established by review.
 
 ```@eval
 import TOML, Markdown
@@ -97,9 +104,10 @@ using BMOPFTools
 matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
 labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
     "opendss" => "OpenDSS", "cross_tool" => "Other tool",
-    "invariance" => "Invariance", "published" => "Published")
+    "invariance" => "Invariance", "published" => "Published", "empirical" => "Empirical")
 kinds = matrix["kinds"]
-short(path) = "`" * replace(basename(path), "_tests.jl" => "") * "`"
+short(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
+source(check) = haskey(check, "script") ? short(check["script"]) * " *(manual)*" : short(check["test"])
 plain(text) = replace(text, "\$" => "\\\$")     # a dollar sign would open math
 io = IOBuffer()
 println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
@@ -109,15 +117,19 @@ for row in matrix["row"]
     for kind in kinds
         found = filter(cell -> cell["kind"] == kind, get(row, "evidence", []))
         if !isempty(found)
-            push!(cells, join(unique(short(check["test"]) for check in only(found)["check"]), ", "))
+            push!(cells, join(unique(source(check) for check in only(found)["check"]), ", "))
         elseif haskey(get(row, "gaps", Dict()), kind)
             push!(cells, "**gap**")
+        elseif haskey(get(row, "not_applicable", Dict()), kind)
+            push!(cells, "n/a")
         else
-            push!(cells, "—")
+            push!(cells, "·")
         end
     end
     println(io, "| ", row["component"], " | ", join(cells, " | "), " |")
 end
+println(io)
+println(io, "*Empirical.* ", plain(matrix["empirical_note"]))
 println(io)
 println(io, "Test sets, observables, and thresholds per component:")
 println(io)
@@ -126,17 +138,23 @@ for row in matrix["row"]
     for cell in get(row, "evidence", [])
         println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
         for check in cell["check"]
-            parts = [short(check["test"]) * ": " * join(("`" * name * "`" for name in check["testsets"]), ", ") * ".",
+            cited = haskey(check, "script") ? source(check) * "." :
+                short(check["test"]) * ": " * join(("`" * name * "`" for name in check["testsets"]), ", ") * "."
+            parts = [cited,
                      "Compares " * plain(check["observable"]) * " (" * plain(check["unit"]) * ").",
                      "Threshold: " * plain(check["threshold"]) * (haskey(check, "atol") ? " (checked)." : ".")]
             fixtures = get(check, "fixtures", String[])
             isempty(fixtures) || push!(parts, "Fixtures: " *
                 join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
+            haskey(check, "id") && push!(parts, "Evidence record: `" * check["id"] * "`, below.")
             println(io, "    - ", join(parts, " "))
         end
     end
-    for (kind, reason) in get(row, "gaps", Dict())
-        println(io, "  - *", labels[kind], ", gap.* ", reason)
+    for (kind, reason) in sort!(collect(get(row, "gaps", Dict())))
+        println(io, "  - *", labels[kind], ", gap.* ", plain(reason))
+    end
+    for (kind, reason) in sort!(collect(get(row, "not_applicable", Dict())))
+        println(io, "  - *", labels[kind], ", not applicable.* ", plain(reason))
     end
 end
 Markdown.parse(String(take!(io)))
@@ -146,6 +164,67 @@ A threshold is the one in the assertion. Solver settings such as the Ipopt
 tolerance are not thresholds and are not listed here. The named tolerances are
 defined, with what sets each of them, in `test/tolerances.jl`; see
 [Test tolerances](dev/style_guide.md#Test-tolerances).
+
+### [Evidence records](@id evidence-records)
+
+A few checks carry a full record: the question they answer, where the expected
+value comes from, the plausible wrong interpretation the fixture is built
+against, and whether the cited assertions reject it. They answer four review
+questions: what mistake does this catch, on which circuit, which calculation
+produced the reference, and did the comparison run. The three below are
+pilots: one binding limit in a four-wire network, one line rating with a
+shunt, and one transformer where two readings of the same nameplate are
+told apart by one comparison and not by another.
+
+```@eval
+import TOML, Markdown
+using BMOPFTools
+matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
+plain(text) = replace(text, "\$" => "\\\$")
+origin = Dict("derived" => "derived (a closed form, or the limit or law itself)",
+    "recomputed_live" => "recomputed live by the reference tool at test time",
+    "stored_external" => "stored from another tool or a publication",
+    "self_regression" => "this package's own earlier value")
+claim = Dict("agrees" => "agrees with the reference",
+    "binding" => "the limited quantity is at its bound, recomputed independently",
+    "distinguishes" => "rejects the named alternative",
+    "satisfied" => "the quantity is shown within its bound")
+execution = Dict("ci" => "in CI", "manual" => "by hand", "skipped" => "skipped")
+io = IOBuffer()
+for row in matrix["row"], cell in get(row, "evidence", []), check in cell["check"]
+    haskey(check, "id") || continue
+    println(io, "**`", check["id"], "`** — ", row["component"])
+    println(io)
+    fields = Pair{String,String}[]
+    haskey(check, "question") && push!(fields, "Question" => check["question"])
+    haskey(check, "test") && push!(fields, "Assertions" => "`" * check["test"] * "`: " *
+        join(("`" * name * "`" for name in check["testsets"]), ", "))
+    haskey(check, "script") && push!(fields, "Script" => "`" * check["script"] * "`")
+    push!(fields, "Observable" => check["observable"] * " (" * check["unit"] * "), within " * check["threshold"])
+    haskey(check, "origin") && push!(fields, "Expected value" => origin[check["origin"]])
+    haskey(check, "reference") && push!(fields, "Reference" => check["reference"])
+    haskey(check, "data_path") && push!(fields, "Data path" => check["data_path"])
+    haskey(check, "shared") && push!(fields, "Shared by both sides" => check["shared"])
+    if haskey(check, "alternative")
+        push!(fields, "Alternative" => check["alternative"] *
+            (check["rejects_alternative"] ? " Rejected" : " Not rejected") *
+            " by the cited assertions; run in " *
+            join(("`" * name * "`" for name in check["controls"]), ", ") * ".")
+        haskey(check, "alternative_detail") && push!(fields, "Controls observe" => check["alternative_detail"])
+    end
+    haskey(check, "regression_only") && push!(fields, "Not evidence" => check["regression_only"])
+    haskey(check, "claim") && push!(fields, "Shows" => claim[check["claim"]])
+    run = execution[get(check, "execution", "ci")]
+    haskey(check, "reproduced") && (run *= "; external value reproduced " * check["reproduced"])
+    push!(fields, "Runs" => run)
+    haskey(check, "open_question") && push!(fields, "Open" => check["open_question"])
+    for (name, value) in fields
+        println(io, "- *", name, ".* ", plain(value))
+    end
+    println(io)
+end
+Markdown.parse(String(take!(io)))
+```
 
 ## Feasibility — agreement with OpenDSS
 
@@ -763,36 +842,56 @@ negative- and zero-sequence bounds bind.
 
 ### The limit inventory — test backlog and discussion
 
-The table below enumerates the engine's nontrivial limits (from `ext/BMOPFOpfExt/`).
-It is maintained by hand. The status column uses four words: **binding** — a
-test drives the limit to its bound and recomputes the limited quantity
-independently; **satisfied** — a test shows only that the limit holds;
-**post-solve** — the limit is checked on the result, not shown binding during
-optimization; **gap** — no test.
+The table below enumerates the engine's nontrivial limits (from
+`ext/BMOPFOpfExt/`). It is generated from the `[[limit]]` entries of
+[`knowledge/validation_matrix.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/knowledge/validation_matrix.toml),
+whose cited test sets are checked to exist and not to be skipped scaffolds.
+The status words are: **binding** — a test drives the limit onto its bound and
+recomputes the limited quantity independently; **satisfied** — a test shows
+only that the limit holds; **rejects** — a case that violates the limit does
+not solve; **registered** — a test shows the constraint exists in the model;
+**post-solve** — the limit is checked on the result only; **gap** — no test.
+Test sets are named by the label before the colon in their name; the
+bound-binding cases are the letters of the table above.
 
-| Limit | Class | Encoding | Source | Status |
-|---|---|---|---|---|
-| Terminal voltage magnitude (`v_min`/`v_max`) | A | `vr²+vi² ∈ [lb²,ub²]` | `bus.jl` | binding (bound-binding A upper, C lower) |
-| Neutral voltage magnitude (`vn_max`) | A | `vr_n²+vi_n² ≤ vn_max²` | `bus.jl` | binding (F) |
-| Phase-to-neutral magnitude (`vpn_min`/`vpn_max`) | A | `Δ(p,n)² ∈ [·²,·²]` | `bus.jl` | binding (G1, G2) |
-| Phase-to-phase magnitude (`vpp_min`/`vpp_max`) | A | `Δ(k,j)² ∈ [·²,·²]` | `bus.jl` | binding (H1, H2) |
-| Bus angle difference (`va_diff_min`/`va_diff_max`, centered on `va_nom`) | B | `tan·c ≤ s ≤ tan·c` on `θ_j−θ_k−Δ`, `Δ=va_nom[j]−va_nom[k]` | `bus.jl` | satisfied (L-B1, L-B1b: the centered angle stays within a tight window) |
-| Positive-sequence voltage (`vpos_min`/`vpos_max`) | C | `|V₁|²` via Fortescue | `bus.jl` | binding, upper bound (T10, S1); lower bound gap |
-| Negative-sequence voltage (`vneg_max`) | C | `|V₂|² ≤ vneg_max²` | `bus.jl` | binding (S2); satisfied (T10, L-C2 scaffold) |
-| Zero-sequence voltage (`vzero_max`) | C | `|V₀|² ≤ vzero_max²` (note `/3`) | `bus.jl` | binding (S3); satisfied (T10) |
-| Branch total current (`i_max`) | A | `cr²+ci² ≤ i_max²` (total current, both ends) | `branch.jl` | binding (B; W1 with shunt); L-A5b shows that a to-side limit below the load current makes the case infeasible; L-A5 is a skipped scaffold |
-| Branch apparent power (`s_max`) | D | `P²+Q² ≤ s_max²`, `S=v∘conj(I_tot)` ground-referenced per conductor (both ends) | `branch.jl` | binding (L-SMAX-LINE) |
-| Branch angle difference (`va_diff_*`) | B | `tan·c ≤ s ≤ tan·c` | `branch.jl` | binding, lower bound (D1) |
-| Switch current | A | `cr_sw²+ci_sw² ≤ ilim²` | `branch.jl` | binding (D) |
-| Switch apparent power (`s_max`) | D | `P²+Q² ≤ s_max²` ground-referenced per conductor | `branch.jl` | gap (T-SEMANTIC-SWITCH checks that the constraint is registered, not that it binds) |
-| Transformer winding/terminal currents | A | `Is²,It²,In² ≤ i_max²` (native); post-solve per-winding `cm ≤ i_max_from/to` | `transformer.jl`, `solution.jl` | post-solve |
-| Transformer nameplate power (`s_rating`, required → always enforced) | D | per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native); post-solve coil `\|S\| ≤ s_max` from result `s`/`s_max` | `transformer.jl`, `solution.jl` | binding (L-SMAX-XFMR, X1) |
-| n-winding per-winding power (`s_max`) | D | per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native + post-solve) | `nwinding.jl`, `solution.jl` | gap |
-| Generator / source P,Q limits | D | bounds on `p=vr·ir+vi·ii` | `generator.jl`, `source.jl` | binding: `p_max` (T4), fixed `p_min = p_max` (T3), `q_max` (E) |
-| Generator / IBR apparent power (`s_max`) | A | `pg²+qg² ≤ s_max²` | `generator.jl`, `ibr.jl` | satisfied (T-INV3); the binding test L-A8 is a skipped scaffold |
-| Generator / IBR current magnitude (`i_max`) | A | `cr²+ci² ≤ i_max²` (optional, opt-in) | `generator.jl`, `ibr.jl` | binding (T-INV5, T-GEN-IMAX; per-unit parity T-INV6, T-GEN-IMAX-PU) |
-| IBR power-factor coupling | D | `pf·q + tan_φ·p = 0` | `ibr.jl` | binding, an equality (T-INV2) |
-| Neutral current (`i_max` neutral entry) | A | `\|Σ Iₖ\|² ≤ i_max,n²` | `generator.jl`, `ibr.jl` | binding (L-A9) |
+```@eval
+import TOML, Markdown
+using BMOPFTools
+matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
+cell(text) = replace(text, "|" => "\\|")
+function label(name)
+    head = first(split(name, ": "))
+    return head != name && !occursin(' ', head) ? head : "“" * name * "”"
+end
+io = IOBuffer()
+println(io, "| Limit | Class | Encoding | Source | Status |")
+println(io, "|---|---|---|---|---|")
+for limit in matrix["limit"]
+    sources = join(("`" * basename(path) * "`" for path in limit["source"]), ", ")
+    # One phrase per status, whichever files its test sets are in.
+    statuses = String[]; labels = Dict{String,Vector{String}}(); notes = Dict{String,Vector{String}}()
+    for entry in get(limit, "evidence", [])
+        status = entry["status"]
+        status in statuses || push!(statuses, status)
+        append!(get!(labels, status, String[]), label.(entry["testsets"]))
+        haskey(entry, "note") && push!(get!(notes, status, String[]), entry["note"])
+    end
+    entries = [replace(status, "_" => "-") * " (" * join(labels[status], ", ") * ")" *
+               join((", " * note for note in unique(get(notes, status, String[]))))
+               for status in statuses]
+    haskey(limit, "gap") && push!(entries, "gap: " * limit["gap"])
+    for id in get(limit, "records", String[])
+        push!(entries, "evidence record `" * id * "`")
+    end
+    println(io, "| ", cell(limit["name"]), " | ", limit["class"], " | ", cell(limit["encoding"]),
+            " | ", sources, " | ", cell(join(entries, "; ")), " |")
+end
+println(io)
+println(io, "Two test sets in `test/network_limit_tests.jl`, L-A5 and L-A8, are skipped ",
+        "scaffolds and are not cited: the binding tests they describe for the line ",
+        "current and for the generator and IBR apparent power do not exist yet.")
+Markdown.parse(String(take!(io)))
+```
 
 ## [Network reduction evidence — Opti-KRON against the published results](@id opti-kron-validation)
 

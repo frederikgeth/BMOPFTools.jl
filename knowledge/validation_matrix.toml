@@ -36,9 +36,66 @@
 #   atol, rtol       optional; the same threshold as numbers, verified against
 #                    the comparison calls in the cited test sets
 #   fixtures         optional; decks the cited test sets read
+#   script           in place of `test`, for a comparison run by hand: the
+#                    script that runs it (execution must be "manual")
+#
+# Optional fields of a check (schema v3). Add them where they answer a review
+# question; a check with an `id` is rendered as an evidence record.
+#   id               a stable identifier, the anchor of the record
+#   origin           where the expected value comes from, one of `origins`
+#   claim            what the check shows about its quantity, one of `claims`
+#   execution        how the comparison runs, one of `executions`
+#   reference        the external tool or source, with its version
+#   reproduced       when and how a stored external value was last reproduced
+#   question         the question the check answers
+#   alternative      the plausible wrong interpretation the fixture is built
+#                    against
+#   rejects_alternative  whether the cited assertions reject that alternative
+#   controls         test sets, in the same file, that run the alternative
+#   alternative_detail  what the controls observe, with numbers
+#   data_path        how the network reaches each tool
+#   shared           what the two sides of a comparison share, and so cannot
+#                    check
+#   open_question    a question the evidence leaves open
+#   regression_only  what the cited test sets also assert that is not
+#                    evidence: a value this package produced itself
+#
+# One check has one origin and one threshold. Where the cited test sets
+# assert quantities whose expected values come from different places, record
+# them as separate checks.
+#
+# Classifying a kind for a row. Each kind is exactly one of: evidence (a cell
+# under `evidence`), a gap (under `gaps`, with the reason it is missing), not
+# applicable (under `not_applicable`, with the reason), or not attempted (none
+# of these). The page renders the four differently.
+#
+# The limit inventory (`[[limit]]`, at the end) lists every nontrivial limit
+# of the engine with its encoding class and the test sets that cover it, each
+# with a `status` from `limit_statuses`.
 
-schema = "bmopftools.validation_matrix/v2"
-kinds = ["closed_form", "equation", "opendss", "cross_tool", "invariance", "published"]
+schema = "bmopftools.validation_matrix/v3"
+kinds = ["closed_form", "equation", "opendss", "cross_tool", "invariance", "published", "empirical"]
+
+# origin: derived — a closed form, or the limit or law itself;
+#   recomputed_live — the reference tool runs at test time;
+#   stored_external — a value stored from another tool or a publication;
+#   self_regression — a value this package produced earlier.
+origins = ["derived", "recomputed_live", "stored_external", "self_regression"]
+# claim: agrees — matches the reference; binding — the limited quantity sits
+#   at its bound, recomputed independently; distinguishes — the fixture
+#   rejects the named alternative; satisfied — the quantity is only shown
+#   within its bound.
+claims = ["agrees", "binding", "distinguishes", "satisfied"]
+# execution: ci — the cited assertions run in CI; manual — run by hand, with
+#   `reproduced` saying when; skipped — the cited test sets are skipped.
+executions = ["ci", "manual", "skipped"]
+# limit status: binding — driven onto its bound and recomputed; satisfied —
+#   shown to hold; rejects — a case that violates it does not solve;
+#   registered — the constraint is shown to exist in the model; post_solve —
+#   checked on the result only; gap — no test.
+limit_statuses = ["binding", "satisfied", "rejects", "registered", "post_solve", "gap"]
+
+empirical_note = "No component is compared with field or laboratory measurements. Agreement with OpenDSS, PowerModelsDistribution or a publication is comparative evidence between implementations or models, not empirical validation."
 
 # ---------------------------------------------------------------------------
 
@@ -510,6 +567,7 @@ atol = 2.0
 rtol = 3e-3
 
 [[row.evidence.check]]
+id = "unequal-kva-winding-base"
 test = "test/powerio_numerical_tests.jl"
 testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
 observable = "primitive admittance matrix; complex node voltages"
@@ -518,6 +576,18 @@ threshold = "1e-6 relative on the matrix; 2.0 V absolute or 3e-3 relative on nod
 atol = 2.0
 rtol = 3e-3
 fixtures = ["test/data/pf_comparison/pf_3wdg_unequal_kva.dss"]
+origin = "recomputed_live"
+claim = "distinguishes"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() and the solved node voltages"
+question = "On which kVA base is the %R of a winding with a smaller rating than winding 1 expressed?"
+alternative = "Each winding's %R on that winding's own rating (5 MVA for winding 3) instead of on winding 1's rating (20 MVA)."
+rejects_alternative = true
+controls = ["Unequal winding rating discrepancy against OpenDSS (#356)"]
+alternative_detail = "The primitive admittance rejects the alternative by more than 1e-3 relative (the importer's reading agrees within 1e-6). The voltage comparison does not: run against the same OpenDSS voltages, the alternative passes the 2 V tolerance with a worst error of 0.14 V, while the importer's reading agrees within 0.7 mV."
+data_path = "The deck is imported with from_dss; OpenDSS solves the same deck. The primitive admittance is compared entry by entry after permuting to the same node order."
+shared = "Both sides read the same deck. The test also rebuilds winding 3's resistance by hand from the declared %R, voltage and winding 1's rating."
+open_question = "The voltage comparison fails to reject the alternative because its tolerance (2 V) is set far above the observed agreement (0.7 mV); a tolerance derived from the agreement would reject it. Which tolerance this import comparison should carry is open, and so is the physical question: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
 
 [[row.evidence]]
 kind = "invariance"
@@ -857,8 +927,8 @@ observable = "DC voltages and current"
 unit = "V, A"
 threshold = "0.1 V and 0.01 A absolute"
 
-[row.gaps]
-opendss = "No OpenDSS counterpart at snapshot level."
+[row.not_applicable]
+opendss = "OpenDSS has no DC network or AC/DC converter at snapshot level."
 
 # ---------------------------------------------------------------------------
 
@@ -891,6 +961,48 @@ observable = "positive-sequence voltage magnitude; device current magnitude"
 unit = "V, A"
 threshold = "5 V absolute on about 1050 V; 1e-3 relative on current"
 
+[[row.evidence.check]]
+id = "g1-phase-to-neutral-limit"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = ["G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V"]
+observable = "phase-to-neutral voltage magnitude at the end bus, recomputed from the complex voltages"
+unit = "V"
+threshold = "0.01 V absolute"
+fixtures = ["test/data/pmd_bounds/G1_vpn_max.json"]
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+reference = "The expected value is the 240 V limit of the fixture itself."
+question = "Does the phase-to-neutral limit measure the voltage across the customer connection, phase to neutral, rather than phase to ground?"
+alternative = "The limit applied phase to ground, as a three-wire model or a fixture with a grounded neutral would impose it."
+rejects_alternative = true
+controls = ["G1 control: no limit, or a phase-to-ground cap, moves the optimum"]
+data_path = "One JSON fixture, read by this package's parser."
+shared = "The neutral is earthed only at the source, so at the optimum the phase-to-neutral magnitude is 240 V, the phase-to-ground magnitude 229.77 V and the neutral 19.53 V. The control asserts only margins (5 V, 1 kW) beyond G1's values, not the values it lands on. The generator der_m sits at its dispatch box at the optimum, so the target limit is not the only active constraint."
+
+[[row.evidence.check]]
+id = "w1-shunted-line-current"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "W1: line i_max with shunt binds — |I_fr|=25 A, der_m 24 kW, der_e 8.5463 kW",
+  "W1 reconstruction: end currents from voltages, impedance and shunt",
+]
+observable = "current magnitude at each end of the rated line, rebuilt from the terminal voltages, the series impedance and the from-side shunt"
+unit = "A"
+threshold = "0.01 A absolute"
+fixtures = ["test/data/pmd_bounds/W1_imax_shunt.json"]
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+reference = "The expected value is the 25 A rating of the fixture itself."
+question = "Does a line current rating apply to the total current at each end, shunt included?"
+alternative = "The rating applied to the series current only, without the shunt current at that end."
+rejects_alternative = true
+controls = ["W1 control: rating on the series current only"]
+data_path = "One JSON fixture; the reconstruction reads the impedance and shunt from the same network dictionary the solver used. The control moves the from-side shunt to a bus shunt at the same bus, which leaves the network equations unchanged and makes the rating bound the series current alone."
+shared = "The reconstruction uses the fixture's own data, so an error in the data is not detected. With the rating as encoded the from-end current is 25 A and the series current 24.62 A. Under the alternative the series current reaches 25.00 A, the from-end current 25.37 A, and der_e exports 8.825 kW instead of 8.546 kW; the control asserts margins of 0.1 A and 0.1 kW."
+regression_only = "The W1 test set also asserts the dispatch, 8.5463 kW for der_e. That is this package's own optimum; PowerModelsDistribution 0.16.0 gives 8.5491 kW. It is a regression value, not evidence of agreement."
+
 [[row.evidence]]
 kind = "cross_tool"
 note = "Bound-constrained optima against stored PowerModelsDistribution results, with the limited quantity recomputed from the phasors. Two further cases in the file, the shunted line current and the transformer rating, assert this package's own optimum where PowerModelsDistribution differs by a few watts, and are not cited."
@@ -907,8 +1019,21 @@ observable = "the limited quantity at its bound; dispatch"
 unit = "A, V, rad, W"
 threshold = "0.01 A and 0.01 V absolute; 1e-4 rad; 10 W per device"
 
-[row.gaps]
+[[row.evidence.check]]
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = ["G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V"]
+observable = "dispatch of the two generators at the optimum"
+unit = "W"
+threshold = "10 W per generator phase; 1 W for the unit at its box"
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "PowerModelsDistribution 0.16.0, IVRENPowerModel, from the same fixture through to_pmd."
+reproduced = "December 2026, test/scripts/pmd_reproduction/ivren_cases.jl"
+
+[row.not_applicable]
 opendss = "OpenDSS is a power-flow engine with no optimization limits, so it cannot exercise a limit constraint."
+empirical = "A limit is a statement about the optimization problem, not a measured quantity."
 
 # ---------------------------------------------------------------------------
 
@@ -970,6 +1095,9 @@ observable = "phase-node block of the primitive admittance matrix"
 unit = "per unit"
 threshold = "1e-10 absolute"
 
+[row.not_applicable]
+empirical = "The assembled admittance matrix is a mathematical object with no measured counterpart here."
+
 # ---------------------------------------------------------------------------
 
 [[row]]
@@ -987,8 +1115,24 @@ observable = "phase node voltages of the reduced network; recovered neutral curr
 unit = "V, A"
 threshold = "1e-3 V absolute; 1e-8 A absolute"
 
-[row.gaps]
-published = "Error-bounded bus reduction is compared with the published Opti-KRON results on the IEEE European LV feeder by scripts/opti_kron_eulv.jl, which needs a commercial solver. The comparison is reported under \"Network reduction evidence\" and does not run in CI."
+[[row.evidence]]
+kind = "published"
+note = "Error-bounded bus reduction against the published Opti-KRON results on the IEEE European LV feeder. The script needs a commercial MILP solver and does not run in CI; the comparison is tabulated under \"Network reduction evidence\". Three uncertainty sets agree with the paper within 0.7 percentage points; the others depend on calibration choices the paper does not fully specify."
+
+[[row.evidence.check]]
+id = "opti-kron-eulv"
+script = "scripts/opti_kron_eulv.jl"
+observable = "share of buses removed, per uncertainty set and error threshold"
+unit = "%"
+threshold = "no assertion; compared by reading, within 0.7 percentage points for the scenario baseline, convex hull and box sets"
+origin = "stored_external"
+claim = "agrees"
+execution = "manual"
+reference = "Mokhtari et al., arXiv:2611.21313, text and Fig. 2(a)"
+reproduced = "Gurobi, 1 h time limit per cell; see the network reduction evidence section"
+
+[row.not_applicable]
+empirical = "A reduced network is compared with the full model it replaces, not with a measurement."
 
 # ---------------------------------------------------------------------------
 
@@ -1033,6 +1177,9 @@ threshold = "0.3 V absolute or 3e-3 relative, whichever is larger"
 atol = 0.3
 rtol = 3e-3
 
+[row.not_applicable]
+empirical = "Import and export translate a model between formats; there is no measured quantity."
+
 # ---------------------------------------------------------------------------
 
 [[row]]
@@ -1065,6 +1212,9 @@ threshold = "1e-5 relative"
 
 [row.gaps]
 opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."
+
+[row.not_applicable]
+empirical = "Per-unit scaling is a change of variables, with no measured counterpart."
 
 # ---------------------------------------------------------------------------
 
@@ -1150,6 +1300,361 @@ observable = "loss and transmission parts of the price at 14 buses with the line
 unit = "$/MWh"
 threshold = "0.01 $/MWh absolute on the transmission part (ORACLE15_PRICE_ATOL); 0.02 $/MWh absolute on the loss part (ORACLE15_LOSS_ATOL)"
 
-[row.gaps]
+[row.not_applicable]
 opendss = "OpenDSS solves a power flow and returns no multipliers. A price could be compared only through differences of repeated power-flow solves, which this package does not use as evidence for prices."
+empirical = "A marginal price is a property of the optimization model, not a measured quantity."
+
+[row.gaps]
 cross_tool = "No stored duals of another multiconductor OPF tool are compared. The published three-phase prices found (Hanif et al., 2018, IEEE 13-bus) come from a linearized model that prices reactive power and does not state its line and voltage limits, so they are not reproducible as a reference."
+
+# ---------------------------------------------------------------------------
+# Limit inventory: every nontrivial limit of the engine (ext/BMOPFOpfExt/),
+# its encoding class (A magnitude, B angle, C sequence, D power), and the test
+# sets that cover it with a status from `limit_statuses`. Two test sets in
+# test/network_limit_tests.jl, L-A5 and L-A8, are skipped scaffolds and are
+# not cited.
+
+[[limit]]
+name = "Terminal voltage magnitude (`v_min`/`v_max`)"
+class = "A"
+encoding = "`vr²+vi² ∈ [lb²,ub²]`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "A: v_max binds — Σpg=11.7642 kW, |U|=235 V",
+  "C: v_min binds — Σpg=106.958 kW, |U|=218 V",
+]
+
+[[limit]]
+name = "Neutral voltage magnitude (`vn_max`)"
+class = "A"
+encoding = "`vr_n²+vi_n² ≤ vn_max²`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "F: vn_max binds — |Vn|=6 V, der_e 0.4008 kW, der_m 0.5809 kW",
+]
+
+[[limit]]
+name = "Phase-to-neutral magnitude (`vpn_min`/`vpn_max`)"
+class = "A"
+encoding = "`Δ(p,n)² ∈ [·²,·²]`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+records = ["g1-phase-to-neutral-limit"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "G1: vpn_max binds — der_m 27 kW (box), der_e 3.3943 kW, |Vpn|=240 V",
+  "G2: vpn_min binds — der_e 4 kW (box), der_m 23.7793 kW, |Vpn|=218 V",
+]
+
+[[limit]]
+name = "Phase-to-phase magnitude (`vpp_min`/`vpp_max`)"
+class = "A"
+encoding = "`Δ(k,j)² ∈ [·²,·²]`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "H1: vpp_max binds — pair (1,2) at 405 V, der_m 27 kW, der_e 9.2675 kW",
+  "H2: vpp_min binds — pairs at 395/375 V, der_e 12.4209 kW, der_m 11.0412 kW",
+]
+
+[[limit]]
+name = "Bus angle difference (`va_diff_min`/`va_diff_max`, centered on `va_nom`)"
+class = "B"
+encoding = "`tan·c ≤ s ≤ tan·c` on `θ_j−θ_k−Δ`, `Δ=va_nom[j]−va_nom[k]`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-B1: 3φ centered angle diff — recompute via atan2",
+  "L-B1b: split-phase legs held ~180° apart",
+]
+
+[[limit]]
+name = "Positive-sequence voltage (`vpos_min`/`vpos_max`)"
+class = "C"
+encoding = "`|V₁|²` via Fortescue"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/opf_tests.jl"
+testsets = [
+  "T10: sequence voltage bounds — positive/negative/zero sequence",
+]
+note = "upper bound only; the lower bound has no test"
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "S1: vpos_max binds — |V₊|=236 V, der_m 18 kW, der_e 13.2433 kW",
+]
+
+[[limit]]
+name = "Negative-sequence voltage (`vneg_max`)"
+class = "C"
+encoding = "`|V₂|² ≤ vneg_max²`"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "S2: vneg_max binds — |V₋|=3 V, der_m 3.4101 kW, der_e 2.4158 kW",
+]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/opf_tests.jl"
+testsets = [
+  "T10: sequence voltage bounds — positive/negative/zero sequence",
+]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-C2: negative-sequence bound — recompute via Fortescue",
+]
+
+[[limit]]
+name = "Zero-sequence voltage (`vzero_max`)"
+class = "C"
+encoding = "`|V₀|² ≤ vzero_max²` (note `/3`)"
+source = ["ext/BMOPFOpfExt/bus.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "S3: vzero_max binds — |V₀|=3 V, der_m 3.4467 kW, der_e 2.3883 kW",
+]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/opf_tests.jl"
+testsets = [
+  "T10: sequence voltage bounds — positive/negative/zero sequence",
+]
+
+[[limit]]
+name = "Branch total current (`i_max`)"
+class = "A"
+encoding = "`cr²+ci² ≤ i_max²` (total current, both ends)"
+source = ["ext/BMOPFOpfExt/branch.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "B: line i_max binds — Σpg=17.6243 kW, |I|=25 A",
+  "W1: line i_max with shunt binds — |I_fr|=25 A, der_m 24 kW, der_e 8.5463 kW",
+]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-A5b: to-side i_max with from-side-only shunt (#274)",
+]
+
+[[limit]]
+name = "Branch apparent power (`s_max`)"
+class = "D"
+encoding = "`P²+Q² ≤ s_max²`, `S=v∘conj(I_tot)` ground-referenced per conductor (both ends)"
+source = ["ext/BMOPFOpfExt/branch.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-SMAX-LINE: apparent-power bound — recompute |S| = vm·cm_fr",
+]
+
+[[limit]]
+name = "Branch angle difference (`va_diff_*`)"
+class = "B"
+encoding = "`tan·c ≤ s ≤ tan·c`"
+source = ["ext/BMOPFOpfExt/branch.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "D1: branch va_diff binds — Δθ(l1) = −1.7189°, der_m 18 kW, der_e 7.6528 kW",
+]
+note = "lower bound"
+
+[[limit]]
+name = "Switch current"
+class = "A"
+encoding = "`cr_sw²+ci_sw² ≤ ilim²`"
+source = ["ext/BMOPFOpfExt/branch.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "D: switch i_max binds — Σpg=12.6142 kW, |I|=18 A",
+]
+
+[[limit]]
+name = "Switch apparent power (`s_max`)"
+class = "D"
+encoding = "`P²+Q² ≤ s_max²` ground-referenced per conductor"
+source = ["ext/BMOPFOpfExt/branch.jl"]
+
+[[limit.evidence]]
+status = "registered"
+test = "test/opf_tests.jl"
+testsets = [
+  "T-SEMANTIC-SWITCH: native switch constraint registry",
+]
+
+[[limit]]
+name = "Transformer winding and terminal currents"
+class = "A"
+encoding = "`Is²,It²,In² ≤ i_max²` (native); post-solve per-winding `cm ≤ i_max_from/to`"
+source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/transformer_current_rating_tests.jl"
+testsets = [
+  "HV neutral and LV ratings independently reject over-cap points",
+]
+note = "center-tap unit"
+
+[[limit.evidence]]
+status = "registered"
+test = "test/transformer_current_rating_tests.jl"
+testsets = [
+  "center-tap cap boxes and all five thermal rows",
+]
+
+[[limit]]
+name = "Transformer nameplate power (`s_rating`, always enforced)"
+class = "D"
+encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native); post-solve coil `|S| ≤ s_max`"
+source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-SMAX-XFMR: s_rating caps transformer throughput",
+]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "X1: s_rating binds — 10 kVA/phase, der_e 12.0048 kW, der_m 24.0095 kW",
+]
+
+[[limit]]
+name = "n-winding per-winding power (`s_max`)"
+class = "D"
+encoding = "per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native and post-solve)"
+source = ["ext/BMOPFOpfExt/nwinding.jl", "ext/BMOPFOpfExt/results.jl"]
+gap = "No test drives the per-winding power of an n-winding unit onto its rating."
+
+[[limit]]
+name = "Generator and source P, Q limits"
+class = "D"
+encoding = "bounds on `p=vr·ir+vi·ii`"
+source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/source.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/opf_tests.jl"
+testsets = [
+  "T4: cost-optimal dispatch — negative cost → p_max",
+  "T3: forced generator dispatch — exact voltage and cost",
+]
+note = "`p_max` (T4), fixed `p_min = p_max` (T3), `q_max` (E)"
+
+[[limit.evidence]]
+status = "binding"
+test = "test/pmd_opf_bounds_tests.jl"
+testsets = [
+  "E: gen q_max binds — Qg=8 kvar/ph, pg≈0",
+]
+
+[[limit]]
+name = "Generator and IBR apparent power (`s_max`)"
+class = "A"
+encoding = "`pg²+qg² ≤ s_max²`"
+source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/ibr.jl"]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/opf_tests.jl"
+testsets = [
+  "T-INV3: s_max apparent-power circle respected",
+]
+
+[[limit]]
+name = "Generator and IBR current magnitude (`i_max`)"
+class = "A"
+encoding = "`cr²+ci² ≤ i_max²` (optional, opt-in)"
+source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/ibr.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/opf_tests.jl"
+testsets = [
+  "T-INV5: i_max current limit binds",
+  "T-GEN-IMAX: generator i_max current limit binds",
+]
+
+[[limit.evidence]]
+status = "satisfied"
+test = "test/opf_tests.jl"
+testsets = [
+  "T-INV6: per-unit parity with i_max",
+  "T-GEN-IMAX-PU: per-unit parity with generator i_max",
+]
+note = "per-unit parity"
+
+[[limit]]
+name = "IBR power-factor coupling"
+class = "D"
+encoding = "`pf·q + tan_φ·p = 0`"
+source = ["ext/BMOPFOpfExt/ibr.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/opf_tests.jl"
+testsets = [
+  "T-INV2: constant power-factor equality enforced",
+]
+note = "an equality"
+
+[[limit]]
+name = "Neutral current (`i_max` neutral entry)"
+class = "A"
+encoding = "`|Σ Iₖ|² ≤ i_max,n²`"
+source = ["ext/BMOPFOpfExt/generator.jl", "ext/BMOPFOpfExt/ibr.jl"]
+
+[[limit.evidence]]
+status = "binding"
+test = "test/network_limit_tests.jl"
+testsets = [
+  "L-A9: neutral current bound — recompute |Iₙ| = |Σ Iₖ|",
+]
