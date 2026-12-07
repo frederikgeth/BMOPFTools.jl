@@ -2,6 +2,7 @@
 #
 #     julia --project=test --startup-file=no test/run_selected.jl PATTERN...
 #     julia --project=test --startup-file=no test/run_selected.jl --list [PATTERN...]
+#     julia --project=test --startup-file=no test/run_selected.jl --exact NAME...
 #
 # Each PATTERN is matched, case-insensitively and as a substring, against the
 # names of the test sets in `test/runtests.jl` and against the file names it
@@ -32,7 +33,12 @@ module SelectiveRun
 
 const RUNTESTS = joinpath(@__DIR__, "runtests.jl")
 
-_matches(name::AbstractString, patterns) =
+# With `--exact`, a pattern must equal a test-set name or an included file name
+# (case-insensitively) rather than occur in it: `opf_tests.jl` then selects that
+# file and not `case_development_opf_tests.jl`.
+const EXACT = Ref(false)
+_matches(name::AbstractString, patterns) = EXACT[] ?
+    any(p -> lowercase(p) == lowercase(name), patterns) :
     any(p -> occursin(lowercase(p), lowercase(name)), patterns)
 
 _is_macro(ex, name::Symbol) =
@@ -230,10 +236,11 @@ end
 
 function main(args)
     list = "--list" in args
+    EXACT[] = "--exact" in args
     patterns = filter(!startswith("--"), args)
     if list
         names = selectable_names(parse_runtests())
-        isempty(patterns) || filter!(n -> _matches(n, patterns), names)
+        isempty(patterns) || filter!(n -> _matches(strip(n), patterns), names)
         foreach(println, names)
         return 0
     end

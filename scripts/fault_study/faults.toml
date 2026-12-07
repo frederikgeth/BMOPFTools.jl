@@ -3,7 +3,7 @@
 # Each fault is one plausible wrong reading of a multiconductor model,
 # injected as an exact text substitution in the engine source. The study runs
 # the evidence-carrying test files against each fault and records which
-# classes of evidence detect it. See scripts/fault_study/README.md.
+# test groups report it. See scripts/fault_study/README.md.
 #
 # Fields
 #   id           stable identifier
@@ -32,7 +32,7 @@ new = """
 
 [[fault]]
 id = "line-rating-series-only"
-description = "A line current rating bounds the series current only, without the shunt current at that end."
+description = "The from-end current rating of a line bounds the series current only, without the from-side shunt current. The to-end rating is unchanged."
 origin = "historical"
 targeted = true
 [[fault.edits]]
@@ -100,7 +100,7 @@ new = "\n"
 
 [[fault]]
 id = "line-mutual-coupling-dropped"
-description = "Only the diagonal of a line's impedance matrix is used; mutual coupling between conductors is dropped."
+description = "Only the diagonal of a linecode's impedance matrix is used; mutual coupling between conductors is dropped. Impedance matrices given inline on a line are unchanged."
 origin = "plausible"
 targeted = false
 [[fault.edits]]
@@ -155,7 +155,7 @@ new = "@constraint(model, N * current_from_factor * Isi + Il1si + Il2i == 0))"
 
 [[fault]]
 id = "bus-angle-sign"
-description = "The cross product of an intra-bus angle-difference limit has its sign flipped, so the window is applied to the negated angle."
+description = "The cross product of the intra-bus angle window is negated before the nominal centering, so the window constrains -δ - Δ instead of δ - Δ (δ the raw phase difference, Δ the nominal offset). A sign reversal of the centered quantity itself is a different fault, which a symmetric window cannot detect."
 origin = "plausible"
 targeted = false
 [[fault.edits]]
@@ -173,13 +173,35 @@ file = "ext/BMOPFOpfExt/bus.jl"
 old = "vpos_min !== nothing && register(:bus_positive_sequence_lower, bid,"
 new = "false && register(:bus_positive_sequence_lower, bid,"
 
-# Evidence classes: the test files that carry each class of evidence. A
-# failure is attributed to the test file that called the failing assertion.
-[classes]
-opendss = ["powerflow_comparison_tests.jl", "opf_review_opendss_tests.jl"]
-primitive = ["transformer_opendss_tests.jl", "ybus_tests.jl"]
-spec_equations = ["transformer_spec_equations_tests.jl", "ibr_spec_equations_tests.jl"]
-closed_form = ["opf_tests.jl"]
-pmd_values = ["pmd_opf_port_tests.jl"]
-bound_binding = ["pmd_opf_bounds_tests.jl", "network_limit_tests.jl"]
-invariance = ["scaling_policy_tests.jl"]
+# Test groups: each group is a set of test files, selected by exact name and
+# run in its own process. A group is not one kind of evidence: most files mix
+# closed-form targets, solve-status checks and comparisons, so the study
+# reports which group failed, how (failing assertion, failed solve status,
+# error), and in which test set.
+[groups.opendss]
+description = "Node voltages, losses and primitive-against-solution gates compared with OpenDSS"
+files = ["powerflow_comparison_tests.jl", "opf_review_opendss_tests.jl"]
+
+[groups.xfmr_ybus]
+description = "Transformer excitation bases and loaded imported transformer states against OpenDSS (tight voltage tolerance), and the system admittance matrix against OpenDSS"
+files = ["transformer_opendss_tests.jl", "ybus_tests.jl"]
+
+[groups.spec_equations]
+description = "Specification equations of transformers and IBRs recomputed on solved points"
+files = ["transformer_spec_equations_tests.jl", "ibr_spec_equations_tests.jl"]
+
+[groups.opf_tests]
+description = "Closed-form targets, conservation, sequence and device-limit tests in opf_tests.jl"
+files = ["opf_tests.jl"]
+
+[groups.pmd_values]
+description = "Dispatch totals asserted by PowerModelsDistribution's own test suite"
+files = ["pmd_opf_port_tests.jl"]
+
+[groups.bound_binding]
+description = "Limits driven onto their bound and recomputed; PMD reproductions of bound-binding optima"
+files = ["pmd_opf_bounds_tests.jl", "network_limit_tests.jl"]
+
+[groups.scaling]
+description = "SI against per unit, and scaling-policy solves (several assertions are solve-status checks)"
+files = ["scaling_policy_tests.jl"]

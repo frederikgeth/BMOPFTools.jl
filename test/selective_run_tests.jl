@@ -53,6 +53,18 @@ isdefined(Main, :SelectiveRun) || include("run_selected.jl")
         @test count(["shared_helpers"]) == 0
     end
 
+    @testset "exact matching selects only the named file" begin
+        try
+            SelectiveRun.EXACT[] = true
+            @test count(["alpha_tests.jl"]) == 1
+            @test count(["alpha"]) == 0          # a substring no longer matches
+            @test runs(text(["alpha_tests.jl"]), "alpha_tests.jl")
+        finally
+            SelectiveRun.EXACT[] = false
+        end
+        @test count(["alpha"]) == 1              # substring matching is the default
+    end
+
     @testset "a gated include keeps its gate" begin
         out = text(["beta"])
         @test count(["beta"]) == 1
