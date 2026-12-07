@@ -1115,7 +1115,52 @@ end
     # The coupled-coil center-tap model (primitive admittance reconstructed from
     # the full XHL/XLT/XHT short-circuit set carried by the BMOPF import path)
     # matches OpenDSS across the whole feeder, including the split-phase legs.
-    _cmp_volts(V_ods, V_bm; label="swer: ", atol=0.3, rtol=3e-3)
+    # Measured agreement: 5e-4 V on the 12.7 kV backbone, under 2e-5 V on LV
+    # (#554), well inside the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="swer: ")
+end
+
+# The same feeder, compared branch by branch (#554). Node voltages alone can
+# agree while currents are misallocated between parallel paths or windings;
+# here every line and transformer from-end current is compared with OpenDSS's
+# terminal-1 current of the same element, conductor by conductor. Both tools
+# orient it into the element.
+const FEEDER_CURRENT_RTOL = 1e-4     # 5 times the worst observed (2.1e-5, isolating transformer)
+const FEEDER_CURRENT_ATOL_A = 1e-4   # A, for currents near zero
+@testset "PF comparison — Queensland SWER feeder, branch currents" begin
+    path = joinpath(@__DIR__, "data", "SWER", "Master.dss")
+    net = from_dss(path)
+    res = solve_pf(net; optimizer=Ipopt.Optimizer)
+    @test res["termination_status"] in SOLVED_STATUSES
+    OpenDSSDirect.dss("Clear")
+    OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+    _ods_require_converged("the SWER feeder")
+    function terminal1(element)
+        OpenDSSDirect.Circuit.SetActiveElement(element)
+        nc = OpenDSSDirect.CktElement.NumConductors()
+        return OpenDSSDirect.CktElement.Currents()[1:nc]
+    end
+    compared = 0
+    for (lid, line) in net["line"]
+        startswith(lid, "_pio_") && continue        # the importer's source branch
+        I_ods = terminal1("Line." * lid)
+        for (k, t) in enumerate(line["terminal_map_from"])
+            I_bm = complex(res["line"][lid][t]["cr_fr"], res["line"][lid][t]["ci_fr"])
+            @test isapprox(I_bm, I_ods[k]; rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
+            compared += 1
+        end
+    end
+    for (_, units) in net["transformer"], (tid, unit) in units
+        I_ods = terminal1("Transformer." * tid)
+        for k in eachindex(unit["terminal_map_from"])
+            haskey(res["transformer"][tid]["fr"], string(k)) || continue
+            winding = res["transformer"][tid]["fr"][string(k)]
+            @test isapprox(complex(winding["cr"], winding["ci"]), I_ods[k];
+                           rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
+            compared += 1
+        end
+    end
+    @test compared == 6     # two lines and four transformer from-side conductors
 end
 
 @testset "PF comparison — loaded center_tap (power-conservation regression)" begin

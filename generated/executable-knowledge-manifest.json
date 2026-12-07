@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "638443d2f8cb07ce1eb028d7edd3b79f299cfaeb1f4d50d746a5a9e62bbb22b0",
+  "corpus_sha256": "b305ffd2d04ca372256f450e237f42c3b74d52c76ee33bfabeea141ca33362c2",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -1622,7 +1622,7 @@
     },
     {
       "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "2496d6fe0463e40d21326a066d4c0f731e8343855dfe0aaaf998a9dad5c56f35"
+      "sha256": "f36fb33c5c0416acfdce41002eda7419298a2c8ee75aa6dd470dda8cde6b098d"
     },
     {
       "path": "test/powerio_findings_tests.jl",

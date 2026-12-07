@@ -1183,10 +1183,21 @@ test = "test/powerflow_comparison_tests.jl"
 testsets = ["PF comparison — Queensland isolated SWER feeder (from_dss)"]
 observable = "complex node voltages of an imported feeder"
 unit = "V"
-threshold = "0.3 V absolute or 3e-3 relative, whichever is larger"
-atol = 0.3
-rtol = 3e-3
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
 
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["PF comparison — Queensland SWER feeder, branch currents"]
+observable = "from-end current of every line and transformer conductor of the SWER feeder, against OpenDSS's terminal-1 current"
+unit = "A"
+threshold = "1e-4 relative or 1e-4 A absolute (FEEDER_CURRENT_RTOL, FEEDER_CURRENT_ATOL_A); observed 2.1e-5 relative"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss."
 [row.not_applicable]
 empirical = "Import and export translate a model between formats; there is no measured quantity."
 
