@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "e241929019fb42729a77e9deddc6aa015bc8b4b0ad1480ef6d6dff44ae395cc5",
+  "corpus_sha256": "f40d6457a1984788282ca2c9b63b43fcd1ef2acef656cc6b0399325a8e1b3cea",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -174,7 +174,7 @@
     },
     {
       "path": "docs/src/solution_projection.md",
-      "sha256": "2df2e9b6faee6d3e583e26fa4f08583166e3aac78797dc348b771ca44be79c9b"
+      "sha256": "935a6e1bbab0acc6958e810a4d44d040680759f459cbbf351b9d4e3c775ae0e3"
     },
     {
       "path": "docs/src/solvers.md",
@@ -238,7 +238,7 @@
     },
     {
       "path": "docs/src/validation.md",
-      "sha256": "903fb018e5044b258881b0ceb8a31e7aebe4cf0d45d8a7571c6515c752d28f78"
+      "sha256": "add068a1f110db50a67292b8f53d62154f4c44592e028fb9dc8355b6c6dca410"
     },
     {
       "path": "examples/case_development.jl",
@@ -962,7 +962,7 @@
     },
     {
       "path": "test/data/roundtrip_expectations.md",
-      "sha256": "a7e50ee87f3e2bcada39b3afab38a4c7046d322c959fd87771ec4199e30a0aac"
+      "sha256": "3d2e49e8b9b32488650a7167227610c274b64fd0539d026cceb6cc9c7c5479fc"
     },
     {
       "path": "test/data/roundtrip_expected_losses.json",
@@ -1550,7 +1550,7 @@
     },
     {
       "path": "test/opendss_oracle_helpers.jl",
-      "sha256": "613bcce0a5870c366b291b7891243daf1616fa3d0b5ba40ee627b31cd9158116"
+      "sha256": "2c1e9ce09f7392bd0e27ed8aacb90c552c3f7468c0ba34a373ecdcc2e0c4190d"
     },
     {
       "path": "test/opendss_semantics_tests.jl",
@@ -1646,7 +1646,7 @@
     },
     {
       "path": "test/projection_tests.jl",
-      "sha256": "a6b377ca85d545d3ba061ed659059bc5250e2c52633f12fee8dc2f04a8117a3f"
+      "sha256": "c20057b0ca01b9263380d2c42ae8632cfa13c8f190b5728e330721123b32ffb0"
     },
     {
       "path": "test/property/terminal-permutation-seed.json",
@@ -1662,7 +1662,7 @@
     },
     {
       "path": "test/roundtrip_fidelity_tests.jl",
-      "sha256": "42b8533d998d157be6fc5007206ec1f73cb1fd2d413bf727a001cc807ab5f6ca"
+      "sha256": "96694105c1707cab4ad521c5bbbb68545f2ba650ebfef67fed78680ce2f753d7"
     },
     {
       "path": "test/roundtrip_review_helpers.jl",

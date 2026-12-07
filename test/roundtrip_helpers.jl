@@ -25,6 +25,9 @@
 if !@isdefined(_ROUNDTRIP_HELPERS_LOADED)
 const _ROUNDTRIP_HELPERS_LOADED = true
 
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+isdefined(@__MODULE__, :ORACLE_PF_ATOL_V) || include(joinpath(@__DIR__, "tolerances.jl"))
+
 # Explicit reviewed correspondences apply only to the named checked-in fixtures.
 # External cases keep identity correspondence unless their caller supplies a map.
 const _ROUNDTRIP_NODE_MAPS = BMOPFTools.JSON3.read(
@@ -61,10 +64,11 @@ struct PFResult
     n_nodes_compared::Int
     over_tol_nodes::Vector{Tuple{String,Float64}}
     note::String
-    missing_nodes::Vector{String}
+    missing_nodes::Vector{String}      # required nodes without an observation
+    comparison::Union{Nothing,VoltageComparison}  # nothing when no comparison ran
 end
 PFResult(solved, matched, skipped, max_dV, n, over, note) =
-    PFResult(solved, matched, skipped, max_dV, n, over, note, String[])
+    PFResult(solved, matched, skipped, max_dV, n, over, note, String[], nothing)
 
 # A PF result is "clean" only with a solved, nonempty, complete comparison.
 # Skipped results carry no numerical verdict.
@@ -345,7 +349,7 @@ function ods_solve_volts(dss_path::String)
         conv = OpenDSSDirect.Solution.Converged()
         names = OpenDSSDirect.Circuit.AllNodeNames()
         volts = OpenDSSDirect.Circuit.AllBusVolts()
-        d = Dict{String,ComplexF64}(lowercase(n) => v for (n, v) in zip(names, volts))
+        d = collect_node_voltages(lowercase(n) => v for (n, v) in zip(names, volts))
         return conv, d
     finally
         cd(original_dir) # OpenDSS Set DataPath/Redirect can change the process cwd.
@@ -399,50 +403,78 @@ Map an OPF/PF result dict to `"busid.node" => complex volts`, using the a/b/c/n 
 1/2/3/4 terminal bridge and lowercasing bus ids to align with `ods_solve_volts`.
 """
 function result_volts(result::AbstractDict)::Dict{String,ComplexF64}
-    V = Dict{String,ComplexF64}()
+    pairs = Pair{String,ComplexF64}[]
     for (bid, td) in get(result, "bus", Dict())
         td isa AbstractDict || continue
         for (t, vv) in td
             vv isa AbstractDict && haskey(vv, "vr") && haskey(vv, "vi") || continue
             node = get(_RESULT_NODE_OF, string(t), string(t))
-            V[lowercase(string(bid)) * "." * node] = ComplexF64(vv["vr"], vv["vi"])
+            push!(pairs, lowercase(string(bid)) * "." * node => ComplexF64(vv["vr"], vv["vi"]))
         end
     end
-    return V
+    return collect_node_voltages(pairs)
 end
 
 """
-    compare_volts(V1, V2; atol=0.3, rtol=1e-3, skip_below=1e-4) -> PFResult
+    network_nodes(net) -> Vector{String}
 
-Pure node-voltage comparison of two `"node" => complex` dicts. Compares only nodes
-using identity or an explicitly supplied `node_map`, skipping references with
-`|V1| < skip_below` (earth/neutral). Missing required nodes fail the comparison. `solved` is
-`true` (no solve is performed here); `matched` requires ≥1 compared node all within
-tolerance. Shared core for the A/B/C pairings.
+Every bus terminal the network declares, as the node names `result_volts`
+gives them. This is what a result of the network must report: the set comes
+from the fixture, not from the result under test.
+"""
+function network_nodes(net::AbstractDict)::Vector{String}
+    nodes = String[]
+    for (bid, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        for t in get(bus, "terminal_names", String[])
+            push!(nodes, lowercase(string(bid)) * "." * get(_RESULT_NODE_OF, string(t), string(t)))
+        end
+    end
+    return sort!(nodes)
+end
+
+"""
+    grounded_nodes(net) -> Vector{String}
+
+The bus terminals the network declares bonded to earth without impedance
+(`perfectly_grounded_terminals`), as node names. An exported OpenDSS deck
+connects such a terminal to node 0 and reports no node for it.
+"""
+function grounded_nodes(net::AbstractDict)::Vector{String}
+    nodes = String[]
+    for (bid, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        for t in get(bus, "perfectly_grounded_terminals", String[])
+            push!(nodes, lowercase(string(bid)) * "." * get(_RESULT_NODE_OF, string(t), string(t)))
+        end
+    end
+    return sort!(nodes)
+end
+
+"""
+    compare_volts(V1, V2; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                  node_map=nothing, earth=String[]) -> PFResult
+
+Compare the node voltages `V2` with the reference `V1`, both
+`"node" => complex volts`, through `compare_node_voltages`
+(voltage_comparison.jl). Every node of `V1` must be observed in `V2`, under
+its own name or under `node_map[node]`, whatever its voltage; only the earth
+reference, node `0`, is excluded, by its name. A missing node, a node without
+a target in the map, a target claimed by two reference nodes, and a value that
+is not finite each fail the comparison. `earth` names the nodes of `V1` that
+the fixture declares bonded to earth (see `grounded_nodes`); one that `V2`
+does not report is excluded, and must itself be at zero volts. `solved` is `true` (no solve is
+performed here); `matched` requires at least one compared node and no defect.
+The full outcome is in the `comparison` field.
 """
 function compare_volts(V1::AbstractDict, V2::AbstractDict;
-                       atol=0.3, rtol=1e-3, skip_below=1e-4, node_map=nothing)::PFResult
-    max_dV = 0.0; n = 0
-    over = Tuple{String,Float64}[]
-    missing_nodes = String[]
-    for (node, v1) in V1
-        abs(v1) < skip_below && continue
-        target = node_map === nothing ? node : get(node_map, node, nothing)
-        if target === nothing || !haskey(V2, target)
-            push!(missing_nodes, String(node))
-            continue
-        end
-        n += 1
-        dV = abs(v1 - V2[target])
-        max_dV = max(max_dV, dV)
-        isapprox(V2[target], v1; atol, rtol) || push!(over, (node, dV))
-    end
-    sort!(missing_nodes)
-    note = !isempty(missing_nodes) ? "$(length(missing_nodes)) required node(s) absent" :
-           n == 0 ? "no comparable nodes" :
-           isempty(over) ? "" : "$(length(over)) node(s) over tolerance"
-    PFResult(true, n > 0 && isempty(over) && isempty(missing_nodes), false,
-             max_dV, n, over, note, missing_nodes)
+                       atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                       node_map=nothing, earth=String[])::PFResult
+    c = compare_node_voltages(V1, V2; atol, rtol, node_map, earth)
+    absent = sort!(vcat(c.missing_nodes, c.unmapped))
+    PFResult(true, voltage_comparison_ok(c), false,
+             isnan(c.worst_error) ? 0.0 : c.worst_error, c.compared, c.over,
+             voltage_comparison_ok(c) ? "" : describe(c), absent, c)
 end
 
 _pf_skipped(note) = PFResult(false, false, true, NaN, 0, Tuple{String,Float64}[], note)
@@ -536,6 +568,12 @@ function run_projection_case(case::String, net::AbstractDict, result::AbstractDi
     n_pinned = length(get(pmeta, "generators", [])) + length(get(pmeta, "ibrs", []))
 
     V_A = result_volts(result)
+    # The result is the reference of the comparisons below, so it cannot also
+    # decide what has to be observed: the network does.
+    unreported = setdiff(network_nodes(net), keys(V_A))
+    isempty(unreported) ||
+        push!(errors, "the result reports no voltage for: " * join(unreported, ", "))
+    earth = grounded_nodes(net)
 
     # ── B: solve_pf on the pinned net ────────────────────────────────────────
     ab = _pf_skipped("solve_pf not run")
@@ -575,8 +613,8 @@ function run_projection_case(case::String, net::AbstractDict, result::AbstractDi
             ac = _pf_unsolved("OpenDSS failed to load/solve: $(sprint(showerror, e))")
         end
         if ok
-            ac = compare_volts(V_A, V_C; atol, rtol)
-            bc = V_B === nothing ? _pf_skipped("no B") : compare_volts(V_B, V_C; atol, rtol)
+            ac = compare_volts(V_A, V_C; atol, rtol, earth)
+            bc = V_B === nothing ? _pf_skipped("no B") : compare_volts(V_B, V_C; atol, rtol, earth)
         elseif !(bc.note == "OpenDSS gate off")
             # keep bc as skipped
         end

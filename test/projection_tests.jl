@@ -229,10 +229,16 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
                 @test pf_ok(rep.ab)
                 @test pf_ok(rep.ac)
                 @test pf_ok(rep.bc)
-                # Six energized physical terminals and three EMF terminals;
-                # the existing oracle excludes the three near-zero references.
-                @test count(v -> abs(v) >= 1e-4, values(result_volts(result))) == 9
-                @test rep.ac.n_nodes_compared == 9
+                # Twelve terminals: three EMF and three HV phases, the three LV
+                # phases, the LV neutral, and two terminals the network declares
+                # bonded to earth. The LV neutral is earthed through a shunt and
+                # sits near zero volts; it is a node of the exported deck and is
+                # compared. The two earth-bonded terminals are folded into the
+                # deck's earth reference and excluded for that reason.
+                @test length(network_nodes(net)) == 12
+                @test length(grounded_nodes(net)) == 2
+                @test rep.ac.n_nodes_compared == 10
+                @test length(rep.ac.comparison.excluded) == 2
                 @test isempty(rep.ac.missing_nodes)
             end
         else

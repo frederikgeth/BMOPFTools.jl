@@ -203,7 +203,9 @@ re-solve at another load level, source angle or tap, and it requires the
 inverter-control loop to settle before its iteration limit. It also fails when
 the BMOPF result lacks a node that OpenDSS reports, unless the test names that
 node as one the network does not model, so a lost terminal cannot pass
-unnoticed.
+unnoticed. Only the earth reference, node `0`, is excluded, by its name: a
+neutral that OpenDSS holds at zero volts is compared like any other node, in
+volts against the absolute tolerance.
 
 The node-name mapping bridges the two conventions:
 
