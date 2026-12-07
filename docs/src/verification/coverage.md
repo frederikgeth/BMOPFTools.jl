@@ -63,6 +63,12 @@ accepted, with where each is described:
   3.8 % smaller than OpenDSS's at tap 1.05 (losses 4.7 % lower); the two agree
   at no load. It is held to a named wider envelope until issue #559 is
   resolved. See [tolerances](circuit_equations.md#Tolerances-and-their-rationale).
+- **The hand-built networks omit the source's residual impedance.** OpenDSS
+  keeps a micro-ohm source impedance under `model=ideal`; the `from_dss` import
+  reproduces it and agrees with OpenDSS within 5.3e-6 V, while the hand-built
+  networks agree within 0.025 V, the difference sitting at the source bus. The
+  attribution test in `test/independence_tests.jl` separates this physics
+  residual from conversion, which is exact on the decks tested (#553).
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the
@@ -79,6 +85,19 @@ accepted, with where each is described:
 - **The load sweep stops at ×1.5.** OpenDSS stops converging on the deck
   between ×1.6 and ×1.7, and where the loadability limit lies has not been
   established.
+
+## What the solution checker takes on trust
+
+[`profile_solution`](@ref) compares reported scalars: load power against its
+nameplate, the network balance from reported injections and losses, bounds,
+and the internal consistency of each phasor. It does not re-derive a quantity
+from the physics. Injected into a solved result, a deleted load, power moved
+between load phases, an inconsistent phasor and tampered losses are detected;
+a line current with its sign flipped, two phase voltages swapped at a bus, a
+self-consistent voltage error, a load current inconsistent with its reported
+power and a self-consistent error in a line current are not. The outcomes are
+pinned in `test/independence_tests.jl`; issue #566 proposes reconstructing
+device power, branch currents and nodal KCL from the raw result.
 
 ## Reusing this for your own tool
 

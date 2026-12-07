@@ -4125,6 +4125,7 @@ include("mcp_execution_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
+            include("independence_tests.jl")
         end
     end
 
