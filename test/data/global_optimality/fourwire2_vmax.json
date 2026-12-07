@@ -1,0 +1,187 @@
+{
+ "bus": {
+  "sourcebus": {
+   "terminal_names": [
+    "1",
+    "2",
+    "3",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ]
+  },
+  "b2": {
+   "terminal_names": [
+    "1",
+    "2",
+    "3",
+    "n"
+   ],
+   "v_min": [
+    207.0,
+    207.0,
+    207.0
+   ],
+   "v_max": [
+    245.0,
+    245.0,
+    245.0
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ]
+  }
+ },
+ "voltage_source": {
+  "vs": {
+   "bus": "sourcebus",
+   "terminal_map": [
+    "1",
+    "2",
+    "3"
+   ],
+   "v_magnitude": [
+    230.0,
+    230.0,
+    230.0
+   ],
+   "v_angle": [
+    0.0,
+    -2.0943951023931953,
+    2.0943951023931953
+   ],
+   "cost": [
+    0.1,
+    0.1,
+    0.1
+   ]
+  }
+ },
+ "linecode": {
+  "lc4": {
+   "R_series_1_1": 0.00025,
+   "R_series_1_2": 5e-05,
+   "R_series_1_3": 5e-05,
+   "R_series_1_4": 5e-05,
+   "R_series_2_1": 5e-05,
+   "R_series_2_2": 0.00025,
+   "R_series_2_3": 5e-05,
+   "R_series_2_4": 5e-05,
+   "R_series_3_1": 5e-05,
+   "R_series_3_2": 5e-05,
+   "R_series_3_3": 0.00025,
+   "R_series_3_4": 5e-05,
+   "R_series_4_1": 5e-05,
+   "R_series_4_2": 5e-05,
+   "R_series_4_3": 5e-05,
+   "R_series_4_4": 0.00025,
+   "X_series_1_1": 0.00025,
+   "X_series_1_2": 0.00012,
+   "X_series_1_3": 0.0001,
+   "X_series_1_4": 0.00011,
+   "X_series_2_1": 0.00012,
+   "X_series_2_2": 0.00025,
+   "X_series_2_3": 0.00012,
+   "X_series_2_4": 0.0001,
+   "X_series_3_1": 0.0001,
+   "X_series_3_2": 0.00012,
+   "X_series_3_3": 0.00025,
+   "X_series_3_4": 0.00011,
+   "X_series_4_1": 0.00011,
+   "X_series_4_2": 0.0001,
+   "X_series_4_3": 0.00011,
+   "X_series_4_4": 0.00025
+  }
+ },
+ "line": {
+  "l12": {
+   "bus_from": "sourcebus",
+   "bus_to": "b2",
+   "terminal_map_from": [
+    "1",
+    "2",
+    "3",
+    "n"
+   ],
+   "terminal_map_to": [
+    "1",
+    "2",
+    "3",
+    "n"
+   ],
+   "linecode": "lc4",
+   "length": 200.0
+  }
+ },
+ "load": {
+  "d2": {
+   "bus": "b2",
+   "terminal_map": [
+    "1",
+    "2",
+    "3",
+    "n"
+   ],
+   "configuration": "WYE",
+   "p_nom": [
+    4000.0,
+    9000.0,
+    6000.0
+   ],
+   "q_nom": [
+    1000.0,
+    3000.0,
+    2000.0
+   ]
+  }
+ },
+ "generator": {
+  "g1": {
+   "bus": "b2",
+   "terminal_map": [
+    "1",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_min": [
+    0.0
+   ],
+   "p_max": [
+    80000.0
+   ],
+   "q_min": [
+    -10000.0
+   ],
+   "q_max": [
+    10000.0
+   ],
+   "cost": [
+    0.05
+   ]
+  },
+  "g2": {
+   "bus": "b2",
+   "terminal_map": [
+    "2",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_min": [
+    0.0
+   ],
+   "p_max": [
+    15000.0
+   ],
+   "q_min": [
+    0.0
+   ],
+   "q_max": [
+    0.0
+   ],
+   "cost": [
+    0.08
+   ]
+  }
+ }
+}
