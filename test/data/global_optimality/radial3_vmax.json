@@ -1,0 +1,174 @@
+{
+ "bus": {
+  "sourcebus": {
+   "terminal_names": [
+    "1",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ]
+  },
+  "b2": {
+   "terminal_names": [
+    "1",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ],
+   "v_min": [
+    950.0
+   ],
+   "v_max": [
+    1030.0
+   ]
+  },
+  "b3": {
+   "terminal_names": [
+    "1",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ],
+   "v_min": [
+    950.0
+   ],
+   "v_max": [
+    1030.0
+   ]
+  }
+ },
+ "voltage_source": {
+  "vs": {
+   "bus": "sourcebus",
+   "terminal_map": [
+    "1"
+   ],
+   "v_magnitude": [
+    1000.0
+   ],
+   "v_angle": [
+    0.0
+   ],
+   "cost": [
+    0.1
+   ]
+  }
+ },
+ "linecode": {
+  "lc12": {
+   "R_series_1_1": 0.0005,
+   "X_series_1_1": 0.0005
+  },
+  "lc23": {
+   "R_series_1_1": 0.001,
+   "X_series_1_1": 0.0008
+  }
+ },
+ "line": {
+  "l12": {
+   "bus_from": "sourcebus",
+   "bus_to": "b2",
+   "terminal_map_from": [
+    "1"
+   ],
+   "terminal_map_to": [
+    "1"
+   ],
+   "linecode": "lc12",
+   "length": 100.0
+  },
+  "l23": {
+   "bus_from": "b2",
+   "bus_to": "b3",
+   "terminal_map_from": [
+    "1"
+   ],
+   "terminal_map_to": [
+    "1"
+   ],
+   "linecode": "lc23",
+   "length": 100.0
+  }
+ },
+ "load": {
+  "d2": {
+   "bus": "b2",
+   "terminal_map": [
+    "1",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_nom": [
+    60000.0
+   ],
+   "q_nom": [
+    20000.0
+   ]
+  },
+  "d3": {
+   "bus": "b3",
+   "terminal_map": [
+    "1",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_nom": [
+    30000.0
+   ],
+   "q_nom": [
+    10000.0
+   ]
+  }
+ },
+ "generator": {
+  "g2": {
+   "bus": "b2",
+   "terminal_map": [
+    "1",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_min": [
+    0.0
+   ],
+   "p_max": [
+    40000.0
+   ],
+   "q_min": [
+    -20000.0
+   ],
+   "q_max": [
+    20000.0
+   ],
+   "cost": [
+    0.08
+   ]
+  },
+  "g3": {
+   "bus": "b3",
+   "terminal_map": [
+    "1",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_min": [
+    0.0
+   ],
+   "p_max": [
+    600000.0
+   ],
+   "q_min": [
+    -60000.0
+   ],
+   "q_max": [
+    60000.0
+   ],
+   "cost": [
+    0.05
+   ]
+  }
+ }
+}

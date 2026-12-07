@@ -19,6 +19,7 @@ which sets what each group can show:
 | Values from PowerModelsDistribution's test suite | asserted in PMD's own tests | agreement with another implementation |
 | Control-law targets | the control law's own definition | the law is enforced as modeled |
 | Bound-binding optima | reproduced in PMD, or this package's own value where marked | the limit is encoded as named, on that fixture |
+| Global-optimality certificate | a global lower bound from an independently written formulation | the local optimum is the global optimum, on that fixture |
 
 ### Closed-form analytic targets
 
@@ -170,6 +171,70 @@ tolerance, or an unbounded bus/pair/line exceeding the capped one's limit) so
 a mis-encoded bound cannot pass. Fixture data lives in
 `test/data/pmd_bounds/`, shared verbatim between the testsets and the
 reproduction scripts.
+
+### Global-optimality certificate
+
+Source: [`test/global_optimality_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/global_optimality_tests.jl)
+and [`scripts/global_optimality/certify_global_optimality.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/scripts/global_optimality/certify_global_optimality.jl)
+(evidence records [`global-optimality-bound`](@ref record-global-optimality-bound)
+and [`global-optimality-gurobi`](@ref record-global-optimality-gurobi)).
+The groups above compare the engine with other implementations or with closed
+forms. Ipopt solves the nonconvex OPF to a local optimum, and agreement between
+two local solvers, or two formulations of the same nonconvex problem, does not
+show that it is global. This check gives the optimum evidence that does not
+rest on agreement, on two small cases:
+
+1. **Lower bound.** The script writes the rectangular current-voltage OPF of
+   each case by hand in plain JuMP (`hand_opf.jl`), from the raw JSON and
+   without this package's parser or model builders, and solves it with Gurobi's spatial
+   branch-and-bound for nonconvex QCQPs (`NonConvex = 2`, `MIPGap` 1e-7).
+   Gurobi's best bound is a lower bound on the global optimum. The bilinear
+   power equations need finite bounds on the device currents; they follow
+   from the device ratings and the voltage floor, `|i| ≤ |S|max / v_min`, so
+   they cut off no feasible point. A bound applies only to the model Gurobi
+   receives, so the hand-written model rejects at intake, naming the field,
+   any component or field it does not implement (a source power bound, a
+   generator `s_max`, a line rating, a shunt), rather than ignore it. It
+   mirrors a linecode matrix given in triangular shorthand, as the input
+   convention says, and the script checks that the shorthand gives the same
+   bound.
+2. **Feasible point.** `solve_opf` (Ipopt, `SOLVER_TIGHT`, SI) gives a
+   dispatch. The hand-written power flow is solved at that dispatch, every
+   limit the model supports is read (the voltage limits on the power flow,
+   the generator boxes on the dispatch), and the objective is recomputed in
+   physical units. That is an upper bound.
+3. **Gap.** The certificate is a gap between the two bounds within
+   `GLOBAL_OPTIMALITY_GAP_RTOL` = 1e-6 of the objective (floor 1e-6 \$/h),
+   ten times Gurobi's `MIPGap`. It compares objectives and feasibility, not
+   dispatches, so it holds whether or not the optimum is unique.
+
+| Case | Binding limit | Lower bound (\$/h) | Gap (\$/h) | Gurobi time |
+|---|---|---:|---:|---:|
+| `radial3_vmax`: single phase, three buses, two generators | `v_max` = 1030 V at the feeder end | −6.766187230 | 1.5e-10 | 0.01 s |
+| `fourwire2_vmax`: four wire, coupled 4 × 4 line, two single-phase generators | `v_max` = 245 V on phase 1 | −1.914907281 | 1.1e-9 | 0.02 s |
+
+Reproduced on 2026-12-07 with Gurobi 13.0.3. The objectives are negative
+because the cheap generators export at the source's import price. As a
+control, forcing the cheapest generator 1 kW below its optimal output gives a
+feasible point about 4e-2 \$/h above the bound, so a local optimum that is not
+global would fail the certificate. Gurobi cannot run in CI, so the CI test is
+a regression against a stored bound: it stores the two bounds, runs the
+candidate check of step 2 on the engine's dispatch, asserts the checked
+objective against the stored bounds, and runs the control, the intake
+rejections and the triangular-matrix check. The script, run by hand,
+recomputes the bounds:
+
+```bash
+julia --project=scripts/global_optimality -e 'using Pkg; Pkg.instantiate()'
+julia --project=scripts/global_optimality --startup-file=no scripts/global_optimality/certify_global_optimality.jl
+```
+
+What it does not show: the certificate covers these two cases only. The
+hand-written model and the engine share one reading of the data specification
+(units of the line matrices, phase-to-ground voltage limits, the sign of an
+injection's cost), so an error in that reading would reach both. The
+sensitivity of the optimum to a physical-unit perturbation, and its behavior
+at an active-set change, are not tested.
 
 ## Limit encoding
 
