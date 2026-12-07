@@ -29,8 +29,10 @@
 # optimum to its bound, where s = s(V_bound) is again in closed form. The test
 # asserts the converged cases only; a failure to converge is not evidence.
 #
-# All solves are in SI with SOLVER_TIGHT, so voltages and currents are in volts
-# and amperes and the solver tolerance is not a confound (see #561).
+# Every assertion reads SI outputs, so voltages and currents are in volts and
+# amperes. The power-flow solves run in SI; the feasibility cases run in both
+# working coordinate systems, SI and per unit. All use SOLVER_TIGHT, so the
+# solver tolerance is not a confound (see #561).
 
 const TB_VS = 1000.0     # V
 const TB_R = 0.5         # Ω
@@ -151,9 +153,19 @@ end
             V_star = sqrt(Pi * TB_R)
             s_min = 2 * sqrt(Pi / TB_R) - TB_VS / TB_R
             for per_unit in (false, true)
+                # The start the model actually received, read back in volts:
+                # a start written in the wrong coordinates would show here
+                # even when the solver converges from it anyway.
+                start_V = Ref(NaN)
+                start_and_record = ctx -> begin
+                    tb_start_at(V_star, Pi)(ctx)
+                    base = BMOPFTools.opf_ac_coordinate_bases(ctx, "b")
+                    start_V[] = JuMP.start_value(ctx.vars[:vr][("b", "1")]) * base.voltage
+                end
                 feas = solve_feasibility_opf(tb_net(Pi); optimizer=Ipopt.Optimizer, per_unit,
                                              solver_options=SOLVER_TIGHT,
-                                             model_hook! = tb_start_at(V_star, Pi))
+                                             model_hook! = start_and_record)
+                @test isapprox(start_V[], V_star; rtol=TB_RTOL)
                 @test feas["termination_status"] in SOLVED_STATUSES
                 @test isapprox(feas["total_slack_magnitude_A"], s_min; rtol=TB_RTOL)
                 @test isapprox(abs(tb_voltage(feas)), V_star; rtol=TB_RTOL)
