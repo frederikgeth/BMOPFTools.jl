@@ -99,6 +99,13 @@ end
     # ... unless the fixture declares it bonded to earth and the other side
     # folds it into its earth reference.
     @test pf_ok(compare_volts(four_wire, Dict("a.1" => 230.0+0im); earth=["a.4"]))
+    # A like-for-like comparison needs a disposition for every extra node:
+    # the exporter's auxiliary nodes have one, anything else does not.
+    regenerated = Dict("a.1" => 230.0+0im, "b.1" => 231.0+0im, "_pio_ideal_0.1" => 1.0+0im)
+    @test export_auxiliary_nodes(regenerated) == ["_pio_ideal_0.1"]
+    @test pf_ok(compare_volts(ref, regenerated; extra=export_auxiliary_nodes(regenerated)))
+    stray = merge(regenerated, Dict("c.1" => 5.0+0im))
+    @test !pf_ok(compare_volts(ref, stray; extra=export_auxiliary_nodes(stray)))
     # The expected observations come from the network, not from the result.
     declared = Dict("bus" => Dict("B1" => Dict("terminal_names" => ["a", "n", "g"],
                                                "perfectly_grounded_terminals" => ["g"])))
