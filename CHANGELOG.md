@@ -10,6 +10,9 @@ Initial General release candidate. Registration has not yet been requested.
   candidate's gap, the reduced-Hessian curvature and a margin breakdown.
   Rounding is covered by standard error bounds (`rigor = :rounding_aware`),
   not verified arithmetic. New `GLOBAL` Finding codes.
+  Large models use a sparse LU with a comparison-matrix inverse-norm bound
+  (`dense_limit`, `max_basic_size`); `scripts/global_bound/benchmark_enwl.jl`
+  benchmarks ENWL feeders outside CI.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

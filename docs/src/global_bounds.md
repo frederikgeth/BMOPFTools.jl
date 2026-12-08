@@ -131,8 +131,12 @@ fixings, and affine vector rows in `Zeros`. Refused (`:inapplicable`,
 Volt-watt droop, integer variables, parameters, and maximization. A
 `model_hook!` row of a supported type is included like any other.
 
-The current implementation factorizes the basic block densely and refuses
-models whose basic block exceeds `dense_limit` (4000 by default).
+Basic blocks up to `dense_limit` (4000 by default) use a dense approximate
+inverse, which gives componentwise error bounds; larger ones use the sparse LU
+with a comparison-matrix bound on the inverse norm. `max_basic_size` refuses
+larger models outright. Where the curvature is negative,
+`diagnostics["negative_curvature_direction"]` names the variables that
+dominate the most negative direction.
 
 ## Findings
 
@@ -140,7 +144,7 @@ models whose basic block exceeds `dense_limit` (4000 by default).
 |---|---|
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
-| `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test or is too large. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test or exceeds `max_basic_size`. |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |

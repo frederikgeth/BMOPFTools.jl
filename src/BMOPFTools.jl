@@ -2835,8 +2835,10 @@ multipliers without another optimization solve.
   bound.
 - `terms` — the margins that separate the bound from the Lagrangian at the
   candidate, in objective units.
-- `diagnostics` — sizes, radius, box coverage, relaxed rows and the largest
-  normalized row violation of the candidate.
+- `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
+  normalized row violation of the candidate and, with negative curvature, the
+  variables that dominate the most negative direction
+  (`"negative_curvature_direction"`).
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -2861,7 +2863,7 @@ end
 
 """
     bound_opf_global_optimum(ctx; multipliers=:solver, dense_limit=4000,
-        negative_curvature_tolerance=1e-9) -> OpfGlobalBound
+        max_basic_size=typemax(Int), negative_curvature_tolerance=1e-9) -> OpfGlobalBound
 
 Lower bound on the **global** optimum of a solved OPF, from the local
 solution and its multipliers. No extra optimization solve is made. Use it to
@@ -2884,7 +2886,11 @@ objective.
   snapshot supplies arbitrary multipliers (advanced; wrong-signed entries are
   projected to zero, and the bound stays valid).
 - `dense_limit` — largest basic block (number of independent affine
-  equalities) handled. Larger models are `:indeterminate` for now.
+  equalities) handled with a dense approximate inverse, which gives
+  componentwise error bounds. Larger blocks use the sparse LU and a
+  comparison-matrix bound on the inverse norm.
+- `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
+  larger, to cap time and memory.
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 

@@ -273,10 +273,21 @@ end
     @test "W.GLOBAL.DUALS_UNAVAILABLE" in codes(bz)
     @test bz.lower_bound <= bs.lower_bound
 
-    # A basic block larger than dense_limit is refused, not approximated.
-    b = bound_opf_global_optimum(ctx; dense_limit=1)
+    # A basic block larger than max_basic_size is refused, not approximated.
+    b = bound_opf_global_optimum(ctx; max_basic_size=1)
     @test b.status == :indeterminate
     @test "W.GLOBAL.BASIS_UNVERIFIED" in codes(b)
+
+    # The sparse path (forced by dense_limit=1) is valid and, with its
+    # norm-wise error bound, no tighter than the dense componentwise one;
+    # both meet the Gurobi bound within tolerance here.
+    sp = bound_opf_global_optimum(ctx; dense_limit=1)
+    @test sp.status == :bounded
+    @test sp.diagnostics["elimination"] == "sparse"
+    @test bs.diagnostics["elimination"] == "dense"
+    g = GB_GUROBI["radial3_vmax.json"]
+    tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    @test g - tol <= sp.lower_bound <= g + tol
 
     # Finalized but never solved: no candidate.
     ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer)
@@ -297,7 +308,7 @@ end
     @test b.status == :bounded
     @test "I.GLOBAL.NEGATIVE_CURVATURE" in codes(b)
     @test b.min_reduced_eigenvalue < 0
-    g = GB_GUROBI["radial3_vmax.json"]
-    @test b.lower_bound <= g + max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    @test !isempty(b.diagnostics["negative_curvature_direction"])
+    @test b.lower_bound <= g + tol
     @test b.lower_bound <= b.candidate_objective
 end

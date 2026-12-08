@@ -31,31 +31,74 @@
 
 # ── Polynomial rows ─────────────────────────────────────────────────────────
 
+"""Quadratic monomials as triplets `(i, j, c)` with `i <= j`: the coefficient
+of x_i x_j. Kept as triplets, not an n×n sparse matrix, so that a row costs
+memory in its own terms only (a CSC matrix stores n + 1 column pointers)."""
+struct _QTriplets
+    I::Vector{Int}
+    J::Vector{Int}
+    V::Vector{Float64}
+    n::Int
+end
+
+_QTriplets(n::Int) = _QTriplets(Int[], Int[], Float64[], n)
+SparseArrays.findnz(q::_QTriplets) = (q.I, q.J, q.V)
+SparseArrays.nnz(q::_QTriplets) = length(q.V)
+SparseArrays.nonzeros(q::_QTriplets) = q.V
+function Base.getindex(q::_QTriplets, i::Integer, j::Integer)
+    v = 0.0
+    for k in eachindex(q.V)
+        q.I[k] == i && q.J[k] == j && (v += q.V[k])
+    end
+    return v
+end
+
 """Quadratic polynomial `constant + aᵀx + Σ_{i≤j} Q[i,j] x_i x_j` over the
 snapshot's variables, in JuMP's stored monomial convention."""
 struct _QcqpPoly
     constant::Float64
     a::SparseArrays.SparseVector{Float64,Int}
     # Upper triangular (i <= j); empty for affine rows.
-    Q::SparseArrays.SparseMatrixCSC{Float64,Int}
+    Q::_QTriplets
 end
+
+_QcqpPoly(c, a, Q::SparseArrays.SparseMatrixCSC) =
+    _QcqpPoly(c, a, _QTriplets(SparseArrays.findnz(Q)..., size(Q, 1)))
 
 _is_affine(p::_QcqpPoly) = SparseArrays.nnz(p.Q) == 0
 
 """Hessian of the polynomial (symmetric): 2Q on the diagonal, Q off it. Exact."""
 function _poly_hessian(p::_QcqpPoly)
-    Q = p.Q
+    Q = SparseArrays.sparse(p.Q.I, p.Q.J, p.Q.V, p.Q.n, p.Q.n)
     return Q + Q'   # diagonal doubles, off-diagonal mirrors: both exact
 end
 
 function _poly_value(p::_QcqpPoly, x::AbstractVector)
     v = p.constant + LinearAlgebra.dot(p.a, x)
-    rows = SparseArrays.rowvals(p.Q)
-    vals = SparseArrays.nonzeros(p.Q)
-    for j in axes(p.Q, 2), k in SparseArrays.nzrange(p.Q, j)
-        v += vals[k] * x[rows[k]] * x[j]
+    Q = p.Q
+    for k in eachindex(Q.V)
+        v += Q.V[k] * x[Q.I[k]] * x[Q.J[k]]
     end
     return v
+end
+
+# Euclidean norm of the polynomial's gradient at x, from its own terms only.
+function _poly_gradient_norm(p::_QcqpPoly, x::AbstractVector)
+    g = Dict{Int,Float64}()
+    for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+        g[j] = get(g, j, 0.0) + a
+    end
+    Q = p.Q
+    for k in eachindex(Q.V)
+        i, j, c = Q.I[k], Q.J[k], Q.V[k]
+        if i == j
+            g[i] = get(g, i, 0.0) + 2c * x[i]
+        else
+            g[i] = get(g, i, 0.0) + c * x[j]
+            g[j] = get(g, j, 0.0) + c * x[i]
+        end
+    end
+    return sqrt(sum(v^2 for v in values(g); init=0.0))
 end
 
 """One stored constraint row (or one component of a vector row):
@@ -117,8 +160,7 @@ end
 
 function _poly_from(f, index::Dict{JuMP.VariableRef,Int}, n::Int)
     if f isa JuMP.VariableRef
-        return _QcqpPoly(0.0, _sparse_vector([index[f]], [1.0], n),
-                         SparseArrays.spzeros(n, n))
+        return _QcqpPoly(0.0, _sparse_vector([index[f]], [1.0], n), _QTriplets(n))
     end
     aff = f isa JuMP.QuadExpr ? f.aff : f
     I = Int[]
@@ -138,7 +180,7 @@ function _poly_from(f, index::Dict{JuMP.VariableRef,Int}, n::Int)
             push!(QV, c)
         end
     end
-    return _QcqpPoly(aff.constant, a, SparseArrays.sparse(QI, QJ, QV, n, n))
+    return _QcqpPoly(aff.constant, a, _QTriplets(QI, QJ, QV, n))
 end
 
 function _poly_finite(p::_QcqpPoly)
@@ -316,7 +358,7 @@ restricted to the variables `vars`, with diagonal pivoting. Succeeds only when
 the stored form is positive semidefinite IN EXACT ARITHMETIC; returns pivots
 `d_k > 0` and the columns `L[:, k]` (rationals) with `xᵀCx = Σ d_k (L[:,k]ᵀx)²`.
 """
-function _exact_sos(Q::SparseArrays.SparseMatrixCSC{Float64,Int}, vars::Vector{Int})
+function _exact_sos(Q, vars::Vector{Int})
     k = length(vars)
     T = Rational{BigInt}
     C = zeros(T, k, k)
@@ -786,15 +828,13 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     else
         scale = [1 / maximum(abs, A[i, :].nzval) for i in 1:size(A, 1)]
         As = SparseArrays.spdiagm(0 => scale) * A[:, order]
-        F = LinearAlgebra.qr(As; ordering=SparseArrays.SPQR.ORDERING_FIXED)
-        rk = LinearAlgebra.rank(F)
-        perm = isempty(F.pcol) ? order : order[F.pcol]
-        # SPQR keeps rank-deficient columns in place and returns a "squeezed"
-        # staircase R: the basic columns are the leading entries of its first
-        # `rk` rows.
-        Rt = SparseArrays.sparse(F.R')
-        lead = [minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, k)]) for k in 1:rk]
-        basic = sort(perm[lead])
+        # A fill-reducing ordering first (cheap at feeder scale); if it leaves
+        # an unboxed column nonbasic, retry with the fixed order that puts the
+        # unboxed columns first.
+        rk, basic = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
+        if any(j -> !boxed[j], setdiff(active, basic))
+            rk, basic = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_FIXED)
+        end
         nonbasic = sort(setdiff(active, basic))
     end
     unboxed = filter(j -> !boxed[j], active)
@@ -818,6 +858,18 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
             unavoidable_unboxed=length(unboxed) - unboxed_rank,
             radius=Rw)
+end
+
+# Basic columns of a sparse QR. SPQR keeps rank-deficient columns in place and
+# returns a "squeezed" staircase R: the basic columns are the leading entries
+# of its first `rank` rows, mapped through the column permutation.
+function _qr_basic_columns(As, order, ordering)
+    F = LinearAlgebra.qr(As; ordering=ordering)
+    rk = LinearAlgebra.rank(F)
+    perm = isempty(F.pcol) ? order : order[F.pcol]
+    Rt = SparseArrays.sparse(F.R')
+    lead = [minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, k)]) for k in 1:rk]
+    return rk, sort(perm[lead])
 end
 
 function _poly_vars(p::_QcqpPoly)

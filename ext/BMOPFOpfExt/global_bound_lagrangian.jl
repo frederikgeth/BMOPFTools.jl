@@ -48,7 +48,8 @@ Lower bound on the global optimum of the QCQP in `snap`. `multipliers` is
 wrong for their side are projected to zero.
 """
 function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
-                           multipliers=:solver, dense_limit::Int=4000)
+                           multipliers=:solver, dense_limit::Int=4000,
+                           max_basic_size::Int=typemax(Int))
     t0 = time()
     out(status, reason; kw...) = (; status, reason, lower_bound=nothing,
         candidate_objective=nothing, min_reduced_eigenvalue=nothing,
@@ -137,10 +138,10 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     r = length(J)
     k = length(K)
     A = part.A
-    if r > dense_limit
+    if r > max_basic_size
         diag["basic_size"] = r
         return out(:indeterminate,
-            "the basic block exceeds dense_limit=$dense_limit (sparse verification is not implemented yet)";
+            "the basic block ($r) exceeds max_basic_size=$max_basic_size";
             candidate_objective=fstar, diagnostics=diag)
     end
     # Independent rows of A[:, J]: the leading columns of a QR of its transpose.
@@ -157,7 +158,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
               for q in 1:size(AJ, 2)]
         AJt = SparseArrays.sparse((AJ * SparseArrays.spdiagm(0 => cs))')
-        Fr = LinearAlgebra.qr(AJt; ordering=SparseArrays.SPQR.ORDERING_FIXED)
+        Fr = LinearAlgebra.qr(AJt)   # fill-reducing ordering; no preference needed
         LinearAlgebra.rank(Fr) == r || return out(:indeterminate,
             "the proposed basic columns are numerically dependent";
             candidate_objective=fstar, diagnostics=diag)
@@ -166,52 +167,62 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         sort(perm[[minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, q)]) for q in 1:r]])
     end
     diag["omitted_equality_rows"] = size(A, 1) - length(rowsel)
-    B = Matrix(A[rowsel, J])
-    N = Matrix(A[rowsel, K])
+    Bs = A[rowsel, J]
+    Ns = A[rowsel, K]
     bI = part.b[rowsel]
     AI = A[rowsel, :]
+    dense = r <= dense_limit
+    diag["elimination"] = dense ? "dense" : "sparse"
 
     x0 = copy(x)
-    invB = nothing
-    Binv2 = 0.0
     T = zeros(r, k)
+    # Per-coordinate radius of w over the box (the anchor keeps the
+    # candidate's nonbasic part).
+    ρw = [max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])) for j in K] .*
+         (1 + _gamma(2))
+    Rw = LinearAlgebra.norm(ρw) * (1 + _gamma(k + 2))
+    u = zeros(r)          # componentwise bound on |ẽ_J|
     if r > 0
-        Bf = LinearAlgebra.lu(B; check=false)
+        Bf = dense ? LinearAlgebra.lu(Matrix(Bs); check=false) :
+                     LinearAlgebra.lu(Bs; check=false)
         LinearAlgebra.issuccess(Bf) || return out(:indeterminate,
             "the basic block is singular"; candidate_objective=fstar, diagnostics=diag)
-        T = Bf \ N
-        x0[J] .+= Bf \ (bI - AI * x)          # anchor on the retained rows
-        # ‖B⁻¹‖ from an approximate inverse C: ‖I − CB‖ < 1 ⇒
-        # ‖B⁻¹‖ ≤ ‖C‖ / (1 − ‖I − CB‖), in the 1- and ∞-norms.
-        C = inv(Bf)
-        absCB = abs.(C) * abs.(B)
-        Rres = LinearAlgebra.I - C * B
-        g = _gamma(r + 1)
-        ρ∞ = LinearAlgebra.opnorm(Rres, Inf) + g * LinearAlgebra.opnorm(absCB, Inf)
-        ρ1 = LinearAlgebra.opnorm(Rres, 1) + g * LinearAlgebra.opnorm(absCB, 1)
-        if !(ρ∞ < 1 && ρ1 < 1)
-            diag["inverse_residual"] = max(ρ∞, ρ1)
-            return out(:indeterminate,
+        T = Bf \ Matrix(Ns)
+        # Anchor on the retained rows (two correction steps).
+        for _ in 1:2
+            x0[J] .+= Bf \ (bI - AI * x0)
+        end
+        # |rhs| of B ẽ_J = r₀ + (BT − N)w, componentwise, with rounding allowance.
+        nzrow(M) = (c = zeros(Int, size(M, 1)); for i in SparseArrays.rowvals(M); c[i] += 1; end; c)
+        r0 = bI - AI * x0
+        r0b = abs.(r0) + _gamma.(nzrow(AI) .+ 2) .* (abs.(bI) + abs.(AI) * abs.(x0))
+        D = Bs * T - Ns
+        Dabs = abs.(D) + _gamma.(nzrow(Bs) .+ 1) .* (abs.(Bs) * abs.(T) + abs.(Ns))
+        sb = (r0b + Dabs * ρw) .* (1 + _gamma(k + 2))
+        if dense
+            # Approximate inverse C, R = I − CB, ‖R‖∞ < 1: ẽ = C rhs + R ẽ, so
+            # |ẽ| ≤ |C||rhs| + |R|𝟙 · ‖|C||rhs|‖∞ / (1 − ‖R‖∞).
+            B = Matrix(Bs)
+            C = inv(Bf)
+            g = _gamma(r + 1)
+            absR = abs.(LinearAlgebra.I - C * B) .+ g .* (abs.(C) * abs.(B))
+            ρ∞ = maximum(sum(absR; dims=2))
+            diag["inverse_residual"] = ρ∞
+            ρ∞ < 1 || return out(:indeterminate,
                 "the basic block failed the approximate-inverse test (‖I − CB‖ ≥ 1)";
                 candidate_objective=fstar, diagnostics=diag)
+            Cs = (abs.(C) * sb) .* (1 + g)
+            u = Cs + vec(sum(absR; dims=2)) .* (maximum(Cs) / (1 - ρ∞))
+        else
+            eb = _gb_sparse_error_bound(Bs, Bf, sb)
+            diag["inverse_residual"] = eb.residual
+            eb.u === nothing && return out(:indeterminate,
+                "the sparse basic block failed its error-bound test ($(eb.reason))";
+                candidate_objective=fstar, diagnostics=diag)
+            u = eb.u
         end
-        n∞ = LinearAlgebra.opnorm(C, Inf) * (1 + g) / (1 - ρ∞)
-        n1 = LinearAlgebra.opnorm(C, 1) * (1 + g) / (1 - ρ1)
-        Binv2 = sqrt(n∞ * n1)
-        diag["inverse_residual"] = max(ρ∞, ρ1)
     end
-
-    # Radius of w over the box (anchor's nonbasic part is the candidate's).
-    Rw = sqrt(sum((max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])))^2 for j in K;
-                  init=0.0)) * (1 + _gamma(k + 2))
-    # ‖r₀‖ and ‖BT − N‖ with rounding allowance.
-    r0 = bI - AI * x0
-    r0err = _gamma(n + 2) .* (abs.(bI) + abs.(AI) * abs.(x0))
-    nr0 = LinearAlgebra.norm(abs.(r0) + r0err) * (1 + _gamma(r + 1))
-    D = B * T - N
-    Derr = _gamma(r + 1) * (abs.(B) * abs.(T) + abs.(N))
-    nD = LinearAlgebra.norm(abs.(D) + Derr) * (1 + _gamma(r * k + 1))  # Frobenius ≥ 2-norm
-    E = r == 0 ? 0.0 : Binv2 * (nr0 + nD * Rw) * (1 + _gamma(4))
+    E = LinearAlgebra.norm(u) * (1 + _gamma(r + 1))
 
     # ── Lagrangian at the anchor ───────────────────────────────────────────
     ax0 = abs.(x0)
@@ -233,14 +244,25 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     Zg = Z' * g
     nZg = LinearAlgebra.norm(abs.(Zg) + absZ' * gerr + _gamma(n + 1) * (absZ' * abs.(g))) *
           (1 + _gamma(k + 1))
-    ngJ = LinearAlgebra.norm(abs.(g[J]) + gerr[J]) * (1 + _gamma(r + 1))
     HZ = H * Z
     M = Z' * HZ
     M = (M + M') / 2
     absH = abs.(H)
     # λ_min(exact ZᵀHZ) ≥ λ_min(computed) − ‖rounding of M‖ − eigensolver error.
     Merr = absZ' * ((Herr + _gamma(nnzrow + n + 2) * absH) * absZ)
-    λc = k == 0 ? 0.0 : LinearAlgebra.eigmin(LinearAlgebra.Symmetric(M))
+    λc = 0.0
+    if k > 0
+        ev = LinearAlgebra.eigen(LinearAlgebra.Symmetric(M), 1:1)
+        λc = ev.values[1]
+        if λc < 0
+            # Where the negative curvature lives: largest entries of Z v.
+            dirv = Z * ev.vectors[:, 1]
+            top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
+            diag["negative_curvature_direction"] =
+                [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j])
+                 for j in top]
+        end
+    end
     normM = k == 0 ? 0.0 : LinearAlgebra.opnorm(M, 1)
     εM = LinearAlgebra.norm(Merr) + 10 * max(k, 1) * eps() * normM
     λ = λc - εM
@@ -255,7 +277,12 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     else
         -G * Rw + 0.5 * λ * Rw^2
     end
-    affine_err = ngJ * E + nHZ * Rw * E + 0.5 * nH * E^2
+    # Loss from ẽ: |g_Jᵀẽ| + |wᵀZᵀHẽ| + ½|ẽᵀHẽ|, componentwise where cheaper.
+    HJ = (absH + Herr)[:, J]
+    t1 = LinearAlgebra.dot(abs.(g[J]) + gerr[J], u)
+    t2 = min(nHZ * Rw * E, LinearAlgebra.dot(ρw, absZ' * (HJ * u)))
+    t3 = 0.5 * min(nH * E^2, LinearAlgebra.dot(u, HJ[J, :] * u))
+    affine_err = (t1 + t2 + t3) * (1 + _gamma(n + 4))
     terms = Dict{String,Float64}(
         "lagrangian_at_anchor" => L0,
         "anchor_rounding" => L0err,
@@ -290,7 +317,7 @@ function _gb_max_violation(snap::_QcqpSnapshot)
         v = r.value === nothing ? _poly_value(r.poly, x) : r.value
         viol = max(r.lo - v, v - r.hi, 0.0)
         viol == 0 && continue
-        scale = LinearAlgebra.norm(r.poly.a) + LinearAlgebra.norm(_poly_hessian(r.poly) * x)
+        scale = _poly_gradient_norm(r.poly, x)
         nv = scale > 0 ? viol / scale : viol
         nv > worst && (worst = nv; wid = r.id)
     end
@@ -301,6 +328,7 @@ end
 
 function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
         multipliers=:solver, dense_limit::Int=4000,
+        max_basic_size::Int=typemax(Int),
         negative_curvature_tolerance::Float64=1e-9)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "bound_opf_global_optimum needs a finalized context: call enforce_kcl!(ctx) " *
@@ -311,7 +339,8 @@ function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
     t1 = time()
     box = _qcqp_box(snap)
     t_box = time() - t1
-    res = _qcqp_lower_bound(snap; box=box, multipliers=multipliers, dense_limit=dense_limit)
+    res = _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
+                            dense_limit=dense_limit, max_basic_size=max_basic_size)
     model = ctx.model
     findings = BMOPFTools.Finding[]
     if res.status == :inapplicable
@@ -370,4 +399,46 @@ function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
         res.terms, diagnostics, findings, provenance,
         Dict{String,Float64}("snapshot" => t_snap, "box" => t_box,
                              "bound" => res.seconds, "total" => time() - t0))
+end
+
+# Componentwise bound on |e| for B e = rhs with |rhs| ≤ s, from a sparse LU
+# (UMFPACK: (Rs .* B)[p, q] = L U up to the factor residual Δ). For a
+# triangular F, |F⁻¹| ≤ M(F)⁻¹ entrywise with M the comparison matrix (Higham,
+# Thm 8.12), so |(LU)⁻¹ v| ≤ M(U)⁻¹ M(L)⁻¹ |v|, computed by substitution on
+# nonnegative data (no cancellation). With e' = e[q] and v = (Rs .* rhs)[p]:
+# LU e' = v + Δ e', so |e'| ≤ w + ρ‖e'‖∞𝟙 with w = M(U)⁻¹M(L)⁻¹|v| and
+# ρ = ‖M(U)⁻¹M(L)⁻¹|Δ|𝟙‖∞ < 1, hence |e'| ≤ w + ρ‖w‖∞/(1 − ρ)·𝟙.
+function _gb_sparse_error_bound(Bs, F, s::Vector{Float64})
+    L = SparseArrays.sparse(F.L)
+    U = SparseArrays.sparse(F.U)
+    ML = _comparison(L)
+    MU = _comparison(U)
+    (ML === nothing || MU === nothing) && return (u=nothing, residual=Inf,
+        reason="zero pivot in a factor")
+    solve(v) = (LinearAlgebra.UpperTriangular(MU) \ (LinearAlgebra.LowerTriangular(ML) \ v)) .*
+               (1 + _gamma(2 * size(L, 1) + 4))
+    Bp = (F.Rs .* Bs)[F.p, F.q]
+    nzr = zeros(Int, size(L, 1))
+    for i in SparseArrays.rowvals(L); nzr[i] += 1; end
+    Δb = vec(sum(abs.(Bp - L * U); dims=2)) .+
+         _gamma(maximum(nzr; init=0) + 2) .* vec(sum(abs.(L) * abs.(U) + abs.(Bp); dims=2))
+    ρ = maximum(solve(Δb); init=0.0)
+    (isfinite(ρ) && ρ < 1) || return (u=nothing, residual=ρ,
+        reason="factor residual bound ≥ 1")
+    w = solve((abs.(F.Rs) .* s)[F.p])
+    all(isfinite, w) || return (u=nothing, residual=ρ, reason="comparison bound overflowed")
+    up = w .+ (ρ * maximum(w; init=0.0) / (1 - ρ))
+    u = similar(up)
+    u[F.q] = up
+    return (u=u, residual=ρ, reason="")
+end
+
+function _comparison(Tm)
+    Mc = -abs.(Tm)
+    for i in 1:size(Tm, 1)
+        d = abs(Tm[i, i])
+        d == 0 && return nothing
+        Mc[i, i] = d
+    end
+    return Mc
 end

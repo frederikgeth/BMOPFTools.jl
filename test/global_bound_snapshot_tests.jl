@@ -312,3 +312,20 @@ end
     @test isinf(box.hi[_gb_idx(snap, cr)])
     @test box.sos[:coil_no_voltage_floor] >= 1
 end
+
+@testset "Global bound snapshot: memory scales with row terms" begin
+    # A row's quadratic part is stored as its own triplets. An n×n sparse
+    # matrix per row would cost n + 1 column pointers each: here
+    # 4000 rows × 20001 × 8 bytes ≈ 640 MB, against a few MB in triplets.
+    n = 20_000
+    m = Model()
+    @variable(m, x[1:n])
+    for i in 1:4000
+        @constraint(m, x[i]^2 + x[i+1]^2 <= 1)
+    end
+    @objective(m, Min, x[1])
+    snap = _GBX._qcqp_snapshot(m)
+    # Bound from the content: 4000 rows of 2 monomials and a few hundred bytes
+    # of identity each, far below one n-length pointer array per row.
+    @test Base.summarysize(snap.rows) < 4000 * 8 * (n + 1) ÷ 20
+end

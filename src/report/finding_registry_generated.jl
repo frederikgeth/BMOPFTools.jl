@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "3095375c0bdd13a44077ed50651bc8dee62ceffb46041a2ba1466f10de8c2ba0"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "39d102e454f7898b0349ba083ce2c552a7e403c9db677b3ee311b6eb28f6842d"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3204,7 +3204,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `dense_limit`; the result is `indeterminate`.",
+        meaning="The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `max_basic_size`; the result is `indeterminate`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
