@@ -38,6 +38,26 @@ Initial General release candidate. Registration has not yet been requested.
   operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
   masters whose power split the DC network leaves open. Code that matched the
   two retired codes must match the new ones.
+- `analyze` is much faster on networks with many transformers. Whole-network
+  indices (terminal roles, connection records, source phase relations, the
+  downstream-load graph) were rebuilt once per transformer, winding or zone.
+  They are now built once per run in a task-local memo that `analyze` opens.
+  Per-zone and per-island rescans in the earthing-zone, diversity,
+  unloaded-phase and feeder-reach checks are now single passes, and the
+  downstream load of a transformer with a parallel supply path reuses a
+  cached component total. Findings and results are unchanged. On the 22k-bus,
+  7.8k-transformer Texas7k substation, `analyze` takes 18 s instead of 18 min.
+  On synthetic feeders, doubling the network doubles each pass's allocation
+  and the downstream-load work (`test/profiler_scaling_tests.jl` guards
+  both). Two terms are still superlinear in the worst case: the feeder-reach
+  boundary search is quadratic in the number of zones, and the parallel-path
+  downstream load rescans a component once per distinct from bus that itself
+  carries load. A record in `_meta.powerio_source_semantics` that is not an
+  object is now skipped by both the analysis and the direct
+  `transformer_phase_relation` lookup; a malformed record before the match
+  previously made the direct lookup throw. `scripts/bench/profile_scaling.jl`
+  times cases and checks two runs for identical findings and results.
+
 - IBR Volt-Watt inputs (#524): the integrity check reports a device whose
   active Volt-Watt law selects a base it does not declare (`s_max` for
   `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;
