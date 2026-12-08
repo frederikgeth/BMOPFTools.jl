@@ -14,6 +14,7 @@ Initial General release candidate. Registration has not yet been requested.
   previous ones to floating-point rounding (relative 1e-12), because ratios
   are multiplied along a different path. 8,001 zones now take 0.5 s
   instead of 22 s.
+
 - Analysis responses from `execute_analysis`, the CLI (`analyze-case`) and
   the MCP `bmopf_analyze` tool are bounded. Every array, and every object
   with more than `max_list_items` keys (default 100), keeps its first
