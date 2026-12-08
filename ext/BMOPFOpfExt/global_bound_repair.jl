@@ -64,8 +64,8 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
         for r in snap.rows
             v = _poly_value(r.poly, x)
             g = filter(kv -> !pinned[kv[1]], _poly_gradient(r.poly, x))
-            s = sqrt(sum(abs2, values(g); init=0.0))
-            s > 0 || continue            # only pinned variables: nothing to move
+            s = _scaled_norm(values(g))
+            (s > 0 && isfinite(s)) || continue   # only pinned variables: nothing to move
             t = if r.lo == r.hi
                 r.lo
             else

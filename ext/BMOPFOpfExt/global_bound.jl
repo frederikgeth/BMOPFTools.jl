@@ -101,19 +101,31 @@ function _pinned(snap)
     return pinned
 end
 
+# Euclidean norm that neither overflows nor underflows in the squares: the
+# entries are divided by the largest magnitude first (‖g‖ = m·‖g/m‖).
+function _scaled_norm(vals)
+    m = 0.0
+    for v in vals
+        m = max(m, abs(v))
+    end
+    (m == 0 || !isfinite(m)) && return m
+    return m * sqrt(sum((v / m)^2 for v in vals))
+end
+
 """
 Scale that turns a row violation into a normalized one: the norm of the row's
 gradient over the variables that are not pinned by a fixing row. A pinned
 variable cannot move to repair the row, so a large coefficient on it (a
 grounding admittance on a neutral fixed at zero, say) must not make a real
 violation look small. A row whose variables are all pinned (a fixing row
-itself) uses its full gradient.
+itself) uses its full gradient. The norm is scaled (`_scaled_norm`), so the
+row a·x ≥ a has the same scale-free violation at a = 1e200 and a = 1e-200.
 """
 function _violation_scale(p::_QcqpPoly, x::AbstractVector, pinned::AbstractVector{Bool})
     g = _poly_gradient(p, x)
-    free = sum((v^2 for (j, v) in g if !pinned[j]); init=0.0)
-    free > 0 && return sqrt(free)
-    return sqrt(sum(abs2, values(g); init=0.0))
+    free = _scaled_norm(v for (j, v) in g if !pinned[j])
+    free > 0 && return free
+    return _scaled_norm(values(g))
 end
 
 # Absolute error a rounded product or quotient can add through underflow (the

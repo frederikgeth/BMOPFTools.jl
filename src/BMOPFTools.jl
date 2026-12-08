@@ -3079,7 +3079,8 @@ The witness is the solver's candidate (`witness=nothing`) or a point you
 supply: a vector over `JuMP.all_variables(opf_model(ctx))`, or a dictionary
 from variables (or their names) to values, with unnamed variables taken from
 the candidate (refused when the model has no solution). A name that several
-variables share is refused; key those entries by the variables. The point the
+variables share is refused; key those entries by the variables. Giving the
+same variable twice (by name and by reference) is refused too. The point the
 report is about is returned in the result's `point`.
 
 Every stored row and the objective are evaluated at the witness in exact
@@ -3111,7 +3112,8 @@ what it reached, as a diagnostic.
 (`method = :verified`, passed through `kwargs`), `:closed_estimate` when the
 lower bound is an estimate, `:open` otherwise. An exactly feasible witness
 below the lower bound, by any amount, raises
-`E.GLOBAL.CROSSED_BOUNDS` and the status `:indeterminate`: an estimate is then
+`E.GLOBAL.CROSSED_BOUNDS` (decided on the witness's exact objective, not on
+the rounded-up `upper_bound`) and the status `:indeterminate`: an estimate is then
 wrong for the model, and a verified bound would be an internal inconsistency.
 An exactly feasible witness of a model the lower bound reported infeasible
 raises `E.GLOBAL.INFEASIBILITY_CONTRADICTED`, with the same status.

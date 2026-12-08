@@ -27,17 +27,18 @@ function _gb_witness_point(snap::_QcqpSnapshot, witness)
     if witness isa AbstractVector
         length(witness) == n || throw(ArgumentError(
             "witness vector must have one entry per model variable ($n)"))
-        return Float64.(witness), :supplied
+        # Materialized: a sparse or lazy vector is checked as the dense point.
+        return collect(Float64, witness), :supplied
     elseif witness isa AbstractDict
-        snap.primal === nothing && length(witness) < n && throw(ArgumentError(
-            "the model has no solution to fill unnamed variables from: a witness " *
-            "dictionary must then name every variable ($n), or pass a vector"))
-        x = copy(something(snap.primal, zeros(n)))
         # A name shared by several variables is ambiguous: 0 marks it.
         byname = Dict{String,Int}()
         for i in 1:n
             byname[snap.names[i]] = haskey(byname, snap.names[i]) ? 0 : i
         end
+        # Keys are resolved to variable indices first, so that coverage is
+        # counted over distinct variables and a variable named twice (by name
+        # and by reference, say) cannot stand in for one that is missing.
+        given = Dict{Int,Float64}()
         for (k, v) in witness
             if !(k isa JuMP.VariableRef) && get(byname, String(k), -1) == 0
                 throw(ArgumentError("witness names $(repr(k)), which several variables " *
@@ -45,7 +46,17 @@ function _gb_witness_point(snap::_QcqpSnapshot, witness)
             end
             i = k isa JuMP.VariableRef ? get(snap.index, k, 0) : get(byname, String(k), 0)
             i == 0 && throw(ArgumentError("witness names an unknown variable: $(repr(k))"))
-            x[i] = Float64(v)
+            haskey(given, i) && throw(ArgumentError(
+                "witness gives the variable $(repr(snap.names[i])) more than once"))
+            given[i] = Float64(v)
+        end
+        snap.primal === nothing && length(given) < n && throw(ArgumentError(
+            "the model has no solution to fill unnamed variables from: a witness " *
+            "dictionary must then give every variable ($n; $(length(given)) given), " *
+            "or pass a vector"))
+        x = snap.primal === nothing ? Vector{Float64}(undef, n) : copy(snap.primal)
+        for (i, v) in given
+            x[i] = v
         end
         return x, :supplied
     end
@@ -55,7 +66,9 @@ end
 """
     _qcqp_witness_check(snap, x) -> NamedTuple
 
-Exact objective and normalized row violations at the point `x`.
+Exact objective and normalized row violations at the point `x`. `objective` is
+the exact value rounded up, for reporting; `objective_exact` is the rational
+itself, for decisions.
 """
 function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     # `checked` is the only acceptance signal: a point that could not be
@@ -63,7 +76,7 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     nonfinite = count(!isfinite, x)
     nonfinite == 0 || return (objective=nothing, max_violation=Inf, row="",
                               violations=nothing, checked=false,
-                              nonfinite_coordinates=nonfinite)
+                              nonfinite_coordinates=nonfinite, objective_exact=nothing)
     Rq = Rational{BigInt}
     pinned = _pinned(snap)
     worst = 0.0
@@ -84,25 +97,30 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
         viol == 0 && continue
         nviol += 1
         scale = _violation_scale(r.poly, x, pinned)
-        nv = _float_up(viol)
-        nv = scale > 0 ? nextfloat(nv / scale) : nv
+        # The quotient is formed exactly, so a violation or a scale near the
+        # ends of the Float64 range cannot overflow or vanish before dividing.
+        nv = (scale > 0 && isfinite(scale)) ? nextfloat(_float_up(viol / Rq(scale))) :
+                                              _float_up(viol)
         nv > worst && (worst = nv; wid = r.id)
     end
-    obj = snap.objective === nothing ? nothing :
-          _float_up(_exact_poly_value(snap.objective, x))
+    objq = snap.objective === nothing ? nothing : _exact_poly_value(snap.objective, x)
+    obj = objq === nothing ? nothing : _float_up(objq)
     return (objective=obj, max_violation=worst, row=wid, violations=nviol,
-            checked=true, nonfinite_coordinates=0)
+            checked=true, nonfinite_coordinates=0, objective_exact=objq)
 end
 
 """
-    _gb_bracket_close(lb, ub, rigor, bound_status, gap_atol, gap_rtol)
-        -> (status, gap, tolerance, findings)
+    _gb_bracket_close(lb, ub, rigor, bound_status, gap_atol, gap_rtol;
+                      ub_exact=nothing) -> (status, gap, tolerance, findings)
 
 Bracket status from a lower bound and an upper bound from an exactly feasible
 witness (either may be `nothing`). `:closed` needs a verified lower bound;
 with an estimate the bracket closes as `:closed_estimate`. An upper bound
 below the lower bound is an inconsistency, however small the crossing: the
-gap tolerance applies only to ordered endpoints. So is an exactly feasible
+gap tolerance applies only to ordered endpoints. The crossing is decided on
+`ub_exact`, the witness's exact objective, where it is given: `ub` is that
+value rounded up, and the rounding could lift a crossed objective onto the
+lower bound. So is an exactly feasible
 witness of a model the lower bound reported infeasible.
 """
 function _gb_check_gap_tolerances(gap_atol::Float64, gap_rtol::Float64)
@@ -112,7 +130,8 @@ function _gb_check_gap_tolerances(gap_atol::Float64, gap_rtol::Float64)
 end
 
 function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
-                           gap_atol::Float64, gap_rtol::Float64)
+                           gap_atol::Float64, gap_rtol::Float64;
+                           ub_exact::Union{Rational{BigInt},Nothing}=nothing)
     _gb_check_gap_tolerances(gap_atol, gap_rtol)
     findings = BMOPFTools.Finding[]
     status = bound_status == :bounded ? :open : bound_status
@@ -131,13 +150,14 @@ function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
     (lb === nothing || ub === nothing) && return status, nothing, nothing, findings
     (isfinite(lb) && isfinite(ub)) || return status, nothing, nothing, findings
     # Decide on the exact binary-rational values; round only what is reported
-    # (the gap up, the tolerance down).
+    # (the gap up, the tolerance down). The gap uses the rounded-up endpoint,
+    # which can only widen it; the crossing test below uses the exact objective.
     Rq = Rational{BigInt}
     gapq = Rq(ub) - Rq(lb)
     tolq = max(Rq(gap_atol), Rq(gap_rtol) * abs(Rq(ub)))
     gap = _float_up(gapq)
     tol = _float_down(tolq)
-    if gapq < 0
+    if something(ub_exact, Rq(ub)) < Rq(lb)
         # Crossed endpoints are never a closure. A verified lower bound and the
         # objective of an exactly feasible point are both outward-rounded, so
         # they cannot cross; an estimate that crosses is wrong.
@@ -255,7 +275,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
 
     lb = bound.lower_bound
     status, gap, tol, closing = _gb_bracket_close(lb, ub, bound.rigor, bound.status,
-                                                  gap_atol, gap_rtol)
+        gap_atol, gap_rtol; ub_exact=witness_exact ? wc.objective_exact : nothing)
     append!(findings, closing)
     append!(findings, bound.findings)
     witness_info = Dict{String,Any}(

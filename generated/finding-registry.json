@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "d7ecd0dda8bb5f6b93f45d1b10b1e8e254b7fbb8d4d4a6a0c6064a5c73bffa1a"
+    "sha256": "8b388f6f22d3657286f25cdbebed9a4da98eb6449e2c80f5e313c4f979ef6803"
   },
   "finding_count": 427,
   "findings": [
@@ -3718,7 +3718,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The objective of an exactly feasible witness lies below the lower bound, by any amount (the gap tolerance applies only to ordered bounds). With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
+      "meaning": "The objective of an exactly feasible witness lies below the lower bound, by any amount (the gap tolerance applies only to ordered bounds). The comparison uses the witness's exact objective, not the reported upper bound, which is that value rounded up. With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
       "contract_id": null,
       "knowledge_ids": []
     },

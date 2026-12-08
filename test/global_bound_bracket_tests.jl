@@ -6,7 +6,7 @@
 # derived by hand.
 
 using JuMP
-using SparseArrays: nonzeroinds
+using SparseArrays: nonzeroinds, sparsevec
 
 const _GBB = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 
@@ -43,6 +43,58 @@ const GBB_NEAR_FEASIBLE = 1e-8
     snap = _GBB._qcqp_snapshot(m)
     wc = _GBB._qcqp_witness_check(snap, [3.0])
     @test Rational{BigInt}(wc.objective) >= 3 * Rational{BigInt}(0.1)
+end
+
+# Relative slack on a normalized violation whose exact value is 1: the gradient
+# norm is one rounded Float64 operation chain (a few ulps) and the quotient is
+# rounded up once more.
+const GBB_NORM_ROUNDING = 8 * eps(Float64)
+
+@testset "Global bracket: the normalized violation is scale-free at extreme scales" begin
+    # a·x ≥ a at x = 0: violation a, gradient a, normalized violation exactly 1
+    # for every a > 0 (by hand). Squaring 1e200 overflows and squaring 1e-200
+    # underflows, which used to report 5e-324 and 1e-200 (review).
+    for a in (1.0, 1e200, 1e-200)
+        m = Model()
+        @variable(m, 0 <= x <= 1)
+        @constraint(m, a * x >= a)
+        @objective(m, Min, x)
+        snap = _GBB._qcqp_snapshot(m)
+        wc = _GBB._qcqp_witness_check(snap, [0.0])
+        @test wc.violations == 1
+        @test 1.0 <= wc.max_violation <= 1.0 + GBB_NORM_ROUNDING
+        # The Float64 measure the repair stops on agrees.
+        @test 1.0 - GBB_NORM_ROUNDING <= _GBB._gb_float_violation(snap, [0.0]) <=
+              1.0 + GBB_NORM_ROUNDING
+    end
+    # Closed form of the scaled norm: ‖(3a, 4a)‖ = 5a at both ends of the range.
+    for a in (1.0, 1e200, 1e-200)
+        @test isapprox(_GBB._scaled_norm((3a, 4a)), 5a; rtol=GBB_NORM_ROUNDING)
+    end
+    @test _GBB._scaled_norm(Float64[]) == 0.0      # empty: zero by construction
+end
+
+@testset "Global bracket: rounding up cannot hide a crossed witness (review)" begin
+    # min 1 − 2⁻⁵⁵x with x fixed at 1: the exact objective 1 − 2⁻⁵⁵ is not a
+    # Float64, and it rounds up to 1.0. Against a lower bound of 1.0 the exact
+    # value is crossed, although the reported endpoint equals the bound.
+    m = Model()
+    @variable(m, 1 <= x <= 1)
+    @objective(m, Min, 1 - 2.0^-55 * x)
+    snap = _GBB._qcqp_snapshot(m)
+    wc = _GBB._qcqp_witness_check(snap, [1.0])
+    @test wc.violations == 0
+    @test wc.objective == 1.0                                  # rounded up, by hand
+    @test wc.objective_exact == 1 - big(1) // big(2)^55        # the exact rational
+    for rigor in (:verified, :estimate)
+        st, _, _, f = _GBB._gb_bracket_close(1.0, wc.objective, rigor, :bounded, 0.0, 0.0;
+                                             ub_exact=wc.objective_exact)
+        @test st == :indeterminate && only(f).code == "E.GLOBAL.CROSSED_BOUNDS"
+        # An objective that equals the bound exactly still closes.
+        st, _, _, f = _GBB._gb_bracket_close(1.0, 1.0, rigor, :bounded, 0.0, 0.0;
+                                             ub_exact=big(1) // 1)
+        @test st == (rigor == :verified ? :closed : :closed_estimate) && isempty(f)
+    end
 end
 
 const GBB_GUROBI = Dict("radial3_vmax.json" => -6.766187230199,
@@ -336,6 +388,36 @@ end
     @test rep.success
     @test rep.x[ix] == 0.0          # a fixing row's value, a sentinel
     @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_NEAR_FEASIBLE
+end
+
+@testset "Global bracket: witness input is resolved to distinct variables" begin
+    # Unsolved model: nothing can fill a missing coordinate. One variable named
+    # twice (by name and by reference) gives n keys but only n − 1 distinct
+    # variables; that used to pass the coverage check and fill the missing
+    # coordinate with zero (review).
+    net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "radial3_vmax.json"))
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer)
+    enforce_kcl!(ctx)
+    vars = all_variables(opf_model(ctx))
+    twice = variable_by_name(opf_model(ctx), "vr_b3_1")
+    omitted = first(v for v in vars if v != twice)
+    w = Dict{Any,Float64}(v => 0.0 for v in vars if v != omitted)
+    w["vr_b3_1"] = 0.0
+    @test length(w) == length(vars)
+    @test_throws ArgumentError BMOPFTools.assess_opf_global_optimality(ctx; witness=w)
+    # On a solved model the same variable given twice is refused as well.
+    solved = _gbb_zero_load_ctx()
+    t = variable_by_name(opf_model(solved), "vr_b3_1")
+    @test_throws ArgumentError BMOPFTools.assess_opf_global_optimality(solved;
+        witness=Dict{Any,Float64}(t => 1.0, "vr_b3_1" => 1.0))
+
+    # A sparse vector is the same point as its dense form.
+    snap, p = _gbb_zero_load_point(solved)
+    dense = BMOPFTools.assess_opf_global_optimality(solved; witness=p)
+    sparse = BMOPFTools.assess_opf_global_optimality(solved; witness=sparsevec(p))
+    @test dense.witness["feasible_exactly"] && sparse.witness["feasible_exactly"]
+    @test sparse.point == p                         # stored unchanged
+    @test sparse.upper_bound == dense.upper_bound   # the same exact evaluation
 end
 
 @testset "Global bracket: partial witness on an unsolved model is refused" begin

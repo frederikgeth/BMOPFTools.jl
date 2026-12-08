@@ -23,8 +23,10 @@ solver:
 - a **lower bound** on the objective of every feasible point, from the local
   solution and its multipliers (weak duality);
 - an **upper bound** from a point that is checked to be feasible;
-- the **bracket** between them. When it closes, the point is globally optimal
-  to the bracket's tolerance.
+- the **bracket** between them. When it closes against a *verified* lower
+  bound (status `:closed`), the point is globally optimal to the bracket's
+  tolerance for the stored model. Closing against a lower-bound estimate
+  (`:closed_estimate`) is evidence, not a proof.
 
 ## Related work
 
