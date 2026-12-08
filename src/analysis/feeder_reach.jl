@@ -319,6 +319,15 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
     cfg = _feeder_length_cfg(config)
     zones = sort(zones; by=minimum) # stable component seeds without mutating the caller
     graph = _reach_graph(net, zones); ports = _reach_boundaries(net, zones, graph.zi)
+    # Loads per zone, counted once rather than rescanning every load per zone.
+    zones_of_bus = Dict{String,Vector{Int}}()
+    for (k, z) in enumerate(zones), b in z
+        push!(get!(() -> Int[], zones_of_bus, b), k)
+    end
+    n_loads_in = zeros(Int, length(zones))
+    for l in values(get(net, "load", Dict())), k in get(zones_of_bus, get(l, "bus", nothing), Int[])
+        n_loads_in[k] += 1
+    end
     summary = Dict{String,Any}[]
     for i in sort!(collect(eachindex(zones)), by=i -> minimum(zones[i]))
         zone = zones[i]; ps = ports[i]
@@ -342,7 +351,7 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
         v = consistent ? minimum(voltages) : nothing
         band = v === nothing ? nothing : _voltage_band(v)
         entry = Dict{String,Any}("zone_anchor" => anchor, "n_buses" => length(zone),
-            "n_loads" => count(l -> get(l, "bus", nothing) in zone, values(get(net, "load", Dict()))),
+            "n_loads" => n_loads_in[i],
             "band" => band, "v_nom" => v, "reach_m" => extent, "anchor_extent_m" => extent,
             "metric_version" => "1", "metric" => "max_shortest_declared_length_to_qualified_boundary",
             "boundary_reach_m" => reach, "status" => status, "reason" => reason,
