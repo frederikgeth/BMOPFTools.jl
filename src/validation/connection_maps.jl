@@ -1,6 +1,9 @@
 # Static connection-map evidence (PSK-000002). Read raw endpoints rather than
 # numeric transformer accessors: validation must retain original winding indices.
-function _connection_records(net)
+# Read-only for callers: the vector is shared across a memoized analysis run.
+_connection_records(net) = _memoized(() -> _connection_records_uncached(net), :connection_records, net)
+
+function _connection_records_uncached(net)
     records = NamedTuple[]
     for kind in ("line", "switch", "transformer")
         collection = get(net, kind, Dict())
