@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- The feeder-length boundary check (`operational.feeder_length`) finds,
+  for each zone and transformer port, whether the far side holds an
+  independent source, in linear time instead of one search per zone. Per-zone
+  voltage potentials and a depth-first cut-vertex decomposition give each
+  zone's answer in time proportional to its degree. Zone groups with
+  inconsistent voltage ratios keep the original search. Qualifications and
+  reasons are unchanged; `source_side_voltage_range` values agree with the
+  previous ones to floating-point rounding (relative 1e-12), because ratios
+  are multiplied along a different path. 8,001 zones now take 0.5 s
+  instead of 22 s.
+
 - Analysis responses from `execute_analysis`, the CLI (`analyze-case`) and
   the MCP `bmopf_analyze` tool are bounded. Every array, and every object
   with more than `max_list_items` keys (default 100), keeps its first
