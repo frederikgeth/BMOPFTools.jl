@@ -10,6 +10,9 @@
 # with t_i the equality value, or the bound moved inside by `margin` times the
 # row's gradient norm (a normalized distance), taking the minimum-norm step
 # Δx = −Jᵀ(JJᵀ + δI)⁻¹ r each time, on rows scaled by their gradient norms.
+# The norm is never formed as one number: rows are divided by their largest
+# gradient entry and then by the norm of the scaled gradient, so a row with
+# coefficients near the end of the Float64 range is projected like any other.
 # Inequalities that are not targeted are free; if a step violates one, the
 # next iteration targets it.
 #
@@ -65,32 +68,38 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
         for r in snap.rows
             v = _poly_value(r.poly, x)
             g = filter(kv -> !pinned[kv[1]], _poly_gradient(r.poly, x))
-            s = _scaled_norm(values(g))
-            (s > 0 && isfinite(s)) || continue   # only pinned variables: nothing to move
+            # The gradient norm is kept factored, gmax·f with f = ‖g/gmax‖, and
+            # every quantity is divided by gmax and then by f: the norm itself
+            # can overflow where the normalized row is representable.
+            gmax = maximum(abs, values(g); init=0.0)
+            (gmax > 0 && isfinite(gmax)) || continue   # nothing to move at first order
+            f = sqrt(sum((a / gmax)^2 for a in values(g)))
+            # Normalized distance from the row's value to a side.
+            dist(side) = (side / gmax - v / gmax) / f
             t = if r.lo == r.hi
-                r.lo
+                dist(r.lo)
             else
-                lo_t = isfinite(r.lo) ? r.lo + m_eff * s : -Inf
-                hi_t = isfinite(r.hi) ? r.hi - m_eff * s : Inf
                 # Only violated inequalities are targeted (moved inside by the
-                # margin). Satisfied ones, active or not, are left alone, so
-                # rows that already hold exactly stay exact.
-                if lo_t > hi_t
-                    (isfinite(r.lo) && v < r.lo) || (isfinite(r.hi) && v > r.hi) ?
-                        (r.lo + r.hi) / 2 : continue
-                elseif isfinite(r.lo) && v < r.lo
-                    lo_t
-                elseif isfinite(r.hi) && v > r.hi
-                    hi_t
+                # margin, a normalized distance). Satisfied ones, active or
+                # not, are left alone, so rows that already hold exactly stay
+                # exact.
+                below = isfinite(r.lo) && v < r.lo
+                above = isfinite(r.hi) && v > r.hi
+                (below || above) || continue
+                if isfinite(r.lo) && isfinite(r.hi) && dist(r.hi) - dist(r.lo) < 2 * m_eff
+                    # Too thin for the margin on both sides: aim at the middle.
+                    (dist(r.lo) + dist(r.hi)) / 2
+                elseif below
+                    dist(r.lo) + m_eff
                 else
-                    continue
+                    dist(r.hi) - m_eff
                 end
             end
             m += 1
             for (j, a) in g
-                push!(I, m); push!(J, j); push!(V, a / s)
+                push!(I, m); push!(J, j); push!(V, a / gmax / f)
             end
-            push!(rhs, (t - v) / s)
+            push!(rhs, t)
         end
         m == 0 && break
         Jm = SparseArrays.sparse(I, J, V, m, n)

@@ -67,11 +67,6 @@ const GBB_NORM_ROUNDING = 8 * eps(Float64)
         @test 1.0 - GBB_NORM_ROUNDING <= _GBB._gb_float_violation(snap, [0.0]) <=
               1.0 + GBB_NORM_ROUNDING
     end
-    # Closed form of the scaled norm: ‖(3a, 4a)‖ = 5a at both ends of the range.
-    for a in (1.0, 1e200, 1e-200)
-        @test isapprox(_GBB._scaled_norm((3a, 4a)), 5a; rtol=GBB_NORM_ROUNDING)
-    end
-    @test _GBB._scaled_norm(Float64[]) == 0.0      # empty: zero by construction
 end
 
 @testset "Global bracket: a vanishing free gradient is not normalized (review)" begin
@@ -187,6 +182,43 @@ function _gbb_zero_load_point(ctx)
         m === nothing || (w[i] = src(string(m[1], "_sourcebus_1")))
     end
     return snap, w
+end
+
+# Slack on the objective of a repaired point above the bound it was pulled
+# onto: the default repair margin (1e-9, a normalized distance) times the
+# row's gradient norm in the units of Σx (2 for four unit coefficients), with
+# a factor of five for the rounding of the step.
+const GBB_REPAIR_OVERSHOOT = 1e-8
+
+@testset "Global bracket: the repair projects rows at any scale (review)" begin
+    # a·(x₁+x₂+x₃+x₄) ≥ a with 0 ≤ xᵢ ≤ 1, supplied at x = 0 on top of the
+    # exactly feasible zero-load network point, through the public API. The
+    # row is Σx ≥ 1 for every a > 0, so the minimum-norm projection is
+    # xᵢ = 1/4 (plus the margin) and min Σx has the optimum 1 (by hand). At
+    # a = 1e308 the gradient norm 2e308 overflows; the projection used to skip
+    # the row and leave the witness infeasible.
+    for a in (1.0, 1e308)
+        function hook!(ctx)
+            m = opf_model(ctx)
+            @variable(m, 0 <= xs[i=1:4] <= 1, base_name = "x_scale", start = 0.5)
+            @constraint(m, a * sum(xs) >= a)
+            @objective(m, Min, sum(xs))
+        end
+        ctx = _gbb_zero_load_ctx(; model_hook! = hook!)
+        snap, w = _gbb_zero_load_point(ctx)
+        ix = findall(startswith("x_scale"), snap.names)
+        @test length(ix) == 4
+        w[ix] .= 0.0
+        b0 = BMOPFTools.assess_opf_global_optimality(ctx; witness=w)
+        @test b0.upper_bound === nothing
+        @test 0.5 <= b0.witness["max_normalized_violation"] <= 0.5 * (1 + GBB_NORM_ROUNDING)
+        b = BMOPFTools.assess_opf_global_optimality(ctx; witness=w, repair=true)
+        @test b.witness["kind"] == "repaired_supplied"
+        @test b.witness["feasible_exactly"]
+        @test b.witness["repair"]["accepted"] && b.witness["repair"]["iterations"] == 1
+        @test 1.0 <= b.upper_bound <= 1.0 + GBB_REPAIR_OVERSHOOT
+        @test all(x -> 0.25 <= x <= 0.25 + GBB_REPAIR_OVERSHOOT, b.point[ix])
+    end
 end
 
 @testset "Global bracket: a solver candidate gives diagnostics, not an upper bound" begin

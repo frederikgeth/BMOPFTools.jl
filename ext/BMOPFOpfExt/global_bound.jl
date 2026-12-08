@@ -101,17 +101,6 @@ function _pinned(snap)
     return pinned
 end
 
-# Euclidean norm that neither overflows nor underflows in the squares: the
-# entries are divided by the largest magnitude first (‖g‖ = m·‖g/m‖).
-function _scaled_norm(vals)
-    m = 0.0
-    for v in vals
-        m = max(m, abs(v))
-    end
-    (m == 0 || !isfinite(m)) && return m
-    return m * sqrt(sum((v / m)^2 for v in vals))
-end
-
 """
     _violation_scale(p, x, pinned) -> (m, f, available)
 
