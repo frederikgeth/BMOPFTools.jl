@@ -2,7 +2,16 @@
 # point (issue #590). Internal: no public bound is computed here.
 #
 # The snapshot reads the finalized JuMP model's STORED coefficients and treats
-# them as exact real numbers. Nothing is rescaled, substituted or merged:
+# them as exact real numbers. Nothing is rescaled, substituted or merged. The
+# functions are read from the backend as raw MathOptInterface functions, not
+# through JuMP's expressions: converting to an expression sums repeated terms
+# in Float64 and halves MOI's diagonal quadratic coefficients, and either can
+# round (−2⁵³ − 1 + 2⁵³ loses the −1; half the smallest subnormal is 0).
+# (The backend stores an objective as given, and combines the repeated terms
+# of a constraint function itself when it stores one.)
+# Repeated monomials are combined in exact rational arithmetic; a row or
+# objective whose combined coefficient is not a Float64 is refused
+# (`:inexact_coefficient`), never rounded.
 #
 # - fixed variables stay variables, with their `x == value` row kept as an exact
 #   affine equality (no rounded `coefficient * fixed_value` products);
@@ -187,9 +196,11 @@ _set_bounds(s::MOI.GreaterThan{Float64}) = (s.lower, Inf)
 _set_bounds(s::MOI.LessThan{Float64}) = (-Inf, s.upper)
 _set_bounds(s::MOI.Interval{Float64}) = (s.lower, s.upper)
 
-# Sorted, duplicate-summing sparse vector built with the raw constructor
-# (`sparsevec(I, V, n)` hits an ambiguous `Vector(::Vector{Int})` method under
-# some package combinations in the test environment).
+# Sorted sparse vector built with the raw constructor (`sparsevec(I, V, n)`
+# hits an ambiguous `Vector(::Vector{Int})` method under some package
+# combinations in the test environment). Repeated indices are summed in
+# Float64, so it is for hand-made polynomials only: intake combines repeated
+# terms exactly (`_combine_terms`).
 function _sparse_vector(I::Vector{Int}, V::Vector{Float64}, n::Int)
     p = sortperm(I)
     Is, Vs = Int[], Float64[]
@@ -203,36 +214,95 @@ function _sparse_vector(I::Vector{Int}, V::Vector{Float64}, n::Int)
     return SparseArrays.SparseVector(n, Is, Vs)
 end
 
-function _poly_from(f, index::Dict{JuMP.VariableRef,Int}, n::Int)
-    if f isa JuMP.VariableRef
-        return _QcqpPoly(0.0, _sparse_vector([index[f]], [1.0], n), _QTriplets(n))
-    end
-    aff = f isa JuMP.QuadExpr ? f.aff : f
-    I = Int[]
-    V = Float64[]
-    for (v, c) in aff.terms
-        push!(I, index[v])
-        push!(V, c)
-    end
-    a = _sparse_vector(I, V, n)
-    QI, QJ, QV = Int[], Int[], Float64[]
-    if f isa JuMP.QuadExpr
-        for (pair, c) in f.terms
-            i, j = index[pair.a], index[pair.b]
-            i > j && ((i, j) = (j, i))
-            push!(QI, i)
-            push!(QJ, j)
-            push!(QV, c)
+"""
+    _combine_terms(keys, values, halved) -> (keys, values) or a reason symbol
+
+Combine the stored coefficients of repeated monomials exactly. `halved(k)`
+says that the monomial's coefficient is half the stored one (MOI stores twice
+the coefficient of x_i² on the diagonal). Returns the monomials sorted by key
+with exact-zero results dropped, or `:nonfinite` / `:inexact` when a stored
+coefficient is not finite or a combined coefficient is not a Float64.
+"""
+function _combine_terms(ks::Vector{K}, vs::Vector{Float64}, halved) where {K}
+    all(isfinite, vs) || return :nonfinite
+    acc = Dict{K,Float64}()
+    exact = Dict{K,Rational{BigInt}}()     # monomials that occur more than once
+    for (k, v) in zip(ks, vs)
+        if haskey(exact, k)
+            exact[k] += Rational{BigInt}(v)
+        elseif haskey(acc, k)
+            exact[k] = Rational{BigInt}(pop!(acc, k)) + Rational{BigInt}(v)
+        else
+            acc[k] = v
         end
     end
-    return _QcqpPoly(aff.constant, a, _QTriplets(QI, QJ, QV, n))
+    for (k, q) in exact
+        _exactly_float(q) || return :inexact
+        acc[k] = Float64(q)
+    end
+    out_k = K[]
+    out_v = Float64[]
+    for k in sort!(collect(keys(acc)))
+        v = acc[k]
+        if halved(k)
+            h = v / 2
+            2h == v || return :inexact       # only a subnormal can lose its last bit
+            v = h
+        end
+        v == 0 && continue
+        push!(out_k, k)
+        push!(out_v, v)
+    end
+    return out_k, out_v
 end
 
-function _poly_finite(p::_QcqpPoly)
-    isfinite(p.constant) &&
-        all(isfinite, SparseArrays.nonzeros(p.a)) &&
-        all(isfinite, SparseArrays.nonzeros(p.Q))
+const _QCQP_SCALAR_FUNCTIONS = Union{MOI.VariableIndex,
+    MOI.ScalarAffineFunction{Float64},MOI.ScalarQuadraticFunction{Float64}}
+
+"""
+    _poly_from_moi(f, vidx, n) -> (poly, :ok) or (nothing, reason)
+
+The polynomial of a raw MOI scalar function, with every coefficient exactly
+the stored one. MOI's quadratic part is ½xᵀQx: a diagonal term with
+coefficient c is (c/2)·x_i², an off-diagonal term is c·x_i·x_j.
+"""
+function _poly_from_moi(f, vidx::Dict{MOI.VariableIndex,Int}, n::Int)
+    if f isa MOI.VariableIndex
+        return _QcqpPoly(0.0, SparseArrays.SparseVector(n, [vidx[f]], [1.0]), _QTriplets(n)), :ok
+    end
+    isfinite(f.constant) || return nothing, :nonfinite
+    aff = f isa MOI.ScalarQuadraticFunction ? f.affine_terms : f.terms
+    a = _combine_terms([vidx[t.variable] for t in aff], Float64[t.coefficient for t in aff],
+                       _ -> false)
+    a isa Symbol && return nothing, a
+    Q = _QTriplets(n)
+    if f isa MOI.ScalarQuadraticFunction
+        q = _combine_terms([minmax(vidx[t.variable_1], vidx[t.variable_2]) for t in f.quadratic_terms],
+                           Float64[t.coefficient for t in f.quadratic_terms], k -> k[1] == k[2])
+        q isa Symbol && return nothing, q
+        Q = _QTriplets(first.(q[1]), last.(q[1]), q[2], n)
+    end
+    return _QcqpPoly(f.constant, SparseArrays.SparseVector(n, a[1], a[2]), Q), :ok
 end
+
+# Component polynomials of a raw MOI vector affine function.
+function _polys_from_moi(f::MOI.VectorAffineFunction{Float64}, vidx, n::Int)
+    m = length(f.constants)
+    ks = [Int[] for _ in 1:m]
+    vs = [Float64[] for _ in 1:m]
+    for t in f.terms
+        push!(ks[t.output_index], vidx[t.scalar_term.variable])
+        push!(vs[t.output_index], t.scalar_term.coefficient)
+    end
+    return map(1:m) do i
+        isfinite(f.constants[i]) || return (nothing, :nonfinite)
+        a = _combine_terms(ks[i], vs[i], _ -> false)
+        a isa Symbol && return (nothing, a)
+        (_QcqpPoly(f.constants[i], SparseArrays.SparseVector(n, a[1], a[2]), _QTriplets(n)), :ok)
+    end
+end
+
+_intake_reason(st::Symbol) = st === :inexact ? :inexact_coefficient : :nonfinite_coefficient
 
 """Reverse map from live JuMP objects to their registered semantic keys."""
 function _qcqp_identities(objects)
@@ -310,15 +380,17 @@ function _qcqp_snapshot(model::JuMP.Model;
         end
     end
 
+    # Functions are read raw from the backend (see the file header).
+    backend = JuMP.backend(model)
+    vidx = Dict{MOI.VariableIndex,Int}(JuMP.index(v) => i for (i, v) in enumerate(vars))
     sense = JuMP.objective_sense(model)
     objective = nothing
-    fobj = JuMP.objective_function(model)
+    FT = MOI.get(backend, MOI.ObjectiveFunctionType())
     if sense != MOI.MIN_SENSE
         refuse!("objective", sense == MOI.MAX_SENSE ? :maximization : :feasibility_sense)
-    elseif fobj isa Union{JuMP.VariableRef,JuMP.AffExpr,JuMP.QuadExpr}
-        objective = _poly_from(fobj, index, n)
-        _poly_finite(objective) || (refuse!("objective", :nonfinite_coefficient);
-                                     objective = nothing)
+    elseif FT <: _QCQP_SCALAR_FUNCTIONS
+        objective, st = _poly_from_moi(MOI.get(backend, MOI.ObjectiveFunction{FT}()), vidx, n)
+        objective === nothing && refuse!("objective", _intake_reason(st))
     else
         refuse!("objective", :unsupported_objective)
     end
@@ -344,11 +416,18 @@ function _qcqp_snapshot(model::JuMP.Model;
                 reason == :parameter || refuse!(id, reason)
                 continue
             end
-            obj = JuMP.constraint_object(c)
+            ci = JuMP.index(c)
+            func = MOI.get(backend, MOI.ConstraintFunction(), ci)
+            set = MOI.get(backend, MOI.ConstraintSet(), ci)
             if scalar_ok
-                lo, hi = _set_bounds(obj.set)
-                p = _poly_from(obj.func, index, n)
-                if !(_poly_finite(p) && !isnan(lo) && !isnan(hi))
+                lo, hi = _set_bounds(set)
+                p, st = func isa _QCQP_SCALAR_FUNCTIONS ? _poly_from_moi(func, vidx, n) :
+                                                          (nothing, :nonfinite)
+                if p === nothing
+                    refuse!(id, _intake_reason(st))
+                    continue
+                end
+                if isnan(lo) || isnan(hi)
                     refuse!(id, :nonfinite_coefficient)
                     continue
                 end
@@ -367,10 +446,15 @@ function _qcqp_snapshot(model::JuMP.Model;
                 push!(rows, _QcqpRow(id, kind, c, 0, lo, hi, p, val, y))
             else
                 ys = has_duals ? Float64.(JuMP.dual(c)) : nothing
-                for (m, fm) in enumerate(obj.func)
-                    p = _poly_from(fm, index, n)
+                polys = func isa MOI.VectorAffineFunction{Float64} ?
+                    _polys_from_moi(func, vidx, n) : nothing
+                if polys === nothing
+                    refuse!(id, :unsupported_constraint)
+                    continue
+                end
+                for (m, (p, st)) in enumerate(polys)
                     rid = string(id, "#", m)
-                    _poly_finite(p) || (refuse!(rid, :nonfinite_coefficient); continue)
+                    p === nothing && (refuse!(rid, _intake_reason(st)); continue)
                     val = primal === nothing ? nothing : _poly_value(p, primal)
                     push!(rows, _QcqpRow(rid, :vector_affine, c, m, 0.0, 0.0, p, val,
                                          ys === nothing ? nothing : ys[m]))
