@@ -26,6 +26,13 @@ Initial General release candidate. Registration has not yet been requested.
 - Global lower bounds (#590): the method page "Global lower bounds" explains
   the background and literature, and a tutorial, "Is the local optimum
   global?", works through it.
+- `BMOPFTools.assess_opf_global_optimality(ctx; witness)` (#590, experimental,
+  not exported) adds an upper bound only from a witness that satisfies every
+  stored row exactly (evaluated in rational arithmetic; a repair projection is
+  tried when the witness violates a row), and reports an
+  `OpfOptimalityBracket`: `:closed` with a verified lower bound,
+  `:closed_estimate` with an estimate, `:open` otherwise. Normalized residuals
+  are diagnostics only.
 - Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
   network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
   takes time proportional to the square of the length, so a large network

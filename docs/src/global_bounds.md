@@ -22,10 +22,9 @@ solver:
 
 - a **lower bound** on the objective of every feasible point, from the local
   solution and its multipliers (weak duality);
-- an **upper bound** from a point that is proved feasible, and the **bracket**
-  between the two, which would make the point globally optimal to the
-  bracket's tolerance. These are not part of the package yet; the section
-  [What a lower bound does not prove](@ref global-bounds-limits) says why.
+- an **upper bound** from a point that is checked to be feasible;
+- the **bracket** between them. When it closes, the point is globally optimal
+  to the bracket's tolerance.
 
 ## Background and positioning
 
@@ -211,25 +210,42 @@ reduced Hessian is positive semidefinite, the two agree within the gap
 tolerance. Under negative curvature they differ, and the verified bound is
 the tighter of the two, because of its optimized shift.
 
-## [What a lower bound does not prove](@id global-bounds-limits)
+## Upper bounds and the bracket
 
 A lower bound alone says how much better than the candidate's objective a
 feasible point *could* be. To prove that the candidate *is* good, a feasible
-point with that objective is needed, and the solver's candidate is not one: a
-floating-point point satisfies the equalities only to a residual. The largest
-normalized residual of the candidate is reported in
-`diagnostics["max_candidate_violation"]`.
+point with that objective is needed.
 
-**A small residual is not feasibility.** Small row-by-row residuals do not
-prove that a feasible point is nearby, because rows can conflict jointly. With
+**Only exact feasibility counts.** Small row-by-row residuals do not prove
+that a feasible point is nearby, because rows can conflict jointly. With
 ``-1 \le x \le 0``, ``0 \le y \le 1`` and ``x + 2^{-60} y \ge 2^{-60}``, the
 point ``x = y = 0`` violates the last row by a normalized ``10^{-18}``. Yet
 the only feasible point is ``x = 0, y = 1``, and ``\min y^2`` has optimum 1,
-not 0. An upper bound therefore needs a point that satisfies every row
-exactly, or a proof that a feasible point exists near the candidate: an
-interval Newton or Krawczyk test on the equality system
-([ref. 45](references.md#refs)). That, and the bracket it would close, is
-planned work (issue #590) and is not in the package yet.
+not 0. [`BMOPFTools.assess_opf_global_optimality`](@ref) therefore evaluates
+every stored row at the witness in exact rational arithmetic, and takes the
+witness's objective as an upper bound only if **every** row holds exactly.
+
+A floating-point solver point rarely satisfies equalities exactly, so on real
+OPF models the candidate usually gives no upper bound. Its exactly evaluated
+objective and residuals are then reported as diagnostics, and the bracket is
+`:open`. A witness that violates a row is projected onto the rows by default:
+minimum-norm Gauss–Newton steps, with fixed variables held. The projection is
+used only if it is exactly feasible. Proving that a feasible point exists near
+the candidate is the planned next milestone: an interval Newton or Krawczyk
+test on the equality system ([ref. 45](references.md#refs)).
+
+The closure decision compares the exact binary-rational values of the two
+bounds and of the tolerance. The reported `gap` and `tolerance` are rounded up
+and down, for display. A witness with non-finite coordinates is never
+accepted.
+
+| bracket status | meaning |
+|---|---|
+| `:closed` | verified lower bound and an exactly feasible witness within the tolerance: the witness is globally optimal to the tolerance for the stored model |
+| `:closed_estimate` | the same with the lower-bound estimate |
+| `:open` | no upper bound, or a gap above the tolerance |
+| `:infeasible` | the stored model is proved to have no feasible point |
+| `:indeterminate`, `:inapplicable` | as for the lower bound; also for crossed bounds (`E.GLOBAL.CROSSED_BOUNDS`) |
 
 ## Reading the result
 
@@ -299,10 +315,15 @@ too large, before anything large is allocated.
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used, or non-finite duals were replaced by zero. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness (after any repair) does not satisfy every row exactly. |
+| `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection satisfies every row exactly. |
+| `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
+| `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
+| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower bound beyond the tolerance. |
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
 and, for the evidence behind these methods, the records
-`global-bound-closed-form`, `global-bound-gurobi` and `global-bound-verified`
+`global-bound-closed-form`, `global-bound-verified` and `global-bracket-gurobi`
 in [Verification methods & evidence](validation.md). They compare the bounds
 with closed-form optima and with independent Gurobi global bounds.
 
@@ -312,4 +333,7 @@ with closed-form optima and with independent Gurobi global bounds.
 BMOPFTools.bound_opf_global_optimum
 BMOPFTools.OpfGlobalBound
 BMOPFTools.global_bound_to_dict
+BMOPFTools.assess_opf_global_optimality
+BMOPFTools.OpfOptimalityBracket
+BMOPFTools.optimality_bracket_to_dict
 ```

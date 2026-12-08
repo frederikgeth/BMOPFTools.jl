@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "6b92a34c9c79935882f947837e4ce7e934bb7e2fa1ca8a99a22dde20664ce2f3"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "3b9b271e98a9cd93d59d1b9c643809e4eed4f8733ac31ddf89bb554d44c0b645"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3277,6 +3277,51 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="The solver did not report a locally optimal status. The method does not need a converged candidate (weak duality holds for any sign-valid multipliers), but the multipliers of an unconverged point usually give a loose result.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.WITNESS_INFEASIBLE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="From [`BMOPFTools.assess_opf_global_optimality`](@ref): the witness point (after any repair) does not satisfy every stored row exactly. It gives no upper bound: small row-by-row violations do not prove that a feasible point is near, since rows can conflict jointly. The detail gives the number of violated rows and the largest normalized violation (over the variables not pinned by a fixing row) as diagnostics. The lower-bound estimate stays available.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.WITNESS_UNCHECKED" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.WITNESS_REPAIRED" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The witness violated a row and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, pinned variables held, violated inequalities pulled inside by a normalized margin); the projection satisfies every row exactly. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.BRACKET_OPEN" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The gap between the lower bound and the witness's objective exceeds the tolerance: global optimality of the witness is not established. Expected where the reduced Lagrangian has negative curvature or the witness is a poorer local optimum.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.GLOBAL.CROSSED_BOUNDS" => (
+        severity="ERROR",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The objective of an exactly feasible witness lies below the lower bound by more than the tolerance. With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

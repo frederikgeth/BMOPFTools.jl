@@ -949,10 +949,32 @@ id = "global-bound-verified"
 test = "test/global_bound_verified_tests.jl"
 testsets = [
   "Global bound verified: engine cases, and the estimate checked against it",
+  "Global bound verified: an exactly feasible witness closes the bracket",
 ]
-observable = "verified lower bound (exact rational path, method = :verified) against the stored Gurobi global lower bound, and the Float64 estimate (dense and sparse) against the verified bound"
+observable = "verified lower bound (exact rational path, method = :verified) against the stored Gurobi global lower bound, and the Float64 estimate (dense and sparse) against the verified bound; bracket status with an exactly feasible hand-built witness"
 unit = "$/h; objective units"
 threshold = "verified bound within 1e-6 relative to the objective (floor 1e-6 $/h) of the Gurobi bound on both sides; estimate within the same tolerance of the verified bound"
+fixtures = [
+  "test/data/global_optimality/radial3_vmax.json",
+  "test/data/global_optimality/fourwire2_vmax.json",
+]
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7 (stored in test/global_optimality_tests.jl)"
+
+[[row.evidence.check]]
+id = "global-bracket-gurobi"
+test = "test/global_bound_bracket_tests.jl"
+testsets = [
+  "Global bracket: a solver candidate gives diagnostics, not an upper bound",
+  "Global bracket: witness check is exact and scale-invariant",
+  "Global bracket: joint infeasibility cannot close the bracket (review P1)",
+  "Global bracket: an exactly feasible witness closes the bracket as an estimate",
+]
+observable = "bracket of the experimental assess_opf_global_optimality: the lower-bound estimate not above the stored Gurobi bound, the solver candidate's exactly evaluated objective against that bound (a diagnostic; it gives no upper bound), no closure from tiny row-by-row violations, and closure as an estimate from an exactly feasible hand-built witness"
+unit = "$/h; objective units"
+threshold = "lower-bound estimate not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h); candidate objective within the same tolerance of it; an upper bound only from a witness with zero exact violations; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12"
 fixtures = [
   "test/data/global_optimality/radial3_vmax.json",
   "test/data/global_optimality/fourwire2_vmax.json",

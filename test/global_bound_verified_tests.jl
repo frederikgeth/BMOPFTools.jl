@@ -204,6 +204,45 @@ end
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; method=:exact)
 end
 
+@testset "Global bound verified: an exactly feasible witness closes the bracket" begin
+    # min z s.t. z² = 1 on the zero-load radial3 network (as in the bracket
+    # tests): with the verified lower bound and the exactly feasible witness
+    # z = −1 the bracket closes as :closed, not :closed_estimate.
+    net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "radial3_vmax.json"))
+    for l in values(net["load"])
+        l["p_nom"] = [0.0]
+        l["q_nom"] = [0.0]
+    end
+    function hook!(ctx)
+        m = opf_model(ctx)
+        @variable(m, z, base_name = "z_witness", start = 1.0)
+        @constraint(m, z^2 == 1)
+        @objective(m, Min, z)
+    end
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, model_hook! = hook!)
+    for (k, v) in SOLVER_TIGHT
+        set_attribute(opf_model(ctx), k, v)
+    end
+    optimize_opf!(ctx)
+    snap = _GBV._qcqp_snapshot(ctx)
+    w = zeros(length(snap.variables))
+    for r in snap.rows
+        r.kind == :variable && r.lo == r.hi && (w[only(r.poly.a.nzind)] = r.lo)
+    end
+    for (i, nm) in enumerate(snap.names)
+        mt = match(r"^(vr|vi)_(b2|b3)_1$", nm)
+        mt === nothing && continue
+        w[i] = w[findfirst(==(string(mt[1], "_sourcebus_1")), snap.names)]
+    end
+    w[findfirst(==("z_witness"), snap.names)] = -1.0
+    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=w, method=:verified)
+    @test b.rigor == :verified
+    @test b.witness["feasible_exactly"]
+    @test b.upper_bound == -1.0
+    @test b.lower_bound <= -1.0
+    @test b.status == :closed
+end
+
 # Re-review findings (issue #590): regressions from the reviewer's examples.
 
 _gbv_snap(m, x) = (s0 = _GBV._qcqp_snapshot(m);
@@ -225,6 +264,17 @@ _gbv_snap(m, x) = (s0 = _GBV._qcqp_snapshot(m);
         @test r.lower_bound === nothing
         @test r.diagnostics["infeasibility"]["kind"] == "impossible_bounds"
     end
+    # Even if such a row reached the witness check, it counts as violated.
+    m2 = Model()
+    @variable(m2, 0 <= y <= 1)
+    @objective(m2, Min, 0.0)
+    snap2 = _gbv_snap(m2, [0.0])
+    bad = _GBV._QcqpRow("impossible", :affine, nothing, 0, -Inf, -Inf,
+        _GBV._QcqpPoly(0.0, _GBV._sparse_vector([1], [1.0], 1), _GBV._QTriplets(1)),
+        nothing, nothing)
+    push!(snap2.rows, bad)
+    wc = _GBV._qcqp_witness_check(snap2, [0.0])
+    @test wc.checked && wc.violations >= 1
 end
 
 @testset "Global bound verified: overflowing Float64 copy does not abort" begin
@@ -280,6 +330,29 @@ end
     d = BMOPFTools.global_bound_to_dict(b)
     back = JSON3.read(JSON3.write(d), Dict{String,Any})
     @test back["status"] == "infeasible" && back["lower_bound"] === nothing
+    br = BMOPFTools.assess_opf_global_optimality(ctx; method=:verified)
+    @test br.status == :infeasible
+    @test br.upper_bound === nothing
+    JSON3.write(BMOPFTools.optimality_bracket_to_dict(br))   # does not throw
+end
+
+@testset "Global bound verified: non-finite witness and exact closure" begin
+    ctx = _gbv_engine("radial3_vmax.json")
+    n = length(all_variables(opf_model(ctx)))
+    w = fill(NaN, n)
+    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=w, method=:verified)
+    @test !b.witness["feasible_exactly"]
+    @test b.upper_bound === nothing
+    f = only(x for x in b.findings if x.code == "W.GLOBAL.WITNESS_INFEASIBLE")
+    @test f.detail["nonfinite_coordinates"] == n
+    @test b.witness["repair"] === nothing                # nothing to repair from
+
+    # A gap exactly at the tolerance closes (exact comparison).
+    close(lb, ub, at, rt) = _GBV._gb_bracket_close(lb, ub, :verified, :bounded, at, rt)
+    @test close(1.0, 1.0, 0.0, 0.0)[1] == :closed
+    @test close(0.0, 1.0, 1.0, 0.0)[1] == :closed
+    @test close(0.0, nextfloat(1.0), 1.0, 0.0)[1] == :open
+    @test_throws ArgumentError close(0.0, 1.0, -1.0, 0.0)
 end
 
 # Third review (issue #590): regressions from the reviewer's examples.
@@ -299,6 +372,23 @@ struct _GBVDummyNLP <: MOI.AbstractNLPEvaluator end
         snap = _GBV._qcqp_snapshot(m)
         @test any(r -> r.reason == :nonlinear_block, snap.refusals)
     end
+    # Through the public bracket API on an engine model with a supplied
+    # witness: inapplicable, no upper bound, no closure.
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, 0 <= z <= 2, base_name = "z_nlp")
+        @objective(mm, Min, z)
+    end
+    ctx = _gbv_engine("radial3_vmax.json"; model_hook! = hook!)
+    vars = all_variables(opf_model(ctx))
+    w = value.(vars)
+    w[findfirst(v -> name(v) == "z_nlp", vars)] = 0.0
+    MOI.set(backend(opf_model(ctx)), MOI.NLPBlock(),
+            MOI.NLPBlockData(MOI.NLPBoundsPair.([1.0], [Inf]), _GBVDummyNLP(), false))
+    br = BMOPFTools.assess_opf_global_optimality(ctx; method=:verified, witness=w)
+    @test br.status == :inapplicable
+    @test br.upper_bound === nothing
+    @test !(br.status in (:closed, :closed_estimate))
 end
 
 @testset "Global bound verified: the infeasibility certificate replays exactly" begin

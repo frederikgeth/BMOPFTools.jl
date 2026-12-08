@@ -154,25 +154,47 @@ restores the bound.
 A small gap says that nothing feasible is much cheaper than the candidate's
 objective. It does **not** say that the candidate is feasible. A certificate
 also needs an upper bound: the objective of a point that satisfies every
-constraint. The solver's candidate is not such a point:
+constraint.
 
 ```@example gbound
-b.diagnostics["max_candidate_violation"]
+br = BMOPFTools.assess_opf_global_optimality(ctx)
+(status = br.status, upper_bound = br.upper_bound,
+ candidate_objective = br.witness["objective"],
+ rows_violated = br.witness["rows_violated"],
+ largest_normalized_violation = br.witness["max_normalized_violation"])
 ```
 
-The candidate violates a row by a tiny normalized amount, as any
-floating-point solution of equations does. Tiny row-by-row violations do not
-prove that a feasible point is near. Here is a model where they are
+The candidate violates some rows at the level of ``10^{-16}``, as any
+floating-point solution of equations does. The bracket therefore stays `:open`,
+with no upper bound. That strictness is deliberate: tiny row-by-row violations
+do not prove that a feasible point is near. Here is a model where they are
 misleading. With ``-1 \le x \le 0``, ``0 \le y \le 1`` and
 ``x + 2^{-60} y \ge 2^{-60}``, minimizing ``y^2`` has optimum 1 at
-``x = 0, y = 1``. The point ``x = y = 0`` violates the last row by a normalized
-``2^{-60} \approx 10^{-18}`` and has objective 0. Accepting it would claim an
-optimum of 0 for a problem whose optimum is 1.
+``x = 0, y = 1``. The point ``x = y = 0`` looks almost feasible and has
+objective 0:
 
-An upper bound therefore needs exact feasibility, or a proof that a feasible
-point exists near the candidate, with interval methods on the power-flow
-equations ([ref. 45](references.md#refs)). That is planned work and not in
-the package yet: this tutorial stops at the lower bound.
+```@example gbound
+function trap!(c)
+    m = opf_model(c)
+    @variable(m, -1 <= xh <= 0, base_name = "xh")
+    @variable(m, 0 <= yh <= 1, base_name = "yh")
+    @constraint(m, xh + 2.0^-60 * yh >= 2.0^-60)
+    @objective(m, Min, yh^2)
+end
+ct = solved(parse_bmopf(CASE); model_hook! = trap!)
+bt = BMOPFTools.assess_opf_global_optimality(ct;
+    witness=Dict("xh" => 0.0, "yh" => 0.0), multipliers=:zero, repair=false)
+(status = bt.status, upper_bound = bt.upper_bound,
+ normalized_violation = bt.witness["max_normalized_violation"])
+```
+
+Every normalized violation is below ``10^{-16}``: the trap row's own is
+``2^{-60} \approx 10^{-18}``, and the rest is rounding in the network rows.
+Accepting the point would still claim an optimum of 0 for a problem whose
+optimum is 1. Only exact feasibility gives
+an upper bound. Proving that a feasible point exists near a solver's candidate
+is the next milestone, with interval methods on the power-flow equations
+([ref. 45](references.md#refs)).
 
 ## 6. When the multipliers cannot certify
 
@@ -239,6 +261,7 @@ ENWL feeders, gaps grow from 1e-7–1e-5 at `tol = 1e-10` to 0.1–7 % at
 |---|---|---|
 | whether a cheaper feasible point could exist | `bound_opf_global_optimum(ctx)` | an estimate of a lower bound, fast at feeder scale |
 | the same, proved | `bound_opf_global_optimum(ctx; method=:verified)` | a lower bound on the stored model (small models) |
+| whether the point is globally optimal | `assess_opf_global_optimality(ctx; method=:verified)` | `:closed` only with an exactly feasible witness |
 | why a bound is loose | `terms`, `min_reduced_eigenvalue`, `negative_curvature_direction` | complementarity, curvature or radius |
 
 The method's background, its relation to the literature, and the exact

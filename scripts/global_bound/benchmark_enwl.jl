@@ -29,7 +29,7 @@
 #   power as it can while the free source supplies it.
 #
 # Solver: Ipopt (MUMPS) in per unit, tol = constr_viol_tol = 1e-10 (or
-# --ipopt-tol T, e.g. 1e-6 to see the effect of looser multipliers),
+# --ipopt-tol T, e.g. 1e-6 to exercise the witness repair),
 # bound_relax_factor = 0, acceptable_iter = 0. Arithmetic: Float64 with
 # rounding and underflow allowances (rigor = :estimate).
 #
@@ -104,8 +104,9 @@ function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-
         end
         optimize_opf!(ctx)
     end
-    b = BMOPFTools.bound_opf_global_optimum(ctx; dense_limit=dense_limit, method=method)
-    return (; b, t_nlp, status=string(termination_status(opf_model(ctx))),
+    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit, method=method)
+    b = br.bound
+    return (; b, br, t_nlp, status=string(termination_status(opf_model(ctx))),
             nvar=num_variables(opf_model(ctx)))
 end
 
@@ -140,8 +141,8 @@ function main(args)
     dir = get(ENV, "ENWL_DIR", joinpath(homedir(),
         "Documents/GitHub/BMOPFDraftData/benchmarks/ENWLbenchmark/reduced"))
     scenarios = scen == "all" ? ["base", "der2"] : [scen]
-    println("| feeder | scenario | NLP | n | r | k | status | LB | candidate | gap rel | λ_min | R_w | gradient+curvature | anchor rounding | elimination | gap abs | t NLP | t snap+box | t bound | rss MB | note |")
-    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    println("| feeder | scenario | NLP | n | r | k | status | LB | candidate | gap rel | λ_min | R_w | gradient+curvature | anchor rounding | elimination | gap abs | t NLP | t snap+box | t bound | rss MB | bracket | witness viol | note |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for f in feeders, s in scenarios
         path = isfile(f) ? f : joinpath(dir, f * ".json")
         r = try
@@ -153,7 +154,7 @@ function main(args)
         b = r.b
         d = b.diagnostics
         t = b.terms
-        note = isempty(b.findings) ? "" : join(unique(x.code for x in b.findings), ", ")
+        note = isempty(r.br.findings) ? "" : join(unique(x.code for x in r.br.findings), ", ")
         b.status == :bounded || (note = string(note, " ", b.reason))
         println("| ", join([basename(f), s, r.status, r.nvar,
             get(d, "rank", "—"), get(d, "nullity", "—"), b.status,
@@ -164,7 +165,8 @@ function main(args)
             fmt(get(t, "anchor_rounding", nothing)),
             fmt(get(t, "affine_elimination", nothing)), fmt(b.candidate_gap),
             fmt(r.t_nlp), fmt(b.runtime["snapshot"] + b.runtime["box"]),
-            fmt(b.runtime["bound"]), fmt(Sys.maxrss() / 2^20),
+            fmt(b.runtime["bound"]), fmt(Sys.maxrss() / 2^20), r.br.status,
+            string(fmt(r.br.witness["max_normalized_violation"]), " (", r.br.witness["kind"], ")"),
             note], " | "), " |")
         flush(stdout)
     end

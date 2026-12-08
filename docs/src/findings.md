@@ -654,7 +654,8 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 These findings do **not** come from [`analyze`](@ref). They are produced by
 the experimental [`BMOPFTools.bound_opf_global_optimum`](@ref), which estimates a
 lower bound on the global optimum of a solved OPF from the local solution and its
-multipliers; they travel in the result's `findings`.
+multipliers, and by [`BMOPFTools.assess_opf_global_optimality`](@ref), which adds an
+upper bound from an exactly feasible witness point; they travel in the results' `findings`.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
@@ -669,6 +670,11 @@ multipliers; they travel in the result's `findings`.
 | `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). Zero multipliers are admissible (weak duality holds for any sign-valid multipliers), but the result is usually looser. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The method still applies and the result loses tightness; this is expected where the problem is genuinely nonconvex. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. The method does not need a converged candidate (weak duality holds for any sign-valid multipliers), but the multipliers of an unconverged point usually give a loose result. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | W | From [`BMOPFTools.assess_opf_global_optimality`](@ref): the witness point (after any repair) does not satisfy every stored row exactly. It gives no upper bound: small row-by-row violations do not prove that a feasible point is near, since rows can conflict jointly. The detail gives the number of violated rows and the largest normalized violation (over the variables not pinned by a fixing row) as diagnostics. The lower-bound estimate stays available. |
+| `W.GLOBAL.WITNESS_UNCHECKED` | W | The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound. |
+| `I.GLOBAL.WITNESS_REPAIRED` | I | The witness violated a row and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, pinned variables held, violated inequalities pulled inside by a normalized margin); the projection satisfies every row exactly. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after. |
+| `I.GLOBAL.BRACKET_OPEN` | I | The gap between the lower bound and the witness's objective exceeds the tolerance: global optimality of the witness is not established. Expected where the reduced Lagrangian has negative curvature or the witness is a poorer local optimum. |
+| `E.GLOBAL.CROSSED_BOUNDS` | E | The objective of an exactly feasible witness lies below the lower bound by more than the tolerance. With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`. |
 
 ## CONTRACT — executable scientific contracts
 

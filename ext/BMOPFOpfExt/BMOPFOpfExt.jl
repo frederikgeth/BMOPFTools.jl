@@ -142,6 +142,8 @@ include("opti_kron.jl")
 include("global_bound.jl")
 include("global_bound_lagrangian.jl")
 include("global_bound_verified.jl")
+include("global_bound_repair.jl")
+include("global_bound_bracket.jl")
 
 function _default_optimizer()
     ipopt = _ipopt_module()

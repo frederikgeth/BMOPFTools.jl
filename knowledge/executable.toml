@@ -142,7 +142,8 @@
 # remove feasible dispatches or make a case infeasible). Neither asserts a PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
 # Global lower bounds (BMOPFTools.bound_opf_global_optimum, issue #590) are an
 # experimental, unexported diagnostic: a numerical estimate of a lower bound from
-# the local solution's multipliers (rigor = :estimate, not a verified enclosure). Statuses are
+# the local solution's multipliers (rigor = :estimate, not a verified enclosure),
+# and a bracket whose upper bound needs an exactly feasible witness. Statuses are
 # explicit (inapplicable/indeterminate); GLOBAL Findings are defined in
 # docs/src/findings.md; solver-status guardrails follow PSK-000003 and the
 # tolerance-only inference boundary PSK-000013. method = :verified is an exact
