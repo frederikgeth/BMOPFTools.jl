@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "37acdedb40cea3d52d0a055675e964e25af3c6f423b65c4f926ed65cef4ca752"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "b4e090c9a85d5c44dc7900f20e586da417e476eeb24fb104dfde56e499548795"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3178,6 +3178,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRICE",
         section_title="marginal prices",
         meaning="The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.GLOBAL.PROVEN_INFEASIBLE" => (
+        severity="ERROR",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows (exact rational coefficients, shown rounded) whose variable terms cancel while its right-hand side does not.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

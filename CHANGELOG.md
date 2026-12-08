@@ -23,7 +23,9 @@ Initial General release candidate. Registration has not yet been requested.
   `rigor = :verified`), against which the estimate is checked, and with which
   the bracket can report `:closed`. The method page explains the background
   and literature, and a tutorial, "Is the local optimum global?", works through
-  it. New `GLOBAL` Finding codes.
+  it. Impossible row bounds and contradictory equalities are reported as
+  proved infeasibility (`:infeasible`, with a certificate); results serialize
+  without non-finite numbers. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

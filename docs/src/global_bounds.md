@@ -175,6 +175,11 @@ only from what the stored model implies:
 
 A variable that occurs in a single affine equality and nowhere else, such as
 an earth current, is eliminated with its row; that is an exact projection.
+Rows are read strictly at intake: only −Inf as a lower side and +Inf as an
+upper side mean "absent". A row with a lower side of +Inf, an upper side of
+−Inf, or a lower side above its upper side admits no point. Such a row proves
+the model infeasible (status `:infeasible`, `E.GLOBAL.PROVEN_INFEASIBLE`)
+instead of being dropped.
 When a free coordinate still has no finite bound, the result is
 `:indeterminate` and `diagnostics["unboxed_nonbasic"]` names it. That is
 usually a property of the data. Two generators on one bus without
@@ -187,8 +192,8 @@ with the voltage source, can exchange unlimited reactive current at no cost.
 |---|---|---|
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
-| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | shift proposed numerically, **proved** by an exact LDLᵀ with positive pivots |
+| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows as certificate |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2`` |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
 
@@ -225,11 +230,17 @@ used only if it is exactly feasible. Proving that a feasible point exists near
 the candidate is the planned next milestone: an interval Newton or Krawczyk
 test on the equality system ([ref. 45](references.md#refs)).
 
+The closure decision compares the exact binary-rational values of the two
+bounds and of the tolerance. The reported `gap` and `tolerance` are rounded up
+and down, for display. A witness with non-finite coordinates is never
+accepted.
+
 | bracket status | meaning |
 |---|---|
 | `:closed` | verified lower bound and an exactly feasible witness within the tolerance: the witness is globally optimal to the tolerance for the stored model |
 | `:closed_estimate` | the same with the lower-bound estimate |
 | `:open` | no upper bound, or a gap above the tolerance |
+| `:infeasible` | the stored model is proved to have no feasible point |
 | `:indeterminate`, `:inapplicable` | as for the lower bound; also for crossed bounds (`E.GLOBAL.CROSSED_BOUNDS`) |
 
 ## Reading the result
@@ -286,6 +297,7 @@ too large, before anything large is allocated.
 
 | Code | When |
 |---|---|
+| `E.GLOBAL.PROVEN_INFEASIBLE` | The stored model has no feasible point (impossible bounds, or contradictory equalities found exactly). |
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |

@@ -659,6 +659,7 @@ upper bound from an exactly feasible witness point; they travel in the results' 
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
+| `E.GLOBAL.PROVEN_INFEASIBLE` | E | The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows (exact rational coefficients, shown rounded) whose variable terms cancel while its right-hand side does not. |
 | `I.GLOBAL.NOT_APPLICABLE` | I | No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. |

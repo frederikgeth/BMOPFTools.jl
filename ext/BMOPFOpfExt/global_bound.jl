@@ -333,6 +333,14 @@ function _qcqp_snapshot(model::JuMP.Model;
                     refuse!(id, :nonfinite_coefficient)
                     continue
                 end
+                # Only −Inf on the lower side and +Inf on the upper side mean
+                # "absent". A lower side of +Inf, an upper side of −Inf, or
+                # lo > hi admits no point at all: the row proves infeasibility
+                # and is classified, not silently dropped.
+                if lo == Inf || hi == -Inf || lo > hi
+                    refuse!(id, :impossible_bounds)
+                    continue
+                end
                 kind = F <: JuMP.VariableRef ? :variable :
                        (_is_affine(p) ? :affine : :quadratic)
                 val = primal === nothing ? nothing : _poly_value(p, primal)

@@ -63,8 +63,12 @@ end
 Exact objective and normalized row violations at the point `x`.
 """
 function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
-    all(isfinite, x) || return (objective=nothing, max_violation=Inf, row="",
-                                 violations=0)
+    # `checked` is the only acceptance signal: a point that could not be
+    # checked (non-finite coordinates) is never "zero violations".
+    nonfinite = count(!isfinite, x)
+    nonfinite == 0 || return (objective=nothing, max_violation=Inf, row="",
+                              violations=nothing, checked=false,
+                              nonfinite_coordinates=nonfinite)
     Rq = Rational{BigInt}
     xq = Rq.(x)
     pinned = _pinned(snap)
@@ -74,8 +78,15 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     for r in snap.rows
         v = _exact_value(r.poly, xq)
         viol = zero(Rq)
-        isfinite(r.lo) && v < Rq(r.lo) && (viol = Rq(r.lo) - v)
-        isfinite(r.hi) && v > Rq(r.hi) && (viol = v - Rq(r.hi))
+        # A side is absent only as −Inf (lower) or +Inf (upper); any other
+        # infinite side cannot be met (intake classifies such rows anyway).
+        if r.lo == Inf || r.hi == -Inf
+            nviol += 1
+            worst = Inf; wid = r.id
+            continue
+        end
+        r.lo > -Inf && v < Rq(r.lo) && (viol = Rq(r.lo) - v)
+        r.hi < Inf && v > Rq(r.hi) && (viol = v - Rq(r.hi))
         viol == 0 && continue
         nviol += 1
         scale = _violation_scale(r.poly, x, pinned)
@@ -85,7 +96,8 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     end
     obj = snap.objective === nothing ? nothing :
           Float64(_exact_value(snap.objective, xq), RoundUp)
-    return (objective=obj, max_violation=worst, row=wid, violations=nviol)
+    return (objective=obj, max_violation=worst, row=wid, violations=nviol,
+            checked=true, nonfinite_coordinates=0)
 end
 
 """
@@ -99,19 +111,27 @@ below the lower bound by more than the tolerance is an inconsistency.
 """
 function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
                            gap_atol::Float64, gap_rtol::Float64)
+    (isfinite(gap_atol) && gap_atol >= 0 && isfinite(gap_rtol) && gap_rtol >= 0) ||
+        throw(ArgumentError("gap_atol and gap_rtol must be finite and nonnegative"))
     findings = BMOPFTools.Finding[]
     status = bound_status == :bounded ? :open : bound_status
     (lb === nothing || ub === nothing) && return status, nothing, nothing, findings
-    gap = nextfloat(ub - lb)
-    tol = prevfloat(max(gap_atol, gap_rtol * abs(ub)))
-    if gap < -tol
+    (isfinite(lb) && isfinite(ub)) || return status, nothing, nothing, findings
+    # Decide on the exact binary-rational values; round only what is reported
+    # (the gap up, the tolerance down).
+    Rq = Rational{BigInt}
+    gapq = Rq(ub) - Rq(lb)
+    tolq = max(Rq(gap_atol), Rq(gap_rtol) * abs(Rq(ub)))
+    gap = Float64(gapq, RoundUp)
+    tol = Float64(tolq, RoundDown)
+    if gapq < -tolq
         status = :indeterminate
         push!(findings, _gb_finding(BMOPFTools.ERROR, "E.GLOBAL.CROSSED_BOUNDS",
             "The objective of an exactly feasible witness lies below the lower-bound " *
             "estimate by more than the tolerance, so the estimate is wrong for this " *
             "model (or the model changed between them).";
             detail=Dict{String,Any}("lower_bound" => lb, "upper_bound" => ub)))
-    elseif gap <= tol
+    elseif gapq <= tolq
         status = rigor == :verified ? :closed : :closed_estimate
     else
         push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.BRACKET_OPEN",
@@ -141,7 +161,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
     # check the projection exactly. The original objective is kept for the
     # report of what changed.
     repair_info = nothing
-    if repair && wc !== nothing && isempty(unchecked) && wc.violations > 0
+    if repair && wc !== nothing && isempty(unchecked) && wc.checked && wc.violations > 0
         t_r = time()
         rep = _gb_repair(snap, x; margin=repair_margin,
                          target=min(feasibility_tolerance / 10, 1e-10))
@@ -162,7 +182,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
             nothing : wr.objective - wc.objective
         # Only an exactly feasible projection replaces the witness: small
         # row-by-row distances do not prove that a feasible point is near.
-        if wr.violations == 0
+        if wr.checked && wr.violations == 0
             x, wc = rep.x, wr
             kind = Symbol("repaired_", kind)
             repair_info["accepted"] = true
@@ -184,13 +204,18 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
     ub = nothing
     witness_exact = false
     if wc !== nothing
-        witness_exact = isempty(unchecked) && wc.violations == 0
+        witness_exact = isempty(unchecked) && wc.checked && wc.violations == 0
         witness_exact && (ub = wc.objective)
         if !isempty(unchecked)
             push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.WITNESS_UNCHECKED",
                 "The model has content the witness check cannot evaluate exactly, so the " *
                 "witness is not checked against every row and gives no upper bound.";
                 detail=Dict{String,Any}("unchecked" => unchecked)))
+        elseif !wc.checked
+            push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.WITNESS_INFEASIBLE",
+                "The $(kind) witness has $(wc.nonfinite_coordinates) non-finite " *
+                "coordinates and cannot be checked; it gives no upper bound.";
+                detail=Dict{String,Any}("nonfinite_coordinates" => wc.nonfinite_coordinates)))
         elseif !witness_exact
             push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.WITNESS_INFEASIBLE",
                 "The $(kind) witness does not satisfy every row exactly ($(wc.violations) " *

@@ -2824,7 +2824,11 @@ solve.
     (issue #590 review). Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
     change.
 
-- `status` — `:bounded` (finite `lower_bound` estimate), `:inapplicable` (the model is
+- `status` — `:bounded` (finite `lower_bound`), `:infeasible` (the stored
+  model is proved to have no feasible point: contradictory affine equalities,
+  found by the exact elimination, or a row with impossible bounds; the
+  certificate is in `diagnostics["infeasibility"]` and `lower_bound` is
+  `nothing`), `:inapplicable` (the model is
   outside the supported domain; `reason` and the findings say why) or
   `:indeterminate` (the domain applies but a step of the bound failed, e.g. a
   coordinate without a finite bound).
@@ -2953,15 +2957,21 @@ Implemented in the `BMOPFOpfExt` extension.
 """
 function bound_opf_global_optimum end
 
+# JSON has no Inf or NaN: non-finite numbers become `nothing` (null).
+_json_safe(x::AbstractFloat) = isfinite(x) ? x : nothing
+_json_safe(d::AbstractDict) = Dict{String,Any}(string(k) => _json_safe(v) for (k, v) in d)
+_json_safe(v::AbstractVector) = Any[_json_safe(x) for x in v]
+_json_safe(x) = x
+
 """
     global_bound_to_dict(b::OpfGlobalBound) -> Dict{String,Any}
 
-JSON-ready dictionary of a [`BMOPFTools.OpfGlobalBound`](@ref). Unavailable numbers are
-`nothing` (JSON `null`); findings are dictionaries with their code, severity
+JSON-ready dictionary of a [`BMOPFTools.OpfGlobalBound`](@ref). Unavailable and
+non-finite numbers are `nothing` (JSON `null`); findings are dictionaries with their code, severity
 and message.
 """
 function global_bound_to_dict(b::OpfGlobalBound)
-    return Dict{String,Any}(
+    return _json_safe(Dict{String,Any}(
         "status" => string(b.status),
         "rigor" => string(b.rigor),
         "reason" => b.reason,
@@ -2979,7 +2989,7 @@ function global_bound_to_dict(b::OpfGlobalBound)
                                         "detail" => f.detail) for f in b.findings],
         "provenance" => copy(b.provenance),
         "runtime" => copy(b.runtime),
-    )
+    ))
 end
 
 """
@@ -2996,8 +3006,11 @@ from an exactly feasible witness, with their gap.
 
 - `status` — `:closed_estimate` (an exactly feasible witness and
   `upper − lower` within the tolerance, with the lower bound an estimate),
-  `:open` (no upper bound, or a gap above the tolerance), `:inapplicable` or
-  `:indeterminate` (as for the lower bound, or crossed bounds). `:closed` with
+  `:open` (no upper bound, or a gap above the tolerance), `:infeasible`,
+  `:inapplicable` or `:indeterminate` (as for the lower bound, or crossed
+  bounds). The closure decision compares the exact binary-rational values of
+  the bounds and the tolerance; the reported `gap` and `tolerance` are rounded
+  (up and down). `:closed` with
   a verified lower bound (`method = :verified`) and an exactly feasible witness:
   then the witness is globally optimal to the tolerance.
 - `rigor` — that of the lower bound (`:estimate` or `:verified`).
@@ -3093,7 +3106,7 @@ bound's dictionary under `"bound"`. Unavailable numbers are `nothing` (JSON
 `null`).
 """
 function optimality_bracket_to_dict(b::OpfOptimalityBracket)
-    return Dict{String,Any}(
+    return _json_safe(Dict{String,Any}(
         "status" => string(b.status),
         "rigor" => string(b.rigor),
         "lower_bound" => b.lower_bound,
@@ -3107,7 +3120,7 @@ function optimality_bracket_to_dict(b::OpfOptimalityBracket)
                                         "message" => f.message,
                                         "detail" => f.detail) for f in b.findings],
         "runtime" => copy(b.runtime),
-    )
+    ))
 end
 
 """

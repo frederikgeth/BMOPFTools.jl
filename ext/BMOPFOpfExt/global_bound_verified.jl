@@ -98,6 +98,102 @@ function _propose_shift(M::Matrix{Float64}, g::Vector{Float64}, R2::Float64)
     return b
 end
 
+# Smallest eigenvalue of the Float64 copy, or `nothing` when that copy does not
+# exist (entries overflow) or the eigensolver fails. Diagnostic only.
+function _float_eigmin(Mb::Matrix{_QQ})
+    Mf = Float64.(Mb)
+    all(isfinite, Mf) || return nothing
+    try
+        return LinearAlgebra.eigmin(LinearAlgebra.Symmetric(Mf))
+    catch
+        return nothing
+    end
+end
+
+# Exact power-of-two exponent of a positive rational: 2^e ≤ q < 2^(e+1).
+function _exp2_floor(q::_QQ)
+    q > 0 || return 0
+    e = ndigits(numerator(q); base=2) - ndigits(denominator(q); base=2)
+    while _QQ(2)^e > q
+        e -= 1
+    end
+    while _QQ(2)^(e + 1) <= q
+        e += 1
+    end
+    return e
+end
+
+"""
+    _prove_diagonal_shift(M, g, ρ2, attempts) -> ((L, D), S, used_fallback) or nothing
+
+A diagonal S ⪰ 0 with M + diag(S) proved positive definite by an exact LDLᵀ.
+Any such S gives gᵀw + ½wᵀMw ≥ −½gᵀ(M+S)⁻¹g − ½Σ Sᵢρᵢ² on the box |wᵢ| ≤ ρᵢ.
+
+Proposal: scale exactly by powers of two (dᵢ ≈ the box radius ρᵢ, so the scaled
+coordinates lie in about [−1, 1]), take the Float64 copy of the scaled block, and choose the
+trust-region shift σ there (`_propose_shift`); then S = σ·d⁻². When that copy
+overflows or the eigensolver fails, or no proposal is proved within
+`attempts`, fall back to an exact Gershgorin shift
+Sᵢ = max(0, Σ_{j≠i}|Mᵢⱼ| − Mᵢᵢ) + εᵢ, which makes M + diag(S) strictly
+diagonally dominant with a positive diagonal, hence positive definite, with no
+floating point at all.
+"""
+function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
+                               attempts::Int; propose::Bool=true)
+    kb = size(M, 1)
+    rowmax = [maximum((abs(M[i, j]) for j in 1:kb); init=zero(_QQ)) for i in 1:kb]
+    tryshift(S) = _exact_ldlt_pd(M + LinearAlgebra.Diagonal(S))
+    # Exact value of the bound's curvature part for a proved shift.
+    value(F, S) = -_exact_ldlt_quadform(F..., g) / 2 -
+                  sum((S[t] * ρ2[t] for t in 1:kb); init=zero(_QQ)) / 2
+    # Two scalings, both exact powers of two: none (a uniform shift over the
+    # ball), and each coordinate's box radius (scaled coordinates in about
+    # [−1, 1], robust when entries span many orders of magnitude). Each
+    # proposal that is proved is evaluated exactly; the larger bound wins.
+    radius_d = [ρ2[i] > 0 ? _QQ(2)^fld(_exp2_floor(ρ2[i]), 2) :
+                rowmax[i] > 0 ? _QQ(2)^(-fld(_exp2_floor(rowmax[i]), 2)) : one(_QQ)
+                for i in 1:kb]
+    best = nothing
+    if attempts > 0 && propose
+        for d in (ones(_QQ, kb), radius_d)
+            Ms = [d[i] * M[i, j] * d[j] for i in 1:kb, j in 1:kb]
+            Mf = Float64.(Ms)
+            gf = Float64.(d .* g)
+            R2f = Float64(sum((ρ2[i] / d[i]^2 for i in 1:kb); init=zero(_QQ)))
+            (all(isfinite, Mf) && all(isfinite, gf) && isfinite(R2f)) || continue
+            σ = try
+                _propose_shift(Mf, gf, R2f)
+            catch
+                nothing
+            end
+            (σ === nothing || !isfinite(σ)) && continue
+            for _ in 1:attempts
+                S = [_QQ(σ) / d[i]^2 for i in 1:kb]
+                F = tryshift(S)
+                if F !== nothing
+                    v = value(F, S)
+                    (best === nothing || v > best[4]) && (best = (F, S, false, v))
+                    break
+                end
+                σ = 2σ + 1e-12 * max(1.0, maximum(abs, Mf; init=0.0))
+                isfinite(σ) || break
+            end
+        end
+    end
+    best === nothing || return best[1], best[2], best[3]
+    attempts > 0 || return nothing
+    # Exact Gershgorin fallback.
+    S = Vector{_QQ}(undef, kb)
+    for i in 1:kb
+        off = sum((abs(M[i, j]) for j in 1:kb if j != i); init=zero(_QQ))
+        ε = (one(_QQ) + off + abs(M[i, i])) / _QQ(2)^52
+        S[i] = max(zero(_QQ), off - M[i, i]) + ε
+    end
+    F = tryshift(S)
+    F === nothing && return nothing
+    return F, S, true
+end
+
 """
     _qcqp_verified_lower_bound(snap; box, multipliers=:solver, max_variables=200)
 
@@ -114,6 +210,10 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         terms=Dict{String,Float64}(), diagnostics=Dict{String,Any}(),
         dual_fallback=false, seconds=time() - t0, curvature_margin=0.0, kw...)
 
+    imp = _gb_impossible_rows(snap)
+    isempty(imp) || return out(:infeasible, "a stored row has impossible bounds: no feasible point";
+        diagnostics=Dict{String,Any}("infeasibility" => Dict{String,Any}(
+            "kind" => "impossible_bounds", "rows" => imp)))
     isempty(snap.refusals) || return out(:inapplicable, "unsupported model content";
         diagnostics=Dict{String,Any}("refusals" =>
             [Dict("id" => r.id, "reason" => string(r.reason)) for r in snap.refusals]))
@@ -201,6 +301,9 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         end
         b[i] = _QQ(r.lo) - _QQ(r.poly.constant)
     end
+    # E tracks the row operations, so that a contradictory row of the reduced
+    # system is an explicit combination of the original rows (a certificate).
+    E = Matrix{_QQ}(LinearAlgebra.I, m, m)
     pivots = Int[]                          # column positions
     row = 1
     for col in 1:na
@@ -211,15 +314,18 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         if p != row
             A[[row, p], :] = A[[p, row], :]
             b[[row, p]] = b[[p, row]]
+            E[[row, p], :] = E[[p, row], :]
         end
         piv = A[row, col]
         A[row, :] ./= piv
         b[row] /= piv
+        E[row, :] ./= piv
         for i in 1:m
             (i == row || A[i, col] == 0) && continue
             f = A[i, col]
             A[i, :] .-= f .* A[row, :]
             b[i] -= f * b[row]
+            E[i, :] .-= f .* E[row, :]
         end
         push!(pivots, col)
         row += 1
@@ -227,13 +333,22 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     rk = length(pivots)
     diag["rank"] = rk
     diag["omitted_equality_rows"] = m - rk
-    if any(i -> b[i] != 0, rk+1:m)
-        # 0 = nonzero: the stored equalities admit no point at all.
-        diag["equalities_inconsistent"] = true
-        return (; status=:bounded, reason="the affine equalities are inconsistent: no feasible point",
-                lower_bound=Inf, candidate_objective=fstar, min_reduced_eigenvalue=nothing,
-                terms=Dict{String,Float64}(), diagnostics=diag, dual_fallback=fallback,
-                seconds=time() - t0, curvature_margin=0.0)
+    bad = findfirst(i -> b[i] != 0, rk+1:m)
+    if bad !== nothing
+        # 0 = b' ≠ 0: Σ_k E[i,k]·(a_kᵀx − b_k) = −b' for every x, so no point
+        # satisfies the stored equalities. The combination is the certificate.
+        i = rk + bad
+        coeffs = Dict{String,Float64}(eqrows[kk].id => Float64(E[i, kk])
+                                      for kk in 1:m if E[i, kk] != 0)
+        diag["infeasibility"] = Dict{String,Any}(
+            "kind" => "inconsistent_equalities",
+            "combination" => coeffs,
+            "contradiction" => Float64(b[i]),
+            "note" => "the combination of the listed rows (exact rational coefficients, " *
+                      "shown rounded) has every variable coefficient equal to zero and " *
+                      "right-hand side equal to `contradiction`, which is nonzero")
+        return out(:infeasible, "the affine equalities are inconsistent: no feasible point";
+                   candidate_objective=fstar, diagnostics=diag)
     end
     free = setdiff(1:na, pivots)
     J = cols[pivots]
@@ -323,33 +438,30 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
 
     total = c0
     σmax = 0.0
-    λmin = Inf
+    λmin = k == 0 ? 0.0 : Inf
+    fallbacks = 0
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]
-        R2 = sum(r2[blk]; init=zero(_QQ))
-        Mf = Float64.(Mb)
-        λmin = min(λmin, LinearAlgebra.eigmin(LinearAlgebra.Symmetric(Mf)))
-        σ = _propose_shift(Mf, Float64.(gb), Float64(R2))
-        proof = nothing
-        σq = zero(_QQ)
-        for _ in 1:shift_attempts
-            σq = _QQ(σ)
-            S = Mb + σq * Matrix{_QQ}(LinearAlgebra.I, length(blk), length(blk))
-            proof = _exact_ldlt_pd(S)
-            proof === nothing || break
-            σ = 2σ + 1e-12 * max(1.0, maximum(abs, Mf; init=0.0))   # retry larger
-        end
-        if proof === nothing
+        ρ2 = r2[blk]
+        res = _prove_diagonal_shift(Mb, gb, ρ2, shift_attempts)
+        if res === nothing
             diag["curvature_unverified"] = true
             return out(:indeterminate,
                 "no positive-definite shift of the reduced Hessian could be proved";
                 candidate_objective=fstar, diagnostics=diag)
         end
-        L, D = proof
-        total -= _exact_ldlt_quadform(L, D, gb) / 2 + σq * R2 / 2
-        σmax = max(σmax, Float64(σq))
+        (L, D), S, used_fallback = res
+        fallbacks += used_fallback
+        # gᵀw + ½wᵀMw ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i w_i² ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i ρ_i².
+        total -= _exact_ldlt_quadform(L, D, gb) / 2 +
+                 sum((S[t] * ρ2[t] for t in eachindex(S)); init=zero(_QQ)) / 2
+        σmax = max(σmax, Float64(maximum(S; init=zero(_QQ))))
+        # Diagnostic only; a Float64 copy may not exist (overflow).
+        λb = _float_eigmin(Mb)
+        λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
+    diag["shift_fallbacks"] = fallbacks
     lb = Float64(total, RoundDown)
     diag["curvature_blocks"] = length(blocks)
     diag["max_shift"] = σmax
@@ -360,6 +472,6 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         "complementarity" => fstar - Float64(c0),
     )
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
-            min_reduced_eigenvalue=k == 0 ? 0.0 : λmin, terms, diagnostics=diag,
+            min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
             dual_fallback=fallback, seconds=time() - t0, curvature_margin=0.0)
 end

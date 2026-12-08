@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "37acdedb40cea3d52d0a055675e964e25af3c6f423b65c4f926ed65cef4ca752"
+    "sha256": "b4e090c9a85d5c44dc7900f20e586da417e476eeb24fb104dfde56e499548795"
   },
-  "finding_count": 425,
+  "finding_count": 426,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3559,6 +3559,16 @@
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
       "meaning": "The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.GLOBAL.PROVEN_INFEASIBLE",
+      "severity": "ERROR",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows (exact rational coefficients, shown rounded) whose variable terms cancel while its right-hand side does not.",
       "contract_id": null,
       "knowledge_ids": []
     },

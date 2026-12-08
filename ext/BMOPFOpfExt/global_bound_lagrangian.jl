@@ -31,6 +31,10 @@ _gb_finding(severity, code, message; detail=nothing) =
 
 _gamma(k) = k * eps() / (1 - k * eps())
 
+# Rows classified at intake as having impossible bounds (lower side +Inf, upper
+# side −Inf, or lower > upper): each proves the model infeasible.
+_gb_impossible_rows(snap) = [r.id for r in snap.refusals if r.reason == :impossible_bounds]
+
 # Absolute error a rounded product or quotient can add through underflow
 # (the smallest subnormal): fl(a∘b) = (a∘b)(1 + δ) + η with |η| ≤ _ETA. A
 # term that underflows to zero would otherwise get no allowance at all.
@@ -64,6 +68,10 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         terms=Dict{String,Float64}(), diagnostics=Dict{String,Any}(),
         dual_fallback=false, seconds=time() - t0, kw...)
 
+    imp = _gb_impossible_rows(snap)
+    isempty(imp) || return out(:infeasible, "a stored row has impossible bounds: no feasible point";
+        diagnostics=Dict{String,Any}("infeasibility" => Dict{String,Any}(
+            "kind" => "impossible_bounds", "rows" => imp)))
     isempty(snap.refusals) || return out(:inapplicable, "unsupported model content";
         diagnostics=Dict{String,Any}("refusals" =>
             [Dict("id" => r.id, "reason" => string(r.reason)) for r in snap.refusals]))
@@ -444,9 +452,14 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         "method must be :estimate or :verified, got $(repr(method))"))
     t0 = time() - t_snap
     t1 = time()
-    box = _qcqp_box(snap; exact=method === :verified)
+    # The verified path refuses oversized models before the exact box is built.
+    oversized = method === :verified && length(snap.variables) > max_variables
+    box = oversized ? nothing : _qcqp_box(snap; exact=method === :verified)
     t_box = time() - t1
-    res = method === :verified ?
+    res = oversized ? _qcqp_verified_lower_bound(snap; box=_QcqpBox(Float64[], Float64[],
+                          String[], String[], BitVector(), NamedTuple[], Dict{Symbol,Int}(), 0),
+                          multipliers=multipliers, max_variables=max_variables) :
+          method === :verified ?
         _qcqp_verified_lower_bound(snap; box=box, multipliers=multipliers,
                                    max_variables=max_variables,
                                    shift_attempts=shift_attempts) :
@@ -456,7 +469,11 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     rigor = method === :verified ? :verified : :estimate
     model = ctx.model
     findings = BMOPFTools.Finding[]
-    if res.status == :inapplicable
+    if res.status == :infeasible
+        push!(findings, _gb_finding(BMOPFTools.ERROR, "E.GLOBAL.PROVEN_INFEASIBLE",
+            "The stored model has no feasible point: $(res.reason).";
+            detail=get(res.diagnostics, "infeasibility", nothing)))
+    elseif res.status == :inapplicable
         push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NOT_APPLICABLE",
             "No lower bound: $(res.reason).";
             detail=get(res.diagnostics, "refusals", nothing) === nothing ? nothing :
@@ -516,9 +533,9 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         "method" => string(method),
     ))
     diagnostics = res.diagnostics
-    diagnostics["box_coverage"] = Dict{String,Any}(
+    box === nothing || (diagnostics["box_coverage"] = Dict{String,Any}(
         "boxed" => count(_boxed(box)), "explicitly_boxed" => count(box.explicit),
-        "quadratic_box_rows" => Dict(string(k) => v for (k, v) in box.sos))
+        "quadratic_box_rows" => Dict(string(k) => v for (k, v) in box.sos)))
     return BMOPFTools.OpfGlobalBound(res.status, rigor, res.reason, lb, fstar,
         provenance["objective_value"], gap, rel, res.min_reduced_eigenvalue,
         res.terms, diagnostics, findings, provenance,
