@@ -17,7 +17,11 @@ Initial General release candidate. Registration has not yet been requested.
   adds an upper bound only from a witness that satisfies every stored row
   exactly (evaluated in rational arithmetic; a repair projection is tried
   first), and reports an `OpfOptimalityBracket` (`:closed_estimate`/`:open`);
-  normalized residuals are diagnostics only. New `GLOBAL` Finding codes.
+  normalized residuals are diagnostics only. `method = :verified` adds an
+  exact rational reference path for small models (exact elimination, a
+  curvature shift proved by exact LDLᵀ, one outward rounding;
+  `rigor = :verified`), against which the estimate is checked, and with which
+  the bracket can report `:closed`. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

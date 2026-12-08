@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "506b67d7be15e94d3dbd07b1a884aaaf1e444cbc0a1a8741b79bd7579be8d939"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "37acdedb40cea3d52d0a055675e964e25af3c6f423b65c4f926ed65cef4ca752"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3214,6 +3214,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.VERIFIED_TOO_LARGE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.CURVATURE_UNVERIFIED" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The verified path could not prove a positive-definite shift of the reduced Lagrangian Hessian within `shift_attempts` tries (exact LDLᵀ with positive pivots); the result is `indeterminate`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

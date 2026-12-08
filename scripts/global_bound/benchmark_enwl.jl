@@ -3,7 +3,7 @@
 #   ENWL_DIR=~/path/to/ENWLbenchmark/reduced \
 #   julia --project=scripts --startup-file=no scripts/global_bound/benchmark_enwl.jl \
 #         [--scenario base|der2|all] [--objective import|cost] [--dense-limit N]
-#         [--ipopt-tol T] [feeder ...]
+#         [--ipopt-tol T] [--method estimate|verified] [feeder ...]
 #
 # Data: the ENWL reduced feeders of the BMOPF draft benchmark (one JSON per
 # feeder, `<feeder>.json` in ENWL_DIR). Feeder names default to the twelve
@@ -93,7 +93,8 @@ function import_objective!(ctx)
     JuMP.@objective(opf_model(ctx), Min, expr)
 end
 
-function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-10)
+function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-10,
+                  method=:estimate)
     net = scenario!(parse_bmopf(path), scenario)
     t_nlp = @elapsed begin
         ctx = build_opf_model(net; optimizer=Ipopt.Optimizer,
@@ -103,7 +104,7 @@ function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-
         end
         optimize_opf!(ctx)
     end
-    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit)
+    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit, method=method)
     b = br.bound
     return (; b, br, t_nlp, status=string(termination_status(opf_model(ctx))),
             nvar=num_variables(opf_model(ctx)))
@@ -116,6 +117,7 @@ function main(args)
     objective = "import"
     dense_limit = 4000
     ipopt_tol = 1e-10
+    method = :estimate
     feeders = String[]
     i = 1
     while i <= length(args)
@@ -124,6 +126,8 @@ function main(args)
             scen = args[i += 1]
         elseif a == "--objective"
             objective = args[i += 1]
+        elseif a == "--method"
+            method = Symbol(args[i += 1])
         elseif a == "--ipopt-tol"
             ipopt_tol = parse(Float64, args[i += 1])
         elseif a == "--dense-limit"
@@ -142,7 +146,7 @@ function main(args)
     for f in feeders, s in scenarios
         path = isfile(f) ? f : joinpath(dir, f * ".json")
         r = try
-            run_case(path, s; dense_limit, objective, ipopt_tol)
+            run_case(path, s; dense_limit, objective, ipopt_tol, method)
         catch err
             println("| ", f, " | ", s, " | error: ", sprint(showerror, err)[1:min(end, 120)], " |")
             continue

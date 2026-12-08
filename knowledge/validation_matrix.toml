@@ -852,6 +852,20 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "global-bound-verified-closed-form"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: closed-form cases",
+  "Global bound verified: review counterexamples and edge cases",
+]
+observable = "verified lower bound against closed-form optima (x² = 1 from the wrong local optimum, a convex QP with solver and zero multipliers, dependent equalities), the review's underflow counterexample (exact optimum 0) and inconsistent equalities (+Inf)"
+unit = "objective units"
+threshold = "never above the optimum; at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
@@ -924,6 +938,25 @@ controls = ["Global optimality control: a feasible non-optimal point fails the c
 alternative_detail = "Forcing the cheapest generator 1 kW below its optimal output gives a feasible point 3.8e-2 $/h (four-wire) and 4.2e-2 $/h (radial) above the bound, against tolerances of 1.9e-6 and 6.8e-6 $/h."
 data_path = "One JSON fixture per case. The engine reads it through parse_bmopf; the hand-written model reads the raw JSON with JSON3. It supports only ideal wye sources without power bounds, series-impedance lines, constant-power wye loads, and wye generators with a P/Q box and no other rating, on buses whose device neutrals are perfectly grounded and which have a voltage floor; any other component or field is rejected at intake, naming it (tested with a source power bound, a generator s_max, a load model, a line shunt, a line rating and a phase-to-phase limit). A linecode matrix in triangular shorthand is mirrored as the input convention says (tested against the full matrix)."
 shared = "Both sides read the case under the same reading of the data specification (line matrices in ohm per meter, phase-to-ground voltage limits, injection sign of the cost), so a misreading of the specification shared by the hand-written model and the engine would not show. The cap binds at the optimum of both cases (1030 V at b3; 245 V on phase 1 of b2); the radial case's g3 dispatch is interior and the four-wire case's g1 reactive power is interior."
+
+[[row.evidence.check]]
+id = "global-bound-verified"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: engine cases, and the estimate checked against it",
+  "Global bound verified: an exactly feasible witness closes the bracket",
+]
+observable = "verified lower bound (exact rational path, method = :verified) against the stored Gurobi global lower bound, and the Float64 estimate (dense and sparse) against the verified bound; bracket status with an exactly feasible hand-built witness"
+unit = "$/h; objective units"
+threshold = "verified bound within 1e-6 relative to the objective (floor 1e-6 $/h) of the Gurobi bound on both sides; estimate within the same tolerance of the verified bound"
+fixtures = [
+  "test/data/global_optimality/radial3_vmax.json",
+  "test/data/global_optimality/fourwire2_vmax.json",
+]
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7 (stored in test/global_optimality_tests.jl)"
 
 [[row.evidence.check]]
 id = "global-bracket-gurobi"

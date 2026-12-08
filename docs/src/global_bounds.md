@@ -1,11 +1,12 @@
 # [Global lower bounds](@id global-bounds)
 
-!!! warning "Experimental: numerical estimates, not exported"
-    These functions are held out of the public API (issue #590 review). Their
-    lower bound is a numerical **estimate** (`rigor = :estimate`): the
+!!! warning "Experimental, not exported"
+    These functions are held out of the public API (issue #590 review). The
+    default lower bound is a numerical **estimate** (`rigor = :estimate`): the
     derivation is valid in exact arithmetic, but the Float64 evaluation is not
-    a verified enclosure. A small, independently verified lower-bound path is
-    the next milestone. Reach the functions as `BMOPFTools.name`.
+    a verified enclosure. `method = :verified` gives a verified bound on small
+    models (exact rational arithmetic, see below). Reach the functions as
+    `BMOPFTools.name`.
 
 ## How good is the local optimum?
 
@@ -30,7 +31,7 @@ optimize_opf!(ctx)
 b = BMOPFTools.bound_opf_global_optimum(ctx)
 
 b.status                  # :bounded, :inapplicable or :indeterminate
-b.rigor                   # :estimate
+b.rigor                   # :estimate (or :verified with method=:verified)
 b.lower_bound             # objective units (currency/h for the default cost)
 b.candidate_objective     # the solver's point, recomputed from the model
 b.candidate_gap           # candidate_objective − lower_bound
@@ -120,6 +121,34 @@ at no cost. Add the limits the equipment really has.
     together with the candidate's violation, and use
     [`profile_solution`](@ref) on the result.
 
+## The verified reference path
+
+`BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)` proves its bound
+in exact rational arithmetic on the stored coefficients, multipliers and
+candidate, and rounds outward where it leaves the rationals:
+
+1. **Box:** explicit bounds; exact sum-of-squares proofs of quadratic limit
+   rows (square roots rounded up); the coil-power implication on exact
+   intervals; interval propagation in rational arithmetic, each new side
+   rounded outward.
+2. **Lagrangian:** assembled exactly from the sign-projected multipliers.
+3. **Affine equalities:** reduced row echelon form over the rationals.
+   Feasible points are exactly ``x = x_0 + Z w``, so there is no elimination
+   error; inconsistent rows prove the model infeasible (lower bound ``+\infty``).
+4. **Curvature:** for each exactly decoupled block of
+   ``M = Z^\top H Z``, a shift ``\sigma \ge 0`` is proposed numerically to
+   maximize ``c - \tfrac12 g^\top (M+\sigma I)^{-1} g - \tfrac12\sigma R^2``,
+   the dual of the trust-region subproblem over the box's ball, and then
+   **proved** by an exact LDLᵀ of ``M + \sigma I`` with positive pivots. The
+   bound is evaluated exactly.
+5. **Rounding:** the rational sum is rounded down once.
+
+Floating point only proposes the shift; it never enters the bound. The cost
+grows quickly with size, so the path is limited to `max_variables` (200 by
+default). It is the reference the Float64 estimate is checked against: on the
+global-optimality test cases the estimate, dense and sparse, agrees with it
+within the gap tolerance, and both agree with the independent Gurobi bounds.
+
 ## Closing the bracket
 
 [`BMOPFTools.assess_opf_global_optimality`](@ref) adds an upper bound from an
@@ -127,7 +156,7 @@ exactly feasible witness point and reports the bracket:
 
 ```julia
 br = BMOPFTools.assess_opf_global_optimality(ctx)        # witness: the candidate
-br.status       # :closed_estimate, :open, :inapplicable or :indeterminate
+br.status       # :closed (verified bound), :closed_estimate, :open, ...
 br.lower_bound, br.upper_bound, br.gap, br.tolerance
 br.witness["feasible_exactly"], br.witness["rows_violated"]
 BMOPFTools.optimality_bracket_to_dict(br)
@@ -153,8 +182,10 @@ violates the last row by a normalized ``10^{-18}``, yet the only feasible point
 is ``x = 0, y = 1``. Minimizing ``y^2`` there has optimum 1, not 0. The witness
 therefore gives an upper bound only when it satisfies **every** row exactly.
 The bracket is `:closed_estimate` when that bound is within
-`max(gap_atol, gap_rtol·|upper|)` of the lower-bound estimate.
-`:closed` is reserved for a verified lower bound.
+`max(gap_atol, gap_rtol·|upper|)` of the lower-bound estimate, and `:closed`
+when the lower bound is verified (`method = :verified`, passed through to the
+bound). `:closed` then proves that the witness is globally optimal to the
+tolerance for the stored model.
 
 A witness that violates a row is **repaired** by default. Minimum-norm
 Gauss-Newton steps project it onto the stored rows, holding pinned variables
@@ -205,6 +236,8 @@ dominate the most negative direction.
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |
 | `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite (overflowing multipliers or radius). |
+| `W.GLOBAL.VERIFIED_TOO_LARGE` | The verified path was requested above `max_variables`. |
+| `W.GLOBAL.CURVATURE_UNVERIFIED` | No positive-definite shift could be proved exactly. |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |

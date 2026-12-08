@@ -491,7 +491,7 @@ Explicit bounds, exact quadratic-form implications and outward affine
 propagation (see the file header). Every side carries the id of the row that
 last tightened it.
 """
-function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
+function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
     n = length(snap.variables)
     lo = fill(-Inf, n)
     hi = fill(Inf, n)
@@ -507,8 +507,11 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
     # Interval rows Σ a_j x_j ∈ [l, h] used by propagation: the affine rows
     # (constant moved into the bounds, with its rounding covered below) and the
     # linear forms proved by the exact SOS step.
-    props = NamedTuple{(:id, :idx, :coef, :l, :h, :rhs_err),
-                       Tuple{String,Vector{Int},Vector{Float64},Float64,Float64,Float64}}[]
+    # With `exact`, each row also keeps its bounds as exact rationals and
+    # propagation is done in rational arithmetic, rounded outward once per side.
+    props = NamedTuple{(:id, :idx, :coef, :l, :h, :rhs_err, :lq, :hq),
+                       Tuple{String,Vector{Int},Vector{Float64},Float64,Float64,Float64,
+                             Union{Nothing,Rational{BigInt}},Union{Nothing,Rational{BigInt}}}}[]
     forms = NamedTuple[]
     sos = Dict{Symbol,Int}()
     for r in snap.rows
@@ -517,9 +520,12 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
             l, h = r.lo - c, r.hi - c
             fin(x) = isfinite(x) ? abs(x) : 0.0
             err = 2 * eps() * (fin(r.lo) + fin(r.hi) + abs(c))
+            Rq = Rational{BigInt}
             push!(props, (id=r.id, idx=SparseArrays.nonzeroinds(r.poly.a),
                           coef=SparseArrays.nonzeros(r.poly.a), l=l, h=h,
-                          rhs_err=err))
+                          rhs_err=err,
+                          lq=exact && isfinite(r.lo) ? Rq(r.lo) - Rq(c) : nothing,
+                          hq=exact && isfinite(r.hi) ? Rq(r.hi) - Rq(c) : nothing))
         elseif r.kind == :quadratic
             isfinite(r.hi) || continue                 # only `<=` sides imply boxes
             if SparseArrays.nnz(r.poly.a) > 0
@@ -552,14 +558,16 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
                 idx = vars[nz]
                 coef = Float64.(L[nz])
                 if length(idx) == 1
-                    s = coef[1]
-                    t = radius / abs(s)
-                    t = nextfloat(t * (1 + 2eps()))
+                    # |s·x| ≤ radius ⇒ |x| ≤ radius/|s|, rounded up exactly.
+                    t = Float64(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])),
+                                RoundUp)
                     _tighten!(lo, hi, los, his, idx[1], -t, t, r.id; rtol=0.0)
                 else
                     push!(forms, (id=r.id, idx=idx, coef=coef, radius=radius))
                     push!(props, (id=r.id, idx=idx, coef=coef, l=-radius, h=radius,
-                                  rhs_err=0.0))
+                                  rhs_err=0.0,
+                                  lq=exact ? -Rational{BigInt}(radius) : nothing,
+                                  hq=exact ? Rational{BigInt}(radius) : nothing))
                 end
             end
             key = proved ? :proved : :inexact_form
@@ -578,11 +586,12 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
             changed = false
             sweeps += 1
             for p in props
-                changed |= _propagate_row!(lo, hi, los, his, p)
+                changed |= exact ? _propagate_row_exact!(lo, hi, los, his, p) :
+                                   _propagate_row!(lo, hi, los, his, p)
             end
         end
         round == 3 && break
-        coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils)
+        coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils; exact=exact)
         coil_changed || break
     end
     for (k, v) in coils
@@ -650,7 +659,22 @@ function _form_mignitude_sq(f, lo, hi)
     return m == 0 ? 0.0 : prevfloat(prevfloat(m * m))
 end
 
-function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
+# Exact (f over the box) mignitude squared: the squared distance of the form's
+# exact interval from zero, as a rational.
+function _form_mignitude_sq_exact(f, lo, hi)
+    Rq = Rational{BigInt}
+    l = zero(Rq); h = zero(Rq)
+    for (j, a) in f
+        (isfinite(lo[j]) && isfinite(hi[j])) || return zero(Rq)
+        u, v = a > 0 ? (Rq(a) * Rq(lo[j]), Rq(a) * Rq(hi[j])) :
+                       (Rq(a) * Rq(hi[j]), Rq(a) * Rq(lo[j]))
+        l += u; h += v
+    end
+    return l > 0 ? l^2 : (h < 0 ? h^2 : zero(Rq))
+end
+
+function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
+                              exact::Bool=false)
     zeroed(j) = lo[j] == 0.0 && hi[j] == 0.0
     Rq = Rational{BigInt}
     bump!(k) = (stats[k] = get(stats, k, 0) + 1)
@@ -685,8 +709,12 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
             gedges[key] = (edges, [v for (i, j, v) in zip(I, J, V) if i != j])
             [-Inf, Inf, p.constant]
         end
-        g[1] = max(g[1], r.lo - p.constant)
-        g[2] = min(g[2], r.hi - p.constant)
+        # lo − constant and hi − constant, rounded outward (exact when the
+        # stored constant is zero, the usual case).
+        lq = isfinite(r.lo) ? Float64(Rq(r.lo) - Rq(p.constant), RoundDown) : -Inf
+        hq = isfinite(r.hi) ? Float64(Rq(r.hi) - Rq(p.constant), RoundUp) : Inf
+        g[1] = max(g[1], lq)
+        g[2] = min(g[2], hq)
     end
 
     bycover = Dict{Tuple{Int,Int},Vector{Any}}()
@@ -716,7 +744,8 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
             ok || continue
             bump!(:identity)
             # min(f1² + f2²): from a matching `>=` row, or from the boxes.
-            Fmin = Rq(_form_mignitude_sq(f1, lo, hi)) + Rq(_form_mignitude_sq(f2, lo, hi))
+            Fmin = exact ? _form_mignitude_sq_exact(f1, lo, hi) + _form_mignitude_sq_exact(f2, lo, hi) :
+                   Rq(_form_mignitude_sq(f1, lo, hi)) + Rq(_form_mignitude_sq(f2, lo, hi))
             source = "box"
             l1 = Dict(k => Rq(v) for (k, v) in f1 if !zeroed(k) && v != 0)
             l2 = Dict(k => Rq(v) for (k, v) in f2 if !zeroed(k) && v != 0)
@@ -749,6 +778,45 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
             bump!(:proved)
             done = true
         end
+    end
+    return changed
+end
+
+# Exact interval propagation: the same implication evaluated in rational
+# arithmetic from the current Float64 box, each new side rounded outward
+# (down for a lower side, up for an upper side). No allowance is needed.
+function _propagate_row_exact!(lo, hi, los, his, p)
+    Rq = Rational{BigInt}
+    idx, coef = p.idx, p.coef
+    m = length(idx)
+    m == 0 && return false
+    tmin = Vector{Union{Nothing,Rq}}(undef, m)
+    tmax = Vector{Union{Nothing,Rq}}(undef, m)
+    smin = zero(Rq); smax = zero(Rq); nmin = 0; nmax = 0
+    for (q, (j, a)) in enumerate(zip(idx, coef))
+        aq = Rq(a)
+        lj = isfinite(lo[j]) ? aq * Rq(lo[j]) : nothing
+        hj = isfinite(hi[j]) ? aq * Rq(hi[j]) : nothing
+        u, v = a > 0 ? (lj, hj) : (hj, lj)
+        tmin[q], tmax[q] = u, v
+        u === nothing ? (nmin += 1) : (smin += u)
+        v === nothing ? (nmax += 1) : (smax += v)
+    end
+    changed = false
+    for (q, (j, a)) in enumerate(zip(idx, coef))
+        omin = nmin - (tmin[q] === nothing) > 0 ? nothing :
+               smin - something(tmin[q], zero(Rq))
+        omax = nmax - (tmax[q] === nothing) > 0 ? nothing :
+               smax - something(tmax[q], zero(Rq))
+        # a_j x_j ∈ [l − omax, h − omin]
+        tl = (p.lq === nothing || omax === nothing) ? nothing : p.lq - omax
+        th = (p.hq === nothing || omin === nothing) ? nothing : p.hq - omin
+        aq = Rq(a)
+        xl, xh = a > 0 ? (tl === nothing ? nothing : tl / aq, th === nothing ? nothing : th / aq) :
+                         (th === nothing ? nothing : th / aq, tl === nothing ? nothing : tl / aq)
+        fl = xl === nothing ? -Inf : Float64(xl, RoundDown)
+        fh = xh === nothing ? Inf : Float64(xh, RoundUp)
+        changed |= _tighten!(lo, hi, los, his, j, fl, fh, p.id)
     end
     return changed
 end
