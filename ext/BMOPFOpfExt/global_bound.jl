@@ -127,16 +127,24 @@ const _ETA = nextfloat(0.0)
 The largest Float64 not above (smallest not below) the rational `q`; ∓Inf
 beyond the range. `Float64(q, RoundDown)` goes through a BigFloat of the
 caller's ambient precision and rounds twice, so at low precision it can land
-on the wrong side of `q` (1//3 at 24 bits gives a value above 1/3). Here the
-candidate comes from a fixed precision and its side is then checked against
-`q` itself in exact arithmetic, so the result does not depend on any setting.
+on the wrong side of `q` (1//3 at 24 bits gives a value above 1/3). Here a
+candidate is computed in integer arithmetic and its side is then checked
+against `q` itself in exact arithmetic. No BigFloat is used and no global
+state is read or changed (`setprecision` is shared between tasks on Julia
+1.10), so the result is the same under any precision setting and under
+concurrent calls.
 """
 function _float_down(q::Rational{BigInt})
-    f = setprecision(BigFloat, 256) do
-        Float64(BigFloat(numerator(q)) / BigFloat(denominator(q)))
-    end
-    isnan(f) && throw(ArgumentError("cannot convert the rational to Float64"))
+    iszero(q) && return 0.0
+    # A candidate within a few ulps: ⌊q·2^s⌋ with about 64 significant bits,
+    # converted to Float64 and scaled back.
+    e = ndigits(abs(numerator(q)); base=2) - ndigits(denominator(q); base=2)
+    s = 64 - e
+    t = s >= 0 ? fld(numerator(q) << s, denominator(q)) :
+                 fld(numerator(q), denominator(q) << (-s))
+    f = ldexp(Float64(t), -s)
     f == Inf && (f = floatmax(Float64))
+    # Exact postcondition: f ≤ q < nextfloat(f).
     while f > -Inf && Rational{BigInt}(f) > q
         f = prevfloat(f)
     end
@@ -622,12 +630,31 @@ function _exact_sos(Q, vars::Vector{Int})
     return ds, Ls
 end
 
-# Upper bound (Float64, rounded up) on sqrt(x) for a nonnegative rational x.
+# Smallest Float64 r ≥ 0 with r² ≥ x, for a nonnegative rational x (Inf when x
+# is beyond the Float64 range): an upper bound on sqrt(x). The candidate comes
+# from an integer square root; the postcondition r² ≥ x is then enforced in
+# exact rational arithmetic, so nothing depends on BigFloat or on global state.
 function _sqrt_up(x::Rational{BigInt})
-    s = setprecision(BigFloat, 256) do
-        sqrt(BigFloat(x))
+    x < 0 && throw(DomainError(x, "square root of a negative rational"))
+    iszero(x) && return 0.0
+    isfinite(_float_up(x)) || return Inf
+    # A candidate within a few ulps: the integer square root of ⌊x·4^k⌋ with
+    # about 64 significant bits, scaled back by 2^k. (A Float64 square root of
+    # the rounded radicand can be far off for a subnormal x.)
+    e = ndigits(numerator(x); base=2) - ndigits(denominator(x); base=2)
+    k = cld(128 - e, 2)
+    v = k >= 0 ? fld(numerator(x) << (2k), denominator(x)) :
+                 fld(numerator(x), denominator(x) << (-2k))
+    r = ldexp(Float64(isqrt(v)), -k)
+    while Rational{BigInt}(r)^2 < x
+        r = nextfloat(r)
     end
-    return nextfloat(Float64(s, RoundUp))   # s is a BigFloat at the fixed precision above
+    while true
+        p = prevfloat(r)
+        (p >= 0 && Rational{BigInt}(p)^2 >= x) || break
+        r = p
+    end
+    return r
 end
 
 _exactly_float(x::Rational{BigInt}) = (f = _float_down(x); isfinite(f) && Rational{BigInt}(f) == x)

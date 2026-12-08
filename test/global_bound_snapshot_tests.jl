@@ -327,6 +327,52 @@ end
     end
 end
 
+@testset "Global bound box: square roots enclose, at any precision and concurrently (review)" begin
+    Q = Rational{BigInt}
+    # The radius r of a proved bound must satisfy r² ≥ q exactly, and be the
+    # smallest such Float64 (the one below it must fail).
+    for precision in (24, 42, 256)
+        setprecision(BigFloat, precision) do
+            for q in (Q(2), Q(1, 3), Q(nextfloat(0.0)) / 3, Q(floatmax(Float64)), Q(10)^300)
+                r = _GBX._sqrt_up(q)
+                @test Q(r)^2 >= q
+                @test Q(prevfloat(r))^2 < q
+            end
+            @test _GBX._sqrt_up(Q(0)) == 0.0
+            @test _GBX._sqrt_up(Q(floatmax(Float64))^3) == Inf     # no finite radius
+        end
+    end
+
+    # min −x s.t. x² ≤ 2. The Float64 point 1.414213562373095 is feasible (its
+    # exact square is below 2), so every box must contain it. Built from many
+    # tasks at once under a low ambient precision: on Julia 1.10
+    # `setprecision(f, BigFloat, p)` changes a setting shared between tasks, and
+    # a box built while another task restored it came out too small. The
+    # builders must not read or change that setting.
+    m = Model()
+    @variable(m, x)
+    @constraint(m, x^2 <= 2)
+    @objective(m, Min, -x)
+    snap = _GBX._qcqp_snapshot(m)
+    feasible = 1.414213562373095
+    @test Q(feasible)^2 < 2
+    before = precision(BigFloat)
+    setprecision(BigFloat, 42)
+    try
+        serial = _GBX._qcqp_box(snap; exact=true).hi[1]
+        his = Vector{Float64}(undef, 512)
+        @sync for i in eachindex(his)
+            Threads.@spawn (his[i] = _GBX._qcqp_box(snap; exact=true).hi[1])
+        end
+        @test all(h -> Q(h)^2 >= 2, his)
+        @test all(>=(feasible), his)
+        @test all(==(serial), his)
+        @test precision(BigFloat) == 42
+    finally
+        setprecision(BigFloat, before)
+    end
+end
+
 @testset "Global bound partition: unboxed columns made basic" begin
     # u + v == x with x boxed and u, v free: one of u, v can be basic, the
     # other must stay nonbasic and unboxed, so the radius is infinite.

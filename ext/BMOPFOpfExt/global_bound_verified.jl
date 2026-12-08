@@ -523,7 +523,9 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         "reduced_gradient_and_curvature" => _float_up(c0 - total),
         # As in the estimate: f(x) − L(x) at the candidate, and what moving
         # the anchor onto the affine equalities changed (both exact, rounded).
-        "complementarity" => _float_up(_QQ(fstar) - cx),
+        # The exact objective, not its rounded-up report, so that a large
+        # objective leaves no rounding in the term.
+        "complementarity" => _float_up(_exact_poly_value(snap.objective, x) - cx),
         "anchor_projection" => _float_up(cx - c0),
     )
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
