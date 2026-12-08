@@ -101,7 +101,7 @@ unfamiliar to a MATPOWER/PowerModels user:
   *representation* and is independent of the units the solver computes in: the
   OPF can solve directly in SI or in an internally-scaled per-unit copy
   (`per_unit`), and which one better conditions the nonlinear program is an open,
-  instance-dependent question — see [Units & scaling](opf.md#Units-and-scaling).
+  instance-dependent question — see [Choosing a scaling mode](@ref scaling-modes).
 - **Sequence coordinates are derived, not the network state.** The
   symmetrical-component transform is an invertible change of coordinates for
   any three-phase phasor vector. What requires a cyclically symmetric network
