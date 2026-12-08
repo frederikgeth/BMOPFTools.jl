@@ -23,6 +23,16 @@ Initial General release candidate. Registration has not yet been requested.
   `render(report, "x.json")` write compact JSON by default; pass
   `pretty=true` to indent. Finding codes and severities are unchanged.
 
+- `simplify_network`, `merge_series_lines` and `remove_dangling_lines` no
+  longer rebuild the whole connectivity and rescan every bus after each
+  edit. The two bus-elimination passes update connectivity in place and
+  re-evaluate only the buses an edit touches. They still pick the same bus
+  in the same order and write the same `_simplification_log` entries in the
+  same order, so the output is unchanged; this includes the existing
+  repetition of an inline-shunt `PI_SHUNT_PRESENT` entry once per rescan. A
+  3,200-segment chain now merges in 0.07 s instead of 2.9 s. The
+  closed-switch and open-switch passes still scan the network per switch.
+
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

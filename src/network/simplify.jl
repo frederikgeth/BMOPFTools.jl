@@ -200,358 +200,483 @@ end
 
 # ── Mutating implementation functions ─────────────────────────────────────────
 
+# ── Bus-elimination passes ─────────────────────────────────────────────────────
+#
+# `_remove_dangling_lines!` and `_merge_series_lines!` are specified as a
+# repeated scan: walk the buses in the bus collection's iteration order, log
+# each blocked bus the walk passes, act on the first eligible bus, then start
+# the walk again from the first bus with fresh connectivity. Rebuilding the
+# connectivity and rescanning after every edit made the passes quadratic in
+# network size.
+#
+# `_bus_elimination_pass!` reproduces that specification exactly, including
+# the order and multiplicity of log entries, without rescanning:
+#
+#   * connectivity (`_EliminationState`) is updated in place by each edit;
+#   * each bus has a cached decision (skip / log once / log on every walk /
+#     act), recomputed only for the buses an edit touches, which are the only
+#     buses whose inputs change;
+#   * the bus a walk would act on is the smallest position whose decision is
+#     "act" (a min-heap); the walk would have logged, in position order, every
+#     bus before it whose decision is "log once" (not yet logged) or "log on
+#     every walk";
+#   * the final walk, which finds nothing to act on, logs the remaining ones.
+#
+# The bus collection keeps its iteration order under deletion (nothing is
+# inserted), so positions are fixed for the whole pass.
+
+mutable struct _EliminationState
+    line_count::Dict{String,Int}
+    nonline_count::Dict{String,Int}
+    lines_at::Dict{String,Vector{String}}   # in line-collection order, as `_bus_connectivity` builds it
+    line_pos::Dict{String,Int}              # line id => position in the line collection's order
+end
+
+function _elimination_state(net)
+    line_count, nonline_count, lines_at = _bus_connectivity(net)
+    line_pos = Dict{String,Int}(lid => k for (k, lid) in enumerate(keys(get(net, "line", Dict()))))
+    _EliminationState(line_count, nonline_count, lines_at, line_pos)
+end
+
+# Minimal binary min-heap of positions.
+function _heap_push!(h::Vector{Int}, x::Int)
+    push!(h, x); i = length(h)
+    while i > 1 && h[i >> 1] > h[i]
+        h[i >> 1], h[i] = h[i], h[i >> 1]; i >>= 1
+    end
+    h
+end
+function _heap_pop!(h::Vector{Int})
+    top = h[1]; last = pop!(h)
+    if !isempty(h)
+        h[1] = last; i = 1; n = length(h)
+        while true
+            l = 2i; r = l + 1; m = i
+            l <= n && h[l] < h[m] && (m = l)
+            r <= n && h[r] < h[m] && (m = r)
+            m == i && break
+            h[i], h[m] = h[m], h[i]; i = m
+        end
+    end
+    top
+end
+
+# A decision is (kind, payload): kind ∈ (:skip, :once, :always, :act). For
+# :once/:always the payload is a zero-argument function that writes the log
+# entry; for :act it is the data the action needs.
+const _SKIP = (:skip, nothing)
+
+function _bus_elimination_pass!(net, decide, act!)
+    buses = get(net, "bus", Dict())
+    order = collect(keys(buses))
+    pos = Dict{String,Int}(b => k for (k, b) in enumerate(order))
+    live = trues(length(order))
+    state = _elimination_state(net)
+    decision = Vector{Any}(undef, length(order))
+    act_heap = Int[]; once_heap = Int[]; always = Set{Int}()
+    function refresh!(p)
+        d = decide(order[p], state)
+        decision[p] = d
+        d[1] === :act && _heap_push!(act_heap, p)
+        d[1] === :once && _heap_push!(once_heap, p)
+        d[1] === :always ? push!(always, p) : delete!(always, p)
+    end
+    foreach(refresh!, eachindex(order))
+    is(p, kind) = live[p] && decision[p][1] === kind
+    while true
+        while !isempty(act_heap) && !is(act_heap[1], :act)
+            _heap_pop!(act_heap)
+        end
+        limit = isempty(act_heap) ? length(order) + 1 : act_heap[1]
+        # Logs the walk passes before reaching `limit`, in position order.
+        logs = Int[]
+        while !isempty(once_heap) && once_heap[1] < limit
+            p = _heap_pop!(once_heap)
+            is(p, :once) && push!(logs, p)
+        end
+        for p in always
+            p < limit && is(p, :always) && push!(logs, p)
+        end
+        for p in sort!(unique!(logs))
+            decision[p][2]()
+            decision[p][1] === :once && (decision[p] = _SKIP)   # logged once; skipped thereafter
+        end
+        limit > length(order) && break
+        p = _heap_pop!(act_heap)
+        touched = act!(order[p], decision[p][2], state)
+        live[p] = false; delete!(always, p)
+        for b in touched
+            q = get(pos, b, 0)
+            q > 0 && live[q] && refresh!(q)
+        end
+    end
+    net
+end
+
+# ── remove_dangling_lines ──────────────────────────────────────────────────────
+
+function _dangling_decision(net, bus_id, s, warned_grounded)
+    get(s.line_count, bus_id, 0) == 1 || return _SKIP
+    get(s.nonline_count, bus_id, 0) == 0 || return _SKIP
+    # A grounded leaf bus is tied to earth; pruning it silently drops a
+    # ground (a return path / neutral reference), changing the electrics.
+    # Keep it, matching merge_series_lines' treatment of grounded buses.
+    bus_obj = get(get(net, "bus", Dict()), bus_id, Dict())
+    if !isempty(get(bus_obj, "perfectly_grounded_terminals", String[]))
+        bus_id in warned_grounded && return _SKIP
+        return (:once, () -> begin
+            push!(warned_grounded, bus_id)
+            _simlog!(net, "remove_dangling_lines", "GROUNDED_BUS", "warning",
+                "bus", bus_id,
+                "Dangling leaf bus $bus_id has grounded terminals — not pruned; " *
+                "removing it would drop a ground (return path / neutral reference).",
+                detail=Dict("bus" => bus_id))
+        end)
+    end
+    (:act, nothing)
+end
+
+function _remove_dangling_line!(net, bus_id, _, s)
+    lines = get(net, "line", Dict())
+    lid  = only(get(s.lines_at, bus_id, String[]))
+    line = lines[lid]
+    near = get(line, "bus_from", nothing) == bus_id ?
+           get(line, "bus_to", nothing) : get(line, "bus_from", nothing)
+
+    # A stub with shunt admittance is a shunt-to-earth, not "nothing":
+    # removing it drops an injection from the surviving bus's balance, so
+    # the feasible set can shift. Negligible on LV overhead, material for
+    # cable charging. Still pruned (this is a topology pass), but flagged.
+    if _line_has_shunt(net, line)
+        _simlog!(net, "remove_dangling_lines", "SHUNT_DROPPED", "warning",
+            "line", lid,
+            "Removed dangling line $lid carried non-zero shunt admittance to " *
+            "earth; dropping it perturbs the nodal balance at surviving bus " *
+            "$near — the feasible set may change (negligible for LV overhead, " *
+            "material for cable charging).",
+            detail=Dict("removed_bus" => bus_id, "surviving_bus" => near))
+    end
+
+    delete!(lines, lid)
+    delete!(get(net, "bus", Dict()), bus_id)
+    _detach_line!(s, near, lid)
+    delete!(s.line_count, bus_id); delete!(s.lines_at, bus_id)
+
+    _simlog!(net, "remove_dangling_lines", "LINE_REMOVED", "info",
+        "line", lid,
+        "Removed dangling line $lid and its leaf bus $bus_id " *
+        "(leaf has no active elements).",
+        detail=Dict("removed_bus" => bus_id))
+    near isa AbstractString ? (near,) : ()
+end
+
+# Remove one occurrence of `lid` from `bus`'s incidence, if `bus` is a bus.
+function _detach_line!(s, bus, lid)
+    (bus isa AbstractString && haskey(s.line_count, bus)) || return
+    s.line_count[bus] -= 1
+    at = s.lines_at[bus]
+    deleteat!(at, findfirst(==(lid), at))
+    isempty(at) && delete!(s.lines_at, bus)
+end
+
+function _remove_dangling_lines!(net)
+    warned_grounded = Set{String}()
+    _bus_elimination_pass!(net,
+        (bus_id, s) -> _dangling_decision(net, bus_id, s, warned_grounded),
+        (bus_id, data, s) -> _remove_dangling_line!(net, bus_id, data, s))
+end
+
+# ── merge_series_lines ─────────────────────────────────────────────────────────
+
+_has_inline_shunt(l) = any(k -> startswith(k, "G_from_") || startswith(k, "B_from_") ||
+    startswith(k, "G_to_") || startswith(k, "B_to_"), keys(l))
+
+function _series_decision(net, bus_id, s, warned_buses, series_merge_policy,
+                          allow_drop_bus_constraints)
+    get(s.line_count, bus_id, 0) == 2 || return _SKIP
+    lids = get(s.lines_at, bus_id, String[])
+    length(lids) == 2 || return _SKIP
+    lines = get(net, "line", Dict())
+    once(f) = bus_id in warned_buses ? _SKIP :
+        (:once, () -> (push!(warned_buses, bus_id); f()))
+
+    # Strict block: any non-line element on this bus prevents merging.
+    if get(s.nonline_count, bus_id, 0) > 0
+        has_switch = any(
+            get(sw, "bus_from", nothing) == bus_id ||
+            get(sw, "bus_to",   nothing) == bus_id
+            for (_, sw) in get(net, "switch", Dict())
+        )
+        lids_logged = copy(lids)
+        return once(() -> has_switch ?
+            _simlog!(net, "merge_series_lines", "SWITCH_IN_CHAIN", "warning",
+                "bus", bus_id,
+                "Merge of same-linecode lines $(lids_logged[1]) and $(lids_logged[2]) at bus $bus_id " *
+                "blocked by a switch — possible user error (switch in the middle of a cable run).",
+                detail=Dict("lines" => lids_logged)) :
+            _simlog!(net, "merge_series_lines", "NON_LINE_ON_BUS", "info",
+                "bus", bus_id,
+                "Merge blocked: intermediate bus $bus_id has non-line elements attached.",
+                detail=Dict("lines" => lids_logged)))
+    end
+
+    # Grounded pass-through buses are electrically meaningful: a modeled
+    # ground (e.g. a multi-grounded neutral point) fixes terminal voltages
+    # and would be silently lost if the bus were deleted. Block the merge.
+    bus_obj = get(get(net, "bus", Dict()), bus_id, nothing)
+    grounded = bus_obj isa Dict ?
+        String.(get(bus_obj, "perfectly_grounded_terminals", String[])) : String[]
+    if !isempty(grounded)
+        lids_logged = copy(lids)
+        return once(() -> _simlog!(net, "merge_series_lines", "GROUNDED_BUS", "warning",
+            "bus", bus_id,
+            "Merge of lines $(lids_logged[1]) and $(lids_logged[2]) blocked: intermediate bus " *
+            "$bus_id has grounded terminals $(grounded) — a modeled ground is " *
+            "electrically meaningful and would be lost by the merge.",
+            detail=Dict("lines" => lids_logged, "grounded_terminals" => grounded)))
+    end
+
+    l1_id, l2_id = lids[1], lids[2]
+    # A self-loop line registers twice at its bus and would satisfy the
+    # two-line gate with l1 ≡ l2; "merging" it would delete the element
+    # and its bus outright. Skip — self-loops are a data error reported
+    # by connectivity_analysis.
+    (l1_id == l2_id) && return _SKIP
+    l1 = lines[l1_id]
+    l2 = lines[l2_id]
+    (get(l1, "bus_from", nothing) == get(l1, "bus_to", nothing) ||
+     get(l2, "bus_from", nothing) == get(l2, "bus_to", nothing)) && return _SKIP
+
+    # Eliminating this bus must not relocate π shunts or discard study
+    # constraints. A minimum current rating is valid only for a series-
+    # only chain; apparent-power limits depend on the local voltage.
+    constrained_fields = [k for k in ("v_min", "v_max", "vpn_min", "vpn_max",
+        "vpp_min", "vpp_max", "vn_max", "vpos_min", "vpos_max", "vneg_max",
+        "vzero_max", "vuf_max", "va_diff_min", "va_diff_max") if haskey(bus_obj, k)]
+    lcs = get(net, "linecode", Dict())
+    has_power_or_angle_limit(l) = any(k -> haskey(l, k), ("s_max", "va_diff_min", "va_diff_max")) ||
+        haskey(get(lcs, get(l, "linecode", ""), Dict()), "s_max")
+    has_pi = _line_has_shunt(net, l1) || _line_has_shunt(net, l2)
+    drop_bounds = !isempty(constrained_fields)
+    reason = if has_pi && series_merge_policy == :exact
+        "PI_SHUNT_PRESENT"
+    elseif (drop_bounds && (!allow_drop_bus_constraints || series_merge_policy == :exact)) ||
+           has_power_or_angle_limit(l1) || has_power_or_angle_limit(l2)
+        "INTERMEDIATE_CONSTRAINT"
+    else
+        nothing
+    end
+    if reason !== nothing
+        return once(() -> _simlog!(net, "merge_series_lines", reason, "warning", "bus", bus_id,
+            "Series merge skipped: exact circuit and constraint preservation is not supported for this chain.",
+            detail=Dict("lines"=>[l1_id,l2_id], "bus_fields"=>constrained_fields)))
+    end
+
+    lc1 = get(l1, "linecode", nothing)
+    lc2 = get(l2, "linecode", nothing)
+    inline1 = _line_has_inline_z(l1)
+    inline2 = _line_has_inline_z(l2)
+    if !inline1 && !inline2 && lc1 != lc2
+        return once(() -> _simlog!(net, "merge_series_lines", "LINECODE_MISMATCH", "info",
+            "bus", bus_id,
+            "Lines $l1_id (linecode $lc1) and $l2_id (linecode $lc2) at bus $bus_id " *
+            "have different linecodes — not merged.",
+            detail=Dict("line_1" => l1_id, "line_2" => l2_id,
+                        "linecode_1" => lc1, "linecode_2" => lc2)))
+    end
+
+    # Resolve the non-shared endpoint and terminal maps for each line.
+    if get(l1, "bus_to", nothing) == bus_id
+        A          = get(l1, "bus_from", nothing)
+        tmap_A     = get(l1, "terminal_map_from", String[])
+        tmap_B_l1  = get(l1, "terminal_map_to",   String[])
+    else
+        A          = get(l1, "bus_to",   nothing)
+        tmap_A     = get(l1, "terminal_map_to",   String[])
+        tmap_B_l1  = get(l1, "terminal_map_from", String[])
+    end
+
+    if get(l2, "bus_from", nothing) == bus_id
+        C          = get(l2, "bus_to",   nothing)
+        tmap_C     = get(l2, "terminal_map_to",   String[])
+        tmap_B_l2  = get(l2, "terminal_map_from", String[])
+    else
+        C          = get(l2, "bus_from", nothing)
+        tmap_C     = get(l2, "terminal_map_from", String[])
+        tmap_B_l2  = get(l2, "terminal_map_to",   String[])
+    end
+
+    # Two lines forming a 2-cycle A—B—A (both connect the same pair of
+    # buses) share BOTH endpoints, so the non-shared ends resolve to the
+    # same bus. Merging them would fabricate a self-loop line
+    # (bus_from == bus_to) — exactly the E.CONN.SELF_LOOP data error.
+    # Skip; parallel lines are not a series pair.
+    if A == C
+        return once(() -> _simlog!(net, "merge_series_lines", "PARALLEL_LINES", "info",
+            "bus", bus_id,
+            "Lines $l1_id and $l2_id both connect buses $A and $bus_id " *
+            "(a parallel pair, not a series chain) — not merged.",
+            detail=Dict("line_1" => l1_id, "line_2" => l2_id, "bus" => A)))
+    end
+
+    # The two segments are in series per conductor only when their maps
+    # at the shared bus agree in ORDER, not merely as sets: terminal maps
+    # are positional (conductor k ↔ entry k), so ["1","n"] vs ["n","1"] is
+    # a phase transposition the merged single line cannot represent. Require
+    # exact equality (the inline-impedance path below does the same).
+    if tmap_B_l1 != tmap_B_l2
+        return once(() -> _simlog!(net, "merge_series_lines", "TERMINAL_MISMATCH", "warning",
+            "bus", bus_id,
+            "Lines $l1_id and $l2_id share bus $bus_id but have incompatible terminal " *
+            "maps there ($(tmap_B_l1) vs $(tmap_B_l2)) — not merged.",
+            detail=Dict("line_1" => l1_id, "tmap_1" => tmap_B_l1,
+                        "line_2" => l2_id, "tmap_2" => tmap_B_l2)))
+    end
+
+    # Inline ABSOLUTE matrices: series impedances add directly when
+    # both lines are inline, series-only (no π-shunt fields), and the
+    # conductor order at the shared bus matches exactly. Anything
+    # else (mixed inline/linecode, shunts, permuted maps) is skipped —
+    # summing would silently mis-model the corridor.
+    inline_sum = nothing
+    if inline1 || inline2
+        R1 = _pattern_keys_to_matrix(l1, "R_series_")
+        X1 = _pattern_keys_to_matrix(l1, "X_series_")
+        R2 = _pattern_keys_to_matrix(l2, "R_series_")
+        X2 = _pattern_keys_to_matrix(l2, "X_series_")
+        mergeable = inline1 && inline2 &&
+            !_has_inline_shunt(l1) && !_has_inline_shunt(l2) &&
+            tmap_B_l1 == tmap_B_l2 &&
+            R1 isa AbstractMatrix && R2 isa AbstractMatrix &&
+            size(R1) == size(R2) &&
+            X1 isa AbstractMatrix && X2 isa AbstractMatrix &&
+            size(X1) == size(X2)
+        if !mergeable
+            return once(() -> _simlog!(net, "merge_series_lines", "INLINE_IMPEDANCE", "info",
+                "bus", bus_id,
+                "Lines $l1_id and $l2_id at bus $bus_id carry inline " *
+                "absolute impedances that cannot be merged safely " *
+                "(mixed source, π-shunt present, or mismatched " *
+                "conductor order) — not merged.",
+                detail=Dict("line_1" => l1_id, "line_2" => l2_id)))
+        end
+        inline_sum = (R1, X1, R2, X2)
+    end
+
+    # Approximation support is limited to a shared linecode model.
+    # Inline shunt overrides do not scale with the combined length. This
+    # block has no once-only guard: the original walk logged it every time
+    # it passed the bus, which is reproduced here.
+    if has_pi && any(_has_inline_shunt, (l1, l2))
+        return (:always, () -> _simlog!(net, "merge_series_lines", "PI_SHUNT_PRESENT", "warning",
+            "bus", bus_id, "Series merge skipped: inline shunt overrides are unsupported."))
+    end
+    (:act, (; l1_id, l2_id, A, C, tmap_A, tmap_C, lc1, lc2, inline_sum, has_pi,
+              drop_bounds, constrained_fields, bus_obj))
+end
+
+function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
+    lines = get(net, "line", Dict())
+    l1 = lines[d.l1_id]; l2 = lines[d.l2_id]
+    if d.inline_sum !== nothing
+        R1, X1, R2, X2 = d.inline_sum
+        n_m = size(R1, 1)
+        for i in 1:n_m, j in 1:n_m
+            l1["R_series_$(i)_$(j)"] = R1[i, j] + R2[i, j]
+            l1["X_series_$(i)_$(j)"] = X1[i, j] + X2[i, j]
+        end
+    end
+    if d.has_pi || d.drop_bounds
+        _simlog!(net, "merge_series_lines", "SERIES_MERGE_APPROXIMATE", "warning",
+            "bus", bus_id,
+            "Approximate series merge: terminal equations or intermediate constraints change; error is not quantified.",
+            detail=Dict("lines" => [d.l1_id, d.l2_id], "removed_bus" => bus_id,
+                "surviving_line" => d.l1_id, "linecode" => d.lc1,
+                "policy" => string(series_merge_policy), "exact" => false,
+                "shunts_redistributed" => d.has_pi,
+                "segment_current_limit_equivalence_unverified" => d.has_pi,
+                "dropped_bus_constraints" => Dict(k => deepcopy(d.bus_obj[k]) for k in d.constrained_fields),
+                "error_quantified" => false, "knowledge_ids" => ["PSK-000013"]))
+    end
+
+    len1 = Float64(get(l1, "length", 0.0))
+    len2 = Float64(get(l2, "length", 0.0))
+
+    l1["bus_from"]        = d.A
+    l1["bus_to"]          = d.C
+    l1["terminal_map_from"] = d.tmap_A
+    l1["terminal_map_to"]   = d.tmap_C
+    l1["length"]          = len1 + len2
+    l1["_merged_from"]    = vcat(get(l1, "_merged_from", String[]), [d.l2_id])
+
+    # The corridor carries one current through both segments, so its
+    # rating is the tighter of the two segments' *effective* limits —
+    # each segment's line-level override if present, else its linecode's
+    # rating (the only source the OPF reads). Comparing raw line-level
+    # overrides alone would miss the case where one segment relies on the
+    # linecode and the other carries a looser override, silently relaxing
+    # the constraint. The merged line keeps l1's linecode, so we only pin
+    # an explicit override when at least one segment already had one;
+    # otherwise the shared linecode still carries the (identical) rating.
+    lcs   = get(net, "linecode", Dict())
+    lc1_d = d.lc1 isa AbstractString ? get(lcs, d.lc1, nothing) : nothing
+    lc2_d = d.lc2 isa AbstractString ? get(lcs, d.lc2, nothing) : nothing
+    for key in ("i_max", "s_max")
+        o1 = get(l1, key, nothing); o2 = get(l2, key, nothing)
+        had_override = o1 !== nothing || o2 !== nothing
+        e1 = o1 !== nothing ? o1 : (lc1_d isa Dict ? get(lc1_d, key, nothing) : nothing)
+        e2 = o2 !== nothing ? o2 : (lc2_d isa Dict ? get(lc2_d, key, nothing) : nothing)
+        if e1 isa AbstractVector && e2 isa AbstractVector
+            # Per conductor: the tighter limit where both segments rate
+            # it, else the one that does. Truncating to the shorter vector
+            # would silently drop a trailing conductor's rating (e.g. one
+            # segment rates phases+neutral, the other phases only — the
+            # neutral limit must survive).
+            n = max(length(e1), length(e2))
+            merged_lim = [begin
+                v1 = k <= length(e1) ? Float64(e1[k]) : nothing
+                v2 = k <= length(e2) ? Float64(e2[k]) : nothing
+                v1 === nothing ? v2 : (v2 === nothing ? v1 : min(v1, v2))
+            end for k in 1:n]
+            had_override ? (l1[key] = merged_lim) : delete!(l1, key)
+        elseif e1 isa AbstractVector
+            l1[key] = deepcopy(e1)
+        elseif e2 isa AbstractVector
+            l1[key] = deepcopy(e2)
+        end
+    end
+
+    delete!(lines, d.l2_id)
+    delete!(get(net, "bus", Dict()), bus_id)
+    # Connectivity: the bus is gone; at C, l1 replaces l2 (kept in
+    # line-collection order); A's incidence and every count are unchanged.
+    delete!(s.line_count, bus_id); delete!(s.lines_at, bus_id)
+    if d.C isa AbstractString && haskey(s.lines_at, d.C)
+        at = s.lines_at[d.C]
+        at[findfirst(==(d.l2_id), at)] = d.l1_id
+        sort!(at; by=lid -> s.line_pos[lid])
+    end
+
+    _simlog!(net, "merge_series_lines", "LINES_MERGED", "info",
+        "line", d.l1_id,
+        "Merged line $(d.l2_id) ($(len2) m) into $(d.l1_id) at pass-through bus $bus_id; " *
+        "new length $(len1 + len2) m.",
+        detail=Dict("absorbed_line" => d.l2_id, "removed_bus" => bus_id,
+                    "new_length" => len1 + len2))
+    # l1 changed (endpoints, maps, length, limits), so both its ends re-decide.
+    Tuple(b for b in (d.A, d.C) if b isa AbstractString)
+end
+
 function _merge_series_lines!(net; series_merge_policy=:allow_approximate,
                               allow_drop_bus_constraints=false)
     series_merge_policy in (:exact, :allow_approximate, :off) ||
         throw(ArgumentError("series_merge_policy must be :exact, :allow_approximate, or :off"))
     series_merge_policy == :off && return net
-    warned_buses = Set{String}()  # suppress duplicate warnings across iterations
-    changed = true
-    while changed
-        changed = false
-        line_count, nonline_count, lines_at = _bus_connectivity(net)
-        lines = get(net, "line", Dict())
-
-        for bus_id in keys(get(net, "bus", Dict()))
-            get(line_count, bus_id, 0) == 2 || continue
-
-            lids = get(lines_at, bus_id, String[])
-            length(lids) == 2 || continue
-
-            # Strict block: any non-line element on this bus prevents merging.
-            if get(nonline_count, bus_id, 0) > 0
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                has_switch = any(
-                    get(sw, "bus_from", nothing) == bus_id ||
-                    get(sw, "bus_to",   nothing) == bus_id
-                    for (_, sw) in get(net, "switch", Dict())
-                )
-                if has_switch
-                    _simlog!(net, "merge_series_lines", "SWITCH_IN_CHAIN", "warning",
-                        "bus", bus_id,
-                        "Merge of same-linecode lines $(lids[1]) and $(lids[2]) at bus $bus_id " *
-                        "blocked by a switch — possible user error (switch in the middle of a cable run).",
-                        detail=Dict("lines" => lids))
-                else
-                    _simlog!(net, "merge_series_lines", "NON_LINE_ON_BUS", "info",
-                        "bus", bus_id,
-                        "Merge blocked: intermediate bus $bus_id has non-line elements attached.",
-                        detail=Dict("lines" => lids))
-                end
-                continue
-            end
-
-            # Grounded pass-through buses are electrically meaningful: a modeled
-            # ground (e.g. a multi-grounded neutral point) fixes terminal voltages
-            # and would be silently lost if the bus were deleted. Block the merge.
-            bus_obj = get(get(net, "bus", Dict()), bus_id, nothing)
-            grounded = bus_obj isa Dict ?
-                String.(get(bus_obj, "perfectly_grounded_terminals", String[])) : String[]
-            if !isempty(grounded)
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                _simlog!(net, "merge_series_lines", "GROUNDED_BUS", "warning",
-                    "bus", bus_id,
-                    "Merge of lines $(lids[1]) and $(lids[2]) blocked: intermediate bus " *
-                    "$bus_id has grounded terminals $(grounded) — a modeled ground is " *
-                    "electrically meaningful and would be lost by the merge.",
-                    detail=Dict("lines" => lids, "grounded_terminals" => grounded))
-                continue
-            end
-
-            l1_id, l2_id = lids[1], lids[2]
-            # A self-loop line registers twice at its bus and would satisfy the
-            # two-line gate with l1 ≡ l2; "merging" it would delete the element
-            # and its bus outright. Skip — self-loops are a data error reported
-            # by connectivity_analysis.
-            (l1_id == l2_id) && continue
-            l1 = lines[l1_id]
-            l2 = lines[l2_id]
-            (get(l1, "bus_from", nothing) == get(l1, "bus_to", nothing) ||
-             get(l2, "bus_from", nothing) == get(l2, "bus_to", nothing)) && continue
-
-            # Eliminating this bus must not relocate π shunts or discard study
-            # constraints. A minimum current rating is valid only for a series-
-            # only chain; apparent-power limits depend on the local voltage.
-            constrained_fields = [k for k in ("v_min", "v_max", "vpn_min", "vpn_max",
-                "vpp_min", "vpp_max", "vn_max", "vpos_min", "vpos_max", "vneg_max",
-                "vzero_max", "vuf_max", "va_diff_min", "va_diff_max") if haskey(bus_obj, k)]
-            lcs = get(net, "linecode", Dict())
-            has_power_or_angle_limit(l) = any(k -> haskey(l, k), ("s_max", "va_diff_min", "va_diff_max")) ||
-                haskey(get(lcs, get(l, "linecode", ""), Dict()), "s_max")
-            has_pi = _line_has_shunt(net, l1) || _line_has_shunt(net, l2)
-            drop_bounds = !isempty(constrained_fields)
-            reason = if has_pi && series_merge_policy == :exact
-                "PI_SHUNT_PRESENT"
-            elseif (drop_bounds && (!allow_drop_bus_constraints || series_merge_policy == :exact)) ||
-                   has_power_or_angle_limit(l1) || has_power_or_angle_limit(l2)
-                "INTERMEDIATE_CONSTRAINT"
-            else
-                nothing
-            end
-            if reason !== nothing
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                _simlog!(net, "merge_series_lines", reason, "warning", "bus", bus_id,
-                    "Series merge skipped: exact circuit and constraint preservation is not supported for this chain.",
-                    detail=Dict("lines"=>[l1_id,l2_id], "bus_fields"=>constrained_fields))
-                continue
-            end
-
-            lc1 = get(l1, "linecode", nothing)
-            lc2 = get(l2, "linecode", nothing)
-            inline1 = _line_has_inline_z(l1)
-            inline2 = _line_has_inline_z(l2)
-            if !inline1 && !inline2 && lc1 != lc2
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                _simlog!(net, "merge_series_lines", "LINECODE_MISMATCH", "info",
-                    "bus", bus_id,
-                    "Lines $l1_id (linecode $lc1) and $l2_id (linecode $lc2) at bus $bus_id " *
-                    "have different linecodes — not merged.",
-                    detail=Dict("line_1" => l1_id, "line_2" => l2_id,
-                                "linecode_1" => lc1, "linecode_2" => lc2))
-                continue
-            end
-
-            # Resolve the non-shared endpoint and terminal maps for each line.
-            if get(l1, "bus_to", nothing) == bus_id
-                A          = get(l1, "bus_from", nothing)
-                tmap_A     = get(l1, "terminal_map_from", String[])
-                tmap_B_l1  = get(l1, "terminal_map_to",   String[])
-            else
-                A          = get(l1, "bus_to",   nothing)
-                tmap_A     = get(l1, "terminal_map_to",   String[])
-                tmap_B_l1  = get(l1, "terminal_map_from", String[])
-            end
-
-            if get(l2, "bus_from", nothing) == bus_id
-                C          = get(l2, "bus_to",   nothing)
-                tmap_C     = get(l2, "terminal_map_to",   String[])
-                tmap_B_l2  = get(l2, "terminal_map_from", String[])
-            else
-                C          = get(l2, "bus_from", nothing)
-                tmap_C     = get(l2, "terminal_map_from", String[])
-                tmap_B_l2  = get(l2, "terminal_map_to",   String[])
-            end
-
-            # Two lines forming a 2-cycle A—B—A (both connect the same pair of
-            # buses) share BOTH endpoints, so the non-shared ends resolve to the
-            # same bus. Merging them would fabricate a self-loop line
-            # (bus_from == bus_to) — exactly the E.CONN.SELF_LOOP data error.
-            # Skip; parallel lines are not a series pair.
-            if A == C
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                _simlog!(net, "merge_series_lines", "PARALLEL_LINES", "info",
-                    "bus", bus_id,
-                    "Lines $l1_id and $l2_id both connect buses $A and $bus_id " *
-                    "(a parallel pair, not a series chain) — not merged.",
-                    detail=Dict("line_1" => l1_id, "line_2" => l2_id, "bus" => A))
-                continue
-            end
-
-            # The two segments are in series per conductor only when their maps
-            # at the shared bus agree in ORDER, not merely as sets: terminal maps
-            # are positional (conductor k ↔ entry k), so ["1","n"] vs ["n","1"] is
-            # a phase transposition the merged single line cannot represent. Require
-            # exact equality (the inline-impedance path below does the same).
-            if tmap_B_l1 != tmap_B_l2
-                bus_id in warned_buses && continue
-                push!(warned_buses, bus_id)
-                _simlog!(net, "merge_series_lines", "TERMINAL_MISMATCH", "warning",
-                    "bus", bus_id,
-                    "Lines $l1_id and $l2_id share bus $bus_id but have incompatible terminal " *
-                    "maps there ($(tmap_B_l1) vs $(tmap_B_l2)) — not merged.",
-                    detail=Dict("line_1" => l1_id, "tmap_1" => tmap_B_l1,
-                                "line_2" => l2_id, "tmap_2" => tmap_B_l2))
-                continue
-            end
-
-            # Inline ABSOLUTE matrices: series impedances add directly when
-            # both lines are inline, series-only (no π-shunt fields), and the
-            # conductor order at the shared bus matches exactly. Anything
-            # else (mixed inline/linecode, shunts, permuted maps) is skipped —
-            # summing would silently mis-model the corridor.
-            if inline1 || inline2
-                has_shunt(l) = any(k -> startswith(k, "G_from_") ||
-                                        startswith(k, "B_from_") ||
-                                        startswith(k, "G_to_") ||
-                                        startswith(k, "B_to_"), keys(l))
-                R1 = _pattern_keys_to_matrix(l1, "R_series_")
-                X1 = _pattern_keys_to_matrix(l1, "X_series_")
-                R2 = _pattern_keys_to_matrix(l2, "R_series_")
-                X2 = _pattern_keys_to_matrix(l2, "X_series_")
-                mergeable = inline1 && inline2 &&
-                    !has_shunt(l1) && !has_shunt(l2) &&
-                    tmap_B_l1 == tmap_B_l2 &&
-                    R1 isa AbstractMatrix && R2 isa AbstractMatrix &&
-                    size(R1) == size(R2) &&
-                    X1 isa AbstractMatrix && X2 isa AbstractMatrix &&
-                    size(X1) == size(X2)
-                if !mergeable
-                    bus_id in warned_buses && continue
-                    push!(warned_buses, bus_id)
-                    _simlog!(net, "merge_series_lines", "INLINE_IMPEDANCE", "info",
-                        "bus", bus_id,
-                        "Lines $l1_id and $l2_id at bus $bus_id carry inline " *
-                        "absolute impedances that cannot be merged safely " *
-                        "(mixed source, π-shunt present, or mismatched " *
-                        "conductor order) — not merged.",
-                        detail=Dict("line_1" => l1_id, "line_2" => l2_id))
-                    continue
-                end
-                n_m = size(R1, 1)
-                for i in 1:n_m, j in 1:n_m
-                    l1["R_series_$(i)_$(j)"] = R1[i, j] + R2[i, j]
-                    l1["X_series_$(i)_$(j)"] = X1[i, j] + X2[i, j]
-                end
-            end
-
-            # Approximation support is limited to a shared linecode model.
-            # Inline shunt overrides do not scale with the combined length.
-            if has_pi && any(l -> any(k -> startswith(k, "G_from_") ||
-                    startswith(k, "B_from_") || startswith(k, "G_to_") ||
-                    startswith(k, "B_to_"), keys(l)), (l1, l2))
-                _simlog!(net, "merge_series_lines", "PI_SHUNT_PRESENT", "warning",
-                    "bus", bus_id, "Series merge skipped: inline shunt overrides are unsupported.")
-                continue
-            end
-            if has_pi || drop_bounds
-                _simlog!(net, "merge_series_lines", "SERIES_MERGE_APPROXIMATE", "warning",
-                    "bus", bus_id,
-                    "Approximate series merge: terminal equations or intermediate constraints change; error is not quantified.",
-                    detail=Dict("lines" => [l1_id, l2_id], "removed_bus" => bus_id,
-                        "surviving_line" => l1_id, "linecode" => lc1,
-                        "policy" => string(series_merge_policy), "exact" => false,
-                        "shunts_redistributed" => has_pi,
-                        "segment_current_limit_equivalence_unverified" => has_pi,
-                        "dropped_bus_constraints" => Dict(k => deepcopy(bus_obj[k]) for k in constrained_fields),
-                        "error_quantified" => false, "knowledge_ids" => ["PSK-000013"]))
-            end
-
-            len1 = Float64(get(l1, "length", 0.0))
-            len2 = Float64(get(l2, "length", 0.0))
-
-            l1["bus_from"]        = A
-            l1["bus_to"]          = C
-            l1["terminal_map_from"] = tmap_A
-            l1["terminal_map_to"]   = tmap_C
-            l1["length"]          = len1 + len2
-            l1["_merged_from"]    = vcat(get(l1, "_merged_from", String[]), [l2_id])
-
-            # The corridor carries one current through both segments, so its
-            # rating is the tighter of the two segments' *effective* limits —
-            # each segment's line-level override if present, else its linecode's
-            # rating (the only source the OPF reads). Comparing raw line-level
-            # overrides alone would miss the case where one segment relies on the
-            # linecode and the other carries a looser override, silently relaxing
-            # the constraint. The merged line keeps l1's linecode, so we only pin
-            # an explicit override when at least one segment already had one;
-            # otherwise the shared linecode still carries the (identical) rating.
-            lcs   = get(net, "linecode", Dict())
-            lc1_d = lc1 isa AbstractString ? get(lcs, lc1, nothing) : nothing
-            lc2_d = lc2 isa AbstractString ? get(lcs, lc2, nothing) : nothing
-            for key in ("i_max", "s_max")
-                o1 = get(l1, key, nothing); o2 = get(l2, key, nothing)
-                had_override = o1 !== nothing || o2 !== nothing
-                e1 = o1 !== nothing ? o1 : (lc1_d isa Dict ? get(lc1_d, key, nothing) : nothing)
-                e2 = o2 !== nothing ? o2 : (lc2_d isa Dict ? get(lc2_d, key, nothing) : nothing)
-                if e1 isa AbstractVector && e2 isa AbstractVector
-                    # Per conductor: the tighter limit where both segments rate
-                    # it, else the one that does. Truncating to the shorter vector
-                    # would silently drop a trailing conductor's rating (e.g. one
-                    # segment rates phases+neutral, the other phases only — the
-                    # neutral limit must survive).
-                    n = max(length(e1), length(e2))
-                    merged_lim = [begin
-                        v1 = k <= length(e1) ? Float64(e1[k]) : nothing
-                        v2 = k <= length(e2) ? Float64(e2[k]) : nothing
-                        v1 === nothing ? v2 : (v2 === nothing ? v1 : min(v1, v2))
-                    end for k in 1:n]
-                    had_override ? (l1[key] = merged_lim) : delete!(l1, key)
-                elseif e1 isa AbstractVector
-                    l1[key] = deepcopy(e1)
-                elseif e2 isa AbstractVector
-                    l1[key] = deepcopy(e2)
-                end
-            end
-
-            delete!(lines, l2_id)
-            delete!(get(net, "bus", Dict()), bus_id)
-
-            _simlog!(net, "merge_series_lines", "LINES_MERGED", "info",
-                "line", l1_id,
-                "Merged line $l2_id ($(len2) m) into $l1_id at pass-through bus $bus_id; " *
-                "new length $(len1 + len2) m.",
-                detail=Dict("absorbed_line" => l2_id, "removed_bus" => bus_id,
-                            "new_length" => len1 + len2))
-            changed = true
-            break  # restart with fresh connectivity
-        end
-    end
-end
-
-function _remove_dangling_lines!(net)
-    warned_grounded = Set{String}()
-    changed = true
-    while changed
-        changed = false
-        line_count, nonline_count, lines_at = _bus_connectivity(net)
-        lines = get(net, "line", Dict())
-
-        for bus_id in keys(get(net, "bus", Dict()))
-            get(line_count, bus_id, 0) == 1 || continue
-            get(nonline_count, bus_id, 0) == 0 || continue
-
-            # A grounded leaf bus is tied to earth; pruning it silently drops a
-            # ground (a return path / neutral reference), changing the electrics.
-            # Keep it, matching merge_series_lines' treatment of grounded buses.
-            bus_obj = get(get(net, "bus", Dict()), bus_id, Dict())
-            if !isempty(get(bus_obj, "perfectly_grounded_terminals", String[]))
-                if bus_id ∉ warned_grounded
-                    push!(warned_grounded, bus_id)
-                    _simlog!(net, "remove_dangling_lines", "GROUNDED_BUS", "warning",
-                        "bus", bus_id,
-                        "Dangling leaf bus $bus_id has grounded terminals — not pruned; " *
-                        "removing it would drop a ground (return path / neutral reference).",
-                        detail=Dict("bus" => bus_id))
-                end
-                continue
-            end
-
-            lid  = only(get(lines_at, bus_id, String[]))
-            line = lines[lid]
-            near = get(line, "bus_from", nothing) == bus_id ?
-                   get(line, "bus_to", nothing) : get(line, "bus_from", nothing)
-
-            # A stub with shunt admittance is a shunt-to-earth, not "nothing":
-            # removing it drops an injection from the surviving bus's balance, so
-            # the feasible set can shift. Negligible on LV overhead, material for
-            # cable charging. Still pruned (this is a topology pass), but flagged.
-            if _line_has_shunt(net, line)
-                _simlog!(net, "remove_dangling_lines", "SHUNT_DROPPED", "warning",
-                    "line", lid,
-                    "Removed dangling line $lid carried non-zero shunt admittance to " *
-                    "earth; dropping it perturbs the nodal balance at surviving bus " *
-                    "$near — the feasible set may change (negligible for LV overhead, " *
-                    "material for cable charging).",
-                    detail=Dict("removed_bus" => bus_id, "surviving_bus" => near))
-            end
-
-            delete!(lines, lid)
-            delete!(get(net, "bus", Dict()), bus_id)
-
-            _simlog!(net, "remove_dangling_lines", "LINE_REMOVED", "info",
-                "line", lid,
-                "Removed dangling line $lid and its leaf bus $bus_id " *
-                "(leaf has no active elements).",
-                detail=Dict("removed_bus" => bus_id))
-            changed = true
-            break
-        end
-    end
+    warned_buses = Set{String}()  # suppress duplicate warnings across walks
+    _bus_elimination_pass!(net,
+        (bus_id, s) -> _series_decision(net, bus_id, s, warned_buses,
+            series_merge_policy, allow_drop_bus_constraints),
+        (bus_id, d, s) -> _merge_series_pair!(net, bus_id, d, s, series_merge_policy))
 end
 
 function _remove_open_switches!(net)

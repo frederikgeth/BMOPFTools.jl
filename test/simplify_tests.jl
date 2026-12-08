@@ -1003,3 +1003,59 @@ end
     @test haskey(net′["bus"], "B")
     @test "GROUNDED_BUS" in _log_codes(net′)
 end
+
+# ── Scaling of the bus-elimination passes ─────────────────────────────────────
+# A chain src — c1 — … — c(n-1) — tail of n equal segments with no devices on
+# the interior buses. Series merging must leave one line whose length is the
+# sum of the segments (n-1 merges); a grounded interior bus splits the chain
+# and is logged once. Dangling-line removal must strip a bare stub completely.
+# Allocation is compared on a doubled chain: the passes used to rebuild the
+# whole connectivity after every edit (quadratic); now they update it in place.
+
+const SIMPLIFY_DOUBLING_ALLOC_BOUND = 2.5   # linear doubling is 2.0; n log n heap work adds a little
+
+function _simplify_chain(n; grounded_at=nothing, source=true)
+    net = Dict{String,Any}("bus" => Dict{String,Any}(), "line" => Dict{String,Any}(),
+        "linecode" => Dict{String,Any}("lc" => Dict{String,Any}("R_series_1_1" => 1e-3, "X_series_1_1" => 1e-3)),
+        "voltage_source" => Dict{String,Any}(), "load" => Dict{String,Any}())
+    names = vcat(["src"], ["c$k" for k in 1:n-1], ["tail"])
+    for b in names
+        net["bus"][b] = Dict{String,Any}("terminal_names" => ["1", "n"])
+    end
+    grounded_at === nothing || (net["bus"]["c$grounded_at"]["perfectly_grounded_terminals"] = ["n"])
+    for k in 1:n
+        net["line"]["s$k"] = Dict{String,Any}("bus_from" => names[k], "bus_to" => names[k+1],
+            "linecode" => "lc", "length" => 10.0,
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"])
+    end
+    if source
+        net["voltage_source"]["vs"] = Dict{String,Any}("bus" => "src", "terminal_map" => ["1", "n"])
+        net["load"]["ld"] = Dict{String,Any}("bus" => "tail", "terminal_map" => ["1", "n"])
+    end
+    net
+end
+
+@testset "bus-elimination passes — long chains, conservation and scaling" begin
+    n = 400
+    merged = merge_series_lines(_simplify_chain(n))
+    @test length(merged["line"]) == 1
+    @test only(values(merged["line"]))["length"] == 10.0 * n
+    @test sort!(collect(keys(merged["bus"]))) == ["src", "tail"]
+    @test count(e -> e["code"] == "LINES_MERGED", merged["_simplification_log"]) == n - 1
+
+    split = merge_series_lines(_simplify_chain(n; grounded_at=150))
+    @test length(split["line"]) == 2
+    @test sort!([l["length"] for l in values(split["line"])]) == [10.0 * 150, 10.0 * (n - 150)]
+    @test count(e -> e["code"] == "GROUNDED_BUS", split["_simplification_log"]) == 1
+
+    stub = remove_dangling_lines(_simplify_chain(n; source=false))
+    @test isempty(stub["line"])
+    @test length(stub["bus"]) == 1          # the last surviving end has no line left
+    @test count(e -> e["code"] == "LINE_REMOVED", stub["_simplification_log"]) == n
+
+    for f in (net -> merge_series_lines(net), net -> remove_dangling_lines(net))
+        small = _simplify_chain(n; source=false); large = _simplify_chain(2n; source=false)
+        f(small); f(large)                   # compile
+        @test (@allocated f(large)) / (@allocated f(small)) <= SIMPLIFY_DOUBLING_ALLOC_BOUND
+    end
+end
