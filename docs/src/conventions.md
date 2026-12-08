@@ -119,7 +119,13 @@ DC terminals and equipment catalogs are outside this inventory. `path` fields
 are escaped JSON Pointers with zero-based array indices; semantic
 `map_position` and `winding` fields use the package's one-based indices.
 
-Each usage records its reference status. Unclassified terminals that exist on
+Each usage records its reference status. The result reports the inventory as
+counts by reference status and component type (`usage_summary`) plus up to
+`terminal_usage_witness_limit` example rows (`usage_witnesses`, default 20),
+with unknown-bus, unknown-terminal and unassessed references first. The full
+per-reference ledger has one row per authored terminal reference, which is
+hundreds of thousands of rows on a large feeder, so it is included under
+`usage` only when `[domain_rules] terminal_usage_ledger = true`. Unclassified terminals that exist on
 a bus have one combined `W.CONV.TERMINAL_UNCLASSIFIED` Finding with their bus,
 component and winding paths. Map-only labels are still inventoried, but an
 unknown bus/terminal is owned by the integrity checks rather than generating a

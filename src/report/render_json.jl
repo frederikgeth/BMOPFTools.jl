@@ -1,7 +1,7 @@
 # report/render_json.jl
 
 """
-    render_json(report, io)
+    render_json(report, io; pretty=false)
 
 Write a machine-readable JSON serialization of a [`SummaryReport`](@ref) to `io`.
 
@@ -28,11 +28,16 @@ Shape:
 }
 ```
 """
-function render_json(report::SummaryReport, io::IO)
+function render_json(report::SummaryReport, io::IO; pretty::Bool=false)
     # Strict, portable JSON: non-finite floats are sanitized to null in _jsonable
     # (below), so no JSON5 Infinity/NaN tokens are ever emitted — the output parses
     # in any language's standard JSON reader.
-    JSON3.pretty(io, _report_to_json(report), JSON3.AlignmentContext(; indent=UInt16(2)))
+    payload = _report_to_json(report)
+    # Compact by default: pretty-printing re-parses the output and is several
+    # times slower and about half again larger on a large network.
+    pretty ? JSON3.pretty(io, payload, JSON3.AlignmentContext(; indent=UInt16(2))) :
+        JSON3.write(io, payload)
+    nothing
 end
 
 function _report_to_json(report::SummaryReport)
