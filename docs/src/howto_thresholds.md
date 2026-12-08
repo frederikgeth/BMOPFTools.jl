@@ -75,6 +75,8 @@ follow the `config` passed to `analyze`.
 | `z_line_min_ohm` | 1e-4 Ω | `W.DOM.LINE_LOW_IMPEDANCE` below this total series impedance |
 | `z_spread_info`, `z_spread_warn` | 1e3, 1e5 | `I.` / `W.DOM.LINE_IMPEDANCE_SPREAD` for adjacent-line impedance ratios |
 | `source_v_margin_frac` | 0.05 | `W.DOM.SOURCE_V_NEAR_BOUND` when a source voltage is this close to a bus bound |
+| `terminal_usage_witness_limit` | 20 | Example rows kept in `terminal_conventions.usage_witnesses` (no Finding) |
+| `terminal_usage_ledger` | `false` | Include the full per-reference `terminal_conventions.usage` ledger in the results (no Finding); it has one row per authored terminal reference and can be hundreds of MB on a large feeder |
 
 ### `[operational.feeder_length.<band>]`
 

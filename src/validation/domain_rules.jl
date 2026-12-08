@@ -3,6 +3,17 @@
 # Domain-level plausibility checks — things the JSON Schema cannot express.
 # Thresholds are configurable per network voltage class (MV/LV mixed).
 
+# `[domain_rules]` keys that bound the terminal-usage result; defaults apply when
+# a caller's threshold dict predates them.
+function _terminal_usage_options(thresholds)
+    ledger = get(thresholds, "terminal_usage_ledger", false)
+    limit = get(thresholds, "terminal_usage_witness_limit", 20)
+    ledger isa Bool || throw(ArgumentError("domain_rules.terminal_usage_ledger must be true or false"))
+    limit isa Integer && !(limit isa Bool) && limit >= 0 ||
+        throw(ArgumentError("domain_rules.terminal_usage_witness_limit must be a non-negative integer"))
+    (; ledger, witness_limit=Int(limit))
+end
+
 """
     domain_rules_check(net, findings) -> Dict{String,Any}
 
@@ -47,7 +58,8 @@ function domain_rules_check(net::Dict{String,Any},
     _check_line_geometry(net, findings, n_checks)
     _check_frequency_consistency(net, findings, n_checks)
     _check_inline_line_impedance(net, findings, n_checks)
-    result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks)
+    result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks;
+        _terminal_usage_options(thresholds)...)
 
     result["n_checks_run"] = n_checks[]
     result
