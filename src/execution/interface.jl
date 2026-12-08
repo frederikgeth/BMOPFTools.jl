@@ -2,6 +2,66 @@
 
 const _EXECUTION_RESPONSE_SCHEMA_VERSION = "0.6.0"
 
+# Default cap on any array or object in an analysis response. The largest
+# structural object in an analysis result has about 30 keys, so 100 caps only
+# per-component collections (bus lists, id-keyed maps).
+const _DEFAULT_MAX_LIST_ITEMS = 100
+
+# Escape a JSON Pointer reference token (RFC 6901).
+_pointer_token(k) = replace(replace(string(k), "~" => "~0"), "/" => "~1")
+
+"""
+    _bound_collections(x, limit, path, ledger)
+
+Copy of `x` (already JSON-ready) in which every array keeps its first `limit`
+items and every object with more than `limit` keys keeps its first `limit`
+keys in sorted order. Each shortened collection is recorded in `ledger` with
+its JSON Pointer (relative to the response `result`), its kind, its full
+length and the number kept. Nested collections inside kept items are bounded
+in the same way.
+"""
+function _bound_collections(x::AbstractVector, limit, path, ledger)
+    n = length(x)
+    n > limit && push!(ledger, Dict{String,Any}("path" => path, "kind" => "array",
+        "n_total" => n, "n_kept" => limit))
+    Any[_bound_collections(x[i], limit, "$path/$(i - 1)", ledger) for i in 1:min(n, limit)]
+end
+function _bound_collections(x::AbstractDict, limit, path, ledger)
+    ks = sort!(collect(keys(x)); by=string)
+    n = length(ks)
+    n > limit && push!(ledger, Dict{String,Any}("path" => path, "kind" => "object",
+        "n_total" => n, "n_kept" => limit))
+    Dict{String,Any}(string(k) => _bound_collections(x[k], limit, "$path/$(_pointer_token(k))", ledger)
+        for k in ks[1:min(n, limit)])
+end
+_bound_collections(x, limit, path, ledger) = x
+
+"""
+    _bound_analysis_result(result, limit) -> result
+
+Apply `_bound_collections` to an analysis result for transport. The
+top-level `findings` array is never shortened (no Finding is hidden); each
+Finding's `detail` and every section under `results` are bounded. The result
+gains `truncations`, the ledger of shortened collections. `limit == 0`
+returns the result unchanged, without a ledger.
+"""
+function _bound_analysis_result(result::AbstractDict, limit::Integer)
+    limit == 0 && return result
+    ledger = Dict{String,Any}[]
+    out = Dict{String,Any}(k => v for (k, v) in result)
+    out["results"] = _bound_collections(result["results"], limit, "/results", ledger)
+    findings = Any[]
+    for (i, f) in enumerate(result["findings"])
+        g = Dict{String,Any}(k => v for (k, v) in f)
+        g["detail"] = _bound_collections(get(f, "detail", nothing), limit,
+            "/findings/$(i - 1)/detail", ledger)
+        push!(findings, g)
+    end
+    out["findings"] = findings
+    out["truncations"] = ledger
+    out
+end
+
 function _execution_package_identity()
     Dict{String,Any}(
         "name" => "BMOPFTools",
@@ -226,7 +286,8 @@ function execute_contract(
 end
 
 """
-    execute_analysis(net; t_index=1, spatial_enabled=true, terminal_usage_ledger=false, inputs=[])
+    execute_analysis(net; t_index=1, spatial_enabled=true, terminal_usage_ledger=false,
+                     max_list_items=100, inputs=[])
 
 Run BMOPFTools' standard case analysis through the stable, JSON-ready execution
 interface. A completed operation has status `completed` even when the report
@@ -239,7 +300,16 @@ disabled status; other diagnostics still run. `terminal_usage_ledger=true`
 includes the full per-reference terminal-usage ledger and the unclassified-terminal
 Finding's complete usage list; by default both are counts plus a bounded set of
 example rows, which keeps the response small on large networks. Both options
-are recorded in the request parameters. Optional input records bind the response to caller-supplied file
+are recorded in the request parameters.
+
+`max_list_items` bounds the response size: every array, and every object with
+more than that many keys, keeps its first `max_list_items` entries (objects in
+sorted key order). The top-level Finding list is never shortened. Each
+shortened collection is listed in `result.truncations` with its JSON Pointer
+(relative to `result`), kind, full length and the number kept. `0` returns
+everything. The Julia `analyze` result is unaffected; this applies only to the
+response. A full terminal-usage ledger needs both `terminal_usage_ledger=true`
+and `max_list_items=0`. Optional input records bind the response to caller-supplied file
 hashes in the same way as [`execute_contract`](@ref).
 """
 function execute_analysis(
@@ -247,8 +317,11 @@ function execute_analysis(
         t_index::Int=1,
         spatial_enabled::Bool=true,
         terminal_usage_ledger::Bool=false,
+        max_list_items::Integer=_DEFAULT_MAX_LIST_ITEMS,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
+    max_list_items isa Bool && throw(ArgumentError("max_list_items must be an integer"))
+    max_list_items >= 0 || throw(ArgumentError("max_list_items must be at least 0"))
     config = load_config()
     config["spatial"]["enabled"] = spatial_enabled
     config["domain_rules"]["terminal_usage_ledger"] = terminal_usage_ledger
@@ -261,10 +334,11 @@ function execute_analysis(
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
             "parameters" => Dict{String,Any}("t_index" => t_index, "spatial_enabled" => spatial_enabled,
-                "terminal_usage_ledger" => terminal_usage_ledger),
+                "terminal_usage_ledger" => terminal_usage_ledger,
+                "max_list_items" => Int(max_list_items)),
         ),
         "inputs" => _execution_inputs(inputs),
-        "result" => _report_to_json(report),
+        "result" => _bound_analysis_result(_report_to_json(report), max_list_items),
     )
 end
 
