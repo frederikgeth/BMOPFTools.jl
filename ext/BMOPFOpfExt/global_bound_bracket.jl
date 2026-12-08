@@ -90,12 +90,12 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
         viol == 0 && continue
         nviol += 1
         scale = _violation_scale(r.poly, x, pinned)
-        nv = Float64(viol, RoundUp)
+        nv = _float_up(viol)
         nv = scale > 0 ? nextfloat(nv / scale) : nv
         nv > worst && (worst = nv; wid = r.id)
     end
     obj = snap.objective === nothing ? nothing :
-          Float64(_exact_value(snap.objective, xq), RoundUp)
+          _float_up(_exact_value(snap.objective, xq))
     return (objective=obj, max_violation=worst, row=wid, violations=nviol,
             checked=true, nonfinite_coordinates=0)
 end
@@ -123,8 +123,8 @@ function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
     Rq = Rational{BigInt}
     gapq = Rq(ub) - Rq(lb)
     tolq = max(Rq(gap_atol), Rq(gap_rtol) * abs(Rq(ub)))
-    gap = Float64(gapq, RoundUp)
-    tol = Float64(tolq, RoundDown)
+    gap = _float_up(gapq)
+    tol = _float_down(tolq)
     if gapq < 0
         # Crossed endpoints are never a closure. A verified lower bound and the
         # objective of an exactly feasible point are both outward-rounded, so

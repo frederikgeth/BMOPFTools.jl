@@ -113,6 +113,13 @@ Floating point only proposes; it never enters the bound. The two numbers
 agree to about ``10^{-11}``, which supports the estimate on this case. Only
 the verified number is a proof.
 
+A proved bound is not always this close. When the reduced Hessian is positive
+semidefinite but singular, the proof still needs a small shift, and its cost
+grows with the squared box radius: ``\min (x-y)^2`` over
+``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. See
+[Global lower bounds](global_bounds.md) for the distinction between the exact
+minimum and the number returned.
+
 ## 4. Where the radius comes from
 
 The bound needs a finite box for every coordinate the elimination leaves free,

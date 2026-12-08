@@ -242,6 +242,42 @@ end
     @test bounded == 800            # every model is boxed, so every call bounds
 end
 
+@testset "Global bound: underflow in the box cannot lift the estimate (review)" begin
+    # The model of the box regression in test/global_bound_snapshot_tests.jl:
+    # x = 3/2, ηx + ηy ≤ η, so y ≤ −1/2 and min −y is 1/2. A box that cut the
+    # feasible point off gave an estimate of about 1 from the anchor y = −1.
+    η = nextfloat(0.0)
+    m = Model()
+    @variable(m, x == 1.5)
+    @variable(m, -1 <= y <= 1)
+    @constraint(m, η * x + η * y <= η)
+    @objective(m, Min, -y)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.5, -1.0]))
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.5
+end
+
+@testset "Global bound: the anchor's move is not complementarity (review)" begin
+    # min z s.t. z = 0 with candidate z = 1 and zero multipliers: L = f, so
+    # f(x) − L(x) = 0 at the candidate. Projecting the anchor onto z = 0
+    # changes the Lagrangian by 1, and the bound is the optimum 0.
+    m = Model()
+    @variable(m, -2 <= z <= 2)
+    @constraint(m, z == 0)
+    @objective(m, Min, z)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0]); multipliers=:zero)
+    @test abs(r.terms["complementarity"]) <= GB_ROUNDING_MARGIN_RTOL
+    @test abs(r.terms["anchor_projection"] - 1.0) <= GB_ROUNDING_MARGIN_RTOL
+    @test _gb_tight(r.lower_bound, 0.0)
+
+    # A candidate with a non-finite coordinate is unusable: indeterminate, with
+    # the count, not an exception or a non-finite term.
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [NaN]))
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test r.diagnostics["nonfinite_candidate"] == 1
+end
+
 @testset "Global bound: indeterminate and inapplicable" begin
     # x free and unbounded below along x + y = 0: no finite bound exists.
     m = Model()

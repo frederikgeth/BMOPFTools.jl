@@ -241,6 +241,29 @@ end
     @test b.upper_bound == -1.0
     @test b.lower_bound <= -1.0
     @test b.status == :closed
+
+    # The endpoints do not depend on the ambient BigFloat precision (review).
+    # With the constant objective c = 1 + 2⁻²⁶ and the same feasible network
+    # point, the optimum is c. Rounding through a 24-bit BigFloat reported the
+    # closed bracket [1, 1 + 2⁻⁵²], which excludes c.
+    c = 1.0 + 2.0^-26
+    ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer,
+                           model_hook! = cc -> @objective(opf_model(cc), Min, c))
+    for (k, v) in SOLVER_TIGHT
+        set_attribute(opf_model(ctx2), k, v)
+    end
+    optimize_opf!(ctx2)
+    w2 = w[1:end-1]                                  # the same point without z
+    @test _GBV._qcqp_snapshot(ctx2).names == snap.names[1:end-1]
+    for precision in (24, 256)
+        setprecision(BigFloat, precision) do
+            b2 = BMOPFTools.assess_opf_global_optimality(ctx2; witness=w2, method=:verified)
+            @test b2.witness["feasible_exactly"]
+            @test b2.upper_bound == c                # c is a Float64: exact
+            @test Rational{BigInt}(b2.lower_bound) <= Rational{BigInt}(c)
+            @test b2.status == :closed
+        end
+    end
 end
 
 # Re-review findings (issue #590): regressions from the reviewer's examples.
@@ -461,6 +484,71 @@ end
     @test r.status == :indeterminate
     @test r.lower_bound === nothing
     @test r.diagnostics["nonfinite_bound"]
+end
+
+@testset "Global bound verified: the bound does not depend on BigFloat precision (review)" begin
+    # min z s.t. 3z = 1: the optimum is 1/3, not a Float64. Rounding the exact
+    # bound through a 24-bit BigFloat returned 0.33333334…, above 1/3. The
+    # proved bound must sit at or below 1/3 (compared in exact rationals) at
+    # any ambient precision, internally and through the API on an OPF model.
+    third = Rational{BigInt}(1, 3)
+    m = Model()
+    @variable(m, -1 <= z <= 1)
+    @constraint(m, 3z == 1)
+    @objective(m, Min, z)
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, -1 <= z3 <= 1, base_name = "z_third")
+        @constraint(mm, 3z3 == 1)
+        @objective(mm, Min, z3)
+    end
+    ctx = _gbv_engine("radial3_vmax.json"; model_hook! = hook!)
+    for precision in (24, 53, 256)
+        setprecision(BigFloat, precision) do
+            r = _gbv_at(m, [0.3])
+            @test r.status == :bounded
+            @test Rational{BigInt}(r.lower_bound) <= third
+            @test _gbv_tight(r.lower_bound, 1 / 3)
+            b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+            @test b.status == :bounded && b.rigor == :verified
+            @test Rational{BigInt}(b.lower_bound) <= third
+            @test _gbv_tight(b.lower_bound, 1 / 3)
+        end
+    end
+end
+
+@testset "Global bound verified: a singular convex Hessian is valid but not tight (review)" begin
+    # min (x − y)² over [−10⁸, 10⁸]², anchored at the optimum (0, 0) with zero
+    # multipliers: the optimum is 0, and the candidate is feasible, stationary
+    # and complementary. The reduced Hessian is positive semidefinite but
+    # singular, and the proof needs a strictly positive definite M + S, so a
+    # small shift is paid on a squared radius of 10¹⁶. The bound stays valid;
+    # it does not meet the optimum, which the method page states.
+    m = Model()
+    @variable(m, -1e8 <= x <= 1e8)
+    @variable(m, -1e8 <= y <= 1e8)
+    @objective(m, Min, (x - y)^2)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.0
+    @test r.diagnostics["max_shift"] > 0        # the strict test forced a shift
+end
+
+@testset "Global bound verified: terms and an unusable candidate (review)" begin
+    # min z s.t. z = 0, candidate z = 1, zero multipliers: f(x) − L(x) = 0
+    # exactly, and the anchor's projection onto z = 0 accounts for the 1.
+    m = Model()
+    @variable(m, -2 <= z <= 2)
+    @constraint(m, z == 0)
+    @objective(m, Min, z)
+    r = _gbv_at(m, [1.0]; multipliers=:zero)
+    @test r.terms["complementarity"] == 0.0 && r.terms["anchor_projection"] == 1.0   # exact rationals
+    @test _gbv_tight(r.lower_bound, 0.0)
+    # A non-finite candidate coordinate used to throw from the rational
+    # conversion; it is an unusable candidate.
+    r = _gbv_at(m, [NaN])
+    @test r.status == :indeterminate
+    @test r.diagnostics["nonfinite_candidate"] == 1
 end
 
 @testset "Global bound verified: certificate tracking stays sparse" begin

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "4cd6a3971c6248c68de0b5b6c6ab18693b2662828234a21c0a36d5aafdb69385"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "95ed4b9b11f3012810544780cb0319f696b69810b87f6fb212334228bbb333da"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3249,7 +3249,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`.",
+        meaning="The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them); the result is `indeterminate`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

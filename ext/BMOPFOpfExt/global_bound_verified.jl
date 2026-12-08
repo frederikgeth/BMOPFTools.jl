@@ -103,7 +103,7 @@ end
 # Smallest eigenvalue of the Float64 copy, or `nothing` when that copy does not
 # exist (entries overflow) or the eigensolver fails. Diagnostic only.
 function _float_eigmin(Mb::Matrix{_QQ})
-    Mf = Float64.(Mb)
+    Mf = _float_down.(Mb)
     all(isfinite, Mf) || return nothing
     try
         return LinearAlgebra.eigmin(LinearAlgebra.Symmetric(Mf))
@@ -159,9 +159,11 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
     if attempts > 0 && propose
         for d in (ones(_QQ, kb), radius_d)
             Ms = [d[i] * M[i, j] * d[j] for i in 1:kb, j in 1:kb]
-            Mf = Float64.(Ms)
-            gf = Float64.(d .* g)
-            R2f = Float64(sum((ρ2[i] / d[i]^2 for i in 1:kb); init=zero(_QQ)))
+            # Proposals only; converted independently of the BigFloat precision
+            # so that the result does not depend on it either.
+            Mf = _float_down.(Ms)
+            gf = _float_down.(d .* g)
+            R2f = _float_up(sum((ρ2[i] / d[i]^2 for i in 1:kb); init=zero(_QQ)))
             (all(isfinite, Mf) && all(isfinite, gf) && isfinite(R2f)) || continue
             σ = try
                 _propose_shift(Mf, gf, R2f)
@@ -262,6 +264,10 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     snap.primal === nothing && return out(:indeterminate,
         "no candidate point: the model has no primal values (not solved, or modified after the solve)")
     x = snap.primal
+    nonfin = count(!isfinite, x)
+    nonfin == 0 || return out(:indeterminate,
+        "the candidate has $nonfin non-finite coordinates";
+        diagnostics=Dict{String,Any}("nonfinite_candidate" => nonfin))
     n = length(x)
     fstar = _candidate_objective_up(snap.objective, x)
     diag = Dict{String,Any}("n_variables" => n, "method" => "verified")
@@ -367,12 +373,12 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         i = rk + findfirst(t -> b2[t] != 0, rk+1:m)
         qstr(q) = string(numerator(q), "/", denominator(q))
         comb = Dict{String,Any}(eqrows[kk].id => Dict{String,Any}(
-                   "exact" => qstr(c), "approx" => Float64(c))
+                   "exact" => qstr(c), "approx" => _float_down(c))
                for (kk, c) in Erows[i])
         diag["infeasibility"] = Dict{String,Any}(
             "kind" => "inconsistent_equalities",
             "combination" => comb,
-            "contradiction" => Dict{String,Any}("exact" => qstr(b2[i]), "approx" => Float64(b2[i])),
+            "contradiction" => Dict{String,Any}("exact" => qstr(b2[i]), "approx" => _float_down(b2[i])),
             "convention" => "each row k reads a_kᵀx = b_k, with b_k its stored bound minus its " *
                             "stored constant; with the exact coefficients c_k, Σ_k c_k a_k = 0 and " *
                             "Σ_k c_k b_k equals `contradiction`, which is nonzero")
@@ -447,6 +453,15 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         M[e, f] = v
         M[f, e] = v
     end
+    # The Lagrangian at the candidate itself (diagnostic, exact).
+    xc = Dict{Int,_QQ}(j => _QQ(x[j]) for j in 1:n)
+    cx = c
+    for (j, v) in q
+        cx += v * xc[j]
+    end
+    for ((i, j), v) in H
+        cx += v * xc[i] * xc[j] / 2
+    end
     wl = [_QQ(box.lo[j]) - x0[j] for j in K]
     wh = [_QQ(box.hi[j]) - x0[j] for j in K]
     r2 = [max(wl[t]^2, wh[t]^2) for t in 1:k]
@@ -485,13 +500,13 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         # gᵀw + ½wᵀMw ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i w_i² ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i ρ_i².
         total -= _exact_ldlt_quadform(L, D, gb) / 2 +
                  sum((S[t] * ρ2[t] for t in eachindex(S)); init=zero(_QQ)) / 2
-        σmax = max(σmax, Float64(maximum(S; init=zero(_QQ))))
+        σmax = max(σmax, _float_up(maximum(S; init=zero(_QQ))))
         # Diagnostic only; a Float64 copy may not exist (overflow).
         λb = _float_eigmin(Mb)
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
     diag["shift_fallbacks"] = fallbacks
-    lb = Float64(total, RoundDown)
+    lb = _float_down(total)
     if !isfinite(lb)
         # The proof succeeded, but its value lies below the Float64 range, so
         # there is no finite number to report: not `:bounded`.
@@ -502,11 +517,14 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     end
     diag["curvature_blocks"] = length(blocks)
     diag["max_shift"] = σmax
-    diag["radius"] = sqrt(Float64(sum(r2; init=zero(_QQ))))
+    diag["radius"] = sqrt(_float_up(sum(r2; init=zero(_QQ))))
     terms = Dict{String,Float64}(
-        "lagrangian_at_anchor" => Float64(c0),
-        "reduced_gradient_and_curvature" => Float64(c0 - total),
-        "complementarity" => fstar - Float64(c0),
+        "lagrangian_at_anchor" => _float_down(c0),
+        "reduced_gradient_and_curvature" => _float_up(c0 - total),
+        # As in the estimate: f(x) − L(x) at the candidate, and what moving
+        # the anchor onto the affine equalities changed (both exact, rounded).
+        "complementarity" => _float_up(_QQ(fstar) - cx),
+        "anchor_projection" => _float_up(cx - c0),
     )
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
