@@ -121,6 +121,9 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               model_hook!::Union{Function,Nothing}=nothing,
                               solution_hook!::Union{Function,Nothing}=nothing,
                               v_floor_pu::Union{Real,Nothing}=nothing)
+    droop_encoding === :convex_hull && throw(ArgumentError(
+        "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
+        "does not determine a power flow; use :softplus or :quadratic_spline"))
     floor_pu = _check_v_floor(v_floor_pu)
     scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,

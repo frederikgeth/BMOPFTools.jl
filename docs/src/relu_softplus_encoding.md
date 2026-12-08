@@ -1,4 +1,4 @@
-# Tech note: smooth droop encoding
+# Tech note: droop curve encodings
 
 !!! note "Technical explanation: reading route"
     This note explains the numerical encoding and its derivatives. For practical
@@ -198,6 +198,66 @@ expressions for DiffOpt workflows. [`piecewise_linear_value`](@ref) evaluates
 it with `encoding=:quadratic_spline`. Like the other smooth encodings, it is
 a nonlinear row, which the [global lower bound](global_bounds.md) does not
 accept.
+
+## 2.3. Relaxing instead of smoothing: the convex hull
+
+The three encodings above *approximate* the curve: every solution follows the
+law to a known error. `droop_encoding=:convex_hull` instead *relaxes* it. Over
+a voltage window $[U_\ell, U_h]$ the graph of a piecewise-linear $f$ is
+replaced by its convex hull,
+
+```math
+\operatorname{conv}\{(U, f(U)) : U \in [U_\ell, U_h]\}
+  = \{(U, y) : \check f(U) \le y \le \hat f(U)\},
+```
+
+with $\hat f$ the concave and $\check f$ the convex envelope of $f$ on the
+window. Both envelopes are piecewise linear, so the relaxed law is a handful of
+**linear** rows in $(U, y)$:
+
+- **Volt-var**, an equality $Q = q_{\text{base}}\,f(U)$, keeps both envelopes:
+  $Q \le q_{\text{base}}(a_k U + b_k)$ for each concave piece and
+  $Q \ge q_{\text{base}}(a_k U + b_k)$ for each convex piece.
+- **Volt-watt**, a cap $P \le p_{\text{base}}\,f(U)$, needs only the concave
+  envelope. It is **exact** whenever $f$ is concave on the window. With the
+  AS/NZS curve and a 258 V limit that is the case, because the 260 V corner
+  lies outside.
+
+For the AS/NZS 4777.2 volt-var curve over $[207, 258]$ V the upper envelope
+runs $(207, .44)$–$(240, 0)$–$(258, -.6)$ and the lower one
+$(207, .44)$–$(220, 0)$–$(258, -.6)$. At 230 V the law says $Q = 0$, while the
+hull allows anything from $-0.158$ to $+0.133$ of rating.
+
+**The window is the whole story.** The hull of a wide window is a loose
+polygon; shrink the window and it collapses onto the curve, and inside one
+linear segment it *is* the segment. The window must hold at every feasible
+point, so BMOPFTools reads it only from limit rows the OPF itself stamps on the
+monitored quantity: `vpn_min`/`vpn_max` for a phase-to-neutral input,
+`v_min`/`v_max` for a phase-to-ground input (an averaged input uses the mean
+window). A source-fixed terminal carries no limit row. Without a row the hull
+falls back to the curve's range (a warning says so), which is valid but weak.
+[`piecewise_linear_hull`](@ref) computes the envelopes, exactly and rounded
+outward.
+
+**What a relaxation is for.**
+
+- The OPF optimum with the hull is a **lower bound** (for minimization) on the
+  optimum with the exact laws, because every exactly compliant point is in the
+  relaxed set.
+- The result reports, under `droop_relaxation`, how far each unit's operating
+  point is from its law: the reactive deviation for volt-var and the excess
+  over the cap for volt-watt. Where every deviation is zero, the relaxed
+  optimum also satisfies the exact laws and is optimal for them. The solution
+  check reports off-curve volt-watt output as `E.SOL.IBR_VIOLATION`.
+- The relaxed model is a QCQP, so the
+  [global lower bound](global_bounds.md) accepts it. Its bound is then also a
+  lower bound for the exact piecewise-linear laws, which no smooth encoding
+  offers.
+
+`solve_pf` refuses the hull, since a set does not determine a power flow. DC
+converter droop and custom [`opf_piecewise_linear_expression`](@ref) curves
+have no hull encoding yet and are refused under it rather than silently
+smoothed.
 
 ## 3. Closed-form first and second derivatives
 

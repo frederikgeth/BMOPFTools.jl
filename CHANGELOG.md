@@ -23,6 +23,14 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :convex_hull` (OPF only): each Volt-var / Volt-watt law is
+  relaxed to the convex hull of its curve over the voltage window that the
+  bus's own limit rows impose on the monitored voltage (`vpn_min`/`vpn_max`,
+  `v_min`/`v_max`): linear rows, so the model stays a QCQP and the global
+  lower bound applies, and the optimum is a lower bound for the exact laws.
+  Volt-watt is exact on a window where its curve is concave. Results report
+  each unit's distance from its law under `droop_relaxation`. `solve_pf`, DC
+  droop and custom curve expressions refuse it.
 - `droop_encoding = :quadratic_spline` (in `solve_opf`, `solve_pf`,
   `solve_feasibility_opf`, `build_opf_model`): Volt-var, Volt-watt and DC
   droop kinks smoothed by the quadratic spline instead of softplus, identical

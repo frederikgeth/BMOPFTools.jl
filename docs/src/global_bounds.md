@@ -276,10 +276,15 @@ affine or quadratic objective, affine and quadratic rows, variable bounds and
 fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
 type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop, integer variables, parameters, maximization, and any backend
+Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline` or `:swish`),
+integer variables, parameters, maximization, and any backend
 model attribute other than the objective and its sense (an MOI `NLPBlock` set
 directly on the backend adds nonlinear rows or a nonlinear objective that
-JuMP's constraint lists do not show).
+JuMP's constraint lists do not show). The convex-hull droop encoding
+(`droop_encoding = :convex_hull`) is linear in the droop and is accepted. Since
+the hull contains every curve over its voltage window, its bound is also a
+lower bound for the exact piecewise-linear laws (see
+[Droop curve encodings](relu_softplus_encoding.md)).
 
 The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a
 sparse LU with comparison-matrix error bounds beyond it. `max_basic_size` and

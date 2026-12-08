@@ -590,10 +590,13 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
             BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
             single_U(c) = c === nothing ? nothing : (c.quantity == :PG ? U_pg : U_diff)
+            single_window(c) = c === nothing || ctx.droop_encoding !== :convex_hull ? nothing :
+                _monitored_window(ctx, bus, t_ph, c.quantity == :PG ? nothing : t_ref)
             _apply_ibr_phase!(ctx, inv_id, 1, p_expr, q_expr, single_U(vv), single_U(vw),
                 p_min_model, p_max_model, q_min_model, q_max_model,
                 smax, pf_coeffs, pf_sign, min_pf,
-                vv, vw, p_avail_per, relu_ops, softplus)
+                vv, vw, p_avail_per, relu_ops, softplus;
+                vv_window=single_window(vv), vw_window=single_window(vw))
 
             _record_port!(ctx, :ibr, inv_id, 1, bus, t_ph, t_ref, cri[(inv_id,1)], cii[(inv_id,1)], -1)
             _kcl_add!(kcl_r, kcl_i, bus, t_ph,   cri[(inv_id,1)],  cii[(inv_id,1)])
@@ -654,6 +657,21 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             U_vv = vv !== nothing ? _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, vv, override_avg, inv_id, :volt_var) : nothing
             U_vw = vw !== nothing ? _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, vw, override_avg, inv_id, :volt_watt) : nothing
 
+            # Voltage windows of the monitored quantities (convex-hull encoding).
+            function multi_windows(c)
+                (c === nothing || ctx.droop_encoding !== :convex_hull) &&
+                    return fill(nothing, length(ph_terms))
+                averaged = override_avg === nothing ? c.averaged : override_avg
+                quantity = c.quantity == :PN && t_n === nothing ? :PG :
+                           c.quantity == :PP && length(ph_terms) < 2 ? :PG : c.quantity
+                w = [quantity == :PG ? _monitored_window(ctx, bus, t, nothing) :
+                     quantity == :PN ? _monitored_window(ctx, bus, t, t_n) : nothing
+                     for t in ph_terms]
+                return averaged ? fill(_averaged_window(w), length(w)) : w
+            end
+            W_vv = multi_windows(vv)
+            W_vw = multi_windows(vw)
+
             # Second pass: stamp the per-phase constraints.
             for p in phase
                 _apply_ibr_phase!(ctx, inv_id, p.idx, p.p_expr, p.q_expr,
@@ -661,7 +679,8 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     U_vw === nothing ? nothing : U_vw[p.idx],
                     p_min_model, p_max_model, q_min_model, q_max_model,
                     smax, pf_coeffs, pf_sign, min_pf,
-                    vv, vw, p_avail_per, relu_ops, softplus)
+                    vv, vw, p_avail_per, relu_ops, softplus;
+                    vv_window=W_vv[p.idx], vw_window=W_vw[p.idx])
             end
 
         elseif topo == "THREE_LEG"
@@ -766,9 +785,88 @@ end
 # `U` is the reference voltage-magnitude expression fed into the droop curves. The
 # caller chooses it per the IBR's `voltage_aggregation` field: the per-phase magnitude
 # √(dvr²+dvi²) for PER_PHASE, or the mean of the phase magnitudes for AVERAGE.
+# ── Convex-hull droop encoding ─────────────────────────────────────────────
+#
+# Under `droop_encoding = :convex_hull` a droop law y = f(U) is relaxed to the
+# convex hull of the curve's graph over a voltage window [U_lo, U_hi]: the
+# linear rows y ≤ a·U + b (concave envelope) and, for an equality law,
+# y ≥ a·U + b (convex envelope). The window must hold at every feasible point,
+# so it is read only from bus limit rows that the OPF itself stamps on the
+# same monitored quantity.
+
+# Window of the monitored magnitude |V_t − V_ref| (ref === nothing:
+# phase-to-ground) implied by the bus limit rows, in model units, or nothing.
+function _monitored_window(ctx, bus, t, ref)
+    b = get(get(ctx.net, "bus", Dict()), bus, nothing)
+    b isa AbstractDict || return nothing
+    ((bus, t) in ctx.grounded || (bus, t) in _source_fixed_terminals(ctx.net)) &&
+        return nothing
+    terminals = get(ctx.bus_terminals, bus, String[])
+    earth = BMOPFTools._earth_labels(ctx.net)
+    if ref === nothing
+        # Phase-to-ground rows (`_add_voltage_bounds!`): v_min / v_max.
+        neutral = BMOPFTools._neutral_terminal(terminals, BMOPFTools._neutral_labels(ctx.net))
+        lo_f, hi_f = "v_min", "v_max"
+    else
+        # Phase-to-neutral rows (`_add_bus_limit_constraints!`): vpn_min / vpn_max.
+        neutral = BMOPFTools._neutral_terminal(b)
+        (neutral !== nothing && ref == neutral) || return nothing
+        lo_f, hi_f = "vpn_min", "vpn_max"
+    end
+    phases = [x for x in terminals if x != neutral && !(x in earth)]
+    k = findfirst(==(t), phases)
+    k === nothing && return nothing
+    pick(v) = v isa AbstractVector ? (k <= length(v) ? v[k] : nothing) : v
+    hi = pick(get(b, hi_f, nothing))
+    (hi isa Real && isfinite(hi)) || return nothing
+    lo = pick(get(b, lo_f, nothing))
+    lo = lo isa Real && isfinite(lo) ? max(Float64(lo), 0.0) : 0.0
+    return (lo, Float64(hi))
+end
+
+# Window of an averaged magnitude: the mean of the phase windows, when all exist.
+function _averaged_window(windows)
+    any(isnothing, windows) && return nothing
+    n = length(windows)
+    return (sum(first, windows) / n, sum(last, windows) / n)
+end
+
+# Curve breakpoints and ordinates in model units, from the ReLU-sum encoding.
+function _curve_points(c::DroopCurve, inv_id, controller)
+    (c.baseline isa Real && all(x -> x isa Real, c.knots) &&
+     all(t -> t[1] isa Real && t[2] isa Real, c.triples)) || throw(ArgumentError(
+        "droop_encoding=:convex_hull needs numeric curve data; IBR '$inv_id' " *
+        "has a parameterized $controller curve"))
+    xs = Float64.(c.knots)
+    ys = [Float64(c.baseline) +
+          sum((a * max(0.0, x - x̄) for (a, x̄) in c.triples); init=0.0) for x in xs]
+    return xs, ys
+end
+
+function _droop_hull(c::DroopCurve, window, inv_id, controller)
+    xs, ys = _curve_points(c, inv_id, controller)
+    if window === nothing
+        @warn "IBR '$inv_id': no voltage limit row bounds the monitored voltage " *
+              "of its $controller curve, so its convex hull is the curve's range " *
+              "[$(minimum(ys)), $(maximum(ys))]. Declare vpn_min/vpn_max (or " *
+              "v_min/v_max) on its bus for a tighter relaxation."
+        return (upper=[(0.0, maximum(ys))], lower=[(0.0, minimum(ys))], xs=xs, ys=ys)
+    end
+    h = BMOPFTools.piecewise_linear_hull(xs, ys, window...)
+    return (upper=h.upper, lower=h.lower, xs=xs, ys=ys)
+end
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, hull, base, U, expr, window)
+    ev = get!(ctx.vars, :droop_hull_evidence, Dict{Tuple{String,Int,Symbol},Any}())
+    ev[(string(inv_id), idx, controller)] =
+        (xs=hull.xs, ys=hull.ys, base=base, U=U, expr=expr, window=window)
+    return nothing
+end
+
 function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
                                 p_min, p_max, q_min, q_max, smax, pf_coeffs, pf_sign, min_pf,
-                                vv, vw, p_avail_per, relu_ops, softplus)
+                                vv, vw, p_avail_per, relu_ops, softplus;
+                                vv_window=nothing, vw_window=nothing)
     model = ctx.model
     register_constraint(family, cref) = BMOPFTools.register_opf_object!(ctx,
         BMOPFTools.OpfModelKey(:constraint, family, (string(inv_id), idx)), cref)
@@ -785,7 +883,17 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
             length(p_max) >= idx ? p_max[idx] : nothing))
         register_constraint(Symbol(:ibr_p_, side), cref)
     end
-    if vw !== nothing
+    if vw !== nothing && ctx.droop_encoding === :convex_hull
+        # Hypograph hull: only the concave envelope is needed for a cap.
+        base = _droop_base(vw, idx, smax, p_max, p_avail_per)
+        hull = _droop_hull(vw, vw_window, inv_id, :volt_watt)
+        for (k, (a, b)) in enumerate(hull.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_p_volt_watt_hull, (string(inv_id), idx, k)),
+                @constraint(model, p_expr <= base * (a * U_vw + b)))
+        end
+        _record_hull_evidence!(ctx, inv_id, idx, :volt_watt, hull, base, U_vw, p_expr, vw_window)
+    elseif vw !== nothing
         _check_hinge_width(softplus, vw.triples, vw.eps)
         op   = relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
         base = _droop_base(vw, idx, smax, p_max, p_avail_per)
@@ -852,9 +960,27 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         end
         implied || register_constraint(:ibr_power_factor, @constraint(model,
             pf_sign * pf_coeffs[1] * q_expr + pf_coeffs[2] * p_expr == 0))
+    elseif vv !== nothing && ctx.droop_encoding === :convex_hull &&
+           !all(t -> t[1] isa Real && iszero(t[1]), vv.triples)
+        # Equality law relaxed to its hull: both envelopes.
+        base = _droop_base(vv, idx, smax, p_max, p_avail_per)
+        hull = _droop_hull(vv, vv_window, inv_id, :volt_var)
+        for (k, (a, b)) in enumerate(hull.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_upper, (string(inv_id), idx, k)),
+                @constraint(model, q_expr <= base * (a * U_vv + b)))
+        end
+        for (k, (a, b)) in enumerate(hull.lower)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_lower, (string(inv_id), idx, k)),
+                @constraint(model, q_expr >= base * (a * U_vv + b)))
+        end
+        _record_hull_evidence!(ctx, inv_id, idx, :volt_var, hull, base, U_vv, q_expr, vv_window)
     elseif vv !== nothing
         _check_hinge_width(softplus, vv.triples, vv.eps)
-        op   = relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
+        # A flat curve needs no hinge (and the hull encoding has no operator).
+        op   = isempty(vv.triples) ? nothing :
+               relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         # A FLAT Volt-var curve (all slopes zero) is the constant equality
         # Q = base·baseline. When the reactive box already pins Q at that
