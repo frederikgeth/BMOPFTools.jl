@@ -80,7 +80,8 @@ end
 
 function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
         witness=nothing, feasibility_tolerance::Float64=1e-8,
-        gap_atol::Float64=1e-6, gap_rtol::Float64=1e-6, kwargs...)
+        gap_atol::Float64=1e-6, gap_rtol::Float64=1e-6,
+        repair::Bool=true, repair_margin::Float64=1e-9, kwargs...)
     t0 = time()
     bound = BMOPFTools.bound_opf_global_optimum(ctx; kwargs...)
     t1 = time()
@@ -90,6 +91,41 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
                  for r in snap.refusals]
     x, kind = _gb_witness_point(snap, witness)
     wc = x === nothing ? nothing : _qcqp_witness_check(snap, x)
+    # Repair a witness that misses the tolerance: project it onto the rows and
+    # check the projection exactly. The original objective is kept for the
+    # report of what changed.
+    repair_info = nothing
+    if repair && wc !== nothing && isempty(unchecked) &&
+       wc.max_violation > feasibility_tolerance
+        t_r = time()
+        rep = _gb_repair(snap, x; margin=repair_margin,
+                         target=min(feasibility_tolerance / 10, 1e-10))
+        wr = _qcqp_witness_check(snap, rep.x)
+        repair_info = Dict{String,Any}(
+            "attempted" => true,
+            "iterations" => rep.iterations,
+            "max_coordinate_change" => rep.max_change,
+            "original_objective" => wc.objective,
+            "original_max_normalized_violation" => wc.max_violation,
+            "repaired_max_normalized_violation" => wr.max_violation,
+            "margin" => repair_margin,
+            "seconds" => time() - t_r,
+        )
+        if wr.max_violation <= feasibility_tolerance
+            repair_info["objective_change"] = wr.objective === nothing || wc.objective === nothing ?
+                nothing : wr.objective - wc.objective
+            x, wc = rep.x, wr
+            kind = Symbol("repaired_", kind)
+            repair_info["accepted"] = true
+            push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.WITNESS_REPAIRED",
+                "The witness missed the feasibility tolerance and was projected onto the " *
+                "rows; the upper bound is the objective of the repaired point, not of the " *
+                "original one.";
+                detail=copy(repair_info)))
+        else
+            repair_info["accepted"] = false
+        end
+    end
     t_witness = time() - t1
 
     ub = nothing
@@ -109,7 +145,8 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
                 "it gives no upper bound.";
                 detail=Dict{String,Any}("row" => wc.row,
                                         "normalized_violation" => wc.max_violation,
-                                        "rows_violated" => wc.violations)))
+                                        "rows_violated" => wc.violations,
+                                        "repair_attempted" => repair_info !== nothing)))
         end
     end
 
@@ -146,6 +183,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
         "rows_violated" => wc === nothing ? nothing : wc.violations,
         "feasibility_tolerance" => feasibility_tolerance,
         "feasible_to_tolerance" => witness_feasible,
+        "repair" => repair_info,
     )
     return BMOPFTools.OpfOptimalityBracket(status, :rounding_aware, lb, ub, gap, tol,
         witness_info, bound, findings,

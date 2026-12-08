@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "6a10aadf4893f6e065f3b348c225ab5f599acc77312b036feaed1df3e7371dee"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "11e7c734e6b6756874725600b6c4340c6b1db0143719da82deea807db2042aaa"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3259,6 +3259,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.WITNESS_REPAIRED" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The witness missed the feasibility tolerance and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, active inequalities pulled inside by a normalized margin); the projection passed the exact check. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

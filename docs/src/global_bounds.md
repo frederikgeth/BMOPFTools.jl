@@ -138,6 +138,14 @@ normalized violation is at most `feasibility_tolerance` (`1e-8` by default).
 The bracket is `:closed` when the gap is within
 `max(gap_atol, gap_rtol·|upper|)`.
 
+A witness that misses the tolerance (a loosely converged candidate, or a
+power-flow point mapped onto the model) is **repaired** by default. Minimum-norm
+Gauss-Newton steps project it onto the stored rows, pulling active
+inequalities inside their bounds by `repair_margin`. The projection becomes the
+witness only if it passes the same exact check. The model is never changed or
+re-solved, and `br.witness["repair"]` records what moved and how the objective
+changed. Pass `repair=false` to judge the witness as given.
+
 A floating-point point satisfies equalities only to rounding, so the witness
 is feasible to the tolerance and not exactly. `:closed` therefore says:
 within the tolerances, no feasible operating point is cheaper than this one.
@@ -180,7 +188,8 @@ dominate the most negative direction.
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
-| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness violates a row beyond the feasibility tolerance. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness (after any repair) violates a row beyond the feasibility tolerance. |
+| `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection passed the check. |
 | `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
 | `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
 | `E.GLOBAL.CROSSED_BOUNDS` | The witness's objective is below the lower bound beyond the tolerance. |

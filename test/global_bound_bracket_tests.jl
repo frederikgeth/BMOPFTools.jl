@@ -102,11 +102,12 @@ end
     m = opf_model(ctx)
     # Move one voltage far outside its 1030 V cap (per unit: any large value).
     vr = opf_object(ctx, OpfModelKey(:variable, :vr, ("b3", "1")))
-    b = assess_opf_global_optimality(ctx; witness=Dict(vr => 10.0))
+    b = assess_opf_global_optimality(ctx; witness=Dict(vr => 10.0), repair=false)
     @test b.status == :open
     @test b.upper_bound === nothing
     f = only(x for x in b.findings if x.code == "W.GLOBAL.WITNESS_INFEASIBLE")
     @test f.detail["normalized_violation"] > 1e-8
+    @test f.detail["repair_attempted"] == false
     @test b.lower_bound !== nothing      # the lower bound stays available
 end
 
@@ -136,4 +137,47 @@ end
     @test b.upper_bound == -2.0
     @test b.status == :indeterminate
     @test any(f -> f.code == "E.GLOBAL.CROSSED_BOUNDS", b.findings)
+end
+
+@testset "Global bracket: repaired witness" begin
+    # The ε·x ≥ ε example: projection takes the infeasible x = 0 to x ≈ 1, the
+    # optimum, where the exact check passes.
+    m = Model()
+    @variable(m, 0 <= x <= 1)
+    @constraint(m, 1e-12 * x >= 1e-12)
+    @objective(m, Min, x)
+    snap = _GBB._qcqp_snapshot(m)
+    rep = _GBB._gb_repair(snap, [0.0])
+    @test rep.success
+    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= 1e-8
+
+    # Engine: the candidate with every coordinate scaled by 1 + 1e-7 misses the
+    # 1e-8 tolerance; the repaired point passes, gives a valid upper bound
+    # (not below Gurobi's bound minus tolerance) and closes the bracket.
+    ctx = _gbb_engine("radial3_vmax.json")
+    xs = value.(all_variables(opf_model(ctx)))
+    pert = (1 + 1e-7) .* xs
+    b0 = assess_opf_global_optimality(ctx; witness=pert, repair=false)
+    @test b0.upper_bound === nothing
+    b = assess_opf_global_optimality(ctx; witness=pert)
+    @test b.witness["kind"] == "repaired_supplied"
+    @test b.witness["feasible_to_tolerance"]
+    @test b.witness["repair"]["accepted"]
+    @test b.witness["repair"]["original_max_normalized_violation"] > 1e-8
+    @test any(f -> f.code == "I.GLOBAL.WITNESS_REPAIRED", b.findings)
+    g = GBB_GUROBI["radial3_vmax.json"]
+    tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    @test b.upper_bound >= g - tol
+    @test b.status == :closed
+
+    # A large displacement: whatever the projection reaches, an accepted
+    # repair must still give a valid upper bound.
+    vr = opf_object(ctx, OpfModelKey(:variable, :vr, ("b3", "1")))
+    b = assess_opf_global_optimality(ctx; witness=Dict(vr => 10.0))
+    if b.upper_bound !== nothing
+        @test b.upper_bound >= g - tol
+        @test b.witness["repair"]["accepted"]
+    else
+        @test any(f -> f.code == "W.GLOBAL.WITNESS_INFEASIBLE", b.findings)
+    end
 end

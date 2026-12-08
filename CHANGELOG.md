@@ -17,6 +17,9 @@ Initial General release candidate. Registration has not yet been requested.
   candidate or a supplied point, checked against every stored row in exact
   arithmetic with scale-invariant violations, and reports an
   `OpfOptimalityBracket` (`:closed`/`:open`).
+  A witness that misses the tolerance is repaired by default by projecting
+  it onto the stored rows (`repair`, `repair_margin`); the model is not
+  re-solved.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

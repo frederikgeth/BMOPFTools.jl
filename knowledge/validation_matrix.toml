@@ -931,10 +931,11 @@ test = "test/global_bound_bracket_tests.jl"
 testsets = [
   "Global bracket: closed on the engine cases",
   "Global bracket: witness check is exact and scale-invariant",
+  "Global bracket: repaired witness",
 ]
 observable = "bracket of assess_opf_global_optimality (lower bound and the candidate's exactly evaluated objective) against the stored Gurobi global lower bound; normalized witness violations of hand-derived points"
 unit = "$/h"
-threshold = "lower bound not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h), upper bound not below it minus the same; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12"
+threshold = "lower bound not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h), upper bound not below it minus the same; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12; a repaired witness passes the 1e-8 normalized check and its upper bound is not below the Gurobi bound minus the gap tolerance"
 fixtures = [
   "test/data/global_optimality/radial3_vmax.json",
   "test/data/global_optimality/fourwire2_vmax.json",

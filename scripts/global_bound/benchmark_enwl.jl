@@ -2,7 +2,8 @@
 #
 #   ENWL_DIR=~/path/to/ENWLbenchmark/reduced \
 #   julia --project=scripts --startup-file=no scripts/global_bound/benchmark_enwl.jl \
-#         [--scenario base|der2|all] [--objective import|cost] [--dense-limit N] [feeder ...]
+#         [--scenario base|der2|all] [--objective import|cost] [--dense-limit N]
+#         [--ipopt-tol T] [feeder ...]
 #
 # Data: the ENWL reduced feeders of the BMOPF draft benchmark (one JSON per
 # feeder, `<feeder>.json` in ENWL_DIR). Feeder names default to the twelve
@@ -27,7 +28,8 @@
 #   no cost, so the optimum makes the paid "grid" generator absorb as much
 #   power as it can while the free source supplies it.
 #
-# Solver: Ipopt (MUMPS) in per unit, tol = constr_viol_tol = 1e-10,
+# Solver: Ipopt (MUMPS) in per unit, tol = constr_viol_tol = 1e-10 (or
+# --ipopt-tol T, e.g. 1e-6 to exercise the witness repair),
 # bound_relax_factor = 0, acceptable_iter = 0. Arithmetic: Float64 with
 # rounding-aware margins (rigor = :rounding_aware).
 #
@@ -91,13 +93,13 @@ function import_objective!(ctx)
     JuMP.@objective(opf_model(ctx), Min, expr)
 end
 
-function run_case(path, scenario; dense_limit, objective="import")
+function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-10)
     net = scenario!(parse_bmopf(path), scenario)
     t_nlp = @elapsed begin
         ctx = build_opf_model(net; optimizer=Ipopt.Optimizer,
             model_hook! = objective == "import" ? import_objective! : nothing)
         for (k, v) in IPOPT_OPTIONS
-            set_attribute(opf_model(ctx), k, v)
+            set_attribute(opf_model(ctx), k, k in ("tol", "constr_viol_tol") ? ipopt_tol : v)
         end
         optimize_opf!(ctx)
     end
@@ -113,6 +115,7 @@ function main(args)
     scen = "all"
     objective = "import"
     dense_limit = 4000
+    ipopt_tol = 1e-10
     feeders = String[]
     i = 1
     while i <= length(args)
@@ -121,6 +124,8 @@ function main(args)
             scen = args[i += 1]
         elseif a == "--objective"
             objective = args[i += 1]
+        elseif a == "--ipopt-tol"
+            ipopt_tol = parse(Float64, args[i += 1])
         elseif a == "--dense-limit"
             dense_limit = parse(Int, args[i += 1])
         else
@@ -137,7 +142,7 @@ function main(args)
     for f in feeders, s in scenarios
         path = isfile(f) ? f : joinpath(dir, f * ".json")
         r = try
-            run_case(path, s; dense_limit, objective)
+            run_case(path, s; dense_limit, objective, ipopt_tol)
         catch err
             println("| ", f, " | ", s, " | error: ", sprint(showerror, err)[1:min(end, 120)], " |")
             continue
@@ -157,7 +162,8 @@ function main(args)
             fmt(get(t, "affine_elimination", nothing)),
             fmt(r.t_nlp), fmt(b.runtime["snapshot"] + b.runtime["box"]),
             fmt(b.runtime["bound"]), fmt(Sys.maxrss() / 2^20), r.br.status,
-            fmt(r.br.witness["max_normalized_violation"]), note], " | "), " |")
+            string(fmt(r.br.witness["max_normalized_violation"]), " (", r.br.witness["kind"], ")"),
+            note], " | "), " |")
         flush(stdout)
     end
 end

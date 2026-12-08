@@ -2960,9 +2960,10 @@ with their gap.
   rounded up, and is reported only for a witness feasible to the tolerance.
 - `gap`, `tolerance` — `upper − lower` (rounded up) and
   `max(gap_atol, gap_rtol·|upper|)` (rounded down).
-- `witness` — kind (`"candidate"` or `"supplied"`), objective, largest
-  normalized violation and its row, and whether it is feasible to the
-  tolerance.
+- `witness` — kind (`"candidate"`, `"supplied"`, `"repaired_candidate"` or
+  `"repaired_supplied"`), objective, largest normalized violation and its row,
+  whether it is feasible to the tolerance, and the repair record (`nothing`
+  when no repair was attempted).
 - `bound` — the [`OpfGlobalBound`](@ref) used.
 - `findings` — `GLOBAL` Finding codes of the bracket, then of the bound.
 - `runtime` — seconds for the bound, the witness check and in total.
@@ -2983,7 +2984,7 @@ end
 """
     assess_opf_global_optimality(ctx; witness=nothing,
         feasibility_tolerance=1e-8, gap_atol=1e-6, gap_rtol=1e-6,
-        kwargs...) -> OpfOptimalityBracket
+        repair=true, repair_margin=1e-9, kwargs...) -> OpfOptimalityBracket
 
 Bracket the global optimum of a solved OPF: the lower bound of
 [`bound_opf_global_optimum`](@ref) (`kwargs` are passed to it) and an upper
@@ -3003,6 +3004,18 @@ row scaled by a tiny factor cannot hide a violation. The witness gives an
 upper bound only when every normalized violation is at most
 `feasibility_tolerance` and every row could be evaluated (nonlinear and other
 refused content cannot).
+
+# Repair
+With `repair=true` (the default), a witness that misses the tolerance is
+projected onto the stored rows: Gauss-Newton steps of minimum norm solve every
+equality row and pull each violated or nearly active inequality inside its
+bound by `repair_margin` (a normalized distance). The model is not changed or
+re-solved. If the projection passes the exact check it becomes the witness
+(kind `"repaired_candidate"` or `"repaired_supplied"`,
+`I.GLOBAL.WITNESS_REPAIRED`), and `witness["repair"]` reports the coordinate
+and objective change. The upper bound is then that of the repaired point, which
+is feasible but not optimized: a repaired bracket can be wider than the
+candidate's would have been.
 
 # Status
 `:closed` when the bracket's gap is within `max(gap_atol, gap_rtol·|upper|)`:
