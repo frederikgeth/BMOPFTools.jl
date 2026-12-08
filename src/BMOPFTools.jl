@@ -1343,7 +1343,8 @@ A volt-watt cap `P <= f(U)` needs only the `upper` pieces, and is exact when
 `f` is concave on the interval. A volt-var law `Q == f(U)` relaxes to both
 families. The narrower the interval, the closer the hull is to the curve;
 on an interval inside one linear segment it is that segment. A degenerate
-interval (`lo == hi`) returns the single point as one flat piece per side.
+interval (`lo == hi`) returns the single point as one flat piece per side,
+the upper intercept rounded up and the lower one rounded down.
 """
 function piecewise_linear_hull(breakpoints::AbstractVector{<:Real},
                                values::AbstractVector{<:Real},
@@ -1364,49 +1365,68 @@ function piecewise_linear_hull(breakpoints::AbstractVector{<:Real},
         return ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k])
     end
     pts = [(x, f(x)) for x in sort!(unique!(vcat(l, h, filter(x -> l < x < h, xs))))]
-    if length(pts) == 1
-        y = pts[1][2]
-        piece = [(0.0, Float64(y))]
-        v = [(Float64(pts[1][1]), Float64(y))]
-        return (upper=piece, lower=copy(piece), upper_vertices=v, lower_vertices=copy(v))
-    end
-    cross(o, a, b) = (a[1] - o[1]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[1] - o[1])
-    function chain(turn_ok)
-        H = Tuple{Rq,Rq}[]
-        for p in pts
-            while length(H) >= 2 && !turn_ok(cross(H[end-1], H[end], p))
-                pop!(H)
-            end
-            push!(H, p)
-        end
-        return H
-    end
-    upper_v = chain(c -> c < 0)     # strict right turns: upper hull, collinear points dropped
-    lower_v = chain(c -> c > 0)     # strict left turns: lower hull
-    function pieces(V, side)
-        out = Tuple{Float64,Float64}[]
-        for k in 1:length(V)-1
-            (x1, y1), (x2, y2) = V[k], V[k+1]
-            a = Float64((y2 - y1) / (x2 - x1))
-            aq = Rq(a)
-            # Intercept so that the piece is on the correct side of every hull
-            # vertex: then (piece − envelope), piecewise linear with the same
-            # vertices, has its extremum at a vertex and keeps its sign.
-            need = side === :upper ? maximum(y - aq * x for (x, y) in V) :
-                                     minimum(y - aq * x for (x, y) in V)
-            b = Float64(need)
-            if side === :upper
-                while Rq(b) < need; b = nextfloat(b); end
-            else
-                while Rq(b) > need; b = prevfloat(b); end
-            end
-            push!(out, (a, b))
-        end
-        return out
-    end
     rnd(V) = [(Float64(x), Float64(y)) for (x, y) in V]
-    return (upper=pieces(upper_v, :upper), lower=pieces(lower_v, :lower),
+    if length(pts) == 1
+        # A single point: each side is the flat piece through it, rounded
+        # outward on its own (an interpolated ordinate need not be a Float64).
+        y = pts[1][2]
+        v = rnd(pts)
+        return (upper=[(0.0, _round_outward(y, :upper))],
+                lower=[(0.0, _round_outward(y, :lower))],
+                upper_vertices=v, lower_vertices=copy(v))
+    end
+    upper_v = _exact_hull_chain(pts, :upper)
+    lower_v = _exact_hull_chain(pts, :lower)
+    return (upper=_outward_pieces(upper_v, :upper), lower=_outward_pieces(lower_v, :lower),
             upper_vertices=rnd(upper_v), lower_vertices=rnd(lower_v))
+end
+
+# ── Exact hull machinery (shared with the convex-hull droop encoding) ─────────
+
+# The Float64 nearest to `q` on the outward side: ≥ q for :upper, ≤ q for :lower.
+function _round_outward(q::Rational{BigInt}, side::Symbol)
+    b = Float64(q)
+    if side === :upper
+        while Rational{BigInt}(b) < q; b = nextfloat(b); end
+    else
+        while Rational{BigInt}(b) > q; b = prevfloat(b); end
+    end
+    return b
+end
+
+# Upper (:upper) or lower (:lower) hull of points sorted by strictly increasing
+# x, by a monotone chain in exact arithmetic; collinear points are dropped.
+function _exact_hull_chain(pts::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                           side::Symbol)
+    cross(o, a, b) = (a[1] - o[1]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[1] - o[1])
+    keep(c) = side === :upper ? c < 0 : c > 0
+    H = Tuple{Rational{BigInt},Rational{BigInt}}[]
+    for p in pts
+        while length(H) >= 2 && !keep(cross(H[end-1], H[end], p))
+            pop!(H)
+        end
+        push!(H, p)
+    end
+    return H
+end
+
+# Affine pieces (slope, intercept) in Float64, one per hull edge, each on the
+# correct side of EVERY vertex of V in exact arithmetic (y ≤ a·x + b for :upper,
+# ≥ for :lower). Then (piece − envelope) is piecewise linear with the same
+# vertices, has its extremum at a vertex and keeps its sign, so the pieces
+# contain the exact envelope on the whole interval.
+function _outward_pieces(V::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                         side::Symbol)
+    out = Tuple{Float64,Float64}[]
+    for k in 1:length(V)-1
+        (x1, y1), (x2, y2) = V[k], V[k+1]
+        a = Float64((y2 - y1) / (x2 - x1))
+        aq = Rational{BigInt}(a)
+        need = side === :upper ? maximum(y - aq * x for (x, y) in V) :
+                                 minimum(y - aq * x for (x, y) in V)
+        push!(out, (a, _round_outward(need, side)))
+    end
+    return out
 end
 export piecewise_linear_hull
 
