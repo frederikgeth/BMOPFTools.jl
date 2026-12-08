@@ -116,6 +116,39 @@ function _violation_scale(p::_QcqpPoly, x::AbstractVector, pinned::AbstractVecto
     return sqrt(sum(abs2, values(g); init=0.0))
 end
 
+# Absolute error a rounded product or quotient can add through underflow (the
+# smallest subnormal): fl(a∘b) = (a∘b)(1 + δ) + η with |η| ≤ _ETA. A term that
+# underflows gets no relative allowance at all, so every allowance adds this.
+const _ETA = nextfloat(0.0)
+
+"""
+    _float_down(q) / _float_up(q)
+
+The largest Float64 not above (smallest not below) the rational `q`; ∓Inf
+beyond the range. `Float64(q, RoundDown)` goes through a BigFloat of the
+caller's ambient precision and rounds twice, so at low precision it can land
+on the wrong side of `q` (1//3 at 24 bits gives a value above 1/3). Here the
+candidate comes from a fixed precision and its side is then checked against
+`q` itself in exact arithmetic, so the result does not depend on any setting.
+"""
+function _float_down(q::Rational{BigInt})
+    f = setprecision(BigFloat, 256) do
+        Float64(BigFloat(numerator(q)) / BigFloat(denominator(q)))
+    end
+    isnan(f) && throw(ArgumentError("cannot convert the rational to Float64"))
+    f == Inf && (f = floatmax(Float64))
+    while f > -Inf && Rational{BigInt}(f) > q
+        f = prevfloat(f)
+    end
+    while true
+        g = nextfloat(f)
+        (isfinite(g) && Rational{BigInt}(g) <= q) || break
+        f = g
+    end
+    return f
+end
+_float_up(q::Rational{BigInt}) = -_float_down(-q)
+
 # Exact value of the polynomial at a Float64 point (a rational), converting only
 # the coordinates it uses.
 function _exact_poly_value(p::_QcqpPoly, x::AbstractVector{Float64})
@@ -134,7 +167,7 @@ end
 # The candidate's objective, evaluated exactly and rounded up: an upper bound on
 # its true objective, so that "objective < verified lower bound" is a proof.
 _candidate_objective_up(p::_QcqpPoly, x) =
-    all(isfinite, x) ? Float64(_exact_poly_value(p, x), RoundUp) : _poly_value(p, x)
+    all(isfinite, x) ? _float_up(_exact_poly_value(p, x)) : _poly_value(p, x)
 
 # Sparse gradient of the polynomial at x, as a Dict from variable to entry.
 function _poly_gradient(p::_QcqpPoly, x::AbstractVector)
@@ -238,7 +271,7 @@ function _combine_terms(ks::Vector{K}, vs::Vector{Float64}, halved) where {K}
     end
     for (k, q) in exact
         _exactly_float(q) || return :inexact
-        acc[k] = Float64(q)
+        acc[k] = _float_down(q)
     end
     out_k = K[]
     out_v = Float64[]
@@ -594,10 +627,10 @@ function _sqrt_up(x::Rational{BigInt})
     s = setprecision(BigFloat, 256) do
         sqrt(BigFloat(x))
     end
-    return nextfloat(Float64(s, RoundUp))
+    return nextfloat(Float64(s, RoundUp))   # s is a BigFloat at the fixed precision above
 end
 
-_exactly_float(x::Rational{BigInt}) = (f = Float64(x); isfinite(f) && Rational{BigInt}(f) == x)
+_exactly_float(x::Rational{BigInt}) = (f = _float_down(x); isfinite(f) && Rational{BigInt}(f) == x)
 
 # ── Box ─────────────────────────────────────────────────────────────────────
 
@@ -698,11 +731,10 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                 radius = _sqrt_up(rhs / d)
                 nz = findall(!iszero, L)
                 idx = vars[nz]
-                coef = Float64.(L[nz])
+                coef = _float_down.(L[nz])            # exact: checked above
                 if length(idx) == 1
                     # |s·x| ≤ radius ⇒ |x| ≤ radius/|s|, rounded up exactly.
-                    t = Float64(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])),
-                                RoundUp)
+                    t = _float_up(Rational{BigInt}(radius) / abs(Rational{BigInt}(coef[1])))
                     _tighten!(lo, hi, los, his, idx[1], -t, t, r.id; rtol=0.0)
                 else
                     push!(forms, (id=r.id, idx=idx, coef=coef, radius=radius))
@@ -795,10 +827,10 @@ function _form_mignitude_sq(f, lo, hi)
         (isfinite(u) && isfinite(v)) || return 0.0
         l += u; h += v; mag += abs(u) + abs(v)
     end
-    w = (length(f) + 3) * eps() * mag
+    w = (length(f) + 3) * eps() * mag + (length(f) + 1) * _ETA
     l -= w; h += w
     m = l > 0 ? l : (h < 0 ? -h : 0.0)
-    return m == 0 ? 0.0 : prevfloat(prevfloat(m * m))
+    return m == 0 ? 0.0 : max(0.0, prevfloat(prevfloat(m * m)))
 end
 
 # Exact (f over the box) mignitude squared: the squared distance of the form's
@@ -853,8 +885,8 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
         end
         # lo − constant and hi − constant, rounded outward (exact when the
         # stored constant is zero, the usual case).
-        lq = isfinite(r.lo) ? Float64(Rq(r.lo) - Rq(p.constant), RoundDown) : -Inf
-        hq = isfinite(r.hi) ? Float64(Rq(r.hi) - Rq(p.constant), RoundUp) : Inf
+        lq = isfinite(r.lo) ? _float_down(Rq(r.lo) - Rq(p.constant)) : -Inf
+        hq = isfinite(r.hi) ? _float_up(Rq(r.hi) - Rq(p.constant)) : Inf
         g[1] = max(g[1], lq)
         g[2] = min(g[2], hq)
     end
@@ -956,16 +988,16 @@ function _propagate_row_exact!(lo, hi, los, his, p)
         aq = Rq(a)
         xl, xh = a > 0 ? (tl === nothing ? nothing : tl / aq, th === nothing ? nothing : th / aq) :
                          (th === nothing ? nothing : th / aq, tl === nothing ? nothing : tl / aq)
-        fl = xl === nothing ? -Inf : Float64(xl, RoundDown)
-        fh = xh === nothing ? Inf : Float64(xh, RoundUp)
+        fl = xl === nothing ? -Inf : _float_down(xl)
+        fh = xh === nothing ? Inf : _float_up(xh)
         changed |= _tighten!(lo, hi, los, his, j, fl, fh, p.id)
     end
     return changed
 end
 
 # Interval propagation of one row Σ a_k x_k ∈ [l, h] onto each of its
-# variables, widened outward by a rounding allowance γ_{m+3}·S/|a_j| with S the
-# magnitude sum of the terms involved.
+# variables, widened outward by a rounding allowance (γ_{m+3}·S + (m+2)η)/|a_j|
+# with S the magnitude sum of the terms involved and η the underflow unit.
 function _propagate_row!(lo, hi, los, his, p)
     idx, coef = p.idx, p.coef
     m = length(idx)
@@ -992,7 +1024,11 @@ function _propagate_row!(lo, hi, los, his, p)
         # a_j x_j ∈ [l - omax, h - omin]
         tl = p.l - omax
         th = p.h - omin
-        err = γ * (mag + abs(p.l) * isfinite(p.l) + abs(p.h) * isfinite(p.h)) + p.rhs_err
+        # Each product a_k x_k can also lose up to _ETA to underflow, which the
+        # relative allowance does not see (η·1.5 rounds to 2η): add it per
+        # term before dividing by a_j.
+        err = γ * (mag + abs(p.l) * isfinite(p.l) + abs(p.h) * isfinite(p.h)) + p.rhs_err +
+              (m + 2) * _ETA
         if a > 0
             xl, xh = tl / a, th / a
         else

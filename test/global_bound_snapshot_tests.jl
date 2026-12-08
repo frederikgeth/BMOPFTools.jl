@@ -275,6 +275,58 @@ end
     @test !isempty(box.lo_source[jw])
 end
 
+@testset "Global bound box: underflow cannot exclude a feasible point (review)" begin
+    # η is the smallest positive Float64. With x = 3/2 fixed, the row
+    # ηx + ηy ≤ η says y ≤ −1/2 exactly, so (3/2, −1/2) is feasible (by hand:
+    # 3η/2 − η/2 = η). In Float64, η·(3/2) rounds to 2η: without an absolute
+    # underflow allowance the propagation derived y ≤ −1 + 3·2⁻⁵³ and cut the
+    # point off.
+    η = nextfloat(0.0)
+    m = Model()
+    @variable(m, x == 1.5)
+    @variable(m, -1 <= y <= 1)
+    @constraint(m, η * x + η * y <= η)
+    @objective(m, Min, -y)
+    snap = _GBX._qcqp_snapshot(m)
+    iy = _gb_idx(snap, y)
+    box = _GBX._qcqp_box(snap)
+    @test box.lo[iy] <= -0.5 <= box.hi[iy]
+    # The exact propagation gives the row's bound itself.
+    @test _GBX._qcqp_box(snap; exact=true).hi[iy] == -0.5
+end
+
+@testset "Global bound: outward rounding does not depend on BigFloat precision (review)" begin
+    # `Float64(q, RoundDown)` rounds through a BigFloat of the ambient
+    # precision; at 24 bits it returns a value above 1/3. The conversions used
+    # for every reported side are checked against the rational itself.
+    Q = Rational{BigInt}
+    third = Q(1, 3)
+    for precision in (24, 53, 256)
+        setprecision(BigFloat, precision) do
+            d, u = _GBX._float_down(third), _GBX._float_up(third)
+            @test Q(d) < third < Q(u) && u == nextfloat(d)
+            @test _GBX._float_down(-third) == -u
+            # Exactly representable values are returned unchanged.
+            @test _GBX._float_down(Q(0.1)) == 0.1 == _GBX._float_up(Q(0.1))
+            # Range ends: beyond floatmax, and below the smallest subnormal.
+            big = 2 * Q(floatmax(Float64))
+            @test _GBX._float_down(big) == floatmax(Float64) && _GBX._float_up(big) == Inf
+            @test _GBX._float_down(-big) == -Inf
+            tiny = Q(nextfloat(0.0)) / 2
+            @test _GBX._float_down(tiny) == 0.0 && _GBX._float_up(tiny) == nextfloat(0.0)
+            # A box side from exact propagation: 3z = 1 gives z = 1/3, enclosed.
+            m = Model()
+            @variable(m, -1 <= z <= 1)
+            @constraint(m, 3z == 1)
+            @objective(m, Min, z)
+            snap = _GBX._qcqp_snapshot(m)
+            box = _GBX._qcqp_box(snap; exact=true)
+            @test Q(box.lo[1]) <= third <= Q(box.hi[1])
+            @test box.hi[1] == nextfloat(box.lo[1])
+        end
+    end
+end
+
 @testset "Global bound partition: unboxed columns made basic" begin
     # u + v == x with x boxed and u, v free: one of u, v can be basic, the
     # other must stay nonbasic and unboxed, so the radius is infinite.
