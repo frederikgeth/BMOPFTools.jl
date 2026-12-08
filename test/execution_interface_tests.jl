@@ -77,7 +77,8 @@ using SHA
     @test analysis["status"] == "completed"
     @test analysis["request"]["contract_id"] === nothing
     @test analysis["request"]["parameters"] ==
-        Dict("t_index" => 1, "spatial_enabled" => true, "terminal_usage_ledger" => false)
+        Dict("t_index" => 1, "spatial_enabled" => true, "terminal_usage_ledger" => false,
+             "max_list_items" => 100)
     @test analysis["result"]["summary"]["errors"] == 0
     @test Set(finding["code"] for finding in analysis["result"]["findings"]) >= Set([
         "W.CONN.DANGLING",
@@ -108,6 +109,38 @@ using SHA
     @test length(ledger_usage["usage"]) == default_usage["usage_summary"]["n_references"]
     @test JSONSchema.validate(schema, JSON3.read(JSON3.write(with_ledger))) === nothing
     @test_throws TypeError execute_analysis(spatial_net; terminal_usage_ledger="true")
+
+    # Response bounding: every shortened collection is in the ledger, with its
+    # full and kept sizes, and is a prefix of the unbounded one; Findings are
+    # never dropped.
+    resolve(doc, pointer) = foldl(split(pointer, '/')[2:end]; init=doc) do node, token
+        key = replace(replace(token, "~1" => "/"), "~0" => "~")
+        node isa AbstractVector ? node[parse(Int, key) + 1] : node[key]
+    end
+    full = execute_analysis(spatial_net; max_list_items=0)
+    @test full["request"]["parameters"]["max_list_items"] == 0
+    @test !haskey(full["result"], "truncations")
+    bounded = execute_analysis(spatial_net; max_list_items=2)
+    @test bounded["request"]["parameters"]["max_list_items"] == 2
+    ledger = bounded["result"]["truncations"]
+    @test !isempty(ledger)
+    @test length(bounded["result"]["findings"]) == length(full["result"]["findings"])
+    for entry in ledger
+        whole = resolve(full["result"], entry["path"]); kept = resolve(bounded["result"], entry["path"])
+        @test entry["n_kept"] == 2 && length(whole) == entry["n_total"] > 2 && length(kept) == 2
+        if entry["kind"] == "object"
+            @test collect(keys(kept)) ⊆ sort!(string.(collect(keys(whole))))[1:2] && length(keys(kept)) == 2
+        else
+            @test all(kept[i] == whole[i] for i in 1:2 if !(whole[i] isa Union{AbstractVector,AbstractDict}))
+        end
+    end
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(bounded))) === nothing
+    default_bounded = execute_analysis(spatial_net)
+    @test default_bounded["request"]["parameters"]["max_list_items"] == 100
+    @test haskey(default_bounded["result"], "truncations")
+    @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=-1)
+    @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=true)
+    @test_throws TypeError execute_analysis(spatial_net; max_list_items=1.5)
 
     solution_fixture = joinpath(root, "test", "fixtures", "negative",
                                 "claimed-feasible-invalid-solution")
@@ -296,6 +329,17 @@ using SHA
     @test JSONSchema.validate(schema, ledger_cli) === nothing
     @test_throws ArgumentError cli_module._cli_parse_analysis(
         ["analyze-case", "--input", analysis_path, "--terminal-usage-ledger", "--terminal-usage-ledger"])
+    @test analysis_cli_response.request.parameters.max_list_items == 100
+    @test cli_module._cli_parse_analysis(["analyze-case", "--input", analysis_path, "--max-list-items", "0"]).max_list_items == 0
+    capped_out = IOBuffer(); capped_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", spatial_path, "--max-list-items", "2"];
+        out=capped_out, err=capped_err) == 0
+    capped_cli = JSON3.read(String(take!(capped_out)))
+    @test capped_cli.request.parameters.max_list_items == 2 && !isempty(capped_cli.result.truncations)
+    @test JSONSchema.validate(schema, capped_cli) === nothing
+    for bad in (["--max-list-items", "-1"], ["--max-list-items", "x"], ["--max-list-items", "1", "--max-list-items", "2"])
+        @test_throws ArgumentError cli_module._cli_parse_analysis(vcat(["analyze-case", "--input", analysis_path], bad))
+    end
 
     parse_cli_out = IOBuffer()
     parse_cli_err = IOBuffer()

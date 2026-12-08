@@ -117,7 +117,21 @@
           }
         },
         "results": {"type": "object"},
-        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "truncations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "kind", "n_total", "n_kept"],
+            "properties": {
+              "path": {"type": "string", "pattern": "^/(results|findings/[0-9]+/detail)(/.*)?$"},
+              "kind": {"enum": ["array", "object"]},
+              "n_total": {"type": "integer", "minimum": 1},
+              "n_kept": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
       }
     },
     "solutionResult": {

@@ -90,6 +90,21 @@ using JSONSchema
                 Dict("path" => analysis_path, "terminal_usage_ledger" => invalid))
         end
 
+        @test analysis_payload["request"]["parameters"]["max_list_items"] == 100
+        @test analysis_tool["inputSchema"]["properties"]["max_list_items"]["default"] == 100
+        capped = mcp.mcp_handle_request(tool_call(62, "bmopf_analyze",
+            Dict("path" => spatial_path, "max_list_items" => 2)))["result"]["structuredContent"]
+        @test capped["request"]["parameters"]["max_list_items"] == 2
+        @test !isempty(capped["result"]["truncations"])
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(capped))) === nothing
+        unbounded = mcp.mcp_handle_request(tool_call(63, "bmopf_analyze",
+            Dict("path" => spatial_path, "max_list_items" => 0)))["result"]["structuredContent"]
+        @test !haskey(unbounded["result"], "truncations")
+        for invalid in (-1, true, 2.5, "10", nothing)
+            @test_throws ArgumentError mcp.mcp_execute_tool("bmopf_analyze",
+                Dict("path" => spatial_path, "max_list_items" => invalid))
+        end
+
         solution_root = joinpath(root, "test", "fixtures", "negative",
                                  "claimed-feasible-invalid-solution")
         verified = mcp.mcp_handle_request(tool_call(
