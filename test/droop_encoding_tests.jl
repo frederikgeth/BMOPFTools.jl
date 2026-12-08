@@ -146,6 +146,45 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
         end
     end
 
+    @testset "Live breakpoints keep the spline spacing (review)" begin
+        # The volt-watt knots are 253 and 260 V; the second is supplied as a
+        # JuMP parameter. With ε = 0.2 % of the 256.5 V mean breakpoint the
+        # spline half-width is 4·ln2·0.513 V = 1.42 V, so knots closer than
+        # 2.84 V must be refused at build and kept apart on later updates.
+        key = OpfCoefficientKey(:controller, :control_profile, "aus_a",
+                                :volt_watt_breakpoints, 2)
+        function live_case(value; encoding)
+            net = droop_net(; voltage=255.0, vv=false)
+            inv = net["ibr"]["pv"]
+            inv["p_min"] = [0.0]; inv["p_max"] = [6000.0]
+            inv["q_min"] = [0.0]; inv["q_max"] = [0.0]
+            net["voltage_source"]["source"]["cost"] = [1.0]
+            model = JuMP.Model(Ipopt.Optimizer)
+            set_silent(model)
+            knot = JuMP.@variable(model, set=JuMP.Parameter(value), base_name="vw_knot_2")
+            spec = OpfBuildSpec(coefficient_providers=Dict(
+                key => OpfCoefficientProvider(:SplineSpacing, (ctx, k, default) -> knot)))
+            ctx = build_opf_model(net; model, per_unit=false, build_spec=spec,
+                                  droop_encoding=encoding)
+            return ctx, knot
+        end
+        # Too close at build: the spline refuses, softplus (no band) accepts.
+        @test_throws ArgumentError live_case(253.5; encoding=:quadratic_spline)
+        ctx, _ = live_case(253.5; encoding=:softplus)
+        @test ctx isa Any
+        # Accepted at the nominal spacing, then an update across the 2.84 V
+        # threshold makes the solve infeasible rather than changing the curve.
+        ctx, knot = live_case(260.0; encoding=:quadratic_spline)
+        optimize_opf!(ctx)
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+        JuMP.set_parameter_value(knot, 255.0)          # 2.0 V from 253 V
+        JuMP.optimize!(opf_model(ctx))
+        @test !(string(termination_status(opf_model(ctx))) in SOLVED_STATUSES)
+        JuMP.set_parameter_value(knot, 256.0)          # 3.0 V: spacing restored
+        JuMP.optimize!(opf_model(ctx))
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+    end
+
     @testset "The global bound refuses the spline's nonlinear rows" begin
         net = droop_net(; voltage=250.0, vw=false)
         ctx = build_opf_model(net; droop_encoding=:quadratic_spline,

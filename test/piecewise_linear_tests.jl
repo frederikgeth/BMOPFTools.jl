@@ -181,6 +181,14 @@
         pt = piecewise_linear_hull(vv_xs, vv_ys, 230.0, 230.0)
         @test pt.upper == [(0.0, 0.0)] && pt.lower == [(0.0, 0.0)]
         @test pt.upper_vertices == [(230.0, 0.0)]
+        # A point on a ramp: f(1) = 1/3 is not a Float64, so the two sides must
+        # round apart, the upper piece at or above 1/3 and the lower at or below
+        # (review regression: both used to be the nearest Float64, below 1/3).
+        ramp = piecewise_linear_hull([0.0, 3.0], [0.0, 1.0], 1.0, 1.0)
+        @test R(ramp.upper[1][2]) >= 1 // 3
+        @test R(ramp.lower[1][2]) <= 1 // 3
+        @test ramp.upper[1][2] == nextfloat(ramp.lower[1][2])
+        @test ramp.upper[1][1] == 0.0 && ramp.lower[1][1] == 0.0
 
         @test_throws ArgumentError piecewise_linear_hull(vv_xs, vv_ys, 258.0, 207.0)
         @test_throws ArgumentError piecewise_linear_hull(vv_xs, vv_ys, -Inf, 207.0)
