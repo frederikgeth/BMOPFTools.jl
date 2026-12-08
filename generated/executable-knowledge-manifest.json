@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "0518cab25d585c3fbb20deed33b0651ca021646568b09e23dcb66c252d8c7ac8",
+  "corpus_sha256": "9cfd44f2be4c04fdce8336cd5235ea3c031acbb91832102fe98084ee96f87811",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -74,7 +74,7 @@
     },
     {
       "path": "config/default.toml",
-      "sha256": "25cb8d2df9228a674f733fbfbcb124991c7ff29eea9c2e6c61377b9406e4728c"
+      "sha256": "30578170a887d441cb609b458ac1a97188dc77601c002e5b2e7af696f78170f9"
     },
     {
       "path": "docs/src/analysis.md",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "de60565fd58015509610c0304e633129befccbdbe7be68910b5109d0e5b166cf"
+      "sha256": "4528e5aef69609a237bc93c5db227eeb5ad981d6d6f8f893094d5dbd8a6c3c72"
     },
     {
       "path": "docs/src/conversion.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "7712e58f74a61ccd342962123c199364a64ad07fecb0f32e644437122529b535"
+      "sha256": "1bbdb4f8862e7c0a53564993cf13768c0f123ed20af758af12de72e69130b09e"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -726,7 +726,7 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "664ab3944c7735002acb63bae0566bfa0d5919f3321b1faddf6a6daf881fd601"
+      "sha256": "1424627b28f9fc6ad002ccb5d4030b5286637a96b9dc6a8346ffd5f74549bb02"
     },
     {
       "path": "src/validation/ideal_topology.jl",
@@ -762,7 +762,7 @@
     },
     {
       "path": "src/validation/terminal_conventions.jl",
-      "sha256": "8a8868e1850aa7f4a390ccdbdc870e4987fd8c51cec2324a2051ab4b6f4f2591"
+      "sha256": "4f80b862335e101abc2dc0d2e7e63f76b5815964a538d05c88a3a5bd7e3e737f"
     },
     {
       "path": "src/validation/voltage_reference.jl",
@@ -1750,7 +1750,7 @@
     },
     {
       "path": "test/terminal_usage_tests.jl",
-      "sha256": "4f792a60ef38fb388418d306275487857b7e21a005b9eb028ae1abd4bce2c55b"
+      "sha256": "b641b3a7c0d13db15b29c048036673073d08981e81a5dad6f6e830ccea9c9c32"
     },
     {
       "path": "test/three_leg_physics_tests.jl",

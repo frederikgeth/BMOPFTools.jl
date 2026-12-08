@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- The analysis report has a bounded size. `results[:domain_rules]["terminal_conventions"]`
+  no longer carries the per-reference `usage` ledger by default. It reports
+  `usage_summary` (counts by reference status and component type) and up to
+  `[domain_rules] terminal_usage_witness_limit` (default 20) example rows in
+  `usage_witnesses`, problem references first. Set
+  `terminal_usage_ledger = true` to include the full ledger. On large feeders
+  the ledger was about 90% of the JSON report and of the `analyze-case`
+  response (55 MB for SAPN harrow, 168 MB for campbelltown). `render_json`
+  and `render(report, "x.json")` write compact JSON by default; pass
+  `pretty=true` to indent. Findings are unchanged.
+
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

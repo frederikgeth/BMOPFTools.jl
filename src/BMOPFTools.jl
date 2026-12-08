@@ -1100,15 +1100,16 @@ Render a [`SummaryReport`](@ref) to `dest`.
 # Keyword arguments
 - `color::Bool` — force-enable/disable ANSI color for IO dest (default: auto)
 - `verbose::Bool` — include INFO-level findings (default: `true`)
+- `pretty::Bool` — indent `.json` output (default: `false`, compact)
 """
 function render(report::SummaryReport, dest::IO; color::Bool=get(dest, :color, false), verbose::Bool=true)
     render_terminal(report, dest; color=color, verbose=verbose)
 end
 
-function render(report::SummaryReport, path::AbstractString; verbose::Bool=true)
+function render(report::SummaryReport, path::AbstractString; verbose::Bool=true, pretty::Bool=false)
     if endswith(path, ".json")
         open(path, "w") do io
-            render_json(report, io)
+            render_json(report, io; pretty=pretty)
         end
     elseif endswith(path, ".md")
         open(path, "w") do io
