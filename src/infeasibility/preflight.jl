@@ -7,8 +7,8 @@ Does not run power flow — all checks are static data inspection.
 Covers:
 - Generation adequacy (local capacity vs load)
 - Voltage bound tightness
-- Constraint conflict detection (v_min > v_max, p_min > p_max)
-- Generators without an explicit reactive-power bound (no q_min/q_max and no s_max)
+- Constraint conflict detection (`v_min > v_max`, `p_min > p_max`)
+- Generators without an explicit reactive-power bound (no `q_min`/`q_max` and no `s_max`)
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},

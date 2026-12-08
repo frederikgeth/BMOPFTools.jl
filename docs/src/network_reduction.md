@@ -24,8 +24,8 @@ apply it to different matrices under different conditions:
 
 | | Eliminates | Imposes | Exact when | Function |
 |---|---|---|---|---|
-| **Conductor (neutral) Kron reduction** | the neutral *conductor* of each line: Z_abc = Z_pp − Z_pn Z_nn⁻¹ Z_np | zero neutral voltage drop along each line | the neutral is at earth potential at both ends of every line | [`kron_reduce_neutrals`](@ref) |
-| **Bus (node) Kron reduction** | whole *buses*: Y_eq = Y_KK − Y_KR Y_RR⁻¹ Y_RK | zero current injection at eliminated nodes | the eliminated buses carry no injection | [`kron_reduce_buses`](@ref), after [`opti_kron_reduction`](@ref) |
+| **Conductor (neutral) Kron reduction** | the neutral *conductor* of each line: ``Z_{abc} = Z_{pp} - Z_{pn} Z_{nn}^{-1} Z_{np}`` | zero neutral voltage drop along each line | the neutral is at earth potential at both ends of every line | [`kron_reduce_neutrals`](@ref) |
+| **Bus (node) Kron reduction** | whole *buses*: ``Y_\mathrm{eq} = Y_{KK} - Y_{KR} Y_{RR}^{-1} Y_{RK}`` | zero current injection at eliminated nodes | the eliminated buses carry no injection | [`kron_reduce_buses`](@ref), after [`opti_kron_reduction`](@ref) |
 
 The first turns a four-wire model into a three-wire one with the same buses.
 The second keeps the conductors but removes buses. Elsewhere in these docs,

@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "6b225ce476da379c92af7f481b8df54fac6500d89d8df792604e1063fa0b0aef"
+    "sha256": "0ff71dd591092bdda80f4dda345752ad70e14838ca4cfe344849835fc0931189"
   },
   "finding_count": 421,
   "findings": [
@@ -1137,7 +1137,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Two overhead conductors of a `line_geometry` are close for their size: (r_i + r_j)/d > 0.5 with the electrostatic radius, and `capacitance_model` is `thin_wire` (the default). The thin-wire kernel puts each conductor's charge at its center; at this ratio its mutual capacitance is off by about 5 %, and for touching insulated cores (about 0.7 and above, as in aerial bundled cable) it gives a small positive mutual between diagonally opposite cores, which then also raises `I.PROV.B_OFFDIAG`. Set `capacitance_model = \"charge_simulation\"` on the geometry.",
+      "meaning": "Two overhead conductors of a `line_geometry` are close for their size: ``(r_i + r_j)/d > 0.5`` with the electrostatic radius, and `capacitance_model` is `thin_wire` (the default). The thin-wire kernel puts each conductor's charge at its center; at this ratio its mutual capacitance is off by about 5 %, and for touching insulated cores (about 0.7 and above, as in aerial bundled cable) it gives a small positive mutual between diagonally opposite cores, which then also raises `I.PROV.B_OFFDIAG`. Set `capacitance_model = \"charge_simulation\"` on the geometry.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1147,7 +1147,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The geometry's frequency exceeds a wire's critical skin frequency f_crit = ρ_c/(π r² μ₀) — above it, constant `r_ac` and GMR-based internal inductance degrade (Jensen et al. 2001; Urquhart & Thomson 2015 quantify error growth with frequency). The guard that keeps this fundamental-frequency library honest.",
+      "meaning": "The geometry's frequency exceeds a wire's critical skin frequency ``f_\\mathrm{crit} = \\rho_c/(\\pi r^2 \\mu_0)`` — above it, constant `r_ac` and GMR-based internal inductance degrade (Jensen et al. 2001; Urquhart & Thomson 2015 quantify error growth with frequency). The guard that keeps this fundamental-frequency library honest.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1357,7 +1357,7 @@
       "namespace": "RED",
       "catalogue_section": "RED",
       "section_title": "redundancy",
-      "meaning": "Groups of loads on the same bus sharing the same `configuration` and `terminal_map` (WYE/SINGLE_PHASE keys are phase-order-insensitive; DELTA keys are normalized to the smallest cyclic rotation). Each group can be collapsed into one load with summed `p_nom`/`q_nom`. Loads with `time_series` references are excluded (merging profiles is non-trivial).",
+      "meaning": "Groups of loads on the same bus sharing the same `configuration` and `terminal_map` (`WYE`/`SINGLE_PHASE` keys are phase-order-insensitive; `DELTA` keys are normalized to the smallest cyclic rotation). Each group can be collapsed into one load with summed `p_nom`/`q_nom`. Loads with `time_series` references are excluded (merging profiles is non-trivial).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2234,7 +2234,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "A galvanic island (transformer windings are separations) with no source, perfect grounding, grounding shunt, line shunt admittance to earth as the admittance builders stamp it (modeled line capacitance: an unearthed delta or IT island is referenced through it; one impedance source per line — inline totals, else the linecode scaled by length — and only the block over the mapped conductors, with omitted entries of a sparsely declared matrix read as zero, so a shunt entry the engine never stamps is not a reference), or transformer neutral impedance (`r/x_neutral_from`/`to` on a side that has a neutral terminal — impedance and resonant earthing), or a coil written against earth (WYE or one-terminal SINGLE_PHASE with no neutral in its map) whose power is given: a load coil with nonzero demand, or a generator coil with fixed, nonzero output — voltages there are defined only up to a shift (the IEEE-123 \"bus 610\" rank deficiency ([ref. 2](references.md#refs))). A shunt counts only if its admittance has nonzero row sums, so a pure delta capacitor bank correctly does not anchor an island. A second form (`detail[\"scope\"] = \"conductor_group\"`; the first has `\"island\"`) is raised when the island has a reference that does not reach every conductor: a group of terminals joined to each other by lines, windings and devices, but to no earthed conductor, can shift together. An earth shunt on a separately carried neutral does not reference delta-connected phases that nothing connects to that neutral.",
+      "meaning": "A galvanic island (transformer windings are separations) with no source, perfect grounding, grounding shunt, line shunt admittance to earth as the admittance builders stamp it (modeled line capacitance: an unearthed delta or IT island is referenced through it; one impedance source per line — inline totals, else the linecode scaled by length — and only the block over the mapped conductors, with omitted entries of a sparsely declared matrix read as zero, so a shunt entry the engine never stamps is not a reference), or transformer neutral impedance (`r/x_neutral_from`/`to` on a side that has a neutral terminal — impedance and resonant earthing), or a coil written against earth (`WYE` or one-terminal `SINGLE_PHASE` with no neutral in its map) whose power is given: a load coil with nonzero demand, or a generator coil with fixed, nonzero output — voltages there are defined only up to a shift (the IEEE-123 \"bus 610\" rank deficiency ([ref. 2](references.md#refs))). A shunt counts only if its admittance has nonzero row sums, so a pure delta capacitor bank correctly does not anchor an island. A second form (`detail[\"scope\"] = \"conductor_group\"`; the first has `\"island\"`) is raised when the island has a reference that does not reach every conductor: a group of terminals joined to each other by lines, windings and devices, but to no earthed conductor, can shift together. An earth shunt on a separately carried neutral does not reference delta-connected phases that nothing connects to that neutral.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2404,7 +2404,7 @@
       "namespace": "TMAP",
       "catalogue_section": "TMAP",
       "section_title": "terminal-map conventions",
-      "meaning": "A nodal device has all-neutral/repeated-neutral misuse or a DELTA/THREE_LEG device includes neutral; a line/switch position connects phase to neutral, or a branch repeats an all-neutral endpoint. Position comparisons require equal-length, distinct, resolved phase/neutral maps; different phase labels are valid. Reversed single-phase pairs and role-resolved WYE/FOUR_LEG neutral permutations are accepted, as are symmetric metallic N-only lines and switches.",
+      "meaning": "A nodal device has all-neutral/repeated-neutral misuse or a `DELTA`/`THREE_LEG` device includes neutral; a line/switch position connects phase to neutral, or a branch repeats an all-neutral endpoint. Position comparisons require equal-length, distinct, resolved phase/neutral maps; different phase labels are valid. Reversed single-phase pairs and role-resolved WYE/FOUR_LEG neutral permutations are accepted, as are symmetric metallic N-only lines and switches.",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000002"
@@ -3188,7 +3188,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no unconditional anchor, but has a device whose voltage relation **could** fix its voltage to earth at some operating point. Such a device sits on a one-terminal port to earth, or on a two-terminal port to a group that may be anchored. Five kinds of relation qualify:<br>• A `dc_branch.p_max`: the limit is stamped as \\|v<sub>from,1</sub> · i<sub>1</sub>\\|, the first conductor's from-end voltage to earth times its current, so a binding limit can fix the voltage to earth. In one tested case, two 600 W limits at 10 A hold a feeder at +60 V and −60 V. It does so only in a model that enforces the limit: `solve_opf`, not `solve_pf`, which drops branch limits. Only a finite limit counts; `p_max = Inf` is not stamped and relates nothing, the same as an omitted field. This relation follows from the current definition of `p_max` (issue #522). If `p_max` becomes a transfer power, which depends only on voltage differences, the relation goes away.<br>• Finite voltage bounds: `v_dc_min`/`v_dc_max` on a terminal confine the common mode. With a fixed difference they can fix it: V_p − V_m = 800 V with 790 ≤ V_p ≤ 800 and 0 ≤ V_m ≤ 10 leaves only V_p = 800 V, V_m = 0. Deciding this needs an interval computation, which the check does not do.<br>• A constant-power port: U·I = P fixes U only while a current flows.<br>• A zero-power port whose current is not forced to zero: U·I = 0 holds U = 0 when a current is forced through it, for example two earth-return ports on the return terminals of a feeder.<br>• A droop converter: its law is flat in its dead band and at its power limits, where it leaves the voltage free.<br>Whether the group is referenced therefore depends on the operating point and is not decidable from the data. For example, a 1200 W source and a 1000 W load on one-terminal ports, exchanging power through earth over a 2 Ω line, are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a `V` converter if the reference is meant to be certain.",
+      "meaning": "A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no unconditional anchor, but has a device whose voltage relation **could** fix its voltage to earth at some operating point. Such a device sits on a one-terminal port to earth, or on a two-terminal port to a group that may be anchored. Five kinds of relation qualify:<br>• A `dc_branch.p_max`: the limit is stamped as \\|v<sub>from,1</sub> · i<sub>1</sub>\\|, the first conductor's from-end voltage to earth times its current, so a binding limit can fix the voltage to earth. In one tested case, two 600 W limits at 10 A hold a feeder at +60 V and −60 V. It does so only in a model that enforces the limit: `solve_opf`, not `solve_pf`, which drops branch limits. Only a finite limit counts; `p_max = Inf` is not stamped and relates nothing, the same as an omitted field. This relation follows from the current definition of `p_max` (issue #522). If `p_max` becomes a transfer power, which depends only on voltage differences, the relation goes away.<br>• Finite voltage bounds: `v_dc_min`/`v_dc_max` on a terminal confine the common mode. With a fixed difference they can fix it: ``V_p - V_m = 800`` V with ``790 \\le V_p \\le 800`` and ``0 \\le V_m \\le 10`` leaves only ``V_p = 800`` V, ``V_m = 0``. Deciding this needs an interval computation, which the check does not do.<br>• A constant-power port: U·I = P fixes U only while a current flows.<br>• A zero-power port whose current is not forced to zero: U·I = 0 holds U = 0 when a current is forced through it, for example two earth-return ports on the return terminals of a feeder.<br>• A droop converter: its law is flat in its dead band and at its power limits, where it leaves the voltage free.<br>Whether the group is referenced therefore depends on the operating point and is not decidable from the data. For example, a 1200 W source and a 1000 W load on one-terminal ports, exchanging power through earth over a 2 Ω line, are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a `V` converter if the reference is meant to be certain.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3258,7 +3258,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σs_max), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the s_max-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible.",
+      "meaning": "A `dc_control=\"droop\"` converter's droop conflicts with its own capability: either `dc_p_ref` lies outside the net active-power box `[Σp_min, Σp_max]` (else ±Σ`s_max`), or the converter also runs a `power_factor` profile whose forced reactive power shrinks the `s_max`-circle active headroom below the droop's saturation. The droop equality then fights the P/Q/S limits and the OPF can turn infeasible.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3448,7 +3448,7 @@
       "namespace": "RED",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_grounding` earths a terminal already in the dc_bus's `perfectly_grounded_terminals`.",
+      "meaning": "A `dc_grounding` earths a terminal already in the `dc_bus`'s `perfectly_grounded_terminals`.",
       "contract_id": null,
       "knowledge_ids": []
     },

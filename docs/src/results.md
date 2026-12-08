@@ -169,7 +169,7 @@ the solved operating point.
 | `pd`  | W | Active power absorbed: `Δvr·crd + Δvi·cid` |
 | `qd`  | var | Reactive power absorbed: `Δvi·crd − Δvr·cid` |
 
-`Δv = v_phase − v_neutral` for WYE/SINGLE_PHASE; `Δv = v_pos − v_neg` across
+`Δv = v_phase − v_neutral` for `WYE`/`SINGLE_PHASE`; `Δv = v_pos − v_neg` across
 the DELTA element (terminal `k` to terminal `k mod n + 1`). For a feasible
 solve `pd ≈ p_nom[k]` and `qd ≈ q_nom[k]`.
 

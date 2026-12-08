@@ -300,7 +300,13 @@ bound-binding cases are the letters of the table above.
 import TOML, Markdown
 using BMOPFTools
 matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
-cell(text) = replace(text, "|" => "\\|")
+# Escape table pipes, and underscores outside code spans, which would otherwise
+# open emphasis (`s_max ... vpos_min` swallows the text between them).
+function cell(text)
+    parts = String.(split(replace(text, "|" => "\\|"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
 function label(name)
     head = first(split(name, ": "))
     return head != name && !occursin(' ', head) ? head : "“" * name * "”"

@@ -548,16 +548,16 @@ end
 
 Explicit-neutral (conductor) Kron reduction: turn a four-wire BMOPF network
 into a three-wire one by eliminating each bus's neutral terminal and holding
-it at earth potential (V_n = 0). Not to be confused with
+it at earth potential (``V_n = 0``). Not to be confused with
 [`kron_reduce_buses`](@ref), which eliminates buses; see
 [Network reduction](@ref network-reduction).
 
 Line series matrices are reduced by the Schur complement
-Z_abc = Z_pp − Z_pn Z_nn⁻¹ Z_np; π-shunt rows and conductor-indexed ratings
+``Z_{abc} = Z_{pp} - Z_{pn} Z_{nn}^{-1} Z_{np}``; π-shunt rows and conductor-indexed ratings
 are projected by deletion; phase-to-neutral bus bounds are merged into
 phase-to-earth bounds; neutral-only shunts and switches are removed and
 grounded capacitors become phase-to-earth shunts. Every change, including the
-neutral-current recovery map I_n = K I_p, is recorded in
+neutral-current recovery map ``I_n = K I_p``, is recorded in
 `out["_meta"]["kron_reduction"]`.
 
 **Exactness.** The reduction is exact only where the neutral was already

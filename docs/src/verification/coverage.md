@@ -17,22 +17,28 @@ matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_ma
 labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
     "opendss" => "OpenDSS", "cross_tool" => "Other tool",
     "invariance" => "Invariance", "published" => "Published", "empirical" => "Empirical")
-plain(text) = replace(text, "\$" => "\\\$")     # a dollar sign would open math
+# A dollar sign would open math, and an underscore outside a code span would
+# open emphasis (`radial3_vmax ... s_max` swallows the text between them).
+function plain(text)
+    parts = String.(split(replace(text, "\$" => "\\\$"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
 io = IOBuffer()
 println(io, "### Stated gaps")
 println(io)
 for row in matrix["row"], (kind, reason) in sort!(collect(get(row, "gaps", Dict())))
-    println(io, "- **", row["component"], "**, ", labels[kind], ". ", plain(reason))
+    println(io, "- **", plain(row["component"]), "**, ", labels[kind], ". ", plain(reason))
 end
 for limit in matrix["limit"]
-    haskey(limit, "gap") && println(io, "- **Limit: ", limit["name"], "**. ", plain(limit["gap"]))
+    haskey(limit, "gap") && println(io, "- **Limit: ", plain(limit["name"]), "**. ", plain(limit["gap"]))
 end
 println(io)
 println(io, "### Open questions")
 println(io)
 for row in matrix["row"], cell in get(row, "evidence", []), check in cell["check"]
     haskey(check, "open_question") || continue
-    println(io, "- **`", check["id"], "`** (", row["component"], "). ", plain(check["open_question"]))
+    println(io, "- **`", check["id"], "`** (", plain(row["component"]), "). ", plain(check["open_question"]))
 end
 println(io)
 println(io, "### Comparisons run by hand")
@@ -40,14 +46,14 @@ println(io)
 for row in matrix["row"], cell in get(row, "evidence", []), check in cell["check"]
     get(check, "execution", "ci") == "manual" || continue
     where = "`" * get(check, "script", get(check, "test", "")) * "`"
-    println(io, "- **", row["component"], "**, ", labels[cell["kind"]], ": ", where,
+    println(io, "- **", plain(row["component"]), "**, ", labels[cell["kind"]], ": ", where,
             ". Reproduced: ", plain(check["reproduced"]), ".")
 end
 println(io)
 println(io, "### Kinds that do not apply")
 println(io)
 for row in matrix["row"], (kind, reason) in sort!(collect(get(row, "not_applicable", Dict())))
-    println(io, "- **", row["component"], "**, ", labels[kind], ". ", plain(reason))
+    println(io, "- **", plain(row["component"]), "**, ", labels[kind], ". ", plain(reason))
 end
 println(io)
 println(io, "*Empirical evidence.* ", plain(matrix["empirical_note"]))

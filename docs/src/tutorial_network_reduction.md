@@ -47,7 +47,7 @@ the full model on day 2 (lowest phase-to-neutral voltage 220.8 V).
 ## 2. Neutral Kron reduction: is the neutral really at earth?
 
 Eliminating the neutral conductor turns the four-wire model into a three-wire
-one. It is a Schur complement, Z_abc = Z_pp − Z_pn Z_nn⁻¹ Z_np, and it is
+one. It is a Schur complement, ``Z_{abc} = Z_{pp} - Z_{pn} Z_{nn}^{-1} Z_{np}``, and it is
 **exact exactly when the neutral is at earth potential at both ends of every
 line**. So the first step is not to reduce, but to check:
 

@@ -181,7 +181,7 @@ Every connected device — `load`, `generator`, `ibr`, `voltage_source`,
 wye/four-leg wiring, **one neutral terminal** — classified by the same
 `terminal_conventions`. This has a concrete consequence for the data:
 
-> WYE/FOUR_LEG **phase-indexed arrays line up with the phase terminals of
+> `WYE`/`FOUR_LEG` **phase-indexed arrays line up with the phase terminals of
 > `terminal_map`, in map order, with the identified neutral excluded.** Other
 > fields use their own [device indexing contracts](device_indexing.md).
 
@@ -464,9 +464,9 @@ phase-to-phase `PP`) crossed with **aggregation** (`_PER_PHASE` or `_AVERAGED`);
 monitored quantity (e.g. ≈230 V phase-to-neutral nominal).
 
 The augmentation pass can fill a *declared-but-blank* sub-object from a regional
-preset (e.g. AS/NZS 4777.2 "Aus_A"), so a study can pin individual breakpoints and
-default the rest. The OPF currently implements `volt_var` with `q_unit =
-VA_FRACTION` and `q_ref = VAR_MAX`; other variants warn and fall back to box
+preset (e.g. AS/NZS 4777.2 `"Aus_A"`), so a study can pin individual breakpoints and
+default the rest. The OPF currently implements `volt_var` with
+`q_unit = VA_FRACTION` and `q_ref = VAR_MAX`; other variants warn and fall back to box
 bounds. See [the OPF IBR model](opf.md#IBRs) for how each law is stamped as a
 smooth constraint, and the [VVWO tutorial](tutorial_vvwo.md) for a worked example.
 
@@ -486,8 +486,8 @@ A `capacitor` is a fixed shunt capacitor bank with fields `bus`, `terminal_map`,
 (V). It is a **constant susceptance** $B = Q^\text{rated}/(V^\text{nom})^2$
 delivering the voltage-dependent reactive power $Q = B\,V^2$ (equal to the
 nameplate `q_rated` only at `v_nom`). `q_rated` is a per-phase array for WYE, per-pair for DELTA, length 1
-for SINGLE_PHASE; `v_nom` is phase-to-neutral (WYE/SINGLE_PHASE) or
-line-to-line (DELTA). It is electrically a connection-aware `shunt` and adds **no
+for `SINGLE_PHASE`; `v_nom` is phase-to-neutral (`WYE`/`SINGLE_PHASE`) or
+line-to-line (`DELTA`). It is electrically a connection-aware `shunt` and adds **no
 OPF variables** (fixed). A `shunt` remains the general constant-admittance
 element (`G_i_j`/`B_i_j`, S); the `capacitor` adds nameplate and connection
 semantics. Controllable/smooth capacitors are a future extension. See the
@@ -681,7 +681,7 @@ $n\le 3$ it coincides with the star/T model).  The OPF references winding 1
 ($V_1^r - V_{i+1}^r = -\sum_j ZB[i,j] I_{j+1}^r$, ideal core
 $\sum_k N_k I_k = 0$, $N_k = v_\text{nom}[k]/v_\text{nom}[1]$), so no internal
 star node is required; a ZB entry **may be negative** for $n\ge 3$ (physical).
-Each isolated winding is its **own galvanic zone** (n_winding is treated as
+Each isolated winding is its **own galvanic zone** (`n_winding` is treated as
 isolating, like the other non-regulator subtypes — see the connectivity pass in
 [Analysis & reports](analysis.md)).  A winding's `configuration` is `WYE`
 **or** `DELTA`: a wye winding's `v_nom` is its line-to-neutral coil voltage, a

@@ -34,9 +34,9 @@ _carson_k(S::Float64, f::Float64, rho::Float64)::Float64 =
     sqrt(2pi * f * _MU0 / rho) * S
 
 """
-Critical skin/proximity frequency f_crit = ρ_c/(π r² μ₀ μᵣ) below which
-constant r_ac and GMR-based internal inductance are valid (Jensen et al.
-2001). ρ_c is the conductor's implied resistivity, r its radius, μᵣ = 1.
+Critical skin/proximity frequency ``f_{crit} = ρ_c / (π r^2 μ_0 μ_r)`` below which
+constant `r_ac` and GMR-based internal inductance are valid (Jensen et al.
+2001). ``ρ_c`` is the conductor's implied resistivity, r its radius, μᵣ = 1.
 """
 _f_critical(rho_impl::Float64, r::Float64)::Float64 =
     rho_impl / (pi * r^2 * _MU0)

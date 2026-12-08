@@ -276,6 +276,10 @@ cp(
     force=true,
 )
 
+# Fail the build on Markdown rendered as visible text or left unresolved.
+include(joinpath(@__DIR__, "rendered_markup.jl"))
+check_rendered_markup(joinpath(@__DIR__, "build"))
+
 deploydocs(
     repo = "github.com/frederikgeth/BMOPFTools.jl.git",
     devbranch = "main",

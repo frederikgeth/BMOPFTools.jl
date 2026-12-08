@@ -40,12 +40,12 @@ multiconductor network at its no-load operating point:
 \Delta v_r = \frac{\operatorname{Re}\!\big(\overline{U_{0,r}}\,\Delta U_r\big)}{|U_{0,r}|^2},
 ```
 
-where Y_ff is the passive admittance matrix ([`ybus_passive`](@ref)) of all
+where ``Y_{ff}`` is the passive admittance matrix ([`ybus_passive`](@ref)) of all
 nodes not fixed by the source, and U is the phase-to-neutral voltage (or
 phase-to-earth where there is no ungrounded neutral). This gives v = 1 + K u
-with K = [K_P K_Q] ([`opti_kron_model`](@ref)). For a single-phase radial
-feeder with a flat no-load profile this is exactly LinDistFlow [2]: K_P is the
-resistance shared by the two buses' paths to the source divided by U₀², K_Q
+with ``K = [K_P \; K_Q]`` ([`opti_kron_model`](@ref)). For a single-phase radial
+feeder with a flat no-load profile this is exactly LinDistFlow [2]: ``K_P`` is the
+resistance shared by the two buses' paths to the source divided by U₀², ``K_Q``
 the shared reactance divided by U₀² (each scaled by 1000 for injections in kW
 and kvar). The general form also includes neutrals, MEN earthing, mutual
 coupling, transformers and meshes.
@@ -160,7 +160,7 @@ eliminated bus keeps its ideal ground.
 
 [`lift_solution`](@ref) maps a solution of the reduced case back to every
 original bus. The default linear lift uses the certificate itself:
-v_j = ṽ_i − c_ij(A)ᵀu holds exactly in the linear model, and u (the solved
+``v_j = \tilde{v}_i - c_{ij}(A)^\top u`` holds exactly in the linear model, and u (the solved
 device powers) is known after a solve. Only the second-order AC part of the
 error remains; in the Opti-KRON rows of the comparison on
 [Network reduction](@ref network-reduction) this cut the error by about

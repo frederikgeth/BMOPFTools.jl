@@ -40,7 +40,7 @@ without conductors is removed.
 **Pass 9 — capacitive shunts.** The pass targets shunts with G ≈ 0, as flagged
 by `I.PROV.SHUNT_LIKELY_CAPACITOR`. The susceptance matrix `B` is
 **fingerprinted** by sign pattern, sparsity and row sums into `SINGLE_PHASE`,
-`WYE`, or `DELTA` (or a phase-to-ground bank → WYE/SINGLE_PHASE on a grounded
+`WYE`, or `DELTA` (or a phase-to-ground bank → `WYE`/`SINGLE_PHASE` on a grounded
 neutral), and the nameplate `q_rated = B·v_nom²` is recovered (`v_nom` = bus
 P-N nominal, or √3·P-N = L-L for DELTA). The conversion is committed **only when
 the emitted capacitor's susceptance reproduces `B` exactly** (round-trip guard),
@@ -309,11 +309,11 @@ Q_max = P_max × tan(arccos(pf))
 ```
 
 Default `pf = 0.90` (EN 50549-1:2019, LV grid-connected DERs):
-Q_max ≈ 0.484 × P_max. The bound scales with `P_max`, not with an apparent-power
+``Q_\mathrm{max} \approx 0.484 \, P_\mathrm{max}``. The bound scales with `P_max`, not with an apparent-power
 nameplate, and is symmetric. Only `pf = 0.90` is recorded as a standard (rule
 `EN50549-1:2019_cos_phi_0.90`, `:standard`). Any other value is a study choice,
 recorded as `cos_phi_<pf>_P_based` with confidence `:heuristic`:
-`q_capability_pf = 0.95`, for example, gives Q_max ≈ 0.329 × P_max, which is not
+`q_capability_pf = 0.95`, for example, gives ``Q_\mathrm{max} \approx 0.329 \, P_\mathrm{max}``, which is not
 the IEEE 1547-2018 requirement. IEEE 1547-2018 specifies reactive capability as a fraction of nameplate
 apparent power: 44 % injecting and 44 % absorbing for Category B (Q/S = 0.44,
 about cos φ = 0.90 at rated kVA), 44 % injecting and 25 % absorbing for
@@ -471,8 +471,8 @@ IBR-specific additions:
   `:STATCOM`, `:DSTATCOM` (other values are an `ArgumentError`). In the augment
   pass `PV` gets `p_min = 0`, `BATTERY` `p_min = -p_max`, and
   `STATCOM`/`DSTATCOM` the reactive-only treatment.
-- **`inverter_topology`** — `:infer` (FOUR_LEG when the host load has a neutral
-  terminal, else SINGLE_PHASE), or a forced `:FOUR_LEG` / `:THREE_LEG` /
+- **`inverter_topology`** — `:infer` (`FOUR_LEG` when the host load has a neutral
+  terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG` / `:THREE_LEG` /
   `:SINGLE_PHASE`.
 - **sizing targets `s_max`**, not `p_max`: `size_basis` selects *how* the
   nameplate is derived. The `:fraction_of_*` bases (`:fraction_of_local_load`,

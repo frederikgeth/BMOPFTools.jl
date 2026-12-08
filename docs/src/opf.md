@@ -75,7 +75,7 @@ explicitly:
    voltage differences, and averages normally remain expressions. An auxiliary
    variable and its defining equality add model size, but do not by themselves
    imply linear dependence. *Deliberate exception:* the
-   two-port transformer builders (YY, Yd/Dy, center_tap) and the DC resistive
+   two-port transformer builders (YY, Yd/Dy, `center_tap`) and the DC resistive
    branch keep explicit per-winding current **variables** pinned by linear
    equalities, so that current limits (`i_max`) and the result writer have a
    first-class handle on each physical winding current. Apparent-power and
@@ -1839,8 +1839,8 @@ At m=1 they force Q=0 while retaining the explicit generation constraint.
 P and Q are positive injections. Both reactive directions are permitted;
 a one-sided `q_min`/`q_max` can restrict the direction further.
 
-For SINGLE_PHASE the requirement applies to its two-terminal coil; for FOUR_LEG
-it applies to each phase-neutral coil; for THREE_LEG it applies to each cyclic
+For `SINGLE_PHASE` the requirement applies to its two-terminal coil; for `FOUR_LEG`
+it applies to each phase-neutral coil; for `THREE_LEG` it applies to each cyclic
 delta pair, not to conductor power or an aggregate ratio. An unbalanced device
 can satisfy aggregate PF while violating one of these per-coil requirements.
 The equations are affine in P/Q, but those powers contain V–I products in IVR,
@@ -1853,7 +1853,7 @@ convention is retained: positive constant PF absorbs Q for P>0; negative injects
 Q. Constant PF plus droop is rejected when this minimum-PF policy is enabled;
 without the policy, constant PF takes precedence over droop with a warning.
 
-SINGLE_PHASE and FOUR_LEG may combine minimum PF with supported Volt-var and/or
+`SINGLE_PHASE` and `FOUR_LEG` may combine minimum PF with supported Volt-var and/or
 Volt-watt curves: `VA_FRACTION`, Volt-var `VAR_MAX`, and Volt-watt `S_MAX`, `P_MAX`
 or scalar `P_AVAILABLE`, with finite ordered breakpoints, valid limits and
 complete normalization bases. Optional control options that the native resolver

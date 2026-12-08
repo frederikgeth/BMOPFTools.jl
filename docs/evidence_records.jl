@@ -22,7 +22,13 @@ const _RECORD_LABELS = Dict(
         "satisfied" => "the quantity is shown within its bound"),
     "execution" => Dict("ci" => "in CI", "manual" => "by hand", "skipped" => "skipped"))
 
-_record_plain(text) = replace(text, "\$" => "\\\$")   # a dollar sign would open math
+# A dollar sign would open math, and an underscore outside a code span would
+# open emphasis (`V_k = E_k` reads as `V*k = E*k`).
+function _record_plain(text)
+    parts = String.(split(replace(text, "\$" => "\\\$"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
 
 function _record_commit(root)
     try

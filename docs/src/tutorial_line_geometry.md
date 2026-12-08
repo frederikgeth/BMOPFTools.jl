@@ -76,7 +76,7 @@ construction (as below) rather than carrying unit fields around.
   center (the thin-wire approximation, the geometry's default
   `capacitance_model = "thin_wire"`), which is accurate while conductor radii
   are small against their spacing: the mutual capacitance is off by about 5 %
-  at (r_i + r_j)/d = 0.5. For touching insulated cores, as in an aerial
+  at ``(r_i + r_j)/d = 0.5``. For touching insulated cores, as in an aerial
   bundled cable, the mutual between diagonally opposite cores comes out small
   and positive rather than small and negative. The compiler warns and the
   profiler reports `W.DOM.GEOM_THIN_WIRE` above 0.5 (and `I.PROV.B_OFFDIAG`
@@ -259,7 +259,7 @@ has a guard (a `W.DOM.*` finding + compile-time warning — see the
 | Height-independence of `modified_carson` | equivalent return depth Dₑ = 658.87·√(ρ/f) m (≈ 850 m at 60 Hz/100 Ω·m) dwarfs conductor heights and burial depths | implicit in the above |
 | Buried conductors treated at the surface (`modified_carson` has no guard: it ignores height) | burial depth ≪ earth skin depth (δ = √(2ρ/(ωμ₀)) ≈ 650 m at 60 Hz/100 Ω·m; the Deri complex-depth magnitude \|p\| = √(ρ/(ωμ₀)) ≈ 459 m is the same scale); the rigorous theory is Pollaczek (1926)/Saad et al. (1996), needed only beyond power frequency | `W.DOM.GEOM_BURIED_EARTH_MODEL` for buried conductors with `full_carson` |
 | Deri complex-depth images | \|y\| ≪ \|p\|, p = √(ρ/jωμ₀) (Deri et al. 1981) | `W.DOM.GEOM_BURIED_EARTH_MODEL` (depth > 0.1·\|p\|) |
-| Constant r_ac, GMR-based internal inductance | f below the critical skin frequency f_crit = ρ_c/(π r² μ₀) (Jensen et al. 2001) | `W.DOM.WIRE_SKIN_FREQUENCY` |
+| Constant `r_ac`, GMR-based internal inductance | f below the critical skin frequency ``f_\mathrm{crit} = \rho_c/(\pi r^2 \mu_0)`` (Jensen et al. 2001) | `W.DOM.WIRE_SKIN_FREQUENCY` |
 | Perfect-earth electrostatics (capacitance) | always at power frequency (no Carson analogue exists electrostatically) | — |
 
 Both 50 and 60 Hz are computed exactly from ω — no constant in the engine is
@@ -276,7 +276,7 @@ that cannot be re-derived raises `W.PROV.GEOMETRY_UNCOMPILABLE`.
 Realizability of the construction data is validated separately (impossible:
 GMR > radius, overlapping conductor circles, non-nesting cable layers →
 compile errors + `E.DOM.*`; implausible: implied resistivity outside the
-metallic range — the Ω/km-as-Ω/m catcher — r_ac < r_dc, εᵣ and soil-ρ
+metallic range — the Ω/km-as-Ω/m catcher — `r_ac < r_dc`, εᵣ and soil-ρ
 ranges, clearances, current density → `W`/`I` findings).
 
 ### References
