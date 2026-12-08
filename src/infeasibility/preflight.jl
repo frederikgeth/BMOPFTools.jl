@@ -13,6 +13,8 @@ Covers:
 """
 function infeasibility_preflight(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
     net = _with_materialized_roles(net)
     result = Dict{String,Any}()
 

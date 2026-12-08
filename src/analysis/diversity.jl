@@ -7,6 +7,8 @@ may indicate copy-paste or templated parameterization.
 """
 function diversity_analysis(net::Dict{String,Any},
                              findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings))
     result = Dict{String,Any}()
 
     result["load"]      = _load_diversity(net, findings)
