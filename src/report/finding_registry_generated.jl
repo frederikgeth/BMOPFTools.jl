@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "c217a92a979bf1ea60cd3be26b06057d2b62c4434c09e2418f5c7bd538d2ce37"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "9bf23b90e1af0f16dec28131efdccdc7c350b9f39ddce6cc20bca48667448420"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3186,7 +3186,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side). The status is `infeasible`; the detail gives the rows.",
+        meaning="The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows whose variable terms cancel while its right-hand side does not, with each coefficient and the contradiction as an exact rational string (`\"p/q\"`, replayable against the stored rows) and a rounded approximation.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3223,6 +3223,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.VERIFIED_TOO_LARGE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.CURVATURE_UNVERIFIED" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

@@ -18,6 +18,11 @@ Initial General release candidate. Registration has not yet been requested.
   infeasibility (`:infeasible`); backend nonlinear blocks are refused at
   intake; results serialize without non-finite numbers. New `GLOBAL` Finding
   codes.
+- `method = :verified` (#590, experimental) adds an exact rational reference
+  path for small models (exact elimination, a diagonal curvature shift proved
+  by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
+  estimate is checked. Contradictory affine equalities are reported as proved
+  infeasibility with an exact, replayable certificate.
 - Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
   network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
   takes time proportional to the square of the length, so a large network
