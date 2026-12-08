@@ -46,6 +46,8 @@ express:
 """
 function spec_conformance_check(net::Dict{String,Any},
                                  findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> spec_conformance_check(net, findings))
     result = Dict{String,Any}()
     n_issues = 0
 
@@ -546,6 +548,8 @@ primal non-uniqueness or flat objective directions.
 """
 function benchmark_readiness_check(net::Dict{String,Any},
                                     findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> benchmark_readiness_check(net, findings))
     result = Dict{String,Any}()
     suggestions = String[]
 

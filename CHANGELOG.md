@@ -4,6 +4,13 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- The public analysis and validation passes (`operational_analysis`,
+  `domain_rules_check`, `connectivity_analysis`, `voltage_level_analysis`,
+  `provenance_analysis` and the other passes `analyze` runs) open the
+  per-run memo themselves when called directly, so a direct call also
+  builds whole-network indices once instead of once per transformer or
+  zone. Results are unchanged; inside `analyze` the existing memo is reused.
+
 - Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
   network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
   takes time proportional to the square of the length, so a large network
