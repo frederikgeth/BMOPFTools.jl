@@ -18,6 +18,11 @@ Initial General release candidate. Registration has not yet been requested.
   infeasibility (`:infeasible`); backend nonlinear blocks are refused at
   intake; results serialize without non-finite numbers. New `GLOBAL` Finding
   codes.
+- `method = :verified` (#590, experimental) adds an exact rational reference
+  path for small models (exact elimination, a diagonal curvature shift proved
+  by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
+  estimate is checked. Contradictory affine equalities are reported as proved
+  infeasibility with an exact, replayable certificate.
 - The feeder-length boundary check (`operational.feeder_length`) finds,
   for each zone and transformer port, whether the far side holds an
   independent source, in linear time instead of one search per zone. Per-zone

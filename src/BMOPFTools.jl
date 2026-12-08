@@ -2826,8 +2826,9 @@ solve.
     change.
 
 - `status` — `:bounded` (finite `lower_bound`), `:infeasible` (the stored
-  model is proved to have no feasible point: a row with impossible bounds; the
-  rows are in `diagnostics["infeasibility"]` and `lower_bound` is
+  model is proved to have no feasible point: contradictory affine equalities,
+  found by the exact elimination, or a row with impossible bounds; the
+  certificate is in `diagnostics["infeasibility"]` and `lower_bound` is
   `nothing`), `:inapplicable` (the model is
   outside the supported domain; `reason` and the findings say why) or
   `:indeterminate` (the domain applies but a step of the bound failed, e.g. a
@@ -2835,7 +2836,10 @@ solve.
 - `rigor` — `:estimate` for the default Float64 path: the derivation is a
   valid lower bound in exact arithmetic for the stored coefficients, but the
   computation is not an outward-rounded enclosure (the eigensolver allowance is
-  heuristic), so the value is an estimate.
+  heuristic), so the value is an estimate. `:verified` for `method = :verified`:
+  every step is exact rational arithmetic on the stored coefficients or
+  rounded outward, so the value is a lower bound on the optimum of the stored
+  model.
 - `lower_bound` — in the model's objective units (currency/h for the default
   generation cost, in SI and per-unit builds alike); `nothing` unless
   `:bounded`.
@@ -2882,8 +2886,9 @@ struct OpfGlobalBound
 end
 
 """
-    BMOPFTools.bound_opf_global_optimum(ctx; multipliers=:solver,
+    BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
+        max_variables=200, shift_attempts=20,
         negative_curvature_tolerance=1e-9) -> OpfGlobalBound
 
 Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
@@ -2907,6 +2912,20 @@ underflow allowances but is not a verified enclosure. Where the reduced
 Lagrangian Hessian is positive semidefinite and the solver converged, it is
 tight against the candidate's objective.
 
+# Methods
+- `method = :estimate` (default): the Float64 path above, scaling to feeder
+  models; `rigor = :estimate`.
+- `method = :verified`: an exact reference path for small models. The box is
+  built in rational arithmetic with outward rounding, the affine equalities are
+  eliminated exactly (row reduction over the rationals, so inconsistent rows
+  prove infeasibility and there is no elimination error), and the curvature is
+  handled per decoupled block by a diagonal shift ``S ⪰ 0`` proved exactly: an
+  LDLᵀ of ``M + S`` with positive pivots, then the bound
+  ``c − ½ gᵀ(M+S)⁻¹g − ½ Σᵢ Sᵢρᵢ²`` (``ρᵢ`` the box radius of coordinate
+  ``i``) evaluated exactly and rounded down once. Floating point only proposes
+  ``S``. `rigor = :verified`. Limited to
+  `max_variables` variables (`W.GLOBAL.VERIFIED_TOO_LARGE` above it).
+
 # Keywords
 - `multipliers` — `:solver` (the duals JuMP reports) or `:zero`. With
   `:zero`, the bound is the minimum of the objective over the box and affine
@@ -2922,6 +2941,10 @@ tight against the candidate's objective.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
   (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
   block temporaries) is larger, before anything large is allocated.
+- `max_variables`, `shift_attempts` — size limit of the verified path, and how
+  many times it doubles a rejected proposed shift before it falls back to an
+  exact Gershgorin shift. `shift_attempts = 0` disables the curvature proof
+  (`W.GLOBAL.CURVATURE_UNVERIFIED`).
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 

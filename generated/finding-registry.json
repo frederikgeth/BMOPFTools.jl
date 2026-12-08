@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "2b5a0b81914d152b7037538bf6367b6fe66f0638374dbfe91fcc85d7142216dd"
+    "sha256": "ee0b067a04e72829555ebe82d7bf6647156e95a672e5567bcc2a13beffc2af32"
   },
-  "finding_count": 419,
+  "finding_count": 421,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3568,7 +3568,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side). The status is `infeasible`; the detail gives the rows.",
+      "meaning": "The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows whose variable terms cancel while its right-hand side does not, with each coefficient and the contradiction as an exact rational string (`\"p/q\"`, replayable against the stored rows) and a rounded approximation.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3608,7 +3608,27 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+      "meaning": "A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.VERIFIED_TOO_LARGE",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.CURVATURE_UNVERIFIED",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof.",
       "contract_id": null,
       "knowledge_ids": []
     },

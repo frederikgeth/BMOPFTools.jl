@@ -21,7 +21,8 @@
 # bounds plus an underflow term per product, an approximate-inverse test for
 # ‖B⁻¹‖). This is not an outward-rounded enclosure, and the eigensolver
 # allowance is heuristic, so results carry `rigor = :estimate`: a numerical
-# estimate of a lower bound, not a guarantee (issue #590 review).
+# estimate of a lower bound, not a guarantee (issue #590 review). The exact
+# reference path is `method = :verified` (global_bound_verified.jl).
 
 const _GB_SECTION = :global_bound
 
@@ -453,17 +454,30 @@ end
 # The bound on an existing snapshot, so that the bracket judges the bound and
 # the witness against the same snapshot.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
+        method::Symbol=:estimate,
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
+        max_variables::Int=200, shift_attempts::Int=20,
         negative_curvature_tolerance::Float64=1e-9)
+    method in (:estimate, :verified) || throw(ArgumentError(
+        "method must be :estimate or :verified, got $(repr(method))"))
     t0 = time() - t_snap
     t1 = time()
-    box = _qcqp_box(snap)
+    # The verified path refuses oversized models before the exact box is built.
+    oversized = method === :verified && length(snap.variables) > max_variables
+    box = oversized ? nothing : _qcqp_box(snap; exact=method === :verified)
     t_box = time() - t1
-    res = _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
-                            dense_limit=dense_limit, max_basic_size=max_basic_size,
-                            max_workspace_bytes=max_workspace_bytes)
-    rigor = :estimate
+    res = oversized ? _qcqp_verified_lower_bound(snap; box=_QcqpBox(Float64[], Float64[],
+                          String[], String[], BitVector(), NamedTuple[], Dict{Symbol,Int}(), 0),
+                          multipliers=multipliers, max_variables=max_variables) :
+          method === :verified ?
+        _qcqp_verified_lower_bound(snap; box=box, multipliers=multipliers,
+                                   max_variables=max_variables,
+                                   shift_attempts=shift_attempts) :
+        _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
+                          dense_limit=dense_limit, max_basic_size=max_basic_size,
+                          max_workspace_bytes=max_workspace_bytes)
+    rigor = method === :verified ? :verified : :estimate
     model = ctx.model
     findings = BMOPFTools.Finding[]
     if res.status == :infeasible
@@ -480,6 +494,8 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
                (snap.primal === nothing || haskey(res.diagnostics, "nonfinite_candidate")) ?
                    "W.GLOBAL.NO_CANDIDATE" :
                get(res.diagnostics, "nonfinite_bound", false) ? "W.GLOBAL.BOUND_NOT_FINITE" :
+               get(res.diagnostics, "verified_too_large", false) ? "W.GLOBAL.VERIFIED_TOO_LARGE" :
+               get(res.diagnostics, "curvature_unverified", false) ? "W.GLOBAL.CURVATURE_UNVERIFIED" :
                "W.GLOBAL.BASIS_UNVERIFIED"
         detail = haskey(res.diagnostics, "unboxed_nonbasic") ?
             Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) :
@@ -523,7 +539,9 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     end
     lb = res.lower_bound
     fstar = res.candidate_objective
-    # Exact difference of the two reported numbers, rounded up.
+    # Exact difference, rounded up: with a verified lower bound and the
+    # candidate's exactly evaluated objective (rounded up), gap < 0 proves the
+    # candidate infeasible.
     gap = (lb === nothing || fstar === nothing || !isfinite(lb) || !isfinite(fstar)) ? nothing :
           _float_up(Rational{BigInt}(fstar) - Rational{BigInt}(lb))
     rel = gap === nothing || fstar == 0 ? nothing : gap / abs(fstar)
@@ -531,10 +549,10 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         "per_unit" => ctx.bases !== nothing,
         "objective_units" => "objective units as stamped (currency/h for the default generation cost)",
         "multipliers" => multipliers isa Symbol ? string(multipliers) : "supplied",
-        "method" => "estimate",
+        "method" => string(method),
     ))
     diagnostics = res.diagnostics
-    (diagnostics["box_coverage"] = Dict{String,Any}(
+    box === nothing || (diagnostics["box_coverage"] = Dict{String,Any}(
         "boxed" => count(_boxed(box)), "explicitly_boxed" => count(box.explicit),
         "quadratic_box_rows" => Dict(string(k) => v for (k, v) in box.sos)))
     return BMOPFTools.OpfGlobalBound(res.status, rigor, res.reason, lb, fstar,
