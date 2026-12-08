@@ -1620,6 +1620,7 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
         _rethrow_fatal(err)
         false
     end
+    objective_scale = has_duals ? _objective_magnitude(model) : 0.0
     for (F, S) in JuMP.list_of_constraint_types(model)
         (S <: JuMP.MOI.LessThan || S <: JuMP.MOI.GreaterThan ||
          S <: JuMP.MOI.Interval) || continue
@@ -1656,7 +1657,11 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                         _rethrow_fatal(err)
                         NaN
                     end
-                    (!isfinite(multiplier) || multiplier <= dual_tolerance) &&
+                    # Dimensionless, so the classification is the same in
+                    # every scaling mode (see `_multiplier_elasticity`).
+                    elasticity = _multiplier_elasticity(constraint, multiplier,
+                        value, set, objective_scale)
+                    (isnan(elasticity) || elasticity <= dual_tolerance) &&
                         push!(weak, label(constraint, ordinal))
                 end
             else
