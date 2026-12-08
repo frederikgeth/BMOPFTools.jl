@@ -101,14 +101,56 @@ function _terminal_usage_inventory(net)
     (;usage, unassessed_paths=sort!(unique(unassessed)))
 end
 
+# Reference statuses that point at a problem come first among the witnesses.
+const _USAGE_WITNESS_PRIORITY = ("unknown_bus", "unknown_terminal", "unassessed", "resolved", "declared")
+
 """
-    _check_terminal_conventions(net, findings, n_checks) -> Dict
+    _terminal_usage_report(usage; ledger=false, witness_limit=20) -> Dict
+
+Bounded view of the terminal usage inventory. The full ledger has one row per
+authored terminal reference (hundreds of thousands on a large feeder), so the
+result carries counts by reference status and component type plus up to
+`witness_limit` example rows, problem statuses first and then by path. Pass
+`ledger=true` to include every row under `usage` as well.
+
+`usage` is sorted by path (as `_terminal_usage_inventory` returns it), so one
+pass keeps at most `witness_limit` rows per priority rank, in path order, and
+the witnesses are the first `witness_limit` of those taken rank by rank.
+"""
+function _terminal_usage_report(usage; ledger::Bool=false, witness_limit::Int=20)
+    by_status = Dict{String,Int}(); by_type = Dict{String,Int}()
+    n_ranks = length(_USAGE_WITNESS_PRIORITY) + 1   # last rank: any other status
+    kept = [Dict{String,Any}[] for _ in 1:n_ranks]
+    for u in usage
+        status = u["reference_status"]
+        by_status[status] = get(by_status, status, 0) + 1
+        by_type[u["component_type"]] = get(by_type, u["component_type"], 0) + 1
+        witness_limit == 0 && continue
+        rank = something(findfirst(==(status), _USAGE_WITNESS_PRIORITY), n_ranks)
+        length(kept[rank]) < witness_limit && push!(kept[rank], u)
+    end
+    ordered = reduce(vcat, kept; init=Dict{String,Any}[])
+    out = Dict{String,Any}(
+        "usage_summary" => Dict{String,Any}("n_references" => length(usage),
+            "by_reference_status" => by_status, "by_component_type" => by_type),
+        "usage_witnesses" => ordered[1:min(end, witness_limit)],
+        "usage_witness_limit" => witness_limit,
+        "usage_witnesses_truncated" => length(usage) > witness_limit,
+        "usage_ledger_included" => ledger)
+    ledger && (out["usage"] = usage)
+    out
+end
+
+"""
+    _check_terminal_conventions(net, findings, n_checks; ledger=false, witness_limit=20) -> Dict
 
 Inventory explicit role declarations and authored AC terminal references without
 mutating or reclassifying input. Unknown map references retain their integrity
 owner; resolved component references enrich the bus-unclassified Finding.
 """
-function _check_terminal_conventions(net, findings, n_checks)
+function _check_terminal_conventions(net, findings, n_checks;
+                                     ledger::Bool=false, witness_limit::Int=20)
+    witness_limit >= 0 || throw(ArgumentError("terminal_usage_witness_limit must be at least 0"))
     inventory = _terminal_usage_inventory(net)
     declarations = Dict{String,Any}[]
     invalid = Dict{String,Any}[]
@@ -134,11 +176,12 @@ function _check_terminal_conventions(net, findings, n_checks)
         end
     end
     result = Dict{String,Any}("role_source"=>explicit ? "declared" : "inferred",
-        "status"=>"assessed", "declarations"=>declarations, "usage"=>inventory.usage,
+        "status"=>"assessed", "declarations"=>declarations,
         "unassessed_paths"=>inventory.unassessed_paths, "invalid_declarations"=>invalid,
         "resolved_roles"=>nothing,
         "unclassified_labels"=>String[], "unused_labels"=>nothing,
         "knowledge_ids"=>["PSK-000002"])
+    merge!(result, _terminal_usage_report(inventory.usage; ledger, witness_limit))
     (haskey(net,"bus") || explicit) && (n_checks[] += 1)
     for detail in invalid
         push!(findings,Finding(ERROR,"E.CONV.DECLARATION_INVALID",:domain_rules,:network,nothing,
@@ -229,10 +272,19 @@ function _check_terminal_conventions(net, findings, n_checks)
     result["unclassified_labels"] = labels
     if !isempty(labels)
         bus_ids = sort!(unique([u["bus"] for u in missing]))
+        # A widely used label left out of the declaration affects most of the
+        # case, so the transported evidence is capped like the result unless
+        # the full ledger was requested. `usage` stays in path order.
+        cap(rows) = ledger ? rows : rows[1:min(end, witness_limit)]
         push!(findings,Finding(WARNING,"W.CONV.TERMINAL_UNCLASSIFIED",:domain_rules,:bus,
             length(bus_ids)==1 ? only(bus_ids) : nothing,
             "Existing AC terminals are in none of the declared role lists; legacy consumers treat them as phases.",
-            Dict{String,Any}("labels"=>labels,"buses"=>bus_ids,"usage"=>missing)))
+            Dict{String,Any}("labels"=>labels,
+                "buses"=>cap(bus_ids),"n_buses"=>length(bus_ids),
+                "buses_truncated"=>length(cap(bus_ids)) < length(bus_ids),
+                "usage"=>cap(missing),"n_usage"=>length(missing),
+                "usage_truncated"=>length(cap(missing)) < length(missing),
+                "witness_limit"=>ledger ? nothing : witness_limit)))
     end
     if isempty(inventory.unassessed_paths)
         used = Set(u["label"] for u in inventory.usage)
