@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "f5451cd8fd0e8c8c97f3e7babf8f64cc48faca2a637da8caa9ba721da84cff6e"
+    "sha256": "6b225ce476da379c92af7f481b8df54fac6500d89d8df792604e1063fa0b0aef"
   },
   "finding_count": 421,
   "findings": [
@@ -3638,7 +3638,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`.",
+      "meaning": "The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them); the result is `indeterminate`.",
       "contract_id": null,
       "knowledge_ids": []
     },

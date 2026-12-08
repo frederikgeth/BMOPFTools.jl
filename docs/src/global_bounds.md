@@ -104,10 +104,21 @@ If ``M`` is positive semidefinite, ``L`` is convex on the feasible directions
 and the curvature costs nothing. Convexity alone does not make the bound
 tight against the candidate's objective: that also needs the candidate to be
 feasible, stationary (``g`` close to zero) and complementary (``c`` close to
-the candidate's objective). When all of these hold, the bound meets the
-candidate's objective, which is the situation the sufficient condition of
-[ref. 30](references.md#refs) detects. Otherwise, the negative curvature must
-be paid for with the radius. Two
+the candidate's objective). When all of these hold, the minimum of the reduced
+Lagrangian equals the candidate's objective, which is the situation the
+sufficient condition of [ref. 30](references.md#refs) detects.
+
+That is a statement about the exact minimum. The number the code returns can
+still lie below it when ``M`` is positive semidefinite but **singular**. The
+verified path proves a strictly positive definite ``M + S``, so it needs a
+small shift even then, and pays ``\tfrac12 \sum_i S_i \rho_i^2`` on the box
+radius; the estimate pays its eigenvalue allowance on ``R^2`` in the same way.
+With a large radius this is visible: for ``\min (x-y)^2`` over
+``[-10^8, 10^8]^2``, anchored at the optimum with zero multipliers, the
+optimum is 0 and the verified bound is about −40,000. The bound is valid; it
+is not tight. Tight limits on the free coordinates keep this margin small.
+
+When ``M`` has negative curvature, it must be paid for with the radius. Two
 treatments are used:
 
 - **Eigenvalue penalty** (the estimate):
@@ -181,9 +192,12 @@ with the voltage source, can exchange unlimited reactive current at no cost.
 
 The estimate's derivation is valid in exact arithmetic. Its Float64 evaluation
 is not an outward-rounded enclosure, which is why it is labeled an estimate.
-A review of this work found a counterexample: a coefficient that underflowed
-to zero received no allowance. Underflow is now covered, but the eigensolver's
-own error still relies on a heuristic allowance. The verified path is the
+Reviews of this work found two counterexamples, both from underflow: a
+Lagrangian coefficient that underflowed to zero received no allowance, and a
+product that underflowed in the box propagation cut a feasible point off.
+Both are fixed and kept as regressions. Allowances of this kind are not a
+proof that no such case is left, and the eigensolver's own error relies on a
+heuristic allowance. The verified path is the
 reference the estimate is checked against: on the engine test cases, whose
 reduced Hessian is positive semidefinite, the two agree within the gap
 tolerance. Under negative curvature they differ. On the tutorial's example
@@ -217,7 +231,7 @@ planned work (issue #590) and is not in the package yet.
 | `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). |
 | `candidate_gap` | The candidate's objective (evaluated exactly, rounded up) minus the lower bound, rounded up. The candidate is not verified feasible, so this is not a verified optimality gap. A negative gap against a verified bound proves the candidate infeasible. |
 | `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions. Clearly negative values explain a loose bound. |
-| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, the elimination and rounding margins, and the complementarity loss, in objective units. |
+| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, and the elimination and rounding margins, in objective units. `complementarity` is ``f(x) - L(x)`` at the solver's candidate: the multipliers times the row residuals there. `anchor_projection` is what moving the anchor from the candidate onto the affine equalities changed; it reflects the candidate's equality residuals, not the multipliers. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 
 **Why a bound is loose.** There are three causes, and they can be told apart
