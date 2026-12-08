@@ -160,3 +160,25 @@ end
     net["load"]["far"]["p_nom"][1] += 1000.0
     @test !any(f -> f.code == "I.DIV.LOAD_PHASE_BALANCED", analyze(net).findings)
 end
+
+# Expected digests are from Python's hashlib over the canonical UTF-8 text,
+# an implementation independent of SHA.jl.
+const CASE_HASH_EMPTY = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"   # sha256(b"{}")
+const CASE_HASH_NESTED = "88435611e5a9118f27879918f42adc64f6a0aa84fab24d657861d7dda4bf5061"  # canonical text below
+# A multi-megabyte case must hash in well under this; hashing the String took
+# minutes at this size (time grows with the square of the length).
+const CASE_HASH_LARGE_SECONDS = 10.0
+
+@testset "Case hash: digest of canonical bytes, linear in size" begin
+    @test BMOPFTools._case_hash(Dict{String,Any}()) == CASE_HASH_EMPTY
+    nested = Dict{String,Any}("n" => 3,
+        "bus" => Dict{String,Any}("b1" => Dict{String,Any}("v_min" => [0.9, 0.9], "name" => "é")))
+    @test BMOPFTools._case_canonical(nested) == "{\"bus\":{\"b1\":{\"name\":\"é\",\"v_min\":[0.9,0.9]}},\"n\":3}"
+    @test BMOPFTools._case_hash(nested) == CASE_HASH_NESTED
+    large = Dict{String,Any}("x" => collect(1.0:800_000.0))     # about 8 MB of canonical text
+    @test sizeof(BMOPFTools._case_canonical(large)) > 5_000_000
+    BMOPFTools._case_hash(Dict{String,Any}("x" => [1.0]))        # compile outside the timing
+    elapsed = @elapsed digest = BMOPFTools._case_hash(large)
+    @test length(digest) == 64
+    @test elapsed < CASE_HASH_LARGE_SECONDS
+end
