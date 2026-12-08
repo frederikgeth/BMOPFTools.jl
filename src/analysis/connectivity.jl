@@ -13,6 +13,8 @@ Build an undirected graph of the network and compute:
 function connectivity_analysis(net::Dict{String,Any},
                                 findings::Vector{Finding}; voltage_levels=nothing,
                                 config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> connectivity_analysis(net, findings; voltage_levels=voltage_levels, config=config))
     result = Dict{String,Any}()
 
     buses = get(net, "bus", Dict())
