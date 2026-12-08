@@ -125,7 +125,9 @@ References cited by number across this documentation.
     doi:10.1016/j.epsr.2019.105954.
 33. S. Xu, R. Ma, D. K. Molzahn, H. Hijazi, C. Josz, "Verifying Global
     Optimality of Candidate Solutions to Polynomial Optimization Problems using
-    a Determinant Relaxation Hierarchy," arXiv:2101.00621, 2021.
+    a Determinant Relaxation Hierarchy," in *Proc. 60th IEEE Conference on Decision and Control (CDC)*, 2021,
+    doi:10.1109/CDC45484.2021.9683608
+    (preprint arXiv:2101.00621).
 34. G. Qiu, M. Tanneau, P. Van Hentenryck, "Dual Conic Proxy for Semidefinite
     Relaxation of AC Optimal Power Flow," arXiv:2502.06978, 2025.
 35. J. Lavaei, S. H. Low, "Zero Duality Gap in Optimal Power Flow Problem,"

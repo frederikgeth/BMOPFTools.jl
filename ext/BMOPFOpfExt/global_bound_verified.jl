@@ -24,7 +24,8 @@
 #    scaled copy, S = σ·d⁻²; an exact Gershgorin shift as the fallback) and
 #    then PROVED by an exact rational LDLᵀ of M_b + S with positive pivots;
 #    the right-hand side is then evaluated exactly.
-# 5. The rational sum is rounded down to Float64 once.
+# 5. The rational sum is rounded down to Float64 once. A sum below the Float64
+#    range has no finite representation and is not reported as a bound.
 #
 # Floating point only proposes (the shift); it never enters
 # the bound. The cost grows quickly with size, so the path is limited to small
@@ -491,6 +492,14 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     end
     diag["shift_fallbacks"] = fallbacks
     lb = Float64(total, RoundDown)
+    if !isfinite(lb)
+        # The proof succeeded, but its value lies below the Float64 range, so
+        # there is no finite number to report: not `:bounded`.
+        diag["nonfinite_bound"] = true
+        return out(:indeterminate,
+            "the proved lower bound lies below the Float64 range and has no finite representation";
+            candidate_objective=fstar, diagnostics=diag)
+    end
     diag["curvature_blocks"] = length(blocks)
     diag["max_shift"] = σmax
     diag["radius"] = sqrt(Float64(sum(r2; init=zero(_QQ))))
