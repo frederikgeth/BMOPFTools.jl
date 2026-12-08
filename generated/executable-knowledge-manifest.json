@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "cc7960fc7a5a5f0b147402f00ad702d712e6a513e4f5f4a257ea28c0d06cb2c1",
+  "corpus_sha256": "24389d276171f80e1abfa57c537329f266778124309387996a25e13dbf177a35",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "96e5d2effdae54eb394efcb7f509277f5f37889626185cefc59ab19ecd349142"
+      "sha256": "afe6dd906beae19aa7872e554bd1d9d7790fb882cd4e599bc97fcab335bf9d8b"
     },
     {
       "path": "docs/src/conversion.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "e3e91d050ed7a42b753b2d210170a0e1c7e069349517e5dbcb36a557808bbda8"
+      "sha256": "0ff71dd591092bdda80f4dda345752ad70e14838ca4cfe344849835fc0931189"
     },
     {
       "path": "docs/src/first_case.md",
@@ -154,7 +154,7 @@
     },
     {
       "path": "docs/src/opf.md",
-      "sha256": "f31eb04254efd4ef2ce28d76d616f85372e85680533af1b1d85482a294650b66"
+      "sha256": "7dce5c86d3fbb139c625beb2389ffbf8544b8c8275a79e72a09056da02cd7f5e"
     },
     {
       "path": "docs/src/opf_transformers.md",
@@ -242,11 +242,11 @@
     },
     {
       "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "31b92ffc65ddc270e95641fb576f1311e4cb5f4c628252c97002be44d9c7e72c"
+      "sha256": "1fd6c3842d3e408b2df46dc3cb997f57eb2ceb4f7e928f7391002a32384cf862"
     },
     {
       "path": "docs/src/verification/coverage.md",
-      "sha256": "b2a66e69583e34ba1c2ba74a4cf54c373088c0558438889fa1b61ef3fdcc7fbb"
+      "sha256": "bf49128bcd0de0ce2584a8c0bdc984769f6c521617934de54fa47546d598f838"
     },
     {
       "path": "docs/src/verification/design.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "7247763e52b61dfe0bfc6633512d76ee2a3328dc1dafd8d40aae2468d06c1429"
+      "sha256": "279a37083cf541b922a6d2ff1ffe10d830f03322221950a255f67878214feba5"
     },
     {
       "path": "knowledge/executable.toml",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "f3d492f693d458a539b12637f6f5c7e06309507443be7d1705e9b8f6ff8300dd"
+      "sha256": "261805cc0e72946a0cd8f88901838d0e0ae5885d7b2c850fb6c913176be9b175"
     },
     {
       "path": "src/report/formatting.jl",

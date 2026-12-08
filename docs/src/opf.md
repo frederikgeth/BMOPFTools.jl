@@ -75,7 +75,7 @@ explicitly:
    voltage differences, and averages normally remain expressions. An auxiliary
    variable and its defining equality add model size, but do not by themselves
    imply linear dependence. *Deliberate exception:* the
-   two-port transformer builders (YY, Yd/Dy, center_tap) and the DC resistive
+   two-port transformer builders (YY, Yd/Dy, `center_tap`) and the DC resistive
    branch keep explicit per-winding current **variables** pinned by linear
    equalities, so that current limits (`i_max`) and the result writer have a
    first-class handle on each physical winding current. Apparent-power and
@@ -1839,8 +1839,8 @@ At m=1 they force Q=0 while retaining the explicit generation constraint.
 P and Q are positive injections. Both reactive directions are permitted;
 a one-sided `q_min`/`q_max` can restrict the direction further.
 
-For SINGLE_PHASE the requirement applies to its two-terminal coil; for FOUR_LEG
-it applies to each phase-neutral coil; for THREE_LEG it applies to each cyclic
+For `SINGLE_PHASE` the requirement applies to its two-terminal coil; for `FOUR_LEG`
+it applies to each phase-neutral coil; for `THREE_LEG` it applies to each cyclic
 delta pair, not to conductor power or an aggregate ratio. An unbalanced device
 can satisfy aggregate PF while violating one of these per-coil requirements.
 The equations are affine in P/Q, but those powers contain V–I products in IVR,

@@ -181,7 +181,7 @@ Every connected device — `load`, `generator`, `ibr`, `voltage_source`,
 wye/four-leg wiring, **one neutral terminal** — classified by the same
 `terminal_conventions`. This has a concrete consequence for the data:
 
-> WYE/FOUR_LEG **phase-indexed arrays line up with the phase terminals of
+> `WYE`/`FOUR_LEG` **phase-indexed arrays line up with the phase terminals of
 > `terminal_map`, in map order, with the identified neutral excluded.** Other
 > fields use their own [device indexing contracts](device_indexing.md).
 
@@ -681,7 +681,7 @@ $n\le 3$ it coincides with the star/T model).  The OPF references winding 1
 ($V_1^r - V_{i+1}^r = -\sum_j ZB[i,j] I_{j+1}^r$, ideal core
 $\sum_k N_k I_k = 0$, $N_k = v_\text{nom}[k]/v_\text{nom}[1]$), so no internal
 star node is required; a ZB entry **may be negative** for $n\ge 3$ (physical).
-Each isolated winding is its **own galvanic zone** (n_winding is treated as
+Each isolated winding is its **own galvanic zone** (`n_winding` is treated as
 isolating, like the other non-regulator subtypes — see the connectivity pass in
 [Analysis & reports](analysis.md)).  A winding's `configuration` is `WYE`
 **or** `DELTA`: a wye winding's `v_nom` is its line-to-neutral coil voltage, a

@@ -350,7 +350,7 @@ and a family of fixtures pins it down rather than a single light-load case:
   winding 1. Node voltages are asserted at **atol 0.5 V** (observed ≈ 0.25 V)
   and **total losses at rtol 0.08** (observed ≈ 5 %)
   (the core loss matches OpenDSS exactly on the boosted LV; the residual is a
-  documented center_tap leakage deviation at this extreme
+  documented `center_tap` leakage deviation at this extreme
   boost point, see [transformer models](../transformer_models.md)), and a wide-band
   internal-exactness check confirms the free degree-2 T-model reproduces the
   fixed-`Yprim` re-solve at ``t^\star`` (asserted at **atol 1e-3 V**) — so

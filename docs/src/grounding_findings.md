@@ -61,7 +61,7 @@ What counts as a tie to the reference:
 | `perfectly_grounded_terminals` on a bus | a zero-impedance tie |
 | a `voltage_source` | pins each of its terminals, and the neutral of its bus |
 | a `shunt` row with a nonzero sum (for example a one-terminal earth electrode) | a finite tie, for that terminal |
-| a WYE or one-terminal SINGLE_PHASE load with no neutral in its map, on a phase with nonzero demand | a tie for that phase terminal: the solver writes the load against earth |
+| a `WYE` or one-terminal `SINGLE_PHASE` load with no neutral in its map, on a phase with nonzero demand | a tie for that phase terminal: the solver writes the load against earth |
 | a generator written the same way, with both P and Q fixed and not both zero | the same. A generator with a dispatch range is not a reference: a shift of its terminal voltages is absorbed by its output |
 | line shunt admittance to earth (`G/B_from/to`, the line's capacitance), as the engine stamps it: from the linecode scaled by length, or from the line itself when it carries inline impedance; over the mapped conductors only | a finite tie at both ends |
 | a transformer's `r_neutral_*` / `x_neutral_*` on a side with a neutral terminal | a finite tie at the winding's star point |
