@@ -835,6 +835,23 @@ observable = "bus voltage magnitude, active dispatch, objective"
 unit = "V, W, $/h"
 threshold = "0.01 V absolute; 1 W absolute on dispatch"
 
+[[row.evidence.check]]
+id = "global-bound-closed-form"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: min x s.t. x² = 1 from the wrong local optimum",
+  "Global bound: convex QP is tight; zero multipliers are valid",
+  "Global bound: adverse multipliers stay valid",
+  "Global bound: cancelling multipliers in assembly",
+  "Global bound: dependent and nearly dependent equalities",
+]
+observable = "lower bound against the closed-form optimum (valid side) and against the closed-form value of the bound (tight side)"
+unit = "objective units"
+threshold = "never above the optimum; at most 1e-10 relative (floor 1) below the closed-form value where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
@@ -877,7 +894,7 @@ threshold = "0.01 kW absolute; 1e-4 pu on voltage"
 
 [[row.evidence]]
 kind = "equation"
-note = "The OPF optimum against a global lower bound. The rectangular current-voltage OPF of two small cases is written by hand in plain JuMP from the raw JSON (scripts/global_optimality/hand_opf.jl), without this package's parser or model builders, and solved to global optimality by Gurobi's nonconvex QCQP branch-and-bound. The engine's local optimum is checked by solving the hand-written power flow at its dispatch and reading every supported limit, which gives an upper bound. A zero gap, to tolerance, certifies the local optimum as global on these two cases and on no others. In CI the bound is a stored regression value; the candidate check runs in CI."
+note = "The OPF optimum against a global lower bound. The rectangular current-voltage OPF of two small cases is written by hand in plain JuMP from the raw JSON (scripts/global_optimality/hand_opf.jl), without this package's parser or model builders, and solved to global optimality by Gurobi's nonconvex QCQP branch-and-bound. The engine's local optimum is checked by solving the hand-written power flow at its dispatch and reading every supported limit, which gives an upper bound. A zero gap, to tolerance, certifies the local optimum as global on these two cases and on no others. In CI the bound is a stored regression value; the candidate check runs in CI. The same stored bounds check the engine's own Lagrangian lower bound (bound_opf_global_optimum, issue #590), which must not exceed them beyond the gap tolerance and is expected to meet them."
 
 [[row.evidence.check]]
 id = "global-optimality-bound"
@@ -921,6 +938,25 @@ reference = "Gurobi 13.0.3 (academic license), NonConvex = 2, MIPGap 1e-7, MIPGa
 reproduced = "2026-12-07, Gurobi 13.0.3: radial3_vmax bound -6.766187230 $/h, gap 1.5e-10 $/h, 0.01 s; fourwire2_vmax bound -1.914907281 $/h, gap 1.1e-9 $/h, 0.02 s; the upper-triangular form of each case gives the same bound; the 1 kW control is rejected on both"
 question = "Does the global lower bound meet the objective of the engine's checked point, so that the engine's local optimum is not a local optimum that is not global?"
 shared = "The hand-written model and the engine share the reading of the data specification. Gurobi's bound holds for the problem with each constraint relaxed by its feasibility tolerance of 1e-9 kV or kW, and the current boxes that make the branch-and-bound finite are implied by the device ratings and the voltage floor."
+
+[[row.evidence.check]]
+id = "global-bound-gurobi"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: engine cases against independent Gurobi bounds",
+  "Global bound: findings on the public API",
+]
+observable = "lower bound of bound_opf_global_optimum against the stored Gurobi global lower bound"
+unit = "$/h"
+threshold = "within 1e-6 relative to the objective, with a floor of 1e-6 $/h, on both sides"
+fixtures = [
+  "test/data/global_optimality/radial3_vmax.json",
+  "test/data/global_optimality/fourwire2_vmax.json",
+]
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7, on the hand-written formulation of scripts/global_optimality/certify_global_optimality.jl (stored in test/global_optimality_tests.jl)"
 
 # ---------------------------------------------------------------------------
 

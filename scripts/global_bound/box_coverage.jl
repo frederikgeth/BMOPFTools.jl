@@ -43,7 +43,7 @@ function report(path, r)
     for k in ("n_variables", "rows_by_kind", "refusals", "explicitly_boxed", "boxed",
               "half_boxed", "unboxed", "unboxed_by_family", "derived_forms",
               "quadratic_box_rows", "propagation_sweeps", "equality_rows", "rank",
-              "nullity", "unboxed_nonbasic", "unboxed_nonbasic_by_family",
+              "nullity", "eliminated_slacks", "unboxed_nonbasic", "unboxed_nonbasic_by_family",
               "unavoidable_unboxed", "radius", "unboxed_nonbasic_examples")
         println("| ", k, " | ", c[k], " |")
     end

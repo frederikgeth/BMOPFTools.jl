@@ -1,0 +1,373 @@
+# Lagrangian lower bound on the global optimum of a solved OPF (issue #590, PR 2).
+#
+# For a minimization QCQP and any sign-valid multipliers y, every feasible x
+# satisfies f(x) ≥ L(x) = f(x) − Σ yᵢ(gᵢ(x) − bᵢ) (weak duality), with
+# JuMP's convention: yᵢ ≥ 0 on a lower side, yᵢ ≤ 0 on an upper side, free on
+# an equality, bᵢ the side the sign selects. Affine equalities are not dualized:
+# they are kept as A x = b and parametrize the feasible set as
+#
+#     x = x₀ + Z w + ẽ,   Z_J = −T, Z_K = I,  w = x_K − x₀_K,  ẽ_K = 0,
+#
+# with B = A[I, J] a square block of retained rows (verified invertible), T the
+# stored Float64 approximation of B⁻¹A[I, K], and B ẽ_J = b_I − A_I x₀ + (BT − N)w
+# exactly (N = A[I, K]). Omitted dependent rows are relaxed. Then, with
+# g = ∇L(x₀), H = ∇²L, M = ZᵀHZ, ‖w‖ ≤ R_w (box on the nonbasic coordinates)
+# and ‖ẽ‖ ≤ E:
+#
+#     L(x) ≥ L(x₀) + min_{0≤t≤R_w} (−‖Zᵀg‖ t + ½ λ t²)
+#            − ‖g_J‖E − ‖HZ‖R_w E − ½‖H‖E²,     λ ≤ λ_min(M).
+#
+# Every quantity is computed in Float64 with a rounding allowance (γₙ-style
+# bounds on assembly, products and norms; an approximate-inverse test for
+# ‖B⁻¹‖). This is rounding-aware, not an outward-rounded enclosure; results
+# carry `rigor = :rounding_aware`.
+
+const _GB_SECTION = :global_bound
+
+_gb_finding(severity, code, message; detail=nothing) =
+    BMOPFTools.Finding(severity, code, _GB_SECTION, :network, nothing, message, detail)
+
+_gamma(k) = k * eps() / (1 - k * eps())
+
+# Sign-projected multiplier and the selected side of one dualized row.
+function _gb_side(r::_QcqpRow, y::Float64)
+    if y > 0
+        return isfinite(r.lo) ? (y, r.lo) : (0.0, 0.0)
+    elseif y < 0
+        return isfinite(r.hi) ? (y, r.hi) : (0.0, 0.0)
+    end
+    return (0.0, 0.0)
+end
+
+"""
+    _qcqp_lower_bound(snap; box, multipliers=:solver, dense_limit=4000) -> NamedTuple
+
+Lower bound on the global optimum of the QCQP in `snap`. `multipliers` is
+`:solver` (the JuMP duals), `:zero`, or a vector with one value per row of
+`snap.rows` (used by tests to supply adverse multipliers). Rows whose sign is
+wrong for their side are projected to zero.
+"""
+function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
+                           multipliers=:solver, dense_limit::Int=4000)
+    t0 = time()
+    out(status, reason; kw...) = (; status, reason, lower_bound=nothing,
+        candidate_objective=nothing, min_reduced_eigenvalue=nothing,
+        terms=Dict{String,Float64}(), diagnostics=Dict{String,Any}(),
+        dual_fallback=false, seconds=time() - t0, kw...)
+
+    isempty(snap.refusals) || return out(:inapplicable, "unsupported model content";
+        diagnostics=Dict{String,Any}("refusals" =>
+            [Dict("id" => r.id, "reason" => string(r.reason)) for r in snap.refusals]))
+    snap.objective === nothing && return out(:inapplicable, "no supported objective")
+    snap.primal === nothing && return out(:indeterminate,
+        "no candidate point: the model has no primal values (not solved, or modified after the solve)")
+    x = snap.primal
+    n = length(x)
+    fobj = snap.objective
+    fstar = _poly_value(fobj, x)
+
+    part = _qcqp_partition(snap, box)
+    diag = Dict{String,Any}(
+        "n_variables" => n, "equality_rows" => size(part.A, 1),
+        "rank" => part.rank, "nullity" => part.nullity,
+        "eliminated_slacks" => length(part.eliminated),
+        "relaxed_rows" => copy(part.eliminated_rows))
+    if !isempty(part.unboxed_nonbasic)
+        diag["unboxed_nonbasic"] = [snap.names[j] for j in part.unboxed_nonbasic]
+        return out(:indeterminate,
+            "a nonbasic coordinate has no finite bound valid for every feasible point";
+            candidate_objective=fstar, diagnostics=diag)
+    end
+
+    # ── Multipliers and the Lagrangian ─────────────────────────────────────
+    ys, fallback = if multipliers === :solver
+        snap.has_duals ? ([r.dual === nothing ? 0.0 : r.dual for r in snap.rows], false) :
+                         (zeros(length(snap.rows)), true)
+    elseif multipliers === :zero
+        (zeros(length(snap.rows)), true)
+    else
+        length(multipliers) == length(snap.rows) || throw(ArgumentError(
+            "multipliers must have one entry per snapshot row"))
+        (Float64.(multipliers), false)
+    end
+    kept = Set(part.rows)
+    HI, HJ, HV, HA = Int[], Int[], Float64[], Float64[]
+    qL = zeros(n); qA = zeros(n); qC = zeros(Int, n)
+    cL = 0.0; cA = 0.0; cC = 0
+    function add_poly!(p::_QcqpPoly, w::Float64, shift::Float64)
+        I, J, V = SparseArrays.findnz(p.Q)
+        for (i, j, v) in zip(I, J, V)
+            hv = w * v
+            if i == j
+                push!(HI, i); push!(HJ, i); push!(HV, 2hv); push!(HA, abs(2hv))
+            else
+                push!(HI, i, j); push!(HJ, j, i); push!(HV, hv, hv)
+                push!(HA, abs(hv), abs(hv))
+            end
+        end
+        for (j, v) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+            qL[j] += w * v; qA[j] += abs(w * v); qC[j] += 1
+        end
+        c = w * (p.constant - shift)
+        cL += c; cA += abs(w) * (abs(p.constant) + abs(shift)); cC += 2
+    end
+    add_poly!(fobj, 1.0, 0.0)
+    nd = 0; nneg = 0
+    for (k, r) in enumerate(snap.rows)
+        (r.id in kept) && continue           # affine equality kept in A x = b
+        r.id in part.eliminated_rows && continue
+        y, side = _gb_side(r, ys[k])
+        ys[k] != y && (nneg += 1)
+        y == 0 && continue
+        nd += 1
+        add_poly!(r.poly, -y, side)
+    end
+    H = SparseArrays.sparse(HI, HJ, HV, n, n)
+    Habs = SparseArrays.sparse(HI, HJ, HA, n, n)
+    Hcnt = SparseArrays.sparse(HI, HJ, ones(length(HI)), n, n)
+    # Entrywise assembly error: each entry is a sum of `cnt` rounded products.
+    Herr = copy(Habs)
+    SparseArrays.nonzeros(Herr) .*= _gamma.(SparseArrays.nonzeros(Hcnt) .+ 1)
+    qerr = _gamma.(qC .+ 1) .* qA
+    cerr = _gamma(cC + 1) * cA
+
+    # ── Affine elimination ─────────────────────────────────────────────────
+    J = part.basic
+    K = part.nonbasic
+    r = length(J)
+    k = length(K)
+    A = part.A
+    if r > dense_limit
+        diag["basic_size"] = r
+        return out(:indeterminate,
+            "the basic block exceeds dense_limit=$dense_limit (sparse verification is not implemented yet)";
+            candidate_objective=fstar, diagnostics=diag)
+    end
+    # Independent rows of A[:, J]: the leading columns of a QR of its transpose.
+    rowsel = if r == 0
+        Int[]
+    else
+        # Equilibrate rows and columns first: the selection is a proposal (the
+        # inverse test below verifies the block on the original rows), and
+        # unscaled KCL rows with large coefficients fool the rank decision.
+        AJ = A[:, J]
+        rs = [let v = AJ[i, :].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
+              for i in 1:size(AJ, 1)]
+        AJ = SparseArrays.spdiagm(0 => rs) * AJ
+        cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
+              for q in 1:size(AJ, 2)]
+        AJt = SparseArrays.sparse((AJ * SparseArrays.spdiagm(0 => cs))')
+        Fr = LinearAlgebra.qr(AJt; ordering=SparseArrays.SPQR.ORDERING_FIXED)
+        LinearAlgebra.rank(Fr) == r || return out(:indeterminate,
+            "the proposed basic columns are numerically dependent";
+            candidate_objective=fstar, diagnostics=diag)
+        Rt = SparseArrays.sparse(Fr.R')
+        perm = isempty(Fr.pcol) ? collect(1:size(AJt, 2)) : Fr.pcol
+        sort(perm[[minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, q)]) for q in 1:r]])
+    end
+    diag["omitted_equality_rows"] = size(A, 1) - length(rowsel)
+    B = Matrix(A[rowsel, J])
+    N = Matrix(A[rowsel, K])
+    bI = part.b[rowsel]
+    AI = A[rowsel, :]
+
+    x0 = copy(x)
+    invB = nothing
+    Binv2 = 0.0
+    T = zeros(r, k)
+    if r > 0
+        Bf = LinearAlgebra.lu(B; check=false)
+        LinearAlgebra.issuccess(Bf) || return out(:indeterminate,
+            "the basic block is singular"; candidate_objective=fstar, diagnostics=diag)
+        T = Bf \ N
+        x0[J] .+= Bf \ (bI - AI * x)          # anchor on the retained rows
+        # ‖B⁻¹‖ from an approximate inverse C: ‖I − CB‖ < 1 ⇒
+        # ‖B⁻¹‖ ≤ ‖C‖ / (1 − ‖I − CB‖), in the 1- and ∞-norms.
+        C = inv(Bf)
+        absCB = abs.(C) * abs.(B)
+        Rres = LinearAlgebra.I - C * B
+        g = _gamma(r + 1)
+        ρ∞ = LinearAlgebra.opnorm(Rres, Inf) + g * LinearAlgebra.opnorm(absCB, Inf)
+        ρ1 = LinearAlgebra.opnorm(Rres, 1) + g * LinearAlgebra.opnorm(absCB, 1)
+        if !(ρ∞ < 1 && ρ1 < 1)
+            diag["inverse_residual"] = max(ρ∞, ρ1)
+            return out(:indeterminate,
+                "the basic block failed the approximate-inverse test (‖I − CB‖ ≥ 1)";
+                candidate_objective=fstar, diagnostics=diag)
+        end
+        n∞ = LinearAlgebra.opnorm(C, Inf) * (1 + g) / (1 - ρ∞)
+        n1 = LinearAlgebra.opnorm(C, 1) * (1 + g) / (1 - ρ1)
+        Binv2 = sqrt(n∞ * n1)
+        diag["inverse_residual"] = max(ρ∞, ρ1)
+    end
+
+    # Radius of w over the box (anchor's nonbasic part is the candidate's).
+    Rw = sqrt(sum((max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])))^2 for j in K;
+                  init=0.0)) * (1 + _gamma(k + 2))
+    # ‖r₀‖ and ‖BT − N‖ with rounding allowance.
+    r0 = bI - AI * x0
+    r0err = _gamma(n + 2) .* (abs.(bI) + abs.(AI) * abs.(x0))
+    nr0 = LinearAlgebra.norm(abs.(r0) + r0err) * (1 + _gamma(r + 1))
+    D = B * T - N
+    Derr = _gamma(r + 1) * (abs.(B) * abs.(T) + abs.(N))
+    nD = LinearAlgebra.norm(abs.(D) + Derr) * (1 + _gamma(r * k + 1))  # Frobenius ≥ 2-norm
+    E = r == 0 ? 0.0 : Binv2 * (nr0 + nD * Rw) * (1 + _gamma(4))
+
+    # ── Lagrangian at the anchor ───────────────────────────────────────────
+    ax0 = abs.(x0)
+    Hx0 = H * x0
+    g = qL + Hx0
+    nnzrow = maximum(diff(H.colptr); init=0)
+    gerr = qerr + Herr * ax0 + _gamma(nnzrow + 2) * (abs.(H) * ax0 + abs.(qL))
+    L0 = cL + LinearAlgebra.dot(qL, x0) + 0.5 * LinearAlgebra.dot(x0, Hx0)
+    L0err = cerr + LinearAlgebra.dot(qerr, ax0) + 0.5 * LinearAlgebra.dot(ax0, Herr * ax0) +
+            _gamma(n + nnzrow + 3) * (abs(cL) + LinearAlgebra.dot(abs.(qL), ax0) +
+                                      0.5 * LinearAlgebra.dot(ax0, abs.(H) * ax0))
+
+    Z = zeros(n, k)
+    for (c, j) in enumerate(K)
+        Z[j, c] = 1.0
+    end
+    r > 0 && (Z[J, :] .= -T)
+    absZ = abs.(Z)
+    Zg = Z' * g
+    nZg = LinearAlgebra.norm(abs.(Zg) + absZ' * gerr + _gamma(n + 1) * (absZ' * abs.(g))) *
+          (1 + _gamma(k + 1))
+    ngJ = LinearAlgebra.norm(abs.(g[J]) + gerr[J]) * (1 + _gamma(r + 1))
+    HZ = H * Z
+    M = Z' * HZ
+    M = (M + M') / 2
+    absH = abs.(H)
+    # λ_min(exact ZᵀHZ) ≥ λ_min(computed) − ‖rounding of M‖ − eigensolver error.
+    Merr = absZ' * ((Herr + _gamma(nnzrow + n + 2) * absH) * absZ)
+    λc = k == 0 ? 0.0 : LinearAlgebra.eigmin(LinearAlgebra.Symmetric(M))
+    normM = k == 0 ? 0.0 : LinearAlgebra.opnorm(M, 1)
+    εM = LinearAlgebra.norm(Merr) + 10 * max(k, 1) * eps() * normM
+    λ = λc - εM
+    nHZ = LinearAlgebra.norm(abs.(HZ) + (Herr + _gamma(nnzrow + 1) * absH) * absZ) *
+          (1 + _gamma(n * k + 1))
+    nH = LinearAlgebra.norm(absH + Herr) * (1 + _gamma(SparseArrays.nnz(H) + 1))
+
+    # min over 0 ≤ t ≤ R_w of (−G t + ½ λ t²).
+    G = nZg
+    reduced = if λ > 0 && G / λ <= Rw
+        -G^2 / (2λ)
+    else
+        -G * Rw + 0.5 * λ * Rw^2
+    end
+    affine_err = ngJ * E + nHZ * Rw * E + 0.5 * nH * E^2
+    terms = Dict{String,Float64}(
+        "lagrangian_at_anchor" => L0,
+        "anchor_rounding" => L0err,
+        "reduced_gradient_and_curvature" => -reduced,
+        "affine_elimination" => affine_err,
+        "complementarity" => fstar - L0,
+    )
+    parts = (L0, -L0err, reduced, -affine_err)
+    lb = sum(parts)
+    lb -= _gamma(8) * sum(abs, parts)
+    lb = prevfloat(lb)
+
+    diag["radius"] = Rw
+    diag["affine_error_radius"] = E
+    diag["reduced_gradient_norm"] = nZg
+    diag["dualized_rows"] = nd
+    diag["projected_multipliers"] = nneg
+    diag["max_candidate_violation"] = _gb_max_violation(snap)
+    return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
+            min_reduced_eigenvalue=λc, terms, diagnostics=diag,
+            dual_fallback=fallback, seconds=time() - t0, curvature_margin=εM)
+end
+
+# Largest violation of any stored row at the candidate, normalized by the
+# row's coefficient magnitude at that point (scale-invariant: a row scaled by
+# ε has the same normalized violation). Diagnostic only.
+function _gb_max_violation(snap::_QcqpSnapshot)
+    x = snap.primal
+    worst = 0.0
+    wid = ""
+    for r in snap.rows
+        v = r.value === nothing ? _poly_value(r.poly, x) : r.value
+        viol = max(r.lo - v, v - r.hi, 0.0)
+        viol == 0 && continue
+        scale = LinearAlgebra.norm(r.poly.a) + LinearAlgebra.norm(_poly_hessian(r.poly) * x)
+        nv = scale > 0 ? viol / scale : viol
+        nv > worst && (worst = nv; wid = r.id)
+    end
+    return Dict{String,Any}("normalized" => worst, "row" => wid)
+end
+
+# ── Public API ──────────────────────────────────────────────────────────────
+
+function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
+        multipliers=:solver, dense_limit::Int=4000,
+        negative_curvature_tolerance::Float64=1e-9)
+    BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
+        "bound_opf_global_optimum needs a finalized context: call enforce_kcl!(ctx) " *
+        "(or optimize_opf!) and solve first"))
+    t0 = time()
+    snap = _qcqp_snapshot(ctx)
+    t_snap = time() - t0
+    t1 = time()
+    box = _qcqp_box(snap)
+    t_box = time() - t1
+    res = _qcqp_lower_bound(snap; box=box, multipliers=multipliers, dense_limit=dense_limit)
+    model = ctx.model
+    findings = BMOPFTools.Finding[]
+    if res.status == :inapplicable
+        push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NOT_APPLICABLE",
+            "No lower bound: $(res.reason).";
+            detail=get(res.diagnostics, "refusals", nothing) === nothing ? nothing :
+                Dict{String,Any}("refusals" => res.diagnostics["refusals"])))
+    elseif res.status == :indeterminate
+        code = haskey(res.diagnostics, "unboxed_nonbasic") ? "W.GLOBAL.UNBOXED_COORDINATE" :
+               snap.primal === nothing ? "W.GLOBAL.NO_CANDIDATE" :
+               "W.GLOBAL.BASIS_UNVERIFIED"
+        detail = haskey(res.diagnostics, "unboxed_nonbasic") ?
+            Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) : nothing
+        push!(findings, _gb_finding(BMOPFTools.WARNING, code,
+            "No lower bound: $(res.reason)."; detail=detail))
+    end
+    if res.status != :inapplicable
+        st = string(JuMP.termination_status(model))
+        if !(st in ("LOCALLY_SOLVED", "OPTIMAL"))
+            push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.CANDIDATE_NOT_CONVERGED",
+                "The solver status is $st. A lower bound stays valid for any multipliers, " *
+                "but the candidate and its multipliers may be poor, so the bound may be loose.";
+                detail=Dict{String,Any}("termination_status" => st)))
+        end
+    end
+    if res.dual_fallback && res.status == :bounded
+        push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.DUALS_UNAVAILABLE",
+            "No solver duals were used; the bound uses zero multipliers and is usually loose."))
+    end
+    if res.status == :bounded && res.min_reduced_eigenvalue !== nothing
+        λ = res.min_reduced_eigenvalue
+        scale = max(1.0, abs(λ))
+        if λ < -negative_curvature_tolerance * scale - res.curvature_margin
+            push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.NEGATIVE_CURVATURE",
+                "The Lagrangian of the solver's multipliers has negative curvature on the " *
+                "affine feasible directions (λ_min = $(λ)). The bound stays valid but loses " *
+                "tightness; this is expected where the problem is genuinely nonconvex.";
+                detail=Dict{String,Any}("min_reduced_eigenvalue" => λ)))
+        end
+    end
+    lb = res.lower_bound
+    fstar = res.candidate_objective
+    gap = lb === nothing || fstar === nothing ? nothing : fstar - lb
+    rel = gap === nothing || fstar == 0 ? nothing : gap / abs(fstar)
+    provenance = merge(copy(snap.provenance), Dict{String,Any}(
+        "per_unit" => ctx.bases !== nothing,
+        "objective_units" => "objective units as stamped (currency/h for the default generation cost)",
+        "multipliers" => multipliers isa Symbol ? string(multipliers) : "supplied",
+    ))
+    diagnostics = res.diagnostics
+    diagnostics["box_coverage"] = Dict{String,Any}(
+        "boxed" => count(_boxed(box)), "explicitly_boxed" => count(box.explicit),
+        "quadratic_box_rows" => Dict(string(k) => v for (k, v) in box.sos))
+    return BMOPFTools.OpfGlobalBound(res.status, :rounding_aware, res.reason, lb, fstar,
+        provenance["objective_value"], gap, rel, res.min_reduced_eigenvalue,
+        res.terms, diagnostics, findings, provenance,
+        Dict{String,Float64}("snapshot" => t_snap, "box" => t_box,
+                             "bound" => res.seconds, "total" => time() - t0))
+end

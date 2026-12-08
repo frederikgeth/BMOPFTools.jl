@@ -15,6 +15,10 @@ const _GBX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 # outside the exact interval, and must never sit inside it.
 const GB_BOX_WIDEN_RTOL = 1e-12
 
+# Ipopt's default `bound_relax_factor`: a candidate solved with default options
+# may sit this far, relatively, outside a bound (and so outside a box side).
+const GB_IPOPT_BOUND_RELAX = 1e-8
+
 _gb_row(snap, ref) = only(r for r in snap.rows if r.ref == ref)
 _gb_idx(snap, v) = snap.index[v]
 _gb_contains(lo, hi, l, h) = lo <= l && hi >= h
@@ -213,6 +217,7 @@ end
     @variable(m, u)
     @variable(m, v)
     @constraint(m, u + v - x == 0)
+    @constraint(m, u * v <= 1)    # u and v also occur here: neither is a free slack
     snap = _GBX._qcqp_snapshot(m)
     box = _GBX._qcqp_box(snap)
     part = _GBX._qcqp_partition(snap, box)
@@ -240,17 +245,70 @@ end
     @test [r.id for r in snap.rows] == [r.id for r in snap2.rows]
     @test snap.provenance["coefficient_hash"] == snap2.provenance["coefficient_hash"]
 
-    # Box validity against the case data: every phase terminal at b2/b3 has a
-    # 1030 V phase-to-ground cap, so the derived box must contain the disk's
-    # bounding interval [-1030, 1030] V and be no wider than its widening.
+    # Box against the case data: every phase terminal at b2/b3 has a 1030 V
+    # phase-to-ground cap, so the derived box is no wider than the disk's
+    # bounding interval [-1030, 1030] V (plus its widening). Propagation
+    # through the line equations may make it tighter. It must contain the
+    # candidate, a feasible point up to the solver's tolerance.
     box = _GBX._qcqp_box(snap)
     vmax = 1030.0
+    widen = GB_BOX_WIDEN_RTOL * vmax
     for bus in ("b2", "b3"), part in ("vr", "vi")
         j = findfirst(==("$(part)_$(bus)_1"), snap.names)
         @test j !== nothing
-        @test _gb_close_outside(box.lo[j], box.hi[j], -vmax, vmax)
+        @test -vmax - widen <= box.lo[j] && box.hi[j] <= vmax + widen
     end
+    xs = snap.primal
+    @test all(box.lo .- GB_IPOPT_BOUND_RELAX .* max.(1.0, abs.(box.lo)) .<= xs .<=
+              box.hi .+ GB_IPOPT_BOUND_RELAX .* max.(1.0, abs.(box.hi)))
     cov = _GBX._qcqp_coverage(snap; box=box)
     @test cov["n_variables"] == length(snap.variables)
     @test cov["boxed"] + cov["unboxed"] == cov["n_variables"]
+end
+
+@testset "Global bound box: coil-power implication" begin
+    # P = vr·cr + vi·ci ∈ [-1, 1], Q = vi·cr − vr·ci ∈ [-1, 1] and
+    # vr² + vi² ≥ 1/4 give |c|² = (P² + Q²)/(vr² + vi²) ≤ 2/(1/4) = 8.
+    function coil_model(; qcoef=1.0, floor_form=:matching)
+        m = Model()
+        @variable(m, -2 <= vr <= 2)
+        @variable(m, -2 <= vi <= 2)
+        @variable(m, cr)
+        @variable(m, ci)
+        @constraint(m, -1 <= vr * cr + vi * ci <= 1)
+        @constraint(m, -1 <= qcoef * vi * cr - vr * ci <= 1)
+        if floor_form == :matching
+            @constraint(m, vr^2 + vi^2 >= 0.25)
+        else
+            @constraint(m, vr^2 + 2vi^2 >= 0.25)   # not proportional to vr² + vi²
+        end
+        @objective(m, Min, vr)
+        return m, cr, ci
+    end
+    m, cr, ci = coil_model()
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    r8 = sqrt(8.0)
+    for v in (cr, ci)
+        j = _gb_idx(snap, v)
+        @test _gb_close_outside(box.lo[j], box.hi[j], -r8, r8)
+        @test startswith(box.hi_source[j], "coil(")
+    end
+    @test box.sos[:coil_proved] == 1
+
+    # A Q coefficient one ulp off breaks the identity P² + Q² = |V|²|I|²:
+    # nothing may be derived.
+    m, cr, ci = coil_model(qcoef=nextfloat(1.0))
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test isinf(box.hi[_gb_idx(snap, cr)]) && isinf(box.hi[_gb_idx(snap, ci)])
+    @test !haskey(box.sos, :coil_proved)
+
+    # A voltage floor on a different form gives no lower bound on vr² + vi²,
+    # and the voltage boxes contain zero: no current box.
+    m, cr, ci = coil_model(floor_form=:other)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test isinf(box.hi[_gb_idx(snap, cr)])
+    @test box.sos[:coil_no_voltage_floor] >= 1
 end

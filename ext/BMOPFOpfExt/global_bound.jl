@@ -266,6 +266,15 @@ function _qcqp_snapshot(model::JuMP.Model;
         end
     end
 
+    # Row identities must be unique (they key the partition); disambiguate a
+    # repeated registration deterministically.
+    seen = Dict{String,Int}()
+    for (k, r) in enumerate(rows)
+        c = seen[r.id] = get(seen, r.id, 0) + 1
+        c > 1 && (rows[k] = _QcqpRow(string(r.id, "~", c), r.kind, r.ref, r.component,
+                                     r.lo, r.hi, r.poly, r.value, r.dual))
+    end
+
     provenance = Dict{String,Any}(
         "termination_status" => string(JuMP.termination_status(model)),
         "primal_status" => string(JuMP.primal_status(model)),
@@ -473,15 +482,189 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50)
     end
 
     sweeps = 0
-    changed = true
-    while changed && sweeps < max_sweeps
-        changed = false
-        sweeps += 1
-        for p in props
-            changed |= _propagate_row!(lo, hi, los, his, p)
+    coils = Dict{Symbol,Int}()
+    # Propagation, then coil-current implications (which need voltage boxes),
+    # then propagation again; a second coil pass picks up boxes the first
+    # propagation produced.
+    for round in 1:3
+        changed = true
+        while changed && sweeps < max_sweeps
+            changed = false
+            sweeps += 1
+            for p in props
+                changed |= _propagate_row!(lo, hi, los, his, p)
+            end
         end
+        round == 3 && break
+        coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils)
+        coil_changed || break
+    end
+    for (k, v) in coils
+        sos[Symbol("coil_", k)] = v
     end
     return _QcqpBox(lo, hi, los, his, BitVector(explicit), forms, sos, sweeps)
+end
+
+# ── Coil-current implication ───────────────────────────────────────────────
+#
+# A device coil's power rows are bilinear: P = f1·c1 + f2·c2 and
+# Q = h1·c1 + h2·c2, with (c1, c2) the coil current and f, h linear forms in
+# the voltages. When (h1, h2) = s·(f2, −f1) exactly (s = ±1, compared on the
+# stored Float64 coefficients), then for every point
+#     P² + Q² = (f1² + f2²)(c1² + c2²),
+# so |c|² ≤ (max P² + max Q²) / min(f1² + f2²). The minimum of f1² + f2² comes
+# either from a `>=` row whose stored quadratic form is exactly κ(f1f1ᵀ + f2f2ᵀ)
+# once variables boxed to [0, 0] are dropped (exact rational comparison), or
+# from the interval boxes of f1 and f2 (fixed source voltages). Nothing is
+# inferred from device metadata: the identity is checked on the stored rows.
+
+# Size-2 vertex covers {c1, c2} of a bilinear row's product graph in which
+# every product touches exactly one of c1, c2.
+function _bilinear_covers(edges::Vector{Tuple{Int,Int}})
+    covers = Set{Tuple{Int,Int}}()
+    isempty(edges) && return covers
+    adjacent(u, v) = any(e -> (e[1] == u && e[2] == v) || (e[1] == v && e[2] == u), edges)
+    for c1 in edges[1]
+        rest = [e for e in edges if e[1] != c1 && e[2] != c1]
+        isempty(rest) && continue
+        for c2 in rest[1]
+            all(e -> e[1] == c2 || e[2] == c2, rest) || continue
+            adjacent(c1, c2) && continue
+            push!(covers, c1 < c2 ? (c1, c2) : (c2, c1))
+        end
+    end
+    return covers
+end
+
+# Linear form of the coefficient of variable `c` in the bilinear edges.
+function _coefficient_form(edges, coefs, c)
+    f = Dict{Int,Float64}()
+    for ((i, j), v) in zip(edges, coefs)
+        i == c && (f[j] = get(f, j, 0.0) + v)
+        j == c && (f[i] = get(f, i, 0.0) + v)
+    end
+    return f
+end
+
+_form_equal(f, g, s) = length(f) == length(g) &&
+    all(k -> haskey(g, k) && g[k] == s * f[k], keys(f))
+
+# Lower bound on f² for a linear form over the box: (distance of its interval
+# from zero)², rounded down. Zero when the interval contains zero.
+function _form_mignitude_sq(f, lo, hi)
+    l = 0.0; h = 0.0; mag = 0.0
+    for (j, a) in f
+        u, v = a > 0 ? (a * lo[j], a * hi[j]) : (a * hi[j], a * lo[j])
+        (isfinite(u) && isfinite(v)) || return 0.0
+        l += u; h += v; mag += abs(u) + abs(v)
+    end
+    w = (length(f) + 3) * eps() * mag
+    l -= w; h += w
+    m = l > 0 ? l : (h < 0 ? -h : 0.0)
+    return m == 0 ? 0.0 : prevfloat(prevfloat(m * m))
+end
+
+function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
+    zeroed(j) = lo[j] == 0.0 && hi[j] == 0.0
+    Rq = Rational{BigInt}
+    bump!(k) = (stats[k] = get(stats, k, 0) + 1)
+
+    # Bilinear rows grouped by identical stored products; their row intervals
+    # intersect (an upper and a lower row on the same expression).
+    groups = Dict{Any,Vector{Float64}}()   # key => [l, h, constant]
+    gedges = Dict{Any,Tuple{Vector{Tuple{Int,Int}},Vector{Float64}}}()
+    ge_rows = Dict{Vector{Int},Vector{Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}}}()
+    for r in snap.rows
+        r.kind == :quadratic || continue
+        p = r.poly
+        any(j -> !zeroed(j), SparseArrays.nonzeroinds(p.a)) && continue
+        I, J, V = SparseArrays.findnz(p.Q)
+        diag_live = any(k -> I[k] == J[k] && !zeroed(I[k]), eachindex(I))
+        if isfinite(r.lo) && diag_live
+            # Candidate voltage lower-bound row: keep its live quadratic form.
+            live = Dict{Tuple{Int,Int},Rq}()
+            for (i, j, v) in zip(I, J, V)
+                (zeroed(i) || zeroed(j)) && continue
+                live[(i, j)] = get(live, (i, j), Rq(0)) + Rq(v)
+            end
+            vars = sort!(unique!(vcat([k[1] for k in keys(live)], [k[2] for k in keys(live)])))
+            push!(get!(ge_rows, vars, Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}[]),
+                  (live, Rq(r.lo) - Rq(p.constant), r.id))
+        end
+        diag_live && continue
+        edges = [(i, j) for (i, j, v) in zip(I, J, V) if i != j]
+        isempty(edges) && continue
+        key = Tuple(zip(I, J, V))
+        g = get!(groups, key) do
+            gedges[key] = (edges, [v for (i, j, v) in zip(I, J, V) if i != j])
+            [-Inf, Inf, p.constant]
+        end
+        g[1] = max(g[1], r.lo - p.constant)
+        g[2] = min(g[2], r.hi - p.constant)
+    end
+
+    bycover = Dict{Tuple{Int,Int},Vector{Any}}()
+    for (key, g) in groups
+        (isfinite(g[1]) && isfinite(g[2])) || continue
+        edges, _ = gedges[key]
+        for cv in _bilinear_covers(edges)
+            push!(get!(bycover, cv, Any[]), key)
+        end
+    end
+
+    changed = false
+    for (cv, keys_) in bycover
+        c1, c2 = cv
+        # Nothing to gain if both are already boxed.
+        (isfinite(lo[c1]) && isfinite(hi[c1]) && isfinite(lo[c2]) && isfinite(hi[c2])) && continue
+        length(keys_) >= 2 || continue
+        forms = Dict(k => (_coefficient_form(gedges[k]..., c1),
+                           _coefficient_form(gedges[k]..., c2)) for k in keys_)
+        done = false
+        for a in 1:length(keys_), b in a+1:length(keys_)
+            done && break
+            ka, kb = keys_[a], keys_[b]
+            f1, f2 = forms[ka]
+            h1, h2 = forms[kb]
+            ok = any(s -> _form_equal(f2, h1, s) && _form_equal(f1, h2, -s), (1.0, -1.0))
+            ok || continue
+            bump!(:identity)
+            # min(f1² + f2²): from a matching `>=` row, or from the boxes.
+            Fmin = Rq(_form_mignitude_sq(f1, lo, hi)) + Rq(_form_mignitude_sq(f2, lo, hi))
+            source = "box"
+            l1 = Dict(k => Rq(v) for (k, v) in f1 if !zeroed(k) && v != 0)
+            l2 = Dict(k => Rq(v) for (k, v) in f2 if !zeroed(k) && v != 0)
+            gvars = sort!(unique!(vcat(collect(keys(l1)), collect(keys(l2)))))
+            G = Dict{Tuple{Int,Int},Rq}()
+            for (x, i) in enumerate(gvars), j in gvars[x:end]
+                v = i == j ? get(l1, i, Rq(0))^2 + get(l2, i, Rq(0))^2 :
+                    2 * (get(l1, i, Rq(0)) * get(l1, j, Rq(0)) + get(l2, i, Rq(0)) * get(l2, j, Rq(0)))
+                v == 0 || (G[(i, j)] = v)
+            end
+            for (live, rhs, rid) in get(ge_rows, gvars, ())
+                (isempty(G) || keys(live) != keys(G)) && continue
+                k0 = first(keys(G))
+                κ = live[k0] / G[k0]
+                κ > 0 || continue
+                all(k -> live[k] == κ * G[k], keys(G)) || continue
+                cand = rhs / κ
+                if cand > Fmin
+                    Fmin = cand
+                    source = rid
+                end
+            end
+            Fmin > 0 || (bump!(:no_voltage_floor); continue)
+            ga, gb = groups[ka], groups[kb]
+            S2 = max(Rq(ga[1])^2, Rq(ga[2])^2) + max(Rq(gb[1])^2, Rq(gb[2])^2)
+            radius = _sqrt_up(S2 / Fmin)
+            src = string("coil(", source, ")")
+            changed |= _tighten!(lo, hi, los, his, c1, -radius, radius, src)
+            changed |= _tighten!(lo, hi, los, his, c2, -radius, radius, src)
+            bump!(:proved)
+            done = true
+        end
+    end
+    return changed
 end
 
 # Interval propagation of one row Σ a_k x_k ∈ [l, h] onto each of its
@@ -533,30 +716,77 @@ end
     _qcqp_partition(snap, box) -> NamedTuple
 
 Affine-equality matrix `A x = b` (scalar affine, vector components, fixings),
-and a proposed basic/nonbasic split from a sparse QR with the unboxed columns
-ordered first, so that unboxed coordinates become basic where the rows allow.
-Proposal only: the lower-bound proof verifies the block it uses.
+and a proposed basic/nonbasic split from a sparse QR (rows scaled to unit
+max-norm, unboxed columns ordered first so that they become basic where the
+rows allow). Proposal only: the lower-bound proof verifies the block it uses.
+
+Before the split, a free variable that occurs in exactly one row, an affine
+equality, and nowhere else (no bound, no other row, not in the objective) is
+eliminated together with that row, repeatedly. That row can always be
+satisfied by the variable, so dropping both is an exact projection of the
+feasible set (earth currents at grounded terminals are the common case).
 """
 function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     n = length(snap.variables)
     eqs = [r for r in snap.rows if _is_equality(r) && _is_affine(r.poly)]
+    boxed = _boxed(box)
+
+    # Occurrence counts over every row and the objective.
+    occurs = zeros(Int, n)
+    rows_of = [Int[] for _ in 1:n]
+    eqpos = Dict{String,Int}(r.id => k for (k, r) in enumerate(eqs))
+    for r in snap.rows
+        vs = _poly_vars(r.poly)
+        k = get(eqpos, r.id, 0)
+        for j in vs
+            occurs[j] += 1
+            k > 0 && push!(rows_of[j], k)
+        end
+    end
+    if snap.objective !== nothing
+        for j in _poly_vars(snap.objective)
+            occurs[j] += 1
+        end
+    end
+    dropped = falses(length(eqs))
+    eliminated = Int[]
+    queue = [j for j in 1:n if !boxed[j] && occurs[j] == 1 && length(rows_of[j]) == 1]
+    while !isempty(queue)
+        j = pop!(queue)
+        (occurs[j] == 1 && length(rows_of[j]) == 1) || continue
+        k = only(rows_of[j])
+        dropped[k] && continue
+        dropped[k] = true
+        push!(eliminated, j)
+        for i in _poly_vars(eqs[k].poly)
+            occurs[i] -= 1
+            filter!(!=(k), rows_of[i])
+            i != j && !boxed[i] && occurs[i] == 1 && length(rows_of[i]) == 1 &&
+                push!(queue, i)
+        end
+    end
+    sort!(eliminated)
+    kept = [r for (k, r) in enumerate(eqs) if !dropped[k]]
+
     I, J, V = Int[], Int[], Float64[]
     b = Float64[]
-    for (i, r) in enumerate(eqs)
+    for (i, r) in enumerate(kept)
         for (j, a) in zip(SparseArrays.nonzeroinds(r.poly.a), SparseArrays.nonzeros(r.poly.a))
             push!(I, i); push!(J, j); push!(V, a)
         end
         push!(b, r.lo - r.poly.constant)
     end
-    A = SparseArrays.sparse(I, J, V, length(eqs), n)
-    boxed = _boxed(box)
-    order = vcat(findall(!, boxed), findall(boxed))
+    A = SparseArrays.sparse(I, J, V, length(kept), n)
+    active = setdiff(1:n, eliminated)
+    order = vcat(filter(j -> !boxed[j], active), filter(j -> boxed[j], active))
     if size(A, 1) == 0
         basic = Int[]
-        nonbasic = collect(1:n)
+        nonbasic = copy(active)
         rk = 0
     else
-        F = LinearAlgebra.qr(A[:, order]; ordering=SparseArrays.SPQR.ORDERING_FIXED)
+        scale = [1 / maximum(abs, A[i, :].nzval) for i in 1:size(A, 1)]
+        As = SparseArrays.spdiagm(0 => scale) * A[:, order]
+        F = LinearAlgebra.qr(As; ordering=SparseArrays.SPQR.ORDERING_FIXED)
         rk = LinearAlgebra.rank(F)
         perm = isempty(F.pcol) ? order : order[F.pcol]
         # SPQR keeps rank-deficient columns in place and returns a "squeezed"
@@ -565,9 +795,9 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
         Rt = SparseArrays.sparse(F.R')
         lead = [minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, k)]) for k in 1:rk]
         basic = sort(perm[lead])
-        nonbasic = sort(setdiff(perm, basic))
+        nonbasic = sort(setdiff(active, basic))
     end
-    unboxed = findall(!, boxed)
+    unboxed = filter(j -> !boxed[j], active)
     # Unboxed coordinates that no partition can make basic: the rank
     # deficiency of the unboxed columns.
     unboxed_rank = isempty(unboxed) || size(A, 1) == 0 ? 0 :
@@ -580,11 +810,19 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     else
         Inf
     end
-    return (A=A, b=b, rows=[r.id for r in eqs], rank=rk, nullity=n - rk,
+    return (A=A, b=b, rows=[r.id for r in kept], rank=rk,
+            nullity=length(active) - rk, active=active,
             basic=basic, nonbasic=nonbasic,
+            eliminated=eliminated,
+            eliminated_rows=[r.id for (k, r) in enumerate(eqs) if dropped[k]],
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
             unavoidable_unboxed=length(unboxed) - unboxed_rank,
             radius=Rw)
+end
+
+function _poly_vars(p::_QcqpPoly)
+    I, J, _ = SparseArrays.findnz(p.Q)
+    return unique!(vcat(SparseArrays.nonzeroinds(p.a), I, J))
 end
 
 """
@@ -625,6 +863,7 @@ function _qcqp_coverage(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap))
         "equality_rows" => size(part.A, 1),
         "rank" => part.rank,
         "nullity" => part.nullity,
+        "eliminated_slacks" => length(part.eliminated),
         "unboxed_nonbasic" => length(part.unboxed_nonbasic),
         "unboxed_nonbasic_by_family" => count_by(snap.families, part.unboxed_nonbasic),
         "unboxed_nonbasic_examples" => [snap.names[j] for j in first(part.unboxed_nonbasic, 10)],

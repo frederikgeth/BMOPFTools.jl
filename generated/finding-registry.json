@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "722b676fe4fb5422a2695d56c76e39dace3e3d114f4e3f0c06f421b916d81a3d"
+    "sha256": "3095375c0bdd13a44077ed50651bc8dee62ceffb46041a2ba1466f10de8c2ba0"
   },
-  "finding_count": 410,
+  "finding_count": 417,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3559,6 +3559,76 @@
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
       "meaning": "The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.GLOBAL.NOT_APPLICABLE",
+      "severity": "INFO",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.UNBOXED_COORDINATE",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.BASIS_UNVERIFIED",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `dense_limit`; the result is `indeterminate`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.NO_CANDIDATE",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.GLOBAL.DUALS_UNAVAILABLE",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The solver returned no duals, so the bound used zero multipliers. It is valid but usually loose.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.GLOBAL.NEGATIVE_CURVATURE",
+      "severity": "INFO",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The bound stays valid and loses tightness; this is expected where the problem is genuinely nonconvex.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.GLOBAL.CANDIDATE_NOT_CONVERGED",
+      "severity": "INFO",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one.",
       "contract_id": null,
       "knowledge_ids": []
     },

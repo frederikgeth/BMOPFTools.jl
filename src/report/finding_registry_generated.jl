@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "722b676fe4fb5422a2695d56c76e39dace3e3d114f4e3f0c06f421b916d81a3d"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "3095375c0bdd13a44077ed50651bc8dee62ceffb46041a2ba1466f10de8c2ba0"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3178,6 +3178,69 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRICE",
         section_title="marginal prices",
         meaning="The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.NOT_APPLICABLE" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.UNBOXED_COORDINATE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.BASIS_UNVERIFIED" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `dense_limit`; the result is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.NO_CANDIDATE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.DUALS_UNAVAILABLE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The solver returned no duals, so the bound used zero multipliers. It is valid but usually loose.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.NEGATIVE_CURVATURE" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The bound stays valid and loses tightness; this is expected where the problem is genuinely nonconvex.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.CANDIDATE_NOT_CONVERGED" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

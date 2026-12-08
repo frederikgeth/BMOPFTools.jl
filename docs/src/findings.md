@@ -649,6 +649,23 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 | `W.PRICE.DECOMPOSITION_INDETERMINATE` | W | A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate or a legacy nonlinear constraint, the duals do not satisfy stationarity, or the equations and the held quantities do not determine every free variable (checked from the numerical rank). The prices themselves are unaffected; the detail gives the residuals. |
 | `I.PRICE.OBJECTIVE_NOT_PURE_COST` | I | The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective. |
 
+## GLOBAL — global lower bounds
+
+These findings do **not** come from [`analyze`](@ref). They are produced by
+[`bound_opf_global_optimum`](@ref), which bounds the global optimum of a
+solved OPF from the local solution and its multipliers, and they travel in the
+result's `findings`.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.GLOBAL.NOT_APPLICABLE` | I | No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason. |
+| `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `dense_limit`; the result is `indeterminate`. |
+| `W.GLOBAL.NO_CANDIDATE` | W | The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`. |
+| `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers. It is valid but usually loose. |
+| `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The bound stays valid and loses tightness; this is expected where the problem is genuinely nonconvex. |
+| `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one. |
+
 ## CONTRACT — executable scientific contracts
 
 These findings do **not** come from [`analyze`](@ref). They are produced only by

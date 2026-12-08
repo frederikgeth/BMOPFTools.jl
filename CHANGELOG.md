@@ -4,6 +4,12 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Global lower bounds (#590): `bound_opf_global_optimum(ctx)` bounds the
+  global optimum of a solved OPF from the local solution's multipliers (weak
+  duality), with no extra solve, and returns an `OpfGlobalBound` with the
+  candidate's gap, the reduced-Hessian curvature and a margin breakdown.
+  Rounding is covered by standard error bounds (`rigor = :rounding_aware`),
+  not verified arithmetic. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps
