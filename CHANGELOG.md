@@ -4,6 +4,18 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Analysis responses from `execute_analysis`, the CLI (`analyze-case`) and
+  the MCP `bmopf_analyze` tool are bounded. Every array, and every object
+  with more than `max_list_items` keys (default 100), keeps its first
+  entries (objects in sorted key order). `result.truncations` lists each
+  shortened collection with its JSON Pointer, kind, full length and the
+  number kept. The top-level Finding list is never shortened. The value is
+  recorded in the request parameters, and `max_list_items=0` (`--max-list-items
+  0`, `"max_list_items": 0`) returns everything. The Julia `analyze` result
+  and `render_json` are unchanged. SAPN campbelltown's response drops from
+  31 MB to 3.3 MB. The response schema gains the optional
+  `analysisResult.truncations` property.
+
 - Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
   network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
   takes time proportional to the square of the length, so a large network
