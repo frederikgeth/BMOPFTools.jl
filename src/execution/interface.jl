@@ -226,7 +226,7 @@ function execute_contract(
 end
 
 """
-    execute_analysis(net; t_index=1, spatial_enabled=true, inputs=[])
+    execute_analysis(net; t_index=1, spatial_enabled=true, terminal_usage_ledger=false, inputs=[])
 
 Run BMOPFTools' standard case analysis through the stable, JSON-ready execution
 interface. A completed operation has status `completed` even when the report
@@ -235,17 +235,23 @@ the envelope status describes whether the requested operation ran.
 
 `t_index` selects a snapshot for time-series inputs and is ignored for snapshot
 networks. `spatial_enabled=false` skips all geospatial analysis with an explicit
-disabled status; other diagnostics still run. Optional input records bind the response to caller-supplied file
+disabled status; other diagnostics still run. `terminal_usage_ledger=true`
+includes the full per-reference terminal-usage ledger and the unclassified-terminal
+Finding's complete usage list; by default both are counts plus a bounded set of
+example rows, which keeps the response small on large networks. Both options
+are recorded in the request parameters. Optional input records bind the response to caller-supplied file
 hashes in the same way as [`execute_contract`](@ref).
 """
 function execute_analysis(
         net::Dict{String,Any};
         t_index::Int=1,
         spatial_enabled::Bool=true,
+        terminal_usage_ledger::Bool=false,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
     config = load_config()
     config["spatial"]["enabled"] = spatial_enabled
+    config["domain_rules"]["terminal_usage_ledger"] = terminal_usage_ledger
     report = analyze(net; t_index=t_index, config=config)
     Dict{String,Any}(
         "schema_version" => _EXECUTION_RESPONSE_SCHEMA_VERSION,
@@ -254,7 +260,8 @@ function execute_analysis(
         "package" => _execution_package_identity(),
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
-            "parameters" => Dict{String,Any}("t_index" => t_index, "spatial_enabled" => spatial_enabled),
+            "parameters" => Dict{String,Any}("t_index" => t_index, "spatial_enabled" => spatial_enabled,
+                "terminal_usage_ledger" => terminal_usage_ledger),
         ),
         "inputs" => _execution_inputs(inputs),
         "result" => _report_to_json(report),
