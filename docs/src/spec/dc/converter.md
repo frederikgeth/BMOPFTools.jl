@@ -156,9 +156,11 @@ AC side, and the bounds on the DC voltages and currents are those of the
 **Reference, operating point and regulation are three questions.**
 
 - *Reference to earth*: whether the voltages to earth follow from the voltage
-  differences. That needs a grounding or a one-terminal port, see
-  [DC networks](dc_network.md#6.-Properties-and-boundary-cases), and no
-  converter mode provides it or removes the need.
+  differences. That needs a path to earth, a grounding or a one-terminal
+  port, see [DC networks](dc_network.md#6.-Properties-and-boundary-cases). A
+  one-terminal port in mode `V` or `droop` fixes its voltage to earth at any
+  current; a constant-power one does not at zero current. On a two-terminal
+  port no converter mode provides the reference or removes the need.
 - *Existence of an operating point*: whether the equations have a solution. A
   network with every converter in mode `P` and every load and source at
   constant power can have one. The powers injected and drawn differ by the
@@ -244,16 +246,19 @@ powers.
   equal bounds and ideal conductors go through one reference graph. A
   dependent reference is not stamped; a contradictory one is an error
   (`E.INT.DC_REFERENCE_CONFLICT`).
-- **Voltage control is reported as required.** A connected DC network with no
-  `V` or `droop` converter is reported as `E.INT.DC_NO_VOLTAGE_CONTROL`, with
-  a message that calls the voltage underdetermined. That is stricter than the
-  page: a resistive network with every converter in mode `P` can have a
-  determined operating point, and `solve_pf` solves it. The finding is sound
-  as a statement that nothing regulates the voltage.
+- **Missing regulation is a warning.** A connected DC network with no `V` or
+  `droop` converter is reported as `W.INT.DC_NO_VOLTAGE_REGULATION`: nothing
+  regulates the voltage, though a resistive network with every converter in
+  mode `P` can have a determined operating point, which `solve_pf` solves.
+  This replaced the error `E.INT.DC_NO_VOLTAGE_CONTROL` (#521). The check reads
+  the modes only, so a `droop` converter in its dead band or at a limit
+  silences it although it does not regulate there.
 - **Several voltage masters.** `solve_pf` rejects a loop of voltage masters
   without fixed active power (a shared port, an ideal tie, a ring of ports),
   because their dispatch is undetermined, and asks for one fixed power.
-  `solve_opf` accepts the same case and lets the objective choose.
+  `solve_opf` accepts the same case and lets the objective choose. Validation
+  reports such a loop for information (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`),
+  with the same cycle test (`_dc_voltage_master_loops`) as `solve_pf`.
 - **Solution check.** `solution_check` compares the DC port power, from the
   reported terminal voltages and port current, with the sum of the coil
   powers (`W.SOL.DC_CONVERTER_BALANCE`), and a voltage master with its

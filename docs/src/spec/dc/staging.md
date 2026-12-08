@@ -86,12 +86,38 @@ them to be resolved, not a rule that either wins.
    leave real expressions such as $P$ uncolored.
 2. **Two encodings of a perfect grounding**: `perfectly_grounded_terminals` on
    the bus, as on an AC bus, and a `dc_grounding` object with `r` zero or
-   absent. One would do. BMOPFTools' reference check counts only the second.
+   absent. One would do. BMOPFTools treats both alike, in the builder and in
+   its reference check (#521).
 3. **Is a grounding required?** A network of one-terminal ports is referenced
-   to earth without any grounding object. BMOPFTools' integrity check still
-   asks for one.
-4. **Multipoint grounding** is a valid configuration with a defined earth
-   current. BMOPFTools warns about it.
+   to earth without any grounding object if one of them holds its voltage at
+   any current, as a `V` converter does. Other ports reference it only at some
+   operating points:
+   - A constant-power port fixes its voltage only while it carries current.
+     Two such ports exchanging power through earth are referenced; the same
+     pair at zero power is not.
+   - A zero-power port holds zero voltage only while a current is forced
+     through it.
+   - A droop converter has flat sections in its dead band and at its power
+     limits.
+   - Finite voltage bounds confine the common mode; with a fixed difference
+     they can fix it. So can a binding branch `p_max`, which bounds a voltage
+     to earth times a current (open point 5), in a model that enforces it:
+     the optimal power flow, not BMOPFTools' power flow, which drops branch
+     limits.
+
+   BMOPFTools' integrity check therefore uses a strict rule per group of tied
+   terminals (#521):
+   - *anchored* only by groundings, terminals fixed by equal bounds and
+     one-terminal `V` ports;
+   - *floating* (an error) only where topology alone proves it;
+   - *indeterminate* (a warning) wherever the answer depends on the operating
+     point.
+
+   The question for the text is which of these to state normatively.
+4. **Multipoint grounding** is a valid configuration with an earth current
+   path; the current itself depends on the operating point and can be
+   zero. BMOPFTools reports it for information
+   (`I.DOM.DC_MULTIPOINT_GROUNDING`, replacing a warning, #521).
 5. **Branch `p_max`** bounds the product of the first conductor's current and
    its `from`-end voltage to earth. It depends on which conductor is listed
    first, it is not the power transferred by a bipole, and for a first
@@ -115,7 +141,10 @@ them to be resolved, not a rule that either wins.
     are one statement and leaves the power split between such converters
     undetermined. BMOPFTools' power flow rejects such a loop of masters
     without fixed power; its optimal power flow accepts it and lets the
-    objective choose, without a finding.
+    objective choose, and validation reports it for information
+    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`, #521): masters in parallel on one
+    port have a determined net current and an open split; a ring of masters
+    through different nodes has an undetermined circulating current.
 12. **Constant-power DC loads only.** A resistive load and a constant-current
     load are natural DC models and are not in the schema.
 13. **A DC source has no cost and no curtailment price**, so it cannot be
@@ -135,8 +164,12 @@ them to be resolved, not a rule that either wins.
     reference to earth, the existence of an operating point and the regulation
     of the voltage, and does not require a `V` or `droop` converter: a
     resistive network of constant-power devices can have a determined
-    operating point. BMOPFTools reports the absence of one as an error. A
-    specification could instead require regulation as a modeling rule.
+    operating point. BMOPFTools reports the absence of one as a warning
+    (`W.INT.DC_NO_VOLTAGE_REGULATION`, replacing an error, #521). Its check
+    reads converter modes only, so a `droop` converter in its dead band or at
+    a power limit silences the warning although it regulates nothing there; a
+    check that sees this needs the operating point. A specification could
+    instead require regulation as a modeling rule.
 19. **Droop under polarity reversal.** The law is written on the port voltage
     in the direction of its setpoint, which is what BMOPFTools implements. A
     port whose voltage has the opposite sign to its setpoint is then held at

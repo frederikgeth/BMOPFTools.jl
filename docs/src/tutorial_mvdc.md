@@ -80,9 +80,9 @@ the pole `p` and the grounded metallic return `m`. Per-converter results live un
 and the DC node voltage under `res["dc_bus"]["dc"]["p"]["v_dc"]`.
 
 Converter `vA` is the **DC-voltage master** (`dc_control = "V"`, `dc_v_set = 1500`):
-like an AC slack bus, an MVDC zone needs one converter to set the DC voltage, or
-its `v_dc` is underdetermined (the validator flags `E.INT.DC_NO_VOLTAGE_CONTROL`
-otherwise — demonstrated [below](@ref mvdc-validating)). The master holds `v_dc`;
+like an AC slack bus, an MVDC zone normally has one converter that sets the DC
+voltage; without one nothing holds `v_dc` when a power changes (the validator
+warns with `W.INT.DC_NO_VOLTAGE_REGULATION` — demonstrated [below](@ref mvdc-validating)). The master holds `v_dc`;
 its AC power floats to balance the zone, while `vB` controls power. Real systems
 also use **V–P droop** (`dc_control = "droop"`), which shares DC-voltage regulation
 across converters and saturates at their power limits — see the
@@ -214,8 +214,10 @@ remaining 20 kW, which requires the common DC voltage to droop all the way to
 `1500 − 20000 × 0.005 = 1400 V`. The saturated converter no longer participates in
 voltage regulation; the burden shifts entirely to the ones with headroom.
 
-Every DC zone needs at least one `"V"` or `"droop"` converter; an all-`"P"` zone
-leaves `v_dc` undetermined and is flagged `E.INT.DC_NO_VOLTAGE_CONTROL`.
+A DC zone normally has at least one `"V"` or `"droop"` converter. In an all-`"P"`
+zone nothing regulates `v_dc`: an operating point may still exist, set by the
+powers and the conductor losses, but it moves with every change of power, and the
+zone is flagged `W.INT.DC_NO_VOLTAGE_REGULATION`.
 
 ## [MVDC feeder: a resistive DC tie](@id mvdc-feeder)
 
@@ -333,7 +335,7 @@ bad = sop_case()
 bad["ibr"]["vA"]["dc_control"] = "P"   # no V-master or droop left in the zone
 rep = analyze(bad)
 for f in rep.findings
-    if f.code == "E.INT.DC_NO_VOLTAGE_CONTROL"
+    if f.code == "W.INT.DC_NO_VOLTAGE_REGULATION"
         println(f.severity, " ", f.code, "\n  ", f.message)
     end
 end

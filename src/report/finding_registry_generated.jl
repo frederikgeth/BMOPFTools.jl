@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "e5ebda9eb2f0b19f981604e05de47b3f554e1ab5496fe3b7ee44bef55a344153"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "722b676fe4fb5422a2695d56c76e39dace3e3d114f4e3f0c06f421b916d81a3d"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2835,7 +2835,16 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="INT",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A connected DC island (dc_buses joined by dc_branches) has no `dc_grounding` (perfect or resistive) — the signed DC voltages float (rank-deficient). The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        meaning="A group of DC terminals is **proved floating from topology alone**: it has no unconditional anchor and no device that could relate it to one at any operating point. Terminals are grouped by relations that tie their voltages whatever the currents: `dc_branch` conductors, exact voltage-pair bounds, and two-terminal ports of `V` converters. The unconditional anchors are a short list: a terminal in `perfectly_grounded_terminals`, a perfect or resistive `dc_grounding`, a terminal pinned by equal `v_dc_min` and `v_dc_max`, and a one-terminal `V` converter port. Every other relation is conditional and makes the group indeterminate instead (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`): constant-power ports, droop converters, ports at zero power, finite `v_dc_min`/`v_dc_max` bounds on any terminal of the group (bounds confine the common mode and, with a fixed difference, can fix it), and a `dc_branch.p_max` (see below). The one exception is a zero-power port whose current Kirchhoff's current law forces to zero, because no other current path joins its two ends (earth counting as one node); it relates nothing. With no anchor and no conditional relation, every equation of the group contains only differences of its own voltages, so adding a constant to all of them changes nothing and their voltages to earth float (rank-deficient). The check is per terminal group, not per bus: a grounded return does not reference a conductor tied to nothing but itself. The anchors are the groundings and fixed terminals the OPF builder stamps, from the same helpers. Terminals that no conductor or port touches are not checked. The detail lists the `terminals` and their `dc_buses`. The DC analog of `E.INT.NO_VOLTAGE_REFERENCE`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE" => (
+        severity="WARNING",
+        namespace="INT",
+        catalogue_section="DC",
+        section_title="MVDC/LVDC network",
+        meaning="A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no unconditional anchor, but has a device whose voltage relation **could** fix its voltage to earth at some operating point. Such a device sits on a one-terminal port to earth, or on a two-terminal port to a group that may be anchored. Five kinds of relation qualify:<br>• A `dc_branch.p_max`: the limit is stamped as \\|v<sub>from,1</sub> · i<sub>1</sub>\\|, the first conductor's from-end voltage to earth times its current, so a binding limit can fix the voltage to earth. In one tested case, two 600 W limits at 10 A hold a feeder at +60 V and −60 V. It does so only in a model that enforces the limit: `solve_opf`, not `solve_pf`, which drops branch limits. Only a finite limit counts; `p_max = Inf` is not stamped and relates nothing, the same as an omitted field. This relation follows from the current definition of `p_max` (issue #522). If `p_max` becomes a transfer power, which depends only on voltage differences, the relation goes away.<br>• Finite voltage bounds: `v_dc_min`/`v_dc_max` on a terminal confine the common mode. With a fixed difference they can fix it: V_p − V_m = 800 V with 790 ≤ V_p ≤ 800 and 0 ≤ V_m ≤ 10 leaves only V_p = 800 V, V_m = 0. Deciding this needs an interval computation, which the check does not do.<br>• A constant-power port: U·I = P fixes U only while a current flows.<br>• A zero-power port whose current is not forced to zero: U·I = 0 holds U = 0 when a current is forced through it, for example two earth-return ports on the return terminals of a feeder.<br>• A droop converter: its law is flat in its dead band and at its power limits, where it leaves the voltage free.<br>Whether the group is referenced therefore depends on the operating point and is not decidable from the data. For example, a 1200 W source and a 1000 W load on one-terminal ports, exchanging power through earth over a 2 Ω line, are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a `V` converter if the reference is meant to be certain.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2857,6 +2866,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "I.INT.DC_DEPENDENT_VOLTAGE_MASTER" => (
+        severity="INFO",
+        namespace="INT",
+        catalogue_section="DC",
+        section_title="MVDC/LVDC network",
+        meaning="A `dc_control = \"V\"` converter holds a DC port at a voltage that other voltage masters already fix, and its active power is not a fixed setpoint (`p_min == p_max`). The masters agree (else `E.INT.DC_REFERENCE_CONFLICT`), so the OPF stamps the reference once, but a master takes whatever current the network asks of it, and masters whose ports form a cycle over the DC nodes (terminals joined by ideal conductors are one node, perfect grounds are earth) leave a current open. Two cases, in `detail[\"configuration\"]`: **parallel** masters on the same two nodes (a shared port, the two ends of an ideal conductor, or a one-terminal master beside a master across a perfectly grounded return) have a determined net current and an undetermined split between them; a **ring** of masters through different nodes carries an undetermined circulating current. `solve_opf` lets the objective choose; `solve_pf` asks for a fixed active power on one master of the loop. The finding names the master that closes the cycle in sorted order. Fix one master's active power, or put the others on droop, if a definite dispatch is intended.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.INT.DC_FED_AC_ISLAND" => (
         severity="WARNING",
         namespace="INT",
@@ -2866,12 +2884,12 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "E.INT.DC_NO_VOLTAGE_CONTROL" => (
-        severity="ERROR",
+    "W.INT.DC_NO_VOLTAGE_REGULATION" => (
+        severity="WARNING",
         namespace="INT",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A connected DC island has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`) — the DC operating voltage is underdetermined. The DC analog of needing an AC slack; designate a master/droop converter (master–slave or droop, per MTDC practice).",
+        meaning="A connected DC network has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`), so **nothing regulates its voltage**. That is not the same as an undetermined voltage: with resistive conductors and constant-power devices the injected and drawn powers differ by the conductor loss, which fixes the currents and the voltages (1100 W injected and 1000 W drawn through 1 Ω give 10 A, 110 V and 100 V). The operating point then moves with every change of power, and there is none when the powers would need a negative loss. Designate a voltage master or a droop converter if the voltage is meant to be held. Limitation: the check reads converter modes only, so a `droop` converter inside its dead band or at a power limit, which does not regulate there, silences it. Replaces the error `E.INT.DC_NO_VOLTAGE_CONTROL` (issue #521), which called the voltage underdetermined.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3019,12 +3037,12 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
-    "W.DOM.DC_MULTIPOINT_GROUNDING" => (
-        severity="WARNING",
+    "I.DOM.DC_MULTIPOINT_GROUNDING" => (
+        severity="INFO",
         namespace="DOM",
         catalogue_section="DC",
         section_title="MVDC/LVDC network",
-        meaning="A connected DC island has more than one grounding point — this closes an earth loop and permits circulating earth-return current (often deliberate for bipoles; verify).",
+        meaning="A group of DC terminals joined by current paths (conductors and device ports) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

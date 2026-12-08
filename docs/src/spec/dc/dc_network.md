@@ -237,14 +237,21 @@ voltages. Both therefore need the roles they refer to.
 the grounding ones contain only voltage differences within the network, or,
 for a one-terminal port, voltages to earth. Without a grounding and without a
 one-terminal port, adding a constant to every terminal voltage changes
-nothing, and the voltages to earth are undetermined.
+nothing, and the voltages to earth are undetermined. A path to earth is
+necessary but not always sufficient: a one-terminal port at constant power
+states $U\,I=P$, which leaves $U$ free when its current is zero, as it always
+is at $P=0$ and as Kirchhoff's current law forces when it is the only path to
+earth. A grounding, or a converter that holds its one-terminal port voltage,
+fixes the voltage at any current.
 
 **One grounding carries no current.** With a single grounding and no
 one-terminal port, no path closes through earth and the earth current is zero:
-the grounding fixes the voltages and nothing else. Earth current flows when
-there are two or more earth connections. A bipole grounded at both ends
-returns its unbalance partly in the metallic conductor and partly in earth, in
-inverse proportion to the resistances of the two paths.
+the grounding fixes the voltages and nothing else. Earth current can flow
+only when there are two or more earth connections, and then its value depends
+on the operating point; it can be zero. For passive groundings at the two
+ends of a metallic return, a bipole returns its unbalance partly in the
+metallic conductor and partly in earth, in inverse proportion to the
+resistances of the two paths.
 
 **The metallic return is not at earth potential** away from its grounding. It
 rises by its resistance times the return current. A signed bound on the return
@@ -309,10 +316,32 @@ of voltage references) are shared with validation in
   source and earth currents are not reported.
 - **Perfect grounding has two encodings.** A terminal listed in
   `perfectly_grounded_terminals` and a `dc_grounding` with `r` zero or absent
-  are treated alike by the builder. The integrity check that requires a
-  voltage reference per connected DC network (`E.INT.NO_DC_VOLTAGE_REFERENCE`)
-  counts `dc_grounding` objects only, and does not count one-terminal ports.
-  More than one grounding per network warns (`W.DOM.DC_MULTIPOINT_GROUNDING`).
+  are treated alike by the builder.
+- **Voltage reference per terminal group, with three outcomes.** The
+  integrity check groups terminals by relations that tie their voltages
+  whatever the currents: conductors, exact pair bounds and two-terminal `V`
+  converter ports (`_dc_reference_groups`). Its rule is strict: an error only
+  where topology proves floating, a warning wherever the answer depends on
+  the operating point. A group is anchored by an unconditional anchor: a
+  grounding (perfect or resistive, either encoding), a terminal fixed by equal
+  bounds, or a one-terminal `V` converter port. A group with no unconditional
+  anchor but with a device that could supply one at some operating point is
+  indeterminate (`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Such devices are
+  constant-power ports, droop converters (flat in the dead band and at the
+  power limits), zero-power ports through which a current can be forced
+  (U·I = 0 then holds U = 0), and finite voltage bounds on a terminal, which
+  confine the common mode and with a fixed difference can fix it, and a
+  finite `dc_branch.p_max`, which bounds a from-end voltage to earth times a
+  current (open point 5, issue #522) in a model that enforces it: the OPF, not
+  `solve_pf`, which drops branch limits. A group with neither floats
+  (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A zero-power port whose current
+  Kirchhoff's current law forces to zero (no other path joins its ends, found
+  in one bridge-finding pass) relates nothing. A grounded return therefore does not reference a conductor
+  tied to nothing but itself. Earth connections of any kind, joined by
+  current paths (`_dc_current_groups`), are counted for
+  `I.DOM.DC_MULTIPOINT_GROUNDING`: earth is a current path between two or
+  more of them, and the earth current depends on the operating point. For a
+  resistive grounding the finding adds the loss the result omits.
 - **Fixed terminals.** A perfectly grounded terminal and a terminal with equal
   `v_dc_min` and `v_dc_max` are fixed, not bounded. A perfectly grounded
   terminal whose declared interval excludes zero is rejected when the model is

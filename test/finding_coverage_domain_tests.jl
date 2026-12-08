@@ -221,22 +221,50 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
         @test h.detail["r"] == -0.5
     end
 
-    @testset "W.DOM.DC_MULTIPOINT_GROUNDING" begin
-        @test !_fcd_has(dc_base, "W.DOM.DC_MULTIPOINT_GROUNDING")
+    @testset "I.DOM.DC_MULTIPOINT_GROUNDING" begin
+        @test !_fcd_has(dc_base, "I.DOM.DC_MULTIPOINT_GROUNDING")
+        # Two encodings of one perfect grounding on one terminal: one earth
+        # connection point, so no earth current path (boundary).
+        @test !_fcd_has(_fcd_mut(dc, n -> n["dc_bus"]["d"]["perfectly_grounded_terminals"] = ["m"]),
+            "I.DOM.DC_MULTIPOINT_GROUNDING")
         second!(n) = begin
             n["dc_bus"]["e"] = deepcopy(n["dc_bus"]["d"])
-            n["dc_grounding"]["g2"] = Dict{String,Any}("dc_bus" => "e", "terminal" => "m", "r" => 0.0)
+            n["dc_grounding"]["g2"] = Dict{String,Any}("dc_bus" => "e", "terminal" => "m", "r" => 0.5)
         end
-        # Two buses, one grounding each, not joined: two separate islands.
-        @test !_fcd_has(_fcd_mut(dc, second!), "W.DOM.DC_MULTIPOINT_GROUNDING")
-        # A branch joins them into one island with two grounding points.
+        # Two buses, one grounding each, not joined: two separate networks.
+        @test !_fcd_has(_fcd_mut(dc, second!), "I.DOM.DC_MULTIPOINT_GROUNDING")
+        # A branch joins them into one network with two earth connections.
+        # A load across d's pole and return ties its grounded return to the
+        # conductors, so the two groundings close a path through earth.
+        load!(n) = n["dc_load"] = Dict{String,Any}("ld" => Dict{String,Any}(
+            "dc_bus" => "d", "terminal_map" => ["p", "m"], "p" => 1000.0))
         f = _fcd_mut(dc) do n
             second!(n)
+            load!(n)
             n["dc_branch"]["br"] = Dict{String,Any}("dc_bus_from" => "d", "dc_bus_to" => "e",
+                "terminal_map_from" => ["p", "m", "q"], "terminal_map_to" => ["p", "m", "q"],
                 "r" => [0.1, 0.1, 0.1])
         end
-        h = only(_fcd_hits(f, "W.DOM.DC_MULTIPOINT_GROUNDING"))
-        @test h.detail["groundings"] == 2
+        @test !_fcd_has(f, "W.DOM.DC_MULTIPOINT_GROUNDING")
+        h = only(_fcd_hits(f, "I.DOM.DC_MULTIPOINT_GROUNDING"))
+        @test h.severity == INFO
+        @test h.detail["n_earth_terminals"] == 2
+        @test h.detail["dc_buses"] == ["d", "e"]
+        @test sort([c["kind"] for c in h.detail["earth_connections"]]) ==
+            ["perfect_grounding", "resistive_grounding"]
+        # An earth-return port is an earth connection too: a one-terminal
+        # load on the far bus, with no grounding there.
+        f = _fcd_mut(dc) do n
+            n["dc_bus"]["e"] = deepcopy(n["dc_bus"]["d"])
+            n["dc_branch"]["br"] = Dict{String,Any}("dc_bus_from" => "d", "dc_bus_to" => "e",
+                "terminal_map_from" => ["p"], "terminal_map_to" => ["p"], "r" => [0.1])
+            load!(n)
+            n["dc_load"]["l"] = Dict{String,Any}("dc_bus" => "e",
+                "terminal_map" => ["p"], "p" => 1000.0)
+        end
+        h = only(_fcd_hits(f, "I.DOM.DC_MULTIPOINT_GROUNDING"))
+        @test sort([c["kind"] for c in h.detail["earth_connections"]]) ==
+            ["earth_return_port", "perfect_grounding"]
     end
 
     @testset "generator cost range" begin

@@ -4,6 +4,24 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- DC reference and grounding checks follow the OPF builder (#521). Finding-code
+  changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
+  terminals and counts every voltage anchor the builder stamps
+  (`perfectly_grounded_terminals`, perfect and resistive `dc_grounding`,
+  terminals fixed by equal bounds, one-terminal ports of `V` converters) and
+  fires only where topology proves floating, so it no longer fires on networks
+  referenced without a `dc_grounding` object, and now fires on a conductor
+  that only shares buses with a grounded one. New
+  `W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE` reports groups whose reference
+  depends on the operating point (constant-power ports, droop converters,
+  zero-power ports carrying a forced current).
+  `W.DOM.DC_MULTIPOINT_GROUNDING` is replaced by
+  `I.DOM.DC_MULTIPOINT_GROUNDING` (a valid configuration with earth current),
+  and `E.INT.DC_NO_VOLTAGE_CONTROL` by `W.INT.DC_NO_VOLTAGE_REGULATION` (a
+  network without a `V` or `droop` converter can still have a determined
+  operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
+  masters whose power split the DC network leaves open. Code that matched the
+  two retired codes must match the new ones.
 - IBR Volt-Watt inputs (#524): the integrity check reports a device whose
   active Volt-Watt law selects a base it does not declare (`s_max` for
   `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;

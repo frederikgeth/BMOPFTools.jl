@@ -513,16 +513,25 @@ bounds are measured against.
 reference and provides the earth-return path. `r = 0`/omitted is **perfect**
 grounding (the terminal's `v_dc` is fixed to 0, with a free earth-return current);
 `r > 0` is grounding **through impedance** (earth current $i = v_\text{dc}/r$,
-with the electrode floating to the ground-potential rise $i\,r$). Every connected DC island
-needs at least one grounding, else `E.INT.NO_DC_VOLTAGE_REFERENCE` fires.
+with the electrode floating to the ground-potential rise $i\,r$). Every connected DC
+network needs at least one connection to earth, else `E.INT.NO_DC_VOLTAGE_REFERENCE`
+fires: a grounding in either encoding, a terminal fixed by equal voltage bounds, or
+a one-terminal port of a `"V"` converter. A network referenced only through other
+devices (a one-terminal load, source, `"P"` or `"droop"` converter, which fix a
+voltage only at some operating points) is reported as indeterminate
+(`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid and make earth a
+current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 **Converters are lossless** at this fidelity: a converter's DC-port power equals
 its AC active power, so a back-to-back SOP conserves power exactly and an MVDC tie
 loses only the $I^2 R$ of its DC line.
 
-**DC-voltage control (`dc_control`).** Like an AC network needs a slack/reference,
-an MVDC zone needs a converter that sets the DC voltage — otherwise `v_dc` is
-underdetermined. Mirroring HVDC/MVDC practice (master–slave and droop):
+**DC-voltage control (`dc_control`).** An MVDC zone normally has a converter that
+regulates the DC voltage, holding it when a power changes, much as an AC network has
+a slack. Regulation is not what makes `v_dc` determined: a resistive zone of
+constant-power devices can have a determined operating point without it, and
+whether the voltages to earth are fixed is a question of grounding and references.
+Mirroring HVDC/MVDC practice (master–slave and droop):
 - `"P"` (default) — constant power; the OPF dispatches the converter's power.
 - `"V"` — DC-voltage **master**: holds the pole-to-return $v_\text{dc}$ at
   `dc_v_set` (a fixed setpoint, like an AC source's `v_magnitude`); its AC power
@@ -536,8 +545,9 @@ underdetermined. Mirroring HVDC/MVDC practice (master–slave and droop):
   Ipopt-friendly). Higher `dc_droop` = softer droop; `dc_droop → 0` is the stiff
   (constant-V) limit.
 
-Every connected DC island must have ≥1 `"V"` or `"droop"` converter, else
-`E.INT.DC_NO_VOLTAGE_CONTROL` fires. Line-to-neutral / line-to-line bounds require
+A connected DC island with no `"V"` or `"droop"` converter has nothing that
+regulates its voltage and raises `W.INT.DC_NO_VOLTAGE_REGULATION`; it can still
+have a determined operating point. Line-to-neutral / line-to-line bounds require
 `pole` roles to orient them (`E.DOM.DC_POLE_ROLE_REQUIRED`).
 
 ## Transformer subtypes

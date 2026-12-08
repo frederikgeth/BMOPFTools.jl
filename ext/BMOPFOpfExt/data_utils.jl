@@ -230,7 +230,9 @@ function _magnitude_limit(value; name="magnitude limit", allow_infinite=true)
     value === nothing && return nothing
     value isa Real && !isnan(value) && value >= 0 || throw(ArgumentError(
         "$name must be a nonnegative real magnitude, got $value."))
-    if isinf(value)
+    # After the checks above the only uncapped value is +Inf; validation uses
+    # the same predicate to decide whether a cap is stamped.
+    if !BMOPFTools._magnitude_cap_is_finite(value)
         allow_infinite && return nothing
         throw(ArgumentError("$name must be finite."))
     end
