@@ -4,23 +4,20 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
-- Global lower bounds (#590): `bound_opf_global_optimum(ctx)` bounds the
-  global optimum of a solved OPF from the local solution's multipliers (weak
-  duality), with no extra solve, and returns an `OpfGlobalBound` with the
-  candidate's gap, the reduced-Hessian curvature and a margin breakdown.
-  Rounding is covered by standard error bounds (`rigor = :rounding_aware`),
-  not verified arithmetic. New `GLOBAL` Finding codes.
-  Large models use a sparse LU with a comparison-matrix inverse-norm bound
-  (`dense_limit`, `max_basic_size`); `scripts/global_bound/benchmark_enwl.jl`
-  benchmarks ENWL feeders outside CI.
-  `assess_opf_global_optimality(ctx; witness)` adds an upper bound from the
-  candidate or a supplied point, checked against every stored row in exact
-  arithmetic with scale-invariant violations (normalized over the variables
-  not pinned by a fixing row), and reports an
-  `OpfOptimalityBracket` (`:closed`/`:open`).
-  A witness that misses the tolerance is repaired by default by projecting
-  it onto the stored rows (`repair`, `repair_margin`); the model is not
-  re-solved.
+- Global lower bounds (#590), **experimental and not exported** (held out of
+  the public API until a verified path exists): `BMOPFTools.bound_opf_global_optimum(ctx)`
+  estimates a lower bound on the global optimum of a solved OPF from the local
+  solution's multipliers (weak duality), with no extra solve, and returns an
+  `OpfGlobalBound` with the candidate's gap, the reduced-Hessian curvature and
+  a margin breakdown. The Float64 evaluation carries rounding and underflow
+  allowances but is not a verified enclosure (`rigor = :estimate`). Large
+  models use a sparse LU with a comparison-matrix error bound (`dense_limit`,
+  `max_basic_size`, `max_workspace_bytes`); `scripts/global_bound/benchmark_enwl.jl`
+  benchmarks ENWL feeders outside CI. `BMOPFTools.assess_opf_global_optimality(ctx; witness)`
+  adds an upper bound only from a witness that satisfies every stored row
+  exactly (evaluated in rational arithmetic; a repair projection is tried
+  first), and reports an `OpfOptimalityBracket` (`:closed_estimate`/`:open`);
+  normalized residuals are diagnostics only. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

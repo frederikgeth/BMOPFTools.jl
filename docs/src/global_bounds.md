@@ -1,14 +1,21 @@
 # [Global lower bounds](@id global-bounds)
 
+!!! warning "Experimental: numerical estimates, not exported"
+    These functions are held out of the public API (issue #590 review). Their
+    lower bound is a numerical **estimate** (`rigor = :estimate`): the
+    derivation is valid in exact arithmetic, but the Float64 evaluation is not
+    a verified enclosure. A small, independently verified lower-bound path is
+    the next milestone. Reach the functions as `BMOPFTools.name`.
+
 ## How good is the local optimum?
 
 Ipopt returns a *local* optimum of the nonconvex OPF. Nothing in its status
 says whether a different feasible operating point is cheaper.
-[`bound_opf_global_optimum`](@ref) answers that question with a number: a
+[`BMOPFTools.bound_opf_global_optimum`](@ref) estimates that with a number: a
 lower bound on the objective of **every** feasible point, computed from the
 solver's own point and multipliers, with no extra optimization solve. When
-the bound meets the candidate's objective, no feasible point can do better
-than the candidate's objective, beyond the reported gap.
+the estimate meets the candidate's objective, it is evidence that no feasible
+point does much better than the candidate's objective.
 
 **Prerequisites:** [Optimal power flow](opf.md) and the staged API in
 [Extending the OPF model](differentiable_extensions.md).
@@ -20,15 +27,16 @@ using BMOPFTools, JuMP, Ipopt
 
 ctx = build_opf_model(net)
 optimize_opf!(ctx)
-b = bound_opf_global_optimum(ctx)
+b = BMOPFTools.bound_opf_global_optimum(ctx)
 
 b.status                  # :bounded, :inapplicable or :indeterminate
+b.rigor                   # :estimate
 b.lower_bound             # objective units (currency/h for the default cost)
 b.candidate_objective     # the solver's point, recomputed from the model
 b.candidate_gap           # candidate_objective − lower_bound
 b.min_reduced_eigenvalue  # ≥ 0 (to rounding) ⇒ the bound is expected tight
 b.findings                # GLOBAL Finding codes
-global_bound_to_dict(b)   # JSON-ready; unavailable numbers are `nothing`
+BMOPFTools.global_bound_to_dict(b)   # JSON-ready; unavailable numbers are `nothing`
 ```
 
 The model must still be live: call the bound after the solve on the staged
@@ -94,12 +102,12 @@ at no cost. Add the limits the equipment really has.
 
 | Field | Meaning |
 |---|---|
-| `lower_bound` | No feasible point has a lower objective (in exact arithmetic, for the stored model). |
+| `lower_bound` | Estimate of a value no feasible point goes below (the exact derivation is valid; its Float64 evaluation is not a verified enclosure). |
 | `candidate_gap` | How far the candidate's objective is above the bound. |
 | `candidate_gap_relative` | The same, divided by `|candidate_objective|`. |
 | `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions; clearly negative values explain a loose bound. |
 | `terms` | The margins that make up the gap, in objective units. |
-| `diagnostics["max_candidate_violation"]` | Largest violation of any row at the candidate, normalized by the row's coefficient magnitude, so that a row scaled by a tiny factor does not hide a violation. |
+| `diagnostics["max_candidate_violation"]` | Largest violation of any row at the candidate, normalized by the row's gradient over the variables not pinned by a fixing row. A diagnostic, not evidence of feasibility. |
 
 !!! warning "A small gap is not a certificate"
     The lower bound is valid whatever the candidate is. The **candidate** is
@@ -114,18 +122,18 @@ at no cost. Add the limits the equipment really has.
 
 ## Closing the bracket
 
-[`assess_opf_global_optimality`](@ref) adds an upper bound from a witness
-point and reports the bracket:
+[`BMOPFTools.assess_opf_global_optimality`](@ref) adds an upper bound from an
+exactly feasible witness point and reports the bracket:
 
 ```julia
-br = assess_opf_global_optimality(ctx)                  # witness: the candidate
-br.status                     # :closed, :open, :inapplicable or :indeterminate
+br = BMOPFTools.assess_opf_global_optimality(ctx)        # witness: the candidate
+br.status       # :closed_estimate, :open, :inapplicable or :indeterminate
 br.lower_bound, br.upper_bound, br.gap, br.tolerance
-br.witness["max_normalized_violation"]
-optimality_bracket_to_dict(br)
+br.witness["feasible_exactly"], br.witness["rows_violated"]
+BMOPFTools.optimality_bracket_to_dict(br)
 
 # A repaired or reconstructed point, by variable or variable name:
-br = assess_opf_global_optimality(ctx; witness=Dict("vr_b3_1" => 1.02))
+br = BMOPFTools.assess_opf_global_optimality(ctx; witness=Dict("vr_b3_1" => 1.02))
 ```
 
 Every stored row and the objective are evaluated at the witness **exactly**:
@@ -136,33 +144,41 @@ distance to the row's surface in the coordinates that can move. A large
 coefficient on a pinned variable, such as a grounding admittance on a neutral
 fixed at zero, therefore cannot hide a real current imbalance. The ``\epsilon x
 \ge \epsilon`` example then has normalized violation 1 at ``x = 0``,
-whatever ``\epsilon`` is. The witness gives an upper bound only when every
-normalized violation is at most `feasibility_tolerance` (`1e-8` by default).
-The bracket is `:closed` when the gap is within
-`max(gap_atol, gap_rtol·|upper|)`.
+whatever ``\epsilon`` is.
 
-A witness that misses the tolerance (a loosely converged candidate, or a
-power-flow point mapped onto the model) is **repaired** by default. Minimum-norm
-Gauss-Newton steps project it onto the stored rows, pulling active
-inequalities inside their bounds by `repair_margin`. The projection becomes the
-witness only if it passes the same exact check. The model is never changed or
-re-solved, and `br.witness["repair"]` records what moved and how the objective
-changed. Pass `repair=false` to judge the witness as given.
+Normalized violations are **diagnostics**. They cannot prove that a feasible
+point is nearby, because rows can conflict jointly. With ``-1 \le x \le 0``,
+``0 \le y \le 1`` and ``x + 2^{-60} y \ge 2^{-60}``, the point ``x = y = 0``
+violates the last row by a normalized ``10^{-18}``, yet the only feasible point
+is ``x = 0, y = 1``. Minimizing ``y^2`` there has optimum 1, not 0. The witness
+therefore gives an upper bound only when it satisfies **every** row exactly.
+The bracket is `:closed_estimate` when that bound is within
+`max(gap_atol, gap_rtol·|upper|)` of the lower-bound estimate.
+`:closed` is reserved for a verified lower bound.
 
-A floating-point point satisfies equalities only to rounding, so the witness
-is feasible to the tolerance and not exactly. `:closed` therefore says:
-within the tolerances, no feasible operating point is cheaper than this one.
-That is strong evidence of global optimality, not a verified certificate.
+A witness that violates a row is **repaired** by default. Minimum-norm
+Gauss-Newton steps project it onto the stored rows, holding pinned variables
+and pulling violated inequalities inside their bounds by `repair_margin`. The
+projection becomes the witness only if it satisfies every row exactly; otherwise
+`br.witness["repair"]` records what it reached, as a diagnostic. The model is
+never changed or re-solved. Pass `repair=false` to judge the witness as given.
+
+A floating-point solver point rarely satisfies equalities exactly, so on real
+OPF models the bracket is usually `:open`, with the candidate's exactly
+evaluated objective and residuals reported. A verified feasible upper bound
+(an enclosure proving that a feasible point exists, e.g. interval Newton on
+the power-flow equations) is a separate milestone.
 
 ### Rigor
 
-`rigor = :rounding_aware`. The derivation is exact for the stored
-coefficients. Floating-point rounding in assembly, products, norms, the
-inverse of the basic block and the eigenvalue is covered by standard error
-bounds (``\gamma_n = n\,\epsilon`` terms, an approximate-inverse residual
-test, Weyl's inequality). It is not covered by verified interval arithmetic.
-The bound is therefore strong evidence about solution quality, not a verified
-certificate.
+`rigor = :estimate`. The derivation is exact for the stored coefficients. The
+Float64 evaluation adds allowances for rounding and underflow in assembly,
+products and norms (``\gamma_n = n\,\epsilon`` terms plus an underflow term
+per product), an approximate-inverse residual test for the basic block, and
+Weyl's inequality for the curvature. The eigensolver's own error is covered
+only by a heuristic allowance, and nothing is outward-rounded. The value is
+therefore a numerical estimate: use it as a diagnostic of solution quality,
+not as a guarantee.
 
 ## Applicability
 
@@ -175,8 +191,9 @@ Volt-watt droop, integer variables, parameters, and maximization. A
 
 Basic blocks up to `dense_limit` (4000 by default) use a dense approximate
 inverse, which gives componentwise error bounds; larger ones use the sparse LU
-with a comparison-matrix bound on the inverse norm. `max_basic_size` refuses
-larger models outright. Where the curvature is negative,
+with a comparison-matrix bound on the inverse norm. `max_basic_size` and
+`max_workspace_bytes` refuse models whose basic block or estimated dense
+workspace is larger, before anything large is allocated. Where the curvature is negative,
 `diagnostics["negative_curvature_direction"]` names the variables that
 dominate the most negative direction.
 
@@ -186,16 +203,27 @@ dominate the most negative direction.
 |---|---|
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
-| `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test or exceeds `max_basic_size`. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |
 | `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite (overflowing multipliers or radius). |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
-| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness (after any repair) violates a row beyond the feasibility tolerance. |
-| `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection passed the check. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness (after any repair) does not satisfy every row exactly. |
+| `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection satisfies every row exactly. |
 | `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
 | `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
-| `E.GLOBAL.CROSSED_BOUNDS` | The witness's objective is below the lower bound beyond the tolerance. |
+| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower-bound estimate beyond the tolerance. |
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds).
+
+## Reference
+
+```@docs
+BMOPFTools.bound_opf_global_optimum
+BMOPFTools.OpfGlobalBound
+BMOPFTools.global_bound_to_dict
+BMOPFTools.assess_opf_global_optimality
+BMOPFTools.OpfOptimalityBracket
+BMOPFTools.optimality_bracket_to_dict
+```

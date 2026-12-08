@@ -652,26 +652,26 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 ## GLOBAL — global lower bounds
 
 These findings do **not** come from [`analyze`](@ref). They are produced by
-[`bound_opf_global_optimum`](@ref), which bounds the global optimum of a
-solved OPF from the local solution and its multipliers, and by
-[`assess_opf_global_optimality`](@ref), which adds an upper bound from a
-witness point; they travel in the results' `findings`.
+the experimental [`BMOPFTools.bound_opf_global_optimum`](@ref), which estimates a
+lower bound on the global optimum of a solved OPF from the local solution and its
+multipliers, and by [`BMOPFTools.assess_opf_global_optimality`](@ref), which adds an
+upper bound from an exactly feasible witness point; they travel in the results' `findings`.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
 | `I.GLOBAL.NOT_APPLICABLE` | I | No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
-| `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test, is singular, or exceeds `max_basic_size`; the result is `indeterminate`. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. |
 | `W.GLOBAL.BOUND_NOT_FINITE` | W | A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms. |
 | `W.GLOBAL.NO_CANDIDATE` | W | The model has no primal values (not solved, or modified after the solve); the result is `indeterminate`. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). The bound stays valid but is usually looser. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The bound stays valid and loses tightness; this is expected where the problem is genuinely nonconvex. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one. |
-| `W.GLOBAL.WITNESS_INFEASIBLE` | W | From [`assess_opf_global_optimality`](@ref): the witness point violates a row by more than the feasibility tolerance, measured as the violation divided by the row's gradient norm at the point over the variables not pinned by a fixing row (scale-invariant; a large coefficient on a pinned variable cannot hide a violation). It gives no upper bound; the lower bound stays available. The detail names the worst row. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | W | From [`BMOPFTools.assess_opf_global_optimality`](@ref): the witness point (after any repair) does not satisfy every stored row exactly. It gives no upper bound: small row-by-row violations do not prove that a feasible point is near, since rows can conflict jointly. The detail gives the number of violated rows and the largest normalized violation (over the variables not pinned by a fixing row) as diagnostics. The lower-bound estimate stays available. |
 | `W.GLOBAL.WITNESS_UNCHECKED` | W | The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound. |
-| `I.GLOBAL.WITNESS_REPAIRED` | I | The witness missed the feasibility tolerance and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, active inequalities pulled inside by a normalized margin); the projection passed the exact check. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after. |
+| `I.GLOBAL.WITNESS_REPAIRED` | I | The witness violated a row and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, pinned variables held, violated inequalities pulled inside by a normalized margin); the projection satisfies every row exactly. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after. |
 | `I.GLOBAL.BRACKET_OPEN` | I | The gap between the lower bound and the witness's objective exceeds the tolerance: global optimality of the witness is not established. Expected where the reduced Lagrangian has negative curvature or the witness is a poorer local optimum. |
-| `E.GLOBAL.CROSSED_BOUNDS` | E | The witness's objective lies below the lower bound by more than the tolerance. For one model both cannot hold, so the model changed between them or a step is inconsistent; the bracket status is `indeterminate`. With a loose feasibility tolerance an infeasible witness can cause it. |
+| `E.GLOBAL.CROSSED_BOUNDS` | E | The objective of an exactly feasible witness lies below the lower-bound estimate by more than the tolerance: the estimate is wrong for this model (or the model changed between them). The bracket status is `indeterminate`. |
 
 ## CONTRACT — executable scientific contracts
 

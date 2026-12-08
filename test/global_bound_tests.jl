@@ -192,9 +192,9 @@ end
     for file in ("radial3_vmax.json", "fourwire2_vmax.json"), per_unit in (false, true)
         @testset "$file per_unit=$per_unit" begin
             ctx = _gb_engine(_gb_case(file); per_unit)
-            b = bound_opf_global_optimum(ctx)
+            b = BMOPFTools.bound_opf_global_optimum(ctx)
             @test b.status == :bounded
-            @test b.rigor == :rounding_aware
+            @test b.rigor == :estimate
             @test isempty(b.findings)
             # Gurobi's bound g and its checked feasible point bracket the
             # optimum within tol: OPT ∈ [g, g + tol]. A valid lower bound is
@@ -215,11 +215,11 @@ end
 
 @testset "Global bound: serialization" begin
     ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
-    b = bound_opf_global_optimum(ctx)
-    d = global_bound_to_dict(b)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    d = BMOPFTools.global_bound_to_dict(b)
     back = JSON3.read(JSON3.write(d), Dict{String,Any})
     @test back["status"] == "bounded"
-    @test back["rigor"] == "rounding_aware"
+    @test back["rigor"] == "estimate"
     @test back["lower_bound"] == b.lower_bound
     @test haskey(back, "runtime") && haskey(back, "provenance")
     @test back["provenance"]["coefficient_hash"] == b.provenance["coefficient_hash"]
@@ -228,10 +228,10 @@ end
     net = _gb_case("radial3_vmax.json")
     hook!(ctx) = @constraint(opf_model(ctx), sin(first(all_variables(opf_model(ctx)))) <= 2)
     ctx = _gb_engine(net; per_unit=true, model_hook! = hook!)
-    b = bound_opf_global_optimum(ctx)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
     @test b.status == :inapplicable
     @test only(b.findings).code == "I.GLOBAL.NOT_APPLICABLE"
-    back = JSON3.read(JSON3.write(global_bound_to_dict(b)), Dict{String,Any})
+    back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
     @test back["lower_bound"] === nothing
     @test back["candidate_gap"] === nothing
 end
@@ -247,7 +247,7 @@ end
     delete!(net["generator"]["g3"], "q_max")
     net["generator"]["g3b"] = deepcopy(net["generator"]["g3"])
     ctx = _gb_engine(net; per_unit=true)
-    b = bound_opf_global_optimum(ctx)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
     @test b.status == :indeterminate
     # (The degenerate circulation may also leave Ipopt short of convergence,
     # which adds I.GLOBAL.CANDIDATE_NOT_CONVERGED.)
@@ -258,7 +258,7 @@ end
 
 @testset "Global bound: finalized context required" begin
     ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
-    @test_throws ArgumentError bound_opf_global_optimum(ctx)
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx)
 end
 
 @testset "Global bound: findings on the public API" begin
@@ -267,21 +267,21 @@ end
 
     # Zero multipliers: valid, flagged, and no better than the solver's.
     ctx = _gb_engine(net; per_unit=true)
-    bs = bound_opf_global_optimum(ctx)
-    bz = bound_opf_global_optimum(ctx; multipliers=:zero)
+    bs = BMOPFTools.bound_opf_global_optimum(ctx)
+    bz = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=:zero)
     @test bz.status == :bounded
     @test "W.GLOBAL.DUALS_UNAVAILABLE" in codes(bz)
     @test bz.lower_bound <= bs.lower_bound
 
     # A basic block larger than max_basic_size is refused, not approximated.
-    b = bound_opf_global_optimum(ctx; max_basic_size=1)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; max_basic_size=1)
     @test b.status == :indeterminate
     @test "W.GLOBAL.BASIS_UNVERIFIED" in codes(b)
 
     # The sparse path (forced by dense_limit=1) is valid and, with its
     # norm-wise error bound, no tighter than the dense componentwise one;
     # both meet the Gurobi bound within tolerance here.
-    sp = bound_opf_global_optimum(ctx; dense_limit=1)
+    sp = BMOPFTools.bound_opf_global_optimum(ctx; dense_limit=1)
     @test sp.status == :bounded
     @test sp.diagnostics["elimination"] == "sparse"
     @test bs.diagnostics["elimination"] == "dense"
@@ -293,7 +293,7 @@ end
     # a :bounded result with a non-finite value.
     snapo = _GBL._qcqp_snapshot(ctx)
     yo = [r.kind == :quadratic && r.lo == r.hi ? 1e308 : 0.0 for r in snapo.rows]
-    b = bound_opf_global_optimum(ctx; multipliers=yo)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=yo)
     @test b.status == :indeterminate
     @test "W.GLOBAL.BOUND_NOT_FINITE" in codes(b)
     @test b.lower_bound === nothing
@@ -301,7 +301,7 @@ end
     # Finalized but never solved: no candidate.
     ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer)
     enforce_kcl!(ctx2)
-    b = bound_opf_global_optimum(ctx2)
+    b = BMOPFTools.bound_opf_global_optimum(ctx2)
     @test b.status == :indeterminate
     @test "W.GLOBAL.NO_CANDIDATE" in codes(b)
     @test b.lower_bound === nothing
@@ -313,7 +313,7 @@ end
     snap = _GBL._qcqp_snapshot(ctx)
     ys = [r.kind == :quadratic && r.lo == r.hi ? -3 * r.dual : something(r.dual, 0.0)
           for r in snap.rows]
-    b = bound_opf_global_optimum(ctx; multipliers=ys)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=ys)
     @test b.status == :bounded
     @test "I.GLOBAL.NEGATIVE_CURVATURE" in codes(b)
     @test b.min_reduced_eigenvalue < 0
@@ -356,4 +356,37 @@ end
     @test r.diagnostics["nonfinite_duals"] == 1
     @test r.diagnostics["projected_multipliers"] == 0
     @test r.lower_bound <= -1.0
+end
+
+@testset "Global bound: underflow cannot inflate the bound (review P1)" begin
+    # Issue #590 review: min 0 over 0 ≤ x ≤ 2⁴⁰⁰ with 2⁻¹⁰⁰⁰x ≥ 2⁻⁶⁰⁰ and
+    # multiplier 2⁻¹⁰⁰: the linear coefficient −2⁻¹¹⁰⁰ underflows to zero while
+    # the constant 2⁻⁷⁰⁰ survives. The exact optimum is 0, so the estimate must
+    # not exceed it.
+    m = Model()
+    @variable(m, 0 <= x <= 2.0^400)
+    c = @constraint(m, 2.0^-1000 * x >= 2.0^-600)
+    @objective(m, Min, 0.0)
+    s0 = _GBL._qcqp_snapshot(m)
+    snap = _GBL._QcqpSnapshot(s0.variables, s0.names, s0.families, s0.index, s0.objective,
+        s0.rows, s0.refusals, [2.0^400], false, s0.provenance)
+    ys = [r.ref == c ? 2.0^-100 : 0.0 for r in snap.rows]
+    r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.0
+end
+
+@testset "Global bound: workspace guard counts the reduced dimension" begin
+    # r = 0 (no equalities) and k free coordinates: M and Merr alone need
+    # 2·8·k² bytes; a tiny workspace cap must refuse before allocating them.
+    m = Model()
+    @variable(m, -1 <= x[1:300] <= 1)
+    @objective(m, Min, sum(x))
+    snap = _GBL._qcqp_snapshot(m)
+    snap = _GBL._QcqpSnapshot(snap.variables, snap.names, snap.families, snap.index,
+        snap.objective, snap.rows, snap.refusals, zeros(300), false, snap.provenance)
+    r = _GBL._qcqp_lower_bound(snap; max_workspace_bytes=1e5)
+    @test r.status == :indeterminate
+    @test r.diagnostics["workspace_bytes"] >= 2 * 8 * 300^2
+    @test _GBL._qcqp_lower_bound(snap).status == :bounded
 end

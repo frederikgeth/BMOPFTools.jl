@@ -31,7 +31,7 @@
 # Solver: Ipopt (MUMPS) in per unit, tol = constr_viol_tol = 1e-10 (or
 # --ipopt-tol T, e.g. 1e-6 to exercise the witness repair),
 # bound_relax_factor = 0, acceptable_iter = 0. Arithmetic: Float64 with
-# rounding-aware margins (rigor = :rounding_aware).
+# rounding and underflow allowances (rigor = :estimate).
 #
 # Output: a Markdown table on stdout. Times separate the NLP solve, the
 # snapshot + box, and the bound; "rss" is the process's peak resident memory
@@ -103,7 +103,7 @@ function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-
         end
         optimize_opf!(ctx)
     end
-    br = assess_opf_global_optimality(ctx; dense_limit=dense_limit)
+    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit)
     b = br.bound
     return (; b, br, t_nlp, status=string(termination_status(opf_model(ctx))),
             nvar=num_variables(opf_model(ctx)))
@@ -137,8 +137,8 @@ function main(args)
     dir = get(ENV, "ENWL_DIR", joinpath(homedir(),
         "Documents/GitHub/BMOPFDraftData/benchmarks/ENWLbenchmark/reduced"))
     scenarios = scen == "all" ? ["base", "der2"] : [scen]
-    println("| feeder | scenario | NLP | n | r | k | status | LB | candidate | gap rel | λ_min | R_w | stationarity | curvature | elimination | t NLP | t snap+box | t bound | rss MB | bracket | witness viol | note |")
-    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    println("| feeder | scenario | NLP | n | r | k | status | LB | candidate | gap rel | λ_min | R_w | gradient+curvature | anchor rounding | elimination | gap abs | t NLP | t snap+box | t bound | rss MB | bracket | witness viol | note |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for f in feeders, s in scenarios
         path = isfile(f) ? f : joinpath(dir, f * ".json")
         r = try
@@ -159,7 +159,7 @@ function main(args)
             fmt(get(d, "radius", nothing)),
             fmt(get(t, "reduced_gradient_and_curvature", nothing)),
             fmt(get(t, "anchor_rounding", nothing)),
-            fmt(get(t, "affine_elimination", nothing)),
+            fmt(get(t, "affine_elimination", nothing)), fmt(b.candidate_gap),
             fmt(r.t_nlp), fmt(b.runtime["snapshot"] + b.runtime["box"]),
             fmt(b.runtime["bound"]), fmt(Sys.maxrss() / 2^20), r.br.status,
             string(fmt(r.br.witness["max_normalized_violation"]), " (", r.br.witness["kind"], ")"),

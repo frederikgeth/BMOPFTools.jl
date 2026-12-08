@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "f934f03578d9cc2903d0d6904357a60b479abd7838d6031e3942af281d15e360",
+  "corpus_sha256": "a498f7c68b38eb2bfb979a9dd8bff2dfe9099e5af0bcda732c108a9f9765dd48",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "5a4d7cf90de0a0df8b7cc9b787df4f65c886d3ba0ffd99f5030cd796f9499e2b"
+      "sha256": "f7bef87782edd5d30722b5e728c42c7b82562789a423e37077645a7cce497bdb"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "2fe289907970c653f397e18e1f9f72f0e8f6d77ee4e7b86a275866c5a4ab2ad8"
+      "sha256": "506b67d7be15e94d3dbd07b1a884aaaf1e444cbc0a1a8741b79bd7579be8d939"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,11 +338,11 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "1a65dcf94044b48c40bb447651ce93dde5ea90eb5c1f574622d930760949b12a"
+      "sha256": "c3d208557981a68b792c82134f24f7afa7b344629cfaf1abb592fa5ead904827"
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "b0e7d308db8e1f095e915a608588e6fd34309eab918b717b974cf7ed6d3904e3"
+      "sha256": "c7c894bf36cef74b3dba8af1e33826213359fcb3043a13947257fdb0149a148f"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "e4efbd910d9bbd0f6b943b548369b12d488b0dc5f5d847e6b8225c92032906a5"
+      "sha256": "fad38cb834c8814e4d1d7265a39a7d3e9790ba7b6169786253f1b4bc248918d5"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "bb8324a61192b6184c76de8f09a310009f37704cd4513da7ed1091a43d459e35"
+      "sha256": "a3fa09145a68d2c91bc6c5e1414c8422ae8ada30e2764b76156b08221dacc525"
     },
     {
       "path": "src/report/formatting.jl",

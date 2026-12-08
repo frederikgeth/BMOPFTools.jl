@@ -5,7 +5,7 @@
 # be further off. The repair moves the point by Gauss-Newton steps that solve
 #
 #     g_i(x) = t_i   for every equality row and every inequality row that is
-#                    violated or within `margin` of its bound,
+#                    violated,
 #
 # with t_i the equality value, or the bound moved inside by `margin` times the
 # row's gradient norm (a normalized distance), taking the minimum-norm step
@@ -54,6 +54,10 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
     iters = 0
     while viol > target && iters < maxiter
         iters += 1
+        # The margin is dropped for the second half of the iterations: when the
+        # feasible set is thin (a single point, say), margins pulling inside
+        # from both sides make the targets alternate.
+        m_eff = iters <= maxiter ÷ 2 ? margin : 0.0
         I, J, V = Int[], Int[], Float64[]
         rhs = Float64[]
         m = 0
@@ -65,16 +69,20 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
             t = if r.lo == r.hi
                 r.lo
             else
-                lo_t = isfinite(r.lo) ? r.lo + margin * s : -Inf
-                hi_t = isfinite(r.hi) ? r.hi - margin * s : Inf
+                lo_t = isfinite(r.lo) ? r.lo + m_eff * s : -Inf
+                hi_t = isfinite(r.hi) ? r.hi - m_eff * s : Inf
+                # Only violated inequalities are targeted (moved inside by the
+                # margin). Satisfied ones, active or not, are left alone, so
+                # rows that already hold exactly stay exact.
                 if lo_t > hi_t
-                    (r.lo + r.hi) / 2
-                elseif v < lo_t
+                    (isfinite(r.lo) && v < r.lo) || (isfinite(r.hi) && v > r.hi) ?
+                        (r.lo + r.hi) / 2 : continue
+                elseif isfinite(r.lo) && v < r.lo
                     lo_t
-                elseif v > hi_t
+                elseif isfinite(r.hi) && v > r.hi
                     hi_t
                 else
-                    continue            # comfortably inside: not targeted
+                    continue
                 end
             end
             m += 1

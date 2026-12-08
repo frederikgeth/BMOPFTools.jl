@@ -140,13 +140,13 @@
 # current/voltage limits), and bound_generator_reactive_power / opt-in fix_case pass 11
 # is a manifest-recorded heuristic (the circle contains the finite points used to size it but can
 # remove feasible dispatches or make a case infeasible). Neither asserts a PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
-# Global lower bounds (bound_opf_global_optimum, issue #590) bound the global OPF
-# optimum from the local solution's multipliers (weak duality) with
-# rounding-aware arithmetic (rigor = :rounding_aware, not verified). The API is a
-# package-local diagnostic with explicit inapplicable/indeterminate statuses and
-# GLOBAL Findings defined in docs/src/findings.md; solver-status guardrails follow
-# PSK-000003 and the tolerance-only inference boundary PSK-000013. It asserts no
-# PSK claim, adds no contract or JSON adapter, and awaits a book-side claim.
+# Global lower bounds (BMOPFTools.bound_opf_global_optimum, issue #590) are an
+# experimental, unexported diagnostic: a numerical estimate of a lower bound from
+# the local solution's multipliers (rigor = :estimate, not a verified enclosure),
+# and a bracket whose upper bound needs an exactly feasible witness. Statuses are
+# explicit (inapplicable/indeterminate); GLOBAL Findings are defined in
+# docs/src/findings.md; solver-status guardrails follow PSK-000003 and the
+# tolerance-only inference boundary PSK-000013. No PSK claim, contract or JSON adapter.
 schema_version = "0.6.0"
 
 [[contract]]

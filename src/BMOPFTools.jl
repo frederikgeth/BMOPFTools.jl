@@ -2808,18 +2808,25 @@ function opf_marginal_prices end
 """
     OpfGlobalBound
 
-Result of [`bound_opf_global_optimum`](@ref): a lower bound on the global
-optimum of the solved OPF model, read from the local solution and its
-multipliers without another optimization solve.
+Result of [`BMOPFTools.bound_opf_global_optimum`](@ref): a numerical
+estimate of a lower bound on the global optimum of the solved OPF model, read
+from the local solution and its multipliers without another optimization
+solve.
 
-- `status` — `:bounded` (finite `lower_bound`), `:inapplicable` (the model is
+!!! warning "Experimental, not exported"
+    Held out of the public API until a verified lower-bound path exists
+    (issue #590 review). Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
+    change.
+
+- `status` — `:bounded` (finite `lower_bound` estimate), `:inapplicable` (the model is
   outside the supported domain; `reason` and the findings say why) or
   `:indeterminate` (the domain applies but a step of the bound failed, e.g. a
   coordinate without a finite bound).
-- `rigor` — `:rounding_aware`. The bound is valid in exact arithmetic for the
-  stored model coefficients, and floating-point rounding is covered by
-  standard error bounds rather than by verified (interval) arithmetic. It is
-  strong evidence, not a verified certificate.
+- `rigor` — `:estimate`. The derivation is a valid lower bound in exact
+  arithmetic for the stored coefficients, but the Float64 computation is not
+  an outward-rounded enclosure (the eigensolver allowance is heuristic), so the
+  value is an estimate, not a guarantee. `:verified` is reserved for a future
+  enclosed path.
 - `lower_bound` — in the model's objective units (currency/h for the default
   generation cost, in SI and per-unit builds alike); `nothing` unless
   `:bounded`.
@@ -2862,35 +2869,46 @@ struct OpfGlobalBound
 end
 
 """
-    bound_opf_global_optimum(ctx; multipliers=:solver, dense_limit=4000,
-        max_basic_size=typemax(Int), negative_curvature_tolerance=1e-9) -> OpfGlobalBound
+    BMOPFTools.bound_opf_global_optimum(ctx; multipliers=:solver, dense_limit=4000,
+        max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
+        negative_curvature_tolerance=1e-9) -> OpfGlobalBound
 
-Lower bound on the **global** optimum of a solved OPF, from the local
-solution and its multipliers. No extra optimization solve is made. Use it to
-judge how much better than the solver's point any feasible point could be.
+Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
+from the local solution and its multipliers. No extra optimization solve is
+made. Use it to judge how much better than the solver's point any feasible
+point could be, as a diagnostic: the result carries `rigor = :estimate`.
+
+!!! warning "Experimental, not exported"
+    Held out of the public API until a verified lower-bound path exists
+    (issue #590 review). Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
+    change.
 
 The bound is the Lagrangian of the solver's multipliers, minimized over the
 affine equalities of the model and over a box that holds for every feasible
 point. The box comes from explicit bounds, from quadratic limit rows proved to
 be sums of squares on their stored coefficients, from the power rows of device
 coils (|I| ≤ S_max/|V|_min, proved on the stored rows), and from interval
-propagation through the affine rows. Weak duality makes the bound valid for
-any sign-valid multipliers. Where the reduced Lagrangian Hessian is positive
-semidefinite and the solver converged, it is tight against the candidate's
-objective.
+propagation through the affine rows. Weak duality makes the exact bound valid
+for any sign-valid multipliers; the Float64 evaluation adds rounding and
+underflow allowances but is not a verified enclosure. Where the reduced
+Lagrangian Hessian is positive semidefinite and the solver converged, it is
+tight against the candidate's objective.
 
 # Keywords
 - `multipliers` — `:solver` (the duals JuMP reports) or `:zero`. With
   `:zero`, the bound is the minimum of the objective over the box and affine
   set, which is usually loose. A vector with one entry per row of the internal model
-  snapshot supplies arbitrary multipliers (advanced; wrong-signed entries are
-  projected to zero, and the bound stays valid).
+  snapshot supplies arbitrary finite multipliers (advanced; wrong-signed
+  entries are projected to zero).
 - `dense_limit` — largest basic block (number of independent affine
   equalities) handled with a dense approximate inverse, which gives
   componentwise error bounds. Larger blocks use the sparse LU and a
   comparison-matrix bound on the inverse norm.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
+- `max_workspace_bytes` — refuse models whose estimated dense workspace
+  (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
+  block temporaries) is larger, before anything large is allocated.
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 
@@ -2913,7 +2931,7 @@ function bound_opf_global_optimum end
 """
     global_bound_to_dict(b::OpfGlobalBound) -> Dict{String,Any}
 
-JSON-ready dictionary of an [`OpfGlobalBound`](@ref). Unavailable numbers are
+JSON-ready dictionary of a [`BMOPFTools.OpfGlobalBound`](@ref). Unavailable numbers are
 `nothing` (JSON `null`); findings are dictionaries with their code, severity
 and message.
 """
@@ -2942,29 +2960,35 @@ end
 """
     OpfOptimalityBracket
 
-Result of [`assess_opf_global_optimality`](@ref): the lower bound of
-[`bound_opf_global_optimum`](@ref) and an upper bound from a witness point,
-with their gap.
+Result of [`BMOPFTools.assess_opf_global_optimality`](@ref): the lower-bound
+estimate of [`BMOPFTools.bound_opf_global_optimum`](@ref) and an upper bound
+from an exactly feasible witness, with their gap.
 
-- `status` — `:closed` (both bounds finite, the witness feasible to the
-  tolerance, and `0 ≤ upper − lower ≤ tolerance` up to the tolerance),
-  `:open` (a lower bound exists but the bracket does not close),
-  `:inapplicable` or `:indeterminate` (as for the lower bound, or crossed
-  bounds).
-- `rigor` — `:rounding_aware`, as for the lower bound. The witness is checked
-  in exact arithmetic but only to a feasibility tolerance, since a
-  floating-point point does not satisfy equalities exactly. `:closed` is
-  therefore strong evidence of global optimality, not a certificate.
+!!! warning "Experimental, not exported"
+    Held out of the public API until a verified lower-bound path exists
+    (issue #590 review). Reach it as `BMOPFTools.OpfOptimalityBracket`; its contract may
+    change.
+
+- `status` — `:closed_estimate` (an exactly feasible witness and
+  `upper − lower` within the tolerance, with the lower bound an estimate),
+  `:open` (no upper bound, or a gap above the tolerance), `:inapplicable` or
+  `:indeterminate` (as for the lower bound, or crossed bounds). `:closed` is
+  reserved for a verified lower bound and is not produced yet.
+- `rigor` — that of the lower bound (`:estimate`).
 - `lower_bound`, `upper_bound` — in objective units; `nothing` when not
   available. The upper bound is the witness's objective, evaluated exactly and
-  rounded up, and is reported only for a witness feasible to the tolerance.
+  rounded up, and is reported **only for a witness that satisfies every stored
+  row exactly**. Small row-by-row violations do not prove that a feasible
+  point exists nearby, so a witness feasible only to a tolerance gives no
+  upper bound.
 - `gap`, `tolerance` — `upper − lower` (rounded up) and
   `max(gap_atol, gap_rtol·|upper|)` (rounded down).
 - `witness` — kind (`"candidate"`, `"supplied"`, `"repaired_candidate"` or
-  `"repaired_supplied"`), objective, largest normalized violation and its row,
-  whether it is feasible to the tolerance, and the repair record (`nothing`
-  when no repair was attempted).
-- `bound` — the [`OpfGlobalBound`](@ref) used.
+  `"repaired_supplied"`), its exactly evaluated objective and
+  `objective_minus_lower_bound` (diagnostics), the number of violated rows,
+  the largest normalized violation and its row, `feasible_exactly`, and the
+  repair record (`nothing` when no repair was attempted).
+- `bound` — the [`BMOPFTools.OpfGlobalBound`](@ref) used.
 - `findings` — `GLOBAL` Finding codes of the bracket, then of the bound.
 - `runtime` — seconds for the bound, the witness check and in total.
 """
@@ -2982,50 +3006,53 @@ struct OpfOptimalityBracket
 end
 
 """
-    assess_opf_global_optimality(ctx; witness=nothing,
+    BMOPFTools.assess_opf_global_optimality(ctx; witness=nothing,
         feasibility_tolerance=1e-8, gap_atol=1e-6, gap_rtol=1e-6,
         repair=true, repair_margin=1e-9, kwargs...) -> OpfOptimalityBracket
 
-Bracket the global optimum of a solved OPF: the lower bound of
-[`bound_opf_global_optimum`](@ref) (`kwargs` are passed to it) and an upper
-bound from a witness point. No extra optimization solve is made.
+Bracket the global optimum of a solved OPF: the lower-bound estimate of
+[`BMOPFTools.bound_opf_global_optimum`](@ref) (`kwargs` are passed to it) and
+an upper bound from an exactly feasible witness. No extra optimization solve is
+made.
+
+!!! warning "Experimental, not exported"
+    Held out of the public API until a verified lower-bound path exists
+    (issue #590 review). Reach it as `BMOPFTools.assess_opf_global_optimality`; its contract may
+    change.
 
 The witness is the solver's candidate (`witness=nothing`) or a point you
 supply: a vector over `JuMP.all_variables(opf_model(ctx))`, or a dictionary
 from variables (or their names) to values, with unnamed variables taken from
-the candidate. A repaired point, or the point of a power flow at the
-candidate's dispatch mapped onto the model's variables, can be supplied this
-way.
+the candidate (refused when the model has no solution).
 
 Every stored row and the objective are evaluated at the witness in exact
-rational arithmetic. A violation is divided by the norm of the row's gradient
-there over the variables not pinned by a fixing row (`x == value`): a
-first-order distance to the row's surface in the coordinates that can move.
-A row scaled by a tiny factor cannot hide a violation, and neither can a large
-coefficient on a pinned variable. The witness gives an
-upper bound only when every normalized violation is at most
-`feasibility_tolerance` and every row could be evaluated (nonlinear and other
-refused content cannot).
+rational arithmetic. The witness gives an upper bound only when it satisfies
+**every** row exactly and every row could be evaluated (nonlinear and other
+refused content cannot). A floating-point solver point rarely satisfies
+equalities exactly, so the candidate usually gives no upper bound; its
+objective, its violated-row count and its largest normalized violation (the
+violation divided by the row's gradient norm over the variables not pinned by
+a fixing row) are reported as diagnostics. They are not evidence of
+feasibility: rows can be violated by tiny normalized amounts while no feasible
+point is near (issue #590 review).
 
 # Repair
-With `repair=true` (the default), a witness that misses the tolerance is
-projected onto the stored rows: Gauss-Newton steps of minimum norm solve every
-equality row and pull each violated or nearly active inequality inside its
-bound by `repair_margin` (a normalized distance). The model is not changed or
-re-solved. If the projection passes the exact check it becomes the witness
-(kind `"repaired_candidate"` or `"repaired_supplied"`,
-`I.GLOBAL.WITNESS_REPAIRED`), and `witness["repair"]` reports the coordinate
-and objective change. The upper bound is then that of the repaired point, which
-is feasible but not optimized: a repaired bracket can be wider than the
-candidate's would have been.
+With `repair=true` (the default), a witness that violates a row is projected
+onto the stored rows: Gauss-Newton steps of minimum norm solve every equality
+row and pull each violated inequality inside its bound by
+`repair_margin` (a normalized distance), with pinned variables held. The model
+is not changed or re-solved. The projection replaces the witness only if it
+satisfies every row exactly (kind `"repaired_candidate"` or
+`"repaired_supplied"`, `I.GLOBAL.WITNESS_REPAIRED`); otherwise
+`witness["repair"]` reports what it reached, as a diagnostic.
+`feasibility_tolerance` sets the repair's target.
 
 # Status
-`:closed` when the bracket's gap is within `max(gap_atol, gap_rtol·|upper|)`:
-no feasible point is better than the witness by more than the tolerance,
-provided the witness is feasible (it is, to the tolerance). `:open`
-otherwise, with the lower bound still valid. Upper bounds below lower bounds by
-more than the tolerance raise `E.GLOBAL.CROSSED_BOUNDS` and the status
-`:indeterminate`.
+`:closed_estimate` when an exactly feasible witness's objective is within
+`max(gap_atol, gap_rtol·|upper|)` of the lower-bound estimate, `:open`
+otherwise. An exactly feasible witness below the estimate by more than the
+tolerance raises `E.GLOBAL.CROSSED_BOUNDS` and the status `:indeterminate`:
+the estimate is then wrong for the model.
 
 Implemented in the `BMOPFOpfExt` extension.
 """
@@ -3034,7 +3061,7 @@ function assess_opf_global_optimality end
 """
     optimality_bracket_to_dict(b::OpfOptimalityBracket) -> Dict{String,Any}
 
-JSON-ready dictionary of an [`OpfOptimalityBracket`](@ref), with the lower
+JSON-ready dictionary of a [`BMOPFTools.OpfOptimalityBracket`](@ref), with the lower
 bound's dictionary under `"bound"`. Unavailable numbers are `nothing` (JSON
 `null`).
 """
@@ -3564,8 +3591,7 @@ export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
 export opf_constraint_slack, opf_dual, opf_objective_value
 export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
-export OpfGlobalBound, bound_opf_global_optimum, global_bound_to_dict
-export OpfOptimalityBracket, assess_opf_global_optimality, optimality_bracket_to_dict
+# Global lower bounds (issue #590) are held out of the public API: not exported.
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
 export register_opf_differentiability_annotation!
 export opf_differentiability_annotations

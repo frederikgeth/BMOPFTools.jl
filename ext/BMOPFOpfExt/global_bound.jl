@@ -26,7 +26,7 @@
 # 3. interval propagation over affine rows and the linear-form bounds of 2,
 #    with outward widening for floating-point rounding.
 #
-# The rounding widening in 3 is a rounding-aware estimate (a γₙ-style bound),
+# The rounding widening in 3 is an allowance (a γₙ-style bound),
 # not an outward-rounded enclosure: see the issue's verified-arithmetic backlog.
 
 # ── Polynomial rows ─────────────────────────────────────────────────────────

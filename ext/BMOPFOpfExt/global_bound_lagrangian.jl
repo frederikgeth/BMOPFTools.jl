@@ -18,9 +18,11 @@
 #            − ‖g_J‖E − ‖HZ‖R_w E − ½‖H‖E²,     λ ≤ λ_min(M).
 #
 # Every quantity is computed in Float64 with a rounding allowance (γₙ-style
-# bounds on assembly, products and norms; an approximate-inverse test for
-# ‖B⁻¹‖). This is rounding-aware, not an outward-rounded enclosure; results
-# carry `rigor = :rounding_aware`.
+# bounds plus an underflow term per product, an approximate-inverse test for
+# ‖B⁻¹‖). This is not an outward-rounded enclosure, and the eigensolver
+# allowance is heuristic, so results carry `rigor = :estimate`: a numerical
+# estimate of a lower bound, not a guarantee (issue #590 review). A verified
+# reference path is the next milestone.
 
 const _GB_SECTION = :global_bound
 
@@ -28,6 +30,11 @@ _gb_finding(severity, code, message; detail=nothing) =
     BMOPFTools.Finding(severity, code, _GB_SECTION, :network, nothing, message, detail)
 
 _gamma(k) = k * eps() / (1 - k * eps())
+
+# Absolute error a rounded product or quotient can add through underflow
+# (the smallest subnormal): fl(a∘b) = (a∘b)(1 + δ) + η with |η| ≤ _ETA. A
+# term that underflows to zero would otherwise get no allowance at all.
+const _ETA = nextfloat(0.0)
 
 # Sign-projected multiplier and the selected side of one dualized row.
 function _gb_side(r::_QcqpRow, y::Float64)
@@ -49,7 +56,8 @@ wrong for their side are projected to zero.
 """
 function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
                            multipliers=:solver, dense_limit::Int=4000,
-                           max_basic_size::Int=typemax(Int))
+                           max_basic_size::Int=typemax(Int),
+                           max_workspace_bytes::Real=8 * 2.0^30)
     t0 = time()
     out(status, reason; kw...) = (; status, reason, lower_bound=nothing,
         candidate_objective=nothing, min_reduced_eigenvalue=nothing,
@@ -137,8 +145,9 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     # Entrywise assembly error: each entry is a sum of `cnt` rounded products.
     Herr = copy(Habs)
     SparseArrays.nonzeros(Herr) .*= _gamma.(SparseArrays.nonzeros(Hcnt) .+ 1)
-    qerr = _gamma.(qC .+ 1) .* qA
-    cerr = _gamma(cC + 1) * cA
+    SparseArrays.nonzeros(Herr) .+= (SparseArrays.nonzeros(Hcnt) .+ 1) .* _ETA
+    qerr = _gamma.(qC .+ 1) .* qA .+ (qC .+ 1) .* _ETA
+    cerr = _gamma(cC + 1) * cA + (cC + 1) * _ETA
     nonfinite_out() = (diag["nonfinite_bound"] = true;
         out(:indeterminate,
             "a term of the bound is not finite (overflowing multipliers, radius or curvature)";
@@ -156,6 +165,19 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         diag["basic_size"] = r
         return out(:indeterminate,
             "the basic block ($r) exceeds max_basic_size=$max_basic_size";
+            candidate_objective=fstar, diagnostics=diag)
+    end
+    # Dense workspace before anything large is allocated: T and |T| (r×k),
+    # M and Merr (k×k), the dense-path inverse (r×r, several copies) and the
+    # n×64 column-block temporaries.
+    blk = min(k, 64)
+    workspace = 8.0 * (2.0 * r * k + 2.0 * k^2 + 6.0 * n * blk +
+                       (r <= dense_limit ? 4.0 * r^2 : 0.0))
+    diag["workspace_bytes"] = workspace
+    if workspace > max_workspace_bytes
+        return out(:indeterminate,
+            "the estimated dense workspace ($(round(workspace / 2^30; digits=2)) GiB) exceeds " *
+            "max_workspace_bytes ($(round(max_workspace_bytes / 2^30; digits=2)) GiB)";
             candidate_objective=fstar, diagnostics=diag)
     end
     # Independent rows of A[:, J]: the leading columns of a QR of its transpose.
@@ -203,7 +225,8 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         # T = B⁻¹N is the one dense r×k matrix kept; it and the residual
         # BT − N are formed in column blocks.
         nzrow(M) = (c = zeros(Int, size(M, 1)); for i in SparseArrays.rowvals(M); c[i] += 1; end; c)
-        γB = _gamma.(nzrow(Bs) .+ 1)
+        nzB = nzrow(Bs)
+        γB = _gamma.(nzB .+ 1)
         absBs = abs.(Bs)
         Dρ = zeros(r)
         for cb in _gb_column_blocks(k)
@@ -211,7 +234,8 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             Tb = Bf \ Nb
             T[:, cb] .= Tb
             # |rhs| of B ẽ_J = r₀ + (BT − N)w: the (BT − N)w part, componentwise.
-            Dab = abs.(Bs * Tb - Nb) .+ γB .* (absBs * abs.(Tb) .+ abs.(Nb))
+            Dab = abs.(Bs * Tb - Nb) .+ γB .* (absBs * abs.(Tb) .+ abs.(Nb)) .+
+                  (nzB .+ 1) .* _ETA
             Dρ .+= Dab * ρw[cb]
         end
         # Anchor on the retained rows (two correction steps).
@@ -219,7 +243,8 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             x0[J] .+= Bf \ (bI - AI * x0)
         end
         r0 = bI - AI * x0
-        r0b = abs.(r0) + _gamma.(nzrow(AI) .+ 2) .* (abs.(bI) + abs.(AI) * abs.(x0))
+        r0b = abs.(r0) + _gamma.(nzrow(AI) .+ 2) .* (abs.(bI) + abs.(AI) * abs.(x0)) .+
+              (nzrow(AI) .+ 2) .* _ETA
         sb = (r0b + Dρ) .* (1 + _gamma(k + 2))
         if dense
             # Approximate inverse C, R = I − CB, ‖R‖∞ < 1: ẽ = C rhs + R ẽ, so
@@ -227,13 +252,13 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             B = Matrix(Bs)
             C = inv(Bf)
             g = _gamma(r + 1)
-            absR = abs.(LinearAlgebra.I - C * B) .+ g .* (abs.(C) * abs.(B))
+            absR = abs.(LinearAlgebra.I - C * B) .+ g .* (abs.(C) * abs.(B)) .+ (r + 1) * _ETA
             ρ∞ = maximum(sum(absR; dims=2))
             diag["inverse_residual"] = ρ∞
             ρ∞ < 1 || return out(:indeterminate,
                 "the basic block failed the approximate-inverse test (‖I − CB‖ ≥ 1)";
                 candidate_objective=fstar, diagnostics=diag)
-            Cs = (abs.(C) * sb) .* (1 + g)
+            Cs = (abs.(C) * sb) .* (1 + g) .+ (r + 1) * _ETA
             u = Cs + vec(sum(absR; dims=2)) .* (maximum(Cs) / (1 - ρ∞))
         else
             eb = _gb_sparse_error_bound(Bs, Bf, sb)
@@ -251,11 +276,13 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     Hx0 = H * x0
     g = qL + Hx0
     nnzrow = maximum(diff(H.colptr); init=0)
-    gerr = qerr + Herr * ax0 + _gamma(nnzrow + 2) * (abs.(H) * ax0 + abs.(qL))
+    gerr = qerr + Herr * ax0 + _gamma(nnzrow + 2) * (abs.(H) * ax0 + abs.(qL)) .+
+           (nnzrow + 2) * _ETA
     L0 = cL + LinearAlgebra.dot(qL, x0) + 0.5 * LinearAlgebra.dot(x0, Hx0)
     L0err = cerr + LinearAlgebra.dot(qerr, ax0) + 0.5 * LinearAlgebra.dot(ax0, Herr * ax0) +
             _gamma(n + nnzrow + 3) * (abs(cL) + LinearAlgebra.dot(abs.(qL), ax0) +
-                                      0.5 * LinearAlgebra.dot(ax0, abs.(H) * ax0))
+                                      0.5 * LinearAlgebra.dot(ax0, abs.(H) * ax0)) +
+            (n * (nnzrow + 2) + 3) * _ETA
 
     # Z = [−T; I] (rows J, K) is never formed: products with Z, |Z| and their
     # transposes go through T, in column blocks for the n×k ones.
@@ -263,7 +290,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     Zg = _gb_Zt(T, J, K, g)
     # Componentwise bound on |Zᵀg| (exact) from the computed value.
     zgb = (abs.(Zg) + _gb_absZt(absT, J, K, gerr) +
-           _gamma(n + 1) * _gb_absZt(absT, J, K, abs.(g))) .* (1 + _gamma(k + 1))
+           _gamma(n + 1) * _gb_absZt(absT, J, K, abs.(g)) .+ (r + 2) * _ETA) .* (1 + _gamma(k + 1))
     nZg = LinearAlgebra.norm(zgb) * (1 + _gamma(k + 1))
     absH = abs.(H)
     # λ_min(exact ZᵀHZ) ≥ λ_min(computed) − ‖rounding of M‖ − eigensolver error.
@@ -296,7 +323,11 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         Mc = LinearAlgebra.Symmetric(M[c, c])
         ev = LinearAlgebra.eigen(Mc, 1:1)
         λb = ev.values[1]
-        εb = LinearAlgebra.norm(Merr[c, c]) + 10 * length(c) * eps() * LinearAlgebra.opnorm(M[c, c], 1)
+        # The last term is a heuristic allowance for the eigensolver's
+        # backward error, not a proven bound: one reason results are labeled
+        # estimates (rigor = :estimate) until a verified curvature test exists.
+        εb = LinearAlgebra.norm(Merr[c, c]) + (n + nnzrow + 2) * _ETA * length(c) +
+             10 * length(c) * eps() * LinearAlgebra.opnorm(M[c, c], 1)
         λlo = λb - εb
         Gb = LinearAlgebra.norm(zgb[c]) * (1 + _gamma(length(c) + 1))
         Rb = LinearAlgebra.norm(ρw[c]) * (1 + _gamma(length(c) + 2))
@@ -305,11 +336,17 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         εmax = max(εmax, εb)
         λb < worst[1] && (worst = (λb, c, ev.vectors[:, 1]))
     end
-    reduced *= 1 + _gamma(length(blocks) + 1)
+    reduced = reduced * (1 + _gamma(length(blocks) + 1)) - (length(blocks) + 1) * _ETA
     k > 0 && (λc = worst[1])
     if k > 0 && λc < 0
         # Where the negative curvature lives: largest entries of Z v.
-        dirv = _gb_Zcols(T, J, K, worst[2], n) * worst[3]
+        # Z v from T directly, without forming the block's basis columns.
+        cw, vw = worst[2], worst[3]
+        dirv = zeros(n)
+        isempty(J) || (dirv[J] .= .-(T[:, cw] * vw))
+        for (q, c) in enumerate(cw)
+            dirv[K[c]] += vw[q]
+        end
         top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
         diag["negative_curvature_direction"] =
             [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j]) for j in top]
@@ -324,7 +361,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     t1 = LinearAlgebra.dot(abs.(g[J]) + gerr[J], u)
     t2 = min(nHZ * Rw * E, LinearAlgebra.dot(ρw, _gb_absZt(absT, J, K, HJ * u)))
     t3 = 0.5 * min(nH * E^2, LinearAlgebra.dot(u, HJ[J, :] * u))
-    affine_err = (t1 + t2 + t3) * (1 + _gamma(n + 4))
+    affine_err = (t1 + t2 + t3) * (1 + _gamma(n + 4)) + 3 * (n + 4) * _ETA
     terms = Dict{String,Float64}(
         "lagrangian_at_anchor" => L0,
         "anchor_rounding" => L0err,
@@ -341,7 +378,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             candidate_objective=fstar, diagnostics=diag)
     end
     lb = sum(parts)
-    lb -= _gamma(8) * sum(abs, parts)
+    lb -= _gamma(8) * sum(abs, parts) + 8 * _ETA
     lb = prevfloat(lb)
     if !isfinite(lb)
         diag["nonfinite_bound"] = true
@@ -399,14 +436,15 @@ end
 # the witness against the same snapshot.
 function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
-        max_basic_size::Int=typemax(Int),
+        max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         negative_curvature_tolerance::Float64=1e-9)
     t0 = time() - t_snap
     t1 = time()
     box = _qcqp_box(snap)
     t_box = time() - t1
     res = _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
-                            dense_limit=dense_limit, max_basic_size=max_basic_size)
+                            dense_limit=dense_limit, max_basic_size=max_basic_size,
+                            max_workspace_bytes=max_workspace_bytes)
     model = ctx.model
     findings = BMOPFTools.Finding[]
     if res.status == :inapplicable
@@ -469,7 +507,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     diagnostics["box_coverage"] = Dict{String,Any}(
         "boxed" => count(_boxed(box)), "explicitly_boxed" => count(box.explicit),
         "quadratic_box_rows" => Dict(string(k) => v for (k, v) in box.sos))
-    return BMOPFTools.OpfGlobalBound(res.status, :rounding_aware, res.reason, lb, fstar,
+    return BMOPFTools.OpfGlobalBound(res.status, :estimate, res.reason, lb, fstar,
         provenance["objective_value"], gap, rel, res.min_reduced_eigenvalue,
         res.terms, diagnostics, findings, provenance,
         Dict{String,Float64}("snapshot" => t_snap, "box" => t_box,
@@ -491,14 +529,15 @@ function _gb_sparse_error_bound(Bs, F, s::Vector{Float64})
     (ML === nothing || MU === nothing) && return (u=nothing, residual=Inf,
         reason="zero pivot in a factor")
     solve(v) = (LinearAlgebra.UpperTriangular(MU) \ (LinearAlgebra.LowerTriangular(ML) \ v)) .*
-               (1 + _gamma(2 * size(L, 1) + 4))
+               (1 + _gamma(2 * size(L, 1) + 4)) .+ (2 * size(L, 1) + 4) * _ETA
     # Row scaling as a diagonal product: broadcasting a vector against a
     # sparse matrix allocates dense-sized buffers (≈ 200 GiB at 112k rows).
     Bp = (SparseArrays.spdiagm(0 => F.Rs) * Bs)[F.p, F.q]
     nzr = zeros(Int, size(L, 1))
     for i in SparseArrays.rowvals(L); nzr[i] += 1; end
     Δb = vec(sum(abs.(Bp - L * U); dims=2)) .+
-         _gamma(maximum(nzr; init=0) + 2) .* vec(sum(abs.(L) * abs.(U) + abs.(Bp); dims=2))
+         _gamma(maximum(nzr; init=0) + 2) .* vec(sum(abs.(L) * abs.(U) + abs.(Bp); dims=2)) .+
+         (maximum(nzr; init=0) + 2) * size(L, 1) * _ETA
     ρ = maximum(solve(Δb); init=0.0)
     (isfinite(ρ) && ρ < 1) || return (u=nothing, residual=ρ,
         reason="factor residual bound ≥ 1")

@@ -13,10 +13,13 @@
 # test scale-invariant: the row ε·x ≥ ε violated at x = 0 has normalized
 # violation 1 whatever ε is, so a tiny residual cannot pass for feasibility.
 #
-# The bracket [lower_bound, upper_bound] closes when the witness passes that
-# test and the gap is within tolerance. The witness is feasible to a
-# tolerance, not exactly, so `:closed` is evidence of global optimality, not
-# a certificate.
+# Normalized violations are diagnostics. The upper bound needs an exactly
+# feasible witness (every row satisfied in exact arithmetic): small row-by-row
+# distances do not prove that a feasible point is near, since rows can
+# conflict jointly (issue #590 review: x + 2⁻⁶⁰y ≥ 2⁻⁶⁰ with x ≤ 0, y ≤ 1 is
+# violated by ~1e-18 at x = y = 0, yet the only feasible point has y = 1).
+# With a lower-bound estimate the bracket closes only as `:closed_estimate`;
+# `:closed` is reserved for a verified lower bound.
 
 function _gb_witness_point(snap::_QcqpSnapshot, witness)
     witness === nothing && return snap.primal, :candidate
@@ -85,6 +88,40 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     return (objective=obj, max_violation=worst, row=wid, violations=nviol)
 end
 
+"""
+    _gb_bracket_close(lb, ub, rigor, bound_status, gap_atol, gap_rtol)
+        -> (status, gap, tolerance, findings)
+
+Bracket status from a lower bound and an upper bound from an exactly feasible
+witness (either may be `nothing`). `:closed` needs a verified lower bound;
+with an estimate the bracket closes as `:closed_estimate`. An upper bound
+below the lower bound by more than the tolerance is an inconsistency.
+"""
+function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
+                           gap_atol::Float64, gap_rtol::Float64)
+    findings = BMOPFTools.Finding[]
+    status = bound_status == :bounded ? :open : bound_status
+    (lb === nothing || ub === nothing) && return status, nothing, nothing, findings
+    gap = nextfloat(ub - lb)
+    tol = prevfloat(max(gap_atol, gap_rtol * abs(ub)))
+    if gap < -tol
+        status = :indeterminate
+        push!(findings, _gb_finding(BMOPFTools.ERROR, "E.GLOBAL.CROSSED_BOUNDS",
+            "The objective of an exactly feasible witness lies below the lower-bound " *
+            "estimate by more than the tolerance, so the estimate is wrong for this " *
+            "model (or the model changed between them).";
+            detail=Dict{String,Any}("lower_bound" => lb, "upper_bound" => ub)))
+    elseif gap <= tol
+        status = rigor == :verified ? :closed : :closed_estimate
+    else
+        push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.BRACKET_OPEN",
+            "The bracket between the lower bound and the witness's objective is wider " *
+            "than the tolerance; global optimality of the witness is not established.";
+            detail=Dict{String,Any}("gap" => gap, "tolerance" => tol)))
+    end
+    return status, gap, tol, findings
+end
+
 function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
         witness=nothing, feasibility_tolerance::Float64=1e-8,
         gap_atol::Float64=1e-6, gap_rtol::Float64=1e-6,
@@ -104,8 +141,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
     # check the projection exactly. The original objective is kept for the
     # report of what changed.
     repair_info = nothing
-    if repair && wc !== nothing && isempty(unchecked) &&
-       wc.max_violation > feasibility_tolerance
+    if repair && wc !== nothing && isempty(unchecked) && wc.violations > 0
         t_r = time()
         rep = _gb_repair(snap, x; margin=repair_margin,
                          target=min(feasibility_tolerance / 10, 1e-10))
@@ -120,16 +156,20 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
             "margin" => repair_margin,
             "seconds" => time() - t_r,
         )
-        if wr.max_violation <= feasibility_tolerance
-            repair_info["objective_change"] = wr.objective === nothing || wc.objective === nothing ?
-                nothing : wr.objective - wc.objective
+        repair_info["repaired_objective"] = wr.objective
+        repair_info["repaired_rows_violated"] = wr.violations
+        repair_info["objective_change"] = wr.objective === nothing || wc.objective === nothing ?
+            nothing : wr.objective - wc.objective
+        # Only an exactly feasible projection replaces the witness: small
+        # row-by-row distances do not prove that a feasible point is near.
+        if wr.violations == 0
             x, wc = rep.x, wr
             kind = Symbol("repaired_", kind)
             repair_info["accepted"] = true
             push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.WITNESS_REPAIRED",
-                "The witness missed the feasibility tolerance and was projected onto the " *
-                "rows; the upper bound is the objective of the repaired point, not of the " *
-                "original one.";
+                "The witness was projected onto the rows and the projection satisfies every " *
+                "row exactly; the upper bound is the objective of the repaired point, not of " *
+                "the original one.";
                 detail=copy(repair_info)))
         else
             repair_info["accepted"] = false
@@ -137,21 +177,25 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
     end
     t_witness = time() - t1
 
+    # The upper bound needs a feasible point, and only exact feasibility proves
+    # one: a point whose rows are each violated by a tiny normalized distance
+    # need not be near the feasible set (rows can conflict jointly), so the
+    # normalized residuals and the witness objective are diagnostics only.
     ub = nothing
-    witness_feasible = false
+    witness_exact = false
     if wc !== nothing
-        witness_feasible = isempty(unchecked) && wc.max_violation <= feasibility_tolerance
-        witness_feasible && (ub = wc.objective)
+        witness_exact = isempty(unchecked) && wc.violations == 0
+        witness_exact && (ub = wc.objective)
         if !isempty(unchecked)
             push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.WITNESS_UNCHECKED",
                 "The model has content the witness check cannot evaluate exactly, so the " *
                 "witness is not checked against every row and gives no upper bound.";
                 detail=Dict{String,Any}("unchecked" => unchecked)))
-        elseif !witness_feasible
+        elseif !witness_exact
             push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.WITNESS_INFEASIBLE",
-                "The $(kind) witness violates a row beyond the feasibility tolerance " *
-                "(normalized violation $(wc.max_violation) > $(feasibility_tolerance)); " *
-                "it gives no upper bound.";
+                "The $(kind) witness does not satisfy every row exactly ($(wc.violations) " *
+                "rows violated, largest normalized violation $(wc.max_violation)); it gives " *
+                "no upper bound. Its objective and residuals are reported as diagnostics.";
                 detail=Dict{String,Any}("row" => wc.row,
                                         "normalized_violation" => wc.max_violation,
                                         "rows_violated" => wc.violations,
@@ -160,41 +204,23 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
     end
 
     lb = bound.lower_bound
-    gap = nothing
-    tol = nothing
-    status = bound.status == :bounded ? :open : bound.status
-    if lb !== nothing && ub !== nothing
-        gap = nextfloat(ub - lb)
-        tol = prevfloat(max(gap_atol, gap_rtol * abs(ub)))
-        if gap < -tol
-            status = :indeterminate
-            push!(findings, _gb_finding(BMOPFTools.ERROR, "E.GLOBAL.CROSSED_BOUNDS",
-                "The upper bound from the witness lies below the lower bound by more " *
-                "than the tolerance. Both cannot hold for one model: the model changed " *
-                "between them, or a step is inconsistent.";
-                detail=Dict{String,Any}("lower_bound" => lb, "upper_bound" => ub)))
-        elseif gap <= tol
-            status = :closed
-        end
-    end
-    if status == :open && lb !== nothing && ub !== nothing
-        push!(findings, _gb_finding(BMOPFTools.INFO, "I.GLOBAL.BRACKET_OPEN",
-            "The bracket between the lower bound and the witness's objective is wider " *
-            "than the tolerance; global optimality of the witness is not established.";
-            detail=Dict{String,Any}("gap" => gap, "tolerance" => tol)))
-    end
+    status, gap, tol, closing = _gb_bracket_close(lb, ub, bound.rigor, bound.status,
+                                                  gap_atol, gap_rtol)
+    append!(findings, closing)
     append!(findings, bound.findings)
     witness_info = Dict{String,Any}(
         "kind" => string(kind),
         "objective" => wc === nothing ? nothing : wc.objective,
+        "objective_minus_lower_bound" => (wc === nothing || wc.objective === nothing ||
+                                          lb === nothing) ? nothing : wc.objective - lb,
         "max_normalized_violation" => wc === nothing ? nothing : wc.max_violation,
         "worst_row" => wc === nothing ? nothing : wc.row,
         "rows_violated" => wc === nothing ? nothing : wc.violations,
         "feasibility_tolerance" => feasibility_tolerance,
-        "feasible_to_tolerance" => witness_feasible,
+        "feasible_exactly" => witness_exact,
         "repair" => repair_info,
     )
-    return BMOPFTools.OpfOptimalityBracket(status, :rounding_aware, lb, ub, gap, tol,
+    return BMOPFTools.OpfOptimalityBracket(status, bound.rigor, lb, ub, gap, tol,
         witness_info, bound, findings,
         Dict{String,Float64}("bound" => t1 - t0, "witness" => t_witness,
                              "total" => time() - t0))

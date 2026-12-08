@@ -894,7 +894,7 @@ threshold = "0.01 kW absolute; 1e-4 pu on voltage"
 
 [[row.evidence]]
 kind = "equation"
-note = "The OPF optimum against a global lower bound. The rectangular current-voltage OPF of two small cases is written by hand in plain JuMP from the raw JSON (scripts/global_optimality/hand_opf.jl), without this package's parser or model builders, and solved to global optimality by Gurobi's nonconvex QCQP branch-and-bound. The engine's local optimum is checked by solving the hand-written power flow at its dispatch and reading every supported limit, which gives an upper bound. A zero gap, to tolerance, certifies the local optimum as global on these two cases and on no others. In CI the bound is a stored regression value; the candidate check runs in CI. The same stored bounds check the engine's own Lagrangian lower bound (bound_opf_global_optimum, issue #590), which must not exceed them beyond the gap tolerance and is expected to meet them."
+note = "The OPF optimum against a global lower bound. The rectangular current-voltage OPF of two small cases is written by hand in plain JuMP from the raw JSON (scripts/global_optimality/hand_opf.jl), without this package's parser or model builders, and solved to global optimality by Gurobi's nonconvex QCQP branch-and-bound. The engine's local optimum is checked by solving the hand-written power flow at its dispatch and reading every supported limit, which gives an upper bound. A zero gap, to tolerance, certifies the local optimum as global on these two cases and on no others. In CI the bound is a stored regression value; the candidate check runs in CI. The same stored bounds check the experimental Lagrangian lower-bound estimate (BMOPFTools.bound_opf_global_optimum, issue #590), which must not exceed them beyond the gap tolerance and is expected to meet them."
 
 [[row.evidence.check]]
 id = "global-optimality-bound"
@@ -929,13 +929,14 @@ shared = "Both sides read the case under the same reading of the data specificat
 id = "global-bracket-gurobi"
 test = "test/global_bound_bracket_tests.jl"
 testsets = [
-  "Global bracket: closed on the engine cases",
+  "Global bracket: a solver candidate gives diagnostics, not an upper bound",
   "Global bracket: witness check is exact and scale-invariant",
-  "Global bracket: repaired witness",
+  "Global bracket: joint infeasibility cannot close the bracket (review P1)",
+  "Global bracket: an exactly feasible witness closes the bracket as an estimate",
 ]
-observable = "bracket of assess_opf_global_optimality (lower bound and the candidate's exactly evaluated objective) against the stored Gurobi global lower bound; normalized witness violations of hand-derived points"
-unit = "$/h"
-threshold = "lower bound not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h), upper bound not below it minus the same; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12; a repaired witness passes the 1e-8 normalized check and its upper bound is not below the Gurobi bound minus the gap tolerance"
+observable = "bracket of the experimental assess_opf_global_optimality: the lower-bound estimate not above the stored Gurobi bound, the solver candidate's exactly evaluated objective against that bound (a diagnostic; it gives no upper bound), no closure from tiny row-by-row violations, and closure as an estimate from an exactly feasible hand-built witness"
+unit = "$/h; objective units"
+threshold = "lower-bound estimate not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h); candidate objective within the same tolerance of it; an upper bound only from a witness with zero exact violations; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12"
 fixtures = [
   "test/data/global_optimality/radial3_vmax.json",
   "test/data/global_optimality/fourwire2_vmax.json",
