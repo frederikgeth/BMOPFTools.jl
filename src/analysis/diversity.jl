@@ -186,12 +186,24 @@ function _load_diversity(net::Dict{String,Any},
         z.topology in (:split_phase, :swer) && union!(skip_buses, z.buses)
     end
     n_balanced_zones = 0
-    for zone in _galvanic_zones(net)
+    zones = _galvanic_zones(net)
+    # Validate each load once and bucket it by zone, in the loads' iteration
+    # order, rather than rescanning every load for every zone.
+    zones_of_bus = Dict{String,Vector{Int}}()
+    for (k, zone) in enumerate(zones), b in zone
+        push!(get!(() -> Int[], zones_of_bus, b), k)
+    end
+    loads_in = [Any[] for _ in zones]
+    for (_, l) in loads
+        _profile_valid_pq(l) || continue
+        for k in get(zones_of_bus, get(l, "bus", ""), Int[])
+            push!(loads_in[k], l)
+        end
+    end
+    for (k, zone) in enumerate(zones)
         any(bid -> bid in skip_buses, zone) && continue
         phase_power = Dict{String,Float64}()
-        for (_, l) in loads
-            _profile_valid_pq(l) || continue
-            get(l, "bus", "") in zone || continue
+        for l in loads_in[k]
             tm = get(l, "terminal_map", String[])
             p  = Float64.(get(l, "p_nom", Float64[]))
             bus_id = get(l, "bus", "")
@@ -280,7 +292,8 @@ function _line_diversity(net::Dict{String,Any},
     end
     for (lc, lens) in lc_groups
         if length(lens) >= 3
-            similar = count(l -> abs(l - median(lens)) / max(median(lens), 1.0) <= 0.10, lens)
+            m = median(lens)  # once per group, not once per line
+            similar = count(l -> abs(l - m) / max(m, 1.0) <= 0.10, lens)
             if similar >= length(lens) * 0.8
                 flag = true
                 push!(findings, Finding(INFO, "I.DIV.LINE_SYMMETRIC", :diversity, :line, nothing,
