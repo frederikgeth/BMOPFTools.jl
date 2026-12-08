@@ -47,6 +47,16 @@ Suppression leaves other analyses active and returns an explicit spatial
 `inapplicable` / `disabled` record, with `analysis_performed=false`.
 The analysis recipe exercises this opt-out on a synthetic case with coordinates.
 
+### Full terminal-usage ledger
+
+By default the terminal-usage inventory reports counts and up to 20 example
+rows. Use `execute_analysis(net; terminal_usage_ledger=true)`, CLI
+`analyze-case --terminal-usage-ledger`, or the MCP `bmopf_analyze` argument
+`"terminal_usage_ledger": true` to include the full per-reference ledger. The
+Boolean defaults to `false` and is recorded in response request parameters.
+The recipe runs both modes on the same case and checks that the opted-in ledger
+has exactly `usage_summary.n_references` rows.
+
 ### Provenance hints and interpretation
 
 The recipe also exercises a minimal three-wire LV case through `execute_analysis`.
