@@ -64,6 +64,21 @@ Suppression leaves other analyses active and returns an explicit spatial
 `inapplicable` / `disabled` record, with `analysis_performed=false`.
 The analysis recipe exercises this opt-out on a synthetic case with coordinates.
 
+### Bounded analysis responses
+
+An analysis response keeps at most `max_list_items` entries (default 100) of
+every array, and of every object with more than that many keys (objects keep
+their first keys in sorted order). This caps per-component collections, such
+as bus and line lists and id-keyed maps, which otherwise make a large
+feeder's response tens or hundreds of MB. The top-level Finding list is never
+shortened. `result.truncations` records each shortened collection's JSON
+Pointer (relative to `result`), `kind` (`array` or `object`), `n_total` and
+`n_kept`. Use `execute_analysis(net; max_list_items=0)`, CLI
+`analyze-case --max-list-items 0`, or the MCP `bmopf_analyze` argument
+`"max_list_items": 0` to receive everything. The value is recorded in response
+request parameters. The Julia `analyze` result and `render_json` are not
+affected.
+
 ### Full terminal-usage ledger
 
 The terminal-usage inventory in `results.domain_rules.terminal_conventions`
@@ -74,8 +89,9 @@ terminal reference, which can be hundreds of MB on a large feeder. Use
 `execute_analysis(net; terminal_usage_ledger=true)`, CLI
 `analyze-case --terminal-usage-ledger`, or the MCP `bmopf_analyze` argument
 `"terminal_usage_ledger": true` to include it. The Boolean defaults to `false`
-and is recorded in response request parameters. The analysis recipe exercises
-both modes.
+and is recorded in response request parameters. The ledger is also subject to
+`max_list_items`, so request `max_list_items=0` as well for every row. The
+analysis recipe exercises both modes.
 
 ## Verify one solution
 

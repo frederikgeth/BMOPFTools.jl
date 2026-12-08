@@ -56,6 +56,22 @@ ledger = ledger_response["result"]["results"]["domain_rules"]["terminal_conventi
 length(ledger["usage"]) == ledger["usage_summary"]["n_references"] == usage["usage_summary"]["n_references"] ||
     error("opted-in ledger does not match the counts")
 
+# Bounded responses: each ledger entry is a shortened prefix of the full collection.
+spatial_full = execute_analysis(spatial_case; max_list_items=0)
+spatial_capped = execute_analysis(spatial_case; max_list_items=2)
+!haskey(spatial_full["result"], "truncations") || error("unbounded response carried a ledger")
+length(spatial_capped["result"]["findings"]) == length(spatial_full["result"]["findings"]) ||
+    error("bounding dropped Findings")
+resolve(doc, pointer) = foldl(split(pointer, '/')[2:end]; init=doc) do node, token
+    key = replace(replace(token, "~1" => "/"), "~0" => "~")
+    node isa AbstractVector ? node[parse(Int, key) + 1] : node[key]
+end
+!isempty(spatial_capped["result"]["truncations"]) || error("nothing was bounded at max_list_items=2")
+for entry in spatial_capped["result"]["truncations"]
+    length(resolve(spatial_full["result"], entry["path"])) == entry["n_total"] || error("ledger total mismatch")
+    length(resolve(spatial_capped["result"], entry["path"])) == entry["n_kept"] || error("ledger kept mismatch")
+end
+
 JSON3.pretty(stdout, response, JSON3.AlignmentContext(; indent=UInt16(2)))
 println()
 
