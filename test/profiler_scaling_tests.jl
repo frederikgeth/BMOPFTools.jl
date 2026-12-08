@@ -238,6 +238,7 @@ end
         @allocated BMOPFTools._reach_boundaries(w, zones, zi)
     end
     @test reach_alloc(2 * SCALING_BASE_TRANSFORMERS) / reach_alloc(SCALING_BASE_TRANSFORMERS) <= LINEAR_DOUBLING_BOUND
+end
 
 @testset "Direct pass calls use the per-run memo" begin
     # Called on their own (no `analyze`, no memo opened by the caller), the
