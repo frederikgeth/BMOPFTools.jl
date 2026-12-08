@@ -78,6 +78,8 @@ Summarize load voltage-dependence and emit OPF-formulation flags:
 """
 function load_model_analysis(net::Dict{String,Any},
                              findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> load_model_analysis(net, findings))
     by_model = Dict("constant_power" => 0, "constant_current" => 0,
                     "constant_impedance" => 0, "zip" => 0, "exponential" => 0)
     n_vd          = 0
