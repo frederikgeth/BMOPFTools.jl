@@ -3002,24 +3002,25 @@ end
 """
     OpfOptimalityBracket
 
-Result of [`BMOPFTools.assess_opf_global_optimality`](@ref): the lower-bound
-estimate of [`BMOPFTools.bound_opf_global_optimum`](@ref) and an upper bound
-from an exactly feasible witness, with their gap.
+Result of [`BMOPFTools.assess_opf_global_optimality`](@ref): the lower bound
+of [`BMOPFTools.bound_opf_global_optimum`](@ref) (an estimate or verified) and
+an upper bound from an exactly feasible witness, with their gap.
 
 !!! warning "Experimental, not exported"
     Held out of the public API while the method is under review
     (issue #590). Reach it as `BMOPFTools.OpfOptimalityBracket`; its contract may
     change.
 
-- `status` — `:closed_estimate` (an exactly feasible witness and
-  `upper − lower` within the tolerance, with the lower bound an estimate),
-  `:open` (no upper bound, or a gap above the tolerance), `:infeasible`,
-  `:inapplicable` or `:indeterminate` (as for the lower bound, or crossed
-  bounds). The closure decision compares the exact binary-rational values of
-  the bounds and the tolerance; the reported `gap` and `tolerance` are rounded
-  (up and down). `:closed` with
-  a verified lower bound (`method = :verified`) and an exactly feasible witness:
-  then the witness is globally optimal to the tolerance.
+- `status` — `:closed` (an exactly feasible witness and `upper − lower`
+  within the tolerance, with a verified lower bound, `method = :verified`: the
+  witness is then globally optimal to the tolerance for the stored model),
+  `:closed_estimate` (the same with a lower-bound estimate), `:open` (no upper
+  bound, or a gap above the tolerance), `:infeasible`, `:inapplicable` or
+  `:indeterminate` (as for the lower bound; also `:indeterminate` for crossed
+  bounds and for an exactly feasible witness of a model reported infeasible).
+  The closure decision compares the exact binary-rational values of the
+  bounds and the tolerance; the reported `gap` and `tolerance` are rounded
+  (up and down).
 - `rigor` — that of the lower bound (`:estimate` or `:verified`).
 - `lower_bound`, `upper_bound` — in objective units; `nothing` when not
   available. The upper bound is the witness's objective, evaluated exactly and
@@ -3033,7 +3034,14 @@ from an exactly feasible witness, with their gap.
   `"repaired_supplied"`), its exactly evaluated objective and
   `objective_minus_lower_bound` (diagnostics), the number of violated rows,
   the largest normalized violation and its row, `feasible_exactly`, and the
-  repair record (`nothing` when no repair was attempted).
+  repair record (`nothing` when no repair was attempted). For a witness that
+  is not exactly feasible, `objective_minus_lower_bound` can be negative: an
+  infeasible point may undercut the bound, and that is not a crossing.
+- `point` — the witness the report is about, over
+  `JuMP.all_variables(opf_model(ctx))`: the repaired point when a repair was
+  accepted, otherwise the candidate or the supplied point (`nothing` when the
+  model has no candidate and none was supplied). A reported `upper_bound` is
+  the objective of exactly this point.
 - `bound` — the [`BMOPFTools.OpfGlobalBound`](@ref) used.
 - `findings` — `GLOBAL` Finding codes of the bracket, then of the bound.
 - `runtime` — seconds for the bound, the witness check and in total.
@@ -3046,6 +3054,7 @@ struct OpfOptimalityBracket
     gap::Union{Float64,Nothing}
     tolerance::Union{Float64,Nothing}
     witness::Dict{String,Any}
+    point::Union{Vector{Float64},Nothing}
     bound::OpfGlobalBound
     findings::Vector{Finding}
     runtime::Dict{String,Float64}
@@ -3053,10 +3062,10 @@ end
 
 """
     BMOPFTools.assess_opf_global_optimality(ctx; witness=nothing,
-        feasibility_tolerance=1e-8, gap_atol=1e-6, gap_rtol=1e-6,
-        repair=true, repair_margin=1e-9, kwargs...) -> OpfOptimalityBracket
+        gap_atol=1e-6, gap_rtol=1e-6, repair=false, repair_margin=1e-9,
+        repair_target=1e-10, kwargs...) -> OpfOptimalityBracket
 
-Bracket the global optimum of a solved OPF: the lower-bound estimate of
+Bracket the global optimum of a solved OPF: the lower bound of
 [`BMOPFTools.bound_opf_global_optimum`](@ref) (`kwargs` are passed to it) and
 an upper bound from an exactly feasible witness. No extra optimization solve is
 made.
@@ -3069,7 +3078,9 @@ made.
 The witness is the solver's candidate (`witness=nothing`) or a point you
 supply: a vector over `JuMP.all_variables(opf_model(ctx))`, or a dictionary
 from variables (or their names) to values, with unnamed variables taken from
-the candidate (refused when the model has no solution).
+the candidate (refused when the model has no solution). A name that several
+variables share is refused; key those entries by the variables. The point the
+report is about is returned in the result's `point`.
 
 Every stored row and the objective are evaluated at the witness in exact
 rational arithmetic. The witness gives an upper bound only when it satisfies
@@ -3083,16 +3094,16 @@ feasibility: rows can be violated by tiny normalized amounts while no feasible
 point is near (issue #590 review).
 
 # Repair
-With `repair=true` (the default), a witness that violates a row is projected
-onto the stored rows: Gauss-Newton steps of minimum norm solve every equality
-row and pull each violated inequality inside its bound by
-`repair_margin` (a normalized distance), with pinned variables held. The model
-is not changed or re-solved. The projection replaces the witness only if it
-satisfies every row exactly (kind `"repaired_candidate"` or
-`"repaired_supplied"`, `I.GLOBAL.WITNESS_REPAIRED`); otherwise
-`witness["repair"]` reports what it reached, as a diagnostic.
-`feasibility_tolerance` only sets the Float64 stopping target of the repair
-(a tenth of it, at most `1e-10`); it never decides acceptance.
+With `repair=true` (off by default), a witness that violates a row is
+projected onto the stored rows: Gauss-Newton steps of minimum norm solve every
+equality row and pull each violated inequality inside its bound by
+`repair_margin` (a normalized distance), with pinned variables held, until the
+largest normalized violation, evaluated in Float64, is at most `repair_target`.
+The model is not changed or re-solved. Neither argument decides acceptance: the
+projection replaces the witness only if it satisfies every row exactly (kind
+`"repaired_candidate"` or `"repaired_supplied"`, `I.GLOBAL.WITNESS_REPAIRED`),
+and `point` is then the repaired point. Otherwise `witness["repair"]` reports
+what it reached, as a diagnostic.
 
 # Status
 `:closed` when an exactly feasible witness's objective is within
@@ -3102,20 +3113,27 @@ lower bound is an estimate, `:open` otherwise. An exactly feasible witness
 below the lower bound, by any amount, raises
 `E.GLOBAL.CROSSED_BOUNDS` and the status `:indeterminate`: an estimate is then
 wrong for the model, and a verified bound would be an internal inconsistency.
+An exactly feasible witness of a model the lower bound reported infeasible
+raises `E.GLOBAL.INFEASIBILITY_CONTRADICTED`, with the same status.
+
+`gap_atol`, `gap_rtol` and `repair_margin` must be finite and nonnegative and
+`repair_target` finite and positive; they are checked before any work is done.
 
 Implemented in the `BMOPFOpfExt` extension.
 """
 function assess_opf_global_optimality end
 
 """
-    optimality_bracket_to_dict(b::OpfOptimalityBracket) -> Dict{String,Any}
+    optimality_bracket_to_dict(b::OpfOptimalityBracket; include_point=false)
+        -> Dict{String,Any}
 
 JSON-ready dictionary of a [`BMOPFTools.OpfOptimalityBracket`](@ref), with the lower
 bound's dictionary under `"bound"`. Unavailable numbers are `nothing` (JSON
-`null`).
+`null`). The witness point has one entry per model variable and is left out
+unless `include_point=true`, which adds it under `"point"`.
 """
-function optimality_bracket_to_dict(b::OpfOptimalityBracket)
-    return _json_safe(Dict{String,Any}(
+function optimality_bracket_to_dict(b::OpfOptimalityBracket; include_point::Bool=false)
+    d = Dict{String,Any}(
         "status" => string(b.status),
         "rigor" => string(b.rigor),
         "lower_bound" => b.lower_bound,
@@ -3129,7 +3147,9 @@ function optimality_bracket_to_dict(b::OpfOptimalityBracket)
                                         "message" => f.message,
                                         "detail" => f.detail) for f in b.findings],
         "runtime" => copy(b.runtime),
-    ))
+    )
+    include_point && (d["point"] = b.point === nothing ? nothing : copy(b.point))
+    return _json_safe(d)
 end
 
 """

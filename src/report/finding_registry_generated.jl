@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "95ed4b9b11f3012810544780cb0319f696b69810b87f6fb212334228bbb333da"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "d7ecd0dda8bb5f6b93f45d1b10b1e8e254b7fbb8d4d4a6a0c6064a5c73bffa1a"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3303,7 +3303,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The witness violated a row and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, pinned variables held, violated inequalities pulled inside by a normalized margin); the projection satisfies every row exactly. The upper bound is the objective of the repaired point. The detail reports the coordinate change, the objective change and the violations before and after.",
+        meaning="With `repair=true`: the witness violated a row and was projected onto the stored rows (Gauss-Newton, minimum-norm steps, pinned variables held, violated inequalities pulled inside by a normalized margin); the projection satisfies every row exactly. The upper bound is the objective of the repaired point, which the result returns in `point`. The detail reports the coordinate change, the objective change and the violations before and after.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3322,6 +3322,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="The objective of an exactly feasible witness lies below the lower bound, by any amount (the gap tolerance applies only to ordered bounds). With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.GLOBAL.INFEASIBILITY_CONTRADICTED" => (
+        severity="ERROR",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The lower bound reported the stored model infeasible, yet the witness satisfies every stored row exactly. With an estimate (`rigor = :estimate`), the infeasibility report is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate` and no gap is reported.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

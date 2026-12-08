@@ -28,11 +28,12 @@ Initial General release candidate. Registration has not yet been requested.
   global?", works through it.
 - `BMOPFTools.assess_opf_global_optimality(ctx; witness)` (#590, experimental,
   not exported) adds an upper bound only from a witness that satisfies every
-  stored row exactly (evaluated in rational arithmetic; a repair projection is
-  tried when the witness violates a row), and reports an
+  stored row exactly (evaluated in rational arithmetic; `repair=true` tries a
+  projection when the witness violates a row), and reports an
   `OpfOptimalityBracket`: `:closed` with a verified lower bound,
-  `:closed_estimate` with an estimate, `:open` otherwise. Normalized residuals
-  are diagnostics only.
+  `:closed_estimate` with an estimate, `:open` otherwise. The result returns
+  the point its upper bound belongs to. Normalized residuals are diagnostics
+  only.
 - The feeder-length boundary check (`operational.feeder_length`) finds,
   for each zone and transformer port, whether the far side holds an
   independent source, in linear time instead of one search per zone. Per-zone

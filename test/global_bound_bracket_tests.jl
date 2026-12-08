@@ -10,9 +10,11 @@ using SparseArrays: nonzeroinds
 
 const _GBB = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 
-# Default feasibility tolerance of BMOPFTools.assess_opf_global_optimality (a normalized
-# violation, the first-order distance to a row's surface in model units).
-const GBB_FEASIBILITY_TOL = 1e-8
+# Normalized violation (the first-order distance to a row's surface in model
+# units) that a solver-style feasibility test would accept: the order of
+# Ipopt's default constraint tolerance. The tests contrast it with exact
+# feasibility; the bracket itself never uses such a tolerance.
+const GBB_NEAR_FEASIBLE = 1e-8
 
 @testset "Global bracket: witness check is exact and scale-invariant" begin
     # min x over 0 ≤ x ≤ 1 with ε·x ≥ ε: optimum 1. At x = 0 the residual is
@@ -102,12 +104,18 @@ end
         @test !b.witness["feasible_exactly"]
         @test b.witness["rows_violated"] > 0
         @test any(f -> f.code == "W.GLOBAL.WITNESS_INFEASIBLE", b.findings)
+        # The repair is opt-in, and the point reported on is the candidate.
+        @test b.witness["repair"] === nothing
+        @test !haskey(b.witness, "feasibility_tolerance")
+        @test b.point == value.(all_variables(opf_model(ctx)))   # a copy of stored values
         g = GBB_GUROBI[file]
         tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
         @test b.lower_bound <= g + tol
         @test abs(b.witness["objective"] - g) <= tol
         d = BMOPFTools.optimality_bracket_to_dict(b)
         @test d["status"] == "open" && d["upper_bound"] === nothing
+        @test !haskey(d, "point")
+        @test BMOPFTools.optimality_bracket_to_dict(b; include_point=true)["point"] == b.point
     end
 end
 
@@ -128,7 +136,7 @@ end
         witness=Dict("xh" => 0.0, "yh" => 0.0), multipliers=:zero, repair=false)
     @test b.upper_bound === nothing
     @test !(b.status in (:closed, :closed_estimate))
-    @test b.witness["max_normalized_violation"] <= GBB_FEASIBILITY_TOL   # tiny, yet infeasible
+    @test b.witness["max_normalized_violation"] <= GBB_NEAR_FEASIBLE   # tiny, yet infeasible
     @test b.witness["rows_violated"] >= 1
 end
 
@@ -176,6 +184,49 @@ end
         @test st == :indeterminate && only(f).code == "E.GLOBAL.CROSSED_BOUNDS"
     end
     @test close(nothing, 1.0)[1] == :open
+    # An exactly feasible witness refutes an infeasibility report, verified or
+    # not: the status is indeterminate and no gap is reported.
+    for rigor in (:verified, :estimate)
+        st, gap, tol, f = _GBB._gb_bracket_close(nothing, 1.0, rigor, :infeasible, 1e-6, 1e-6)
+        @test st == :indeterminate && gap === nothing && tol === nothing
+        @test only(f).code == "E.GLOBAL.INFEASIBILITY_CONTRADICTED"
+        @test only(f).detail["rigor"] == string(rigor)
+    end
+    # Without a witness the infeasibility report stands.
+    st, _, _, f = _GBB._gb_bracket_close(nothing, nothing, :verified, :infeasible, 1e-6, 1e-6)
+    @test st == :infeasible && isempty(f)
+end
+
+@testset "Global bracket: invalid arguments are refused" begin
+    # Tolerances and repair settings outside their documented domains throw
+    # instead of producing a bracket.
+    ctx = _gbb_engine("radial3_vmax.json")
+    for kw in ((; gap_atol=-1.0), (; gap_rtol=NaN), (; gap_atol=Inf),
+               (; repair_margin=-1.0), (; repair_margin=NaN),
+               (; repair_target=0.0), (; repair_target=-1.0), (; repair_target=NaN))
+        @test_throws ArgumentError BMOPFTools.assess_opf_global_optimality(ctx; kw...)
+    end
+    # The removed keyword is not silently accepted.
+    @test_throws MethodError BMOPFTools.assess_opf_global_optimality(ctx;
+        feasibility_tolerance=1e-8)
+end
+
+@testset "Global bracket: a shared variable name is refused in a witness" begin
+    second = Ref{Any}()
+    function hook!(ctx)
+        m = opf_model(ctx)
+        @variable(m, 0 <= d1 <= 1, base_name = "dup_name")
+        @variable(m, 0 <= d2 <= 1, base_name = "dup_name")
+        second[] = d2
+    end
+    ctx = _gbb_engine("radial3_vmax.json"; model_hook! = hook!)
+    @test_throws ArgumentError BMOPFTools.assess_opf_global_optimality(ctx;
+        witness=Dict("dup_name" => 0.5))
+    # Keyed by the variable, the entry is unambiguous.
+    v = second[]
+    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=Dict(v => 0.5))
+    i = findfirst(==(v), all_variables(opf_model(ctx)))
+    @test b.point[i] == 0.5        # the supplied value, stored unchanged
 end
 
 @testset "Global bracket: infeasible witness gives no upper bound" begin
@@ -186,7 +237,7 @@ end
     @test b.status == :open
     @test b.upper_bound === nothing
     f = only(x for x in b.findings if x.code == "W.GLOBAL.WITNESS_INFEASIBLE")
-    @test f.detail["normalized_violation"] > GBB_FEASIBILITY_TOL
+    @test f.detail["normalized_violation"] > GBB_NEAR_FEASIBLE
     @test f.detail["repair_attempted"] == false
     @test b.lower_bound !== nothing      # the lower bound stays available
 end
@@ -210,7 +261,7 @@ end
     snap = _GBB._qcqp_snapshot(m)
     rep = _GBB._gb_repair(snap, [0.0])
     @test rep.success
-    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_FEASIBILITY_TOL
+    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_NEAR_FEASIBLE
 
     # Zero-load network point plus a variable q ∈ [0, 1] supplied at 2: only
     # the q bound is violated, the projection moves q inside its bound and
@@ -228,20 +279,33 @@ end
     w[iq] = 2.0
     b0 = BMOPFTools.assess_opf_global_optimality(ctx; witness=w, repair=false)
     @test b0.upper_bound === nothing
-    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=w)
+    # The repair is opt-in: by default the violating witness is only reported.
+    bd = BMOPFTools.assess_opf_global_optimality(ctx; witness=w)
+    @test bd.upper_bound === nothing && bd.witness["repair"] === nothing
+    @test bd.point == w            # the supplied point, stored unchanged
+    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=w, repair=true)
     @test b.witness["kind"] == "repaired_supplied"
     @test b.witness["feasible_exactly"]
     @test b.witness["repair"]["accepted"]
     @test any(f -> f.code == "I.GLOBAL.WITNESS_REPAIRED", b.findings)
     @test 0 <= b.upper_bound <= 1
-    @test b.lower_bound <= 0 + GBB_FEASIBILITY_TOL
+    # The upper bound is the objective of the returned point, which is the
+    # repaired one: exactly feasible, with q inside its bounds.
+    @test b.point != w
+    wcp = _GBB._qcqp_witness_check(snap, b.point)
+    @test wcp.violations == 0
+    @test wcp.objective == b.upper_bound   # both the same exact value rounded up
+    @test b.point[iq] == b.upper_bound     # the objective is q itself
+    @test b.witness["repair"]["target"] == 1e-10   # the documented default, echoed
+    @test b.lower_bound <= 0 + GBB_NEAR_FEASIBLE
 
     # A perturbed solver candidate: the projection gets close but not exactly
     # feasible, so it is reported and not used.
     ctx = _gbb_engine("radial3_vmax.json")
     pert = (1 + 1e-7) .* value.(all_variables(opf_model(ctx)))
-    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=pert)
+    b = BMOPFTools.assess_opf_global_optimality(ctx; witness=pert, repair=true)
     @test b.upper_bound === nothing
+    @test b.point == pert          # a rejected projection does not replace the witness
     @test b.witness["repair"]["attempted"]
     @test !b.witness["repair"]["accepted"]
     @test b.witness["repair"]["repaired_max_normalized_violation"] <
@@ -266,12 +330,12 @@ end
     w = zeros(2); w[iy] = 1e-3
     wc = _GBB._qcqp_witness_check(snap, w)
     @test wc.max_violation >= 1e-3
-    @test wc.max_violation > GBB_FEASIBILITY_TOL
+    @test wc.max_violation > GBB_NEAR_FEASIBLE
     # The repair keeps the pinned variable exactly at its value and moves y.
     rep = _GBB._gb_repair(snap, w)
     @test rep.success
     @test rep.x[ix] == 0.0          # a fixing row's value, a sentinel
-    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_FEASIBILITY_TOL
+    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_NEAR_FEASIBLE
 end
 
 @testset "Global bracket: partial witness on an unsolved model is refused" begin

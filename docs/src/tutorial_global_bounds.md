@@ -191,7 +191,7 @@ function trap!(c)
 end
 ct = solved(parse_bmopf(CASE); model_hook! = trap!)
 bt = BMOPFTools.assess_opf_global_optimality(ct;
-    witness=Dict("xh" => 0.0, "yh" => 0.0), multipliers=:zero, repair=false)
+    witness=Dict("xh" => 0.0, "yh" => 0.0), multipliers=:zero)
 (status = bt.status, upper_bound = bt.upper_bound,
  normalized_violation = bt.witness["max_normalized_violation"])
 ```

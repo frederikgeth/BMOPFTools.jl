@@ -221,9 +221,12 @@ witness's objective as an upper bound only if **every** row holds exactly.
 A floating-point solver point rarely satisfies equalities exactly, so on real
 OPF models the candidate usually gives no upper bound. Its exactly evaluated
 objective and residuals are then reported as diagnostics, and the bracket is
-`:open`. A witness that violates a row is projected onto the rows by default:
-minimum-norm Gauss–Newton steps, with fixed variables held. The projection is
-used only if it is exactly feasible. Proving that a feasible point exists near
+`:open`. With `repair=true`, a witness that violates a row is projected onto
+the rows: minimum-norm Gauss–Newton steps, with fixed variables held. The
+projection is used only if it is exactly feasible, and its settings
+(`repair_margin`, `repair_target`) never decide acceptance. The result's
+`point` is the point the report is about (the repaired one when a repair was
+accepted), so a reported upper bound can be checked against it. Proving that a feasible point exists near
 the candidate is the planned next milestone: an interval Newton or Krawczyk
 test on the equality system ([ref. 45](references.md#refs)).
 
@@ -238,7 +241,7 @@ accepted.
 | `:closed_estimate` | the same with the lower-bound estimate |
 | `:open` | no upper bound, or a gap above the tolerance |
 | `:infeasible` | the stored model is proved to have no feasible point |
-| `:indeterminate`, `:inapplicable` | as for the lower bound; also for crossed bounds (`E.GLOBAL.CROSSED_BOUNDS`) |
+| `:indeterminate`, `:inapplicable` | as for the lower bound; `:indeterminate` also for crossed bounds (`E.GLOBAL.CROSSED_BOUNDS`) and for an exactly feasible witness of a model reported infeasible (`E.GLOBAL.INFEASIBILITY_CONTRADICTED`) |
 
 ## Reading the result
 
@@ -313,6 +316,7 @@ too large, before anything large is allocated.
 | `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
 | `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
 | `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower bound, by any amount. |
+| `E.GLOBAL.INFEASIBILITY_CONTRADICTED` | An exactly feasible witness exists for a model the lower bound reported infeasible. |
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
 and, for the evidence behind these methods, the records

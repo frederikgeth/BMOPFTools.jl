@@ -104,7 +104,8 @@ function run_case(path, scenario; dense_limit, objective="import", ipopt_tol=1e-
         end
         optimize_opf!(ctx)
     end
-    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit, method=method)
+    br = BMOPFTools.assess_opf_global_optimality(ctx; dense_limit=dense_limit, method=method,
+                                                  repair=true)
     b = br.bound
     return (; b, br, t_nlp, status=string(termination_status(opf_model(ctx))),
             nvar=num_variables(opf_model(ctx)))
