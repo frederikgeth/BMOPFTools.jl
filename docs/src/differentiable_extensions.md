@@ -277,9 +277,12 @@ and the `opf_*_term` constructors. For a squared voltage-magnitude bound
 ``|V|^2 \le v_{max}^2`` the result also carries `limit_sensitivity`, the
 change per volt of ``v_{max}``. A normalized magnitude cone
 ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is dimensionless, so its dual is
-already the same in every mode. Transformer and n-winding rows are not
-supported yet: `opf_dual` raises an `ArgumentError` for them unless you ask for
-`units = :model`; the docstring lists the supported families. The [marginal prices](marginal_prices.md) build on the same
+already the same in every mode; its `limit_sensitivity` is the change per
+ampere or volt-ampere of its rating. Transformer and n-winding rows are
+converted by the base of the side each row is written in. Rows a hook
+registers under its own family have no declared unit: `opf_dual` raises an
+`ArgumentError` for them unless you ask for `units = :model`; the docstring
+lists the supported families. The [marginal prices](marginal_prices.md) build on the same
 conversion of the KCL duals.
 
 Objective contributions can be registered without changing the model objective:

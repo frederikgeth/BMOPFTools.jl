@@ -2681,26 +2681,47 @@ but not for a hand-written objective in model units.
 
 Returns a NamedTuple with fields
 
-- `value` — the sensitivity described above;
+- `value` — the sensitivity described above; a vector, one entry per
+  component, for a zero-radius cap stamped as a vector equality;
 - `unit` — e.g. `"objective_per_A"`; `row_unit` — `:A`, `:V`, `:V2`, `:W`,
-  `:var` or `:dimensionless`;
-- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the owning bus
-  whose base converts the row;
-- `limit_sensitivity`, `limit_unit` — for a squared voltage-magnitude bound
-  ``|\\Delta V|^2 \\gtrless v_{lim}^2``, the sensitivity to the magnitude limit
-  ``v_{lim}`` in objective units per volt, ``2 v_{lim}`` times `value`;
-  `nothing` otherwise.
+  `:var`, `:VA` or `:dimensionless`;
+- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the bus whose base
+  converts the row; for a normalized cone, the bus whose base its limit is in;
+- `limit_sensitivity`, `limit_unit` — the sensitivity to the row's physical
+  limit, `nothing` where a row has none:
+  - for a squared voltage-magnitude bound ``|\\Delta V|^2 \\gtrless v_{lim}^2``,
+    per volt of ``v_{lim}``: ``2 v_{lim}`` times `value`;
+  - for a normalized magnitude cone ``(a/\\text{lim})^2 + (b/\\text{lim})^2 \\le 1``,
+    per ampere, volt-ampere, volt or watt of ``\\text{lim}``: ``2/\\text{lim}``
+    times `value`. Where one limit feeds several cones (both ends of a line,
+    every phase of a transformer rating divided per phase) the sensitivity to
+    that limit is the sum over its cones, scaled by how each cone's limit
+    depends on it.
 
-Supported families: KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source
-voltage rows, line voltage-drop and switch voltage-coupling rows, load power
-rows, source and generator active/reactive power bounds, DC load power, the
-bus voltage-magnitude bounds (in V²) and the voltage unbalance factor row,
-normalized magnitude cones `(a/lim)² + (b/lim)² ≤ 1` (dimensionless, so their
-dual needs no conversion), and bounds on `vr`/`vi` and on line from-side
-currents. Transformer and n-winding rows, zero-radius caps and other families
-raise an `ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their
-raw value. Also
-raises if the model has no objective or the solver returned no duals.
+Supported families:
+
+- KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source voltage rows, line
+  voltage-drop and switch voltage-coupling rows;
+- load power rows, source and generator active/reactive power bounds, the
+  power-link rows of lines, switches, IBRs, transformers and n-winding
+  transformers, and DC load power;
+- every transformer row (voltage, current coupling, neutral balance, current
+  return and pin, galvanic bond, tap reciprocal) of every subtype, and the
+  n-winding ampere-turn and voltage-drop rows. Each is converted by the base
+  of the side its residual is written in, which is not always the side its
+  index names: a centre-tap voltage row labelled by leg is in primary volts,
+  a Yd voltage row labelled by the wye side is in delta-bus volts, and a Yd
+  current-coupling row labelled by the delta side is in wye amperes;
+- the bus voltage-magnitude bounds (in V²) and the voltage unbalance factor
+  row;
+- normalized magnitude cones (current, apparent-power and neutral-voltage
+  limits; dimensionless, so their `value` needs no conversion) and their
+  zero-radius caps;
+- bounds on `vr`/`vi` and on line from-side currents.
+
+Other families, such as rows a hook registers under its own family, raise an
+`ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their raw value.
+Also raises if the model has no objective or the solver returned no duals.
 
 A dual is a local sensitivity. It is unique only when the active constraints
 are linearly independent, and an interior-point solver returns one particular

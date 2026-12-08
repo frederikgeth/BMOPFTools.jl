@@ -1618,9 +1618,10 @@ testsets = [
   "central differences of the SI objective",
   "voltage-magnitude bound: V² row and limit sensitivity",
   "DC rows",
+  "rating sensitivity of a binding transformer limit",
 ]
-observable = "dual of a generator active-power cap, a load's active demand, a DC load's power, and the sensitivity to an active voltage-magnitude cap"
-unit = "objective per W, objective per V"
+observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap and to a binding transformer rating (SI, classic and zone-local)"
+unit = "objective per W, objective per V, objective per VA"
 threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE)"
 origin = "derived"
 claim = "agrees"
@@ -1628,11 +1629,16 @@ execution = "ci"
 
 [[row.evidence]]
 kind = "invariance"
-note = "The same physical dual from SI, classic per-unit, custom (half voltage bases, 200 kVA) and zone-local (1 MVA / 400 kVA) solves of one feeder, whose raw duals differ by up to six orders of magnitude; and minimizing the cost against maximizing its negative, whose sensitivities must differ only in sign. Transformer, n-winding and zero-radius rows have no declared conversion yet and are rejected, so they are not covered."
+note = "The same physical dual from SI, classic per-unit, custom (half voltage bases, 200 kVA) and zone-local (power base changing across each isolating transformer) solves of a Dy feeder and of cases built on every other transformer subtype, whose raw duals differ by up to six orders of magnitude; and minimizing the cost against maximizing its negative, whose sensitivities must differ only in sign."
 
 [[row.evidence.check]]
 test = "test/physical_dual_tests.jl"
-testsets = ["same physical dual in every scaling mode", "DC rows"]
+testsets = [
+  "same physical dual in every scaling mode",
+  "DC rows",
+  "transformer rows of every subtype",
+  "zero-radius cap: a vector dual in amperes",
+]
 observable = "every supported row's physical dual, compared after multiplying by the row's classic per-unit base"
 unit = "objective per unit of the classic base"
 threshold = "1e-4 relative (PDUAL_RTOL_MODE) with an absolute floor of 1e-5 of the objective (PDUAL_ATOL_OBJECTIVE_FRACTION)"
