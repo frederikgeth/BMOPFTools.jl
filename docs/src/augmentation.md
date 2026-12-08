@@ -188,6 +188,69 @@ without reverse-engineering an opaque, pre-cooked benchmark file. To ship the
 manifest with the case, see
 [Serializing the manifest](@ref Serialising-the-manifest).
 
+## [Scenario edits](@id scenario-edits)
+
+`augment_case` fills absent study bounds, and `fix_case` repairs structure.
+Neither changes the operating physics of the case on purpose. Scenario edits do:
+each [`ScenarioEdit`](@ref) is an explicit, opt-in change to the represented
+system, such as a source setpoint. [`apply_scenario`](@ref) applies a list of
+edits, in order, to an independent copy and returns a manifest of every changed
+field; [`preview_scenario`](@ref) returns the same plan without copying or
+changing anything.
+
+```julia
+edits = [SourceVoltageEdit(factor=1.05)]           # +5 % on every source's phase terminals
+preview_scenario(net, edits).entries               # what would change
+high_v, manifest = apply_scenario(net, edits; name="high_v")
+render_manifest(manifest)
+```
+
+The edits follow one contract (issue #135):
+
+- **Selection.** An edit takes explicit ids or a rule such as `:all`. An
+  explicitly selected component that the edit does not support is an
+  `ArgumentError`. A component reached through a rule is skipped instead, and
+  `I.SCENARIO.EXCLUDED` in the manifest's `edit_findings` records why.
+- **Repeat semantics.** A `:target` edit is idempotent. A `:scale` edit multiplies
+  the recorded **baseline**, not the current value, so applying "+5 %" twice gives
+  +5 %. The baseline is kept in `net′["extras"]["scenario_provenance"]` and survives
+  [`write_bmopf`](@ref)/[`parse_bmopf`](@ref); `compound=true` multiplies the
+  current value deliberately.
+- **No silent retuning.** An edit changes only its own fields. Bus voltage
+  declarations and bounds, transformer data, load reference voltages, other
+  sources and per-unit bases keep their values, even when the edited case
+  becomes infeasible.
+- **Sweeps.** [`CaseScenario`](@ref) takes an `edits` vector, so
+  [`run_case_sweep`](@ref) can combine setpoint and demand scenarios.
+
+### Source-voltage setpoints
+
+[`SourceVoltageEdit`](@ref) changes `v_magnitude` of selected voltage sources:
+`mode = :scale` multiplies the phase-terminal magnitudes by `factor`, and
+`mode = :target` sets an explicit per-terminal vector in volts. Phase terminals are
+identified by their resolved role (the case's terminal conventions), so neutral and
+earth entries and every `v_angle` stay as they are. This is the substation-voltage
+knob of conservation-voltage-reduction and hosting-capacity studies
+([ref. 6](@ref augrefs)): for a constant-impedance load the power scales with the
+square of the factor, for a constant-current load linearly, and a constant-power
+load does not respond. Compare the results with your study's service-voltage
+range (for example ANSI C84.1 ranges A and B, or EN 50160's ±10 %); the edit
+does not check or move voltage bounds.
+
+The factor resembles the OpenDSS `Vsource` `pu` property, but it is relative to
+the case's own baseline setpoint, not to a separately declared `basekv`. Editing
+one source in an AC island that has other sources raises
+`W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
+source whose `time_series` scales `v_magnitude` is not supported yet.
+
+```@docs
+ScenarioEdit
+SourceVoltageEdit
+apply_scenario
+preview_scenario
+ScenarioPreview
+```
+
 ## Why augment? — rationale and literature
 
 The approach follows established practice in two adjacent communities.
@@ -271,3 +334,6 @@ are cited at their point of use in the
 5. IEEE Std 1547-2018, *IEEE Standard for Interconnection and Interoperability
    of Distributed Energy Resources with Associated Electric Power Systems
    Interfaces*, IEEE, 2018.
+6. Z. Wang, J. Wang, "Review on implementation and assessment of conservation
+   voltage reduction," *IEEE Transactions on Power Systems* 29(3) (2014)
+   1306–1315.

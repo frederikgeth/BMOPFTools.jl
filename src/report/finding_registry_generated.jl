@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "0ff71dd591092bdda80f4dda345752ad70e14838ca4cfe344849835fc0931189"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "9a76f5586186319529bf6b64e527413d953e072c37d434fa36808f952dc95339"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2764,6 +2764,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="IBR",
         section_title="inverter-based-resource augmentation",
         meaning="Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.SCENARIO.EXCLUDED" => (
+        severity="INFO",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`). An explicitly selected ineligible component is an `ArgumentError` instead.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.SOURCE_REFERENCE_CHANGED" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

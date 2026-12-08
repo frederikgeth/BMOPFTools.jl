@@ -5,7 +5,8 @@ A single field change made by an augmentation pass.
 
 Fields
 ------
-- `component_type` — `:bus`, `:linecode`, `:generator`, `:ibr`, `:load`, or `:transformer`
+- `component_type` — `:bus`, `:linecode`, `:generator`, `:ibr`, `:load`,
+                     `:transformer`, `:voltage_source`, …
 - `component_id`   — the dict key of the modified component
 - `field`          — the field name written (e.g. `"vpn_min"`, `"i_max"`)
 - `old_value`      — previous value (`nothing` if the field was absent)
@@ -34,12 +35,16 @@ Fields
 ------
 - `created_at`      — ISO-8601 timestamp of the augmentation run
 - `recipe`          — the recipe used (`AugmentationRecipe`, `FixRecipe`,
-                      `GeneratorRecipe`, `IBRRecipe`, or `CaseScenario`);
+                      `GeneratorRecipe`, `IBRRecipe`, `CaseScenario`, or the
+                      scenario-edit record written by [`apply_scenario`](@ref));
                       individual changes are captured in `entries`
 - `entries`         — ordered list of [`TransformEntry`](@ref) records
 - `findings_before` — [`benchmark_readiness_check`](@ref) findings on the
                       input case (snapshot)
 - `findings_after`  — findings on the augmented output case
+- `edit_findings`   — Findings raised by the transformation itself, such as
+                      components a scenario-edit selection rule skipped
+                      (`I.SCENARIO.EXCLUDED`); empty for the other passes
 """
 struct TransformationManifest
     created_at      :: String
@@ -47,7 +52,12 @@ struct TransformationManifest
     entries         :: Vector{TransformEntry}
     findings_before :: Vector{Finding}
     findings_after  :: Vector{Finding}
+    edit_findings   :: Vector{Finding}
 end
+
+TransformationManifest(created_at, recipe, entries, findings_before, findings_after) =
+    TransformationManifest(created_at, recipe, entries, findings_before, findings_after,
+                           Finding[])
 
 # ── Serialization helpers ────────────────────────────────────────────────────
 
@@ -84,6 +94,7 @@ function manifest_to_dict(m::TransformationManifest)::Dict{String,Any}
         "entries"         => _entry_to_dict.(m.entries),
         "findings_before" => _finding_to_dict.(m.findings_before),
         "findings_after"  => _finding_to_dict.(m.findings_after),
+        "edit_findings"   => _finding_to_dict.(m.edit_findings),
     )
 end
 
@@ -101,6 +112,10 @@ function render_manifest(m::TransformationManifest; io::IO = stdout)
                 "findings before: $(length(m.findings_before))  " *
                 "after: $(length(m.findings_after))")
     println(io)
+    for f in m.edit_findings
+        println(io, "  [$(f.code)] $(f.message)")
+    end
+    isempty(m.edit_findings) || println(io)
 
     # Group by component_type
     groups = Dict{Symbol,Vector{TransformEntry}}()

@@ -581,6 +581,15 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 | `I.IBR.PLACED` | I | IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio. |
 | `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied. |
 
+## SCENARIO — scenario edits
+
+Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in the manifest's `edit_findings`. A scenario edit deliberately changes the represented physics; these Findings report its selection and side effects, not the feasibility of the result.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`). An explicitly selected ineligible component is an `ArgumentError` instead. |
+| `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
+
 ## BENCH — benchmark readiness
 
 | Code | Sev | Trigger & rationale |

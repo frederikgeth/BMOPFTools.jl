@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "9cad97ec5067d854b260731974c8cd2681fa746b0ea12cdcf300d8061778c73e",
+  "corpus_sha256": "4152bc3fe43b338f71ef9bffdcb76d6bf45368f1d6c6dae2b1c1a515a35be7a2",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "f7bef87782edd5d30722b5e728c42c7b82562789a423e37077645a7cce497bdb"
+      "sha256": "a6f5a239b8e0f504ea359cbc2ede0b869b4e362391167b35e91a86b521715d97"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "0ff71dd591092bdda80f4dda345752ad70e14838ca4cfe344849835fc0931189"
+      "sha256": "9a76f5586186319529bf6b64e527413d953e072c37d434fa36808f952dc95339"
     },
     {
       "path": "docs/src/first_case.md",
@@ -206,7 +206,7 @@
     },
     {
       "path": "docs/src/tutorial_case_development.md",
-      "sha256": "70ad26dc51a1cc60c58706fb484b214c58e194af53c14675a574640c67b9273c"
+      "sha256": "3ecf0e5d7a9bf905731bd5d6bae10bf8012bdc3bb5fc9e1a12718dbadc90a7b2"
     },
     {
       "path": "docs/src/tutorial_custom_formulations.md",
@@ -338,11 +338,11 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "279a37083cf541b922a6d2ff1ffe10d830f03322221950a255f67878214feba5"
+      "sha256": "447933cb366ee6ddcf66443aa3b70fdb4cbe29b5d19043a13f81889f195cc670"
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "5d0d1bce463b8fd62092e149451699a0477a9c2e02a7ab0995f52ea20e04a732"
+      "sha256": "f9356f08a83b66b3a040840ec7b79295d42a365476809ef53406814abc7dbbe7"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "3f13231853a5886ba03f3b3cbf11e6dd50744ced0d4b493240bb1b9974ae23de"
+      "sha256": "c52157728edd41c61fee5136ce249efba8d21c69f874fc367e57db0c70850160"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -578,7 +578,7 @@
     },
     {
       "path": "src/augmentation/manifest.jl",
-      "sha256": "81444d67f18f079e52ce25523f4b4c73c65168022a5845d9796ea749c5acd21e"
+      "sha256": "ad806e98a6396aababa54dae5bbdacc357575d21f16e9b5ad157bbd2a569c860"
     },
     {
       "path": "src/augmentation/recipe.jl",
@@ -586,7 +586,7 @@
     },
     {
       "path": "src/augmentation/scenarios.jl",
-      "sha256": "4e8edab62dd3f15c60acb27393ac62ba305a465f2af7b3d5f04ea3c6a12da028"
+      "sha256": "82cc1c1817578229ea1b3c7f607ae6d81d83487316172825f975e13e478d045d"
     },
     {
       "path": "src/augmentation/thermal.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "261805cc0e72946a0cd8f88901838d0e0ae5885d7b2c850fb6c913176be9b175"
+      "sha256": "4bf6a3acc6f1a4ebb01e1302962bcaf74becbef0678582e18e20dbb66cff37e4"
     },
     {
       "path": "src/report/formatting.jl",

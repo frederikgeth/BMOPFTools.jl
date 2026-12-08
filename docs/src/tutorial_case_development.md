@@ -67,6 +67,17 @@ STATCOMs remain unchanged. Missing availability or unknown selected IDs are erro
 not invitations to invent data. Availability increases do not automatically widen
 hardware or dispatch bounds; inspect those bounds when using factors above one.
 
+A scenario can also change the physics of the case through `edits`, applied after
+the scaling. For example, a low-voltage evening at the substation:
+
+```julia
+CaseScenario(name="evening_low_v", demand_scale=1.4, pv_scale=0.0,
+             edits=[SourceVoltageEdit(factor=0.97)])
+```
+
+See [Scenario edits](@ref scenario-edits) for the available edits and their
+repeat semantics.
+
 For a network with linked time profiles, select the time explicitly:
 
 ```julia
