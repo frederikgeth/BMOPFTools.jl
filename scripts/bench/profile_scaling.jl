@@ -20,7 +20,8 @@
 # results hashes, or both fail with the same error. The findings hash covers
 # the complete serialized Finding records (severity, code, section, component,
 # message and structured detail); the results hash covers every analysis
-# result. Case keys are paths relative to the package directory where
+# result. With the simplify stage, the simplified network (including its
+# ordered `_simplification_log`) is hashed and compared too. Case keys are paths relative to the package directory where
 # possible, so a run from a git worktree compares with one from the checkout.
 #
 # A directory argument is searched for *.json files. Cases are run smallest
@@ -131,7 +132,15 @@ function run_case(name, key, loader, stages)
             end
         end
         "ybus" in stages && ((_, rec["ybus"]) = timed(() -> ybus_passive(net)))
-        "simplify" in stages && ((_, rec["simplify"]) = timed(() -> simplify_network(net)))
+        if "simplify" in stages
+            simplified, rec["simplify"] = timed(() -> simplify_network(net))
+            # The whole simplified network, including the ordered log, minus
+            # the parse timestamp that `parse_bmopf` stamps on files without
+            # `_meta` (it differs between runs by construction).
+            meta = get(simplified, "_meta", nothing)
+            meta isa AbstractDict && delete!(meta, "parsed_at")
+            rec["simplify_hash"] = digest(canonical(simplified))
+        end
         rec["ok"] = true
     catch e
         rec["ok"] = false
@@ -211,6 +220,8 @@ function compare(records, path)
             "DIFFERENT findings"
         elseif r["results_hash"] != b["results_hash"]
             "DIFFERENT results"
+        elseif get(r, "simplify_hash", nothing) != get(b, "simplify_hash", nothing)
+            "DIFFERENT simplify output"
         else
             "identical"
         end

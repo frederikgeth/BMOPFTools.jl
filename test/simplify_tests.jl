@@ -1003,3 +1003,124 @@ end
     @test haskey(net′["bus"], "B")
     @test "GROUNDED_BUS" in _log_codes(net′)
 end
+
+# ── Scaling of the bus-elimination passes ─────────────────────────────────────
+# A chain src — c1 — … — c(n-1) — tail of n equal segments with no devices on
+# the interior buses. Series merging must leave one line whose length is the
+# sum of the segments (n-1 merges); a grounded interior bus splits the chain
+# and is logged once. Dangling-line removal must strip a bare stub completely.
+# Allocation is compared on a doubled chain: the passes used to rebuild the
+# whole connectivity after every edit (quadratic); now they update it in place.
+
+const SIMPLIFY_DOUBLING_ALLOC_BOUND = 2.5   # linear doubling is 2.0; n log n heap work adds a little
+
+function _simplify_chain(n; grounded_at=nothing, source=true)
+    net = Dict{String,Any}("bus" => Dict{String,Any}(), "line" => Dict{String,Any}(),
+        "linecode" => Dict{String,Any}("lc" => Dict{String,Any}("R_series_1_1" => 1e-3, "X_series_1_1" => 1e-3)),
+        "voltage_source" => Dict{String,Any}(), "load" => Dict{String,Any}())
+    names = vcat(["src"], ["c$k" for k in 1:n-1], ["tail"])
+    for b in names
+        net["bus"][b] = Dict{String,Any}("terminal_names" => ["1", "n"])
+    end
+    grounded_at === nothing || (net["bus"]["c$grounded_at"]["perfectly_grounded_terminals"] = ["n"])
+    for k in 1:n
+        net["line"]["s$k"] = Dict{String,Any}("bus_from" => names[k], "bus_to" => names[k+1],
+            "linecode" => "lc", "length" => 10.0,
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"])
+    end
+    if source
+        net["voltage_source"]["vs"] = Dict{String,Any}("bus" => "src", "terminal_map" => ["1", "n"])
+        net["load"]["ld"] = Dict{String,Any}("bus" => "tail", "terminal_map" => ["1", "n"])
+    end
+    net
+end
+
+@testset "bus-elimination passes — long chains, conservation and scaling" begin
+    n = 400
+    merged = merge_series_lines(_simplify_chain(n))
+    @test length(merged["line"]) == 1
+    @test only(values(merged["line"]))["length"] == 10.0 * n
+    @test sort!(collect(keys(merged["bus"]))) == ["src", "tail"]
+    @test count(e -> e["code"] == "LINES_MERGED", merged["_simplification_log"]) == n - 1
+
+    split = merge_series_lines(_simplify_chain(n; grounded_at=150))
+    @test length(split["line"]) == 2
+    @test sort!([l["length"] for l in values(split["line"])]) == [10.0 * 150, 10.0 * (n - 150)]
+    @test count(e -> e["code"] == "GROUNDED_BUS", split["_simplification_log"]) == 1
+
+    stub = remove_dangling_lines(_simplify_chain(n; source=false))
+    @test isempty(stub["line"])
+    @test length(stub["bus"]) == 1          # the last surviving end has no line left
+    @test count(e -> e["code"] == "LINE_REMOVED", stub["_simplification_log"]) == n
+
+    for f in (net -> merge_series_lines(net), net -> remove_dangling_lines(net))
+        small = _simplify_chain(n; source=false); large = _simplify_chain(2n; source=false)
+        f(small); f(large)                   # compile
+        @test (@allocated f(large)) / (@allocated f(small)) <= SIMPLIFY_DOUBLING_ALLOC_BOUND
+    end
+end
+
+# ── Ordered evaluation and high-degree buses ──────────────────────────────────
+
+# Triangle a—m—c plus a direct a—c line whose inline resistance is not a
+# number (parse_bmopf accepts it). When the walk reaches m first, the two good
+# lines merge and the remaining a—c pair is parallel, so the bad matrix is
+# never decoded. When it reaches an end bus first, decoding throws, as it
+# always did. Bus names are picked so that both orders are exercised whatever
+# the Dict's hash order is.
+function _simplify_triangle(a, m, c)
+    l(f, t) = Dict{String,Any}("bus_from" => f, "bus_to" => t, "length" => 10.0, "linecode" => "lc",
+        "terminal_map_from" => ["1"], "terminal_map_to" => ["1"])
+    bad = Dict{String,Any}("bus_from" => a, "bus_to" => c, "length" => 10.0,
+        "terminal_map_from" => ["1"], "terminal_map_to" => ["1"], "R_series_1_1" => "oops", "X_series_1_1" => 0.1)
+    raw = Dict{String,Any}(
+        "bus" => Dict{String,Any}(b => Dict{String,Any}("terminal_names" => ["1"]) for b in (a, m, c)),
+        "linecode" => Dict{String,Any}("lc" => Dict{String,Any}("R_series_1_1" => 1e-3, "X_series_1_1" => 1e-3)),
+        "line" => Dict{String,Any}("good1" => l(a, m), "good2" => l(m, c), "bad" => bad))
+    parse_bmopf(JSON3.write(raw); from_string=true)
+end
+
+@testset "merge_series_lines — candidates evaluated in walk order (malformed inline line)" begin
+    names = [("x$k", "m$k", "y$k") for k in 1:50]
+    nets = [_simplify_triangle(t...) for t in names]
+    mid_first = findfirst(i -> first(keys(nets[i]["bus"])) == names[i][2], eachindex(nets))
+    end_first = findfirst(i -> first(keys(nets[i]["bus"])) != names[i][2], eachindex(nets))
+    @test mid_first !== nothing && end_first !== nothing
+    merged = merge_series_lines(nets[mid_first])
+    @test length(merged["line"]) == 2
+    @test !haskey(merged["bus"], names[mid_first][2])
+    @test any(e -> e["code"] == "PARALLEL_LINES", merged["_simplification_log"])
+    @test only(e for e in merged["_simplification_log"] if e["code"] == "LINES_MERGED")["detail"]["new_length"] == 20.0
+    @test_throws MethodError merge_series_lines(nets[end_first])
+end
+
+# A hub with many arms: stubs for dangling removal, hub—mid—end chains (a
+# load on each end) for series merging. Each edit touches the hub, which used
+# to cost a scan (and, for merging, a sort) of its whole incidence list.
+const SIMPLIFY_HUB_ARMS = 16_000
+const SIMPLIFY_HUB_SECONDS = 10.0   # measured ≈0.3 s; the per-edit hub scan took ≈57 s here
+
+function _simplify_hub(K; series)
+    bus = Dict{String,Any}("hub" => _bus())
+    line = Dict{String,Any}(); load = Dict{String,Any}("lh" => _load("hub"))
+    for k in 1:K
+        if series
+            bus["m$k"] = _bus(); bus["e$k"] = _bus()
+            line["a$k"] = _line("hub", "m$k"; len=1.0); line["b$k"] = _line("m$k", "e$k"; len=2.0)
+            load["le$k"] = _load("e$k")
+        else
+            bus["s$k"] = _bus(); line["a$k"] = _line("hub", "s$k"; len=1.0)
+        end
+    end
+    Dict{String,Any}("bus" => bus, "line" => line, "load" => load, "linecode" => _lc("lc1"))
+end
+
+@testset "bus-elimination passes — high-degree hub" begin
+    merge_series_lines(_simplify_hub(4; series=true)); remove_dangling_lines(_simplify_hub(4; series=false))
+    t = @elapsed merged = merge_series_lines(_simplify_hub(SIMPLIFY_HUB_ARMS; series=true))
+    @test length(merged["line"]) == SIMPLIFY_HUB_ARMS
+    @test all(l -> l["length"] == 3.0 && "hub" in (l["bus_from"], l["bus_to"]), values(merged["line"]))
+    @test t < SIMPLIFY_HUB_SECONDS
+    pruned = remove_dangling_lines(_simplify_hub(SIMPLIFY_HUB_ARMS; series=false))
+    @test isempty(pruned["line"]) && collect(keys(pruned["bus"])) == ["hub"]
+end
