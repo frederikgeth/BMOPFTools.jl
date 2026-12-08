@@ -18,8 +18,10 @@ note documents how BMOPFTools encodes the droop so that the OPF stays smooth,
 exact to a controllable tolerance, and numerically robust — and writes out the
 derivatives and the stable evaluation that the source only summarizes.
 
-The approach follows Mhanna, Geth, Quiertant & Mancarella [1], §II-C.1; the
-smoothing is the Chen–Harker–Kanzow–Smale (CHKS) softplus [2]. Numbered citations
+The approach follows Mhanna, Geth, Quiertant & Mancarella [1], §II-C.1. The
+default smoothing is the softplus of Chen & Mangasarian [9], with the error
+bound of Chen & Harker [2]; a quadratic spline with the same peak error is the
+alternative (§2.2). Numbered citations
 refer to the [references](@ref relu-refs) below. The implementation lives in
 [`control_curves.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/control_curves.jl).
 
@@ -139,6 +141,64 @@ three encodings Gurobi accepts, so see
 [the solver guide](@ref solvers-gurobi)
 before running a control-curve case there.
 
+## 2.2. The quadratic spline
+
+`droop_encoding=:quadratic_spline` replaces each hinge by a quadratic
+transition of half-width $\Delta$ and leaves it exact outside:
+
+```math
+\operatorname{ReLU}^{\Delta}_{\mathrm{spline}}(z) =
+\begin{cases}
+0 & z \le -\Delta,\\
+\dfrac{(z+\Delta)^2}{4\Delta} & |z| < \Delta,\\
+z & z \ge \Delta.
+\end{cases}
+```
+
+This is the quadratic Bézier corner of Mhanna et al. [1, §II-C.2], with control
+points at $\bar x \pm \Delta$. It is also the Moreau envelope of the hinge,
+$\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)$, which is why it is
+convex and lies above the hinge. Its derivatives are
+$\operatorname{clamp}\bigl((z+\Delta)/(2\Delta), 0, 1\bigr)$ and
+$1/(2\Delta)$ inside the band, zero outside: the curve is $C^1$, and its
+second derivative is a step of height $1/(2\Delta)$ instead of a smooth bump.
+
+**The same $\varepsilon$ as softplus.** BMOPFTools sets
+$\Delta = 4\varepsilon\ln 2 \approx 2.77\,\varepsilon$, so the spline's peak
+error $\Delta/4$ equals softplus' $\varepsilon\ln 2$. Switching encodings at
+the same `volt_var_watt_eps` keeps the worst-case accuracy:
+
+| Encoding | Peak error | Error elsewhere | Peak curvature | Smoothness |
+|:--|:--|:--|:--|:--|
+| softplus | $+\varepsilon\ln 2$ at the knot | $\approx \varepsilon e^{-|z|/\varepsilon}$, never zero | $1/(4\varepsilon)$ | $C^\infty$ |
+| quadratic spline | $+\varepsilon\ln 2$ at the knot | **zero** for $|z| \ge 4\varepsilon\ln 2$ | $1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)$ | $C^1$ |
+| swish | $-0.2785\varepsilon$ at $z \approx \pm 1.28\varepsilon$ | $\approx -|z| e^{-|z|/\varepsilon}$ | sign-changing | $C^\infty$ |
+
+What the spline buys:
+
+- **Flats are flat.** A deadband, a saturation limit and the region past the
+  last breakpoint follow the kinked curve exactly; softplus leaks an
+  exponentially small tail into them, swish a signed one.
+- **Gentler curvature** at the same accuracy, about 70 % of softplus' peak.
+- **Exactness in a voltage window.** In a region of monitored voltages that
+  stays clear of every band, the spline *is* the piecewise-linear curve. A
+  model restricted to such a window (for instance a node of a branch and bound
+  on voltages) has exactly affine droop.
+
+What it costs: the second derivative jumps at $\pm\Delta$, so Newton steps
+that cross a band edge see a discontinuous Hessian. In practice Ipopt handles
+this well [1]. The bands of neighboring breakpoints must not overlap,
+$2\Delta$ at most the closest spacing; the build refuses a smoothing that
+violates this. With the default `volt_var_watt_eps = 2e-3` the AS/NZS curves
+have $\Delta \approx 1.3$–$1.4$ V against knot spacings of 7–20 V.
+
+`softplus=:user_defined` registers the spline as an operator with the
+derivatives above; `softplus=:builtin` writes it with native `ifelse`
+expressions for DiffOpt workflows. [`piecewise_linear_value`](@ref) evaluates
+it with `encoding=:quadratic_spline`. Like the other smooth encodings, it is
+a nonlinear row, which the [global lower bound](global_bounds.md) does not
+accept.
+
 ## 3. Closed-form first and second derivatives
 
 Because the operator is a single-argument function, BMOPFTools registers it with
@@ -241,9 +301,10 @@ rebuilding the JuMP graph.
 
 Calls on the same context and `epsilon` share one cached smooth-ReLU operator. This
 keeps large populations of independently controlled devices compact and avoids
-re-registering identical nonlinear functions. The context's `softplus` mode is
-honored automatically, including `softplus=:builtin` for DiffOpt workflows and
-`softplus=:swish` for native-logistic backends.
+re-registering identical nonlinear functions. The context's encoding is
+honored automatically, including `droop_encoding=:quadratic_spline`,
+`softplus=:builtin` for DiffOpt workflows and `softplus=:swish` for
+native-logistic backends.
 The function only returns an expression: callers retain control over equality,
 inequality, current-limit, and topology-realizability constraints.
 
@@ -287,9 +348,10 @@ small enough to stay well inside the $\pm 7.5\,\%$ voltage-accuracy band of real
 IBRs while preserving reliability; in their normalization $\varepsilon\le
 10^{-5}$ was the sweet spot. The default here is deliberately conservative and can
 be tightened per study. The same paper presents a **quadratic Bézier spline** as
-an alternative smoothing with an equivalent $\Delta U$ tolerance; BMOPFTools uses
-softplus by default (`softplus=:user_defined`), which has the cheaper
-gradient/Hessian evaluation, and offers swish as an alternative (§2.1).
+an alternative smoothing with an equivalent $\Delta U$ tolerance. BMOPFTools uses
+softplus by default and offers the spline as `droop_encoding=:quadratic_spline`
+(§2.2), with $\varepsilon$ chosen so that both have the same peak error, and
+swish as a backend-compatibility alternative (§2.1).
 
 ### Parameterized curve points
 

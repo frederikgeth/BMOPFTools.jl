@@ -54,8 +54,8 @@ end
 """Smooth evaluation of a ReLU-sum curve — mirrors the JuMP expression."""
 function curve_value_smooth(baseline::Real, triples, u::Real, ε::Real;
                             encoding::Symbol=:softplus)
-    encoding in (:softplus, :swish) || throw(ArgumentError(
-        "encoding must be :softplus or :swish, got :$encoding"))
+    encoding in (:softplus, :swish, :quadratic_spline) || throw(ArgumentError(
+        "encoding must be :softplus, :swish or :quadratic_spline, got :$encoding"))
     acc = Float64(baseline)
     for (a, x̄) in triples
         acc += a * BMOPFTools._smooth_relu(
@@ -109,6 +109,82 @@ function (op::BuiltinSwish)(x)
 end
 
 """
+    spline_operator(model, ε; name) -> op
+
+Register the quadratic-spline hinge as a JuMP nonlinear operator with analytic
+first and second derivatives. For smoothing `ε` the transition half-width is
+`Δ = 4·ln2·ε` (equal peak error with softplus):
+
+    h(x) = 0 (x ≤ −Δ),  (x + Δ)²/(4Δ) (|x| < Δ),  x (x ≥ Δ)
+    h′(x) = clamp((x + Δ)/(2Δ), 0, 1),  h″(x) = 1/(2Δ) on |x| < Δ, else 0.
+
+The hinge is C¹; its second derivative jumps at ±Δ instead of the Dirac spike
+of the exact kink.
+"""
+function spline_operator(model, ε::Float64; name::Symbol)
+    ε > 0 || throw(ArgumentError("smoothing ε must be > 0, got $ε"))
+    Δ = BMOPFTools._spline_halfwidth(ε)
+    f(x)   = x <= -Δ ? zero(x) : (x >= Δ ? x : (x + Δ)^2 / (4Δ))
+    df(x)  = clamp((x + Δ) / (2Δ), zero(x), one(x))
+    d2f(x) = abs(x) < Δ ? one(x) / (2Δ) : zero(x)
+    return JuMP.add_nonlinear_operator(model, 1, f, df, d2f; name = name)
+end
+
+# Native-operator form of the quadratic-spline hinge for wrappers that reject
+# user-defined operators (DiffOpt): nested `ifelse` over MOI comparison nodes.
+struct BuiltinSpline
+    eps::Float64
+end
+(op::BuiltinSpline)(x::Real) = BMOPFTools._smooth_relu(Float64(x), op.eps, :quadratic_spline)
+function (op::BuiltinSpline)(x)
+    Δ = BMOPFTools._spline_halfwidth(op.eps)
+    # Build the comparison and `ifelse` nodes explicitly: Base comparisons are
+    # not defined on affine JuMP expressions.
+    node(head, args...) = JuMP.GenericNonlinearExpr(head, args...)
+    inner = node(:ifelse, node(:>=, x, Δ), x, node(:^, x + Δ, 2) / (4Δ))
+    return node(:ifelse, node(:<=, x, -Δ), 0.0, inner)
+end
+
+# The internal hinge modes, from the public (droop_encoding, softplus) pair.
+const _HINGE_MODES = (:user_defined, :builtin, :swish, :spline, :spline_builtin)
+
+"""
+    _resolve_droop_encoding(softplus, droop_encoding) -> (hinge_mode, encoding)
+
+`droop_encoding` selects the surrogate (`:softplus`, `:swish`,
+`:quadratic_spline`); `softplus` selects how a registered surrogate is emitted
+(`:user_defined` operator or `:builtin` native expression). `softplus = :swish`
+is accepted as the legacy spelling of `droop_encoding = :swish`.
+"""
+function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
+    softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(
+        "softplus must be :user_defined, :builtin, or :swish, got :$softplus"))
+    droop_encoding in (:softplus, :swish, :quadratic_spline) || throw(ArgumentError(
+        "droop_encoding must be :softplus, :swish or :quadratic_spline, " *
+        "got :$droop_encoding"))
+    if softplus === :swish
+        droop_encoding in (:softplus, :swish) || throw(ArgumentError(
+            "softplus=:swish is the legacy spelling of droop_encoding=:swish " *
+            "and cannot be combined with droop_encoding=:$droop_encoding"))
+        return (:swish, :swish)
+    end
+    droop_encoding === :swish && return (:swish, :swish)
+    droop_encoding === :quadratic_spline &&
+        return (softplus === :builtin ? :spline_builtin : :spline, :quadratic_spline)
+    return (softplus, :softplus)
+end
+
+# The quadratic spline is exact outside its bands only when neighboring bands
+# do not overlap; refuse a curve whose hinges are closer than 2Δ. Live
+# (parameterized) knots are not checked here.
+function _check_hinge_width(mode::Symbol, triples, ε::Float64)
+    mode in (:spline, :spline_builtin) || return nothing
+    all(t -> t[2] isa Real, triples) || return nothing
+    BMOPFTools._check_spline_width([(Float64(a isa Real ? a : 0.0), Float64(x)) for (a, x) in triples], ε)
+    return nothing
+end
+
+"""
     relu_operator_for!(cache, model, ε) -> op
 
 Return a smooth-ReLU operator for smoothing `ε`, registering it on `model` the
@@ -118,13 +194,17 @@ while keeping each registration unique.
 """
 function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
                             mode::Symbol=:user_defined)
-    mode in (:user_defined, :builtin, :swish) || throw(ArgumentError(
-        "softplus must be :user_defined, :builtin, or :swish, got :$mode"))
+    mode in _HINGE_MODES || throw(ArgumentError(
+        "hinge mode must be one of $(join(repr.(_HINGE_MODES), ", ")), got :$mode"))
     haskey(cache, ε) && return cache[ε]
     op = if mode == :builtin
         BuiltinSoftplus(ε)
     elseif mode == :swish
         BuiltinSwish(ε)
+    elseif mode == :spline_builtin
+        BuiltinSpline(ε)
+    elseif mode == :spline
+        spline_operator(model, ε; name=Symbol("op_splineε_$(length(cache) + 1)"))
     else
         try
             relu_operator(model, ε;

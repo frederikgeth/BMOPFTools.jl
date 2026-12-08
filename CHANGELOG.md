@@ -23,6 +23,14 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :quadratic_spline` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf`, `build_opf_model`): Volt-var, Volt-watt and DC
+  droop kinks smoothed by the quadratic spline instead of softplus, identical
+  to the kinked curve outside a band of half-width `4 ln2·ε` and with the same
+  peak error at the same `volt_var_watt_eps`. `softplus = :builtin` emits it
+  with native `ifelse` expressions. `droop_encoding = :swish` is the new
+  spelling of `softplus = :swish`, which remains accepted. Provenance reports
+  the encoding, and the solution check reconstructs a spline volt-watt cap.
 - Global lower bounds (#590): the box also bounds monitored voltage
   magnitudes (`u² = |V_a − V_b|²`) from a matching voltage cap or from the boxes
   of the voltages, so the bound applies to cases with inverter-based resources

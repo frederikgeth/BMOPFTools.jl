@@ -786,6 +786,7 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         register_constraint(Symbol(:ibr_p_, side), cref)
     end
     if vw !== nothing
+        _check_hinge_width(softplus, vw.triples, vw.eps)
         op   = relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
         base = _droop_base(vw, idx, smax, p_max, p_avail_per)
         # Retain live curve coefficients for auditable modeled-cap reporting.
@@ -852,6 +853,7 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         implied || register_constraint(:ibr_power_factor, @constraint(model,
             pf_sign * pf_coeffs[1] * q_expr + pf_coeffs[2] * p_expr == 0))
     elseif vv !== nothing
+        _check_hinge_width(softplus, vv.triples, vv.eps)
         op   = relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         # A FLAT Volt-var curve (all slopes zero) is the constant equality
