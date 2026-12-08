@@ -286,6 +286,7 @@ function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
     while head <= length(queue)
         b = queue[head]; head += 1
         for (nb, owner) in get(graph.adj, b, graph.no_edges)
+            graph.work[] += 1
             owner == xfmr_id && continue
             nb in downstream && continue
             shortcut && nb == from_buses[1] &&
@@ -305,6 +306,7 @@ function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
         append!(picked, get(graph.loads_at, b, graph.no_loads))
     end
     sort!(picked)
+    graph.work[] += length(picked)
     s = 0.0
     for i in picked
         haskey(graph.load_error, i) && throw(graph.load_error[i])
@@ -314,15 +316,24 @@ function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
 end
 
 # Apparent power of every load in the component of `bus`, except loads at
-# `excluded`, summed in the loads' iteration order.
+# `excluded`, summed in the loads' iteration order. Cached per component when
+# `excluded` carries no load (the usual case: a transformer's from bus), and
+# per (component, excluded) otherwise, so repeated shortcuts do not rescan the
+# component. A sum that raises is not cached and raises again on every call,
+# as an uncached scan would.
 function _component_load(graph, bus::String, excluded::String)::Float64
+    c = graph.component_of[bus]
+    key = haskey(graph.loads_at, excluded) ? (c, excluded) : (c, nothing)
+    cached = get(graph.component_sums, key, nothing)
+    cached === nothing || return cached
     s = 0.0
-    for i in graph.component_loads[graph.component_of[bus]]
+    for i in graph.component_loads[c]
+        graph.work[] += 1
         graph.load_bus[i] == excluded && continue
         haskey(graph.load_error, i) && throw(graph.load_error[i])
         s += graph.load_s[i]
     end
-    s
+    graph.component_sums[key] = s
 end
 
 # Bus adjacency over lines, closed switches and every transformer, built once
@@ -409,5 +420,8 @@ function _downstream_graph(net::Dict{String,Any})
         c > 0 && push!(component_loads[c], i)
     end
     (; adj, owner_pairs, loads_at, load_s, load_bus, load_error,
-       component_of, component_loads, no_edges=Edge[], no_loads=Int[])
+       component_of, component_loads,
+       component_sums=Dict{Tuple{Int,Union{Nothing,String}},Float64}(),
+       work=Ref(0),   # edges examined plus loads summed, for the scaling test
+       no_edges=Edge[], no_loads=Int[])
 end

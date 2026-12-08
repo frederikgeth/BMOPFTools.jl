@@ -14,8 +14,7 @@ function _source_phase_preservation(net,subtype,xf)
 end
 
 function _source_phase_preservation_scan(net,subtype,xf)
-    sources=get(get(get(net,"_meta",Dict()),"powerio_source_semantics",Dict()),
-        "transformer_phase_relations",Any[])
+    sources=_source_phase_records(net)
     for (id,target) in get(get(net,"transformer",Dict()),subtype,Dict())
         target === xf || continue
         for source in sources
@@ -25,12 +24,23 @@ function _source_phase_preservation_scan(net,subtype,xf)
     nothing
 end
 
+# Source phase-relation records that can be matched: objects in the
+# `_meta.powerio_source_semantics.transformer_phase_relations` array. Anything
+# else (a malformed record, a non-array list, missing metadata) matches no
+# transformer. The indexed lookup inside `analyze` and the direct scan share
+# this, so a malformed record has the same effect on both paths.
+function _source_phase_records(net)
+    meta=get(net,"_meta",nothing)
+    semantics=meta isa AbstractDict ? get(meta,"powerio_source_semantics",nothing) : nothing
+    sources=semantics isa AbstractDict ? get(semantics,"transformer_phase_relations",nothing) : nothing
+    sources isa AbstractVector || return AbstractDict[]
+    AbstractDict[source for source in sources if source isa AbstractDict]
+end
+
 # Transformer object => ids per subtype, and the first relation for each scope.
 function _source_phase_index(net)
-    sources=get(get(get(net,"_meta",Dict()),"powerio_source_semantics",Dict()),
-        "transformer_phase_relations",Any[])
     by_scope=Dict{Any,Any}()
-    for source in sources
+    for source in _source_phase_records(net)
         get!(by_scope,get(source,"scope",nothing),source)
     end
     ids=Dict{String,IdDict{Any,Vector{String}}}()

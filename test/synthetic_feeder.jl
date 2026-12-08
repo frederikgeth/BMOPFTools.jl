@@ -7,12 +7,16 @@
 # `delta_wye_every`-th one is a three-phase delta-wye unit. Buses carry WGS84
 # coordinates so the spatial pass runs too.
 #
+# With `parallel=true` every single-phase transformer gets an identical twin
+# (id suffixed "b") on the same buses, so each has a parallel supply path:
+# the case that exercises the downstream-load shortcut.
+#
 # Size: n_transformers * (lv_buses + 1) + 1 buses, so doubling
 # `n_transformers` doubles every component count. That is what the scaling
 # guard in `profiler_scaling_tests.jl` relies on.
 
 function synthetic_feeder(n_transformers::Integer; lv_buses::Integer=4,
-                          delta_wye_every::Integer=10)
+                          delta_wye_every::Integer=10, parallel::Bool=false)
     n_transformers >= 1 || throw(ArgumentError("n_transformers must be at least 1"))
     lv_buses >= 1 || throw(ArgumentError("lv_buses must be at least 1"))
     phases = ["1", "2", "3"]
@@ -66,6 +70,7 @@ function synthetic_feeder(n_transformers::Integer; lv_buses::Integer=4,
                 "terminal_map_from" => [ph, "4"], "terminal_map_to" => ["1", "4"],
                 "v_nom_from" => 11000.0 / sqrt(3), "v_nom_to" => 230.0, "s_rating" => 25_000.0,
                 "r_series_from" => 2.0, "r_series_to" => 0.0, "x_series_from" => 6.0, "x_series_to" => 0.0)
+            parallel && (single["sp$(k)b"] = deepcopy(single["sp$k"]))
         end
     end
 

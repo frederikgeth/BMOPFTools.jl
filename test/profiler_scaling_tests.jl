@@ -7,13 +7,13 @@
 # instead of wall time because it is deterministic enough for CI.
 #
 # A pass whose work is linear in the network allocates about twice as much on
-# the doubled case. LINEAR_DOUBLING_ALLOC_BOUND leaves room above 2.0 for
+# the doubled case, and does about twice the work. LINEAR_DOUBLING_BOUND leaves room above 2.0 for
 # n log n sorting and dictionary growth; a pass that is quadratic in network
 # size measures 3 or more at these sizes (n = 200 transformers, ~1000 buses).
 
 include("synthetic_feeder.jl")
 
-const LINEAR_DOUBLING_ALLOC_BOUND = 2.5
+const LINEAR_DOUBLING_BOUND = 2.5
 const SCALING_BASE_TRANSFORMERS = 200
 
 # Passes still known to be superlinear. Each entry is a `@test_broken`; when a
@@ -57,10 +57,33 @@ end
     for name in sort!(collect(keys(a)))
         ratio = b[name] / max(a[name], 1)
         if name in KNOWN_SUPERLINEAR_PASSES
-            @test_broken ratio <= LINEAR_DOUBLING_ALLOC_BOUND
+            @test_broken ratio <= LINEAR_DOUBLING_BOUND
         else
-            @test ratio <= LINEAR_DOUBLING_ALLOC_BOUND
+            @test ratio <= LINEAR_DOUBLING_BOUND
         end
+    end
+end
+
+# Downstream-load work (edges examined plus loads summed) over every
+# transformer, as operational and domain_rules call it. Wall time can grow
+# quadratically while allocation stays linear (a rescan that allocates
+# nothing), so this counts the work itself.
+function _downstream_work(net)
+    working = BMOPFTools._with_materialized_roles(net)
+    BMOPFTools._with_analysis_memo() do
+        BMOPFTools.operational_analysis(working, BMOPFTools.Finding[]; config=BMOPFTools._DEFAULT_CONFIG)
+        BMOPFTools.domain_rules_check(working, BMOPFTools.Finding[])
+        graph = BMOPFTools._memoized(() -> error("downstream graph was not built"),
+            :downstream_graph, working)
+        graph.work[]
+    end
+end
+
+@testset "Downstream-load work scales linearly" begin
+    for parallel in (false, true)
+        small = BMOPFTools._normalize_bmopf!(synthetic_feeder(SCALING_BASE_TRANSFORMERS; parallel))
+        large = BMOPFTools._normalize_bmopf!(synthetic_feeder(2 * SCALING_BASE_TRANSFORMERS; parallel))
+        @test _downstream_work(large) / _downstream_work(small) <= LINEAR_DOUBLING_BOUND
     end
 end
 
@@ -121,5 +144,28 @@ end
         s1, parallel1 = BMOPFTools._downstream_load(working, "sp1", ["mv1"], ["lv1_0"])
         @test !parallel1
         @test s1 ≈ 4 * per_load rtol=RTOL_IDENTITY
+    end
+end
+
+@testset "Source phase index and direct scan treat malformed records alike" begin
+    net = BMOPFTools._normalize_bmopf!(synthetic_feeder(10))
+    id = only(keys(net["transformer"]["delta_wye"]))
+    xf = net["transformer"]["delta_wye"][id]
+    match = Dict{String,Any}("scope" => "transformer:$id", "leadlag" => "lag")
+    relations(list) = (net["_meta"]["powerio_source_semantics"] =
+        Dict{String,Any}("transformer_phase_relations" => list))
+    inside(net) = analyze(net).results[:inventory]["transformer"]["phase_relations"]["delta_wye"][id]["source_preservation"]
+    outside(net) = BMOPFTools.transformer_phase_relation(net, "delta_wye", xf)["source_preservation"]
+    # A malformed record before or after the match is skipped on both paths.
+    for list in (Any[match, nothing], Any[nothing, match], Any[42, "x", match])
+        relations(list)
+        @test inside(net) == match
+        @test outside(net) == match
+    end
+    # A malformed list, or no matching record, matches nothing on both paths.
+    for list in (Dict("not" => "an array"), Any[nothing], Any[Dict{String,Any}("scope" => "transformer:other")])
+        relations(list)
+        @test inside(net) === outside(net)
+        @test BMOPFTools._source_phase_preservation(net, "delta_wye", xf) === nothing
     end
 end

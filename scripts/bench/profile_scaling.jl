@@ -8,8 +8,20 @@
 #
 #     julia --project=. --startup-file=no scripts/bench/profile_scaling.jl \
 #         [--out results.jsonl] [--stages analyze,render,ybus,simplify] \
-#         [--synthetic 100,200,400] [--allow-unrecognized-schema] \
-#         [--compare baseline.jsonl] [CASE_OR_DIR ...]
+#         [--synthetic 100,200,400] [--synthetic-parallel 1000,2000] \
+#         [--allow-unrecognized-schema] [--compare baseline.jsonl] [CASE_OR_DIR ...]
+#
+# --synthetic-parallel uses the generator's `parallel=true` variant (every
+# single-phase transformer has a twin on the same buses), which exercises the
+# downstream-load path for transformers with a parallel supply path.
+#
+# --compare passes only when the two runs cover exactly the same cases and
+# every case has the same outcome: both succeed with equal findings and
+# results hashes, or both fail with the same error. The findings hash covers
+# the complete serialized Finding records (severity, code, section, component,
+# message and structured detail); the results hash covers every analysis
+# result. Case keys are paths relative to the package directory where
+# possible, so a run from a git worktree compares with one from the checkout.
 #
 # A directory argument is searched for *.json files. Cases are run smallest
 # first so a slow case does not hide the faster ones. --allow-unrecognized-schema
@@ -26,7 +38,8 @@ include(joinpath(pkgdir(BMOPFTools), "test", "synthetic_feeder.jl"))
 
 function parse_args(args)
     opts = Dict{String,Any}("out" => nothing, "stages" => Set(["analyze"]),
-        "synthetic" => Int[], "allow_schema" => false, "compare" => nothing, "cases" => String[])
+        "synthetic" => Int[], "synthetic_parallel" => Int[], "allow_schema" => false,
+        "compare" => nothing, "cases" => String[])
     i = 1
     while i <= length(args)
         a = args[i]
@@ -36,6 +49,8 @@ function parse_args(args)
             opts["stages"] = Set(split(args[i += 1], ","))
         elseif a == "--synthetic"
             opts["synthetic"] = parse.(Int, split(args[i += 1], ","))
+        elseif a == "--synthetic-parallel"
+            opts["synthetic_parallel"] = parse.(Int, split(args[i += 1], ","))
         elseif a == "--allow-unrecognized-schema"
             opts["allow_schema"] = true
         elseif a == "--compare"
@@ -68,7 +83,16 @@ canonical(x) = JSON3.write(string(x))
 # (each block's alias check hashes the whole string), which stalls on a
 # multi-megabyte results dict.
 digest(s) = bytes2hex(sha256(Vector{UInt8}(s)))[1:16]
-finding_key(f) = (string(f.severity), f.code, string(f.component_type), string(f.component_id))
+# The complete serialized record, as render_json writes it.
+finding_record(f) = canonical(B._finding_to_json(f))
+
+# Stable identity for a case across checkouts: relative to the package
+# directory when the file is inside it, the resolved absolute path otherwise.
+function case_key(path)
+    full = realpath(path)
+    rel = relpath(full, realpath(pkgdir(BMOPFTools)))
+    startswith(rel, "..") ? full : rel
+end
 
 function load_case(path, allow_schema)
     try
@@ -87,8 +111,8 @@ function timed(f)
     s.value, Dict("s" => s.time, "gb" => s.bytes / 1e9)
 end
 
-function run_case(name, loader, stages)
-    rec = Dict{String,Any}("case" => name, "started" => string(now()))
+function run_case(name, key, loader, stages)
+    rec = Dict{String,Any}("case" => name, "case_key" => key, "started" => string(now()))
     try
         (net, stripped), rec["parse"] = timed(loader)
         stripped && (rec["schema_stripped"] = true)
@@ -96,9 +120,9 @@ function run_case(name, loader, stages)
         rec["n_transformer"] = sum((length(v) for v in values(get(net, "transformer", Dict())) if v isa AbstractDict); init=0)
         if "analyze" in stages
             report, rec["analyze"] = timed(() -> analyze(net))
-            keys_ = sort!([finding_key(f) for f in report.findings])
-            rec["n_findings"] = length(keys_)
-            rec["findings_hash"] = digest(canonical(keys_))
+            records = sort!([finding_record(f) for f in report.findings])
+            rec["n_findings"] = length(records)
+            rec["findings_hash"] = digest("[" * join(records, ",") * "]")
             results = Dict(string(k) => v for (k, v) in report.results)
             rec["results_hash"] = digest(canonical(results))
             if "render" in stages
@@ -131,32 +155,71 @@ function main(args)
     opts = parse_args(args)
     stages = opts["stages"]
     # Compile on a small synthetic case so the first real case is not charged for it.
-    run_case("warmup", () -> (B._normalize_bmopf!(synthetic_feeder(5)), false), stages)
+    run_case("warmup", "warmup", () -> (B._normalize_bmopf!(synthetic_feeder(5)), false), stages)
+    opts["compare"] === nothing || "analyze" in stages ||
+        error("--compare needs the analyze stage (it compares findings and results)")
     println(rpad("case", 41), lpad("buses", 7), lpad("xfmr", 6), lpad("parse", 7), lpad("analyze", 8),
         lpad("GB", 8), lpad("json", 7), lpad("simplify", 8), lpad("ybus", 7), "  findings/results hash")
     records = Dict{String,Any}[]
-    jobs = vcat([("synthetic_$n", () -> (B._normalize_bmopf!(synthetic_feeder(n)), false)) for n in opts["synthetic"]],
-        [(c, () -> load_case(c, opts["allow_schema"])) for c in opts["cases"]])
-    for (name, loader) in jobs
-        r = run_case(name, loader, stages)
+    jobs = vcat(
+        [("synthetic_$n", "synthetic_$n", () -> (B._normalize_bmopf!(synthetic_feeder(n)), false))
+            for n in opts["synthetic"]],
+        [("synthetic_parallel_$n", "synthetic_parallel_$n",
+            () -> (B._normalize_bmopf!(synthetic_feeder(n; parallel=true)), false))
+            for n in opts["synthetic_parallel"]],
+        [(c, case_key(c), () -> load_case(c, opts["allow_schema"])) for c in opts["cases"]])
+    for (name, key, loader) in jobs
+        r = run_case(name, key, loader, stages)
         push!(records, r)
         print_row(stdout, r)
         opts["out"] === nothing || open(io -> println(io, JSON3.write(r)), opts["out"], "a")
     end
-    if opts["compare"] !== nothing
-        base = Dict(r["case"] => r for r in (JSON3.read(l, Dict{String,Any}) for l in eachline(opts["compare"])))
-        mismatches = 0
-        println("\ncomparison against ", opts["compare"])
-        for r in records
-            b = get(base, r["case"], nothing)
-            b === nothing && continue
-            same = all(get(r, k, nothing) == get(b, k, nothing) for k in ("findings_hash", "results_hash"))
-            same || (mismatches += 1)
-            speed = haskey(r, "analyze") && haskey(b, "analyze") ? b["analyze"]["s"] / r["analyze"]["s"] : NaN
-            println(rpad(first(r["case"], 40), 41), same ? "identical" : "DIFFERENT", "  analyze speedup ×", round(speed, digits=2))
-        end
-        mismatches == 0 || exit(1)
+    opts["compare"] === nothing || compare(records, opts["compare"])
+end
+
+# Exit 1 unless both runs cover the same cases with the same outcomes.
+function compare(records, path)
+    base = Dict{String,Any}()
+    for l in eachline(path)
+        b = JSON3.read(l, Dict{String,Any})
+        haskey(b, "case_key") || error("$path has no case_key fields; rerun the baseline with this script")
+        base[b["case_key"]] = b
     end
+    current = Dict(r["case_key"] => r for r in records)
+    println("\ncomparison against ", path)
+    failures = 0
+    for (label, keys_) in (("missing from this run", setdiff(keys(base), keys(current))),
+                           ("not in the baseline", setdiff(keys(current), keys(base))))
+        for k in sort!(collect(keys_))
+            println(rpad(first(k, 60), 61), "COVERAGE: ", label)
+            failures += 1
+        end
+    end
+    isempty(current) && (println("no cases compared"); failures += 1)
+    hashed(r) = get(r, "findings_hash", nothing) !== nothing && get(r, "results_hash", nothing) !== nothing
+    for k in sort!(collect(intersect(keys(base), keys(current))))
+        r, b = current[k], base[k]
+        verdict = if r["ok"] != b["ok"]
+            "DIFFERENT outcome (ok=$(r["ok"]) vs baseline ok=$(b["ok"]))"
+        elseif !r["ok"]
+            get(r, "error", nothing) == get(b, "error", nothing) ? "identical failure" : "DIFFERENT error"
+        elseif !(hashed(r) && hashed(b))
+            "NOT COMPARABLE (missing hashes)"
+        elseif get(r, "schema_stripped", false) != get(b, "schema_stripped", false)
+            "NOT COMPARABLE (schema handling differs)"
+        elseif r["findings_hash"] != b["findings_hash"]
+            "DIFFERENT findings"
+        elseif r["results_hash"] != b["results_hash"]
+            "DIFFERENT results"
+        else
+            "identical"
+        end
+        startswith(verdict, "identical") || (failures += 1)
+        speed = haskey(r, "analyze") && haskey(b, "analyze") ? b["analyze"]["s"] / r["analyze"]["s"] : NaN
+        println(rpad(first(k, 60), 61), verdict, isnan(speed) ? "" : "  analyze speedup ×$(round(speed, digits=2))")
+    end
+    println(failures == 0 ? "all $(length(current)) cases identical" : "$failures comparison failure(s)")
+    failures == 0 || exit(1)
 end
 
 main(ARGS)
