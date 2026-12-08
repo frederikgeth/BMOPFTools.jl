@@ -112,16 +112,24 @@ authored terminal reference (hundreds of thousands on a large feeder), so the
 result carries counts by reference status and component type plus up to
 `witness_limit` example rows, problem statuses first and then by path. Pass
 `ledger=true` to include every row under `usage` as well.
+
+`usage` is sorted by path (as `_terminal_usage_inventory` returns it), so one
+pass keeps at most `witness_limit` rows per priority rank, in path order, and
+the witnesses are the first `witness_limit` of those taken rank by rank.
 """
 function _terminal_usage_report(usage; ledger::Bool=false, witness_limit::Int=20)
     by_status = Dict{String,Int}(); by_type = Dict{String,Int}()
+    n_ranks = length(_USAGE_WITNESS_PRIORITY) + 1   # last rank: any other status
+    kept = [Dict{String,Any}[] for _ in 1:n_ranks]
     for u in usage
-        by_status[u["reference_status"]] = get(by_status, u["reference_status"], 0) + 1
+        status = u["reference_status"]
+        by_status[status] = get(by_status, status, 0) + 1
         by_type[u["component_type"]] = get(by_type, u["component_type"], 0) + 1
+        witness_limit == 0 && continue
+        rank = something(findfirst(==(status), _USAGE_WITNESS_PRIORITY), n_ranks)
+        length(kept[rank]) < witness_limit && push!(kept[rank], u)
     end
-    rank(u) = something(findfirst(==(u["reference_status"]), _USAGE_WITNESS_PRIORITY),
-        length(_USAGE_WITNESS_PRIORITY) + 1)
-    ordered = sort(usage; by=u -> (rank(u), u["path"]))
+    ordered = reduce(vcat, kept; init=Dict{String,Any}[])
     out = Dict{String,Any}(
         "usage_summary" => Dict{String,Any}("n_references" => length(usage),
             "by_reference_status" => by_status, "by_component_type" => by_type),
@@ -264,10 +272,19 @@ function _check_terminal_conventions(net, findings, n_checks;
     result["unclassified_labels"] = labels
     if !isempty(labels)
         bus_ids = sort!(unique([u["bus"] for u in missing]))
+        # A widely used label left out of the declaration affects most of the
+        # case, so the transported evidence is capped like the result unless
+        # the full ledger was requested. `usage` stays in path order.
+        cap(rows) = ledger ? rows : rows[1:min(end, witness_limit)]
         push!(findings,Finding(WARNING,"W.CONV.TERMINAL_UNCLASSIFIED",:domain_rules,:bus,
             length(bus_ids)==1 ? only(bus_ids) : nothing,
             "Existing AC terminals are in none of the declared role lists; legacy consumers treat them as phases.",
-            Dict{String,Any}("labels"=>labels,"buses"=>bus_ids,"usage"=>missing)))
+            Dict{String,Any}("labels"=>labels,
+                "buses"=>cap(bus_ids),"n_buses"=>length(bus_ids),
+                "buses_truncated"=>length(cap(bus_ids)) < length(bus_ids),
+                "usage"=>cap(missing),"n_usage"=>length(missing),
+                "usage_truncated"=>length(cap(missing)) < length(missing),
+                "witness_limit"=>ledger ? nothing : witness_limit)))
     end
     if isempty(inventory.unassessed_paths)
         used = Set(u["label"] for u in inventory.usage)

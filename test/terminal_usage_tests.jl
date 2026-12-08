@@ -347,4 +347,34 @@ _tu_winding(net) = net["transformer"]["n_winding"]["t"]["windings"][1]
         @test occursin("\n  \"", pretty)
         @test JSON3.read(compact, Dict{String,Any})["results"] == JSON3.read(pretty, Dict{String,Any})["results"]
     end
+
+    @testset "unclassified-terminal evidence is capped unless the ledger is requested" begin
+        # Leave the widely used phase label "a" out of the declaration: every bus
+        # terminal named "a" and every map that references it becomes evidence.
+        net = _tu_net()
+        filter!(!=("a"), net["terminal_conventions"]["phase"])
+        full, ffull = _tu_check(net)                       # ledger=true
+        f = only(_tu_code(ffull, "W.CONV.TERMINAL_UNCLASSIFIED"))
+        n_usage = length(f.detail["usage"]); n_buses = length(f.detail["buses"])
+        @test n_usage >= 3 && n_buses >= 2
+        @test f.detail["n_usage"] == n_usage && !f.detail["usage_truncated"]
+        @test f.detail["witness_limit"] === nothing
+        for limit in (0, 1)
+            fs = Finding[]
+            BMOPFTools._check_terminal_conventions(net, fs, Ref(0); witness_limit=limit)
+            g = only(_tu_code(fs, "W.CONV.TERMINAL_UNCLASSIFIED"))
+            @test g.detail["n_usage"] == n_usage && g.detail["n_buses"] == n_buses
+            @test g.detail["usage"] == f.detail["usage"][1:limit]     # path order kept
+            @test g.detail["buses"] == f.detail["buses"][1:limit]
+            @test g.detail["usage_truncated"] && g.detail["buses_truncated"]
+            @test g.detail["witness_limit"] == limit
+            @test g.detail["labels"] == f.detail["labels"]
+            @test (g.code, g.severity, g.component_id) == (f.code, f.severity, f.component_id)
+        end
+        # The public default caps at the configured limit without truncating here.
+        _, fs = _tu_check(net; public=true)
+        g = only(_tu_code(fs, "W.CONV.TERMINAL_UNCLASSIFIED"))
+        @test g.detail["usage"] == f.detail["usage"] && !g.detail["usage_truncated"]
+        @test g.detail["witness_limit"] == 20
+    end
 end
