@@ -34,11 +34,6 @@ _gamma(k) = k * eps() / (1 - k * eps())
 # side −Inf, or lower > upper): each proves the model infeasible.
 _gb_impossible_rows(snap) = [r.id for r in snap.refusals if r.reason == :impossible_bounds]
 
-# Absolute error a rounded product or quotient can add through underflow
-# (the smallest subnormal): fl(a∘b) = (a∘b)(1 + δ) + η with |η| ≤ _ETA. A
-# term that underflows to zero would otherwise get no allowance at all.
-const _ETA = nextfloat(0.0)
-
 # Sign-projected multiplier and the selected side of one dualized row.
 function _gb_side(r::_QcqpRow, y::Float64)
     if y > 0
@@ -79,6 +74,10 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     snap.primal === nothing && return out(:indeterminate,
         "no candidate point: the model has no primal values (not solved, or modified after the solve)")
     x = snap.primal
+    nonfin = count(!isfinite, x)
+    nonfin == 0 || return out(:indeterminate,
+        "the candidate has $nonfin non-finite coordinates";
+        diagnostics=Dict{String,Any}("nonfinite_candidate" => nonfin))
     n = length(x)
     fobj = snap.objective
     fstar = _candidate_objective_up(fobj, x)
@@ -287,6 +286,8 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     gerr = qerr + Herr * ax0 + _gamma(nnzrow + 2) * (abs.(H) * ax0 + abs.(qL)) .+
            (nnzrow + 2) * _ETA
     L0 = cL + LinearAlgebra.dot(qL, x0) + 0.5 * LinearAlgebra.dot(x0, Hx0)
+    # The same Lagrangian at the candidate itself (diagnostic).
+    Lx = cL + LinearAlgebra.dot(qL, x) + 0.5 * LinearAlgebra.dot(x, H * x)
     L0err = cerr + LinearAlgebra.dot(qerr, ax0) + 0.5 * LinearAlgebra.dot(ax0, Herr * ax0) +
             _gamma(n + nnzrow + 3) * (abs(cL) + LinearAlgebra.dot(abs.(qL), ax0) +
                                       0.5 * LinearAlgebra.dot(ax0, abs.(H) * ax0)) +
@@ -375,7 +376,12 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         "anchor_rounding" => L0err,
         "reduced_gradient_and_curvature" => -reduced,
         "affine_elimination" => affine_err,
-        "complementarity" => fstar - L0,
+        # f(x) − L(x) at the solver's candidate x: the multipliers times the
+        # row residuals there (complementarity, and infeasibility of dualized
+        # rows). L(x) − L(x₀) is what moving the anchor onto the affine
+        # equalities changed; it is not a property of the multipliers.
+        "complementarity" => fstar - Lx,
+        "anchor_projection" => Lx - L0,
     )
     parts = (L0, -L0err, reduced, -affine_err)
     if !all(isfinite, parts) || !isfinite(λc)
@@ -467,11 +473,14 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
                 Dict{String,Any}("refusals" => res.diagnostics["refusals"])))
     elseif res.status == :indeterminate
         code = haskey(res.diagnostics, "unboxed_nonbasic") ? "W.GLOBAL.UNBOXED_COORDINATE" :
-               snap.primal === nothing ? "W.GLOBAL.NO_CANDIDATE" :
+               (snap.primal === nothing || haskey(res.diagnostics, "nonfinite_candidate")) ?
+                   "W.GLOBAL.NO_CANDIDATE" :
                get(res.diagnostics, "nonfinite_bound", false) ? "W.GLOBAL.BOUND_NOT_FINITE" :
                "W.GLOBAL.BASIS_UNVERIFIED"
         detail = haskey(res.diagnostics, "unboxed_nonbasic") ?
             Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) :
+            haskey(res.diagnostics, "nonfinite_candidate") ?
+            Dict{String,Any}("nonfinite_coordinates" => res.diagnostics["nonfinite_candidate"]) :
             haskey(res.diagnostics, "terms") ?
             Dict{String,Any}("terms" => res.diagnostics["terms"]) : nothing
         push!(findings, _gb_finding(BMOPFTools.WARNING, code,
@@ -512,7 +521,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     fstar = res.candidate_objective
     # Exact difference of the two reported numbers, rounded up.
     gap = (lb === nothing || fstar === nothing || !isfinite(lb) || !isfinite(fstar)) ? nothing :
-          Float64(Rational{BigInt}(fstar) - Rational{BigInt}(lb), RoundUp)
+          _float_up(Rational{BigInt}(fstar) - Rational{BigInt}(lb))
     rel = gap === nothing || fstar == 0 ? nothing : gap / abs(fstar)
     provenance = merge(copy(snap.provenance), Dict{String,Any}(
         "per_unit" => ctx.bases !== nothing,

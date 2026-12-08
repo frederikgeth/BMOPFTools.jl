@@ -2849,8 +2849,12 @@ solve.
 - `min_reduced_eigenvalue` — smallest eigenvalue of the Lagrangian Hessian on
   the affine feasible directions. Clearly negative values explain a loose
   bound.
-- `terms` — the margins that separate the bound from the Lagrangian at the
-  candidate, in objective units.
+- `terms` — the margins that separate the bound from the candidate's
+  objective, in objective units. `"complementarity"` is `f(x) − L(x)` at the
+  solver's candidate (the multipliers times the row residuals there);
+  `"anchor_projection"` is what moving the anchor from the candidate onto the
+  affine equalities changed in the Lagrangian, which reflects the candidate's
+  equality residuals, not the multipliers.
 - `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
   normalized row violation of the candidate and, with negative curvature, the
   variables that dominate the most negative direction
