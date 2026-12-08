@@ -137,6 +137,9 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     end
     add_poly!(fobj, 1.0, 0.0)
     nd = 0; nneg = 0
+    # Σ yᵢ(gᵢ(x) − bᵢ) at the candidate, accumulated directly: it equals
+    # f(x) − L(x), without the rounding of a large objective value.
+    comp = 0.0
     for (k, r) in enumerate(snap.rows)
         (r.id in kept) && continue           # affine equality kept in A x = b
         r.id in part.eliminated_rows && continue
@@ -145,6 +148,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         y == 0 && continue
         nd += 1
         add_poly!(r.poly, -y, side)
+        comp += y * ((r.value === nothing ? _poly_value(r.poly, x) : r.value) - side)
     end
     H = SparseArrays.sparse(HI, HJ, HV, n, n)
     Habs = SparseArrays.sparse(HI, HJ, HA, n, n)
@@ -380,7 +384,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         # row residuals there (complementarity, and infeasibility of dualized
         # rows). L(x) − L(x₀) is what moving the anchor onto the affine
         # equalities changed; it is not a property of the multipliers.
-        "complementarity" => fstar - Lx,
+        "complementarity" => comp,
         "anchor_projection" => Lx - L0,
     )
     parts = (L0, -L0err, reduced, -affine_err)
