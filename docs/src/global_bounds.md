@@ -281,9 +281,10 @@ integer variables, parameters, maximization, and any backend
 model attribute other than the objective and its sense (an MOI `NLPBlock` set
 directly on the backend adds nonlinear rows or a nonlinear objective that
 JuMP's constraint lists do not show). The convex-hull droop encoding
-(`droop_encoding = :convex_hull`) is linear in the droop and is accepted. Since
-the hull contains every curve over its voltage window, its bound is also a
-lower bound for the exact piecewise-linear laws (see
+(`droop_encoding = :convex_hull`) is linear in the droop and is accepted. Its
+rows are built exactly and rounded outward, so they contain every declared
+curve over its voltage window for the stored coefficients; its bound is
+therefore also a lower bound for the exact piecewise-linear laws (see
 [Droop curve encodings](relu_softplus_encoding.md)).
 
 The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a

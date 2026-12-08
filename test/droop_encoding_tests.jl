@@ -146,6 +146,45 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
         end
     end
 
+    @testset "Live breakpoints keep the spline spacing (review)" begin
+        # The volt-watt knots are 253 and 260 V; the second is supplied as a
+        # JuMP parameter. With ε = 0.2 % of the 256.5 V mean breakpoint the
+        # spline half-width is 4·ln2·0.513 V = 1.42 V, so knots closer than
+        # 2.84 V must be refused at build and kept apart on later updates.
+        key = OpfCoefficientKey(:controller, :control_profile, "aus_a",
+                                :volt_watt_breakpoints, 2)
+        function live_case(value; encoding)
+            net = droop_net(; voltage=255.0, vv=false)
+            inv = net["ibr"]["pv"]
+            inv["p_min"] = [0.0]; inv["p_max"] = [6000.0]
+            inv["q_min"] = [0.0]; inv["q_max"] = [0.0]
+            net["voltage_source"]["source"]["cost"] = [1.0]
+            model = JuMP.Model(Ipopt.Optimizer)
+            set_silent(model)
+            knot = JuMP.@variable(model, set=JuMP.Parameter(value), base_name="vw_knot_2")
+            spec = OpfBuildSpec(coefficient_providers=Dict(
+                key => OpfCoefficientProvider(:SplineSpacing, (ctx, k, default) -> knot)))
+            ctx = build_opf_model(net; model, per_unit=false, build_spec=spec,
+                                  droop_encoding=encoding)
+            return ctx, knot
+        end
+        # Too close at build: the spline refuses, softplus (no band) accepts.
+        @test_throws ArgumentError live_case(253.5; encoding=:quadratic_spline)
+        ctx, _ = live_case(253.5; encoding=:softplus)
+        @test ctx isa Any
+        # Accepted at the nominal spacing, then an update across the 2.84 V
+        # threshold makes the solve infeasible rather than changing the curve.
+        ctx, knot = live_case(260.0; encoding=:quadratic_spline)
+        optimize_opf!(ctx)
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+        JuMP.set_parameter_value(knot, 255.0)          # 2.0 V from 253 V
+        JuMP.optimize!(opf_model(ctx))
+        @test !(string(termination_status(opf_model(ctx))) in SOLVED_STATUSES)
+        JuMP.set_parameter_value(knot, 256.0)          # 3.0 V: spacing restored
+        JuMP.optimize!(opf_model(ctx))
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+    end
+
     @testset "The global bound refuses the spline's nonlinear rows" begin
         net = droop_net(; voltage=250.0, vw=false)
         ctx = build_opf_model(net; droop_encoding=:quadratic_spline,
@@ -161,7 +200,8 @@ end
 # Two buses: the source fixes `src`; the PV unit sits at `b`, behind a short
 # line, where the phase-to-neutral limits [207, 258] V give the hull its
 # voltage window (a source-fixed terminal carries no limit row).
-function hull_net(; voltage, vv=true, vw=true, limits=true, p=(0.0, 0.0), q=nothing)
+function hull_net(; voltage, vv=true, vw=true, limits=true, p=(0.0, 0.0), q=nothing,
+                  window=(207.0, 258.0))
     lc = Dict{String,Any}()
     for i in 1:2, j in 1:2
         lc["R_series_$(i)_$(j)"] = i == j ? 2.5e-4 : 5e-5
@@ -169,7 +209,7 @@ function hull_net(; voltage, vv=true, vw=true, limits=true, p=(0.0, 0.0), q=noth
     end
     bus_b = Dict{String,Any}("terminal_names" => ["a", "n"],
                              "perfectly_grounded_terminals" => ["n"])
-    limits && (bus_b["vpn_min"] = [207.0]; bus_b["vpn_max"] = [258.0])
+    limits && (bus_b["vpn_min"] = [window[1]]; bus_b["vpn_max"] = [window[2]])
     profile = Dict{String,Any}()
     vv && (profile["volt_var"] = Dict{String,Any}("voltage_reference" => "PN_PER_PHASE",
         "breakpoints" => [207.0, 220.0, 240.0, 258.0], "q_limits" => [-0.6, 0.44],
@@ -211,7 +251,9 @@ pv_q(ctx) = opf_object(ctx, opf_ibr_power_key("pv", 1; component=:reactive))
             @test result["termination_status"] in SOLVED_STATUSES
             row = result["droop_relaxation"]["pv"]["1"]["volt_watt"]
             U = row["monitored_voltage_V"]
-            @test row["voltage_window_V"] == [207.0, 258.0]
+            # The window is the limit rows' [207, 258] V, widened by one ulp
+            # (the stored row is U² ≤ fl(hi²)).
+            @test row["voltage_window_V"] ≈ [207.0, 258.0] rtol=RTOL_IDENTITY
             @test 253.0 < U < 258.0
             # Closed form of the cap on the ramp, at the solved voltage.
             @test result["ibr"]["pv"]["a"]["pg"] ≈ 6000 * (1 - 0.8/7 * (U - 253)) atol=DROOP_ENCODING_ATOL_VA
@@ -263,6 +305,55 @@ pv_q(ctx) = opf_object(ctx, opf_ibr_power_key("pv", 1; component=:reactive))
                     @objective(opf_model(ctx), Min, pv_q(ctx)))
             @test result["ibr"]["pv"]["a"]["qg"] ≈ expected atol=DROOP_ENCODING_ATOL_VA
             @test result["droop_relaxation"]["pv"]["1"]["volt_var"]["voltage_window_V"] === nothing
+        end
+    end
+
+    @testset "Stored hull rows contain the declared law exactly (review)" begin
+        # Read the rows back from the model snapshot (the coefficients as
+        # stored) and check every vertex of the DECLARED curve, in exact
+        # rationals: the SI breakpoints scaled by the bus voltage base, the
+        # ordinates as written in the profile, the 6 kVA rating scaled by the
+        # power base. Review witness: window 220–240 V, U = 240 V, Q = 0.
+        R = Rational{BigInt}
+        VV = (R.([207.0, 220.0, 240.0, 258.0]), R.([0.44, 0.0, 0.0, -0.60]))
+        VW = (R.([253.0, 260.0]), R.([1.0, 0.2]))
+        function declared(curve, x)        # exact, clamped, in SI volts
+            xs, ys = curve
+            x <= xs[1] && return ys[1]
+            x >= xs[end] && return ys[end]
+            k = searchsortedlast(xs, x)
+            ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k])
+        end
+        for per_unit in (false, true), window in ((220.0, 240.0), (207.0, 258.0), (230.0, 250.0))
+            net = hull_net(; voltage=230.0, window, p=(0.0, 6000.0))
+            ctx = build_opf_model(net; droop_encoding=:convex_hull, per_unit,
+                                  optimizer=Ipopt.Optimizer)
+            enforce_kcl!(ctx)
+            snap = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._qcqp_snapshot(ctx)
+            bases = opf_coordinate_bases(ctx, "b")
+            vb, sb = R(bases.voltage), R(bases.power)
+            u = opf_object(ctx, opf_ibr_voltage_magnitude_key("pv", 1;
+                           reference=:single_diff, controller=:single))
+            iu = snap.index[u]
+            for (curve, families) in ((VV, (:ibr_q_volt_var_hull_upper, :ibr_q_volt_var_hull_lower)),
+                                      (VW, (:ibr_p_volt_watt_hull,)))
+                # Declared vertices inside the window, in model units.
+                xs = sort!(unique!(vcat(R(window[1]), R(window[2]),
+                                        filter(x -> window[1] < x < window[2], curve[1]))))
+                verts = [(x / vb, declared(curve, x) * R(6000) / sb) for x in xs]
+                for family in families, key in opf_object_keys(ctx; kind=:constraint)
+                    key.family == family || continue
+                    row = only(r for r in snap.rows if r.ref == opf_object(ctx, key))
+                    α = R(row.poly.a[iu])                 # stored coefficient of U
+                    c = R(row.poly.constant)
+                    for (U, Y) in verts
+                        # The row reads Y + α·U + c ∈ [lo, hi] at a declared vertex.
+                        lhs = Y + α * U + c
+                        isfinite(row.hi) && @test lhs <= R(row.hi)
+                        isfinite(row.lo) && @test lhs >= R(row.lo)
+                    end
+                end
+            end
         end
     end
 
