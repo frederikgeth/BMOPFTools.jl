@@ -169,3 +169,73 @@ end
         @test BMOPFTools._source_phase_preservation(net, "delta_wye", xf) === nothing
     end
 end
+
+# ── Zone-boundary source search (feeder reach) ────────────────────────────────
+# Zones joined by single-phase transformers; voltages chosen so the expected
+# boundary verdicts and source-side ranges follow by hand from the ratios.
+
+function _reach_zone_net(edges, vnom; sources=Dict{Int,Float64}())
+    net = Dict{String,Any}("terminal_conventions" => Dict{String,Any}("phase" => ["1"], "neutral" => ["n"]),
+        "bus" => Dict{String,Any}(), "voltage_source" => Dict{String,Any}(),
+        "transformer" => Dict{String,Any}("single_phase" => Dict{String,Any}()))
+    for z in eachindex(vnom)
+        net["bus"]["z$z"] = Dict{String,Any}("terminal_names" => ["1", "n"], "perfectly_grounded_terminals" => ["n"])
+    end
+    for (k, (a, b, va, vb)) in enumerate(edges)
+        net["transformer"]["single_phase"]["t$k"] = Dict{String,Any}("bus_from" => "z$a", "bus_to" => "z$b",
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"],
+            "v_nom_from" => va, "v_nom_to" => vb, "s_rating" => 1e5,
+            "r_series_from" => 1.0, "r_series_to" => 0.0, "x_series_from" => 1.0, "x_series_to" => 0.0)
+    end
+    for (z, v) in sources
+        net["voltage_source"]["vs$z"] = Dict{String,Any}("bus" => "z$z", "terminal_map" => ["1"],
+            "v_magnitude" => [v], "v_angle" => [0.0])
+    end
+    w = BMOPFTools._with_materialized_roles(BMOPFTools._normalize_bmopf!(net))
+    zones = sort(BMOPFTools._galvanic_zones(w); by=minimum)
+    ports = BMOPFTools._reach_boundaries(w, zones, BMOPFTools._reach_graph(w, zones).zi)
+    # port of transformer k at bus z => (qualification, reason, range)
+    Dict((p["id"], p["bus"]) => (p["qualification"], p["reason"], get(p, "source_side_voltage_range", nothing))
+         for ps in ports for p in ps if p["kind"] == "transformer")
+end
+
+@testset "Zone-boundary source search — closed-form verdicts" begin
+    # Star: hub z1 (11 kV/√3) with source, leaves at 230 V.
+    vh = 11000 / sqrt(3)
+    star = _reach_zone_net([(1, k, vh, 230.0) for k in 2:5], fill(230.0, 5); sources=Dict(1 => vh))
+    for k in 2:5
+        q, r, range = star[("t$(k-1)", "z$k")]       # leaf side: hub component holds the source
+        @test q == "qualified_source_connected_boundary" && r === nothing
+        # The range is the source-side (hub) voltage: the source's own magnitude.
+        @test range[1] ≈ vh rtol=RTOL_IDENTITY
+        @test range[2] ≈ vh rtol=RTOL_IDENTITY
+        q, r, _ = star[("t$(k-1)", "z1")]             # hub side: the leaf alone has no source
+        @test r == "no_independent_voltage_source_path"
+    end
+    # Chain z1 — z2 — z3 with the source at z3: z2 is a cut vertex.
+    chain = _reach_zone_net([(1, 2, 400.0, 230.0), (2, 3, 230.0, 6350.0)], [400.0, 230.0, 6350.0];
+        sources=Dict(3 => 6350.0))
+    @test chain[("t1", "z2")][2] == "no_independent_voltage_source_path"   # z1 side has no source
+    @test chain[("t2", "z2")][1] == "qualified_source_connected_boundary"  # z3 side holds it
+    @test chain[("t1", "z1")][1] == "qualified_source_connected_boundary"  # z2–z3 side holds it
+    @test chain[("t1", "z1")][3][1] ≈ 230.0 rtol=RTOL_IDENTITY
+    # Triangle with inconsistent ratios (the exact fallback path). The cycle
+    # can only be inconsistent if a zone's windings disagree: z1 is 230 V on
+    # t1 and 300 V on t3, so any component holding z1 conflicts.
+    tri = _reach_zone_net([(1, 2, 230.0, 400.0), (2, 3, 400.0, 6350.0), (3, 1, 6350.0, 300.0)],
+        [230.0, 400.0, 6350.0]; sources=Dict(1 => 230.0))
+    @test tri[("t1", "z2")][2] == "conflicting_or_incomplete_source_side"  # {z1, z3} without z2
+    @test tri[("t1", "z1")][2] == "no_independent_voltage_source_path"     # {z2, z3} without z1
+    @test tri[("t2", "z2")][2] == "conflicting_or_incomplete_source_side"  # {z1, z3} without z2
+end
+
+@testset "Zone-boundary source search scales linearly" begin
+    function reach_alloc(n)
+        w = BMOPFTools._with_materialized_roles(BMOPFTools._normalize_bmopf!(synthetic_feeder(n)))
+        zones = sort(BMOPFTools._galvanic_zones(w); by=minimum)
+        zi = BMOPFTools._reach_graph(w, zones).zi
+        BMOPFTools._reach_boundaries(w, zones, zi)
+        @allocated BMOPFTools._reach_boundaries(w, zones, zi)
+    end
+    @test reach_alloc(2 * SCALING_BASE_TRANSFORMERS) / reach_alloc(SCALING_BASE_TRANSFORMERS) <= LINEAR_DOUBLING_BOUND
+end
