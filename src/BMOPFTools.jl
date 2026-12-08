@@ -1328,6 +1328,14 @@ enforcing the dimensional identities assumed by the IVR equations. The
 effective coordinate system is recorded by [`opf_diagnostic_schema`](@ref) and
 `opf_research_provenance(ctx)`.
 
+Solver tolerances are absolute in the model's coordinates. In per-unit, Ipopt's
+default `constr_viol_tol = 1e-4` is 100 W at a 1 MVA base, and `solve_opf` does
+not tighten it. A square problem, such as an OPF with every decision pinned,
+can stop at that residual and still report `LOCALLY_SOLVED`; for such a solve,
+pass a tight `constr_viol_tol` or solve in SI, and check the physical residual.
+[Choosing a scaling mode](@ref scaling-modes) compares the modes and their
+risks.
+
 ## Solver control and formulation extension
 
 - `verbose=true` streams the solver log (by default the model is silenced).
@@ -2060,20 +2068,32 @@ end
     OpfScaling(mode=:custom; kwargs...)
 
 Construct the coordinate-scaling specification accepted by the staged OPF
-builders. This is the public scaling entry point; concrete implementation
-policy types are deliberately private so their representation can evolve.
+builders. This is the preferred scaling entry point: it validates the
+combination of arguments, while the policy types it returns are public but
+not exported, and their fields may evolve.
 
 Supported forms are:
 
-  * `OpfScaling(:si)` for raw SI coordinates;
-  * `OpfScaling(:classic; power_base=1e6)` for the historical system-base
-    per-unit convention; and
-  * `OpfScaling(; voltage_bases, power_base=...)` or
-    `OpfScaling(; voltage_bases, power_bases=...)` for explicit voltage bases
-    with respectively a system-wide or galvanic-zone power base.
+  * `OpfScaling(:classic; power_base=1e6)` — the default system-base per-unit
+    convention (`per_unit=true`), with voltage bases propagated from the source.
+    Returns `ClassicPerUnitScaling`.
+  * `OpfScaling(:si)` — raw SI coordinates (`per_unit=false`), for reproducing
+    or benchmarking a raw-SI solve. Returns `SIUnitsScaling`.
+  * `OpfScaling(; voltage_bases, power_base=...)` — explicit voltage bases for
+    every AC bus with one system-wide power base, for conditioning
+    experiments. Returns `ConsistentPerUnitScaling`.
+  * `OpfScaling(; voltage_bases, power_bases=...)` — **experimental**: explicit
+    voltage bases with a power base per galvanic zone, which may change only
+    across an isolating transformer. Returns `ZonePerUnitScaling`.
 
 Current, impedance, and admittance bases are always derived from voltage and
 power bases. Supplying both `power_base` and `power_bases` is rejected.
+
+In every per-unit form, solver tolerances are measured in base units, and a
+physical literal in a `model_hook!` must be divided by
+`opf_coordinate_bases(ctx, bus).power`. See
+[Choosing a scaling mode](@ref scaling-modes) for when to use each form and
+its risks.
 """
 function OpfScaling(
     mode::Symbol = :custom;
