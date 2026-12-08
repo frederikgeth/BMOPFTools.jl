@@ -2813,6 +2813,166 @@ writes the same content to `result["marginal_prices"]`.
 function opf_marginal_prices end
 
 """
+    OpfGlobalBound
+
+Result of [`BMOPFTools.bound_opf_global_optimum`](@ref): a numerical
+estimate of a lower bound on the global optimum of the solved OPF model, read
+from the local solution and its multipliers without another optimization
+solve.
+
+!!! warning "Experimental, not exported"
+    Held out of the public API while the method is under review
+    (issue #590). Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
+    change.
+
+- `status` — `:bounded` (finite `lower_bound`), `:infeasible` (the stored
+  model is proved to have no feasible point: a row with impossible bounds; the
+  rows are in `diagnostics["infeasibility"]` and `lower_bound` is
+  `nothing`), `:inapplicable` (the model is
+  outside the supported domain; `reason` and the findings say why) or
+  `:indeterminate` (the domain applies but a step of the bound failed, e.g. a
+  coordinate without a finite bound).
+- `rigor` — `:estimate` for the default Float64 path: the derivation is a
+  valid lower bound in exact arithmetic for the stored coefficients, but the
+  computation is not an outward-rounded enclosure (the eigensolver allowance is
+  heuristic), so the value is an estimate.
+- `lower_bound` — in the model's objective units (currency/h for the default
+  generation cost, in SI and per-unit builds alike); `nothing` unless
+  `:bounded`.
+- `candidate_objective` — the objective of the solver's point, recomputed from
+  the stored coefficients. `solver_objective` is the solver's own value.
+- `candidate_gap` — `candidate_objective − lower_bound`, with
+  `candidate_gap_relative` dividing by `|candidate_objective|`. The candidate
+  is not verified feasible, so this is **not** a verified optimality gap: a
+  small gap means no feasible point is much better than the candidate's
+  objective, not that the candidate is feasible.
+- `min_reduced_eigenvalue` — smallest eigenvalue of the Lagrangian Hessian on
+  the affine feasible directions. Clearly negative values explain a loose
+  bound.
+- `terms` — the margins that separate the bound from the Lagrangian at the
+  candidate, in objective units.
+- `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
+  normalized row violation of the candidate and, with negative curvature, the
+  variables that dominate the most negative direction
+  (`"negative_curvature_direction"`).
+- `findings` — stable `GLOBAL` Finding codes.
+- `provenance` — solver statuses, a hash of every stored coefficient, the
+  coordinate system and the multipliers used.
+- `runtime` — stage times in seconds (not deterministic).
+"""
+struct OpfGlobalBound
+    status::Symbol
+    rigor::Symbol
+    reason::String
+    lower_bound::Union{Float64,Nothing}
+    candidate_objective::Union{Float64,Nothing}
+    solver_objective::Union{Float64,Nothing}
+    candidate_gap::Union{Float64,Nothing}
+    candidate_gap_relative::Union{Float64,Nothing}
+    min_reduced_eigenvalue::Union{Float64,Nothing}
+    terms::Dict{String,Float64}
+    diagnostics::Dict{String,Any}
+    findings::Vector{Finding}
+    provenance::Dict{String,Any}
+    runtime::Dict{String,Float64}
+end
+
+"""
+    BMOPFTools.bound_opf_global_optimum(ctx; multipliers=:solver,
+        dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
+        negative_curvature_tolerance=1e-9) -> OpfGlobalBound
+
+Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
+from the local solution and its multipliers. No extra optimization solve is
+made. Use it to judge how much better than the solver's point any feasible
+point could be, as a diagnostic: the result carries `rigor = :estimate`.
+
+!!! warning "Experimental, not exported"
+    Held out of the public API while the method is under review
+    (issue #590). Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
+    change.
+
+The bound is the Lagrangian of the solver's multipliers, minimized over the
+affine equalities of the model and over a box that holds for every feasible
+point. The box comes from explicit bounds, from quadratic limit rows proved to
+be sums of squares on their stored coefficients, from the power rows of device
+coils (|I| ≤ S_max/|V|_min, proved on the stored rows), and from interval
+propagation through the affine rows. Weak duality makes the exact bound valid
+for any sign-valid multipliers; the Float64 evaluation adds rounding and
+underflow allowances but is not a verified enclosure. Where the reduced
+Lagrangian Hessian is positive semidefinite and the solver converged, it is
+tight against the candidate's objective.
+
+# Keywords
+- `multipliers` — `:solver` (the duals JuMP reports) or `:zero`. With
+  `:zero`, the bound is the minimum of the objective over the box and affine
+  set, which is usually loose. A vector with one entry per row of the internal model
+  snapshot supplies arbitrary finite multipliers (advanced; wrong-signed
+  entries are projected to zero).
+- `dense_limit` — largest basic block (number of independent affine
+  equalities) handled with a dense approximate inverse, which gives
+  componentwise error bounds. Larger blocks use the sparse LU and a
+  comparison-matrix bound on the inverse norm.
+- `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
+  larger, to cap time and memory.
+- `max_workspace_bytes` — refuse models whose estimated dense workspace
+  (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
+  block temporaries) is larger, before anything large is allocated.
+- `negative_curvature_tolerance` — relative threshold for the
+  `I.GLOBAL.NEGATIVE_CURVATURE` finding.
+
+# Applicability
+Supported: a continuous minimization with an affine or quadratic objective,
+scalar affine and quadratic rows (equal-to, less-than, greater-than, interval),
+variable bounds and fixings, and affine vector rows in `Zeros`: the default
+OPF model. Nonlinear rows (smooth Volt-var/Volt-watt droop), integer
+variables, parameters and maximization are refused (`:inapplicable`). A
+coordinate the box cannot bound, such as the current of a generator with no
+reactive-power limit, makes the result `:indeterminate`, with the variables in
+`diagnostics["unboxed_nonbasic"]`.
+
+Call after `enforce_kcl!` (or `optimize_opf!`) and a solve, while the model is
+live: the result dictionary of `solve_opf` does not retain the model.
+Implemented in the `BMOPFOpfExt` extension.
+"""
+function bound_opf_global_optimum end
+
+# JSON has no Inf or NaN: non-finite numbers become `nothing` (null).
+_json_safe(x::AbstractFloat) = isfinite(x) ? x : nothing
+_json_safe(d::AbstractDict) = Dict{String,Any}(string(k) => _json_safe(v) for (k, v) in d)
+_json_safe(v::AbstractVector) = Any[_json_safe(x) for x in v]
+_json_safe(x) = x
+
+"""
+    global_bound_to_dict(b::OpfGlobalBound) -> Dict{String,Any}
+
+JSON-ready dictionary of a [`BMOPFTools.OpfGlobalBound`](@ref). Unavailable and
+non-finite numbers are `nothing` (JSON `null`); findings are dictionaries with their code, severity
+and message.
+"""
+function global_bound_to_dict(b::OpfGlobalBound)
+    return _json_safe(Dict{String,Any}(
+        "status" => string(b.status),
+        "rigor" => string(b.rigor),
+        "reason" => b.reason,
+        "lower_bound" => b.lower_bound,
+        "candidate_objective" => b.candidate_objective,
+        "solver_objective" => b.solver_objective,
+        "candidate_gap" => b.candidate_gap,
+        "candidate_gap_relative" => b.candidate_gap_relative,
+        "min_reduced_eigenvalue" => b.min_reduced_eigenvalue,
+        "terms" => copy(b.terms),
+        "diagnostics" => copy(b.diagnostics),
+        "findings" => [Dict{String,Any}("code" => f.code,
+                                        "severity" => string(f.severity),
+                                        "message" => f.message,
+                                        "detail" => f.detail) for f in b.findings],
+        "provenance" => copy(b.provenance),
+        "runtime" => copy(b.runtime),
+    ))
+end
+
+"""
     OpfObjectiveTerm(name, expr; weight=1.0, units=:dimensionless, purpose="")
 
 One named, weighted contribution to a composed OPF objective.
@@ -3320,6 +3480,7 @@ export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
 export opf_constraint_slack, opf_dual, opf_objective_value
 export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
+# Global lower bounds (issue #590) are held out of the public API: not exported.
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
 export register_opf_differentiability_annotation!
 export opf_differentiability_annotations
