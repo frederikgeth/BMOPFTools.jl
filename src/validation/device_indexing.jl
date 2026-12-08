@@ -7,7 +7,10 @@ _index_numbers(x) = x isa AbstractVector && all(_index_number, x)
 _index_shape(x) = x isa AbstractVector ? Dict{String,Any}("kind"=>"vector", "length"=>length(x)) :
     Dict{String,Any}("kind"=>x === nothing ? "missing" : x isa Number ? "scalar" : "invalid")
 
-function _index_roles(net)
+# Scans every bus, so callers that run per component rely on the analysis memo.
+_index_roles(net) = _memoized(() -> _index_roles_uncached(net), :index_roles, net)
+
+function _index_roles_uncached(net)
     tc = get(net, "terminal_conventions", nothing)
     if tc isa AbstractDict
         all(k -> _index_strings(get(tc,k,String[])), ("phase","neutral","earth")) || return nothing

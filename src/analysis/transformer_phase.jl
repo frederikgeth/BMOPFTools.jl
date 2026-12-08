@@ -1,15 +1,57 @@
 # Descriptive connection evidence linked to PSK-000006. This is an ideal
 # winding-incidence relation, not a loaded voltage, nameplate or loop certificate.
 function _source_phase_preservation(net,subtype,xf)
-    sources=get(get(get(net,"_meta",Dict()),"powerio_source_semantics",Dict()),
-        "transformer_phase_relations",Any[])
+    # Without a run memo the index would be rebuilt per call; scan directly.
+    _analysis_memo_active() || return _source_phase_preservation_scan(net,subtype,xf)
+    index=_memoized(()->_source_phase_index(net),:source_phase_index,net)
+    # Exact target identity, never infer a source map. Ids are tried in the
+    # collection's iteration order; the first scope with a relation wins.
+    for id in get(get(index.ids,subtype,IdDict{Any,Vector{String}}()),xf,String[])
+        source=get(index.by_scope,"transformer:$id",nothing)
+        source===nothing || return deepcopy(source)
+    end
+    nothing
+end
+
+function _source_phase_preservation_scan(net,subtype,xf)
+    sources=_source_phase_records(net)
     for (id,target) in get(get(net,"transformer",Dict()),subtype,Dict())
-        target === xf || continue # exact target identity, never infer a source map
+        target === xf || continue
         for source in sources
             get(source,"scope",nothing)=="transformer:$id" && return deepcopy(source)
         end
     end
     nothing
+end
+
+# Source phase-relation records that can be matched: objects in the
+# `_meta.powerio_source_semantics.transformer_phase_relations` array. Anything
+# else (a malformed record, a non-array list, missing metadata) matches no
+# transformer. The indexed lookup inside `analyze` and the direct scan share
+# this, so a malformed record has the same effect on both paths.
+function _source_phase_records(net)
+    meta=get(net,"_meta",nothing)
+    semantics=meta isa AbstractDict ? get(meta,"powerio_source_semantics",nothing) : nothing
+    sources=semantics isa AbstractDict ? get(semantics,"transformer_phase_relations",nothing) : nothing
+    sources isa AbstractVector || return AbstractDict[]
+    AbstractDict[source for source in sources if source isa AbstractDict]
+end
+
+# Transformer object => ids per subtype, and the first relation for each scope.
+function _source_phase_index(net)
+    by_scope=Dict{Any,Any}()
+    for source in _source_phase_records(net)
+        get!(by_scope,get(source,"scope",nothing),source)
+    end
+    ids=Dict{String,IdDict{Any,Vector{String}}}()
+    for (subtype,group) in get(net,"transformer",Dict())
+        group isa AbstractDict || continue
+        objects=get!(()->IdDict{Any,Vector{String}}(),ids,subtype)
+        for (id,target) in group
+            push!(get!(()->String[],objects,target),string(id))
+        end
+    end
+    (;ids,by_scope)
 end
 
 function _phase_source_note(ev)
