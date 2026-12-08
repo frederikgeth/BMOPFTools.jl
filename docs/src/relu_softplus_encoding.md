@@ -172,9 +172,9 @@ the same `volt_var_watt_eps` keeps the worst-case accuracy:
 
 | Encoding | Peak error | Error elsewhere | Peak curvature | Smoothness |
 |:--|:--|:--|:--|:--|
-| softplus | $+\varepsilon\ln 2$ at the knot | $\approx \varepsilon e^{-|z|/\varepsilon}$, never zero | $1/(4\varepsilon)$ | $C^\infty$ |
-| quadratic spline | $+\varepsilon\ln 2$ at the knot | **zero** for $|z| \ge 4\varepsilon\ln 2$ | $1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)$ | $C^1$ |
-| swish | $-0.2785\varepsilon$ at $z \approx \pm 1.28\varepsilon$ | $\approx -|z| e^{-|z|/\varepsilon}$ | sign-changing | $C^\infty$ |
+| softplus | $+\varepsilon\ln 2$ at the knot | $\approx \varepsilon e^{-\lvert z\rvert/\varepsilon}$, never zero | $1/(4\varepsilon)$ | $C^\infty$ |
+| quadratic spline | $+\varepsilon\ln 2$ at the knot | **zero** for $\lvert z\rvert \ge 4\varepsilon\ln 2$ | $1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)$ | $C^1$ |
+| swish | $-0.2785\varepsilon$ at $z \approx \pm 1.28\varepsilon$ | $\approx -\lvert z\rvert e^{-\lvert z\rvert/\varepsilon}$ | sign-changing | $C^\infty$ |
 
 What the spline buys:
 
