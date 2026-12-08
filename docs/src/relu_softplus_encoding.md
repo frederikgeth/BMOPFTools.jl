@@ -239,20 +239,37 @@ falls back to the curve's range (a warning says so), which is valid but weak.
 [`piecewise_linear_hull`](@ref) computes the envelopes, exactly and rounded
 outward.
 
+**Containment is exact.** The relaxation is only useful for bounds if the
+stored rows contain the declared law, not an approximation of it. The rows are
+therefore built in exact rational arithmetic from the declared data: the SI
+breakpoints divided by the voltage base, and the ordinates as written in the
+profile (never the floating-point hinge sum, which turns a deadband zero into
+$5.6\times 10^{-17}$). The rating base is covered by a two-ulp interval, the
+window is widened by one ulp (the stored limit row is $U^2 \le
+\mathrm{fl}(U_h^2)$), and each row is written as $y - \alpha U \le \beta$ with
+$\alpha$ and $\beta$ rounded outward against every vertex. A test reads the
+stored rows back and checks every declared vertex in exact rationals, in SI and
+per unit.
+
 **What a relaxation is for.**
 
-- The OPF optimum with the hull is a **lower bound** (for minimization) on the
-  optimum with the exact laws, because every exactly compliant point is in the
-  relaxed set.
+- Every exactly compliant point is in the relaxed set, so the **global**
+  optimum of the hull model, and any valid lower bound on it, bounds the
+  optimum with the exact laws from below (for minimization). A *local* solve
+  of the hull model gives neither.
 - The result reports, under `droop_relaxation`, how far each unit's operating
   point is from its law: the reactive deviation for volt-var and the excess
-  over the cap for volt-watt. Where every deviation is zero, the relaxed
-  optimum also satisfies the exact laws and is optimal for them. The solution
-  check reports off-curve volt-watt output as `E.SOL.IBR_VIOLATION`.
+  over the cap for volt-watt. Where every deviation is zero, the point
+  satisfies the exact laws, so (with the rest of the model satisfied) its
+  objective is attained under them. It is optimal for them only if it is a
+  global optimum of the hull model, for instance when a valid lower bound
+  matches its objective. The solution check reports off-curve volt-watt
+  output as `E.SOL.IBR_VIOLATION`.
 - The relaxed model is a QCQP, so the
   [global lower bound](global_bounds.md) accepts it. Its bound is then also a
   lower bound for the exact piecewise-linear laws, which no smooth encoding
-  offers.
+  offers. Whether it is tight is a separate question: the voltage magnitudes
+  that feed the laws keep the AC model nonconvex.
 
 `solve_pf` refuses the hull, since a set does not determine a power flow. DC
 converter droop and custom [`opf_piecewise_linear_expression`](@ref) curves
