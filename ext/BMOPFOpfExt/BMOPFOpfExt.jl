@@ -134,6 +134,7 @@ include("per_unit.jl")
 include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
 include("marginal_prices.jl")
+include("physical_duals.jl")
 include("marginal_price_decomposition.jl")
 include("voltage_floor.jl")
 include("feasibility_opf.jl")

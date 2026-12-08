@@ -1603,6 +1603,61 @@ empirical = "A marginal price is a property of the optimization model, not a mea
 cross_tool = "No stored duals of another multiconductor OPF tool are compared. The published three-phase prices found (Hanif et al., 2018, IEEE 13-bus) come from a linearized model that prices reactive power and does not state its line and voltage limits, so they are not reproducible as a reference."
 
 # ---------------------------------------------------------------------------
+
+[[row]]
+id = "physical_duals"
+component = "Constraint duals in physical units (opf_physical_dual)"
+
+[[row.evidence]]
+kind = "equation"
+note = "The envelope theorem: the dual equals the derivative of the optimal objective with respect to the row's right-hand side. Each check perturbs that right-hand side in SI in the input data, re-solves in SI, and compares a central difference of the objective with the dual from a per-unit solve. The route reads no dual."
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = [
+  "central differences of the SI objective",
+  "voltage-magnitude bound: V² row and limit sensitivity",
+  "DC rows",
+]
+observable = "dual of a generator active-power cap, a load's active demand, a DC load's power, and the sensitivity to an active voltage-magnitude cap"
+unit = "objective per W, objective per V"
+threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "invariance"
+note = "The same physical dual from SI, classic per-unit, custom (half voltage bases, 200 kVA) and zone-local (1 MVA / 400 kVA) solves of one feeder, whose raw duals differ by up to six orders of magnitude; and minimizing the cost against maximizing its negative, whose sensitivities must differ only in sign. Transformer, n-winding and zero-radius rows have no declared conversion yet and are rejected, so they are not covered."
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = ["same physical dual in every scaling mode", "DC rows"]
+observable = "every supported row's physical dual, compared after multiplying by the row's classic per-unit base"
+unit = "objective per unit of the classic base"
+threshold = "1e-4 relative (PDUAL_RTOL_MODE) with an absolute floor of 1e-5 of the objective (PDUAL_ATOL_OBJECTIVE_FRACTION)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = ["maximizing −f flips the sensitivity"]
+observable = "duals of a generator cap and a load demand row, minimization against maximization of the negated objective"
+unit = "objective per W"
+threshold = "1e-4 relative (PDUAL_RTOL_MODE)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[row.gaps]
+closed_form = "Not derived by hand; the central differences cover sign and unit, and the KCL duals already have a closed-form case under marginal_prices."
+
+[row.not_applicable]
+opendss = "OpenDSS solves a power flow and returns no multipliers."
+empirical = "A dual is a property of the optimization model, not a measured quantity."
+
+# ---------------------------------------------------------------------------
 # Limit inventory: every nontrivial limit of the engine (ext/BMOPFOpfExt/),
 # its encoding class (A magnitude, B angle, C sequence, D power), and the test
 # sets that cover it with a status from `limit_statuses`.

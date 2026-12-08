@@ -249,6 +249,35 @@ equalities and non-scalar sets. `opf_dual` deliberately preserves JuMP/MOI's
 dual sign and shape; BMOPFTools does not reinterpret it as an economic price.
 All functions accept `result=...` for solvers that provide multiple results.
 
+### Duals in physical units
+
+The raw dual is in the model's working coordinates, so the same constraint's
+dual differs between an SI and a per-unit solve by the row's base: by a factor
+of about a million for a generator power cap at the default 1 MVA base.
+[`opf_physical_dual`](@ref) returns the quantity that does not depend on the
+scaling mode: the sensitivity of the optimal objective to the row's
+right-hand side in SI units, with a positive value meaning that raising the
+right-hand side raises the objective.
+
+```julia
+cap = OpfModelKey(:constraint, :generator_p_upper, ("der1", 1))
+d = opf_physical_dual(ctx, cap)
+d.value   # objective change per watt of extra cap, e.g. -1.5e-4 currency/h per W
+d.unit    # "objective_per_W"
+```
+
+The conversion divides the dual by the base of the bus that owns the row and
+corrects for the objective sense. It assumes the objective is in the same
+physical units in every scaling mode, which holds for the native objectives
+and the `opf_*_term` constructors. For a squared voltage-magnitude bound
+``|V|^2 \le v_{max}^2`` the result also carries `limit_sensitivity`, the
+change per volt of ``v_{max}``. A normalized magnitude cone
+``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is dimensionless, so its dual is
+already the same in every mode. Transformer and n-winding rows are not
+supported yet and raise an `ArgumentError`; the docstring lists the supported
+families. The [marginal prices](marginal_prices.md) build on the same
+conversion of the KCL duals.
+
 Objective contributions can be registered without changing the model objective:
 
 ```julia

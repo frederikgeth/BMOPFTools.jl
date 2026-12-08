@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "24389d276171f80e1abfa57c537329f266778124309387996a25e13dbf177a35",
+  "corpus_sha256": "c0a17217db2b386c092ce915e8ec00c0456ffd133a7e7eeb64c277f58a7c4da2",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "f7bef87782edd5d30722b5e728c42c7b82562789a423e37077645a7cce497bdb"
+      "sha256": "7c60d7e6dcc07f5c6997c9a0d637010b5b9de38039901e99b282c3989a7d2dc0"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -126,7 +126,7 @@
     },
     {
       "path": "docs/src/differentiable_extensions.md",
-      "sha256": "bd326f7ef2d7c1549a6c4a5c3379b392c6a7d697079927972a090e65b98c4fe7"
+      "sha256": "2c8833daa033737cadea0e47646e60fa73f8e9b08e4705c9d59b0b2e9ff0216b"
     },
     {
       "path": "docs/src/diffopt_sensitivities.md",
@@ -270,7 +270,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
-      "sha256": "f6d95552ad864c543fda3a24c2bccb89a14b8d02427f275bd01be6500c9ad96c"
+      "sha256": "2b3b83bdd61d6fa1a407e9b55309ccb6b01612ddf354813107090ab34cdd6ecb"
     },
     {
       "path": "ext/BMOPFOpfExt/branch.jl",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "ec766cfdd225b310621aeccb347a651753aea95fd3ba7e6bd4b55a2cf79225f3"
+      "sha256": "aaa6e06502b574d5b8a143a9686241db42eefd83052235e7334374a82baac39b"
     },
     {
       "path": "src/analysis/connectivity.jl",
