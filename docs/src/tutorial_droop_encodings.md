@@ -18,7 +18,7 @@ feeder. The encodings fall into two families with different promises:
 | idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it |
 | encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` |
 | a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) |
-| the optimum is | close to the exact one | a lower bound on the exact one |
+| the optimum is | close to the exact one | its global optimum is a lower bound on the exact one |
 | use it for | solving | bounding, certifying |
 
 **Prerequisites:** [Optimal power flow](opf.md); for Section 5,
@@ -218,16 +218,27 @@ r = solve_opf(net; droop_encoding=:convex_hull, solver_options=OPTIONS)
  for (id, rows) in sort(collect(r["droop_relaxation"]); by=first)]
 ```
 
-Where every deviation is zero, the relaxed point satisfies the exact laws, and
-because the relaxation contains every exactly compliant point, it is then
-optimal for them too. Here one unit is off its curve, so the hull's optimum is
-only a bound.
+Be careful about what this solve shows. It is a *local* optimum of the
+relaxation, so it is neither a bound nor a certificate:
+
+- If every deviation were zero, the point would satisfy the exact laws, and
+  its import would be one that the exact laws can attain. It would be
+  *optimal* for them only if it were also the *global* optimum of the
+  relaxation, for instance with a valid lower bound matching its objective.
+- Here one unit is off its curve, so the point does not satisfy the exact
+  laws. Its import is not a bound either: only the relaxation's global
+  optimum, or a valid lower bound on it, bounds the exact laws from below.
+  Section 5 computes such a bound.
 
 ## 5. What can be proved?
 
-Is the smooth solution globally optimal? The
-[global lower bound](global_bounds.md) answers from one local solve, but only
-for models whose rows are linear or quadratic:
+Is any of these local solutions globally optimal? The
+[global lower bound](global_bounds.md) turns one local solve into a number
+that no feasible point of the solved model can beat, but only for models whose
+rows are linear or quadratic. This feeder is small (74 variables), so we ask
+for the `:verified` bound, proved in exact arithmetic. The table keeps three
+things apart: the local objective (what Ipopt found), the lower bound (what is
+proved), and its rigor.
 
 ```@example droopenc
 TIGHT = ("tol" => 1e-10, "constr_viol_tol" => 1e-10, "bound_relax_factor" => 0.0,
@@ -238,10 +249,11 @@ function bound(n; encoding=:softplus)
         set_attribute(opf_model(ctx), k, v)
     end
     optimize_opf!(ctx)
-    b = BMOPFTools.bound_opf_global_optimum(ctx)
-    (encoding = encoding, objective = round(objective_value(opf_model(ctx)); digits=4),
-     status = b.status,
-     lower_bound = b.lower_bound === nothing ? missing : round(b.lower_bound; digits=4))
+    b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+    (encoding = encoding,
+     local_objective = round(objective_value(opf_model(ctx)); digits=5),
+     status = b.status, rigor = b.lower_bound === nothing ? missing : b.rigor,
+     lower_bound = b.lower_bound === nothing ? missing : round(b.lower_bound; digits=5))
 end
 nodroop = deepcopy(net)
 for inv in values(nodroop["ibr"])
@@ -256,20 +268,28 @@ Three different answers, each a valid statement:
 
 - **The smooth model is refused** (`:inapplicable`): its rows are not
   quadratic, so this method cannot say anything about it.
-- **The hull model is accepted.** Its bound is a lower bound for the *exact*
-  piecewise-linear laws too, because the hull contains every curve over its
-  window. On this feeder it is loose: the voltage magnitudes that feed the
-  laws add curvature that the single-solve bound pays for over the whole 51 V
-  window.
-- **Dropping the laws** is also a relaxation. Its bound is tight for the
-  no-droop model and therefore a valid, if weak, lower bound for the exact
-  laws: the laws cost the feeder about 3 kW of export here.
+- **The hull model is accepted.** Its local objective is about −25.11 kW; its
+  verified lower bound is about −96.81 kW. No point of the hull model imports
+  less than the bound, and because the stored hull rows contain the declared
+  curves exactly, no point satisfying the exact laws does either. The gap
+  between the two numbers is what the calculation does *not* settle: the
+  voltage magnitudes that feed the laws add curvature that the single-solve
+  bound pays for over the whole 51 V window.
+- **Dropping the laws** is also a relaxation. Here the verified bound matches
+  the local objective, which proves that the no-droop point is globally
+  optimal for the no-droop model, and gives a valid, if weak, lower bound for
+  the exact laws: with them the feeder cannot import less than about
+  −28.12 kW. How close the exact optimum comes to that is not settled here.
 
-Together: the exact optimum lies between the best lower bound and the import
-of any point that satisfies the exact laws. Narrowing that bracket means
+Together: the exact optimum lies between the best valid lower bound (here the
+no-droop one, about −28.12 kW) and the import of any point shown to satisfy
+the exact laws and the rest of the model. Narrowing that bracket means
 narrowing the voltage windows, which is where a branch and bound on monitored
-voltages would continue. Within one curve segment every encoding becomes
-exactly affine, and the global bound is then tight.
+voltages would continue. Within one curve segment the convex hull is exactly
+the segment, so the hull model then carries the piecewise-linear law without
+relaxation. That removes the droop's own nonconvexity, not that of the AC
+equations, so the bound can still be loose. (The spline is also exactly affine there,
+outside its bands; softplus and swish keep their tails.)
 
 ## 6. Choosing an encoding
 
@@ -278,7 +298,7 @@ exactly affine, and the global bound is then tight.
 | Solve an OPF or a power flow (default) | `:softplus` | ``C^\infty``, robust, decades of use |
 | Follow deadbands and saturation exactly; gentler curvature at the same accuracy | `:quadratic_spline` | exact outside ``\pm 4\varepsilon\ln 2`` of each breakpoint |
 | Solve on Gurobi with smooth laws | `:swish` | uses Gurobi's native `logistic` |
-| Bound the exact laws; check whether the laws are what limits the optimum | `:convex_hull` | linear rows, a QCQP, a valid lower bound (OPF only) |
+| Bound the exact laws; check whether the laws are what limits the optimum | `:convex_hull` | linear rows that contain the exact laws, so its valid lower bounds carry over (OPF only) |
 | Differentiate with DiffOpt | any smooth encoding with `softplus = :builtin` | native expressions only |
 
 All four take the same case data: the law lives in the `control_profile`, and
