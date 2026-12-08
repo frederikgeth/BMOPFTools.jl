@@ -69,45 +69,59 @@
     vv_ys = [0.44, 0.0, 0.0, -0.60]
 
     @testset "quadratic-spline numeric evaluation" begin
+        # Closed form, independent of the implementation: for smoothing ε the
+        # spline hinge has transition half-width Δ = 4ε·ln 2, chosen so that its
+        # peak error Δ/4 equals softplus' ε·ln 2.
+        halfwidth(ε) = 4ε * log(2)
+
         # Exact outside the transition bands: the same value as the kinked
         # curve, deadband and saturation included (a hinge returns 0 or z
-        # there, so the two evaluations perform the same operations).
-        eps = 2.0
+        # there, so the two evaluations perform the same operations). With
+        # ε = 0.5 V the bands are ±1.39 V around 207, 220, 240 and 258 V.
+        eps = 0.5
         for u in (200.0, 205.0, 209.0, 218.0, 222.0, 230.0, 238.0, 242.0, 256.0, 260.0, 270.0)
             @test piecewise_linear_value(u, vv_xs, vv_ys; epsilon=eps,
                                          encoding=:quadratic_spline) ==
                   piecewise_linear_value(u, vv_xs, vv_ys)
         end
 
-        # At a knot the hinge equals epsilon/4 (closed form (0 + ε)²/(4ε)):
-        # volt-watt at 253 V with ε = 1 V gives 1 − (0.8/7)·(1/4).
-        @test piecewise_linear_value(253.0, xs, ys; epsilon=1.0,
-                                     encoding=:quadratic_spline) ≈
-              1.0 - (0.8 / 7) / 4 rtol=RTOL_IDENTITY
+        # Comparable to softplus: at a knot both hinges equal ε·ln 2. Volt-watt
+        # at 253 V with ε = 1 V gives 1 − (0.8/7)·ln 2 for the spline. Softplus
+        # differs only by the tail of the 260 V hinge, 7 V away, which the
+        # spline does not have: (0.8/7)·ln(1 + e^(−7)).
+        spline = piecewise_linear_value(253.0, xs, ys; epsilon=1.0,
+                                        encoding=:quadratic_spline)
+        @test spline ≈ 1.0 - (0.8 / 7) * log(2) rtol=RTOL_IDENTITY
+        @test piecewise_linear_value(253.0, xs, ys; epsilon=1.0) ≈
+              spline + (0.8 / 7) * log1p(exp(-7.0)) rtol=RTOL_IDENTITY
 
-        # One-sided error 0 ≤ h − max(0, z) ≤ ε/4 for a single hinge
-        # (curve 0 → 1 on [0, 1], so f = max(0,u) − max(0,u−1)); the ε/4
-        # comparison is exact in binary for ε = 1/4.
-        eps = 0.25
+        # One-sided error 0 ≤ h − max(0, z) ≤ ε·ln 2 for a single hinge (curve
+        # 0 → 1 on [0, 1], so f = max(0,u) − max(0,u−1)), attained at z = 0.
+        eps = 0.1
         for u in range(-0.5, 0.5; length=101)
             e = piecewise_linear_value(u, [0.0, 1.0], [0.0, 1.0]; epsilon=eps,
                                        encoding=:quadratic_spline) - max(0.0, u)
-            @test 0.0 <= e <= eps / 4
+            @test e >= 0.0
+            @test e <= eps * log(2) * (1 + RTOL_IDENTITY)
         end
+        @test piecewise_linear_value(0.0, [0.0, 1.0], [0.0, 1.0]; epsilon=eps,
+                                     encoding=:quadratic_spline) ≈ eps * log(2) rtol=RTOL_IDENTITY
 
-        # Continuous at the band edges: the quadratic meets 0 at z = −ε and z at
-        # z = +ε.
+        # Continuous at the band edges: the quadratic meets 0 at z = −Δ and z at
+        # z = +Δ.
         h(z) = piecewise_linear_value(z, [0.0, 1.0], [0.0, 1.0]; epsilon=eps,
                                       encoding=:quadratic_spline)
-        @test h(-eps) == 0.0
-        @test h(eps) == eps
+        Δ = halfwidth(eps)
+        @test h(-Δ) == 0.0
+        @test h(Δ) ≈ Δ rtol=RTOL_IDENTITY
 
         # Neighboring transition bands must not overlap: the closest volt-var
-        # knots are 13 V apart (207–220), so ε = 6.5 V is the largest width.
-        @test isfinite(piecewise_linear_value(213.5, vv_xs, vv_ys; epsilon=6.5,
+        # knots are 13 V apart (207–220), so 2Δ ≤ 13 V, i.e. ε ≤ 13/(8 ln 2).
+        εmax = 13 / (8 * log(2))
+        @test isfinite(piecewise_linear_value(213.5, vv_xs, vv_ys; epsilon=0.99εmax,
                                               encoding=:quadratic_spline))
         @test_throws ArgumentError piecewise_linear_value(
-            213.5, vv_xs, vv_ys; epsilon=nextfloat(6.5), encoding=:quadratic_spline)
+            213.5, vv_xs, vv_ys; epsilon=1.01εmax, encoding=:quadratic_spline)
     end
 
     @testset "convex hull over a voltage interval" begin

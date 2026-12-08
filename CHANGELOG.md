@@ -29,8 +29,9 @@ Initial General release candidate. Registration has not yet been requested.
   instead of reporting their magnitude variables as unboxed.
 - `piecewise_linear_value(...; encoding = :quadratic_spline)` evaluates the
   quadratic-spline (quadratic Bézier, Moreau-envelope) smoothing of a
-  piecewise-linear control curve: exact outside ±`epsilon` of each breakpoint,
-  one-sided error of at most `epsilon/4` at a breakpoint. New
+  piecewise-linear control curve. `epsilon` means the same as for softplus:
+  the worst-case hinge error is `epsilon·ln 2` for both. The spline is exact
+  outside ±`4 ln2·epsilon` of each breakpoint. New
   `piecewise_linear_hull(breakpoints, values, lo, hi)` returns the convex hull
   of the curve's graph over an input interval as linear pieces (concave upper
   and convex lower envelopes), computed exactly and rounded outward. These are

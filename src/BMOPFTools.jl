@@ -1229,15 +1229,23 @@ kinks. Passing a finite `epsilon > 0` replaces every hinge
 |:--|:--|:--|
 | `:softplus` | `epsilon * log1pexp(z / epsilon)` | ``0 \\le e \\le \\varepsilon \\ln 2``, peak at the knot |
 | `:swish` | `z * logistic(z / epsilon)` | ``-0.2785\\varepsilon \\le e \\le 0``, signed |
-| `:quadratic_spline` | ``(z + \\varepsilon)^2 / (4\\varepsilon)`` for ``\\lvert z\\rvert < \\varepsilon``, exact outside | ``0 \\le e \\le \\varepsilon / 4``, zero for ``\\lvert z\\rvert \\ge \\varepsilon`` |
+| `:quadratic_spline` | ``(z + \\Delta)^2 / (4\\Delta)`` for ``\\lvert z\\rvert < \\Delta = 4\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
 
 `:swish` is intended to match `softplus=:swish` in
-[`opf_piecewise_linear_expression`](@ref). For `:quadratic_spline`, `epsilon`
-is the half-width of each hinge's transition band. The bands of neighboring
-hinges must not overlap (`2 * epsilon` at most the shortest distance between
-two hinge breakpoints), so the curve is exact, flats and saturation included,
-outside the bands. This is the quadratic Bézier corner of Mhanna et al., and
-equals the Moreau envelope of the hinge. `input`, `breakpoints`, and `epsilon`
+[`opf_piecewise_linear_expression`](@ref).
+
+`epsilon` is comparable across encodings: `:softplus` and `:quadratic_spline`
+have the same worst-case hinge error ``\\varepsilon \\ln 2`` at a breakpoint,
+both erring upward, so switching between them keeps the stated accuracy.
+(`:swish` errs downward, by at most ``0.2785\\varepsilon``.) The spline's
+transition band therefore has half-width ``\\Delta = 4\\varepsilon\\ln 2
+\\approx 2.77\\varepsilon``. Its curvature ``1/(2\\Delta)`` is gentler than
+softplus' peak ``1/(4\\varepsilon)``. Outside the bands the spline is identical
+to the kinked curve, flats and saturation included, where softplus keeps an
+exponentially small tail. The bands of neighboring hinges must not overlap:
+``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
+spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
+envelope of the hinge. `input`, `breakpoints`, and `epsilon`
 must use the same units; `values` determine the output units.
 
 This numeric method is suitable as an exact control-law oracle outside an
@@ -1271,14 +1279,20 @@ export piecewise_linear_value
 
 const _SMOOTH_RELU_ENCODINGS = (:softplus, :swish, :quadratic_spline)
 
-# The quadratic spline is exact outside ±ε of each hinge only if neighboring
+# Half-width of the quadratic-spline transition band for smoothing `eps`:
+# chosen so that the spline's peak hinge error Δ/4 equals softplus' ε·ln 2.
+_spline_halfwidth(eps::Float64) = 4 * log(2.0) * eps
+
+# The quadratic spline is exact outside ±Δ of each hinge only if neighboring
 # transition bands do not overlap.
 function _check_spline_width(hinges, eps::Float64)
     knots = sort!(unique!([knot for (_, knot) in hinges]))
     gap = length(knots) < 2 ? Inf : minimum(diff(knots))
-    2eps <= gap || throw(ArgumentError(
-        "quadratic_spline half-width epsilon = $eps overlaps neighboring " *
-        "hinges: 2·epsilon must not exceed the shortest hinge spacing $gap"))
+    Δ = _spline_halfwidth(eps)
+    2Δ <= gap || throw(ArgumentError(
+        "quadratic_spline epsilon = $eps gives transition half-width " *
+        "4·ln2·epsilon = $Δ, whose bands overlap neighboring hinges: " *
+        "2·4·ln2·epsilon must not exceed the shortest hinge spacing $gap"))
     return nothing
 end
 
@@ -1289,8 +1303,10 @@ end
 function _smooth_relu(z::Float64, eps::Float64, encoding::Symbol)
     encoding === :softplus && return eps * log1pexp(z / eps)
     encoding === :swish && return z * logistic(z / eps)
-    encoding === :quadratic_spline &&
-        return z <= -eps ? 0.0 : (z >= eps ? z : (z + eps)^2 / (4eps))
+    if encoding === :quadratic_spline
+        Δ = _spline_halfwidth(eps)
+        return z <= -Δ ? 0.0 : (z >= Δ ? z : (z + Δ)^2 / (4Δ))
+    end
     throw(ArgumentError(
         "encoding must be :softplus, :swish or :quadratic_spline, got :$encoding"))
 end
