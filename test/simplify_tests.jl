@@ -1124,3 +1124,45 @@ end
     pruned = remove_dangling_lines(_simplify_hub(SIMPLIFY_HUB_ARMS; series=false))
     @test isempty(pruned["line"]) && collect(keys(pruned["bus"])) == ["hub"]
 end
+
+# ── Switch passes at scale ────────────────────────────────────────────────────
+# n closed identity switches in a chain b0 — b1 — … — bn collapse into b0 (n
+# SWITCH_COLLAPSED entries); a line from the far end follows the redirects. n
+# open switches from a hub to bare buses leave n isolated buses. Allocation on
+# a doubled network is bounded: each collapse used to rescan every switch and
+# redirect by scanning the whole network.
+
+const SIMPLIFY_SWITCH_DOUBLING_BOUND = 2.5
+
+function _switch_chain(n; open=false)
+    bus = Dict{String,Any}("b$k" => _bus() for k in 0:n)
+    sw = Dict{String,Any}()
+    for k in 1:n
+        f, t = open ? ("b0", "b$k") : ("b$(k-1)", "b$k")
+        sw["s$k"] = Dict{String,Any}("bus_from" => f, "bus_to" => t, "open_switch" => open,
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"])
+    end
+    line = open ? Dict{String,Any}() : Dict{String,Any}("tail" => _line("b$n", "far"))
+    open || (bus["far"] = _bus())
+    Dict{String,Any}("bus" => bus, "switch" => sw, "line" => line, "linecode" => _lc("lc1"),
+        "load" => Dict{String,Any}("ld" => _load("b0")))
+end
+
+@testset "switch passes — long chains and stars, outcomes and scaling" begin
+    n = 1000
+    collapsed = collapse_closed_switches(_switch_chain(n))
+    @test isempty(collapsed["switch"])
+    @test sort!(collect(keys(collapsed["bus"]))) == ["b0", "far"]
+    @test collapsed["line"]["tail"]["bus_from"] == "b0"
+    @test count(e -> e["code"] == "SWITCH_COLLAPSED", collapsed["_simplification_log"]) == n
+
+    opened = remove_open_switches(_switch_chain(n; open=true))
+    @test isempty(opened["switch"]) && length(opened["bus"]) == n + 1
+    @test count(e -> e["code"] == "ISOLATED_BUS", opened["_simplification_log"]) == n
+
+    for (f, open) in ((collapse_closed_switches, false), (remove_open_switches, true))
+        small = _switch_chain(n; open); large = _switch_chain(2n; open)
+        f(small); f(large)
+        @test (@allocated f(large)) / (@allocated f(small)) <= SIMPLIFY_SWITCH_DOUBLING_BOUND
+    end
+end

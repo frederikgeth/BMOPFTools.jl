@@ -15,6 +15,15 @@ Initial General release candidate. Registration has not yet been requested.
   and `render_json` are unchanged. SAPN campbelltown's response drops from
   31 MB to 3.3 MB. The response schema gains the optional
   `analysisResult.truncations` property.
+- `collapse_closed_switches` and `remove_open_switches` (and so
+  `simplify_network`) no longer scan the whole network per switch. The
+  collapse redirects references through a bus index and re-evaluates only
+  the switches at the two merged buses, in the same walk order. It keeps
+  the same log, including the conflict entries repeated on every walk. The
+  open-switch pass keeps a reference count per bus instead of scanning for
+  each endpoint. Output is unchanged. 8,000 switches now collapse in 0.28 s
+  instead of 6.4 s, and SAPN campbelltown simplifies in 0.5 s instead of
+  3.4 s.
 
 - The public analysis and validation passes (`operational_analysis`,
   `domain_rules_check`, `connectivity_analysis`, `voltage_level_analysis`,
