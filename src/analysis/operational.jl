@@ -11,6 +11,8 @@ Compute operational loading statistics:
 function operational_analysis(net::Dict{String,Any},
                                findings::Vector{Finding};
                                config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> operational_analysis(net, findings; config=config))
     result = Dict{String,Any}()
 
     # --- Total load ---

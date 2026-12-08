@@ -340,6 +340,8 @@ them. Use `write_bmopf(...; include_coordinates=false)` to omit the extensions.
 """
 function schema_check(net::Dict{String,Any},
                       findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> schema_check(net, findings))
     result = Dict{String,Any}()
 
     # Drop tool-derived, non-spec bus fields (e.g. the materialized

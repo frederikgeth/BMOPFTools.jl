@@ -305,11 +305,16 @@ end
 const _SKIP = (:skip, nothing)
 
 function _bus_elimination_pass!(net, decide, act!)
-    buses = get(net, "bus", Dict())
-    order = collect(keys(buses))
+    _ordered_walk!(collect(keys(get(net, "bus", Dict()))), _elimination_state(net), decide, act!)
+    net
+end
+
+# The walk over a fixed key order (buses, or switches for the closed-switch
+# collapse): `decide(key, state)` and `act!(key, data, state)`, which returns
+# the keys whose decisions the edit may have changed.
+function _ordered_walk!(order::AbstractVector, state, decide, act!)
     pos = Dict{String,Int}(b => k for (k, b) in enumerate(order))
     live = trues(length(order))
-    state = _elimination_state(net)
     decision = Vector{Any}(undef, length(order))
     act_heap = Int[]; once_heap = Int[]; error_heap = Int[]; always = Set{Int}()
     function refresh!(p)
@@ -361,7 +366,7 @@ function _bus_elimination_pass!(net, decide, act!)
             q > 0 && live[q] && refresh!(q)
         end
     end
-    net
+    nothing
 end
 
 # ── remove_dangling_lines ──────────────────────────────────────────────────────
@@ -726,6 +731,11 @@ end
 function _remove_open_switches!(net)
     switches  = get(net, "switch", Dict())
     to_remove = [sid for (sid, sw) in switches if get(sw, "open_switch", false)]
+    # Remaining references per bus, built on first use and kept current as
+    # switches go, instead of scanning the network for each endpoint. If the
+    # count cannot be built (malformed elements), fall back to the per-bus
+    # scan, which reports the same errors at the same points.
+    counts = nothing
 
     for sid in to_remove
         sw    = switches[sid]
@@ -733,6 +743,11 @@ function _remove_open_switches!(net)
         b_to  = get(sw, "bus_to",   nothing)
 
         delete!(switches, sid)
+        if counts isa AbstractDict
+            for b in (b_fr, b_to)
+                haskey(counts, b) && (counts[b] -= 1)
+            end
+        end
 
         _simlog!(net, "remove_open_switches", "SWITCH_REMOVED", "info",
             "switch", sid,
@@ -742,7 +757,16 @@ function _remove_open_switches!(net)
         for b in (b_fr, b_to)
             b isa AbstractString || continue
             haskey(get(net, "bus", Dict()), b) || continue
-            _bus_has_connections(net, b) && continue
+            if counts === nothing
+                counts = try
+                    _bus_reference_counts(net)
+                catch err
+                    err isa InterruptException && rethrow()
+                    :scan
+                end
+            end
+            connected = counts === :scan ? _bus_has_connections(net, b) : get(counts, b, 0) > 0
+            connected && continue
             _simlog!(net, "remove_open_switches", "ISOLATED_BUS", "warning",
                 "bus", b,
                 "Bus $b has no remaining connections after removing open switch $sid " *
@@ -752,211 +776,338 @@ function _remove_open_switches!(net)
     end
 end
 
-function _collapse_closed_switches!(net)
-    changed = true
-    while changed
-        changed = false
-
-        for (sid, sw) in collect(get(net, "switch", Dict()))
-            get(sw, "open_switch", false) && continue
-
-            b_fr = get(sw, "bus_from", nothing)
-            b_to = get(sw, "bus_to",   nothing)
-            (b_fr isa AbstractString && b_to isa AbstractString) || continue
-
-            if b_fr == b_to
-                _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_TERMINALS", "warning",
-                    "switch", sid,
-                    "Switch $sid is a self-loop (bus_from == bus_to == $b_fr) — skipped.",
-                    detail=Dict("bus" => b_fr))
-                continue
-            end
-
-            buses  = get(net, "bus", Dict())
-            bus_f  = get(buses, b_fr, nothing)
-            bus_t  = get(buses, b_to, nothing)
-            (bus_f isa Dict && bus_t isa Dict) || continue
-
-            # Block if both endpoints already have a voltage source.
-            vs_at = b -> any(get(vs, "bus", nothing) == b
-                             for (_, vs) in get(net, "voltage_source", Dict()))
-            if vs_at(b_fr) && vs_at(b_to)
-                _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_SOURCE", "warning",
-                    "switch", sid,
-                    "Switch $sid joins buses $b_fr and $b_to, each with a voltage source " *
-                    "— collapse would create conflicting references; skipped.",
-                    detail=Dict("bus_from" => b_fr, "bus_to" => b_to))
-                continue
-            end
-
-            # The collapse fuses b_to into b_fr by terminal-NAME union, so a name
-            # present on BOTH buses becomes one node. That is only correct when the
-            # switch actually connects those terminals straight-through. Two failure
-            # modes pass an arity check but corrupt the topology:
-            #   • cross-phase map (tmap_from ≠ tmap_to element-wise): the switch
-            #     joins e.g. b_fr's "1" to b_to's "2", yet the name-union would
-            #     silently make it an identity ("1"↔"1") connection;
-            #   • partial map: a terminal name shared by both buses but absent from
-            #     the switch map would be fused by name though the switch never
-            #     connected it.
-            # Require an identity map (tmap_from == tmap_to) that covers every
-            # terminal name the two buses share; skip otherwise. (A terminal on
-            # only one bus is harmless — it is carried across, not fused.)
-            tmap_fr = String.(get(sw, "terminal_map_from", String[]))
-            tmap_to = String.(get(sw, "terminal_map_to",   String[]))
-            shared  = intersect(Set(String.(get(bus_f, "terminal_names", String[]))),
-                                Set(String.(get(bus_t, "terminal_names", String[]))))
-            if tmap_fr != tmap_to || !issubset(shared, Set(tmap_fr))
-                _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_TERMINALS", "warning",
-                    "switch", sid,
-                    "Switch $sid is not a straight-through identity connection over the " *
-                    "terminals its buses share (cross-phase or partial map) — skipped.",
-                    detail=Dict("bus_from" => b_fr, "bus_to" => b_to,
-                                "tmap_from" => tmap_fr, "tmap_to" => tmap_to,
-                                "shared_terminals" => sort(collect(shared))))
-                continue
-            end
-
-            # Merge: b_fr survives, b_to absorbed. Capture each bus's own
-            # phase-terminal order first — the per-phase bound arrays are
-            # indexed by it, and the two buses may order their phases
-            # differently.
-            _phases(bus) = begin
-                tn = String.(get(bus, "terminal_names", String[]))
-                nt = bus isa Dict{String,Any} ? _neutral_terminal(bus) : _neutral_terminal(tn)
-                [t for t in tn if t != nt]
-            end
-            ph_f = _phases(bus_f)
-            ph_t = _phases(bus_t)
-
-            merged_terminals = copy(get(bus_f, "terminal_names", String[]))
-            for t in get(bus_t, "terminal_names", String[])
-                t in merged_terminals || push!(merged_terminals, t)
-            end
-            bus_f["terminal_names"] = merged_terminals
-
-            pg_merged = collect(union(
-                Set(String.(get(bus_f, "perfectly_grounded_terminals", String[]))),
-                Set(String.(get(bus_t, "perfectly_grounded_terminals", String[])))))
-            isempty(pg_merged) || (bus_f["perfectly_grounded_terminals"] = pg_merged)
-
-            # Tighter voltage bounds, aligned by phase-terminal NAME (max of
-            # the lower bounds, min of the upper bounds where both buses bound
-            # the same phase). A blind element-wise combine would pair
-            # different phases whenever the orderings differ. Covers the
-            # per-phase and phase-to-neutral arrays; scalar and phase-pair
-            # bounds are combined below.
-            merged_phases = _phases(bus_f)
-            _by_name(phs, vals) = Dict(phs[i] => Float64(vals[i])
-                                       for i in 1:min(length(phs), length(vals)))
-            for (field, op) in (("v_min", max), ("v_max", min),
-                                ("vpn_min", max), ("vpn_max", min))
-                vf = get(bus_f, field, nothing)
-                vt = get(bus_t, field, nothing)
-                (vf === nothing && vt === nothing) && continue
-                bf = vf isa AbstractVector ? _by_name(ph_f, vf) : Dict{String,Float64}()
-                bt = vt isa AbstractVector ? _by_name(ph_t, vt) : Dict{String,Float64}()
-                vals = Float64[]
-                complete = true
-                for t in merged_phases
-                    hf = haskey(bf, t); ht = haskey(bt, t)
-                    if hf && ht
-                        push!(vals, op(bf[t], bt[t]))
-                    elseif hf || ht
-                        push!(vals, hf ? bf[t] : bt[t])
-                    else
-                        complete = false
-                        break
-                    end
-                end
-                if complete
-                    bus_f[field] = vals
-                else
-                    # A merged phase has no bound from either side; a per-phase
-                    # array cannot carry holes, so drop the field with a log
-                    # entry rather than fabricate a value.
-                    delete!(bus_f, field)
-                    _simlog!(net, "collapse_closed_switches", "BOUND_DROPPED",
-                        "warning", "bus", b_fr,
-                        "Merged bus $b_fr: `$field` dropped — phase set after " *
-                        "collapsing switch $sid has phases with no bound on " *
-                        "either side.",
-                        detail=Dict("field" => field, "bus_absorbed" => b_to))
-                end
-            end
-
-            # Scalar feasible-set bounds (sequence magnitudes, neutral voltage,
-            # angle-difference limits): the merged node keeps the tighter of the
-            # two — max for lower bounds, min for upper. Previously only v_min/
-            # v_max survived, so an absorbed bus's tighter scalar bound was lost.
-            for (field, op) in (("vpos_min", max), ("vpos_max", min),
-                                ("vneg_max", min), ("vzero_max", min), ("vuf_max", min),
-                                ("vn_max",   min),
-                                ("va_diff_min", max), ("va_diff_max", min))
-                vf = get(bus_f, field, nothing); vt = get(bus_t, field, nothing)
-                if vf isa Number && vt isa Number
-                    bus_f[field] = op(Float64(vf), Float64(vt))
-                elseif vt isa Number
-                    bus_f[field] = Float64(vt)
-                end
-                # vf-only: already on bus_f, nothing to do.
-            end
-
-            # Phase-pair bounds (vpp_*) are indexed by phase PAIR, not phase
-            # name, so they can only be combined element-wise when both buses
-            # enumerate the same phases in the same order. Otherwise the pairing
-            # is ambiguous; keep the survivor's and record the absorbed bus's
-            # loss rather than mis-pair.
-            same_phase_order = ph_f == ph_t
-            for (field, op) in (("vpp_min", max), ("vpp_max", min))
-                vf = get(bus_f, field, nothing); vt = get(bus_t, field, nothing)
-                (vt isa AbstractVector) || continue          # nothing to fold in
-                if vf isa AbstractVector && same_phase_order &&
-                   length(vf) == length(vt)
-                    bus_f[field] = [op(Float64(vf[k]), Float64(vt[k])) for k in eachindex(vf)]
-                elseif vf === nothing && same_phase_order
-                    bus_f[field] = deepcopy(vt)
-                else
-                    _simlog!(net, "collapse_closed_switches", "BOUND_DROPPED",
-                        "warning", "bus", b_fr,
-                        "Merged bus $b_fr: absorbed bus $b_to's `$field` could not " *
-                        "be combined (differing phase order or length) and was dropped.",
-                        detail=Dict("field" => field, "bus_absorbed" => b_to))
-                end
-            end
-
-            # A closed switch with an enforced current OR apparent-power limit is
-            # flow-limited in the OPF just like a line. Collapsing fuses its two
-            # buses into one node, so the cut the rating constrained no longer
-            # exists and the limit cannot be projected onto any surviving branch —
-            # it is simply lost. Flag it (the collapse still proceeds); keep
-            # `closed_switches = false` to retain a rated switch as an explicit
-            # branch.
-            for lim_key in ("i_max", "s_max")
-                lim = get(sw, lim_key, nothing)
-                (lim isa AbstractVector && any(x -> x isa Number && !iszero(x), lim)) || continue
-                _simlog!(net, "collapse_closed_switches", "SWITCH_LIMIT_DROPPED", "warning",
-                    "switch", sid,
-                    "Collapsing switch $sid drops its $lim_key $(lim): merging " *
-                    "buses $b_fr and $b_to fuses them into one node, so the cut the rating " *
-                    "constrained no longer exists and the limit cannot be projected onto a " *
-                    "surviving branch — the feasible set may change. Keep " *
-                    "`closed_switches = false` to retain the switch as an explicit branch.",
-                    detail=Dict("bus_from" => b_fr, "bus_to" => b_to, lim_key => lim))
-            end
-
-            _redirect_bus!(net, b_to, b_fr)
-            delete!(get(net, "switch", Dict()), sid)
-            delete!(buses, b_to)
-
-            _simlog!(net, "collapse_closed_switches", "SWITCH_COLLAPSED", "info",
-                "switch", sid,
-                "Collapsed closed switch $sid: bus $b_to merged into $b_fr.",
-                detail=Dict("bus_from" => b_fr, "bus_to_absorbed" => b_to))
-            changed = true
-            break
+# Reference count per bus over the elements `_bus_has_connections` checks,
+# in the same order.
+function _bus_reference_counts(net)
+    counts = Dict{Any,Int}()
+    bump(b) = (counts[b] = get(counts, b, 0) + 1)
+    for (_, l) in get(net, "line", Dict())
+        bump(get(l, "bus_from", nothing)); bump(get(l, "bus_to", nothing))
+    end
+    for comp in _BUS_ATTACHED_COMPONENTS
+        for (_, c) in get(net, comp, Dict())
+            bump(get(c, "bus", nothing))
         end
     end
+    for (_, sw) in get(net, "switch", Dict())
+        bump(get(sw, "bus_from", nothing)); bump(get(sw, "bus_to", nothing))
+    end
+    xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa Dict || continue
+        for (_, t) in sub
+            foreach(bump, _xfmr_bus_refs(subtype, t))
+        end
+    end
+    counts
+end
+
+# ── collapse_closed_switches ───────────────────────────────────────────────────
+#
+# Specified as a repeated walk over the switches in collection order: log each
+# conflicting switch the walk passes (on every walk; there is no once-only
+# guard), collapse the first collapsible one, redirect every reference to the
+# absorbed bus, and start again. `_ordered_walk!` reproduces that exactly. A
+# collapse changes only the two merged buses (their terminals and bounds, and
+# which elements and sources reference them), so only the switches at those
+# buses re-decide. References are redirected through a bus => (element,
+# field) index instead of a scan per collapse.
+
+mutable struct _CollapseState
+    refs::Any                                   # nothing until the first collapse, then the index
+    switches_at::Dict{String,Set{String}}       # bus => switches with an endpoint there
+end
+
+function _collapse_state(net)
+    at = Dict{String,Set{String}}()
+    for (sid, sw) in get(net, "switch", Dict())
+        sw isa AbstractDict || continue
+        for b in (get(sw, "bus_from", nothing), get(sw, "bus_to", nothing))
+            b isa AbstractString && push!(get!(() -> Set{String}(), at, b), sid)
+        end
+    end
+    _CollapseState(nothing, at)
+end
+
+# bus => (element dict, field) for every reference `_redirect_bus!` rewrites,
+# traversed in the same order with the same reads.
+function _bus_reference_index(net)
+    refs = Dict{String,Vector{Tuple{Any,String}}}()
+    add(d, k) = (b = get(d, k, nothing);
+                 b isa AbstractString && push!(get!(() -> Tuple{Any,String}[], refs, b), (d, k)))
+    for (_, l) in get(net, "line", Dict())
+        add(l, "bus_from"); add(l, "bus_to")
+    end
+    for comp in _BUS_ATTACHED_COMPONENTS
+        for (_, c) in get(net, comp, Dict())
+            add(c, "bus")
+        end
+    end
+    for (_, sw) in get(net, "switch", Dict())
+        add(sw, "bus_from"); add(sw, "bus_to")
+    end
+    xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa Dict || continue
+        for (_, t) in sub
+            if subtype in WINDING_LIST_SUBTYPES
+                for w in get(t, "windings", Any[])
+                    w isa AbstractDict && add(w, "bus")
+                end
+            else
+                add(t, "bus_from"); add(t, "bus_to")
+            end
+        end
+    end
+    refs
+end
+
+# `_redirect_bus!(net, old, new)` through the index: the same field writes.
+function _redirect_bus_indexed!(net, cs::_CollapseState, old, new)
+    if cs.refs === nothing
+        index = try
+            _bus_reference_index(net)
+        catch err
+            err isa InterruptException && rethrow()
+            nothing
+        end
+        # Malformed elements: the scan raises the same error after the same
+        # partial rewrites.
+        index === nothing && return _redirect_bus!(net, old, new)
+        cs.refs = index
+    end
+    moved = pop!(cs.refs, old, Tuple{Any,String}[])
+    dest = get!(() -> Tuple{Any,String}[], cs.refs, new)
+    for (d, k) in moved
+        if get(d, k, nothing) == old
+            d[k] = new
+            push!(dest, (d, k))
+        end
+    end
+    nothing
+end
+
+function _collapse_decision(net, sid)
+    sw = get(net, "switch", Dict())[sid]
+    get(sw, "open_switch", false) && return _SKIP
+
+    b_fr = get(sw, "bus_from", nothing)
+    b_to = get(sw, "bus_to",   nothing)
+    (b_fr isa AbstractString && b_to isa AbstractString) || return _SKIP
+
+    if b_fr == b_to
+        return (:always, () -> _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_TERMINALS", "warning",
+            "switch", sid,
+            "Switch $sid is a self-loop (bus_from == bus_to == $b_fr) — skipped.",
+            detail=Dict("bus" => b_fr)))
+    end
+
+    buses  = get(net, "bus", Dict())
+    bus_f  = get(buses, b_fr, nothing)
+    bus_t  = get(buses, b_to, nothing)
+    (bus_f isa Dict && bus_t isa Dict) || return _SKIP
+
+    # Block if both endpoints already have a voltage source.
+    vs_at = b -> any(get(vs, "bus", nothing) == b
+                     for (_, vs) in get(net, "voltage_source", Dict()))
+    if vs_at(b_fr) && vs_at(b_to)
+        return (:always, () -> _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_SOURCE", "warning",
+            "switch", sid,
+            "Switch $sid joins buses $b_fr and $b_to, each with a voltage source " *
+            "— collapse would create conflicting references; skipped.",
+            detail=Dict("bus_from" => b_fr, "bus_to" => b_to)))
+    end
+
+    # The collapse fuses b_to into b_fr by terminal-NAME union, so a name
+    # present on BOTH buses becomes one node. That is only correct when the
+    # switch actually connects those terminals straight-through. Two failure
+    # modes pass an arity check but corrupt the topology:
+    #   • cross-phase map (tmap_from ≠ tmap_to element-wise): the switch
+    #     joins e.g. b_fr's "1" to b_to's "2", yet the name-union would
+    #     silently make it an identity ("1"↔"1") connection;
+    #   • partial map: a terminal name shared by both buses but absent from
+    #     the switch map would be fused by name though the switch never
+    #     connected it.
+    # Require an identity map (tmap_from == tmap_to) that covers every
+    # terminal name the two buses share; skip otherwise. (A terminal on
+    # only one bus is harmless — it is carried across, not fused.)
+    tmap_fr = String.(get(sw, "terminal_map_from", String[]))
+    tmap_to = String.(get(sw, "terminal_map_to",   String[]))
+    shared  = intersect(Set(String.(get(bus_f, "terminal_names", String[]))),
+                        Set(String.(get(bus_t, "terminal_names", String[]))))
+    if tmap_fr != tmap_to || !issubset(shared, Set(tmap_fr))
+        return (:always, () -> _simlog!(net, "collapse_closed_switches", "MERGE_CONFLICT_TERMINALS", "warning",
+            "switch", sid,
+            "Switch $sid is not a straight-through identity connection over the " *
+            "terminals its buses share (cross-phase or partial map) — skipped.",
+            detail=Dict("bus_from" => b_fr, "bus_to" => b_to,
+                        "tmap_from" => tmap_fr, "tmap_to" => tmap_to,
+                        "shared_terminals" => sort(collect(shared)))))
+    end
+    (:act, nothing)
+end
+
+function _collapse_switch!(net, sid, _, cs::_CollapseState)
+    sw    = get(net, "switch", Dict())[sid]
+    b_fr  = get(sw, "bus_from", nothing)
+    b_to  = get(sw, "bus_to",   nothing)
+    buses = get(net, "bus", Dict())
+    bus_f = buses[b_fr]
+    bus_t = buses[b_to]
+
+    # Merge: b_fr survives, b_to absorbed. Capture each bus's own
+    # phase-terminal order first — the per-phase bound arrays are
+    # indexed by it, and the two buses may order their phases
+    # differently.
+    _phases(bus) = begin
+        tn = String.(get(bus, "terminal_names", String[]))
+        nt = bus isa Dict{String,Any} ? _neutral_terminal(bus) : _neutral_terminal(tn)
+        [t for t in tn if t != nt]
+    end
+    ph_f = _phases(bus_f)
+    ph_t = _phases(bus_t)
+
+    merged_terminals = copy(get(bus_f, "terminal_names", String[]))
+    for t in get(bus_t, "terminal_names", String[])
+        t in merged_terminals || push!(merged_terminals, t)
+    end
+    bus_f["terminal_names"] = merged_terminals
+
+    pg_merged = collect(union(
+        Set(String.(get(bus_f, "perfectly_grounded_terminals", String[]))),
+        Set(String.(get(bus_t, "perfectly_grounded_terminals", String[])))))
+    isempty(pg_merged) || (bus_f["perfectly_grounded_terminals"] = pg_merged)
+
+    # Tighter voltage bounds, aligned by phase-terminal NAME (max of
+    # the lower bounds, min of the upper bounds where both buses bound
+    # the same phase). A blind element-wise combine would pair
+    # different phases whenever the orderings differ. Covers the
+    # per-phase and phase-to-neutral arrays; scalar and phase-pair
+    # bounds are combined below.
+    merged_phases = _phases(bus_f)
+    _by_name(phs, vals) = Dict(phs[i] => Float64(vals[i])
+                               for i in 1:min(length(phs), length(vals)))
+    for (field, op) in (("v_min", max), ("v_max", min),
+                        ("vpn_min", max), ("vpn_max", min))
+        vf = get(bus_f, field, nothing)
+        vt = get(bus_t, field, nothing)
+        (vf === nothing && vt === nothing) && continue
+        bf = vf isa AbstractVector ? _by_name(ph_f, vf) : Dict{String,Float64}()
+        bt = vt isa AbstractVector ? _by_name(ph_t, vt) : Dict{String,Float64}()
+        vals = Float64[]
+        complete = true
+        for t in merged_phases
+            hf = haskey(bf, t); ht = haskey(bt, t)
+            if hf && ht
+                push!(vals, op(bf[t], bt[t]))
+            elseif hf || ht
+                push!(vals, hf ? bf[t] : bt[t])
+            else
+                complete = false
+                break
+            end
+        end
+        if complete
+            bus_f[field] = vals
+        else
+            # A merged phase has no bound from either side; a per-phase
+            # array cannot carry holes, so drop the field with a log
+            # entry rather than fabricate a value.
+            delete!(bus_f, field)
+            _simlog!(net, "collapse_closed_switches", "BOUND_DROPPED",
+                "warning", "bus", b_fr,
+                "Merged bus $b_fr: `$field` dropped — phase set after " *
+                "collapsing switch $sid has phases with no bound on " *
+                "either side.",
+                detail=Dict("field" => field, "bus_absorbed" => b_to))
+        end
+    end
+
+    # Scalar feasible-set bounds (sequence magnitudes, neutral voltage,
+    # angle-difference limits): the merged node keeps the tighter of the
+    # two — max for lower bounds, min for upper. Previously only v_min/
+    # v_max survived, so an absorbed bus's tighter scalar bound was lost.
+    for (field, op) in (("vpos_min", max), ("vpos_max", min),
+                        ("vneg_max", min), ("vzero_max", min), ("vuf_max", min),
+                        ("vn_max",   min),
+                        ("va_diff_min", max), ("va_diff_max", min))
+        vf = get(bus_f, field, nothing); vt = get(bus_t, field, nothing)
+        if vf isa Number && vt isa Number
+            bus_f[field] = op(Float64(vf), Float64(vt))
+        elseif vt isa Number
+            bus_f[field] = Float64(vt)
+        end
+        # vf-only: already on bus_f, nothing to do.
+    end
+
+    # Phase-pair bounds (vpp_*) are indexed by phase PAIR, not phase
+    # name, so they can only be combined element-wise when both buses
+    # enumerate the same phases in the same order. Otherwise the pairing
+    # is ambiguous; keep the survivor's and record the absorbed bus's
+    # loss rather than mis-pair.
+    same_phase_order = ph_f == ph_t
+    for (field, op) in (("vpp_min", max), ("vpp_max", min))
+        vf = get(bus_f, field, nothing); vt = get(bus_t, field, nothing)
+        (vt isa AbstractVector) || continue          # nothing to fold in
+        if vf isa AbstractVector && same_phase_order &&
+           length(vf) == length(vt)
+            bus_f[field] = [op(Float64(vf[k]), Float64(vt[k])) for k in eachindex(vf)]
+        elseif vf === nothing && same_phase_order
+            bus_f[field] = deepcopy(vt)
+        else
+            _simlog!(net, "collapse_closed_switches", "BOUND_DROPPED",
+                "warning", "bus", b_fr,
+                "Merged bus $b_fr: absorbed bus $b_to's `$field` could not " *
+                "be combined (differing phase order or length) and was dropped.",
+                detail=Dict("field" => field, "bus_absorbed" => b_to))
+        end
+    end
+
+    # A closed switch with an enforced current OR apparent-power limit is
+    # flow-limited in the OPF just like a line. Collapsing fuses its two
+    # buses into one node, so the cut the rating constrained no longer
+    # exists and the limit cannot be projected onto any surviving branch —
+    # it is simply lost. Flag it (the collapse still proceeds); keep
+    # `closed_switches = false` to retain a rated switch as an explicit
+    # branch.
+    for lim_key in ("i_max", "s_max")
+        lim = get(sw, lim_key, nothing)
+        (lim isa AbstractVector && any(x -> x isa Number && !iszero(x), lim)) || continue
+        _simlog!(net, "collapse_closed_switches", "SWITCH_LIMIT_DROPPED", "warning",
+            "switch", sid,
+            "Collapsing switch $sid drops its $lim_key $(lim): merging " *
+            "buses $b_fr and $b_to fuses them into one node, so the cut the rating " *
+            "constrained no longer exists and the limit cannot be projected onto a " *
+            "surviving branch — the feasible set may change. Keep " *
+            "`closed_switches = false` to retain the switch as an explicit branch.",
+            detail=Dict("bus_from" => b_fr, "bus_to" => b_to, lim_key => lim))
+    end
+
+    _redirect_bus_indexed!(net, cs, b_to, b_fr)
+    delete!(get(net, "switch", Dict()), sid)
+    delete!(buses, b_to)
+
+    _simlog!(net, "collapse_closed_switches", "SWITCH_COLLAPSED", "info",
+        "switch", sid,
+        "Collapsed closed switch $sid: bus $b_to merged into $b_fr.",
+        detail=Dict("bus_from" => b_fr, "bus_to_absorbed" => b_to))
+
+    # Switches at either merged bus may decide differently now.
+    touched = union(get(cs.switches_at, b_fr, Set{String}()), get(cs.switches_at, b_to, Set{String}()))
+    delete!(touched, sid)
+    cs.switches_at[b_fr] = copy(touched)
+    delete!(cs.switches_at, b_to)
+    collect(touched)
+end
+
+function _collapse_closed_switches!(net)
+    cs = _collapse_state(net)
+    _ordered_walk!(collect(keys(get(net, "switch", Dict()))), cs,
+        (sid, _) -> _collapse_decision(net, sid),
+        (sid, data, state) -> _collapse_switch!(net, sid, data, state))
+    net
 end
 
 # ── Public API ─────────────────────────────────────────────────────────────────
