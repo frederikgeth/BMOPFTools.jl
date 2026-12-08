@@ -1,0 +1,256 @@
+# QCQP snapshot and box coverage for the OPF global lower bound (issue #590, PR 1).
+#
+# Internal extension code: no public API yet. Expected values are hand-derived
+# from the stored JuMP coefficients (monomial convention), from closed-form
+# interval arithmetic, or from the case data (voltage caps), never from the
+# code under test.
+
+using JuMP
+using SparseArrays: nonzeroinds, nonzeros, findnz, spzeros
+
+const _GBX = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+
+# The box widening is a few ulps per propagation step (outward rounding
+# allowance γ_{m+3}·magnitude): a derived side may sit this far, relatively,
+# outside the exact interval, and must never sit inside it.
+const GB_BOX_WIDEN_RTOL = 1e-12
+
+_gb_row(snap, ref) = only(r for r in snap.rows if r.ref == ref)
+_gb_idx(snap, v) = snap.index[v]
+_gb_contains(lo, hi, l, h) = lo <= l && hi >= h
+_gb_close_outside(lo, hi, l, h) =
+    _gb_contains(lo, hi, l, h) &&
+    l - lo <= GB_BOX_WIDEN_RTOL * max(1.0, abs(l)) &&
+    hi - h <= GB_BOX_WIDEN_RTOL * max(1.0, abs(h))
+
+@testset "Global bound snapshot: stored coefficients" begin
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    # 2x² + 3xy + y + 4 ≤ 10: JuMP moves the constant to the set (≤ 6).
+    c = @constraint(m, 2x^2 + 3x * y + y + 4 <= 10)
+    @objective(m, Min, x)
+    snap = _GBX._qcqp_snapshot(m)
+    r = _gb_row(snap, c)
+    ix, iy = _gb_idx(snap, x), _gb_idx(snap, y)
+    @test r.kind == :quadratic
+    @test r.hi == 6.0 && r.lo == -Inf
+    @test r.poly.Q[ix, ix] == 2.0                       # monomial x²
+    @test r.poly.Q[min(ix, iy), max(ix, iy)] == 3.0     # monomial xy, upper triangle
+    @test r.poly.a[iy] == 1.0
+    # Hessian: 2·2 on the diagonal, 3 off it.
+    H = _GBX._poly_hessian(r.poly)
+    @test H[ix, ix] == 4.0 && H[ix, iy] == 3.0 && H[iy, ix] == 3.0 && H[iy, iy] == 0.0
+    # 2·1 + 3·1·2 + 2 = 10 at (1, 2), so poly (without the moved constant) is 10.
+    @test _GBX._poly_value(r.poly, [ix == 1 ? 1.0 : 2.0, ix == 1 ? 2.0 : 1.0]) == 10.0
+    @test isempty(snap.refusals)
+    @test snap.primal === nothing && !snap.has_duals
+end
+
+@testset "Global bound snapshot: fixings, intervals and vector rows" begin
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @variable(m, z)
+    fix(z, 3.0)
+    c1 = @constraint(m, -1 <= x + 2y <= 5)
+    c2 = @constraint(m, [x - y, x + z - 4] in MOI.Zeros(2))
+    c3 = @constraint(m, x * z == 6)   # mixed term with a fixed variable, kept exact
+    @objective(m, Min, x)
+    snap = _GBX._qcqp_snapshot(m)
+    @test isempty(snap.refusals)
+    # The fixed variable stays a variable, with its exact equality row.
+    fz = only(r for r in snap.rows if r.kind == :variable)
+    @test fz.lo == fz.hi == 3.0
+    @test only(nonzeroinds(fz.poly.a)) == _gb_idx(snap, z)
+    r1 = _gb_row(snap, c1)
+    @test (r1.lo, r1.hi) == (-1.0, 5.0)
+    vec = [r for r in snap.rows if r.ref == c2]
+    @test length(vec) == 2 && [r.component for r in vec] == [1, 2]
+    @test all(r -> r.kind == :vector_affine && r.lo == r.hi == 0.0, vec)
+    # Vector rows keep their constants in the polynomial: x + z - 4.
+    @test vec[2].poly.constant == -4.0
+    r3 = _gb_row(snap, c3)
+    @test r3.kind == :quadratic && r3.lo == r3.hi == 6.0
+    ix, iz = _gb_idx(snap, x), _gb_idx(snap, z)
+    @test r3.poly.Q[min(ix, iz), max(ix, iz)] == 1.0
+end
+
+@testset "Global bound snapshot: refusals at intake" begin
+    m = Model()
+    @variable(m, x, Int)
+    @variable(m, p in Parameter(2.0))
+    @constraint(m, sin(x) <= 0.5)
+    @objective(m, Max, x)
+    snap = _GBX._qcqp_snapshot(m)
+    reasons = Set(r.reason for r in snap.refusals)
+    @test :integer_variable in reasons
+    @test :parameter in reasons
+    @test :nonlinear in reasons
+    @test :maximization in reasons
+    @test snap.objective === nothing
+
+    m2 = Model()
+    @variable(m2, x)
+    @objective(m2, Min, x^3)
+    @test :unsupported_objective in Set(r.reason for r in _GBX._qcqp_snapshot(m2).refusals)
+
+    # JuMP itself rejects non-finite coefficients when building expressions;
+    # the snapshot's own guard is checked on a hand-made polynomial.
+    bad = _GBX._QcqpPoly(0.0, _GBX._sparse_vector([1], [Inf], 1), spzeros(1, 1))
+    @test !_GBX._poly_finite(bad)
+end
+
+@testset "Global bound snapshot: deterministic hash" begin
+    function build(coef)
+        m = Model()
+        @variable(m, x)
+        @variable(m, y)
+        @constraint(m, x^2 + coef * x * y <= 1)
+        @objective(m, Min, x + y)
+        m
+    end
+    h(m) = _GBX._qcqp_snapshot(m).provenance["coefficient_hash"]
+    @test h(build(0.5)) == h(build(0.5))
+    @test h(build(0.5)) != h(build(nextfloat(0.5)))
+end
+
+@testset "Global bound box: exact quadratic-form implications" begin
+    # x² + y² ≤ 4 implies |x|, |y| ≤ 2.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x^2 + y^2 <= 4)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    for v in (x, y)
+        j = _gb_idx(snap, v)
+        @test _gb_close_outside(box.lo[j], box.hi[j], -2.0, 2.0)
+    end
+    @test box.sos[:proved] == 1
+
+    # (x - y)² + z² ≤ 1 with y ∈ [0, 1]: the form x - y is bounded by 1, so
+    # x ∈ [-1, 2]; z ∈ [-1, 1].
+    m = Model()
+    @variable(m, x)
+    @variable(m, 0 <= y <= 1)
+    @variable(m, z)
+    @constraint(m, (x - y)^2 + z^2 <= 1)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    jx, jz = _gb_idx(snap, x), _gb_idx(snap, z)
+    @test length(box.forms) == 1
+    @test _gb_close_outside(box.lo[jx], box.hi[jx], -1.0, 2.0)
+    @test _gb_close_outside(box.lo[jz], box.hi[jz], -1.0, 1.0)
+
+    # An indefinite form implies nothing.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x * y <= 1)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    @test all(isinf, box.lo) && all(isinf, box.hi)
+    @test box.sos[:not_psd] == 1
+end
+
+@testset "Global bound box: false-box regression" begin
+    # (x + y)² + (x + a·y)² ≤ 1 with a = prevfloat(1.0). JuMP stores the
+    # expanded monomials; by hand: x²: 2, xy: 2 + 2a = 4 - 2^-52 rounded to 4
+    # in Float64, y²: 1 + a² = 2 - 2^-52 (a² = 1 - 2^-52 + 2^-106 rounds to
+    # 1 - 2^-52). The stored form is then indefinite (det = 2(2 - 2^-52) - 4 < 0).
+    a = prevfloat(1.0)
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    c = @constraint(m, (x + y)^2 + (x + a * y)^2 <= 1)
+    snap = _GBX._qcqp_snapshot(m)
+    r = _gb_row(snap, c)
+    ix, iy = _gb_idx(snap, x), _gb_idx(snap, y)
+    @test r.poly.Q[ix, ix] == 2.0
+    @test r.poly.Q[min(ix, iy), max(ix, iy)] == 4.0
+    @test r.poly.Q[iy, iy] == 2.0 - 2.0^-52
+    # The witness x = -y = -2^54 satisfies the STORED row in exact arithmetic
+    # while |x + a·y| = 2, so the intended |x + a·y| ≤ 1 is false for it.
+    Rq = Rational{BigInt}
+    wx, wy = Rq(-big(2)^54), Rq(big(2)^54)
+    stored = Rq(r.poly.Q[ix, ix]) * wx^2 +
+             Rq(r.poly.Q[min(ix, iy), max(ix, iy)]) * wx * wy +
+             Rq(r.poly.Q[iy, iy]) * wy^2
+    @test stored == -Rq(big(2)^56)
+    @test stored <= Rq(r.hi)
+    @test abs(wx + Rq(a) * wy) == 2
+    # So no box may be derived from it.
+    box = _GBX._qcqp_box(snap)
+    @test all(isinf, box.lo) && all(isinf, box.hi)
+    @test box.sos[:not_psd] == 1
+    @test isempty(box.forms)
+end
+
+@testset "Global bound box: affine propagation" begin
+    # x + y == 3 with y ∈ [0, 1] gives x ∈ [2, 3]; then 2x - w == 0 gives
+    # w ∈ [4, 6].
+    m = Model()
+    @variable(m, x)
+    @variable(m, 0 <= y <= 1)
+    @variable(m, w)
+    @constraint(m, x + y == 3)
+    @constraint(m, 2x - w == 0)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    jx, jw = _gb_idx(snap, x), _gb_idx(snap, w)
+    @test _gb_close_outside(box.lo[jx], box.hi[jx], 2.0, 3.0)
+    @test _gb_close_outside(box.lo[jw], box.hi[jw], 4.0, 6.0)
+    @test !box.explicit[jx] && box.explicit[_gb_idx(snap, y)]
+    @test !isempty(box.lo_source[jw])
+end
+
+@testset "Global bound partition: unboxed columns made basic" begin
+    # u + v == x with x boxed and u, v free: one of u, v can be basic, the
+    # other must stay nonbasic and unboxed, so the radius is infinite.
+    m = Model()
+    @variable(m, 0 <= x <= 1)
+    @variable(m, u)
+    @variable(m, v)
+    @constraint(m, u + v - x == 0)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    part = _GBX._qcqp_partition(snap, box)
+    @test part.rank == 1 && part.nullity == 2
+    @test part.unavoidable_unboxed == 1
+    @test length(part.unboxed_nonbasic) == 1
+    @test _gb_idx(snap, x) in part.nonbasic
+    @test part.radius == Inf
+end
+
+@testset "Global bound snapshot: engine model (radial3_vmax, SI)" begin
+    net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "radial3_vmax.json"))
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false)
+    set_silent(opf_model(ctx))
+    optimize_opf!(ctx)
+    snap = _GBX._qcqp_snapshot(ctx)
+    @test isempty(snap.refusals)
+    @test snap.has_duals && snap.primal !== nothing
+    # The default build is a pure QCQP: no nonlinear rows.
+    @test all(r -> r.kind in (:affine, :quadratic, :variable, :vector_affine), snap.rows)
+    # Identities are deterministic across rebuilds.
+    ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false)
+    enforce_kcl!(ctx2)
+    snap2 = _GBX._qcqp_snapshot(ctx2)
+    @test [r.id for r in snap.rows] == [r.id for r in snap2.rows]
+    @test snap.provenance["coefficient_hash"] == snap2.provenance["coefficient_hash"]
+
+    # Box validity against the case data: every phase terminal at b2/b3 has a
+    # 1030 V phase-to-ground cap, so the derived box must contain the disk's
+    # bounding interval [-1030, 1030] V and be no wider than its widening.
+    box = _GBX._qcqp_box(snap)
+    vmax = 1030.0
+    for bus in ("b2", "b3"), part in ("vr", "vi")
+        j = findfirst(==("$(part)_$(bus)_1"), snap.names)
+        @test j !== nothing
+        @test _gb_close_outside(box.lo[j], box.hi[j], -vmax, vmax)
+    end
+    cov = _GBX._qcqp_coverage(snap; box=box)
+    @test cov["n_variables"] == length(snap.variables)
+    @test cov["boxed"] + cov["unboxed"] == cov["n_variables"]
+end
