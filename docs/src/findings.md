@@ -652,7 +652,7 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 ## GLOBAL — global lower bounds
 
 These findings do **not** come from [`analyze`](@ref). They are produced by
-the experimental `BMOPFTools.bound_opf_global_optimum`, which estimates a
+the experimental [`BMOPFTools.bound_opf_global_optimum`](@ref), which estimates a
 lower bound on the global optimum of a solved OPF from the local solution and its
 multipliers; they travel in the result's `findings`.
 

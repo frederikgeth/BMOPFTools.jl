@@ -23,6 +23,9 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- Global lower bounds (#590): the method page "Global lower bounds" gives
+  the derivation and how to read a result, and a tutorial, "Is the local optimum
+  global?", works through it.
 - The feeder-length boundary check (`operational.feeder_length`) finds,
   for each zone and transformer port, whether the far side holds an
   independent source, in linear time instead of one search per zone. Per-zone
