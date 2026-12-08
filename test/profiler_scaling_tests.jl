@@ -238,4 +238,26 @@ end
         @allocated BMOPFTools._reach_boundaries(w, zones, zi)
     end
     @test reach_alloc(2 * SCALING_BASE_TRANSFORMERS) / reach_alloc(SCALING_BASE_TRANSFORMERS) <= LINEAR_DOUBLING_BOUND
+
+@testset "Direct pass calls use the per-run memo" begin
+    # Called on their own (no `analyze`, no memo opened by the caller), the
+    # passes still build whole-network indices once: allocation doubles with
+    # the network, the memo closes with the call, and results match analyze.
+    config = BMOPFTools._DEFAULT_CONFIG
+    direct(w) = [
+        "operational" => () -> BMOPFTools.operational_analysis(w, BMOPFTools.Finding[]; config=config),
+        "domain_rules" => () -> BMOPFTools.domain_rules_check(w, BMOPFTools.Finding[]),
+        "provenance" => () -> BMOPFTools.provenance_analysis(w, BMOPFTools.Finding[]; config=config),
+        "voltage_levels" => () -> BMOPFTools.voltage_level_analysis(w, BMOPFTools.Finding[]),
+    ]
+    small = BMOPFTools._with_materialized_roles(BMOPFTools._normalize_bmopf!(synthetic_feeder(SCALING_BASE_TRANSFORMERS)))
+    large = BMOPFTools._with_materialized_roles(BMOPFTools._normalize_bmopf!(synthetic_feeder(2 * SCALING_BASE_TRANSFORMERS)))
+    for ((name, f_small), (_, f_large)) in zip(direct(small), direct(large))
+        f_small(); f_large()
+        @test !BMOPFTools._analysis_memo_active()
+        @test (@allocated f_large()) / (@allocated f_small()) <= LINEAR_DOUBLING_BOUND
+    end
+    report = analyze(small)
+    @test BMOPFTools.operational_analysis(small, BMOPFTools.Finding[]; config=config) == report.results[:operational]
+    @test BMOPFTools.domain_rules_check(small, BMOPFTools.Finding[]) == report.results[:domain_rules]
 end
