@@ -107,6 +107,26 @@ function _violation_scale(p::_QcqpPoly, x::AbstractVector, pinned::AbstractVecto
     return sqrt(sum(abs2, values(g); init=0.0))
 end
 
+# Exact value of the polynomial at a Float64 point (a rational), converting only
+# the coordinates it uses.
+function _exact_poly_value(p::_QcqpPoly, x::AbstractVector{Float64})
+    Rq = Rational{BigInt}
+    v = Rq(p.constant)
+    for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+        v += Rq(a) * Rq(x[j])
+    end
+    Q = p.Q
+    for k in eachindex(Q.V)
+        v += Rq(Q.V[k]) * Rq(x[Q.I[k]]) * Rq(x[Q.J[k]])
+    end
+    return v
+end
+
+# The candidate's objective, evaluated exactly and rounded up: an upper bound on
+# its true objective, so that "objective < verified lower bound" is a proof.
+_candidate_objective_up(p::_QcqpPoly, x) =
+    all(isfinite, x) ? Float64(_exact_poly_value(p, x), RoundUp) : _poly_value(p, x)
+
 # Sparse gradient of the polynomial at x, as a Dict from variable to entry.
 function _poly_gradient(p::_QcqpPoly, x::AbstractVector)
     g = Dict{Int,Float64}()
@@ -290,6 +310,24 @@ function _qcqp_snapshot(model::JuMP.Model;
     if JuMP.nonlinear_model(model) !== nothing
         refuse!("legacy_nonlinear", :legacy_nonlinear)
     end
+    # Model attributes set directly on the backend can change the problem the
+    # solver sees without appearing in JuMP's constraint lists: an MOI
+    # NLPBlock (nonlinear rows or a nonlinear objective), for instance. Only
+    # the attributes whose meaning the snapshot reads are allowed.
+    attrs = try
+        MOI.get(JuMP.backend(model), MOI.ListOfModelAttributesSet())
+    catch
+        nothing
+    end
+    if attrs === nothing
+        refuse!("model_attributes", :unreadable_model_attributes)
+    else
+        for attr in attrs
+            attr isa Union{MOI.ObjectiveSense,MOI.ObjectiveFunction,MOI.Name} && continue
+            refuse!(string("model_attribute:", nameof(typeof(attr))),
+                    attr isa MOI.NLPBlock ? :nonlinear_block : :unsupported_model_attribute)
+        end
+    end
 
     sense = JuMP.objective_sense(model)
     objective = nothing
@@ -376,7 +414,7 @@ function _qcqp_snapshot(model::JuMP.Model;
         "objective_value" => has_values ? JuMP.objective_value(model) : nothing,
         "n_variables" => n,
         "n_rows" => length(rows),
-        "coefficient_hash" => _qcqp_hash(objective, rows),
+        "coefficient_hash" => _qcqp_hash(objective, rows, n, refusals),
     )
     return _QcqpSnapshot(vars, names, fams, index, objective, rows, refusals,
                          primal, has_duals, provenance)
@@ -384,18 +422,49 @@ end
 
 # Hash of every stored coefficient, row bound and row identity: detects a model
 # (or parameter value) that changed after the snapshot was taken.
-function _qcqp_hash(objective, rows)
+# Hash of the stored model: a framed byte stream (format version, dimensions,
+# then per record a tag, the lengths of every variable-length field, and the
+# fields), so that two different models cannot produce the same stream by
+# shifting bytes between fields (issue #590 review: an affine and a quadratic
+# objective on the same variables collided without framing).
+function _qcqp_hash(objective, rows, n::Int, refusals=())
     io = IOBuffer()
+    putint(x) = write(io, Int64(x))
+    putstr(t) = (b = codeunits(String(t)); putint(length(b)); write(io, b))
     function put(p::_QcqpPoly)
-        write(io, p.constant)
-        write(io, SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+        write(io, UInt8('P'))
+        write(io, Float64(p.constant))
+        ai, av = SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a)
+        putint(length(ai))
+        for (i, v) in zip(ai, av)
+            putint(i); write(io, Float64(v))
+        end
         I, J, V = SparseArrays.findnz(p.Q)
-        write(io, I, J, V)
+        putint(length(V))
+        for (i, j, v) in zip(I, J, V)
+            putint(i); putint(j); write(io, Float64(v))
+        end
     end
-    objective === nothing ? write(io, 0x00) : put(objective)
+    putstr("bmopf-qcqp-hash-v2")
+    putint(n)
+    putint(length(rows))
+    if objective === nothing
+        write(io, UInt8('N'))
+    else
+        write(io, UInt8('O'))
+        put(objective)
+    end
     for r in rows
-        write(io, r.id, r.lo, r.hi)
+        write(io, UInt8('R'))
+        putstr(r.id)
+        putstr(string(r.kind))
+        putint(r.component)
+        write(io, Float64(r.lo), Float64(r.hi))
         put(r.poly)
+    end
+    putint(length(refusals))
+    for f in refusals
+        putstr(f.id); putstr(string(f.reason))
     end
     return bytes2hex(SHA.sha256(take!(io)))
 end

@@ -81,7 +81,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     x = snap.primal
     n = length(x)
     fobj = snap.objective
-    fstar = _poly_value(fobj, x)
+    fstar = _candidate_objective_up(fobj, x)
 
     part = _qcqp_partition(snap, box)
     diag = Dict{String,Any}(
@@ -524,7 +524,11 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
     end
     lb = res.lower_bound
     fstar = res.candidate_objective
-    gap = lb === nothing || fstar === nothing ? nothing : fstar - lb
+    # Exact difference, rounded up: with a verified lower bound and the
+    # candidate's exactly evaluated objective (rounded up), gap < 0 proves the
+    # candidate infeasible.
+    gap = (lb === nothing || fstar === nothing || !isfinite(lb) || !isfinite(fstar)) ? nothing :
+          Float64(Rational{BigInt}(fstar) - Rational{BigInt}(lb), RoundUp)
     rel = gap === nothing || fstar == 0 ? nothing : gap / abs(fstar)
     provenance = merge(copy(snap.provenance), Dict{String,Any}(
         "per_unit" => ctx.bases !== nothing,

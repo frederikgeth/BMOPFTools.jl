@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "b4e090c9a85d5c44dc7900f20e586da417e476eeb24fb104dfde56e499548795"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "54973e9530c84d748f62e145e63ec8d15f4724216666b54722b6dc06e7b21513"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3186,7 +3186,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows (exact rational coefficients, shown rounded) whose variable terms cancel while its right-hand side does not.",
+        meaning="The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows whose variable terms cancel while its right-hand side does not, with each coefficient and the contradiction as an exact rational string (`\"p/q\"`, replayable against the stored rows) and a rounded approximation.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3195,7 +3195,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set). The detail lists each refused item with its reason.",
+        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

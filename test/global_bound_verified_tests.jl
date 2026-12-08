@@ -16,6 +16,10 @@ const _GBV = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 # most ~1e-11 relative (floor 1).
 const GB_VERIFIED_SHIFT_RTOL = 1e-10
 
+# Allocation budget for the verified path on 256 one-variable equality rows:
+# the dense m×m certificate matrix it replaced allocated about 40 MB there.
+const GBV_ROW_TRACKING_BYTES = 8 * 2^20
+
 _gbv_tight(lb, value) = lb <= value && value - lb <= GB_VERIFIED_SHIFT_RTOL * max(1.0, abs(value))
 
 function _gbv_solve!(m)
@@ -99,8 +103,8 @@ end
     cert = r.diagnostics["infeasibility"]
     @test cert["kind"] == "inconsistent_equalities"
     # By hand: (x + y = 2) − (x + y = 1) gives 0 = ±1.
-    @test sort(abs.(collect(values(cert["combination"])))) == [1.0, 1.0]
-    @test abs(cert["contradiction"]) == 1.0
+    @test sort([abs(c["approx"]) for c in values(cert["combination"])]) == [1.0, 1.0]
+    @test abs(cert["contradiction"]["approx"]) == 1.0
 
     # Unbounded below: indeterminate, not a guess.
     m = Model()
@@ -306,4 +310,131 @@ end
     @test close(0.0, 1.0, 1.0, 0.0)[1] == :closed
     @test close(0.0, nextfloat(1.0), 1.0, 0.0)[1] == :open
     @test_throws ArgumentError close(0.0, 1.0, -1.0, 0.0)
+end
+
+# Third review (issue #590): regressions from the reviewer's examples.
+
+struct _GBVDummyNLP <: MOI.AbstractNLPEvaluator end
+
+@testset "Global bound verified: backend nonlinear blocks are refused" begin
+    # An MOI NLPBlock set directly on the backend (a nonlinear row, or a
+    # nonlinear objective) is invisible to JuMP's constraint lists; it must
+    # make the model inapplicable, never be silently omitted.
+    for has_objective in (false, true)
+        m = Model()
+        @variable(m, 0 <= z <= 2)
+        @objective(m, Min, z)
+        MOI.set(backend(m), MOI.NLPBlock(),
+                MOI.NLPBlockData(MOI.NLPBoundsPair.([1.0], [Inf]), _GBVDummyNLP(), has_objective))
+        snap = _GBV._qcqp_snapshot(m)
+        @test any(r -> r.reason == :nonlinear_block, snap.refusals)
+    end
+    # Through the public bracket API on an engine model with a supplied
+    # witness: inapplicable, no upper bound, no closure.
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, 0 <= z <= 2, base_name = "z_nlp")
+        @objective(mm, Min, z)
+    end
+    ctx = _gbv_engine("radial3_vmax.json"; model_hook! = hook!)
+    vars = all_variables(opf_model(ctx))
+    w = value.(vars)
+    w[findfirst(v -> name(v) == "z_nlp", vars)] = 0.0
+    MOI.set(backend(opf_model(ctx)), MOI.NLPBlock(),
+            MOI.NLPBlockData(MOI.NLPBoundsPair.([1.0], [Inf]), _GBVDummyNLP(), false))
+    br = BMOPFTools.assess_opf_global_optimality(ctx; method=:verified, witness=w)
+    @test br.status == :inapplicable
+    @test br.upper_bound === nothing
+    @test !(br.status in (:closed, :closed_estimate))
+end
+
+@testset "Global bound verified: the infeasibility certificate replays exactly" begin
+    # 3x = 0 and x = 1: the combination (−1/3)·row₁ + row₂ cancels x exactly.
+    # A Float64 export of −1/3 would leave 2⁻⁵⁴ on x; the exact rationals,
+    # read back after a JSON round trip, must cancel.
+    m = Model()
+    @variable(m, -5 <= x <= 5)
+    @constraint(m, 3x == 0)
+    @constraint(m, x == 1)
+    @objective(m, Min, x)
+    snap = _gbv_snap(m, [0.5])
+    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    @test r.status == :infeasible
+    cert = JSON3.read(JSON3.write(r.diagnostics["infeasibility"]), Dict{String,Any})
+    Q = Rational{BigInt}
+    parseq(t) = (p = split(t, "/"); Q(parse(BigInt, p[1]), parse(BigInt, p[2])))
+    lhs = zero(Q)        # Σ c_k a_k (one variable here)
+    rhs = zero(Q)        # Σ c_k b_k
+    for (id, c) in cert["combination"]
+        row = only(rr for rr in snap.rows if rr.id == id)
+        ck = parseq(c["exact"])
+        lhs += ck * Q(only(row.poly.a.nzval))
+        rhs += ck * (Q(row.lo) - Q(row.poly.constant))
+    end
+    @test lhs == 0
+    @test rhs == parseq(cert["contradiction"]["exact"]) && rhs != 0
+end
+
+@testset "Global bound verified: candidate objective is exact, rounded up" begin
+    # x = y = 1 fixed, objective 2⁵³ + x − 2⁵³y²: exactly 1 at the point; a
+    # Float64 evaluation gives 0 and a spurious negative gap.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    fix(x, 1.0)
+    fix(y, 1.0)
+    @objective(m, Min, 2.0^53 + x - 2.0^53 * y^2)
+    snap = _gbv_snap(m, [1.0, 1.0])
+    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    @test r.candidate_objective == 1.0
+    @test r.lower_bound <= 1.0
+end
+
+@testset "Global bound verified: certificate tracking stays sparse" begin
+    # Repeated copies of x = 1 (consistent): no tracking pass at all. With one
+    # contradictory copy, tracking is sparse. Before, a dense m×m rational
+    # matrix was built up front (≈ 40 MB at 256 rows).
+    function rows_model(k; contradiction=false)
+        m = Model()
+        @variable(m, -2 <= x <= 2)
+        for _ in 1:k
+            @constraint(m, x == 1)
+        end
+        contradiction && @constraint(m, x == 2)
+        @objective(m, Min, x)
+        return _gbv_snap(m, [1.0])
+    end
+    for contra in (false, true)
+        snap = rows_model(255; contradiction=contra)
+        box = _GBV._qcqp_box(snap; exact=true)
+        _GBV._qcqp_verified_lower_bound(snap; box=box)          # compile
+        bytes = @allocated _GBV._qcqp_verified_lower_bound(snap; box=box)
+        @test bytes < GBV_ROW_TRACKING_BYTES
+    end
+    # Beyond the row budget the verified path refuses before allocating.
+    snap = rows_model(1024)
+    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    @test r.status == :indeterminate && r.diagnostics["verified_too_large"]
+end
+
+@testset "Global bound snapshot: the hash is framed" begin
+    # Unframed, an affine objective with coefficients (reinterpret(Float64, 4),
+    # 1, 1) on x₁..x₃ and a quadratic one x₁x₃ + x₂x₄ wrote the same bytes:
+    # [c, 1, 2, 3, bits 4, 1.0, 1.0]. Both models are shown to collide under
+    # that encoding, and to differ under the framed one.
+    tiny = reinterpret(Float64, Int64(4))
+    function model(kind)
+        m = Model()
+        @variable(m, x[1:4])
+        foreach(v -> fix(v, 1.0), x)
+        kind == :affine ? @objective(m, Min, tiny * x[1] + x[2] + x[3]) :
+                          @objective(m, Min, x[1] * x[3] + x[2] * x[4])
+        return _GBV._qcqp_snapshot(m)
+    end
+    old_stream(p) = (io = IOBuffer(); write(io, p.constant);
+                     write(io, p.a.nzind, p.a.nzval);
+                     write(io, p.Q.I, p.Q.J, p.Q.V); take!(io))
+    sa, sq = model(:affine), model(:quadratic)
+    @test old_stream(sa.objective) == old_stream(sq.objective)      # the collision
+    @test sa.provenance["coefficient_hash"] != sq.provenance["coefficient_hash"]
 end

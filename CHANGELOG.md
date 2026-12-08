@@ -24,7 +24,8 @@ Initial General release candidate. Registration has not yet been requested.
   the bracket can report `:closed`. The method page explains the background
   and literature, and a tutorial, "Is the local optimum global?", works through
   it. Impossible row bounds and contradictory equalities are reported as
-  proved infeasibility (`:infeasible`, with a certificate); results serialize
+  proved infeasibility (`:infeasible`, with an exact, replayable certificate);
+  backend nonlinear blocks are refused at intake; results serialize
   without non-finite numbers. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied

@@ -192,7 +192,7 @@ with the voltage source, can exchange unlimited reactive current at no cost.
 |---|---|---|
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
-| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows as certificate |
+| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
 | curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2`` |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
@@ -248,7 +248,7 @@ accepted.
 | Field | Meaning |
 |---|---|
 | `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). |
-| `candidate_gap` | The candidate's objective minus the lower bound. The candidate is not verified feasible, so this is not a verified optimality gap. |
+| `candidate_gap` | The candidate's objective (evaluated exactly, rounded up) minus the lower bound, rounded up. The candidate is not verified feasible, so this is not a verified optimality gap. A negative gap against a verified bound proves the candidate infeasible. |
 | `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions. Clearly negative values explain a loose bound. |
 | `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, the elimination and rounding margins, and the complementarity loss, in objective units. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
@@ -286,7 +286,10 @@ affine or quadratic objective, affine and quadratic rows, variable bounds and
 fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
 type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop, integer variables, parameters, and maximization.
+Volt-watt droop, integer variables, parameters, maximization, and any backend
+model attribute other than the objective and its sense (an MOI `NLPBlock` set
+directly on the backend adds nonlinear rows or a nonlinear objective that
+JuMP's constraint lists do not show).
 
 The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a
 sparse LU with comparison-matrix error bounds beyond it. `max_basic_size` and

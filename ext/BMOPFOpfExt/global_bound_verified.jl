@@ -194,6 +194,45 @@ function _prove_diagonal_shift(M::Matrix{_QQ}, g::Vector{_QQ}, ρ2::Vector{_QQ},
     return F, S, true
 end
 
+# Exact reduced row echelon form of [A | b] in place. With `track`, also the
+# row operations as sparse rows: row i of the result equals Σ_k E[i][k]·(row k
+# of the original). Tracking is requested only to build a certificate.
+function _exact_rref!(A::Matrix{_QQ}, b::Vector{_QQ}; track::Bool=false)
+    m, na = size(A)
+    E = track ? [Dict{Int,_QQ}(i => one(_QQ)) for i in 1:m] : Dict{Int,_QQ}[]
+    pivots = Int[]
+    row = 1
+    for col in 1:na
+        row > m && break
+        p = findfirst(i -> A[i, col] != 0, row:m)
+        p === nothing && continue
+        p += row - 1
+        if p != row
+            A[[row, p], :] = A[[p, row], :]
+            b[[row, p]] = b[[p, row]]
+            track && ((E[row], E[p]) = (E[p], E[row]))
+        end
+        piv = A[row, col]
+        A[row, :] ./= piv
+        b[row] /= piv
+        track && (E[row] = Dict(k => v / piv for (k, v) in E[row]))
+        for i in 1:m
+            (i == row || A[i, col] == 0) && continue
+            f = A[i, col]
+            A[i, :] .-= f .* A[row, :]
+            b[i] -= f * b[row]
+            if track
+                for (k, v) in E[row]
+                    _qq_add!(E[i], k, -f * v)
+                end
+            end
+        end
+        push!(pivots, col)
+        row += 1
+    end
+    return pivots, E
+end
+
 """
     _qcqp_verified_lower_bound(snap; box, multipliers=:solver, max_variables=200)
 
@@ -222,7 +261,7 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         "no candidate point: the model has no primal values (not solved, or modified after the solve)")
     x = snap.primal
     n = length(x)
-    fstar = _poly_value(snap.objective, x)
+    fstar = _candidate_objective_up(snap.objective, x)
     diag = Dict{String,Any}("n_variables" => n, "method" => "verified")
     if n > max_variables
         diag["verified_too_large"] = true
@@ -293,60 +332,48 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     pos = Dict(j => t for (t, j) in enumerate(cols))
     na = length(cols)
     m = length(eqrows)
-    A = zeros(_QQ, m, na)
-    b = zeros(_QQ, m)
-    for (i, r) in enumerate(eqrows)
-        for (j, a) in zip(SparseArrays.nonzeroinds(r.poly.a), SparseArrays.nonzeros(r.poly.a))
-            A[i, pos[j]] += _QQ(a)
-        end
-        b[i] = _QQ(r.lo) - _QQ(r.poly.constant)
+    if m > 4 * max_variables
+        diag["verified_too_large"] = true
+        diag["equality_rows"] = m
+        return out(:indeterminate,
+            "the verified path is limited to $(4 * max_variables) affine equality rows ($m here)";
+            candidate_objective=fstar, diagnostics=diag)
     end
-    # E tracks the row operations, so that a contradictory row of the reduced
-    # system is an explicit combination of the original rows (a certificate).
-    E = Matrix{_QQ}(LinearAlgebra.I, m, m)
-    pivots = Int[]                          # column positions
-    row = 1
-    for col in 1:na
-        row > m && break
-        p = findfirst(i -> A[i, col] != 0, row:m)
-        p === nothing && continue
-        p += row - 1
-        if p != row
-            A[[row, p], :] = A[[p, row], :]
-            b[[row, p]] = b[[p, row]]
-            E[[row, p], :] = E[[p, row], :]
+    function system()
+        A = zeros(_QQ, m, na)
+        b = zeros(_QQ, m)
+        for (i, r) in enumerate(eqrows)
+            for (j, a) in zip(SparseArrays.nonzeroinds(r.poly.a), SparseArrays.nonzeros(r.poly.a))
+                A[i, pos[j]] += _QQ(a)
+            end
+            b[i] = _QQ(r.lo) - _QQ(r.poly.constant)
         end
-        piv = A[row, col]
-        A[row, :] ./= piv
-        b[row] /= piv
-        E[row, :] ./= piv
-        for i in 1:m
-            (i == row || A[i, col] == 0) && continue
-            f = A[i, col]
-            A[i, :] .-= f .* A[row, :]
-            b[i] -= f * b[row]
-            E[i, :] .-= f .* E[row, :]
-        end
-        push!(pivots, col)
-        row += 1
+        return A, b
     end
+    A, b = system()
+    pivots, _ = _exact_rref!(A, b; track=false)
     rk = length(pivots)
     diag["rank"] = rk
     diag["omitted_equality_rows"] = m - rk
-    bad = findfirst(i -> b[i] != 0, rk+1:m)
-    if bad !== nothing
-        # 0 = b' ≠ 0: Σ_k E[i,k]·(a_kᵀx − b_k) = −b' for every x, so no point
-        # satisfies the stored equalities. The combination is the certificate.
-        i = rk + bad
-        coeffs = Dict{String,Float64}(eqrows[kk].id => Float64(E[i, kk])
-                                      for kk in 1:m if E[i, kk] != 0)
+    if any(i -> b[i] != 0, rk+1:m)
+        # 0 = b' ≠ 0 for some reduced row. Only now are the row operations
+        # tracked (sparse rows, second pass), to express that row as an
+        # explicit combination of the original rows: Σ_k c_k a_k = 0 while
+        # Σ_k c_k b_k = b' ≠ 0, so no point satisfies the stored equalities.
+        A2, b2 = system()
+        _, Erows = _exact_rref!(A2, b2; track=true)
+        i = rk + findfirst(t -> b2[t] != 0, rk+1:m)
+        qstr(q) = string(numerator(q), "/", denominator(q))
+        comb = Dict{String,Any}(eqrows[kk].id => Dict{String,Any}(
+                   "exact" => qstr(c), "approx" => Float64(c))
+               for (kk, c) in Erows[i])
         diag["infeasibility"] = Dict{String,Any}(
             "kind" => "inconsistent_equalities",
-            "combination" => coeffs,
-            "contradiction" => Float64(b[i]),
-            "note" => "the combination of the listed rows (exact rational coefficients, " *
-                      "shown rounded) has every variable coefficient equal to zero and " *
-                      "right-hand side equal to `contradiction`, which is nonzero")
+            "combination" => comb,
+            "contradiction" => Dict{String,Any}("exact" => qstr(b2[i]), "approx" => Float64(b2[i])),
+            "convention" => "each row k reads a_kᵀx = b_k, with b_k its stored bound minus its " *
+                            "stored constant; with the exact coefficients c_k, Σ_k c_k a_k = 0 and " *
+                            "Σ_k c_k b_k equals `contradiction`, which is nonzero")
         return out(:infeasible, "the affine equalities are inconsistent: no feasible point";
                    candidate_objective=fstar, diagnostics=diag)
     end
