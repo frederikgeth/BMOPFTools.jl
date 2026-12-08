@@ -220,22 +220,60 @@ end
 #     "act" (a min-heap); the walk would have logged, in position order, every
 #     bus before it whose decision is "log once" (not yet logged) or "log on
 #     every walk";
-#   * the final walk, which finds nothing to act on, logs the remaining ones.
+#   * the final walk, which finds nothing to act on, logs the remaining ones;
+#   * a decision that throws is kept as an error and raised only when the walk
+#     would reach that bus (before any bus it would act on), after the logs
+#     the walk writes before it, as the rescanning implementation did. If an
+#     edit touches the bus first, its decision is recomputed.
 #
 # The bus collection keeps its iteration order under deletion (nothing is
 # inserted), so positions are fixed for the whole pass.
 
+# Incident lines are held as line id => multiplicity (a self-loop counts
+# twice), so adding or removing a line at a high-degree bus is O(1). The
+# ordered list `_bus_connectivity` would build (line-collection order, a
+# self-loop twice in a row) is produced only for the degree-1 and degree-2
+# candidates that read it.
 mutable struct _EliminationState
     line_count::Dict{String,Int}
     nonline_count::Dict{String,Int}
-    lines_at::Dict{String,Vector{String}}   # in line-collection order, as `_bus_connectivity` builds it
+    incident::Dict{String,Dict{String,Int}}
     line_pos::Dict{String,Int}              # line id => position in the line collection's order
 end
 
 function _elimination_state(net)
     line_count, nonline_count, lines_at = _bus_connectivity(net)
     line_pos = Dict{String,Int}(lid => k for (k, lid) in enumerate(keys(get(net, "line", Dict()))))
-    _EliminationState(line_count, nonline_count, lines_at, line_pos)
+    incident = Dict{String,Dict{String,Int}}()
+    for (b, lids) in lines_at, lid in lids
+        counts = get!(() -> Dict{String,Int}(), incident, b)
+        counts[lid] = get(counts, lid, 0) + 1
+    end
+    _EliminationState(line_count, nonline_count, incident, line_pos)
+end
+
+# The incident lines of `bus` in line-collection order, as `_bus_connectivity`
+# lists them. Call only for low-degree buses.
+function _incident_lines(s::_EliminationState, bus)
+    counts = get(s.incident, bus, nothing)
+    counts === nothing && return String[]
+    out = String[]
+    for lid in sort!(collect(keys(counts)); by=lid -> s.line_pos[lid]), _ in 1:counts[lid]
+        push!(out, lid)
+    end
+    out
+end
+
+function _attach_line!(s::_EliminationState, bus, lid)
+    counts = get!(() -> Dict{String,Int}(), s.incident, bus)
+    counts[lid] = get(counts, lid, 0) + 1
+end
+
+function _detach_line_once!(s::_EliminationState, bus, lid)
+    counts = s.incident[bus]
+    counts[lid] -= 1
+    counts[lid] == 0 && delete!(counts, lid)
+    isempty(counts) && delete!(s.incident, bus)
 end
 
 # Minimal binary min-heap of positions.
@@ -273,12 +311,18 @@ function _bus_elimination_pass!(net, decide, act!)
     live = trues(length(order))
     state = _elimination_state(net)
     decision = Vector{Any}(undef, length(order))
-    act_heap = Int[]; once_heap = Int[]; always = Set{Int}()
+    act_heap = Int[]; once_heap = Int[]; error_heap = Int[]; always = Set{Int}()
     function refresh!(p)
-        d = decide(order[p], state)
+        d = try
+            decide(order[p], state)
+        catch err
+            err isa InterruptException && rethrow()
+            (:error, err)
+        end
         decision[p] = d
         d[1] === :act && _heap_push!(act_heap, p)
         d[1] === :once && _heap_push!(once_heap, p)
+        d[1] === :error && _heap_push!(error_heap, p)
         d[1] === :always ? push!(always, p) : delete!(always, p)
     end
     foreach(refresh!, eachindex(order))
@@ -287,7 +331,13 @@ function _bus_elimination_pass!(net, decide, act!)
         while !isempty(act_heap) && !is(act_heap[1], :act)
             _heap_pop!(act_heap)
         end
+        while !isempty(error_heap) && !is(error_heap[1], :error)
+            _heap_pop!(error_heap)
+        end
         limit = isempty(act_heap) ? length(order) + 1 : act_heap[1]
+        # The walk reaches a bus whose decision threw before anything to act on.
+        failing = !isempty(error_heap) && error_heap[1] < limit ? error_heap[1] : 0
+        failing > 0 && (limit = failing)
         # Logs the walk passes before reaching `limit`, in position order.
         logs = Int[]
         while !isempty(once_heap) && once_heap[1] < limit
@@ -301,6 +351,7 @@ function _bus_elimination_pass!(net, decide, act!)
             decision[p][2]()
             decision[p][1] === :once && (decision[p] = _SKIP)   # logged once; skipped thereafter
         end
+        failing > 0 && throw(decision[failing][2])
         limit > length(order) && break
         p = _heap_pop!(act_heap)
         touched = act!(order[p], decision[p][2], state)
@@ -338,7 +389,7 @@ end
 
 function _remove_dangling_line!(net, bus_id, _, s)
     lines = get(net, "line", Dict())
-    lid  = only(get(s.lines_at, bus_id, String[]))
+    lid  = only(_incident_lines(s, bus_id))
     line = lines[lid]
     near = get(line, "bus_from", nothing) == bus_id ?
            get(line, "bus_to", nothing) : get(line, "bus_from", nothing)
@@ -359,8 +410,11 @@ function _remove_dangling_line!(net, bus_id, _, s)
 
     delete!(lines, lid)
     delete!(get(net, "bus", Dict()), bus_id)
-    _detach_line!(s, near, lid)
-    delete!(s.line_count, bus_id); delete!(s.lines_at, bus_id)
+    if near isa AbstractString && haskey(s.line_count, near)
+        s.line_count[near] -= 1
+        _detach_line_once!(s, near, lid)
+    end
+    delete!(s.line_count, bus_id); delete!(s.incident, bus_id)
 
     _simlog!(net, "remove_dangling_lines", "LINE_REMOVED", "info",
         "line", lid,
@@ -368,15 +422,6 @@ function _remove_dangling_line!(net, bus_id, _, s)
         "(leaf has no active elements).",
         detail=Dict("removed_bus" => bus_id))
     near isa AbstractString ? (near,) : ()
-end
-
-# Remove one occurrence of `lid` from `bus`'s incidence, if `bus` is a bus.
-function _detach_line!(s, bus, lid)
-    (bus isa AbstractString && haskey(s.line_count, bus)) || return
-    s.line_count[bus] -= 1
-    at = s.lines_at[bus]
-    deleteat!(at, findfirst(==(lid), at))
-    isempty(at) && delete!(s.lines_at, bus)
 end
 
 function _remove_dangling_lines!(net)
@@ -394,7 +439,7 @@ _has_inline_shunt(l) = any(k -> startswith(k, "G_from_") || startswith(k, "B_fro
 function _series_decision(net, bus_id, s, warned_buses, series_merge_policy,
                           allow_drop_bus_constraints)
     get(s.line_count, bus_id, 0) == 2 || return _SKIP
-    lids = get(s.lines_at, bus_id, String[])
+    lids = _incident_lines(s, bus_id)
     length(lids) == 2 || return _SKIP
     lines = get(net, "line", Dict())
     once(f) = bus_id in warned_buses ? _SKIP :
@@ -650,11 +695,10 @@ function _merge_series_pair!(net, bus_id, d, s, series_merge_policy)
     delete!(get(net, "bus", Dict()), bus_id)
     # Connectivity: the bus is gone; at C, l1 replaces l2 (kept in
     # line-collection order); A's incidence and every count are unchanged.
-    delete!(s.line_count, bus_id); delete!(s.lines_at, bus_id)
-    if d.C isa AbstractString && haskey(s.lines_at, d.C)
-        at = s.lines_at[d.C]
-        at[findfirst(==(d.l2_id), at)] = d.l1_id
-        sort!(at; by=lid -> s.line_pos[lid])
+    delete!(s.line_count, bus_id); delete!(s.incident, bus_id)
+    if d.C isa AbstractString && haskey(s.incident, d.C)
+        _detach_line_once!(s, d.C, d.l2_id)
+        _attach_line!(s, d.C, d.l1_id)
     end
 
     _simlog!(net, "merge_series_lines", "LINES_MERGED", "info",
