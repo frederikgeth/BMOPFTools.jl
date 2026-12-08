@@ -591,7 +591,7 @@ detail.
 |---|---|---|
 | `n_checks_run` | Int | Individual plausibility checks evaluated |
 | `max_adjacent_impedance_ratio` | Float | Largest series-impedance ratio between lines sharing a bus (buses with a source, transformer or switch excluded) |
-| `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `usage`, `unassessed_paths` |
+| `terminal_conventions` | Dict | Resolution of the case's terminal-role labels: `status`, `role_source`, `resolved_roles`, `declarations`, `invalid_declarations`, `unclassified_labels`, `unused_labels`, `unassessed_paths`, and the bounded usage view `usage_summary` (`n_references`, counts `by_reference_status` and `by_component_type`), `usage_witnesses` (up to `usage_witness_limit` rows, problem statuses first), `usage_witnesses_truncated`, `usage_ledger_included`; the full `usage` ledger only when `[domain_rules] terminal_usage_ledger = true` |
 
 ## Redundancy
 
