@@ -68,7 +68,8 @@ b = BMOPFTools.bound_opf_global_optimum(ctx)
 
 The estimate sits about ``10^{-10}`` \$/h below the candidate's objective. The
 reduced Lagrangian Hessian has no negative curvature, apart from rounding, so
-the Lagrangian is convex on the feasible directions and the bound is tight.
+the Lagrangian is convex on the feasible directions. The candidate is also
+nearly stationary and complementary (see `terms` below), so the bound is tight.
 That is the situation the sufficient condition of Molzahn, Lesieutre and
 DeMarco ([ref. 30](references.md#refs)) detects. The independent Gurobi global
 bound for this case is −6.766187230199 \$/h (record
@@ -220,7 +221,7 @@ below the candidate's objective. The local optimum may still be global: the
 bound only says that **these multipliers** cannot prove it. Two details are
 instructive:
 
-- The verified bound is **tighter** than the estimate. Its shift is chosen
+- Here the verified bound is **tighter** than the estimate. Its shift is chosen
   from the dual of the trust-region subproblem ([ref. 40](references.md#refs)),
   whereas the estimate pays ``\tfrac12 |\lambda_{\min}| R^2``.
 - The direction of negative curvature points at the coordinates responsible:

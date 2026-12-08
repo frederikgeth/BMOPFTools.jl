@@ -107,7 +107,8 @@ end
 Bracket status from a lower bound and an upper bound from an exactly feasible
 witness (either may be `nothing`). `:closed` needs a verified lower bound;
 with an estimate the bracket closes as `:closed_estimate`. An upper bound
-below the lower bound by more than the tolerance is an inconsistency.
+below the lower bound is an inconsistency, however small the crossing: the
+gap tolerance applies only to ordered endpoints.
 """
 function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
                            gap_atol::Float64, gap_rtol::Float64)
@@ -124,11 +125,14 @@ function _gb_bracket_close(lb, ub, rigor::Symbol, bound_status::Symbol,
     tolq = max(Rq(gap_atol), Rq(gap_rtol) * abs(Rq(ub)))
     gap = Float64(gapq, RoundUp)
     tol = Float64(tolq, RoundDown)
-    if gapq < -tolq
+    if gapq < 0
+        # Crossed endpoints are never a closure. A verified lower bound and the
+        # objective of an exactly feasible point are both outward-rounded, so
+        # they cannot cross; an estimate that crosses is wrong.
         status = :indeterminate
         push!(findings, _gb_finding(BMOPFTools.ERROR, "E.GLOBAL.CROSSED_BOUNDS",
             "The objective of an exactly feasible witness lies below the lower bound " *
-            "by more than the tolerance. " * (rigor == :verified ?
+            "(any crossing counts; the gap tolerance applies only to ordered bounds). " * (rigor == :verified ?
                 "The lower bound is verified, so this is an internal inconsistency: please report it." :
                 "The lower bound is an estimate, which is then wrong for this model " *
                 "(or the model changed between them).");

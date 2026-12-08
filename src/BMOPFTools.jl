@@ -3095,7 +3095,7 @@ satisfies every row exactly (kind `"repaired_candidate"` or
 `max(gap_atol, gap_rtol·|upper|)` of a verified lower bound
 (`method = :verified`, passed through `kwargs`), `:closed_estimate` when the
 lower bound is an estimate, `:open` otherwise. An exactly feasible witness
-below the lower bound by more than the tolerance raises
+below the lower bound, by any amount, raises
 `E.GLOBAL.CROSSED_BOUNDS` and the status `:indeterminate`: an estimate is then
 wrong for the model, and a verified bound would be an internal inconsistency.
 

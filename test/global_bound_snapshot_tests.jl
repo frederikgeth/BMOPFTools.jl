@@ -20,6 +20,13 @@ const GB_BOX_WIDEN_RTOL = 1e-12
 const GB_IPOPT_BOUND_RELAX = 1e-8
 
 _gb_row(snap, ref) = only(r for r in snap.rows if r.ref == ref)
+# Store a raw MOI objective on the backend (JuMP's own setter would first
+# convert it to an expression).
+function _gb_set_objective!(m, f)
+    MOI.set(backend(m), MOI.ObjectiveSense(), MOI.MIN_SENSE)
+    MOI.set(backend(m), MOI.ObjectiveFunction{typeof(f)}(), f)
+    return m
+end
 _gb_idx(snap, v) = snap.index[v]
 _gb_contains(lo, hi, l, h) = lo <= l && hi >= h
 _gb_close_outside(lo, hi, l, h) =
@@ -99,10 +106,69 @@ end
     @objective(m2, Min, x^3)
     @test :unsupported_objective in Set(r.reason for r in _GBX._qcqp_snapshot(m2).refusals)
 
-    # JuMP itself rejects non-finite coefficients when building expressions;
-    # the snapshot's own guard is checked on a hand-made polynomial.
-    bad = _GBX._QcqpPoly(0.0, _GBX._sparse_vector([1], [Inf], 1), spzeros(1, 1))
-    @test !_GBX._poly_finite(bad)
+    # JuMP itself rejects non-finite coefficients when building expressions,
+    # so one is stored through the backend.
+    m3 = Model()
+    @variable(m3, x)
+    _gb_set_objective!(m3, MOI.ScalarAffineFunction([MOI.ScalarAffineTerm(Inf, index(x))], 0.0))
+    snap3 = _GBX._qcqp_snapshot(m3)
+    @test snap3.objective === nothing
+    @test :nonfinite_coefficient in Set(r.reason for r in snap3.refusals)
+end
+
+@testset "Global bound snapshot: stored coefficients are read exactly (review)" begin
+    # Expected values are hand-derived exact sums. The backend keeps repeated
+    # terms as stored; converting to a JuMP expression would add them in
+    # Float64: −2⁵³ − 1 + 2⁵³ is exactly −1, and Float64 addition gives 0.
+    big = 2.0^53
+    T = MOI.ScalarAffineTerm
+    m = Model()
+    @variable(m, x == 1)
+    @variable(m, 0 <= y <= 1)
+    xi, yi = index(x), index(y)
+    # A stored zero coefficient on y is dropped: it contributes nothing.
+    _gb_set_objective!(m, MOI.ScalarAffineFunction(T.([-big, -1.0, big, 0.0], [xi, xi, xi, yi]), 0.0))
+    snap = _GBX._qcqp_snapshot(m)
+    @test isempty(snap.refusals)
+    ix = _gb_idx(snap, x)
+    @test nonzeroinds(snap.objective.a) == [ix] && nonzeros(snap.objective.a) == [-1.0]
+    # The objective at the only feasible x, in exact rationals: −1.
+    @test _GBX._exact_poly_value(snap.objective, [1.0, 0.0]) == -1
+
+    # A repeated term whose exact sum is not a Float64 (1 + 2⁻⁶⁰) is refused,
+    # never rounded.
+    m = Model()
+    @variable(m, x)
+    _gb_set_objective!(m, MOI.ScalarAffineFunction(T.([1.0, 2.0^-60], [index(x), index(x)]), 0.0))
+    snap = _GBX._qcqp_snapshot(m)
+    @test snap.objective === nothing
+    @test :inexact_coefficient in Set(r.reason for r in snap.refusals)
+
+    # MOI stores twice the coefficient of x² on the diagonal. Halving is exact
+    # except for an odd subnormal: half the smallest subnormal is not a Float64.
+    tiny = nextfloat(0.0)
+    quad(c) = (mq = Model(); @variable(mq, z); zi = index(z);
+        _gb_set_objective!(mq, MOI.ScalarQuadraticFunction(
+            [MOI.ScalarQuadraticTerm(c, zi, zi)], T{Float64}[], 0.0));
+        _GBX._qcqp_snapshot(mq))
+    @test quad(3.0).objective.Q[1, 1] == 1.5
+    @test quad(2tiny).objective.Q[1, 1] == tiny
+    lost = quad(tiny)
+    @test lost.objective === nothing
+    @test :inexact_coefficient in Set(r.reason for r in lost.refusals)
+
+    # Constraint rows: the backend combines the repeated terms of a constraint
+    # function when it stores it, so the stored row is already canonical, but
+    # it keeps the diagonal coefficient as given. The same halving rule holds.
+    row(c) = (mr = Model(); @variable(mr, z); zi = index(z);
+        MOI.add_constraint(backend(mr), MOI.ScalarQuadraticFunction(
+            [MOI.ScalarQuadraticTerm(c, zi, zi)], T{Float64}[], 0.0), MOI.LessThan(1.0));
+        @objective(mr, Min, z);
+        _GBX._qcqp_snapshot(mr))
+    @test only(r for r in row(3.0).rows if r.kind == :quadratic).poly.Q[1, 1] == 1.5
+    lost = row(tiny)
+    @test !any(r -> r.kind == :quadratic, lost.rows)
+    @test :inexact_coefficient in Set(r.reason for r in lost.refusals)
 end
 
 @testset "Global bound snapshot: deterministic hash" begin

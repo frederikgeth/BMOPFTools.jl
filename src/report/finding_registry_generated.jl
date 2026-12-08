@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "3b9b271e98a9cd93d59d1b9c643809e4eed4f8733ac31ddf89bb554d44c0b645"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "4cd6a3971c6248c68de0b5b6c6ab18693b2662828234a21c0a36d5aafdb69385"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3195,7 +3195,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason.",
+        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, a stored coefficient that is not finite or that cannot be read without rounding, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3222,7 +3222,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+        meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3321,7 +3321,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The objective of an exactly feasible witness lies below the lower bound by more than the tolerance. With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
+        meaning="The objective of an exactly feasible witness lies below the lower bound, by any amount (the gap tolerance applies only to ordered bounds). With an estimate (`rigor = :estimate`), the estimate is wrong for this model, or the model changed between them; with a verified bound it is an internal inconsistency to report. The bracket status is `indeterminate`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

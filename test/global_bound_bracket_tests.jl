@@ -169,6 +169,12 @@ end
     # An exactly feasible witness below the lower bound: the estimate is wrong.
     st, _, _, f = close(0.0, -1.0)
     @test st == :indeterminate && only(f).code == "E.GLOBAL.CROSSED_BOUNDS"
+    # Crossed endpoints never close, however small the crossing and whatever
+    # the tolerance (review): the smallest possible crossing at 1.
+    for rigor in (:verified, :estimate)
+        st, _, _, f = close(nextfloat(1.0), 1.0; rigor)
+        @test st == :indeterminate && only(f).code == "E.GLOBAL.CROSSED_BOUNDS"
+    end
     @test close(nothing, 1.0)[1] == :open
 end
 

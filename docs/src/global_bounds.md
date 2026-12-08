@@ -26,56 +26,26 @@ solver:
 - the **bracket** between them. When it closes, the point is globally optimal
   to the bracket's tolerance.
 
-## Background and positioning
+## Related work
 
-The underlying ideas are established; what is specific here is where they are
-applied and how strictly.
+The ingredients are established. The sufficient condition of Molzahn,
+Lesieutre and DeMarco ([ref. 30](references.md#refs); MATPOWER's
+`testGlobalOpt`, [ref. 49](references.md#refs)) tests a candidate with the
+local solver's multipliers. Safe bounds from approximate duals pay for the
+dual's defects with bounds on the primal variables
+([ref. 38](references.md#refs), [ref. 39](references.md#refs)); the curvature
+penalty here, an eigenvalue times a squared radius, is that mechanism. The
+shifted bound is trust-region duality ([ref. 40](references.md#refs),
+[ref. 41](references.md#refs)), and the box is feasibility-based bounds
+tightening ([ref. 44](references.md#refs)). Further related work on global
+optimality of OPF and on rigorous bounds is listed in the bibliography
+(refs. 32–35, 37, 42, 46). How this method is positioned against that
+literature is a scientific claim, which the multi-graph book owns, not this
+package.
 
-**Global optimality of OPF.** Convex relaxations, semidefinite (SDP) ones
-first, give global lower bounds and are exact under conditions on the network
-and the limits ([ref. 35](references.md#refs), [ref. 37](references.md#refs)).
-Solving them is far slower than a local solve.
-
-**Using the local multipliers.** Molzahn, Lesieutre and DeMarco
-([ref. 30](references.md#refs)) proposed a sufficient condition for global
-optimality of a candidate from a local OPF solver: build a matrix from the
-solver's Lagrange multipliers and test it with the Karush–Kuhn–Tucker (KKT)
-conditions of the SDP relaxation (positive semidefiniteness and
-complementarity). MATPOWER implements it as `testGlobalOpt`
-([ref. 49](references.md#refs)). Barzegar, Molzahn and Su
-([ref. 32](references.md#refs)) turn local multipliers into a quantitative
-bound by fixing many of them in a chordal SDP dual and re-optimizing the rest.
-Xu et al. ([ref. 33](references.md#refs)) start from a candidate and search
-for a certificate through a hierarchy of linear programs. Qiu, Tanneau and
-Van Hentenryck ([ref. 34](references.md#refs)) repair a predicted SDP dual by
-a minimum-eigenvalue shift, so that it remains a valid bound. The negative
-curvature of the multipliers is handled the same way here.
-
-**Safe and rigorous bounds.** Neumaier and Shcherbina
-([ref. 38](references.md#refs)) showed that any approximate dual solution of a
-linear program gives a rigorous bound once box bounds on the variables cover
-the dual's infeasibility. Jansson, Chaykin and Keil
-([ref. 39](references.md#refs)) extended this to semidefinite programs, using a
-priori bounds on the primal variables to pay for negative eigenvalues of the
-dual slack. The curvature penalty here, an eigenvalue times a squared radius,
-is the same mechanism. Rump ([ref. 42](references.md#refs)) gives verified
-tests of positive definiteness, and Higham ([ref. 43](references.md#refs))
-gives the floating-point error analysis behind the allowances.
-
-**Bounds on variables.** The radius comes from a box that holds for every
-feasible point. Deriving it from the constraints is feasibility-based bounds
-tightening, or interval constraint propagation ([ref. 44](references.md#refs)).
-Interval branch-and-bound combined with convex relaxations gives rigorous
-global solutions of quadratic problems ([ref. 46](references.md#refs)), a
-comparator for the verified path.
-
-**Feasible points.** Proving that a feasible point exists near an approximate
-iterate, despite active bounds, is a problem of its own
-([ref. 45](references.md#refs)). It is the open half of the bracket here.
-
-**What is specific here.** The bound is computed on the **stamped**
-explicit-neutral current-voltage OPF, the model the engine actually solves,
-with four properties:
+**What the bound is computed on.** The **stamped** explicit-neutral
+current-voltage OPF, the model the engine actually solves, with four
+properties:
 
 - the affine circuit equations (Ohm's and Kirchhoff's laws) are kept exactly
   as an affine subspace instead of being dualized;
@@ -129,10 +99,14 @@ The box gives ``|w_k| \le \rho_k`` for every free coordinate, hence
 
 ### Curvature
 
-If ``M`` is positive semidefinite, ``L`` is convex on the feasible directions.
-The bound is then tight against the candidate's objective, which is the
-situation the sufficient condition of [ref. 30](references.md#refs) detects.
-Otherwise, the negative curvature must be paid for with the radius. Two
+If ``M`` is positive semidefinite, ``L`` is convex on the feasible directions
+and the curvature costs nothing. Convexity alone does not make the bound
+tight against the candidate's objective: that also needs the candidate to be
+feasible, stationary (``g`` close to zero) and complementary (``c`` close to
+the candidate's objective). When all of these hold, the bound meets the
+candidate's objective, which is the situation the sufficient condition of
+[ref. 30](references.md#refs) detects. Otherwise, the negative curvature must
+be paid for with the radius. Two
 treatments are used:
 
 - **Eigenvalue penalty** (the estimate):
@@ -152,8 +126,12 @@ treatments are used:
   ``g^\top w \ge -\|g\|\|w\|`` and
   ``w^\top M w \ge \lambda_{\min}\|w\|^2``. The code proposes the shift
   numerically, once uniform and once scaled by each coordinate's radius, proves
-  each proposal exactly, and keeps the larger bound. On negatively curved cases
-  the result is markedly tighter than the eigenvalue penalty.
+  each proposal exactly, and keeps the larger bound. The proposal is not the
+  exact optimum, so the proved bound can also be slightly looser than the
+  estimate: for ``\min -x^2`` over ``[-1, 1]`` anchored at 0, the verified
+  bound is −1.000000000001 and the estimate −1.0000000000000082. On the
+  negatively curved example of the tutorial it is tighter (−61.7 against
+  −80.5 \$/h).
 
 Both are applied per **decoupled block** of ``M``, each block with its own
 radius, so that a negatively curved block does not charge its curvature to
@@ -207,8 +185,9 @@ to zero received no allowance. Underflow is now covered, but the eigensolver's
 own error still relies on a heuristic allowance. The verified path is the
 reference the estimate is checked against: on the engine test cases, whose
 reduced Hessian is positive semidefinite, the two agree within the gap
-tolerance. Under negative curvature they differ, and the verified bound is
-the tighter of the two, because of its optimized shift.
+tolerance. Under negative curvature they differ. On the tutorial's example
+the verified bound is the tighter of the two; that is measured there, not
+guaranteed (see Curvature above).
 
 ## Upper bounds and the bracket
 
@@ -319,7 +298,7 @@ too large, before anything large is allocated.
 | `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection satisfies every row exactly. |
 | `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
 | `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
-| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower bound beyond the tolerance. |
+| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower bound, by any amount. |
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
 and, for the evidence behind these methods, the records
