@@ -1,29 +1,139 @@
 # Scaling, initialization and diagnostics
 
-Use this route when two nominally similar solves behave differently, or when
-constructing a reproducible numerical experiment. The detailed equations and
-supported scaling domains remain in the [OPF reference](opf.md#Units-and-scaling).
-This page connects the controls to the evidence you should inspect.
+This page is the home for the coordinates the solver works in: which scaling
+mode to choose, what each one buys and risks, and how to run a controlled
+experiment with custom bases. It also covers initialization and the diagnostic
+evidence to inspect when two nominally similar solves behave differently. The
+per-unit *model* — how voltage bases are assigned and propagated — is part of
+the [OPF reference](opf.md#Units-and-scaling); the
+[units tutorial](tutorial_units.md) works it by hand on one feeder.
 
-## Choose coordinates deliberately
+## [Choosing a scaling mode](@id scaling-modes)
 
-The input network and extracted results use SI units. Solver coordinates are a
-separate choice. [`OpfScaling`](@ref) exposes SI, classic per-unit, and custom
-consistent-base policies; an explicit `scaling_policy` takes precedence over
-`per_unit` and `s_base`.
+Network data and extracted results are always SI: volts, amperes, ohms and
+watts. The coordinates the solver computes in are a separate choice, made when
+the model is built. [`solve_opf`](@ref), [`solve_pf`](@ref),
+[`solve_feasibility_opf`](@ref) and [`build_opf_model`](@ref) offer four modes:
 
-| Task | Where to go |
-|:--|:--|
-| Learn voltage/current/power bases and objective units | [Units, bases and economics](tutorial_units.md), which derives the classic bases by hand on a bundled feeder. |
-| Choose a typed policy or experiment with zone-specific bases | [Custom and zone-local bases](#Custom-and-zone-local-bases) below, then [Units and scaling](opf.md#Units-and-scaling) for the transformers and converters that support a change of power base, and the rejected combinations. |
-| Inspect the coordinates at an AC or DC location | [`opf_coordinate_bases`](@ref). Use the location's bases rather than assuming a universal power base. |
-| Inspect model blocks, scaling and initialization evidence | [`opf_diagnostic_schema`](@ref). Check the returned capabilities before relying on semantic-block completeness. |
-| Interpret objective weights or compare different norm encodings | [Objective weights](objectives.md#Weights-carry-units-—-and-that-is-deliberate), [norms](objectives.md#Which-norm?) and [pitfalls](objectives.md#objective-pitfalls). |
+| Mode | Select with | Use it when | What it gives | What it costs | Status |
+|:--|:--|:--|:--|:--|:--|
+| **Classic per-unit** | the default (`per_unit = true`, `s_base`), or `OpfScaling(:classic; power_base)` | almost always | Variables of order one across voltage levels and quantity types; bases propagated from the source automatically. | Solver tolerances are measured in base units ([risk 1](@ref scaling-risks)); physical literals in a hook must be scaled; raw duals are in per-unit. | default |
+| **SI** | `per_unit = false`, or `OpfScaling(:si)` | reproducing or benchmarking a raw-SI solve; reading solver tolerances directly in W, A and V | Absolute tolerances are physical; no base bookkeeping in hooks. | One model spans many orders of magnitude; networks with AC/DC converters are numerically fragile. | supported |
+| **Custom, one power base** | `OpfScaling(; voltage_bases, power_base)` | controlled conditioning experiments with your own voltage bases | Alternative coordinates that are reproducible and recorded. | Every AC bus must be declared, and the bases must pass the line, switch and transformer consistency checks. Not an expected improvement. | supported, for experiments |
+| **Zone-local** | `OpfScaling(; voltage_bases, power_bases)` | experimenting with power bases that change across isolating transformers, for example following transformer ratings | Order-one powers in zones of very different size. | There is no single power base: hooks must use [`opf_coordinate_bases`](@ref), and the absolute solver tolerance differs from zone to zone. Limited to the native device families listed [below](#Transformer-local-power-bases). | experimental |
+
+All four share the same rules:
+
+- An explicit `scaling_policy` overrides the `per_unit` and `s_base` keywords.
+- Only voltage and power bases are chosen. Current, impedance and admittance
+  bases are always derived (``I_B = S_B/V_B``, ``Z_B = V_B^2/S_B``,
+  ``Y_B = S_B/V_B^2``), because the IVR equations assume these identities.
+- Results are converted back to SI, and the warm start is built in physical
+  coordinates, so a mode change does not change the physical initial state
+  ([below](#Inspect-the-start-before-tuning-the-solver)).
+- Objective terms built with the `opf_*_term` constructors mean the same in
+  every mode, so a tuned weight stays correct
+  ([objective weights](objectives.md#Weights-carry-units-—-and-that-is-deliberate)).
+- The mode used is recorded by [`opf_diagnostic_schema`](@ref) (its `scaling`
+  field) and [`opf_research_provenance`](@ref).
+
+### Why there is a choice at all
+
+Variable scaling affects the conditioning of a nonlinear interior-point solve.
+Ipopt's initialization, barrier updates and stopping tests are scale-sensitive,
+and it cannot infer good scaling in general, so bringing variables to order one
+is standard practice for nonlinear programs
+[ref. 18](references.md#refs). In SI, a four-wire LV problem spans many orders
+of magnitude at once (volts, amperes, ohms, watts), which is the regime
+interior-point methods handle least well.
+
+Whether per-unit normalization actually improves convergence *here* is an open
+question that depends on the instance and the formulation: the benefit of
+scaling a nonlinear program is problem-dependent [ref. 19](references.md#refs),
+and AC-OPF numerical performance depends strongly on the formulation
+[ref. 20](references.md#refs). Per-unit is the default because DC-network cases
+are numerically fragile in SI, not because SI is wrong. The modes exist so the
+question can be benchmarked rather than assumed. Per-unit also does not remove
+spread *within* one quantity at one voltage level, such as short service drops
+next to long mains; see the
+[units tutorial](tutorial_units.md#5.-Why-solvers-care-anyway).
+
+### [Risks of per-unit coordinates](@id scaling-risks)
+
+1. **Solver tolerances are absolute in model coordinates.** Ipopt's
+   `constr_viol_tol` defaults to `1e-4`. At the default 1 MVA power base that is
+   100 W in a power row and about 0.4 A in a KCL row on a 230 V bus. A problem
+   with degrees of freedom is also held to the scaled optimality tolerance
+   `tol`, so this rarely matters there. It matters for a *square* problem — a
+   power flow, or an OPF with every decision pinned — which Ipopt may stop as
+   soon as the violation is below `constr_viol_tol`, still reporting
+   `LOCALLY_SOLVED`. [`solve_pf`](@ref) therefore tightens the tolerance to
+   `1e-8` in per-unit; [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
+   do not. The physical size of the tolerance grows with the power base, and
+   under a zone-local policy it differs between zones. For a square or pinned
+   solve where the residual matters, solve in SI or pass a tight
+   `constr_viol_tol`, and check the physical residual of the result rather than
+   the status alone. The mechanism is explained in
+   [Zero-degree-of-freedom solves](@ref solver-square-termination).
+2. **Physical literals in a hook must be scaled.** The native model variables
+   are dimensionless, so a watt cap written as `expr <= 5000` caps 5000 per
+   unit. Divide by `opf_coordinate_bases(ctx, bus).power`, which is `1.0` in SI
+   and is the correct local base under every policy. `opf_bases(ctx)` is
+   `nothing` in SI, and its `s_base` is only a reference value under a
+   zone-local policy. See the
+   [hook checklist](tutorial_custom_formulations.md#6.-Hook-hygiene).
+3. **Raw duals carry the base.** A shadow price read from the JuMP model is in
+   model coordinates, so the same constraint's dual differs between an SI and a
+   per-unit solve by the constraint's base factor. Use
+   [`opf_physical_dual`](@ref), which returns the same sensitivity in every
+   mode, before comparing or reporting it.
+4. **The solver path depends on the base**, as the next section explains.
+
+### Power-base sensitivity
+
+Keep the power base fixed and explicit when comparing solver settings: changing
+it changes the coordinates the solver works in, and on some feeders a smaller
+base has markedly increased the iteration count. There is no universal best
+base; BMOPFTools defaults to 1 MVA. Seeding zone-local power bases from
+transformer ratings is a separate experiment, not an automatic recommendation.
+Compare physical results under the same initialization policy as well as
+numerical effort, and do not infer a scaling defect only because a chosen base
+differs from 1 MVA. The
+[adaptive-barrier comparison](solvers.md#Trying-adaptive-barrier-updates-with-Ipopt)
+holds the base fixed, so vary the power base in separate runs rather than
+together with a solver-option change.
 
 A scaling change is an experiment in numerical coordinates. Compare the
 recovered physical quantities and residuals, as well as termination status and
-solve time. The supported policy does not guarantee better conditioning or an
-identical local solution from every starting point.
+solve time. A supported policy does not guarantee better conditioning or the
+same local solution from every starting point.
+
+### One mode, several names
+
+The same mode appears under different names depending on where you meet it:
+
+| Mode | Legacy keywords | Constructor | Policy type (public, not exported) | `kind` in diagnostics |
+|:--|:--|:--|:--|:--|
+| Classic per-unit | `per_unit = true`, `s_base` | `OpfScaling(:classic; power_base)` | `BMOPFTools.ClassicPerUnitScaling` | `"classic_per_unit"` |
+| SI | `per_unit = false` | `OpfScaling(:si)` | `BMOPFTools.SIUnitsScaling` | `"si_units"` |
+| Custom, one power base | — | `OpfScaling(; voltage_bases, power_base)` | `BMOPFTools.ConsistentPerUnitScaling` | `"consistent_per_unit"` |
+| Zone-local | — | `OpfScaling(; voltage_bases, power_bases)` | `BMOPFTools.ZonePerUnitScaling` | `"zone_per_unit"` |
+
+`OpfScaling` defaults to the `:custom` mode, which yields the custom or the
+zone-local policy depending on whether you pass `power_base` or `power_bases`.
+Prefer `OpfScaling` over the policy-type constructors; it validates the
+combination of arguments.
+
+### Where to look next
+
+| Task | Where to go |
+|:--|:--|
+| Learn voltage, current and power bases and objective units | [Units, bases and economics](tutorial_units.md), which derives the classic bases by hand on a bundled feeder. |
+| See how the classic voltage bases are assigned | [Units and scaling](opf.md#Units-and-scaling) in the OPF reference. |
+| Build a custom or zone-local policy | [Custom and zone-local bases](#Custom-and-zone-local-bases) below. |
+| Inspect the coordinates at an AC or DC location | [`opf_coordinate_bases`](@ref). Use the location's bases rather than assuming a universal power base. |
+| Inspect model blocks, scaling and initialization evidence | [`opf_diagnostic_schema`](@ref). Check the returned capabilities before relying on semantic-block completeness. |
+| Interpret objective weights or compare norm encodings | [Objective weights](objectives.md#Weights-carry-units-—-and-that-is-deliberate), [norms](objectives.md#Which-norm?) and [pitfalls](objectives.md#objective-pitfalls). |
 
 ## Custom and zone-local bases
 
@@ -154,24 +264,6 @@ also reports `galvanic_voltage_base_compatible`; a different voltage base makes
 the proposal inadmissible even if the power base is unchanged. For a proposal
 that differs from the context, `applied_to_model` stays `false`: this call
 audits a design and never mutates an existing model.
-
-### Power-base sensitivity
-
-Keep the power base fixed and explicit when comparing solver settings: changing it
-changes the coordinates the solver works in, and on some feeders a smaller base
-has markedly increased the iteration count. There is no universal best base;
-BMOPFTools defaults to 1 MVA.
-
-Per-zone power bases, written `OpfScaling(; voltage_bases, power_bases)`, are an
-experimental coordinate policy, supported for the device families listed in
-[Units and scaling](opf.md#Units-and-scaling). Seeding those
-bases from transformer ratings is a separate experiment, not an automatic
-recommendation. Compare physical results under the same initialization policy
-as well as numerical effort, and do not infer a scaling defect only because a
-chosen base differs from 1 MVA. The
-[adaptive-barrier comparison](solvers.md#Trying-adaptive-barrier-updates-with-Ipopt)
-holds the base fixed, so vary the power base in separate runs rather than
-together with a solver-option change.
 
 ## Semantic blocks and local reference scales
 
