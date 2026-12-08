@@ -76,7 +76,8 @@ using SHA
     @test analysis["operation"] == "analyze_case"
     @test analysis["status"] == "completed"
     @test analysis["request"]["contract_id"] === nothing
-    @test analysis["request"]["parameters"] == Dict("t_index" => 1, "spatial_enabled" => true)
+    @test analysis["request"]["parameters"] ==
+        Dict("t_index" => 1, "spatial_enabled" => true, "terminal_usage_ledger" => false)
     @test analysis["result"]["summary"]["errors"] == 0
     @test Set(finding["code"] for finding in analysis["result"]["findings"]) >= Set([
         "W.CONN.DANGLING",
@@ -97,6 +98,16 @@ using SHA
     @test JSONSchema.validate(schema, JSON3.read(JSON3.write(suppressed))) === nothing
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled="false")
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled=0)
+
+    # The terminal-usage ledger is counts plus witnesses unless requested.
+    default_usage = analysis["result"]["results"]["domain_rules"]["terminal_conventions"]
+    @test !haskey(default_usage, "usage")
+    with_ledger = execute_analysis(parse_bmopf(analysis_path); terminal_usage_ledger=true)
+    @test with_ledger["request"]["parameters"]["terminal_usage_ledger"] === true
+    ledger_usage = with_ledger["result"]["results"]["domain_rules"]["terminal_conventions"]
+    @test length(ledger_usage["usage"]) == default_usage["usage_summary"]["n_references"]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(with_ledger))) === nothing
+    @test_throws TypeError execute_analysis(spatial_net; terminal_usage_ledger="true")
 
     solution_fixture = joinpath(root, "test", "fixtures", "negative",
                                 "claimed-feasible-invalid-solution")
@@ -273,6 +284,18 @@ using SHA
         ["analyze-case", "--input", spatial_path, "--no-spatial", "--no-spatial"])
     @test_throws ArgumentError cli_module._cli_parse_analysis(
         ["analyze-case", "--input", spatial_path, "--no-spatial", "false"])
+    @test analysis_cli_response.request.parameters.terminal_usage_ledger === false
+    @test !haskey(analysis_cli_response.result.results.domain_rules.terminal_conventions, :usage)
+    ledger_out = IOBuffer(); ledger_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", analysis_path, "--terminal-usage-ledger"];
+        out=ledger_out, err=ledger_err) == 0
+    ledger_cli = JSON3.read(String(take!(ledger_out)))
+    @test ledger_cli.request.parameters.terminal_usage_ledger === true
+    @test length(ledger_cli.result.results.domain_rules.terminal_conventions.usage) ==
+        ledger_cli.result.results.domain_rules.terminal_conventions.usage_summary.n_references
+    @test JSONSchema.validate(schema, ledger_cli) === nothing
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", analysis_path, "--terminal-usage-ledger", "--terminal-usage-ledger"])
 
     parse_cli_out = IOBuffer()
     parse_cli_err = IOBuffer()

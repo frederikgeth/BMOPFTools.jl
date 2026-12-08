@@ -75,6 +75,21 @@ using JSONSchema
                 Dict("path" => spatial_path, "spatial_enabled" => invalid))
         end
 
+        @test analysis_payload["request"]["parameters"]["terminal_usage_ledger"] === false
+        @test !haskey(analysis_payload["result"]["results"]["domain_rules"]["terminal_conventions"], "usage")
+        @test analysis_tool["inputSchema"]["properties"]["terminal_usage_ledger"]["type"] == "boolean"
+        @test analysis_tool["inputSchema"]["properties"]["terminal_usage_ledger"]["default"] === false
+        ledger = mcp.mcp_handle_request(tool_call(61, "bmopf_analyze",
+            Dict("path" => analysis_path, "terminal_usage_ledger" => true)))["result"]["structuredContent"]
+        @test ledger["request"]["parameters"]["terminal_usage_ledger"] === true
+        usage = ledger["result"]["results"]["domain_rules"]["terminal_conventions"]
+        @test length(usage["usage"]) == usage["usage_summary"]["n_references"]
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(ledger))) === nothing
+        for invalid in ("true", 1, nothing)
+            @test_throws ArgumentError mcp.mcp_execute_tool("bmopf_analyze",
+                Dict("path" => analysis_path, "terminal_usage_ledger" => invalid))
+        end
+
         solution_root = joinpath(root, "test", "fixtures", "negative",
                                  "claimed-feasible-invalid-solution")
         verified = mcp.mcp_handle_request(tool_call(
