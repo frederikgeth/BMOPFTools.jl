@@ -18,32 +18,14 @@
 # point near the witness, and its objective is reported with the change.
 # Whether it counts is decided by the exact witness check, not here.
 
-function _poly_gradient(p::_QcqpPoly, x::AbstractVector)
-    g = Dict{Int,Float64}()
-    for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
-        g[j] = get(g, j, 0.0) + a
-    end
-    Q = p.Q
-    for k in eachindex(Q.V)
-        i, j, c = Q.I[k], Q.J[k], Q.V[k]
-        if i == j
-            g[i] = get(g, i, 0.0) + 2c * x[i]
-        else
-            g[i] = get(g, i, 0.0) + c * x[j]
-            g[j] = get(g, j, 0.0) + c * x[i]
-        end
-    end
-    return g
-end
-
 # Largest normalized violation of the original bounds (Float64 evaluation).
-function _gb_float_violation(snap::_QcqpSnapshot, x)
+function _gb_float_violation(snap::_QcqpSnapshot, x, pinned=_pinned(snap))
     worst = 0.0
     for r in snap.rows
         v = _poly_value(r.poly, x)
         viol = max(isfinite(r.lo) ? r.lo - v : 0.0, isfinite(r.hi) ? v - r.hi : 0.0, 0.0)
         viol == 0 && continue
-        s = _poly_gradient_norm(r.poly, x)
+        s = _violation_scale(r.poly, x, pinned)
         worst = max(worst, s > 0 ? viol / s : Inf)
     end
     return worst
@@ -60,7 +42,15 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
                     margin::Float64=1e-9, target::Float64=1e-10, maxiter::Int=30)
     n = length(x0)
     x = copy(x0)
-    viol = _gb_float_violation(snap, x)
+    # Pinned variables are set to their fixed values and never moved: a step
+    # along a large coefficient on a pinned variable would "repair" a row by
+    # violating the pin.
+    pinned = _pinned(snap)
+    for r in snap.rows
+        r.kind == :variable && r.lo == r.hi &&
+            (x[only(SparseArrays.nonzeroinds(r.poly.a))] = r.lo)
+    end
+    viol = _gb_float_violation(snap, x, pinned)
     iters = 0
     while viol > target && iters < maxiter
         iters += 1
@@ -69,9 +59,9 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
         m = 0
         for r in snap.rows
             v = _poly_value(r.poly, x)
-            g = _poly_gradient(r.poly, x)
+            g = filter(kv -> !pinned[kv[1]], _poly_gradient(r.poly, x))
             s = sqrt(sum(abs2, values(g); init=0.0))
-            s > 0 || continue
+            s > 0 || continue            # only pinned variables: nothing to move
             t = if r.lo == r.hi
                 r.lo
             else
@@ -102,7 +92,7 @@ function _gb_repair(snap::_QcqpSnapshot, x0::Vector{Float64};
         LinearAlgebra.issuccess(F) || break
         x .+= Jm' * (F \ rhs)
         all(isfinite, x) || break
-        viol = _gb_float_violation(snap, x)
+        viol = _gb_float_violation(snap, x, pinned)
     end
     return (x=x, success=viol <= target, iterations=iters, float_violation=viol,
             max_change=maximum(abs, x .- x0; init=0.0))

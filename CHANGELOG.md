@@ -15,7 +15,8 @@ Initial General release candidate. Registration has not yet been requested.
   benchmarks ENWL feeders outside CI.
   `assess_opf_global_optimality(ctx; witness)` adds an upper bound from the
   candidate or a supplied point, checked against every stored row in exact
-  arithmetic with scale-invariant violations, and reports an
+  arithmetic with scale-invariant violations (normalized over the variables
+  not pinned by a fixing row), and reports an
   `OpfOptimalityBracket` (`:closed`/`:open`).
   A witness that misses the tolerance is repaired by default by projecting
   it onto the stored rows (`repair`, `repair_margin`); the model is not

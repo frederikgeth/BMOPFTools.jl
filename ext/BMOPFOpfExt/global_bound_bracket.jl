@@ -5,8 +5,11 @@
 # arithmetic (a Float64 point and Float64 coefficients are exact rationals).
 # A Float64 point never satisfies the equalities exactly, so feasibility is
 # judged to a tolerance on the normalized violation: violation divided by the
-# norm of the row's gradient at the point, a first-order estimate of the
-# distance to the row's surface in model coordinates. Normalization makes the
+# norm of the row's gradient at the point over the variables not pinned by a
+# fixing row, a first-order estimate of the distance to the row's surface in
+# the coordinates that can move (a large coefficient on a pinned variable,
+# such as a grounding admittance on a neutral fixed at zero, cannot hide a
+# violation). Normalization makes the
 # test scale-invariant: the row ε·x ≥ ε violated at x = 0 has normalized
 # violation 1 whatever ε is, so a tiny residual cannot pass for feasibility.
 #
@@ -23,6 +26,9 @@ function _gb_witness_point(snap::_QcqpSnapshot, witness)
             "witness vector must have one entry per model variable ($n)"))
         return Float64.(witness), :supplied
     elseif witness isa AbstractDict
+        snap.primal === nothing && length(witness) < n && throw(ArgumentError(
+            "the model has no solution to fill unnamed variables from: a witness " *
+            "dictionary must then name every variable ($n), or pass a vector"))
         x = copy(something(snap.primal, zeros(n)))
         byname = Dict(snap.names[i] => i for i in 1:n)
         for (k, v) in witness
@@ -58,6 +64,7 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
                                  violations=0)
     Rq = Rational{BigInt}
     xq = Rq.(x)
+    pinned = _pinned(snap)
     worst = 0.0
     wid = ""
     nviol = 0
@@ -68,7 +75,7 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
         isfinite(r.hi) && v > Rq(r.hi) && (viol = v - Rq(r.hi))
         viol == 0 && continue
         nviol += 1
-        scale = _poly_gradient_norm(r.poly, x)
+        scale = _violation_scale(r.poly, x, pinned)
         nv = Float64(viol, RoundUp)
         nv = scale > 0 ? nextfloat(nv / scale) : nv
         nv > worst && (worst = nv; wid = r.id)
@@ -82,10 +89,12 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
         witness=nothing, feasibility_tolerance::Float64=1e-8,
         gap_atol::Float64=1e-6, gap_rtol::Float64=1e-6,
         repair::Bool=true, repair_margin::Float64=1e-9, kwargs...)
+    _gb_require_finalized(ctx, "assess_opf_global_optimality")
     t0 = time()
-    bound = BMOPFTools.bound_opf_global_optimum(ctx; kwargs...)
-    t1 = time()
+    # One snapshot for the bound and the witness check.
     snap = _qcqp_snapshot(ctx)
+    bound = _gb_bound(ctx, snap, time() - t0; kwargs...)
+    t1 = time()
     findings = BMOPFTools.Finding[]
     unchecked = [Dict{String,Any}("id" => r.id, "reason" => string(r.reason))
                  for r in snap.refusals]

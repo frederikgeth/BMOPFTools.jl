@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "11e7c734e6b6756874725600b6c4340c6b1db0143719da82deea807db2042aaa"
+    "sha256": "2fe289907970c653f397e18e1f9f72f0e8f6d77ee4e7b86a275866c5a4ab2ad8"
   },
-  "finding_count": 422,
+  "finding_count": 423,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3593,6 +3593,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.GLOBAL.BOUND_NOT_FINITE",
+      "severity": "WARNING",
+      "namespace": "GLOBAL",
+      "catalogue_section": "GLOBAL",
+      "section_title": "global lower bounds",
+      "meaning": "A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.GLOBAL.NO_CANDIDATE",
       "severity": "WARNING",
       "namespace": "GLOBAL",
@@ -3608,7 +3618,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The solver returned no duals, so the bound used zero multipliers. It is valid but usually loose.",
+      "meaning": "The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). The bound stays valid but is usually looser.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3638,7 +3648,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "From [`assess_opf_global_optimality`](@ref): the witness point violates a row by more than the feasibility tolerance, measured as the violation divided by the row's gradient norm at the point (scale-invariant). It gives no upper bound; the lower bound stays available. The detail names the worst row.",
+      "meaning": "From [`assess_opf_global_optimality`](@ref): the witness point violates a row by more than the feasibility tolerance, measured as the violation divided by the row's gradient norm at the point over the variables not pinned by a fixing row (scale-invariant; a large coefficient on a pinned variable cannot hide a violation). It gives no upper bound; the lower bound stays available. The detail names the worst row.",
       "contract_id": null,
       "knowledge_ids": []
     },

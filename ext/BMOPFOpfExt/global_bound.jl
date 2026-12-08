@@ -82,6 +82,50 @@ function _poly_value(p::_QcqpPoly, x::AbstractVector)
     return v
 end
 
+# Variables pinned to a single value by a stored fixing row (x == v).
+function _pinned(snap)
+    pinned = falses(length(snap.variables))
+    for r in snap.rows
+        r.kind == :variable && r.lo == r.hi &&
+            (pinned[only(SparseArrays.nonzeroinds(r.poly.a))] = true)
+    end
+    return pinned
+end
+
+"""
+Scale that turns a row violation into a normalized one: the norm of the row's
+gradient over the variables that are not pinned by a fixing row. A pinned
+variable cannot move to repair the row, so a large coefficient on it (a
+grounding admittance on a neutral fixed at zero, say) must not make a real
+violation look small. A row whose variables are all pinned (a fixing row
+itself) uses its full gradient.
+"""
+function _violation_scale(p::_QcqpPoly, x::AbstractVector, pinned::AbstractVector{Bool})
+    g = _poly_gradient(p, x)
+    free = sum((v^2 for (j, v) in g if !pinned[j]); init=0.0)
+    free > 0 && return sqrt(free)
+    return sqrt(sum(abs2, values(g); init=0.0))
+end
+
+# Sparse gradient of the polynomial at x, as a Dict from variable to entry.
+function _poly_gradient(p::_QcqpPoly, x::AbstractVector)
+    g = Dict{Int,Float64}()
+    for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+        g[j] = get(g, j, 0.0) + a
+    end
+    Q = p.Q
+    for k in eachindex(Q.V)
+        i, j, c = Q.I[k], Q.J[k], Q.V[k]
+        if i == j
+            g[i] = get(g, i, 0.0) + 2c * x[i]
+        else
+            g[i] = get(g, i, 0.0) + c * x[j]
+            g[j] = get(g, j, 0.0) + c * x[i]
+        end
+    end
+    return g
+end
+
 # Euclidean norm of the polynomial's gradient at x, from its own terms only.
 function _poly_gradient_norm(p::_QcqpPoly, x::AbstractVector)
     g = Dict{Int,Float64}()

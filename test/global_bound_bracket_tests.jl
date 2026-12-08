@@ -9,6 +9,10 @@ using JuMP
 
 const _GBB = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 
+# Default feasibility tolerance of assess_opf_global_optimality (a normalized
+# violation, the first-order distance to a row's surface in model units).
+const GBB_FEASIBILITY_TOL = 1e-8
+
 @testset "Global bracket: witness check is exact and scale-invariant" begin
     # min x over 0 ≤ x ≤ 1 with ε·x ≥ ε: optimum 1. At x = 0 the residual is
     # only ε, but the normalized violation is ε/ε = 1 for every ε: the
@@ -106,7 +110,7 @@ end
     @test b.status == :open
     @test b.upper_bound === nothing
     f = only(x for x in b.findings if x.code == "W.GLOBAL.WITNESS_INFEASIBLE")
-    @test f.detail["normalized_violation"] > 1e-8
+    @test f.detail["normalized_violation"] > GBB_FEASIBILITY_TOL
     @test f.detail["repair_attempted"] == false
     @test b.lower_bound !== nothing      # the lower bound stays available
 end
@@ -149,7 +153,7 @@ end
     snap = _GBB._qcqp_snapshot(m)
     rep = _GBB._gb_repair(snap, [0.0])
     @test rep.success
-    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= 1e-8
+    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_FEASIBILITY_TOL
 
     # Engine: the candidate with every coordinate scaled by 1 + 1e-7 misses the
     # 1e-8 tolerance; the repaired point passes, gives a valid upper bound
@@ -163,7 +167,7 @@ end
     @test b.witness["kind"] == "repaired_supplied"
     @test b.witness["feasible_to_tolerance"]
     @test b.witness["repair"]["accepted"]
-    @test b.witness["repair"]["original_max_normalized_violation"] > 1e-8
+    @test b.witness["repair"]["original_max_normalized_violation"] > GBB_FEASIBILITY_TOL
     @test any(f -> f.code == "I.GLOBAL.WITNESS_REPAIRED", b.findings)
     g = GBB_GUROBI["radial3_vmax.json"]
     tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
@@ -180,4 +184,38 @@ end
     else
         @test any(f -> f.code == "W.GLOBAL.WITNESS_INFEASIBLE", b.findings)
     end
+end
+
+@testset "Global bracket: a pinned variable cannot hide a violation" begin
+    # x is fixed to 0 and appears with a huge coefficient in 1e9·x + y = 0, as
+    # a grounding admittance on a neutral fixed at zero does in a KCL row. At
+    # y = 1e-3 the row is violated by 1e-3; divided by the full gradient
+    # (≈ 1e9) that would look like 1e-12, but x cannot move, so the
+    # normalization uses the gradient over the free variable y only: the
+    # normalized violation is 1e-3 (by hand), far above the tolerance.
+    m = Model()
+    @variable(m, x)
+    fix(x, 0.0)
+    @variable(m, -1 <= y <= 1)
+    @constraint(m, 1e9 * x + y == 0)
+    @objective(m, Min, y)
+    snap = _GBB._qcqp_snapshot(m)
+    ix, iy = snap.index[x], snap.index[y]
+    w = zeros(2); w[iy] = 1e-3
+    wc = _GBB._qcqp_witness_check(snap, w)
+    @test wc.max_violation >= 1e-3
+    @test wc.max_violation > GBB_FEASIBILITY_TOL
+    # The repair keeps the pinned variable exactly at its value and moves y.
+    rep = _GBB._gb_repair(snap, w)
+    @test rep.success
+    @test rep.x[ix] == 0.0          # a fixing row's value, a sentinel
+    @test _GBB._qcqp_witness_check(snap, rep.x).max_violation <= GBB_FEASIBILITY_TOL
+end
+
+@testset "Global bracket: partial witness on an unsolved model is refused" begin
+    net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "radial3_vmax.json"))
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer)
+    enforce_kcl!(ctx)
+    @test_throws ArgumentError assess_opf_global_optimality(ctx;
+        witness=Dict("vr_b3_1" => 1.0))
 end

@@ -2999,8 +2999,10 @@ way.
 
 Every stored row and the objective are evaluated at the witness in exact
 rational arithmetic. A violation is divided by the norm of the row's gradient
-there, a first-order distance to the row's surface in model coordinates, so a
-row scaled by a tiny factor cannot hide a violation. The witness gives an
+there over the variables not pinned by a fixing row (`x == value`): a
+first-order distance to the row's surface in the coordinates that can move.
+A row scaled by a tiny factor cannot hide a violation, and neither can a large
+coefficient on a pinned variable. The witness gives an
 upper bound only when every normalized violation is at most
 `feasibility_tolerance` and every row could be evaluated (nonlinear and other
 refused content cannot).

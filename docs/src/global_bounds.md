@@ -130,8 +130,11 @@ br = assess_opf_global_optimality(ctx; witness=Dict("vr_b3_1" => 1.02))
 
 Every stored row and the objective are evaluated at the witness **exactly**:
 a Float64 point and Float64 coefficients are rational numbers. Each violation
-is divided by the row's gradient norm at the point, which gives a
-scale-invariant, first-order distance to the row's surface. The ``\epsilon x
+is divided by the row's gradient norm at the point, taken over the variables
+that are not pinned by a fixing row. This gives a scale-invariant, first-order
+distance to the row's surface in the coordinates that can move. A large
+coefficient on a pinned variable, such as a grounding admittance on a neutral
+fixed at zero, therefore cannot hide a real current imbalance. The ``\epsilon x
 \ge \epsilon`` example then has normalized violation 1 at ``x = 0``,
 whatever ``\epsilon`` is. The witness gives an upper bound only when every
 normalized violation is at most `feasibility_tolerance` (`1e-8` by default).
@@ -184,6 +187,7 @@ dominate the most negative direction.
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test or exceeds `max_basic_size`. |
+| `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite (overflowing multipliers or radius). |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |

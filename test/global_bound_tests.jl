@@ -289,6 +289,15 @@ end
     tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
     @test g - tol <= sp.lower_bound <= g + tol
 
+    # An overflowing multiplier on a quadratic row is reported, not turned into
+    # a :bounded result with a non-finite value.
+    snapo = _GBL._qcqp_snapshot(ctx)
+    yo = [r.kind == :quadratic && r.lo == r.hi ? 1e308 : 0.0 for r in snapo.rows]
+    b = bound_opf_global_optimum(ctx; multipliers=yo)
+    @test b.status == :indeterminate
+    @test "W.GLOBAL.BOUND_NOT_FINITE" in codes(b)
+    @test b.lower_bound === nothing
+
     # Finalized but never solved: no candidate.
     ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer)
     enforce_kcl!(ctx2)
@@ -311,4 +320,40 @@ end
     @test !isempty(b.diagnostics["negative_curvature_direction"])
     @test b.lower_bound <= g + tol
     @test b.lower_bound <= b.candidate_objective
+end
+
+@testset "Global bound: non-finite multipliers, duals and terms" begin
+    m = Model()
+    @variable(m, x, start=1.0)
+    c = @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    k = findfirst(r -> r.ref == c, snap.rows)
+
+    # Supplied multipliers must be finite.
+    ys = zeros(length(snap.rows)); ys[k] = Inf
+    @test_throws ArgumentError _GBL._qcqp_lower_bound(snap; multipliers=ys)
+
+    # A finite but overflowing multiplier (2·1e308 = Inf in the Hessian) must
+    # not produce a :bounded result with a non-finite value.
+    ys[k] = 1e308
+    r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test r.diagnostics["nonfinite_bound"]
+
+    # A non-finite solver dual is replaced by zero, counted apart from
+    # wrong-signed ones, and the bound stays valid (optimum −1).
+    rows = copy(snap.rows)
+    rr = rows[k]
+    rows[k] = _GBL._QcqpRow(rr.id, rr.kind, rr.ref, rr.component, rr.lo, rr.hi,
+                            rr.poly, rr.value, NaN)
+    snap2 = _GBL._QcqpSnapshot(snap.variables, snap.names, snap.families, snap.index,
+        snap.objective, rows, snap.refusals, snap.primal, snap.has_duals, snap.provenance)
+    r = _GBL._qcqp_lower_bound(snap2)
+    @test r.status == :bounded
+    @test r.diagnostics["nonfinite_duals"] == 1
+    @test r.diagnostics["projected_multipliers"] == 0
+    @test r.lower_bound <= -1.0
 end

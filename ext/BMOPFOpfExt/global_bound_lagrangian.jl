@@ -89,8 +89,16 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     else
         length(multipliers) == length(snap.rows) || throw(ArgumentError(
             "multipliers must have one entry per snapshot row"))
+        all(isfinite, multipliers) || throw(ArgumentError(
+            "supplied multipliers must be finite"))
         (Float64.(multipliers), false)
     end
+    # A solver can return non-finite duals for some rows: those rows get a
+    # zero multiplier (still a valid bound), counted apart from wrong-signed
+    # ones and reported.
+    nonfinite = count(!isfinite, ys)
+    nonfinite > 0 && (ys = [isfinite(y) ? y : 0.0 for y in ys])
+    diag["nonfinite_duals"] = nonfinite
     kept = Set(part.rows)
     HI, HJ, HV, HA = Int[], Int[], Float64[], Float64[]
     qL = zeros(n); qA = zeros(n); qC = zeros(Int, n)
@@ -131,6 +139,12 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     SparseArrays.nonzeros(Herr) .*= _gamma.(SparseArrays.nonzeros(Hcnt) .+ 1)
     qerr = _gamma.(qC .+ 1) .* qA
     cerr = _gamma(cC + 1) * cA
+    nonfinite_out() = (diag["nonfinite_bound"] = true;
+        out(:indeterminate,
+            "a term of the bound is not finite (overflowing multipliers, radius or curvature)";
+            candidate_objective=fstar, diagnostics=diag))
+    (all(isfinite, SparseArrays.nonzeros(Herr)) && all(isfinite, qerr) && isfinite(cerr)) ||
+        return nonfinite_out()
 
     # ── Affine elimination ─────────────────────────────────────────────────
     J = part.basic
@@ -267,6 +281,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         nHZ2 += sum(abs2, abs.(HZb) .+ Ĥz * absZb)
     end
     M = (M + M') / 2
+    (all(isfinite, M) && all(isfinite, Merr) && all(isfinite, zgb)) || return nonfinite_out()
     # Structurally decoupled blocks of M: wᵀMw is the sum of the blocks'
     # forms, so each block gets its own curvature and radius. Two coordinates
     # are coupled if the computed entry or its rounding bound is nonzero
@@ -318,9 +333,21 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         "complementarity" => fstar - L0,
     )
     parts = (L0, -L0err, reduced, -affine_err)
+    if !all(isfinite, parts) || !isfinite(λc)
+        diag["terms"] = terms
+        diag["nonfinite_bound"] = true
+        return out(:indeterminate,
+            "a term of the bound is not finite (overflowing multipliers, radius or curvature)";
+            candidate_objective=fstar, diagnostics=diag)
+    end
     lb = sum(parts)
     lb -= _gamma(8) * sum(abs, parts)
     lb = prevfloat(lb)
+    if !isfinite(lb)
+        diag["nonfinite_bound"] = true
+        return out(:indeterminate, "the bound is not finite";
+                   candidate_objective=fstar, diagnostics=diag)
+    end
 
     diag["radius"] = Rw
     diag["affine_error_radius"] = E
@@ -338,13 +365,14 @@ end
 # ε has the same normalized violation). Diagnostic only.
 function _gb_max_violation(snap::_QcqpSnapshot)
     x = snap.primal
+    pinned = _pinned(snap)
     worst = 0.0
     wid = ""
     for r in snap.rows
         v = r.value === nothing ? _poly_value(r.poly, x) : r.value
         viol = max(r.lo - v, v - r.hi, 0.0)
         viol == 0 && continue
-        scale = _poly_gradient_norm(r.poly, x)
+        scale = _violation_scale(r.poly, x, pinned)
         nv = scale > 0 ? viol / scale : viol
         nv > worst && (worst = nv; wid = r.id)
     end
@@ -353,16 +381,27 @@ end
 
 # ── Public API ──────────────────────────────────────────────────────────────
 
-function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
+function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext; kwargs...)
+    _gb_require_finalized(ctx, "bound_opf_global_optimum")
+    t0 = time()
+    snap = _qcqp_snapshot(ctx)
+    return _gb_bound(ctx, snap, time() - t0; kwargs...)
+end
+
+function _gb_require_finalized(ctx::OpfContext, caller::AbstractString)
+    BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
+        "$caller needs a finalized context: call enforce_kcl!(ctx) " *
+        "(or optimize_opf!) and solve first"))
+    return nothing
+end
+
+# The bound on an existing snapshot, so that the bracket judges the bound and
+# the witness against the same snapshot.
+function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int),
         negative_curvature_tolerance::Float64=1e-9)
-    BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
-        "bound_opf_global_optimum needs a finalized context: call enforce_kcl!(ctx) " *
-        "(or optimize_opf!) and solve first"))
-    t0 = time()
-    snap = _qcqp_snapshot(ctx)
-    t_snap = time() - t0
+    t0 = time() - t_snap
     t1 = time()
     box = _qcqp_box(snap)
     t_box = time() - t1
@@ -378,9 +417,12 @@ function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
     elseif res.status == :indeterminate
         code = haskey(res.diagnostics, "unboxed_nonbasic") ? "W.GLOBAL.UNBOXED_COORDINATE" :
                snap.primal === nothing ? "W.GLOBAL.NO_CANDIDATE" :
+               get(res.diagnostics, "nonfinite_bound", false) ? "W.GLOBAL.BOUND_NOT_FINITE" :
                "W.GLOBAL.BASIS_UNVERIFIED"
         detail = haskey(res.diagnostics, "unboxed_nonbasic") ?
-            Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) : nothing
+            Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) :
+            haskey(res.diagnostics, "terms") ?
+            Dict{String,Any}("terms" => res.diagnostics["terms"]) : nothing
         push!(findings, _gb_finding(BMOPFTools.WARNING, code,
             "No lower bound: $(res.reason)."; detail=detail))
     end
@@ -396,6 +438,12 @@ function BMOPFTools.bound_opf_global_optimum(ctx::OpfContext;
     if res.dual_fallback && res.status == :bounded
         push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.DUALS_UNAVAILABLE",
             "No solver duals were used; the bound uses zero multipliers and is usually loose."))
+    elseif get(res.diagnostics, "nonfinite_duals", 0) > 0
+        nf = res.diagnostics["nonfinite_duals"]
+        push!(findings, _gb_finding(BMOPFTools.WARNING, "W.GLOBAL.DUALS_UNAVAILABLE",
+            "The solver returned non-finite duals for $nf rows; they were replaced by zero, " *
+            "which keeps the bound valid but may loosen it.";
+            detail=Dict{String,Any}("nonfinite_duals" => nf)))
     end
     if res.status == :bounded && res.min_reduced_eigenvalue !== nothing
         λ = res.min_reduced_eigenvalue
