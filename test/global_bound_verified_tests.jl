@@ -343,6 +343,36 @@ end
     @test r.lower_bound <= 1.0
 end
 
+@testset "Global bound verified: repeated stored terms are summed exactly (review)" begin
+    # The objective is stored as −2⁵³x − x + 2⁵³x on x fixed at 1: exactly −x,
+    # so the optimum is −1. Summing the stored terms in Float64 gives 0 and a
+    # "verified" bound of about 0, above the optimum.
+    m = Model()
+    @variable(m, x == 1)
+    _gb_set_objective!(m, MOI.ScalarAffineFunction(
+        MOI.ScalarAffineTerm.([-2.0^53, -1.0, 2.0^53], fill(index(x), 3)), 0.0))
+    snap = _gbv_snap(m, [1.0])
+    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    @test r.status == :bounded
+    @test _gbv_tight(r.lower_bound, -1.0)
+    # The estimate reads the same snapshot: never above the optimum.
+    @test _GBV._qcqp_lower_bound(snap).lower_bound <= -1.0
+end
+
+@testset "Global bound verified: a bound below the Float64 range is not reported (review)" begin
+    # min −floatmax·x with x fixed at 2: the exact bound −2·floatmax rounds
+    # down to −Inf. No finite number can be reported, so the result is
+    # indeterminate (W.GLOBAL.BOUND_NOT_FINITE), not `:bounded` with no bound.
+    m = Model()
+    @variable(m, x == 2)
+    @objective(m, Min, -floatmax(Float64) * x)
+    snap = _gbv_snap(m, [2.0])
+    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test r.diagnostics["nonfinite_bound"]
+end
+
 @testset "Global bound verified: certificate tracking stays sparse" begin
     # Repeated copies of x = 1 (consistent): no tracking pass at all. With one
     # contradictory copy, tracking is sparse. Before, a dense m×m rational
