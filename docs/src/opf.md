@@ -277,7 +277,8 @@ The data model is always in **SI** units, but by default the OPF is built and
 solved in a **normalized per-unit copy** (`per_unit=true`). It uses a system
 base `s_base` (VA, default `1e6`) with per-bus voltage bases, then converts
 results back to SI. Pass `per_unit=false` to build the numerical model directly
-in volts, amperes, ohms, and watts.
+in volts, amperes, ohms, and watts. This section defines the per-unit model;
+[Choosing a scaling mode](@ref scaling-modes) compares the modes.
 
 **How voltage bases are assigned.** A voltage base is a coordinate scale for a
 *conductor*, so every bus joined by copper must share one:
@@ -308,65 +309,15 @@ $I_\text{base} = S_\text{base}/V_\text{base}$,
 $Z_\text{base} = V_\text{base}^2/S_\text{base}$,
 $Y_\text{base} = S_\text{base}/V_\text{base}^2$.
 
-Both modes exist because **variable scaling affects the conditioning of a
-nonlinear interior-point solve**. Ipopt's initialization, barrier updates and
-stopping tests are scale-sensitive, and it cannot infer good scaling in general,
-so bringing variables to order ≈1 is standard practice for nonlinear programs
-[ref. 18](references.md#refs). In SI, a four-wire LV problem spans many orders
-of magnitude at once (volts, amperes, ohms, watts), which is the regime
-interior-point methods handle least well.
-
-Whether per-unit normalization actually improves convergence **here** is an
-open, instance- and formulation-dependent question, not a settled fact: the
-benefit of scaling a nonlinear program is known to be problem-dependent
-[ref. 19](references.md#refs), and AC-OPF numerical performance is governed
-strongly by the formulation as well [ref. 20](references.md#refs). The two
-modes are provided precisely so this can be **benchmarked** rather than assumed —
-the SI data model (a representation choice, [ref. 16](references.md#refs)) does
-not commit the solver to computing in SI.
-
-The [units, bases & economics tutorial](tutorial_units.md) works both modes on
-one feeder — deriving the bases by hand and demonstrating the SI ≡ per-unit
-equality live.
-
-For reproducible scaling experiments, prefer a typed policy over the legacy
-keywords:
-
-```julia
-classic = OpfScaling(:classic; power_base = 1e6)
-si = OpfScaling(:si)
-reference_bases = opf_bases(build_opf_model(net)).v_base  # bus => V, classic bases
-custom = OpfScaling(
-    name = :voltage_half_power_200kva,
-    power_base = 2e5,
-    voltage_bases = Dict(bus => 0.5 * base for (bus, base) in reference_bases),
-)
-
-ctx = build_opf_model(net; scaling_policy = custom)
-schema = opf_diagnostic_schema(ctx)
-schema.scaling["kind"]  # => "consistent_per_unit"
-```
-
-For an experimental power base that changes across an isolating transformer,
-use `OpfScaling(voltage_bases=..., power_bases=...)`. Every bus must be
-declared, and the power base must be constant within each galvanically
-continuous zone. All isolating subtypes (`single_phase`, `center_tap`,
-`wye_delta`, `delta_wye`, `n_winding`) and native lossless AC/DC converters in
-`P`, `V`, or `droop` mode (with an independent DC power base) support a change
-of power base. The regulators `single_phase_autotransformer` and
-`open_delta_regulator` are galvanically continuous, so they need one voltage
-base and one power base across both sides: their tap is dimensionless and does
-not turn a shared bushing into a scaling boundary. Custom or lossy converter
-builders must handle the base change themselves.
-
-An explicit `scaling_policy` is authoritative over `per_unit` and `s_base`.
-The custom `OpfScaling` form requires every AC bus to be declared and validates
-that lines/switches preserve the voltage base and transformer bases preserve
-the turns ratio. It derives `I_base=S_base/V_base`,
-`Z_base=V_base^2/S_base`, and `Y_base=S_base/V_base^2`. The four bases
-cannot be chosen independently, because the IVR equations assume these
-identities; the constructor rejects incompatible declarations. The effective
-policy is serialized by `opf_research_provenance`.
+This is the classic per-unit mode. SI, custom voltage bases, and power bases
+that change across isolating transformers are selected with
+[`OpfScaling`](@ref) through the `scaling_policy` keyword. Which mode to use,
+what each one gains and risks — in particular that solver tolerances are
+absolute in per-unit coordinates — and the rules a custom or zone-local policy
+must satisfy are collected in
+[Choosing a scaling mode](@ref scaling-modes). The
+[units, bases and economics tutorial](tutorial_units.md) derives these bases by
+hand on one feeder and shows an SI solve and a per-unit solve agreeing.
 
 ---
 

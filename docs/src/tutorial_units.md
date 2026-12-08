@@ -39,8 +39,9 @@ choice, made at solve time with the `per_unit` keyword of
 copy** — the network is scaled, solved, and the results converted back, so the
 caller sees SI either way. Representation and numerical scaling are different
 concerns; conflating them is how "per-unit data" ends up with undocumented
-bases baked into published case files
-([Units and scaling](opf.md#Units-and-scaling) develops this argument).
+bases baked into published case files. The four solver coordinate modes, and
+what each gains and risks, are compared in
+[Choosing a scaling mode](@ref scaling-modes).
 
 ## 2. One feeder, two voltage levels
 
@@ -149,14 +150,11 @@ and nowhere else. This is the same NamedTuple a [`solve_opf`](@ref)
 physical-unit constraint inside a per-unit model.
 
 !!! note "Beyond the classic bases"
-    The `per_unit`/`s_base` keywords are shorthand for a typed
-    [`OpfScaling`](@ref) policy: `OpfScaling(:si)`, `OpfScaling(:classic;
-    power_base = 1e6)`, or a custom consistent family with your own voltage and
-    per-zone power bases. An explicit `scaling_policy` takes precedence over
-    `per_unit` and `s_base`. Custom and transformer-local bases, the audit of a
-    proposed base change, and the diagnostic evidence that goes with them are
-    numerical-experiment tools rather than tutorial material; they are covered
-    in [Scaling, initialization and diagnostics](numerical_workflows.md).
+    The `per_unit`/`s_base` keywords are shorthand for the classic
+    [`OpfScaling`](@ref) policy. SI, custom voltage bases and zone-local power
+    bases are numerical-experiment tools rather than tutorial material; they
+    are compared, with their risks, in
+    [Choosing a scaling mode](@ref scaling-modes).
 
 ## 4. SI ≡ per-unit, demonstrated
 
@@ -223,7 +221,7 @@ conclude:
 !!! warning "An observation, not a theorem"
     Whether per-unit scaling helps convergence is **instance- and
     formulation-dependent** — a documented open question for this engine
-    ([Units and scaling](opf.md#Units-and-scaling), refs 18–20 in the
+    ([Choosing a scaling mode](@ref scaling-modes), refs 18–20 in the
     [Bibliography](references.md#refs)). The iteration counts above are
     one data point on one small feeder, printed at build time so you can watch
     them change across solver versions. The two modes exist so the question can
@@ -244,14 +242,9 @@ in the chosen model units, so changing the bases does not silently change the
 physical initial state. That matters when you compare solver behavior across
 scaling policies; see
 [Inspect the start before tuning the solver](numerical_workflows.md#Inspect-the-start-before-tuning-the-solver).
-
-### Power-base sensitivity
-
-The power base is a free choice, and the solver path depends on it. Keep it
-explicit when comparing solver settings, and compare physical results as well
-as numerical effort. The reported observations and the caveats on reading
-them are in
-[Scaling, initialization and diagnostics](numerical_workflows.md#Power-base-sensitivity).
+The power base is also a free choice that changes the solver path; keep it
+explicit when comparing solver settings
+([power-base sensitivity](numerical_workflows.md#Power-base-sensitivity)).
 
 ## 6. Economics: pricing the dispatch
 
@@ -385,6 +378,10 @@ Unit errors are silent, so check them off explicitly:
   either way. Reach for `per_unit = false` (equivalently
   `scaling_policy = OpfScaling(:si)`) only to benchmark or reproduce a raw-SI
   solve; an explicit `scaling_policy` overrides `per_unit` and `s_base`.
+- **Per-unit tolerances are in base units** — Ipopt's default constraint
+  tolerance is 100 W at a 1 MVA base. For a power flow or a fully pinned OPF,
+  check the physical residual, not only the status
+  ([risks of per-unit coordinates](@ref scaling-risks)).
 - **Voltage bases change at isolating transformers and nowhere else** —
   seeded phase-to-neutral at the source, propagated by `v_nom` ratios; lines,
   closed switches, and regulators/autotransformers keep one base; ``Z_B, I_B,
@@ -402,7 +399,8 @@ Unit errors are silent, so check them off explicitly:
 
 !!! tip "Where to go next"
     [Units and scaling](opf.md#Units-and-scaling) states the engine's
-    per-unit contract and the open benchmarking question; the
+    per-unit contract, and [Choosing a scaling mode](@ref scaling-modes)
+    compares the modes and their risks; the
     [objective specification](spec/objective.md) has the full formulation and
     sign-convention test; the [time-series tutorial](tutorial_timeseries.md)
     builds the day this tutorial priced; and
