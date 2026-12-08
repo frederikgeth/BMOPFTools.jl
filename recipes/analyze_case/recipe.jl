@@ -44,6 +44,18 @@ suppressed["request"]["parameters"]["spatial_enabled"] === false || error("opt-o
 skipped = suppressed["result"]["results"]["connectivity"]["spatial"]
 skipped["reason"] == "disabled" && skipped["analysis_performed"] === false || error("spatial analysis was not skipped")
 
+# Terminal usage: counts and witnesses by default, the full ledger on request.
+usage = response["result"]["results"]["domain_rules"]["terminal_conventions"]
+response["request"]["parameters"]["terminal_usage_ledger"] === false || error("ledger default not recorded")
+!haskey(usage, "usage") && usage["usage_ledger_included"] === false || error("ledger included by default")
+length(usage["usage_witnesses"]) == min(usage["usage_witness_limit"], usage["usage_summary"]["n_references"]) ||
+    error("witness count does not match the limit")
+ledger_response = execute_analysis(parse_bmopf(case_path); terminal_usage_ledger=true, inputs=[input])
+ledger_response["request"]["parameters"]["terminal_usage_ledger"] === true || error("ledger opt-in not recorded")
+ledger = ledger_response["result"]["results"]["domain_rules"]["terminal_conventions"]
+length(ledger["usage"]) == ledger["usage_summary"]["n_references"] == usage["usage_summary"]["n_references"] ||
+    error("opted-in ledger does not match the counts")
+
 JSON3.pretty(stdout, response, JSON3.AlignmentContext(; indent=UInt16(2)))
 println()
 
