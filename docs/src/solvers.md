@@ -232,19 +232,12 @@ gives a reproducible comparison. See also
   off. [`solve_feasibility_opf`](@ref) sets it to `0`; for other feasibility
   checks and published comparisons, do the same.
 - Switching off acceptable termination does not make `LOCALLY_SOLVED` mean
-  the regular tolerances were met. On a *square* problem, with as many
-  equality constraints as free variables, Ipopt has a separate exit,
-  `Feasible_Point_Found`, taken once the constraint violation is below
-  `constr_viol_tol` (default `1e-4`); Ipopt.jl reports it as `LOCALLY_SOLVED`
-  as well. A determined power flow, or an OPF with every decision pinned, is
-  square. In per unit, `1e-4` is 100 W at a 1 MVA base (issue #561), so
-  [`solve_pf`](@ref) sets `constr_viol_tol = 1e-8` by default when
-  `per_unit = true` (0.01 W at 1 MVA, proportionally more at a larger
-  `s_base`); [`solve_opf`](@ref) does not. For a square
-  or fully pinned solve where the residual matters, solve in SI
-  (`per_unit = false`) or pass a tight `constr_viol_tol` in `solver_options`,
-  and check the physical residual of the result, such as the power balance or
-  the feasibility slack, rather than the status alone.
+  the regular tolerances were met. A *square* problem — a power flow, or an
+  OPF with every decision pinned — can stop once the constraint violation is
+  below `constr_viol_tol` (default `1e-4`, which is 100 W at a 1 MVA base in
+  per unit). See
+  [Zero-degree-of-freedom solves](@ref solver-square-termination) for when
+  this happens and what the engine sets by default.
 
 For example, to expose the Ipopt log while investigating convergence:
 
@@ -317,8 +310,8 @@ result = solve_opf(net;
   generic convergence switches and should not be enabled for a changing
   parameterized model without checking the formulation.
 - `nlp_scaling` controls MadNLP's nonlinear-program scaling. Compare it with
-  BMOPFTools' own `per_unit=true` coordinate choice rather than treating the
-  two scaling layers as substitutes.
+  BMOPFTools' own [coordinate choice](@ref scaling-modes) rather than treating
+  the two scaling layers as substitutes.
 
 The authoritative option names and supported linear-solver types are in the
 [MadNLP options reference](https://madsuite.org/MadNLP.jl/stable/options/).
@@ -452,19 +445,15 @@ see the [Gurobi.jl environment guidance](https://github.com/jump-dev/Gurobi.jl#r
 
 ### Start with the model coordinates
 
-`per_unit=true` is the default and is usually the first conditioning experiment
-to keep. Use `per_unit=false` when you specifically need a raw-SI comparison,
-not as a general way to improve a solve. For controlled coordinate experiments,
-use [`OpfScaling`](@ref) and record the resulting diagnostic metadata.
-
-```julia
-pu = solve_opf(net; optimizer = Ipopt.Optimizer, per_unit = true)
-si = solve_opf(net; optimizer = Ipopt.Optimizer, per_unit = false)
-```
-
-The two runs should represent the same physical problem. If they produce
-meaningfully different physical results, inspect conditioning, bounds, solver
-termination, and residuals before tuning solver parameters.
+Keep the default `per_unit=true` unless you specifically need a raw-SI
+comparison; `per_unit=false` is not a general way to improve a solve. Fix the
+coordinate system before changing solver settings, and change one at a time.
+[Choosing a scaling mode](@ref scaling-modes) compares SI, classic per-unit and
+the custom [`OpfScaling`](@ref) policies, and lists the risks of per-unit
+coordinates, including tolerances that are measured in base units. If an SI
+solve and a per-unit solve of the same case give meaningfully different
+physical results, inspect conditioning, bounds, termination and residuals
+before tuning solver parameters.
 
 ### Use tolerances as an experiment, not a substitute for validation
 
