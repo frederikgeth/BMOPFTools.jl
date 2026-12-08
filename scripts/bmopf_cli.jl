@@ -16,7 +16,8 @@ Usage:
     --bus-map SOURCE_BUS=TARGET_BUS --bus-map SOURCE_BUS=TARGET_BUS \\
     [--atol VALUE] [--rtol VALUE] [--pretty]
 
-  bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial] [--pretty]
+  bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial]
+    [--terminal-usage-ledger] [--pretty]
 
   bmopf parse-case --input CASE.json [--pretty]
 
@@ -133,6 +134,7 @@ function _cli_parse_analysis(args::Vector{String})
     input = nothing
     t_index = 1
     spatial_enabled = true
+    terminal_usage_ledger = false
     pretty = false
     index = 2
     while index <= length(args)
@@ -140,6 +142,13 @@ function _cli_parse_analysis(args::Vector{String})
         if flag == "--no-spatial"
             spatial_enabled || throw(ArgumentError("--no-spatial may be supplied only once"))
             spatial_enabled = false
+            index += 1
+            continue
+        end
+        if flag == "--terminal-usage-ledger"
+            terminal_usage_ledger &&
+                throw(ArgumentError("--terminal-usage-ledger may be supplied only once"))
+            terminal_usage_ledger = true
             index += 1
             continue
         end
@@ -164,7 +173,8 @@ function _cli_parse_analysis(args::Vector{String})
         index += 2
     end
     input === nothing && throw(ArgumentError("--input is required"))
-    (operation="analyze_case", input=String(input), t_index=t_index, spatial_enabled=spatial_enabled, pretty=pretty)
+    (operation="analyze_case", input=String(input), t_index=t_index, spatial_enabled=spatial_enabled,
+        terminal_usage_ledger=terminal_usage_ledger, pretty=pretty)
 end
 
 function _cli_parse_case(args::Vector{String})
@@ -360,6 +370,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 parse_bmopf(parsed.input);
                 t_index=parsed.t_index,
                 spatial_enabled=parsed.spatial_enabled,
+                terminal_usage_ledger=parsed.terminal_usage_ledger,
                 inputs=inputs,
             )
         elseif parsed.operation == "verify_solution"
