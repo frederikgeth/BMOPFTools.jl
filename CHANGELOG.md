@@ -18,6 +18,30 @@ Initial General release candidate. Registration has not yet been requested.
   exactly (evaluated in rational arithmetic; a repair projection is tried
   first), and reports an `OpfOptimalityBracket` (`:closed_estimate`/`:open`);
   normalized residuals are diagnostics only. New `GLOBAL` Finding codes.
+- Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
+  network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
+  takes time proportional to the square of the length, so a large network
+  could take hours to hash (2 MB took 8 s, 4 MB took 32 s). Digests are
+  unchanged.
+- The terminal-usage result is capped. `results[:domain_rules]["terminal_conventions"]`
+  no longer carries the per-reference `usage` ledger by default. It reports
+  `usage_summary` (counts by reference status and component type) and up to
+  `[domain_rules] terminal_usage_witness_limit` (default 20) example rows in
+  `usage_witnesses`, problem references first. `W.CONV.TERMINAL_UNCLASSIFIED`
+  caps its `usage` and `buses` evidence to the same limit and adds
+  `n_usage`, `n_buses`, `usage_truncated`, `buses_truncated` and
+  `witness_limit`. Set `terminal_usage_ledger = true` to restore the full
+  ledger and the full Finding evidence. The CLI (`analyze-case
+  --terminal-usage-ledger`), the MCP `bmopf_analyze` argument
+  `"terminal_usage_ledger": true` and `execute_analysis(net;
+  terminal_usage_ledger=true)` expose the same opt-in and record it in the
+  request parameters. On large feeders the ledger was about 90% of the JSON
+  report and of the `analyze-case` response (55 MB for SAPN harrow, 168 MB
+  for campbelltown). Other per-component result lists are not capped, so a
+  large case still yields a large report. `render_json` and
+  `render(report, "x.json")` write compact JSON by default; pass
+  `pretty=true` to indent. Finding codes and severities are unchanged.
+
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

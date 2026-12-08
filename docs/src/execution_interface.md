@@ -64,6 +64,19 @@ Suppression leaves other analyses active and returns an explicit spatial
 `inapplicable` / `disabled` record, with `analysis_performed=false`.
 The analysis recipe exercises this opt-out on a synthetic case with coordinates.
 
+### Full terminal-usage ledger
+
+The terminal-usage inventory in `results.domain_rules.terminal_conventions`
+reports counts and up to 20 example rows by default, and the
+`W.CONV.TERMINAL_UNCLASSIFIED` Finding caps its usage and bus evidence the same
+way, with counts and truncation flags. The full ledger has one row per authored
+terminal reference, which can be hundreds of MB on a large feeder. Use
+`execute_analysis(net; terminal_usage_ledger=true)`, CLI
+`analyze-case --terminal-usage-ledger`, or the MCP `bmopf_analyze` argument
+`"terminal_usage_ledger": true` to include it. The Boolean defaults to `false`
+and is recorded in response request parameters. The analysis recipe exercises
+both modes.
+
 ## Verify one solution
 
 The solution route reads a BMOPF case and a compatible result JSON, then runs
