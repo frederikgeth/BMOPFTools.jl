@@ -1638,6 +1638,7 @@ testsets = [
   "DC rows",
   "transformer rows of every subtype",
   "zero-radius cap: a vector dual in amperes",
+  "result export",
 ]
 observable = "every supported row's physical dual, compared after multiplying by the row's classic per-unit base"
 unit = "objective per unit of the classic base"

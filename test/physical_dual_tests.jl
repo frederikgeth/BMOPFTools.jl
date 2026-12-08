@@ -450,6 +450,52 @@ end
             _pdual_key(no_objective, :load_power_real, ("h1", 1)))
     end
 
+    @testset "result export" begin
+        net = _pdual_der_feeder()
+        optimizer = optimizer_with_attributes(Ipopt.Optimizer,
+            "print_level" => 0, "tol" => 1e-10)
+        exports = Dict(per_unit => solve_opf(net; optimizer, per_unit,
+                                              duals = true)["duals"]
+                       for per_unit in (false, true))
+        si, pu = exports[false], exports[true]
+        @test si["status"] == pu["status"] == "assessed"
+        @test si["schema"] == "bmopftools.physical_duals/v1"
+        @test keys(si["families"]) == keys(pu["families"])
+        @test si["unsupported_families"] == pu["unsupported_families"]
+        cap = pu["families"]["generator_p_upper"]
+        @test cap["unit"] == "objective_per_W" && cap["row_unit"] == "W"
+        rows = Dict(Tuple(r["index"]) => r["value"] for r in cap["rows"])
+        ref = Dict(Tuple(r["index"]) => r["value"]
+                   for r in si["families"]["generator_p_upper"]["rows"])
+        @test isapprox(rows[("der1", 1)], ref[("der1", 1)]; rtol = PDUAL_RTOL_MODE)
+
+        # The table holds exactly what opf_physical_dual returns, and counts
+        # every registered row it leaves out.
+        ctx = _pdual_solve(net)
+        table = opf_physical_duals(ctx)
+        n_rows = sum(length(f["rows"]) for f in values(table["families"]))
+        n_out = sum(values(table["unsupported_families"]); init = 0)
+        n_constraints = count(k -> opf_object(ctx, k) isa JuMP.ConstraintRef,
+                              opf_object_keys(ctx; kind = :constraint))
+        @test n_rows + n_out == n_constraints
+        first_row = first(table["families"]["load_power_real"]["rows"])
+        key = _pdual_key(ctx, :load_power_real, Tuple(first_row["index"]))
+        @test first_row["value"] == opf_dual(ctx, key)
+        @test extract_result(ctx; duals = true)["duals"]["families"] ==
+              table["families"]
+
+        back = JSON3.read(JSON3.write(table), Dict{String,Any})
+        @test back["families"]["load_power_real"]["rows"][1]["value"] ==
+              first_row["value"]
+
+        no_objective = build_opf_model(net; add_objective = false)
+        JuMP.set_silent(BMOPFTools.opf_model(no_objective))
+        optimize_opf!(no_objective)
+        empty = opf_physical_duals(no_objective)
+        @test empty["status"] == "inapplicable" && isempty(empty["families"])
+        @test !isempty(empty["reason"])
+    end
+
     @testset "serialization" begin
         net = _pdual_voltage_cap_net()
         ctx = _pdual_solve(net)

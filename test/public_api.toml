@@ -181,6 +181,7 @@ exported = [
     "opf_parameter_binding",
     "opf_parameter_bindings",
     "opf_physical_dual",
+    "opf_physical_duals",
     "opf_physical_scale",
     "opf_piecewise_linear_expression",
     "opf_primal",

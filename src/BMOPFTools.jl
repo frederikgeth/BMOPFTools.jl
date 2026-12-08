@@ -1305,7 +1305,8 @@ export opf_piecewise_linear_expression
               volt_var_watt_eps::Float64=2e-3,
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
               verbose::Bool=false, solver_options=(),
-              model_hook!=nothing, solution_hook!=nothing) -> Dict{String,Any}
+              model_hook!=nothing, solution_hook!=nothing,
+              marginal_prices=false, duals=false) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
@@ -2730,6 +2731,32 @@ choice when it is not. See
 """
 function opf_physical_dual end
 
+"""
+    opf_physical_duals(ctx; result=1) -> Dict{String,Any}
+
+Every supported constraint dual of a solved OPF in physical units, as
+[`opf_physical_dual`](@ref) defines them, in a JSON-compatible table. This is
+what `solve_opf(...; duals=true)` and `extract_result(ctx; duals=true)` write
+to `result["duals"]`.
+
+Fields:
+
+- `schema` — `"bmopftools.physical_duals/v1"`;
+- `status` — `"assessed"`, or `"inapplicable"` with a `reason` when the model
+  is not solved to a locally optimal point, has no objective, or the solver
+  returned no duals; `families` is then empty;
+- `convention` — the definition and sign of every value;
+- `families` — constraint family name ⇒ `unit`, `row_unit`, optional
+  `limit_unit`, and `rows`, each with the row's `index` (as a JSON array),
+  `domain`, owning `bus`, `value` and, for squared voltage-magnitude bounds,
+  `limit_sensitivity`;
+- `unsupported_families` — family name ⇒ number of registered rows that have
+  no declared physical conversion and are left out.
+
+The values are the same in every scaling mode.
+"""
+function opf_physical_duals end
+
 """Return the solved value of the model's current objective."""
 function opf_objective_value end
 
@@ -3609,7 +3636,8 @@ export add_opf_operational_limits!, add_opf_device_constraints!
 export set_opf_objective!
 export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
-export opf_constraint_slack, opf_dual, opf_physical_dual, opf_objective_value
+export opf_constraint_slack, opf_dual, opf_physical_dual, opf_physical_duals,
+    opf_objective_value
 export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
 # Global lower bounds (issue #590) are held out of the public API: not exported.
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
