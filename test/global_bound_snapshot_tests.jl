@@ -373,6 +373,36 @@ end
     end
 end
 
+@testset "Global bound box: a radius is finite whenever the root is (review)" begin
+    Q = Rational{BigInt}
+    # The square 2¹²⁰⁰ is beyond the Float64 range; its root 2⁶⁰⁰ is not.
+    @test _GBX._sqrt_up(Q(big(2)^1200)) == 2.0^600           # exact power of two
+    @test _GBX._sqrt_up(Q(big(2)^2046)) == 2.0^1023
+    @test _GBX._sqrt_up(Q(big(2)^2048)) == Inf               # root 2¹⁰²⁴ > floatmax
+    @test _GBX._sqrt_up(Q(floatmax(Float64))^2 + 1) == Inf   # just past floatmax
+
+    # 2⁻⁶⁰⁰x² ≤ 2⁶⁰⁰ is x² ≤ 2¹²⁰⁰, so |x| ≤ 2⁶⁰⁰ (by hand). The box used to
+    # throw a DivideError on the infinite radius.
+    m = Model()
+    @variable(m, x)
+    @constraint(m, 2.0^-600 * x^2 <= 2.0^600)
+    @objective(m, Min, x)
+    box = _GBX._qcqp_box(_GBX._qcqp_snapshot(m))
+    @test box.lo == [-2.0^600] && box.hi == [2.0^600]        # exact powers of two
+
+    # A root beyond the range bounds nothing and does not throw:
+    # 2⁻¹⁰⁰⁰x² ≤ 2¹⁰²⁰ gives |x| ≤ 2¹⁰¹⁰ (finite), while 2⁻¹⁰⁶⁰x² ≤ 2¹⁰⁰⁰
+    # gives 2¹⁰³⁰, above floatmax (< 2¹⁰²⁴).
+    for (c, r, bound) in ((2.0^-1000, 2.0^1020, 2.0^1010), (2.0^-1060, 2.0^1000, Inf))
+        m = Model()
+        @variable(m, x)
+        @constraint(m, c * x^2 <= r)
+        @objective(m, Min, x)
+        box = _GBX._qcqp_box(_GBX._qcqp_snapshot(m))
+        @test box.lo == [-bound] && box.hi == [bound]
+    end
+end
+
 @testset "Global bound partition: unboxed columns made basic" begin
     # u + v == x with x boxed and u, v free: one of u, v can be basic, the
     # other must stay nonbasic and unboxed, so the radius is infinite.

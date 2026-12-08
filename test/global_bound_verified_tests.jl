@@ -282,6 +282,29 @@ end
     @test back["status"] == "infeasible" && back["lower_bound"] === nothing
 end
 
+@testset "Global bound verified: a wide quadratic row does not throw (review)" begin
+    # 2⁻⁶⁰⁰w² ≤ 2⁶⁰⁰ bounds w by 2⁶⁰⁰, whose square is beyond the Float64
+    # range. The box used to convert an infinite radius to a rational and
+    # throw a DivideError from both bound methods. The row is slack and w is
+    # not in the objective, so the bounds must stay at or below Gurobi's.
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, w, base_name = "w_wide", start = 1.0)
+        @constraint(mm, 2.0^-600 * w^2 <= 2.0^600)
+    end
+    ctx = _gbv_engine("radial3_vmax.json"; model_hook! = hook!)
+    g = GBV_GUROBI["radial3_vmax.json"]
+    tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    # The estimate may decline (a 2⁶⁰⁰ box coordinate overflows its Float64
+    # terms), but it must not throw or overstate.
+    e = BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate)
+    @test e.status in (:bounded, :indeterminate)
+    @test e.lower_bound === nothing || e.lower_bound <= g + tol
+    v = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+    @test v.status == :bounded
+    @test v.lower_bound <= g + tol
+end
+
 # Third review (issue #590): regressions from the reviewer's examples.
 
 struct _GBVDummyNLP <: MOI.AbstractNLPEvaluator end
