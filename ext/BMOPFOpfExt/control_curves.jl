@@ -175,12 +175,18 @@ function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
 end
 
 # The quadratic spline is exact outside its bands only when neighboring bands
-# do not overlap; refuse a curve whose hinges are closer than 2Δ. Live
-# (parameterized) knots are not checked here.
+# do not overlap; refuse a curve whose hinges are closer than 2Δ. A live
+# (parameterized) knot is checked at its current parameter value; the live
+# ordering rows (`_enforce_curve_order!`) keep later updates at 2Δ spacing.
+_current_value(x::Real) = Float64(x)
+_current_value(x) = JuMP.value(
+    v -> JuMP.is_parameter(v) ? JuMP.parameter_value(v) : NaN, 1.0 * x)
+
 function _check_hinge_width(mode::Symbol, triples, ε::Float64)
     mode in (:spline, :spline_builtin) || return nothing
-    all(t -> t[2] isa Real, triples) || return nothing
-    BMOPFTools._check_spline_width([(Float64(a isa Real ? a : 0.0), Float64(x)) for (a, x) in triples], ε)
+    knots = [_current_value(x) for (_, x) in triples]
+    all(isfinite, knots) || return nothing
+    BMOPFTools._check_spline_width([(0.0, x) for x in knots], ε)
     return nothing
 end
 

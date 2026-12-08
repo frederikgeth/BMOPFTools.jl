@@ -178,12 +178,18 @@ function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
 end
 
 function _enforce_curve_order!(model, curve::Union{DroopCurve,Nothing},
-                               profile_id, law::Symbol)
+                               profile_id, law::Symbol; mode::Symbol=:user_defined)
     curve === nothing && return
     all(x -> x isa Real, curve.knots) && return
+    # Under the quadratic spline, neighboring transition bands must not
+    # overlap: live breakpoints keep the documented 2Δ spacing, so a parameter
+    # update that would break it makes the solve infeasible instead of
+    # silently changing the curve.
+    gap = mode in (:spline, :spline_builtin) ?
+        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps)) : curve.min_gap
     for i in 1:(length(curve.knots) - 1)
         @constraint(model,
-            curve.knots[i + 1] - curve.knots[i] >= curve.min_gap,
+            curve.knots[i + 1] - curve.knots[i] >= gap,
             base_name="$(law)_order_$(profile_id)_$(i)")
     end
     return
@@ -497,8 +503,8 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                         coefficient, profile_id=profile_id)
                     resolved_vw = _resolve_volt_watt(vw_obj, Uscale, relu_eps;
                         coefficient, profile_id=profile_id)
-                    _enforce_curve_order!(model, resolved_vv, cp_id, :volt_var)
-                    _enforce_curve_order!(model, resolved_vw, cp_id, :volt_watt)
+                    _enforce_curve_order!(model, resolved_vv, cp_id, :volt_var; mode=softplus)
+                    _enforce_curve_order!(model, resolved_vw, cp_id, :volt_watt; mode=softplus)
                     curve_cache[cache_key] = (resolved_vv, resolved_vw)
                 end
                 vv, vw = curve_cache[cache_key]
