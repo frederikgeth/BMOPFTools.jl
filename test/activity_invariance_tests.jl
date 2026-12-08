@@ -80,3 +80,26 @@ _activity_optimizer() = optimizer_with_attributes(Ipopt.Optimizer,
     @test raw[false] < 1e-6 < raw[true]
     @test raw[true] / raw[false] > 1e6
 end
+
+@testset "weak activity at a vanishing objective" begin
+    # min (x - θ)² s.t. x ≤ 0 at θ = 0: the optimum x = 0 is a kink where the
+    # bound is active with a zero multiplier and the objective is zero, so a
+    # relative measure is 0/0. The screen falls back to the raw multiplier.
+    net = parse_bmopf("""
+    {"bus":{"b":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"grid":{"bus":"b","terminal_map":["1"],
+         "v_magnitude":[1000.0],"v_angle":[0.0]}}}
+    """; from_string=true)
+    ctx = build_opf_model(net; optimizer = _activity_optimizer(),
+                          per_unit = false, add_objective = false)
+    model = BMOPFTools.opf_model(ctx)
+    x = JuMP.@variable(model, kink_decision)
+    JuMP.@constraint(model, kink_bound, x <= 0.0)
+    JuMP.@objective(model, Min, x^2)
+    enforce_kcl!(ctx)
+    JuMP.optimize!(model)
+    report = opf_differentiability_report(ctx;
+        active_tolerance = 5e-5, transition_tolerance = 1e-4, dual_tolerance = 1e-4)
+    @test "kink_bound" in report.active_constraints
+    @test "kink_bound" in report.weakly_active_constraints
+end

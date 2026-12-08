@@ -86,11 +86,20 @@ end
 
 # Dimensionless size of the multiplier `dual` of `constraint` (see above).
 # `value` is the row's solved function value; `objective_scale` comes from
-# `_objective_magnitude`. `Inf` for a nonzero multiplier when the objective
-# magnitude is zero, `NaN` for a non-finite dual.
+# `_objective_magnitude`. `NaN` for a non-finite dual.
+#
+# An objective that is numerically zero at the solution (an optimum at f* = 0
+# whose terms all vanish, magnitude at most `_VANISHING_OBJECTIVE`) has no
+# relative scale: every ratio is then 0/0 noise. The raw multiplier is
+# returned instead, so the caller's threshold applies to it as an absolute one.
+# This is the only case in which the classification can depend on the scaling
+# mode.
+const _VANISHING_OBJECTIVE = sqrt(eps(Float64))
+
 function _multiplier_elasticity(constraint, dual::Real, value::Real, set,
                                 objective_scale::Real)
     isfinite(dual) || return NaN
+    objective_scale <= _VANISHING_OBJECTIVE && return abs(dual)
     row = try
         _function_magnitude(JuMP.constraint_object(constraint).func)
     catch
