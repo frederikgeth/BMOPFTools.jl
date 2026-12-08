@@ -431,6 +431,15 @@ end
     r = _gbv_at(m, [1.0]; multipliers=:zero)
     @test r.terms["complementarity"] == 0.0 && r.terms["anchor_projection"] == 1.0   # exact rationals
     @test _gbv_tight(r.lower_bound, 0.0)
+    # min 2⁵³ + x with x fixed at 1 and zero multipliers: f(x) − L(x) = 0
+    # exactly. The objective 2⁵³ + 1 is not a Float64; subtracting from its
+    # rounded-up report gave 1.
+    m2 = Model()
+    @variable(m2, x == 1)
+    @objective(m2, Min, 2.0^53 + x)
+    r = _gbv_at(m2, [1.0]; multipliers=:zero)
+    @test r.terms["complementarity"] == 0.0 && r.terms["anchor_projection"] == 0.0   # exact rationals
+    @test Rational{BigInt}(r.lower_bound) <= Rational{BigInt}(2)^53 + 1
     # A non-finite candidate coordinate used to throw from the rational
     # conversion; it is an unusable candidate.
     r = _gbv_at(m, [NaN])

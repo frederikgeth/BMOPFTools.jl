@@ -278,6 +278,20 @@ end
     @test r.diagnostics["nonfinite_candidate"] == 1
 end
 
+@testset "Global bound: complementarity is not objective rounding (review)" begin
+    # min 2⁵³ + x with x fixed at 1 and no multipliers: no row is dualized, so
+    # the multiplier–residual sum is empty and complementarity is zero by
+    # construction. Subtracting the Lagrangian from the candidate's objective
+    # (2⁵³ + 1, not a Float64, rounded up) reported 2 instead.
+    m = Model()
+    @variable(m, x == 1)
+    @objective(m, Min, 2.0^53 + x)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0]); multipliers=:zero)
+    @test r.status == :bounded
+    @test r.terms["complementarity"] == 0.0
+    @test r.lower_bound <= 2.0^53 + 2            # never above the optimum 2⁵³ + 1
+end
+
 @testset "Global bound: indeterminate and inapplicable" begin
     # x free and unbounded below along x + y = 0: no finite bound exists.
     m = Model()
