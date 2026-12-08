@@ -113,20 +113,42 @@ function _scaled_norm(vals)
 end
 
 """
+    _violation_scale(p, x, pinned) -> (m, f, available)
+
 Scale that turns a row violation into a normalized one: the norm of the row's
-gradient over the variables that are not pinned by a fixing row. A pinned
+gradient over the variables that are not pinned by a fixing row, a first-order
+distance to the row's surface in the coordinates that can move. A pinned
 variable cannot move to repair the row, so a large coefficient on it (a
 grounding admittance on a neutral fixed at zero, say) must not make a real
 violation look small. A row whose variables are all pinned (a fixing row
-itself) uses its full gradient. The norm is scaled (`_scaled_norm`), so the
-row a·x ≥ a has the same scale-free violation at a = 1e200 and a = 1e-200.
+itself) uses its full gradient.
+
+The norm is returned factored, `m·f` with `m` the largest gradient magnitude
+and `f = ‖g/m‖ ∈ [1, √n]`, so that a violation can be divided by `m` and then
+by `f`: the product `m·f` can overflow where the ratio is representable (four
+coefficients of 1e308 have the norm 2e308).
+
+`available` is false where the first-order measure does not exist: the row has
+variables that can move but its gradient over them vanishes at `x` (u fixed at
+0 in 1e12·u + z² ≥ 1, at z = 0: no first-order step reduces the violation, and
+the pinned coefficient must not stand in), the full gradient of an all-pinned
+row vanishes, or the gradient is not finite.
 """
 function _violation_scale(p::_QcqpPoly, x::AbstractVector, pinned::AbstractVector{Bool})
-    g = _poly_gradient(p, x)
-    free = _scaled_norm(v for (j, v) in g if !pinned[j])
-    free > 0 && return free
-    return _scaled_norm(values(g))
+    g = _poly_gradient(p, x)        # one entry per variable of the row, zeros included
+    hasfree = any(j -> !pinned[j], keys(g))
+    m = 0.0
+    for (j, v) in g
+        (hasfree && pinned[j]) || (m = max(m, abs(v)))
+    end
+    (m > 0 && isfinite(m)) || return (m=m, f=1.0, available=false)
+    f = sqrt(sum(((v / m)^2 for (j, v) in g if !(hasfree && pinned[j])); init=0.0))
+    return (m=m, f=f, available=true)
 end
+
+# Normalized violation in Float64: Inf where the first-order measure is not
+# available, so that such a row can never pass for nearly satisfied.
+_normalized_violation(viol::Float64, sc) = sc.available ? viol / sc.m / sc.f : Inf
 
 # Absolute error a rounded product or quotient can add through underflow (the
 # smallest subnormal): fl(a∘b) = (a∘b)(1 + δ) + η with |η| ≤ _ETA. A term that

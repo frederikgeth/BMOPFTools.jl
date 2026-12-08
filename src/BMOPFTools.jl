@@ -3034,7 +3034,11 @@ an upper bound from an exactly feasible witness, with their gap.
   `"repaired_supplied"`), its exactly evaluated objective and
   `objective_minus_lower_bound` (diagnostics), the number of violated rows,
   the largest normalized violation and its row, `feasible_exactly`, and the
-  repair record (`nothing` when no repair was attempted). For a witness that
+  repair record (`nothing` when no repair was attempted). The normalized
+  violation is a first-order measure; a violated row that has none (its
+  gradient over the variables that can move vanishes at the witness) counts
+  in `rows_without_normalization` and makes the largest violation infinite
+  (`null` in JSON). For a witness that
   is not exactly feasible, `objective_minus_lower_bound` can be negative: an
   infeasible point may undercut the bound, and that is not a crossing.
 - `point` — the witness the report is about, over

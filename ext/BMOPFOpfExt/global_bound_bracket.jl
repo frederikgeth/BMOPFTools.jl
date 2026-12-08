@@ -4,14 +4,15 @@
 # stored row and the objective are evaluated at it in exact rational
 # arithmetic (a Float64 point and Float64 coefficients are exact rationals).
 # A Float64 point rarely satisfies the equalities exactly. Each violation is
-# also reported normalized: divided by the
-# norm of the row's gradient at the point over the variables not pinned by a
-# fixing row, a first-order estimate of the distance to the row's surface in
-# the coordinates that can move (a large coefficient on a pinned variable,
-# such as a grounding admittance on a neutral fixed at zero, cannot hide a
-# violation). Normalization makes the
-# test scale-invariant: the row ε·x ≥ ε violated at x = 0 has normalized
+# also reported normalized: divided by the norm of the row's gradient at the
+# point over the variables not pinned by a fixing row, a first-order estimate
+# of the distance to the row's surface in the coordinates that can move (a
+# large coefficient on a pinned variable, such as a grounding admittance on a
+# neutral fixed at zero, cannot hide a violation). Normalization makes the
+# measure scale-invariant: the row ε·x ≥ ε violated at x = 0 has normalized
 # violation 1 whatever ε is, so a tiny residual cannot pass for feasibility.
+# Where that gradient vanishes, no first-order measure exists: the row is
+# counted separately and its normalized violation is infinite.
 #
 # Normalized violations are diagnostics. The upper bound needs an exactly
 # feasible witness (every row satisfied in exact arithmetic): small row-by-row
@@ -76,12 +77,14 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
     nonfinite = count(!isfinite, x)
     nonfinite == 0 || return (objective=nothing, max_violation=Inf, row="",
                               violations=nothing, checked=false,
-                              nonfinite_coordinates=nonfinite, objective_exact=nothing)
+                              nonfinite_coordinates=nonfinite, objective_exact=nothing,
+                              unnormalized=nothing)
     Rq = Rational{BigInt}
     pinned = _pinned(snap)
     worst = 0.0
     wid = ""
     nviol = 0
+    nonorm = 0
     for r in snap.rows
         v = _exact_poly_value(r.poly, x)
         viol = zero(Rq)
@@ -96,17 +99,24 @@ function _qcqp_witness_check(snap::_QcqpSnapshot, x::Vector{Float64})
         r.hi < Inf && v > Rq(r.hi) && (viol = v - Rq(r.hi))
         viol == 0 && continue
         nviol += 1
-        scale = _violation_scale(r.poly, x, pinned)
-        # The quotient is formed exactly, so a violation or a scale near the
-        # ends of the Float64 range cannot overflow or vanish before dividing.
-        nv = (scale > 0 && isfinite(scale)) ? nextfloat(_float_up(viol / Rq(scale))) :
-                                              _float_up(viol)
+        sc = _violation_scale(r.poly, x, pinned)
+        if sc.available
+            # The quotient is formed exactly and in two steps (largest gradient
+            # entry, then the norm of the scaled gradient), so nothing
+            # overflows or vanishes before dividing.
+            nv = nextfloat(_float_up(viol / Rq(sc.m) / Rq(sc.f)))
+        else
+            # No first-order measure: never a small number.
+            nv = Inf
+            nonorm += 1
+        end
         nv > worst && (worst = nv; wid = r.id)
     end
     objq = snap.objective === nothing ? nothing : _exact_poly_value(snap.objective, x)
     obj = objq === nothing ? nothing : _float_up(objq)
     return (objective=obj, max_violation=worst, row=wid, violations=nviol,
-            checked=true, nonfinite_coordinates=0, objective_exact=objq)
+            checked=true, nonfinite_coordinates=0, objective_exact=objq,
+            unnormalized=nonorm)
 end
 
 """
@@ -217,6 +227,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
             "original_objective" => wc.objective,
             "original_max_normalized_violation" => wc.max_violation,
             "repaired_max_normalized_violation" => wr.max_violation,
+            "reached_target" => rep.success,
             "margin" => repair_margin,
             "target" => repair_target,
             "seconds" => time() - t_r,
@@ -269,6 +280,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
                 detail=Dict{String,Any}("row" => wc.row,
                                         "normalized_violation" => wc.max_violation,
                                         "rows_violated" => wc.violations,
+                                        "rows_without_normalization" => wc.unnormalized,
                                         "repair_attempted" => repair_info !== nothing)))
         end
     end
@@ -286,6 +298,7 @@ function BMOPFTools.assess_opf_global_optimality(ctx::OpfContext;
         "max_normalized_violation" => wc === nothing ? nothing : wc.max_violation,
         "worst_row" => wc === nothing ? nothing : wc.row,
         "rows_violated" => wc === nothing ? nothing : wc.violations,
+        "rows_without_normalization" => wc === nothing ? nothing : wc.unnormalized,
         "feasible_exactly" => witness_exact,
         "repair" => repair_info,
     )

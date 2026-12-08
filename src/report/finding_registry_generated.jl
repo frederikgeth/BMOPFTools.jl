@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "8b388f6f22d3657286f25cdbebed9a4da98eb6449e2c80f5e313c4f979ef6803"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "e26f739645da7b48a7ae3597182a55c46e5ae1ba4ae54b0ff132207461c4ceb6"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3285,7 +3285,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="From [`BMOPFTools.assess_opf_global_optimality`](@ref): the witness point (after any repair) does not satisfy every stored row exactly. It gives no upper bound: small row-by-row violations do not prove that a feasible point is near, since rows can conflict jointly. The detail gives the number of violated rows and the largest normalized violation (over the variables not pinned by a fixing row) as diagnostics. The lower-bound estimate stays available.",
+        meaning="From [`BMOPFTools.assess_opf_global_optimality`](@ref): the witness point (after any repair) does not satisfy every stored row exactly. It gives no upper bound: small row-by-row violations do not prove that a feasible point is near, since rows can conflict jointly. The detail gives the number of violated rows and the largest normalized violation (over the variables not pinned by a fixing row) as diagnostics; a violated row with no first-order measure (a vanishing gradient over the variables that can move) is counted in `rows_without_normalization` and makes that violation infinite. The lower-bound estimate stays available.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

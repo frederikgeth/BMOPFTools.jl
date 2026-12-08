@@ -418,7 +418,8 @@ end
 
 # Largest violation of any stored row at the candidate, normalized by the
 # row's coefficient magnitude at that point (scale-invariant: a row scaled by
-# ε has the same normalized violation). Diagnostic only.
+# ε has the same normalized violation). Inf for a violated row with no
+# first-order measure (see `_violation_scale`). Diagnostic only.
 function _gb_max_violation(snap::_QcqpSnapshot)
     x = snap.primal
     pinned = _pinned(snap)
@@ -428,8 +429,7 @@ function _gb_max_violation(snap::_QcqpSnapshot)
         v = r.value === nothing ? _poly_value(r.poly, x) : r.value
         viol = max(r.lo - v, v - r.hi, 0.0)
         viol == 0 && continue
-        scale = _violation_scale(r.poly, x, pinned)
-        nv = scale > 0 ? viol / scale : viol
+        nv = _normalized_violation(viol, _violation_scale(r.poly, x, pinned))
         nv > worst && (worst = nv; wid = r.id)
     end
     return Dict{String,Any}("normalized" => worst, "row" => wid)

@@ -74,6 +74,53 @@ const GBB_NORM_ROUNDING = 8 * eps(Float64)
     @test _GBB._scaled_norm(Float64[]) == 0.0      # empty: zero by construction
 end
 
+@testset "Global bracket: a vanishing free gradient is not normalized (review)" begin
+    # u is fixed at 0 and 1e12·u + z² ≥ 1 is violated by 1 at u = z = 0. The
+    # derivative along z, the only coordinate that can move, is 2z = 0, and
+    # every feasible point needs |z| ≥ 1. Falling back to the pinned
+    # coefficient reported 1e-12 and let the repair declare success.
+    m = Model()
+    @variable(m, u)
+    fix(u, 0.0)
+    @variable(m, -2 <= z <= 2)
+    @constraint(m, 1e12 * u + z^2 >= 1)
+    @objective(m, Min, z)
+    snap = _GBB._qcqp_snapshot(m)
+    w = zeros(2)
+    wc = _GBB._qcqp_witness_check(snap, w)
+    @test wc.violations == 1
+    @test wc.unnormalized == 1
+    @test wc.max_violation == Inf           # the "unavailable" sentinel
+    @test _GBB._gb_float_violation(snap, w) == Inf
+    rep = _GBB._gb_repair(snap, w)
+    @test !rep.success
+    @test rep.x == w                        # no first-order step exists: untouched
+    # Away from the stationary point the same row has a first-order measure:
+    # at z = 1/2 the violation is 3/4 and the free gradient is 2z = 1.
+    w[snap.index[z]] = 0.5
+    wc = _GBB._qcqp_witness_check(snap, w)
+    @test wc.unnormalized == 0
+    @test 0.75 <= wc.max_violation <= 0.75 * (1 + GBB_NORM_ROUNDING)
+end
+
+@testset "Global bracket: the gradient norm may overflow, the ratio may not (review)" begin
+    # a·(x₁+x₂+x₃+x₄) ≥ a at x = 0: violation a, gradient norm 2a, normalized
+    # violation 1/2 for every a > 0 (by hand). At a = 1e308 the norm 2e308 is
+    # beyond the Float64 range, and the raw violation used to be reported.
+    for a in (1.0, 1e308, 1e-300)
+        m = Model()
+        @variable(m, 0 <= x[1:4] <= 1)
+        @constraint(m, a * sum(x) >= a)
+        @objective(m, Min, sum(x))
+        snap = _GBB._qcqp_snapshot(m)
+        wc = _GBB._qcqp_witness_check(snap, zeros(4))
+        @test wc.violations == 1 && wc.unnormalized == 0
+        @test 0.5 <= wc.max_violation <= 0.5 * (1 + GBB_NORM_ROUNDING)
+        fv = _GBB._gb_float_violation(snap, zeros(4))
+        @test 0.5 * (1 - GBB_NORM_ROUNDING) <= fv <= 0.5 * (1 + GBB_NORM_ROUNDING)
+    end
+end
+
 @testset "Global bracket: rounding up cannot hide a crossed witness (review)" begin
     # min 1 − 2⁻⁵⁵x with x fixed at 1: the exact objective 1 − 2⁻⁵⁵ is not a
     # Float64, and it rounds up to 1.0. Against a lower bound of 1.0 the exact

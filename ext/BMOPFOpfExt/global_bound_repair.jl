@@ -19,14 +19,15 @@
 # Whether it counts is decided by the exact witness check, not here.
 
 # Largest normalized violation of the original bounds (Float64 evaluation).
+# Inf while a violated row has no first-order measure, so the repair can never
+# report success on such a point.
 function _gb_float_violation(snap::_QcqpSnapshot, x, pinned=_pinned(snap))
     worst = 0.0
     for r in snap.rows
         v = _poly_value(r.poly, x)
         viol = max(isfinite(r.lo) ? r.lo - v : 0.0, isfinite(r.hi) ? v - r.hi : 0.0, 0.0)
         viol == 0 && continue
-        s = _violation_scale(r.poly, x, pinned)
-        worst = max(worst, s > 0 ? viol / s : Inf)
+        worst = max(worst, _normalized_violation(viol, _violation_scale(r.poly, x, pinned)))
     end
     return worst
 end
