@@ -47,6 +47,15 @@ Suppression leaves other analyses active and returns an explicit spatial
 `inapplicable` / `disabled` record, with `analysis_performed=false`.
 The analysis recipe exercises this opt-out on a synthetic case with coordinates.
 
+### Bounded responses
+
+By default the response keeps at most 100 entries of any array or large
+object, records what it shortened in `result.truncations` (JSON Pointer,
+kind, full length, kept) and never shortens the Finding list. Use
+`execute_analysis(net; max_list_items=0)`, CLI `--max-list-items 0` or MCP
+`"max_list_items": 0` for everything. The recipe checks the ledger against an
+unbounded response.
+
 ### Full terminal-usage ledger
 
 By default the terminal-usage inventory reports counts and up to 20 example
