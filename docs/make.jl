@@ -193,6 +193,7 @@ makedocs(
         ],
         "Verify & diagnose results" => [
             "Trust but verify: one solved case" => "tutorial_trust_but_verify.md",
+            "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
             "OPF result dictionary" => "results.md",
             "Infeasibility diagnosis tutorial" => "tutorial_infeasibility.md",
@@ -221,6 +222,7 @@ makedocs(
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
             "Marginal prices" => "marginal_prices.md",
+            "Global lower bounds" => "global_bounds.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.

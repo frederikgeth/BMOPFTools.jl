@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "9bf23b90e1af0f16dec28131efdccdc7c350b9f39ddce6cc20bca48667448420"
+    "sha256": "6b92a34c9c79935882f947837e4ce7e934bb7e2fa1ca8a99a22dde20664ce2f3"
   },
   "finding_count": 421,
   "findings": [

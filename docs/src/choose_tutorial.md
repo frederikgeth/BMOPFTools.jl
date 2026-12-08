@@ -36,6 +36,7 @@ start of that page; its dataset examples are not executed by the docs build.
 | **Make a network smaller** without losing what matters | [Reducing a four-wire feeder, step by step](tutorial_network_reduction.md) | [Network reduction: which tool?](network_reduction.md), [Opti-KRON tutorial](tutorial_opti_kron.md), [Simplification tutorial](tutorial_simplify.md) |
 | **Diagnose an infeasible case** | [Infeasibility diagnosis](tutorial_infeasibility.md) | [Bounds & feasibility](bounds/index.md), [Trusting the solver](bounds/solver_trust.md) |
 | **Verify a solved OPF** you don't yet trust | [Trust but verify](tutorial_trust_but_verify.md) | [Solution projection](solution_projection.md), [Verification methods & evidence](validation.md) |
+| **Check whether a local optimum is global** (experimental) | [Is the local optimum global?](tutorial_global_bounds.md) | [Global lower bounds](global_bounds.md) |
 | **Run a day of operation** (time series, hourly snapshots) | [Time series: a day on an LV feeder](tutorial_timeseries.md) | [Developing OPF case families](tutorial_case_development.md) |
 | **Choose or compare objectives** (losses, unbalance, cost) | [Objectives tutorial](tutorial_objectives.md) | [Choosing an objective](objectives.md) |
 | **Pick a solver and its settings** | [Solver guide](solvers.md) | [Scaling, initialization and diagnostics](numerical_workflows.md) |
