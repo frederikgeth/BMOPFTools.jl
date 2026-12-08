@@ -951,6 +951,7 @@ include("lineconstants/kron.jl")
 include("lineconstants/overhead.jl")
 include("lineconstants/compile.jl")
 
+include("analysis/analysis_memo.jl")
 include("analysis/disjoint_sets.jl")
 include("analysis/terminal_roles.jl")
 include("analysis/transformer_phase.jl")
@@ -1042,6 +1043,11 @@ For snapshot networks, `t_index` is ignored. For networks with a
 `"time_series"` key, the snapshot at `t_index` is materialized first.
 """
 function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    # Whole-network indices are derived once per run, not once per component.
+    _with_analysis_memo(() -> _analyze(net, t_index, config))
+end
+
+function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     working = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
