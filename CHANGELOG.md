@@ -26,6 +26,29 @@ Initial General release candidate. Registration has not yet been requested.
 - Global lower bounds (#590): the method page "Global lower bounds" gives
   the derivation and how to read a result, and a tutorial, "Is the local optimum
   global?", works through it.
+- The feeder-length boundary check (`operational.feeder_length`) finds,
+  for each zone and transformer port, whether the far side holds an
+  independent source, in linear time instead of one search per zone. Per-zone
+  voltage potentials and a depth-first cut-vertex decomposition give each
+  zone's answer in time proportional to its degree. Zone groups with
+  inconsistent voltage ratios keep the original search. Qualifications and
+  reasons are unchanged; `source_side_voltage_range` values agree with the
+  previous ones to floating-point rounding (relative 1e-12), because ratios
+  are multiplied along a different path. 8,001 zones now take 0.5 s
+  instead of 22 s.
+
+- Analysis responses from `execute_analysis`, the CLI (`analyze-case`) and
+  the MCP `bmopf_analyze` tool are bounded. Every array, and every object
+  with more than `max_list_items` keys (default 100), keeps its first
+  entries (objects in sorted key order). `result.truncations` lists each
+  shortened collection with its JSON Pointer, kind, full length and the
+  number kept. The top-level Finding list is never shortened. The value is
+  recorded in the request parameters, and `max_list_items=0` (`--max-list-items
+  0`, `"max_list_items": 0`) returns everything. The Julia `analyze` result
+  and `render_json` are unchanged. SAPN campbelltown's response drops from
+  31 MB to 3.3 MB. The response schema gains the optional
+  `analysisResult.truncations` property.
+
 - `collapse_closed_switches` and `remove_open_switches` (and so
   `simplify_network`) no longer scan the whole network per switch. The
   collapse redirects references through a bus index and re-evaluates only
