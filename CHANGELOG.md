@@ -15,6 +15,7 @@ Initial General release candidate. Registration has not yet been requested.
   and `render_json` are unchanged. SAPN campbelltown's response drops from
   31 MB to 3.3 MB. The response schema gains the optional
   `analysisResult.truncations` property.
+
 - `collapse_closed_switches` and `remove_open_switches` (and so
   `simplify_network`) no longer scan the whole network per switch. The
   collapse redirects references through a bus index and re-evaluates only
