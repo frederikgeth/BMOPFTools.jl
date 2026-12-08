@@ -826,7 +826,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
         nonbasic = copy(active)
         rk = 0
     else
-        scale = [1 / maximum(abs, A[i, :].nzval) for i in 1:size(A, 1)]
+        scale = 1 ./ _row_maxabs(A)
         As = SparseArrays.spdiagm(0 => scale) * A[:, order]
         # A fill-reducing ordering first (cheap at feeder scale); if it leaves
         # an unboxed column nonbasic, retry with the fixed order that puts the
@@ -858,6 +858,19 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
             unavoidable_unboxed=length(unboxed) - unboxed_rank,
             radius=Rw)
+end
+
+# Largest |entry| of each row of a CSC matrix in one pass over its nonzeros
+# (`A[i, :]` costs O(nnz) per row on CSC storage); 1.0 for an empty row.
+function _row_maxabs(A::SparseArrays.SparseMatrixCSC)
+    m = zeros(size(A, 1))
+    rows = SparseArrays.rowvals(A)
+    vals = SparseArrays.nonzeros(A)
+    for k in eachindex(vals)
+        m[rows[k]] = max(m[rows[k]], abs(vals[k]))
+    end
+    m[m .== 0] .= 1.0
+    return m
 end
 
 # Basic columns of a sparse QR. SPQR keeps rank-deficient columns in place and

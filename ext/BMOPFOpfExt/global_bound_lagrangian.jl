@@ -152,8 +152,7 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         # inverse test below verifies the block on the original rows), and
         # unscaled KCL rows with large coefficients fool the rank decision.
         AJ = A[:, J]
-        rs = [let v = AJ[i, :].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
-              for i in 1:size(AJ, 1)]
+        rs = 1 ./ _row_maxabs(AJ)
         AJ = SparseArrays.spdiagm(0 => rs) * AJ
         cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
               for q in 1:size(AJ, 2)]
@@ -187,18 +186,27 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
                      LinearAlgebra.lu(Bs; check=false)
         LinearAlgebra.issuccess(Bf) || return out(:indeterminate,
             "the basic block is singular"; candidate_objective=fstar, diagnostics=diag)
-        T = Bf \ Matrix(Ns)
+        # T = B⁻¹N is the one dense r×k matrix kept; it and the residual
+        # BT − N are formed in column blocks.
+        nzrow(M) = (c = zeros(Int, size(M, 1)); for i in SparseArrays.rowvals(M); c[i] += 1; end; c)
+        γB = _gamma.(nzrow(Bs) .+ 1)
+        absBs = abs.(Bs)
+        Dρ = zeros(r)
+        for cb in _gb_column_blocks(k)
+            Nb = Matrix(Ns[:, cb])
+            Tb = Bf \ Nb
+            T[:, cb] .= Tb
+            # |rhs| of B ẽ_J = r₀ + (BT − N)w: the (BT − N)w part, componentwise.
+            Dab = abs.(Bs * Tb - Nb) .+ γB .* (absBs * abs.(Tb) .+ abs.(Nb))
+            Dρ .+= Dab * ρw[cb]
+        end
         # Anchor on the retained rows (two correction steps).
         for _ in 1:2
             x0[J] .+= Bf \ (bI - AI * x0)
         end
-        # |rhs| of B ẽ_J = r₀ + (BT − N)w, componentwise, with rounding allowance.
-        nzrow(M) = (c = zeros(Int, size(M, 1)); for i in SparseArrays.rowvals(M); c[i] += 1; end; c)
         r0 = bI - AI * x0
         r0b = abs.(r0) + _gamma.(nzrow(AI) .+ 2) .* (abs.(bI) + abs.(AI) * abs.(x0))
-        D = Bs * T - Ns
-        Dabs = abs.(D) + _gamma.(nzrow(Bs) .+ 1) .* (abs.(Bs) * abs.(T) + abs.(Ns))
-        sb = (r0b + Dabs * ρw) .* (1 + _gamma(k + 2))
+        sb = (r0b + Dρ) .* (1 + _gamma(k + 2))
         if dense
             # Approximate inverse C, R = I − CB, ‖R‖∞ < 1: ẽ = C rhs + R ẽ, so
             # |ẽ| ≤ |C||rhs| + |R|𝟙 · ‖|C||rhs|‖∞ / (1 − ‖R‖∞).
@@ -235,22 +243,30 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             _gamma(n + nnzrow + 3) * (abs(cL) + LinearAlgebra.dot(abs.(qL), ax0) +
                                       0.5 * LinearAlgebra.dot(ax0, abs.(H) * ax0))
 
-    Z = zeros(n, k)
-    for (c, j) in enumerate(K)
-        Z[j, c] = 1.0
-    end
-    r > 0 && (Z[J, :] .= -T)
-    absZ = abs.(Z)
-    Zg = Z' * g
+    # Z = [−T; I] (rows J, K) is never formed: products with Z, |Z| and their
+    # transposes go through T, in column blocks for the n×k ones.
+    absT = abs.(T)
+    Zg = _gb_Zt(T, J, K, g)
     # Componentwise bound on |Zᵀg| (exact) from the computed value.
-    zgb = (abs.(Zg) + absZ' * gerr + _gamma(n + 1) * (absZ' * abs.(g))) .* (1 + _gamma(k + 1))
+    zgb = (abs.(Zg) + _gb_absZt(absT, J, K, gerr) +
+           _gamma(n + 1) * _gb_absZt(absT, J, K, abs.(g))) .* (1 + _gamma(k + 1))
     nZg = LinearAlgebra.norm(zgb) * (1 + _gamma(k + 1))
-    HZ = H * Z
-    M = Z' * HZ
-    M = (M + M') / 2
     absH = abs.(H)
     # λ_min(exact ZᵀHZ) ≥ λ_min(computed) − ‖rounding of M‖ − eigensolver error.
-    Merr = absZ' * ((Herr + _gamma(nnzrow + n + 2) * absH) * absZ)
+    Ĥ = Herr + _gamma(nnzrow + n + 2) * absH
+    Ĥz = Herr + _gamma(nnzrow + 1) * absH
+    M = zeros(k, k)
+    Merr = zeros(k, k)
+    nHZ2 = 0.0
+    for cb in _gb_column_blocks(k)
+        Zb = _gb_Zcols(T, J, K, cb, n)
+        HZb = H * Zb
+        M[:, cb] .= _gb_Zt(T, J, K, HZb)
+        absZb = abs.(Zb)
+        Merr[:, cb] .= _gb_absZt(absT, J, K, Ĥ * absZb)
+        nHZ2 += sum(abs2, abs.(HZb) .+ Ĥz * absZb)
+    end
+    M = (M + M') / 2
     # Structurally decoupled blocks of M: wᵀMw is the sum of the blocks'
     # forms, so each block gets its own curvature and radius. Two coordinates
     # are coupled if the computed entry or its rounding bound is nonzero
@@ -278,21 +294,20 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     k > 0 && (λc = worst[1])
     if k > 0 && λc < 0
         # Where the negative curvature lives: largest entries of Z v.
-        dirv = Z[:, worst[2]] * worst[3]
+        dirv = _gb_Zcols(T, J, K, worst[2], n) * worst[3]
         top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
         diag["negative_curvature_direction"] =
             [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j]) for j in top]
     end
     diag["curvature_blocks"] = length(blocks)
     εM = εmax
-    nHZ = LinearAlgebra.norm(abs.(HZ) + (Herr + _gamma(nnzrow + 1) * absH) * absZ) *
-          (1 + _gamma(n * k + 1))
+    nHZ = sqrt(nHZ2) * (1 + _gamma(n * k + 1))
     nH = LinearAlgebra.norm(absH + Herr) * (1 + _gamma(SparseArrays.nnz(H) + 1))
 
     # Loss from ẽ: |g_Jᵀẽ| + |wᵀZᵀHẽ| + ½|ẽᵀHẽ|, componentwise where cheaper.
     HJ = (absH + Herr)[:, J]
     t1 = LinearAlgebra.dot(abs.(g[J]) + gerr[J], u)
-    t2 = min(nHZ * Rw * E, LinearAlgebra.dot(ρw, absZ' * (HJ * u)))
+    t2 = min(nHZ * Rw * E, LinearAlgebra.dot(ρw, _gb_absZt(absT, J, K, HJ * u)))
     t3 = 0.5 * min(nH * E^2, LinearAlgebra.dot(u, HJ[J, :] * u))
     affine_err = (t1 + t2 + t3) * (1 + _gamma(n + 4))
     terms = Dict{String,Float64}(
@@ -429,7 +444,9 @@ function _gb_sparse_error_bound(Bs, F, s::Vector{Float64})
         reason="zero pivot in a factor")
     solve(v) = (LinearAlgebra.UpperTriangular(MU) \ (LinearAlgebra.LowerTriangular(ML) \ v)) .*
                (1 + _gamma(2 * size(L, 1) + 4))
-    Bp = (F.Rs .* Bs)[F.p, F.q]
+    # Row scaling as a diagonal product: broadcasting a vector against a
+    # sparse matrix allocates dense-sized buffers (≈ 200 GiB at 112k rows).
+    Bp = (SparseArrays.spdiagm(0 => F.Rs) * Bs)[F.p, F.q]
     nzr = zeros(Int, size(L, 1))
     for i in SparseArrays.rowvals(L); nzr[i] += 1; end
     Δb = vec(sum(abs.(Bp - L * U); dims=2)) .+
@@ -471,4 +488,32 @@ function _gb_blocks(M, Merr)
         push!(get!(groups, find(i), Int[]), i)
     end
     return sort!(collect(values(groups)); by=first)
+end
+
+# Column blocks of 1:k, bounding the size of n×(block) temporaries.
+_gb_column_blocks(k; size=64) = (c:min(c + size - 1, k) for c in 1:size:k)
+
+# Zᵀ X for Z with Z[J, :] = −T, Z[K, :] = I (X a vector or a matrix).
+function _gb_Zt(T, J, K, X)
+    out = X[K, :]
+    isempty(J) || (out .-= T' * X[J, :])
+    return X isa AbstractVector ? vec(out) : out
+end
+
+# |Z|ᵀ X, given absT = |T| (formed once: rebuilding it per call and block
+# allocated hundreds of GiB on a 100k-variable model).
+function _gb_absZt(absT, J, K, X)
+    out = Matrix{Float64}(X[K, :])
+    isempty(J) || (out .+= absT' * X[J, :])
+    return X isa AbstractVector ? vec(out) : out
+end
+
+# The columns `cols` of Z as a dense n × length(cols) matrix.
+function _gb_Zcols(T, J, K, cols, n)
+    Zb = zeros(n, length(cols))
+    isempty(J) || (Zb[J, :] .= .-T[:, cols])
+    for (q, c) in enumerate(cols)
+        Zb[K[c], q] = 1.0
+    end
+    return Zb
 end
