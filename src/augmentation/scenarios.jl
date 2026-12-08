@@ -126,7 +126,10 @@ function _case_canonical(x)
     x isa Union{AbstractVector,Tuple} && return "[" * join(_case_canonical.(x), ",") * "]"
     JSON3.write(x; allow_inf=true)
 end
-_case_hash(net) = bytes2hex(SHA.sha256(_case_canonical(net)))
+# Hash the UTF-8 bytes, not the String: SHA.jl's String method is quadratic in
+# the string's length (each block's alias check hashes the whole string), so a
+# large network's canonical text could take hours. The digest is the same.
+_case_hash(net) = bytes2hex(SHA.sha256(Vector{UInt8}(_case_canonical(net))))
 
 """
     run_case_sweep(net, scenarios; solve, keep_results=false) -> Vector{Dict}

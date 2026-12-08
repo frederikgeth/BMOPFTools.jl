@@ -4,6 +4,11 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
+  network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
+  takes time proportional to the square of the length, so a large network
+  could take hours to hash (2 MB took 8 s, 4 MB took 32 s). Digests are
+  unchanged.
 - The terminal-usage result is capped. `results[:domain_rules]["terminal_conventions"]`
   no longer carries the per-reference `usage` ledger by default. It reports
   `usage_summary` (counts by reference status and component type) and up to
