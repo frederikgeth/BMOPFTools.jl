@@ -1313,7 +1313,7 @@ in the calling environment before calling this function; Ipopt is the default
 when loaded.
 
 When `per_unit=true` (the default) the model is built and solved in per-unit
-(V_base propagated from the source bus through transformers; S_base = `s_base`
+(``V_{base}`` propagated from the source bus through transformers; ``S_{base}`` = `s_base`
 VA, default 1 MVA; a DC network is scaled against its fixed-voltage anchor).
 All results are returned in SI units regardless. Per-unit conditioning is
 particularly important for DC networks, whose converter ports couple voltage
@@ -1426,8 +1426,8 @@ Ipopt; the default softplus encoding is monotone and convex. Set
 solver-specific and is not monotone or convex near each hinge, so validate its
 signed smoothing error and physical bounds. `volt_var_watt_eps` is the relative
 corner-smoothing (smaller → sharper kinks, larger → smoother). Breakpoint voltages are SI volts
-(phase-to-neutral) regardless of `per_unit`. Supported for SINGLE_PHASE and
-FOUR_LEG IBRs; for THREE_LEG (delta) the droop is ignored (box bounds
+(phase-to-neutral) regardless of `per_unit`. Supported for `SINGLE_PHASE` and
+`FOUR_LEG` IBRs; for `THREE_LEG` (delta) the droop is ignored (box bounds
 retained) with a warning. Default characteristics for a region (e.g. AS/NZS
 4777.2:2020 "Australia A" for Queensland) can be injected by `augment_case`
 via the `[augment.smart_ibr]` config section.
@@ -2905,7 +2905,7 @@ The bound is the Lagrangian of the solver's multipliers, minimized over the
 affine equalities of the model and over a box that holds for every feasible
 point. The box comes from explicit bounds, from quadratic limit rows proved to
 be sums of squares on their stored coefficients, from the power rows of device
-coils (|I| ≤ S_max/|V|_min, proved on the stored rows), and from interval
+coils (``|I| ≤ S_{max}/|V|_{min}``, proved on the stored rows), and from interval
 propagation through the affine rows. Weak duality makes the exact bound valid
 for any sign-valid multipliers; the Float64 evaluation adds rounding and
 underflow allowances but is not a verified enclosure. Where the reduced

@@ -464,9 +464,9 @@ phase-to-phase `PP`) crossed with **aggregation** (`_PER_PHASE` or `_AVERAGED`);
 monitored quantity (e.g. ≈230 V phase-to-neutral nominal).
 
 The augmentation pass can fill a *declared-but-blank* sub-object from a regional
-preset (e.g. AS/NZS 4777.2 "Aus_A"), so a study can pin individual breakpoints and
-default the rest. The OPF currently implements `volt_var` with `q_unit =
-VA_FRACTION` and `q_ref = VAR_MAX`; other variants warn and fall back to box
+preset (e.g. AS/NZS 4777.2 `"Aus_A"`), so a study can pin individual breakpoints and
+default the rest. The OPF currently implements `volt_var` with
+`q_unit = VA_FRACTION` and `q_ref = VAR_MAX`; other variants warn and fall back to box
 bounds. See [the OPF IBR model](opf.md#IBRs) for how each law is stamped as a
 smooth constraint, and the [VVWO tutorial](tutorial_vvwo.md) for a worked example.
 
@@ -486,8 +486,8 @@ A `capacitor` is a fixed shunt capacitor bank with fields `bus`, `terminal_map`,
 (V). It is a **constant susceptance** $B = Q^\text{rated}/(V^\text{nom})^2$
 delivering the voltage-dependent reactive power $Q = B\,V^2$ (equal to the
 nameplate `q_rated` only at `v_nom`). `q_rated` is a per-phase array for WYE, per-pair for DELTA, length 1
-for SINGLE_PHASE; `v_nom` is phase-to-neutral (WYE/SINGLE_PHASE) or
-line-to-line (DELTA). It is electrically a connection-aware `shunt` and adds **no
+for `SINGLE_PHASE`; `v_nom` is phase-to-neutral (`WYE`/`SINGLE_PHASE`) or
+line-to-line (`DELTA`). It is electrically a connection-aware `shunt` and adds **no
 OPF variables** (fixed). A `shunt` remains the general constant-admittance
 element (`G_i_j`/`B_i_j`, S); the `capacitor` adds nameplate and connection
 semantics. Controllable/smooth capacitors are a future extension. See the

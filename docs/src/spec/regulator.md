@@ -196,8 +196,8 @@ two line-to-line open-delta cores — given in closed form on the
 | Element | Code location |
 |---------|---------------|
 | Regulating winding (shared relation) | `transformer.jl:_add_regulating_winding!` |
-| single_phase_autotransformer | `transformer.jl:_add_autotransformer!` |
-| open_delta_regulator | `transformer.jl:_add_open_delta_regulator!` |
+| `single_phase_autotransformer` | `transformer.jl:_add_autotransformer!` |
+| `open_delta_regulator` | `transformer.jl:_add_open_delta_regulator!` |
 
 !!! warning "Regulators are not in the Task Force PDF"
     Step-voltage regulators (`single_phase_autotransformer`, `open_delta_regulator`) —

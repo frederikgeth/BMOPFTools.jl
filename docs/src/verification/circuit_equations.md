@@ -271,7 +271,7 @@ and its reading of inverter constraints against an independent linear program
 (`test/ibr_rules_tests.jl`), because a single solve that returns zero current
 shows zero is feasible, not that it is forced.
 
-Single-phase, FOUR_LEG per-phase, and FOUR_LEG AVERAGE-reference **smart-IBR
+Single-phase, `FOUR_LEG` per-phase, and `FOUR_LEG` `AVERAGE`-reference **smart-IBR
 droop** are additionally validated against OpenDSS `InvControl` (deadband, slope,
 and saturation regimes) in `test/powerflow_comparison_tests.jl`.
 

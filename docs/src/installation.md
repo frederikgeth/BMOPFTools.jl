@@ -51,10 +51,10 @@ julia>
 This is where Julia code runs — **not** the Windows Command Prompt,
 PowerShell, or a Unix shell. Throughout this documentation:
 
-- ```` ```julia ```` code blocks (and the executed example blocks in the
+- Code blocks marked `julia` (and the executed example blocks in the
   tutorials) are **Julia code**: type or paste them at the `julia>` prompt,
   or put them in a `.jl` script.
-- ```` ```sh ```` code blocks are **system terminal commands**: run them in
+- Code blocks marked `sh` are **system terminal commands**: run them in
   Command Prompt / PowerShell / bash, *not* inside Julia.
 
 One more prompt you will meet: pressing `]` at the `julia>` prompt switches

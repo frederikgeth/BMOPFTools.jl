@@ -257,7 +257,7 @@ unit, `scripts/global_bound/benchmark_enwl.jl`:
 | radial3, fourwire2 | 32–44 | ~0.01 s | ~1 ms | 1–20 ms |
 | ENWL reduced 23_3 | 92 | < 0.01 s | < 0.01 s | ~0.06 s |
 | ENWL reduced feeders | 400–9,400 | 0.03–1.2 s | 0.01–2 s | — |
-| ENWL unreduced 13_1, 2_4 | 18,000–26,000 | 1.4–12 s | 2–4 s | — |
+| ENWL unreduced `13_1`, `2_4` | 18,000–26,000 | 1.4–12 s | 2–4 s | — |
 | ENWL unreduced 8_2 | 113,000 | 27 s | 7.4 s | — |
 
 ## Applicability

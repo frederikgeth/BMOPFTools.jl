@@ -1853,7 +1853,7 @@ convention is retained: positive constant PF absorbs Q for P>0; negative injects
 Q. Constant PF plus droop is rejected when this minimum-PF policy is enabled;
 without the policy, constant PF takes precedence over droop with a warning.
 
-SINGLE_PHASE and FOUR_LEG may combine minimum PF with supported Volt-var and/or
+`SINGLE_PHASE` and `FOUR_LEG` may combine minimum PF with supported Volt-var and/or
 Volt-watt curves: `VA_FRACTION`, Volt-var `VAR_MAX`, and Volt-watt `S_MAX`, `P_MAX`
 or scalar `P_AVAILABLE`, with finite ordered breakpoints, valid limits and
 complete normalization bases. Optional control options that the native resolver

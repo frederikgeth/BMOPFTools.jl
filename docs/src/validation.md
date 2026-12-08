@@ -23,10 +23,10 @@ decide which modeling assumptions suit a real network.
     global optimality. Read the results as implementation evidence within the
     documented model scope.
 
+```@raw html
 <!-- Fragment targets of this page's sections from before the split into the
 verification pages. Old deep links land here, at the list of pages that now
 hold that content. Keep them: they are published anchors. -->
-```@raw html
 <span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
 ```
 
@@ -176,7 +176,17 @@ labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
 kinds = matrix["kinds"]
 short(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
 source(check) = haskey(check, "script") ? short(check["script"]) * " *(manual)*" : short(check["test"])
-plain(text) = replace(text, "\$" => "\\\$")     # a dollar sign would open math
+# A dollar sign would open math, and an underscore outside a code span would
+# open emphasis (`vpos_min ... s_max` swallows the text between them).
+function plain(text)
+    parts = String.(split(replace(text, "\$" => "\\\$"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
+# Generated Markdown is not cross-referenced, so links are written as URLs
+# relative to this page, for the layout docs/make.jl builds (pretty URLs on CI).
+pretty = get(ENV, "CI", nothing) == "true"
+page(path, anchor) = (pretty ? "../" * path * "/" : path * ".html") * "#" * anchor
 io = IOBuffer()
 println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
 println(io, "|---|", repeat("---|", length(kinds)))
@@ -194,7 +204,7 @@ for row in matrix["row"]
             push!(cells, "·")
         end
     end
-    println(io, "| ", row["component"], " | ", join(cells, " | "), " |")
+    println(io, "| ", plain(row["component"]), " | ", join(cells, " | "), " |")
 end
 println(io)
 println(io, "*Empirical.* ", plain(matrix["empirical_note"]))
@@ -202,7 +212,7 @@ println(io)
 println(io, "Test sets, observables, and thresholds per component:")
 println(io)
 for row in matrix["row"]
-    println(io, "- **", row["component"], "**")
+    println(io, "- **", plain(row["component"]), "**")
     for cell in get(row, "evidence", [])
         println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
         for check in cell["check"]
@@ -214,14 +224,16 @@ for row in matrix["row"]
             fixtures = get(check, "fixtures", String[])
             isempty(fixtures) || push!(parts, "Fixtures: " *
                 join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
-            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](@ref record-" * check["id"] * ").")
+            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](" *
+                page("verification/evidence_records", "record-" * check["id"]) * ").")
             println(io, "    - ", join(parts, " "))
         end
     end
 end
 println(io)
 println(io, "The reasons for each gap and each inapplicable kind are listed on ",
-        "[Coverage, discrepancies and reproduction](verification/coverage.md#Gaps,-open-questions-and-manual-comparisons).")
+        "[Coverage, discrepancies and reproduction](",
+        page("verification/coverage", "Gaps,-open-questions-and-manual-comparisons"), ").")
 Markdown.parse(String(take!(io)))
 ```
 

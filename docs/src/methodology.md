@@ -139,7 +139,7 @@ induction), nonnegative row sums (capacitance to ground), symmetric PSD —
 in fact a Stieltjes matrix [5]. OpenDSS `Cmatrix` is exactly this form;
 `B = ωC` inherits it.
 
-The classic data error is entering the *pairwise* capacitance c_ij = −C_ij
+The classic data error is entering the *pairwise* capacitance ``c_{ij} = -C_{ij}``
 with the wrong sign. Severity calibration:
 
 - **PSD / nonnegative diagonals** are invariant, so violations are
@@ -252,7 +252,7 @@ fixed branch; the second bundles three benchmark pitfalls of [2] in one
 pattern (self-loop topology, deliberate tiny impedance, a rating that reads
 as 10× overload). Detection (`W.PROV.REGULATOR_PATTERN`): the self-loop is
 near-conclusive on its own; the 1:1 form requires corroboration
-(same-voltage-level endpoints, x_pu < 0.5 %, or a non-unity tap), a
+(same-voltage-level endpoints, `x_pu` < 0.5 %, or a non-unity tap), a
 winding-voltage ratio `v_nom_to / v_nom_from` between 0.85 and 1.176, and the
 `single_phase` subtype. The delta-coupled `wye_delta` and `delta_wye` subtypes
 are never matched, since regulators are never delta-coupled, which keeps
