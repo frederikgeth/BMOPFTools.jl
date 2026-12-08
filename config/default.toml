@@ -55,6 +55,13 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
+# Terminal-usage inventory in results[:domain_rules]["terminal_conventions"]:
+# counts by reference status and component type, plus this many example rows
+# (problem statuses first). The full per-reference ledger has one row per
+# authored terminal reference and can be hundreds of MB on a large feeder;
+# set terminal_usage_ledger = true to include it under `usage`.
+terminal_usage_witness_limit = 20
+terminal_usage_ledger = false
 
 # ---------------------------------------------------------------------------
 # Operational: feeder electrical-length plausibility  (analysis/feeder_reach.jl)

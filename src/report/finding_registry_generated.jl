@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "39d102e454f7898b0349ba083ce2c552a7e403c9db677b3ee311b6eb28f6842d"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "2745358b2177076bbcb059e39bdcf3c8fc87840e71d284c561c239ecceb79b0e"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2097,7 +2097,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="CONV",
         catalogue_section="CONV",
         section_title="terminal-role conventions",
-        meaning="An existing AC bus terminal is in none of the declared role lists. Legacy consumers treat it as a phase; the Finding includes bus declarations and resolved component/winding/grounding usage paths together. Unknown bus/terminal references retain their integrity owner and do not add a role warning.",
+        meaning="An existing AC bus terminal is in none of the declared role lists. Legacy consumers treat it as a phase; the Finding includes bus declarations and resolved component/winding/grounding usage paths together. The `usage` and `buses` evidence is capped at `[domain_rules] terminal_usage_witness_limit` rows (in path order), with `n_usage`, `n_buses` and truncation flags, unless `terminal_usage_ledger = true`. Unknown bus/terminal references retain their integrity owner and do not add a role warning.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
