@@ -649,6 +649,25 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 | `W.PRICE.DECOMPOSITION_INDETERMINATE` | W | A decomposition of the prices into parts was requested and could not be made: the objective is not a minimization, the model has a constraint the decomposition cannot differentiate or a legacy nonlinear constraint, the duals do not satisfy stationarity, or the equations and the held quantities do not determine every free variable (checked from the numerical rank). The prices themselves are unaffected; the detail gives the residuals. |
 | `I.PRICE.OBJECTIVE_NOT_PURE_COST` | I | The objective is a composed or custom objective, or carries a declared regularization. Prices are marginal changes of the objective that was solved, in its unit, and are currency only for a cost objective. |
 
+## GLOBAL — global lower bounds
+
+These findings do **not** come from [`analyze`](@ref). They are produced by
+the experimental `BMOPFTools.bound_opf_global_optimum`, which estimates a
+lower bound on the global optimum of a solved OPF from the local solution and its
+multipliers; they travel in the result's `findings`.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `E.GLOBAL.PROVEN_INFEASIBLE` | E | The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side). The status is `infeasible`; the detail gives the rows. |
+| `I.GLOBAL.NOT_APPLICABLE` | I | No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, a stored coefficient that is not finite or that cannot be read without rounding, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason. |
+| `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
+| `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. |
+| `W.GLOBAL.BOUND_NOT_FINITE` | W | A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms. |
+| `W.GLOBAL.NO_CANDIDATE` | W | The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them); the result is `indeterminate`. |
+| `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). Zero multipliers are admissible (weak duality holds for any sign-valid multipliers), but the result is usually looser. |
+| `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The method still applies and the result loses tightness; this is expected where the problem is genuinely nonconvex. |
+| `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. The method does not need a converged candidate (weak duality holds for any sign-valid multipliers), but the multipliers of an unconverged point usually give a loose result. |
+
 ## CONTRACT — executable scientific contracts
 
 These findings do **not** come from [`analyze`](@ref). They are produced only by

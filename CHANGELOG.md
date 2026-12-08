@@ -4,6 +4,20 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Global lower bounds (#590), **experimental and not exported** (held out of
+  the public API while the method is under review):
+  `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
+  global optimum of a solved OPF from the local solution's multipliers (weak
+  duality), with no extra solve, and returns an `OpfGlobalBound` with the
+  candidate's gap, the reduced-Hessian curvature and a margin breakdown. The
+  Float64 evaluation carries rounding and underflow allowances but is not a
+  verified enclosure (`rigor = :estimate`). Large models use a sparse LU with a
+  comparison-matrix error bound (`dense_limit`, `max_basic_size`,
+  `max_workspace_bytes`); `scripts/global_bound/benchmark_enwl.jl` benchmarks
+  ENWL feeders outside CI. Impossible row bounds are reported as proved
+  infeasibility (`:infeasible`); backend nonlinear blocks are refused at
+  intake; results serialize without non-finite numbers. New `GLOBAL` Finding
+  codes.
 - The feeder-length boundary check (`operational.feeder_length`) finds,
   for each zone and transformer port, whether the far side holds an
   independent source, in linear time instead of one search per zone. Per-zone

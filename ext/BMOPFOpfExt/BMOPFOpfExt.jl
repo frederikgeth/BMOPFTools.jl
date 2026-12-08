@@ -140,6 +140,7 @@ include("feasibility_opf.jl")
 include("pf.jl")
 include("opti_kron.jl")
 include("global_bound.jl")
+include("global_bound_lagrangian.jl")
 
 function _default_optimizer()
     ipopt = _ipopt_module()
