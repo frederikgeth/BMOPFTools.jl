@@ -48,7 +48,7 @@ further scaling is applied on ingest.
     serialized. It says nothing about the units a solver computes in: the
     reference OPF can solve directly in SI or in an internally-scaled per-unit
     copy and return SI results either way (see
-    [Units & scaling](opf.md#Units-and-scaling)). The representation choice and
+    [Choosing a scaling mode](@ref scaling-modes)). The representation choice and
     the numerical-scaling choice are independent. The
     [units, bases & economics tutorial](tutorial_units.md) works both layers —
     and the cost units — on one feeder.
