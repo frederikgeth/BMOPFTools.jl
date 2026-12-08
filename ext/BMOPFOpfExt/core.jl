@@ -1036,7 +1036,12 @@ function BMOPFTools.opf_constraint_slack(
 end
 
 function BMOPFTools.opf_dual(ctx::OpfContext,
-                             key::BMOPFTools.OpfModelKey; result=1)
+                             key::BMOPFTools.OpfModelKey; result=1,
+                             units::Symbol=:physical)
+    units === :physical &&
+        return BMOPFTools.opf_physical_dual(ctx, key; result=result).value
+    units === :model || throw(ArgumentError(
+        "units must be :physical or :model, got $(repr(units))"))
     return JuMP.dual(_semantic_constraint(ctx, key);
                      result=_solution_result_index(result))
 end

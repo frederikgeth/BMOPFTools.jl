@@ -128,7 +128,7 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     decl = _physical_dual_declaration(ctx, key.family, key.index)
     decl === nothing && throw(ArgumentError(
         "no physical-unit dual conversion is declared for constraint family " *
-        ":$(key.family); use `opf_dual` for the raw model dual. Supported: " *
+        ":$(key.family); use `opf_dual(ctx, key; units=:model)` for the raw model dual. Supported: " *
         join(_PHYSICAL_DUAL_DOCUMENTED_FAMILIES, "; ")))
     set = JuMP.constraint_object(cref).set
     set isa Union{MOI.EqualTo,MOI.LessThan,MOI.GreaterThan} || throw(ArgumentError(

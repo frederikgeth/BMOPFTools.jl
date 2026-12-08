@@ -173,12 +173,18 @@ end
 
         # The raw duals differ by the row base; the physical ones do not.
         key = _pdual_key(si, :generator_p_upper, ("der1", 1))
-        @test opf_dual(si, key) == opf_physical_dual(si, key).value
-        @test isapprox(opf_dual(classic, key),
+        @test opf_dual(si, key; units = :model) == opf_physical_dual(si, key).value
+        @test isapprox(opf_dual(classic, key; units = :model),
                        opf_physical_dual(classic, key).value *
                        opf_physical_scale(classic, :W; bus = "lv2");
                        rtol = PDUAL_RTOL_IDENTITY)
-        @test abs(opf_dual(classic, key) / opf_dual(si, key)) > 1e5
+        @test abs(opf_dual(classic, key; units = :model) / opf_dual(si, key; units = :model)) > 1e5
+
+        # The default of opf_dual is the physical value; :model is the raw one.
+        @test opf_dual(classic, key) == opf_physical_dual(classic, key).value
+        @test opf_dual(classic, key; units = :model) ==
+              JuMP.dual(opf_object(classic, key))
+        @test_throws ArgumentError opf_dual(classic, key; units = :si)
     end
 
     @testset "central differences of the SI objective" begin
@@ -258,7 +264,7 @@ end
         dual = opf_physical_dual(ctx, key)
         @test dual.row_unit == :dimensionless && dual.bus === nothing
         sign = JuMP.objective_sense(BMOPFTools.opf_model(ctx)) == MOI.MIN_SENSE ? 1 : -1
-        @test dual.value == sign * opf_dual(ctx, key)
+        @test dual.value == sign * opf_dual(ctx, key; units = :model)
         @test dual.limit_sensitivity === nothing
     end
 
@@ -268,6 +274,8 @@ end
         transformer = first(filter(k -> k.family == :transformer_voltage_real,
                                    opf_object_keys(ctx; kind=:constraint)))
         @test_throws ArgumentError opf_physical_dual(ctx, transformer)
+        @test_throws ArgumentError opf_dual(ctx, transformer)
+        @test isfinite(opf_dual(ctx, transformer; units = :model))
         variable = first(opf_object_keys(ctx; kind=:variable))
         @test_throws ArgumentError opf_physical_dual(ctx, variable)
 
