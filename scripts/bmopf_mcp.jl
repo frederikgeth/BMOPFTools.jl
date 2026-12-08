@@ -57,6 +57,8 @@ function mcp_tool_definitions()
                         "description" => "Set false to skip all geospatial analysis; other diagnostics still run."),
                     "terminal_usage_ledger" => Dict("type" => "boolean", "default" => false,
                         "description" => "Set true to include the full per-reference terminal-usage ledger (one row per authored terminal reference; can be very large). By default the result carries counts and up to 20 example rows."),
+                    "max_list_items" => Dict("type" => "integer", "minimum" => 0, "default" => 100,
+                        "description" => "Keep at most this many entries of any array or object in the response; result.truncations lists what was shortened (JSON Pointer, full length, kept). The Finding list is never shortened. 0 returns everything."),
                 ),
             ),
         ),
@@ -260,17 +262,21 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
         path = _mcp_existing_file(_mcp_string(arguments, "path"), "case path")
         return execute_case_parse(parse_bmopf(path); inputs=[_mcp_input("case", path)])
     elseif name == "bmopf_analyze"
-        _mcp_require_keys(arguments, ("path",), ("time_index", "spatial_enabled", "terminal_usage_ledger"))
+        _mcp_require_keys(arguments, ("path",), ("time_index", "spatial_enabled", "terminal_usage_ledger", "max_list_items"))
         spatial_enabled = get(arguments, "spatial_enabled", true)
         spatial_enabled isa Bool || throw(ArgumentError("spatial_enabled must be a boolean"))
         terminal_usage_ledger = get(arguments, "terminal_usage_ledger", false)
         terminal_usage_ledger isa Bool || throw(ArgumentError("terminal_usage_ledger must be a boolean"))
+        max_list_items = get(arguments, "max_list_items", BMOPFTools._DEFAULT_MAX_LIST_ITEMS)
+        max_list_items isa Integer && !(max_list_items isa Bool) && max_list_items >= 0 ||
+            throw(ArgumentError("max_list_items must be an integer of at least 0"))
         path = _mcp_existing_file(_mcp_string(arguments, "path"), "case path")
         return execute_analysis(
             parse_bmopf(path);
             t_index=_mcp_time_index(arguments),
             spatial_enabled=spatial_enabled,
             terminal_usage_ledger=terminal_usage_ledger,
+            max_list_items=max_list_items,
             inputs=[_mcp_input("case", path)],
         )
     elseif name == "bmopf_verify_solution"

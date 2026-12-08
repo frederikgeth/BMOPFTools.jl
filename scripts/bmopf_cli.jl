@@ -17,7 +17,7 @@ Usage:
     [--atol VALUE] [--rtol VALUE] [--pretty]
 
   bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial]
-    [--terminal-usage-ledger] [--pretty]
+    [--terminal-usage-ledger] [--max-list-items INTEGER] [--pretty]
 
   bmopf parse-case --input CASE.json [--pretty]
 
@@ -135,6 +135,7 @@ function _cli_parse_analysis(args::Vector{String})
     t_index = 1
     spatial_enabled = true
     terminal_usage_ledger = false
+    max_list_items = nothing
     pretty = false
     index = 2
     while index <= length(args)
@@ -162,6 +163,12 @@ function _cli_parse_analysis(args::Vector{String})
         if flag == "--input"
             input === nothing || throw(ArgumentError("--input may be supplied only once"))
             input = value
+        elseif flag == "--max-list-items"
+            max_list_items === nothing || throw(ArgumentError("--max-list-items may be supplied only once"))
+            parsed_limit = tryparse(Int, value)
+            parsed_limit !== nothing && parsed_limit >= 0 || throw(ArgumentError(
+                "--max-list-items must be an integer of at least 0"))
+            max_list_items = parsed_limit
         elseif flag == "--time-index"
             parsed_index = tryparse(Int, value)
             parsed_index !== nothing && parsed_index >= 1 || throw(ArgumentError(
@@ -174,7 +181,8 @@ function _cli_parse_analysis(args::Vector{String})
     end
     input === nothing && throw(ArgumentError("--input is required"))
     (operation="analyze_case", input=String(input), t_index=t_index, spatial_enabled=spatial_enabled,
-        terminal_usage_ledger=terminal_usage_ledger, pretty=pretty)
+        terminal_usage_ledger=terminal_usage_ledger,
+        max_list_items=something(max_list_items, BMOPFTools._DEFAULT_MAX_LIST_ITEMS), pretty=pretty)
 end
 
 function _cli_parse_case(args::Vector{String})
@@ -371,6 +379,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 t_index=parsed.t_index,
                 spatial_enabled=parsed.spatial_enabled,
                 terminal_usage_ledger=parsed.terminal_usage_ledger,
+                max_list_items=parsed.max_list_items,
                 inputs=inputs,
             )
         elseif parsed.operation == "verify_solution"

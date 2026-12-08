@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "09717bea176b429a17393822346ba93f65ebaceec26a04f26ff5fe9c80f27e1a",
+  "corpus_sha256": "115821d94f70d1997b54a89e9e648d3cc1329132eda141e14e1fc1583e544c58",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -350,7 +350,7 @@
     },
     {
       "path": "recipes/analyze_case/README.md",
-      "sha256": "fe1c02b76529eb6be191b378845d8a951c3aaec1cf6f3bb8377edb13552751e6"
+      "sha256": "d7f603fd911773e6cf65078a349fd91aee0514518d36572d0dda8992c617e606"
     },
     {
       "path": "recipes/analyze_case/input.json",
@@ -362,7 +362,7 @@
     },
     {
       "path": "recipes/analyze_case/recipe.jl",
-      "sha256": "12e7fb52deea5e1fb69b0851792974bd41ee2ab05975e6d2205d9ab2c2c8c56f"
+      "sha256": "a6222ba202b2f077549851c20ab6fb492fd2ce5b9b1211951074b45b392be6d9"
     },
     {
       "path": "recipes/explain_finding/README.md",
@@ -438,7 +438,7 @@
     },
     {
       "path": "schemas/execution-response.schema.json",
-      "sha256": "7cf4e828dd94b9f853b28f1e6899d00c15d31c9498262372be7eef0141ceb8a7"
+      "sha256": "ac095957a0f844364a27d1b4e70ef042d65cd9a99ae8d657976af58e52bcbe5f"
     },
     {
       "path": "schemas/finding-registry.schema.json",
@@ -446,11 +446,11 @@
     },
     {
       "path": "scripts/bmopf_cli.jl",
-      "sha256": "b7793fe2af22d0dc76f9d64998feb2b189b4bd921594c5fc4e2f53a43b2d49f3"
+      "sha256": "d56b815509896629c8b8efd10ac6dd4dada9eecd9e743d09943fd14d7695a089"
     },
     {
       "path": "scripts/bmopf_mcp.jl",
-      "sha256": "a935bef2dd0336213a98c312d4483958925cf6619061f1f43c86755661a2255f"
+      "sha256": "ee4b34ba23f37cb49c31719cd17df3b9b3ac0ac99d45f783ddd15784bef8e425"
     },
     {
       "path": "scripts/generate_finding_registry.py",
@@ -598,7 +598,7 @@
     },
     {
       "path": "src/execution/interface.jl",
-      "sha256": "d85c8d268a0e3620fcfcfc6b5a563652b729932a8c1bd8f7fd85d6653b0a0625"
+      "sha256": "d3c62674c17e31ac49fdcdc2c75c9ab783789e57e2d951bfda9a9da5c06ca392"
     },
     {
       "path": "src/infeasibility/preflight.jl",
@@ -1170,7 +1170,7 @@
     },
     {
       "path": "test/execution_interface_tests.jl",
-      "sha256": "dab410eb069159a4f6d8335f6a37d12114dce052f9f82d8d5770c291bbbcb179"
+      "sha256": "73dd86fe14791688223d58dee4e29c318f0c72c4bc3ed23e7f78cd915671d348"
     },
     {
       "path": "test/fixtures/delta_wye_secondary_leakage.json",
@@ -1546,7 +1546,7 @@
     },
     {
       "path": "test/mcp_execution_tests.jl",
-      "sha256": "d7315805f80efedf4f09238f702261cbe62ac5bc0f448b0390c7b36eb4cef284"
+      "sha256": "dd7653b0b1792278783185869f60614093e0f6ffbb90ad62ad78e3ea7522ef0f"
     },
     {
       "path": "test/neutral_only_bus_graph_tests.jl",
