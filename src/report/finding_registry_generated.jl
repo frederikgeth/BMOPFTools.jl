@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "39d102e454f7898b0349ba083ce2c552a7e403c9db677b3ee311b6eb28f6842d"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "6a10aadf4893f6e065f3b348c225ab5f599acc77312b036feaed1df3e7371dee"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3241,6 +3241,42 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
         meaning="The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.WITNESS_INFEASIBLE" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="From [`assess_opf_global_optimality`](@ref): the witness point violates a row by more than the feasibility tolerance, measured as the violation divided by the row's gradient norm at the point (scale-invariant). It gives no upper bound; the lower bound stays available. The detail names the worst row.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.GLOBAL.WITNESS_UNCHECKED" => (
+        severity="WARNING",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.GLOBAL.BRACKET_OPEN" => (
+        severity="INFO",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The gap between the lower bound and the witness's objective exceeds the tolerance: global optimality of the witness is not established. Expected where the reduced Lagrangian has negative curvature or the witness is a poorer local optimum.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.GLOBAL.CROSSED_BOUNDS" => (
+        severity="ERROR",
+        namespace="GLOBAL",
+        catalogue_section="GLOBAL",
+        section_title="global lower bounds",
+        meaning="The witness's objective lies below the lower bound by more than the tolerance. For one model both cannot hold, so the model changed between them or a step is inconsistent; the bracket status is `indeterminate`. With a loose feasibility tolerance an infeasible witness can cause it.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

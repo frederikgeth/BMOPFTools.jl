@@ -112,6 +112,37 @@ at no cost. Add the limits the equipment really has.
     together with the candidate's violation, and use
     [`profile_solution`](@ref) on the result.
 
+## Closing the bracket
+
+[`assess_opf_global_optimality`](@ref) adds an upper bound from a witness
+point and reports the bracket:
+
+```julia
+br = assess_opf_global_optimality(ctx)                  # witness: the candidate
+br.status                     # :closed, :open, :inapplicable or :indeterminate
+br.lower_bound, br.upper_bound, br.gap, br.tolerance
+br.witness["max_normalized_violation"]
+optimality_bracket_to_dict(br)
+
+# A repaired or reconstructed point, by variable or variable name:
+br = assess_opf_global_optimality(ctx; witness=Dict("vr_b3_1" => 1.02))
+```
+
+Every stored row and the objective are evaluated at the witness **exactly**:
+a Float64 point and Float64 coefficients are rational numbers. Each violation
+is divided by the row's gradient norm at the point, which gives a
+scale-invariant, first-order distance to the row's surface. The ``\epsilon x
+\ge \epsilon`` example then has normalized violation 1 at ``x = 0``,
+whatever ``\epsilon`` is. The witness gives an upper bound only when every
+normalized violation is at most `feasibility_tolerance` (`1e-8` by default).
+The bracket is `:closed` when the gap is within
+`max(gap_atol, gap_rtol·|upper|)`.
+
+A floating-point point satisfies equalities only to rounding, so the witness
+is feasible to the tolerance and not exactly. `:closed` therefore says:
+within the tolerances, no feasible operating point is cheaper than this one.
+That is strong evidence of global optimality, not a verified certificate.
+
 ### Rigor
 
 `rigor = :rounding_aware`. The derivation is exact for the stored
@@ -149,5 +180,9 @@ dominate the most negative direction.
 | `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | The witness violates a row beyond the feasibility tolerance. |
+| `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
+| `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
+| `E.GLOBAL.CROSSED_BOUNDS` | The witness's objective is below the lower bound beyond the tolerance. |
 
 See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds).

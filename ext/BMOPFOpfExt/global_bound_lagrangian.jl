@@ -242,41 +242,53 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     r > 0 && (Z[J, :] .= -T)
     absZ = abs.(Z)
     Zg = Z' * g
-    nZg = LinearAlgebra.norm(abs.(Zg) + absZ' * gerr + _gamma(n + 1) * (absZ' * abs.(g))) *
-          (1 + _gamma(k + 1))
+    # Componentwise bound on |Zᵀg| (exact) from the computed value.
+    zgb = (abs.(Zg) + absZ' * gerr + _gamma(n + 1) * (absZ' * abs.(g))) .* (1 + _gamma(k + 1))
+    nZg = LinearAlgebra.norm(zgb) * (1 + _gamma(k + 1))
     HZ = H * Z
     M = Z' * HZ
     M = (M + M') / 2
     absH = abs.(H)
     # λ_min(exact ZᵀHZ) ≥ λ_min(computed) − ‖rounding of M‖ − eigensolver error.
     Merr = absZ' * ((Herr + _gamma(nnzrow + n + 2) * absH) * absZ)
+    # Structurally decoupled blocks of M: wᵀMw is the sum of the blocks'
+    # forms, so each block gets its own curvature and radius. Two coordinates
+    # are coupled if the computed entry or its rounding bound is nonzero
+    # (Merr carries the structural pattern of |Z|ᵀ|H||Z|), so a coupling
+    # cannot hide behind an exact cancellation.
+    blocks = _gb_blocks(M, Merr)
     λc = 0.0
-    if k > 0
-        ev = LinearAlgebra.eigen(LinearAlgebra.Symmetric(M), 1:1)
-        λc = ev.values[1]
-        if λc < 0
-            # Where the negative curvature lives: largest entries of Z v.
-            dirv = Z * ev.vectors[:, 1]
-            top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
-            diag["negative_curvature_direction"] =
-                [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j])
-                 for j in top]
-        end
+    reduced = 0.0
+    εmax = 0.0
+    worst = (Inf, Int[], Float64[])
+    for c in blocks
+        Mc = LinearAlgebra.Symmetric(M[c, c])
+        ev = LinearAlgebra.eigen(Mc, 1:1)
+        λb = ev.values[1]
+        εb = LinearAlgebra.norm(Merr[c, c]) + 10 * length(c) * eps() * LinearAlgebra.opnorm(M[c, c], 1)
+        λlo = λb - εb
+        Gb = LinearAlgebra.norm(zgb[c]) * (1 + _gamma(length(c) + 1))
+        Rb = LinearAlgebra.norm(ρw[c]) * (1 + _gamma(length(c) + 2))
+        # min over 0 ≤ t ≤ R_b of (−G t + ½ λ t²).
+        reduced += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
+        εmax = max(εmax, εb)
+        λb < worst[1] && (worst = (λb, c, ev.vectors[:, 1]))
     end
-    normM = k == 0 ? 0.0 : LinearAlgebra.opnorm(M, 1)
-    εM = LinearAlgebra.norm(Merr) + 10 * max(k, 1) * eps() * normM
-    λ = λc - εM
+    reduced *= 1 + _gamma(length(blocks) + 1)
+    k > 0 && (λc = worst[1])
+    if k > 0 && λc < 0
+        # Where the negative curvature lives: largest entries of Z v.
+        dirv = Z[:, worst[2]] * worst[3]
+        top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
+        diag["negative_curvature_direction"] =
+            [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j]) for j in top]
+    end
+    diag["curvature_blocks"] = length(blocks)
+    εM = εmax
     nHZ = LinearAlgebra.norm(abs.(HZ) + (Herr + _gamma(nnzrow + 1) * absH) * absZ) *
           (1 + _gamma(n * k + 1))
     nH = LinearAlgebra.norm(absH + Herr) * (1 + _gamma(SparseArrays.nnz(H) + 1))
 
-    # min over 0 ≤ t ≤ R_w of (−G t + ½ λ t²).
-    G = nZg
-    reduced = if λ > 0 && G / λ <= Rw
-        -G^2 / (2λ)
-    else
-        -G * Rw + 0.5 * λ * Rw^2
-    end
     # Loss from ẽ: |g_Jᵀẽ| + |wᵀZᵀHẽ| + ½|ẽᵀHẽ|, componentwise where cheaper.
     HJ = (absH + Herr)[:, J]
     t1 = LinearAlgebra.dot(abs.(g[J]) + gerr[J], u)
@@ -441,4 +453,22 @@ function _comparison(Tm)
         Mc[i, i] = d
     end
     return Mc
+end
+
+# Connected components of the coupling graph of M (k × k): i and j are
+# coupled when M[i, j] or Merr[i, j] is nonzero.
+function _gb_blocks(M, Merr)
+    k = size(M, 1)
+    parent = collect(1:k)
+    find(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
+    for j in 1:k, i in 1:j-1
+        (M[i, j] != 0 || Merr[i, j] != 0) || continue
+        a, b = find(i), find(j)
+        a != b && (parent[a] = b)
+    end
+    groups = Dict{Int,Vector{Int}}()
+    for i in 1:k
+        push!(get!(groups, find(i), Int[]), i)
+    end
+    return sort!(collect(values(groups)); by=first)
 end

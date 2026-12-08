@@ -926,6 +926,25 @@ data_path = "One JSON fixture per case. The engine reads it through parse_bmopf;
 shared = "Both sides read the case under the same reading of the data specification (line matrices in ohm per meter, phase-to-ground voltage limits, injection sign of the cost), so a misreading of the specification shared by the hand-written model and the engine would not show. The cap binds at the optimum of both cases (1030 V at b3; 245 V on phase 1 of b2); the radial case's g3 dispatch is interior and the four-wire case's g1 reactive power is interior."
 
 [[row.evidence.check]]
+id = "global-bracket-gurobi"
+test = "test/global_bound_bracket_tests.jl"
+testsets = [
+  "Global bracket: closed on the engine cases",
+  "Global bracket: witness check is exact and scale-invariant",
+]
+observable = "bracket of assess_opf_global_optimality (lower bound and the candidate's exactly evaluated objective) against the stored Gurobi global lower bound; normalized witness violations of hand-derived points"
+unit = "$/h"
+threshold = "lower bound not above the Gurobi bound plus 1e-6 relative (floor 1e-6 $/h), upper bound not below it minus the same; normalized violation ≥ 1 for the infeasible point of the ε·x ≥ ε example at ε = 1e-3 and 1e-12"
+fixtures = [
+  "test/data/global_optimality/radial3_vmax.json",
+  "test/data/global_optimality/fourwire2_vmax.json",
+]
+origin = "stored_external"
+claim = "agrees"
+execution = "ci"
+reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7 (stored in test/global_optimality_tests.jl)"
+
+[[row.evidence.check]]
 id = "global-optimality-gurobi"
 script = "scripts/global_optimality/certify_global_optimality.jl"
 observable = "gap between Gurobi's global lower bound on the hand-written OPF and the objective of the engine's point, re-solved as a power flow of the hand-written equations, with the voltage limits checked on that power flow"

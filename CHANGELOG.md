@@ -13,6 +13,10 @@ Initial General release candidate. Registration has not yet been requested.
   Large models use a sparse LU with a comparison-matrix inverse-norm bound
   (`dense_limit`, `max_basic_size`); `scripts/global_bound/benchmark_enwl.jl`
   benchmarks ENWL feeders outside CI.
+  `assess_opf_global_optimality(ctx; witness)` adds an upper bound from the
+  candidate or a supplied point, checked against every stored row in exact
+  arithmetic with scale-invariant violations, and reports an
+  `OpfOptimalityBracket` (`:closed`/`:open`).
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps

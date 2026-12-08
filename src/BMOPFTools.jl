@@ -2940,6 +2940,108 @@ function global_bound_to_dict(b::OpfGlobalBound)
 end
 
 """
+    OpfOptimalityBracket
+
+Result of [`assess_opf_global_optimality`](@ref): the lower bound of
+[`bound_opf_global_optimum`](@ref) and an upper bound from a witness point,
+with their gap.
+
+- `status` — `:closed` (both bounds finite, the witness feasible to the
+  tolerance, and `0 ≤ upper − lower ≤ tolerance` up to the tolerance),
+  `:open` (a lower bound exists but the bracket does not close),
+  `:inapplicable` or `:indeterminate` (as for the lower bound, or crossed
+  bounds).
+- `rigor` — `:rounding_aware`, as for the lower bound. The witness is checked
+  in exact arithmetic but only to a feasibility tolerance, since a
+  floating-point point does not satisfy equalities exactly. `:closed` is
+  therefore strong evidence of global optimality, not a certificate.
+- `lower_bound`, `upper_bound` — in objective units; `nothing` when not
+  available. The upper bound is the witness's objective, evaluated exactly and
+  rounded up, and is reported only for a witness feasible to the tolerance.
+- `gap`, `tolerance` — `upper − lower` (rounded up) and
+  `max(gap_atol, gap_rtol·|upper|)` (rounded down).
+- `witness` — kind (`"candidate"` or `"supplied"`), objective, largest
+  normalized violation and its row, and whether it is feasible to the
+  tolerance.
+- `bound` — the [`OpfGlobalBound`](@ref) used.
+- `findings` — `GLOBAL` Finding codes of the bracket, then of the bound.
+- `runtime` — seconds for the bound, the witness check and in total.
+"""
+struct OpfOptimalityBracket
+    status::Symbol
+    rigor::Symbol
+    lower_bound::Union{Float64,Nothing}
+    upper_bound::Union{Float64,Nothing}
+    gap::Union{Float64,Nothing}
+    tolerance::Union{Float64,Nothing}
+    witness::Dict{String,Any}
+    bound::OpfGlobalBound
+    findings::Vector{Finding}
+    runtime::Dict{String,Float64}
+end
+
+"""
+    assess_opf_global_optimality(ctx; witness=nothing,
+        feasibility_tolerance=1e-8, gap_atol=1e-6, gap_rtol=1e-6,
+        kwargs...) -> OpfOptimalityBracket
+
+Bracket the global optimum of a solved OPF: the lower bound of
+[`bound_opf_global_optimum`](@ref) (`kwargs` are passed to it) and an upper
+bound from a witness point. No extra optimization solve is made.
+
+The witness is the solver's candidate (`witness=nothing`) or a point you
+supply: a vector over `JuMP.all_variables(opf_model(ctx))`, or a dictionary
+from variables (or their names) to values, with unnamed variables taken from
+the candidate. A repaired point, or the point of a power flow at the
+candidate's dispatch mapped onto the model's variables, can be supplied this
+way.
+
+Every stored row and the objective are evaluated at the witness in exact
+rational arithmetic. A violation is divided by the norm of the row's gradient
+there, a first-order distance to the row's surface in model coordinates, so a
+row scaled by a tiny factor cannot hide a violation. The witness gives an
+upper bound only when every normalized violation is at most
+`feasibility_tolerance` and every row could be evaluated (nonlinear and other
+refused content cannot).
+
+# Status
+`:closed` when the bracket's gap is within `max(gap_atol, gap_rtol·|upper|)`:
+no feasible point is better than the witness by more than the tolerance,
+provided the witness is feasible (it is, to the tolerance). `:open`
+otherwise, with the lower bound still valid. Upper bounds below lower bounds by
+more than the tolerance raise `E.GLOBAL.CROSSED_BOUNDS` and the status
+`:indeterminate`.
+
+Implemented in the `BMOPFOpfExt` extension.
+"""
+function assess_opf_global_optimality end
+
+"""
+    optimality_bracket_to_dict(b::OpfOptimalityBracket) -> Dict{String,Any}
+
+JSON-ready dictionary of an [`OpfOptimalityBracket`](@ref), with the lower
+bound's dictionary under `"bound"`. Unavailable numbers are `nothing` (JSON
+`null`).
+"""
+function optimality_bracket_to_dict(b::OpfOptimalityBracket)
+    return Dict{String,Any}(
+        "status" => string(b.status),
+        "rigor" => string(b.rigor),
+        "lower_bound" => b.lower_bound,
+        "upper_bound" => b.upper_bound,
+        "gap" => b.gap,
+        "tolerance" => b.tolerance,
+        "witness" => copy(b.witness),
+        "bound" => global_bound_to_dict(b.bound),
+        "findings" => [Dict{String,Any}("code" => f.code,
+                                        "severity" => string(f.severity),
+                                        "message" => f.message,
+                                        "detail" => f.detail) for f in b.findings],
+        "runtime" => copy(b.runtime),
+    )
+end
+
+"""
     OpfObjectiveTerm(name, expr; weight=1.0, units=:dimensionless, purpose="")
 
 One named, weighted contribution to a composed OPF objective.
@@ -3448,6 +3550,7 @@ export register_opf_objective_term!, opf_primal, opf_constraint_value
 export opf_constraint_slack, opf_dual, opf_objective_value
 export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
 export OpfGlobalBound, bound_opf_global_optimum, global_bound_to_dict
+export OpfOptimalityBracket, assess_opf_global_optimality, optimality_bracket_to_dict
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
 export register_opf_differentiability_annotation!
 export opf_differentiability_annotations

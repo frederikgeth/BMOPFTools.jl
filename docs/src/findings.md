@@ -653,8 +653,9 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 
 These findings do **not** come from [`analyze`](@ref). They are produced by
 [`bound_opf_global_optimum`](@ref), which bounds the global optimum of a
-solved OPF from the local solution and its multipliers, and they travel in the
-result's `findings`.
+solved OPF from the local solution and its multipliers, and by
+[`assess_opf_global_optimality`](@ref), which adds an upper bound from a
+witness point; they travel in the results' `findings`.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
@@ -665,6 +666,10 @@ result's `findings`.
 | `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers. It is valid but usually loose. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The bound stays valid and loses tightness; this is expected where the problem is genuinely nonconvex. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. A lower bound is valid for any multipliers, but those of an unconverged point usually give a loose one. |
+| `W.GLOBAL.WITNESS_INFEASIBLE` | W | From [`assess_opf_global_optimality`](@ref): the witness point violates a row by more than the feasibility tolerance, measured as the violation divided by the row's gradient norm at the point (scale-invariant). It gives no upper bound; the lower bound stays available. The detail names the worst row. |
+| `W.GLOBAL.WITNESS_UNCHECKED` | W | The model has content the witness check cannot evaluate exactly (nonlinear rows and other refused content), so the witness gives no upper bound. |
+| `I.GLOBAL.BRACKET_OPEN` | I | The gap between the lower bound and the witness's objective exceeds the tolerance: global optimality of the witness is not established. Expected where the reduced Lagrangian has negative curvature or the witness is a poorer local optimum. |
+| `E.GLOBAL.CROSSED_BOUNDS` | E | The witness's objective lies below the lower bound by more than the tolerance. For one model both cannot hold, so the model changed between them or a step is inconsistent; the bracket status is `indeterminate`. With a loose feasibility tolerance an infeasible witness can cause it. |
 
 ## CONTRACT — executable scientific contracts
 

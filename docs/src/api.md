@@ -28,7 +28,7 @@ adds conversion and preparation with an external dataset.
 | Bind parameters, supply coefficients, re-solve | [`bind_opf_parameter!`](@ref), [`OpfCoefficientProvider`](@ref), [`resolve_opf!`](@ref) | [Repeated solves, parameters and coefficient providers](repeated_solves.md) |
 | Compute a local solution sensitivity | [`opf_differentiability_report`](@ref), [`opf_kkt_diagnostic`](@ref) | [Sensitivities with DiffOpt](diffopt_sensitivities.md) |
 | Price power at a device or terminal pair | [`opf_marginal_prices`](@ref), [`OpfMarginalPriceReport`](@ref) | [Marginal prices](marginal_prices.md) |
-| Bound the global optimum of a local solution | [`bound_opf_global_optimum`](@ref), [`OpfGlobalBound`](@ref) | [Global lower bounds](global_bounds.md) |
+| Bound the global optimum of a local solution | [`bound_opf_global_optimum`](@ref), [`assess_opf_global_optimality`](@ref) | [Global lower bounds](global_bounds.md) |
 | Inspect / profile a result | [`profile_solution`](@ref), [`render_solution`](@ref), [`diagnose_infeasibility`](@ref) | [OPF result dictionary](results.md) |
 | Reduce a network | [`simplify_network`](@ref), [`kron_reduce_neutrals`](@ref), [`opti_kron_reduction`](@ref) + [`kron_reduce_buses`](@ref) | [Network reduction](network_reduction.md) |
 | Export | [`write_bmopf`](@ref), [`write_result`](@ref), [`to_pmd`](@ref), [`to_dss`](@ref) | [Conversion guide](conversion.md) |
@@ -294,6 +294,9 @@ OpfPortPrice
 bound_opf_global_optimum
 OpfGlobalBound
 global_bound_to_dict
+assess_opf_global_optimality
+OpfOptimalityBracket
+optimality_bracket_to_dict
 register_opf_regularization!
 opf_regularizations
 register_opf_differentiability_annotation!
