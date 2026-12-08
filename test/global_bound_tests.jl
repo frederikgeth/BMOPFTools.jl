@@ -356,6 +356,25 @@ end
           any(startswith("cig_g3") ∘ string, f.detail["variables"])
 end
 
+@testset "Global bound: impossible row bounds prove infeasibility" begin
+    # A row `q ≤ −Inf` admits no point: −Inf on an upper side is not an absent
+    # side. The model is proved infeasible before any solve is needed.
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, q, base_name = "q_impossible")
+        add_constraint(mm, ScalarConstraint(1.0 * q, MOI.LessThan(-Inf)))
+    end
+    ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer,
+                          model_hook! = hook!)
+    enforce_kcl!(ctx)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    @test b.status == :infeasible
+    @test b.lower_bound === nothing
+    f = only(x for x in b.findings if x.code == "E.GLOBAL.PROVEN_INFEASIBLE")
+    @test f.detail["kind"] == "impossible_bounds"
+    @test length(f.detail["rows"]) == 1
+end
+
 @testset "Global bound: finalized context required" begin
     ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx)
