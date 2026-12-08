@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "c217a92a979bf1ea60cd3be26b06057d2b62c4434c09e2418f5c7bd538d2ce37"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "a7385cc794805e947238cc22c65f68c37c7b550a18a1d46fa1adfb8eff85c6fd"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3195,7 +3195,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason.",
+        meaning="No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, a stored coefficient that is not finite or that cannot be read without rounding, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
