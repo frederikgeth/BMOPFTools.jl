@@ -22,6 +22,17 @@ Initial General release candidate. Registration has not yet been requested.
   operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
   masters whose power split the DC network leaves open. Code that matched the
   two retired codes must match the new ones.
+- `analyze` scales linearly with network size. Whole-network indices
+  (terminal roles, connection records, source phase relations, the
+  downstream-load graph) were rebuilt once per transformer, winding or zone.
+  They are now built once per run in a task-local memo that `analyze` opens.
+  Per-zone and per-island rescans in the earthing-zone, diversity,
+  unloaded-phase and feeder-reach checks are now single passes. Findings and
+  results are unchanged. On the 22k-bus, 7.8k-transformer Texas7k substation,
+  `analyze` takes 18 s instead of 18 min. `test/profiler_scaling_tests.jl`
+  guards the per-pass allocation growth, and `scripts/bench/profile_scaling.jl`
+  times cases and compares output hashes between runs.
+
 - IBR Volt-Watt inputs (#524): the integrity check reports a device whose
   active Volt-Watt law selects a base it does not declare (`s_max` for
   `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;

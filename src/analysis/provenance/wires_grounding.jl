@@ -625,13 +625,24 @@ function _neutral_branch_buses(net)
 end
 
 function _branch_wire_description(net,ids;carried=nothing)
-    busset=Set(ids); sizes=Set{Int}(); malformed=false
+    busset=Set(ids); branches=Any[]; malformed=false
     for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
         if !(c isa AbstractDict)
             malformed=true; continue
         end
         kind=="switch" && get(c,"open_switch",false) && continue
         get(c,"bus_from",nothing) in busset && get(c,"bus_to",nothing) in busset || continue
+        push!(branches,c)
+    end
+    _wire_description(net,ids,branches,malformed;carried)
+end
+
+# Describe the closed branches with both ends in `ids`. `malformed` is true when
+# any line or switch in the case is not an object, which makes every
+# description indeterminate.
+function _wire_description(net,ids,branches,malformed;carried=nothing)
+    sizes=Set{Int}()
+    for c in branches
         f=get(c,"terminal_map_from",nothing); t=get(c,"terminal_map_to",nothing)
         if !_index_strings(f) || !_index_strings(t) || isempty(f) || length(f)!=length(t)
             malformed=true
@@ -660,8 +671,37 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
     roles=_index_roles(net)
     neutral_labels=roles===nothing ? Set{String}() : roles.neutral
     unassessed=_unassessed_earthing_terminals(net)
-    for isl in _galvanic_islands(net)
-        islset=Set(isl)
+    # Bucket sources, transformer endpoints, branches and unassessed terminals
+    # by island once (islands partition the buses), keeping each collection's
+    # iteration order, instead of rescanning the case for every island.
+    islands=_galvanic_islands(net)
+    island_of=Dict{String,Int}(b=>k for (k,isl) in enumerate(islands) for b in isl)
+    island(b)=b isa AbstractString ? get(island_of,b,0) : 0
+    sources_in=[Any[] for _ in islands]
+    for (_,vs) in get(net,"voltage_source",Dict())
+        k=island(get(vs,"bus",nothing)); k>0 && push!(sources_in[k],vs)
+    end
+    endpoints_in=[Tuple{String,Any}[] for _ in islands]
+    for record in _connection_records(net)
+        record.kind=="transformer" || continue
+        for e in _connection_endpoints(record)
+            k=island(e.bus); k>0 && push!(endpoints_in[k],(e.bus,e.map))
+        end
+    end
+    branches_in=[Any[] for _ in islands]; malformed_branch=false
+    for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
+        if !(c isa AbstractDict)
+            malformed_branch=true; continue
+        end
+        kind=="switch" && get(c,"open_switch",false) && continue
+        k=island(get(c,"bus_from",nothing))
+        k>0 && island(get(c,"bus_to",nothing))==k && push!(branches_in[k],c)
+    end
+    unassessed_in=[Tuple{String,String}[] for _ in islands]
+    for (b,t) in sort!(collect(unassessed))
+        k=island(b); k>0 && push!(unassessed_in[k],(b,t))
+    end
+    for (k,isl) in enumerate(islands)
         known=filter(isfinite,[Float64(get(vmap,b,NaN)) for b in isl])
         vnom=isempty(known) ? NaN : maximum(known)
         stars=Tuple{String,String}[]; infeed_buses=Set{String}()
@@ -669,8 +709,8 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
         # phase-to-reference voltage: an ideal source referenced to ground by
         # construction, whatever the bus neutral does.
         ground_referenced_sources=String[]
-        for (_,vs) in get(net,"voltage_source",Dict())
-            b=get(vs,"bus",nothing); b in islset || continue
+        for vs in sources_in[k]
+            b=get(vs,"bus",nothing)
             push!(infeed_buses,b)
             tm=get(vs,"terminal_map",String[])
             for t in tm
@@ -679,15 +719,11 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
             _index_strings(tm) && !isempty(tm) && roles!==nothing &&
                 all(t -> t in roles.phase,tm) && push!(ground_referenced_sources,b)
         end
-        for record in _connection_records(net)
-            record.kind=="transformer" || continue
-            for e in _connection_endpoints(record)
-                e.bus in islset || continue
-                _index_strings(e.map) || continue
-                for t in e.map
-                    t in neutral_labels || continue
-                    push!(stars,(e.bus,t)); push!(infeed_buses,e.bus)
-                end
+        for (bus,map) in endpoints_in[k]
+            _index_strings(map) || continue
+            for t in map
+                t in neutral_labels || continue
+                push!(stars,(bus,t)); push!(infeed_buses,bus)
             end
         end
         unique!(stars)
@@ -699,7 +735,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
              isfinite(star_R) ? "impedance" : "none"
         n_down=count(b -> haskey(neutral_earth,b) && !(b in infeed_buses),isl)
         nc=count(in(carried),isl)
-        wires=_branch_wire_description(net,isl;carried)
+        wires=_wire_description(net,isl,branches_in[k],malformed_branch;carried)
         tag=kind=="indeterminate" ? "earthing indeterminate (infeed grounding unassessed)" :
             n_down>0 ? "multi-earthed neutral; protective-earthing system indeterminate" :
             kind=="perfect" ? "grounded infeed reference; protective-earthing system indeterminate" :
@@ -710,7 +746,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
             "star_R_ohm"=>star_R,"n_downstream_earths"=>n_down,"tag"=>tag,
             "status"=>uncertain || roles===nothing ? "indeterminate" : "assessed","protective_system_status"=>"indeterminate",
             "unassessed_earthing_terminals"=>[Dict("bus"=>b,"terminal"=>t)
-                for (b,t) in sort!(collect(unassessed)) if b in islset],
+                for (b,t) in unassessed_in[k]],
             "knowledge_ids"=>["PSK-000002"],
             "n_buses_with_neutral_conductor"=>nc,
             "star_points"=>vcat([Dict{String,Any}("bus"=>b,"terminal"=>t,

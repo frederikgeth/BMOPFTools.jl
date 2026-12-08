@@ -1,0 +1,125 @@
+# Scaling guard for the profiler passes.
+#
+# The large draft cases (SAPN, Texas7k) showed analysis cost growing with
+# transformers × network size: whole-network indices were rebuilt per
+# transformer. This test doubles a synthetic feeder (every component count
+# doubles) and compares the bytes each pass allocates. Allocation is used
+# instead of wall time because it is deterministic enough for CI.
+#
+# A pass whose work is linear in the network allocates about twice as much on
+# the doubled case. LINEAR_DOUBLING_ALLOC_BOUND leaves room above 2.0 for
+# n log n sorting and dictionary growth; a pass that is quadratic in network
+# size measures 3 or more at these sizes (n = 200 transformers, ~1000 buses).
+
+include("synthetic_feeder.jl")
+
+const LINEAR_DOUBLING_ALLOC_BOUND = 2.5
+const SCALING_BASE_TRANSFORMERS = 200
+
+# Passes still known to be superlinear. Each entry is a `@test_broken`; when a
+# fix makes the pass linear the broken test errors as an unexpected pass, and
+# the entry must be removed here. See plans/profiler_scalability.md.
+const KNOWN_SUPERLINEAR_PASSES = Set{String}()
+
+function _profiler_pass_allocations(net)
+    working = BMOPFTools._with_materialized_roles(net)
+    findings = BMOPFTools.Finding[]
+    config = BMOPFTools._DEFAULT_CONFIG
+    levels = BMOPFTools.voltage_level_analysis(working, BMOPFTools.Finding[])
+    passes = [
+        "inventory" => () -> BMOPFTools.inventory_analysis(working, findings),
+        "voltage_levels" => () -> BMOPFTools.voltage_level_analysis(working, findings),
+        "connectivity" => () -> BMOPFTools.connectivity_analysis(working, findings;
+            voltage_levels=levels, config=config),
+        "diversity" => () -> BMOPFTools.diversity_analysis(working, findings),
+        "operational" => () -> BMOPFTools.operational_analysis(working, findings; config=config),
+        "load_models" => () -> BMOPFTools.load_model_analysis(working, findings),
+        "provenance" => () -> BMOPFTools.provenance_analysis(working, findings; config=config),
+        "preflight" => () -> BMOPFTools.infeasibility_preflight(working, findings),
+        "schema" => () -> BMOPFTools.schema_check(working, findings),
+        "domain_rules" => () -> BMOPFTools.domain_rules_check(working, findings;
+            thresholds=BMOPFTools._domain_thresholds(config)),
+        "integrity" => () -> BMOPFTools.integrity_check(working, findings),
+        "spec" => () -> BMOPFTools.spec_conformance_check(working, findings),
+        "analyze" => () -> analyze(net),
+    ]
+    # Each pass runs under its own analysis memo, as it would inside `analyze`.
+    run(f) = BMOPFTools._with_analysis_memo(f)
+    Dict(name => (run(f); @allocated run(f)) for (name, f) in passes)
+end
+
+@testset "Profiler pass allocation scales linearly" begin
+    small = BMOPFTools._normalize_bmopf!(synthetic_feeder(SCALING_BASE_TRANSFORMERS))
+    large = BMOPFTools._normalize_bmopf!(synthetic_feeder(2 * SCALING_BASE_TRANSFORMERS))
+    @test length(large["bus"]) == 2 * length(small["bus"]) - 1
+    a = _profiler_pass_allocations(small)
+    b = _profiler_pass_allocations(large)
+    for name in sort!(collect(keys(a)))
+        ratio = b[name] / max(a[name], 1)
+        if name in KNOWN_SUPERLINEAR_PASSES
+            @test_broken ratio <= LINEAR_DOUBLING_ALLOC_BOUND
+        else
+            @test ratio <= LINEAR_DOUBLING_ALLOC_BOUND
+        end
+    end
+end
+
+@testset "Analysis memo scope" begin
+    calls = Ref(0)
+    count_call() = (calls[] += 1; [calls[]])
+    a = Dict{String,Any}("bus" => Dict{String,Any}())
+    b = Dict{String,Any}("bus" => Dict{String,Any}())
+    # Outside a run every call recomputes.
+    BMOPFTools._memoized(count_call, :probe, a)
+    BMOPFTools._memoized(count_call, :probe, a)
+    @test calls[] == 2
+    calls[] = 0
+    BMOPFTools._with_analysis_memo() do
+        first_a = BMOPFTools._memoized(count_call, :probe, a)
+        @test BMOPFTools._memoized(count_call, :probe, a) === first_a
+        # A different dict, even an equal one, is a separate entry.
+        @test BMOPFTools._memoized(count_call, :probe, b) !== first_a
+        # A nested run shares the outer memo.
+        BMOPFTools._with_analysis_memo() do
+            @test BMOPFTools._memoized(count_call, :probe, a) === first_a
+        end
+    end
+    @test calls[] == 2
+    # The memo closes with the run.
+    @test !haskey(task_local_storage(), BMOPFTools._ANALYSIS_MEMO_KEY)
+end
+
+@testset "Downstream load defers a malformed load to its transformer" begin
+    net = BMOPFTools._normalize_bmopf!(synthetic_feeder(3; delta_wye_every=100))
+    net["load"]["ld1_1"]["p_nom"] = ["not a number"]
+    working = BMOPFTools._with_materialized_roles(net)
+    BMOPFTools._with_analysis_memo() do
+        # Transformer sp2 feeds lateral 2 only: the bad load on lateral 1 is not counted.
+        s, parallel = BMOPFTools._downstream_load(working, "sp2", ["mv2"], ["lv2_0"])
+        @test !parallel
+        @test s ≈ 4 * hypot(2000.0, 500.0) rtol=RTOL_IDENTITY
+        # Transformer sp1 feeds the bad load: the conversion error surfaces as before.
+        @test_throws MethodError BMOPFTools._downstream_load(working, "sp1", ["mv1"], ["lv1_0"])
+    end
+end
+
+@testset "Downstream load with a parallel path covers the whole component" begin
+    # Three single-phase laterals of four 2000 W + 500 var loads each. A tie
+    # from lateral 2 back to the backbone gives transformer sp2 a parallel
+    # path, so everything except its from bus (mv2, which has no load) counts.
+    net = BMOPFTools._normalize_bmopf!(synthetic_feeder(3; delta_wye_every=100))
+    net["line"]["tie"] = Dict{String,Any}("bus_from" => "lv2_3", "bus_to" => "mv3",
+        "length" => 10.0, "linecode" => "lv2", "terminal_map_from" => ["1", "4"],
+        "terminal_map_to" => ["1", "4"])
+    working = BMOPFTools._with_materialized_roles(net)
+    per_load = hypot(2000.0, 500.0)
+    BMOPFTools._with_analysis_memo() do
+        s, parallel = BMOPFTools._downstream_load(working, "sp2", ["mv2"], ["lv2_0"])
+        @test parallel
+        @test s ≈ 12 * per_load rtol=RTOL_IDENTITY
+        # A transformer without a parallel path still sees only its lateral.
+        s1, parallel1 = BMOPFTools._downstream_load(working, "sp1", ["mv1"], ["lv1_0"])
+        @test !parallel1
+        @test s1 ≈ 4 * per_load rtol=RTOL_IDENTITY
+    end
+end
