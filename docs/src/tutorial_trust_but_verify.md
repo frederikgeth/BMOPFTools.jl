@@ -2,6 +2,8 @@
 
 For an additional check by re-solving a pinned dispatch, continue to
 [Solution projection and power-flow comparison](solution_projection.md).
+Whether the optimum is **global**, not just correct, is the subject of the
+sequel [Is the local optimum global?](tutorial_global_bounds.md).
 
 *What a solver's status guarantees — and what it does not.*
 

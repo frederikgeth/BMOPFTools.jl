@@ -193,6 +193,7 @@ makedocs(
         ],
         "Verify & diagnose results" => [
             "Trust but verify: one solved case" => "tutorial_trust_but_verify.md",
+            "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
             "OPF result dictionary" => "results.md",
             "Infeasibility diagnosis tutorial" => "tutorial_infeasibility.md",

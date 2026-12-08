@@ -1,232 +1,286 @@
 # [Global lower bounds](@id global-bounds)
 
 !!! warning "Experimental, not exported"
-    These functions are held out of the public API (issue #590 review). The
-    default lower bound is a numerical **estimate** (`rigor = :estimate`): the
-    derivation is valid in exact arithmetic, but the Float64 evaluation is not
-    a verified enclosure. `method = :verified` gives a verified bound on small
-    models (exact rational arithmetic, see below). Reach the functions as
-    `BMOPFTools.name`.
+    These functions are held out of the public API until the feasible upper
+    bound is verified too. The default lower bound is a numerical **estimate**
+    (`rigor = :estimate`). `method = :verified` gives a lower bound **proved**
+    in exact arithmetic for small models (`rigor = :verified`). Reach the
+    functions as `BMOPFTools.name`. A worked example is in the tutorial
+    [Is the local optimum global?](tutorial_global_bounds.md).
 
-## How good is the local optimum?
+## The question
 
-Ipopt returns a *local* optimum of the nonconvex OPF. Nothing in its status
-says whether a different feasible operating point is cheaper.
-[`BMOPFTools.bound_opf_global_optimum`](@ref) estimates that with a number: a
-lower bound on the objective of **every** feasible point, computed from the
-solver's own point and multipliers, with no extra optimization solve. When
-the estimate meets the candidate's objective, it is evidence that no feasible
-point does much better than the candidate's objective.
+A nonlinear solver such as Ipopt returns a *local* optimum of the nonconvex
+multiconductor OPF. Its `LOCALLY_SOLVED` status reports that approximate
+first-order conditions hold at its tolerances; it says nothing about whether a
+different feasible operating point is cheaper. AC OPF problems can have
+several local optima ([ref. 36](references.md#refs)), so the question is real.
 
-**Prerequisites:** [Optimal power flow](opf.md) and the staged API in
-[Extending the OPF model](differentiable_extensions.md).
+This page describes how BMOPFTools turns **one local solve** into evidence
+about the **global** optimum, without solving a relaxation or running a global
+solver:
 
-## Usage
+- a **lower bound** on the objective of every feasible point, from the local
+  solution and its multipliers (weak duality);
+- an **upper bound** from a point that is checked to be feasible;
+- the **bracket** between them. When it closes, the point is globally optimal
+  to the bracket's tolerance.
 
-```julia
-using BMOPFTools, JuMP, Ipopt
+## Background and positioning
 
-ctx = build_opf_model(net)
-optimize_opf!(ctx)
-b = BMOPFTools.bound_opf_global_optimum(ctx)
+The underlying ideas are established; what is specific here is where they are
+applied and how strictly.
 
-b.status                  # :bounded, :inapplicable or :indeterminate
-b.rigor                   # :estimate (or :verified with method=:verified)
-b.lower_bound             # objective units (currency/h for the default cost)
-b.candidate_objective     # the solver's point, recomputed from the model
-b.candidate_gap           # candidate_objective − lower_bound
-b.min_reduced_eigenvalue  # ≥ 0 (to rounding) ⇒ the bound is expected tight
-b.findings                # GLOBAL Finding codes
-BMOPFTools.global_bound_to_dict(b)   # JSON-ready; unavailable numbers are `nothing`
-```
+**Global optimality of OPF.** Convex relaxations, semidefinite (SDP) ones
+first, give global lower bounds and are exact under conditions on the network
+and the limits ([ref. 35](references.md#refs), [ref. 37](references.md#refs)).
+Solving them is far slower than a local solve.
 
-The model must still be live: call the bound after the solve on the staged
-context. The result dictionary of [`solve_opf`](@ref) does not keep the JuMP
-model.
+**Using the local multipliers.** Molzahn, Lesieutre and DeMarco
+([ref. 30](references.md#refs)) proposed a sufficient condition for global
+optimality of a candidate from a local OPF solver: build a matrix from the
+solver's Lagrange multipliers and test it with the Karush–Kuhn–Tucker (KKT)
+conditions of the SDP relaxation (positive semidefiniteness and
+complementarity). MATPOWER implements it as `testGlobalOpt`
+([ref. 49](references.md#refs)). Barzegar, Molzahn and Su
+([ref. 32](references.md#refs)) turn local multipliers into a quantitative
+bound by fixing many of them in a chordal SDP dual and re-optimizing the rest.
+Xu et al. ([ref. 33](references.md#refs)) start from a candidate and search
+for a certificate through a hierarchy of linear programs. Qiu, Tanneau and
+Van Hentenryck ([ref. 34](references.md#refs)) repair a predicted SDP dual by
+a minimum-eigenvalue shift, so that it remains a valid bound. The negative
+curvature of the multipliers is handled the same way here.
 
-## What the bound is
+**Safe and rigorous bounds.** Neumaier and Shcherbina
+([ref. 38](references.md#refs)) showed that any approximate dual solution of a
+linear program gives a rigorous bound once box bounds on the variables cover
+the dual's infeasibility. Jansson, Chaykin and Keil
+([ref. 39](references.md#refs)) extended this to semidefinite programs, using a
+priori bounds on the primal variables to pay for negative eigenvalues of the
+dual slack. The curvature penalty here, an eigenvalue times a squared radius,
+is the same mechanism. Rump ([ref. 42](references.md#refs)) gives verified
+tests of positive definiteness, and Higham ([ref. 43](references.md#refs))
+gives the floating-point error analysis behind the allowances.
 
-For a minimization and multipliers ``y`` with the sign JuMP uses (nonnegative
-on a lower side, nonpositive on an upper side, free on an equality), every
-feasible point ``x`` satisfies
+**Bounds on variables.** The radius comes from a box that holds for every
+feasible point. Deriving it from the constraints is feasibility-based bounds
+tightening, or interval constraint propagation ([ref. 44](references.md#refs)).
+Interval branch-and-bound combined with convex relaxations gives rigorous
+global solutions of quadratic problems ([ref. 46](references.md#refs)), a
+comparator for the verified path.
+
+**Feasible points.** Proving that a feasible point exists near an approximate
+iterate, despite active bounds, is a problem of its own
+([ref. 45](references.md#refs)). It is the open half of the bracket here.
+
+**What is specific here.** The bound is computed on the **stamped**
+explicit-neutral current-voltage OPF, the model the engine actually solves,
+with four properties:
+
+- the affine circuit equations (Ohm's and Kirchhoff's laws) are kept exactly
+  as an affine subspace instead of being dualized;
+- the box is derived from the **stored** rows, including an implication for
+  device coil currents;
+- weakly bounded coordinates (neutrals, earth currents, unrated generators)
+  are handled explicitly;
+- an exact reference path proves the bound for small models.
+
+## The lower bound
+
+### Weak duality
+
+Write the OPF as a quadratically constrained program: minimize ``f(x)``
+subject to ``\ell_i \le g_i(x) \le u_i``, with ``f`` and every ``g_i``
+quadratic. For multipliers ``y_i`` with the sign JuMP uses (nonnegative on a
+lower side, nonpositive on an upper side, free on an equality) and the side
+``b_i`` that sign selects, every feasible point satisfies
 
 ```math
-f(x) \;\ge\; L(x) = f(x) - \sum_i y_i\,\bigl(g_i(x) - b_i\bigr).
+f(x) \;\ge\; L(x) \;=\; f(x) - \sum_i y_i\,\bigl(g_i(x) - b_i\bigr),
 ```
 
-This is weak duality, and it holds for **any** sign-valid ``y``: the solver's
-duals only make it tight. The OPF is a quadratically constrained program, so
-``L`` is a quadratic function. Its minimum over the affine equalities of the
-model (kept exactly) and over a box that holds for every feasible point is the
-lower bound. Writing the feasible affine set as ``x = x_0 + Z w``, the bound
-subtracts from ``L(x_0)``:
+because each subtracted term is nonnegative on the feasible set
+([ref. 48](references.md#refs)). This holds for **any** sign-valid ``y``. The
+solver's multipliers only make the bound tight; wrong-signed ones are
+projected to zero. ``L`` is a quadratic function, so
 
-- the reduced gradient ``\|Z^\top \nabla L(x_0)\|`` times the radius of the
-  box in ``w``, which is near zero at a converged KKT point;
-- a curvature penalty ``\tfrac12 \max(0, -\lambda_{\min}(Z^\top H Z))\,R_w^2``,
-  zero when the reduced Lagrangian Hessian is positive semidefinite;
-- margins for the inexact affine elimination and for floating-point rounding.
+```math
+\mathrm{OPT} \;\ge\; \min_{x \in \mathcal{A} \cap \mathcal{B}} L(x),
+```
 
-When the reduced Hessian is positive semidefinite and the solver converged,
-the bound is tight against the candidate's objective. That is a sufficient
-condition for global optimality of the kind used by Molzahn, Lesieutre and
-DeMarco. Where the Hessian has genuine negative curvature, the bound stays
-valid but loosens; `I.GLOBAL.NEGATIVE_CURVATURE` reports it.
+where ``\mathcal{A}`` is the affine subspace of the equality rows, kept
+exactly, and ``\mathcal{B}`` is a box that contains every feasible point.
+
+### Affine elimination
+
+The affine equalities are written as ``x = x_0 + Z w``. Here ``w`` collects
+the free (nonbasic) coordinates, ``x_0`` keeps the candidate's free
+coordinates, and ``Z`` solves for the basic ones. On ``\mathcal{A}``,
+
+```math
+L(x_0 + Zw) = c + g^\top w + \tfrac12\, w^\top M w,
+\qquad g = Z^\top \nabla L(x_0),\quad M = Z^\top \nabla^2 L\, Z .
+```
+
+At a converged KKT point, the reduced gradient ``g`` is close to zero, and
+``c = L(x_0)`` differs from the candidate's objective only by complementarity.
+The box gives ``|w_k| \le \rho_k`` for every free coordinate, hence
+``\|w\| \le R``.
+
+### Curvature
+
+If ``M`` is positive semidefinite, ``L`` is convex on the feasible directions.
+The bound is then tight against the candidate's objective, which is the
+situation the sufficient condition of [ref. 30](references.md#refs) detects.
+Otherwise, the negative curvature must be paid for with the radius. Two
+treatments are used:
+
+- **Eigenvalue penalty** (the estimate):
+  ``\min_{0\le t\le R}\bigl(-\|g\|\,t + \tfrac12\lambda_{\min}(M)\,t^2\bigr)``,
+  the mechanism of [ref. 39](references.md#refs).
+- **Shifted bound** (the verified path): for any ``\sigma \ge 0`` with
+  ``M + \sigma I \succ 0``,
+  ```math
+  c + g^\top w + \tfrac12 w^\top M w \;\ge\;
+  c - \tfrac12\, g^\top (M+\sigma I)^{-1} g - \tfrac12\,\sigma R^2
+  \qquad \text{for all } \|w\| \le R .
+  ```
+  This is the dual of the trust-region subproblem over the ball, which is
+  exact for the optimal ``\sigma`` ([ref. 40](references.md#refs),
+  [ref. 41](references.md#refs)). With that ``\sigma`` it is never weaker
+  than the eigenvalue penalty, since ``g^\top w \ge -\|g\|\|w\|`` and
+  ``w^\top M w \ge \lambda_{\min}\|w\|^2``. On negatively curved cases it
+  is markedly tighter.
+
+Both are applied per **decoupled block** of ``M``, each block with its own
+radius, so that a negatively curved block does not charge its curvature to
+the radius of the whole network.
 
 ### The box
 
-The radius ``R_w`` needs a finite bound on every coordinate the elimination
-leaves free. The box is built only from what the stored model implies:
+The radius needs a finite bound on every free coordinate. The box is built
+only from what the stored model implies:
 
 1. explicit variable bounds and fixings;
-2. quadratic limit rows (voltage and current magnitude caps) whose stored
-   quadratic form is proved, in exact rational arithmetic, to be a sum of
-   squares; a nearly-semidefinite form is refused;
-3. device-coil power rows. When the stored P and Q rows satisfy
-   ``P^2 + Q^2 = |V|^2 |I|^2`` coefficient for coefficient, bounded P and Q
-   together with a voltage floor (a matching `>=` row, or fixed source
+2. quadratic limit rows (voltage and current caps). The stored quadratic form
+   is proved, in exact rational arithmetic, to be a sum of squares of linear
+   forms; a nearly semidefinite form is refused. Rounded coefficients can turn
+   an intended ``|x + a y| \le 1`` into an indefinite stored form;
+3. device-coil power rows. When the stored ``P`` and ``Q`` rows satisfy
+   ``P^2 + Q^2 = |V|^2 |I|^2`` coefficient for coefficient, bounded ``P`` and
+   ``Q`` together with a voltage floor (a matching `>=` row, or fixed source
    voltages) bound the coil current by ``S_{\max}/|V|_{\min}``;
-4. interval propagation through the affine rows (line equations, Kirchhoff's
-   current law), widened for rounding.
+4. interval propagation through the affine rows
+   ([ref. 44](references.md#refs)).
 
 A variable that occurs in a single affine equality and nowhere else, such as
-an earth current, is eliminated with its row. That is an exact projection.
-
+an earth current, is eliminated with its row; that is an exact projection.
 When a free coordinate still has no finite bound, the result is
-`:indeterminate` and `diagnostics["unboxed_nonbasic"]` names it. This is
-usually a property of the data, not a gap in the proof. Two generators on
-one bus with no reactive-power limits, or a generator with no reactive limit
-in parallel with the voltage source, can exchange unlimited reactive current
-at no cost. Add the limits the equipment really has.
+`:indeterminate` and `diagnostics["unboxed_nonbasic"]` names it. That is
+usually a property of the data. Two generators on one bus without
+reactive-power limits, or a generator without a reactive limit in parallel
+with the voltage source, can exchange unlimited reactive current at no cost.
+
+## Estimate and verified bound
+
+|  | `method = :estimate` (default) | `method = :verified` |
+|---|---|---|
+| box propagation | Float64, widened by an allowance | rational, each side rounded outward |
+| Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
+| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | shift proposed numerically, **proved** by an exact LDLᵀ with positive pivots |
+| result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
+| scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
+
+The estimate's derivation is valid in exact arithmetic. Its Float64 evaluation
+is not an outward-rounded enclosure, which is why it is labeled an estimate.
+A review of this work found a counterexample: a coefficient that underflowed
+to zero received no allowance. Underflow is now covered, but the eigensolver's
+own error still relies on a heuristic allowance. The verified path is the
+reference the estimate is checked against: on every case where both run, they
+agree within the gap tolerance. Under negative curvature the verified bound
+is the tighter of the two, because of its optimized shift.
+
+## Upper bounds and the bracket
+
+A lower bound alone says how much better than the candidate's objective a
+feasible point *could* be. To prove that the candidate *is* good, a feasible
+point with that objective is needed.
+
+**Only exact feasibility counts.** Small row-by-row residuals do not prove
+that a feasible point is nearby, because rows can conflict jointly. With
+``-1 \le x \le 0``, ``0 \le y \le 1`` and ``x + 2^{-60} y \ge 2^{-60}``, the
+point ``x = y = 0`` violates the last row by a normalized ``10^{-18}``. Yet
+the only feasible point is ``x = 0, y = 1``, and ``\min y^2`` has optimum 1,
+not 0. [`BMOPFTools.assess_opf_global_optimality`](@ref) therefore evaluates
+every stored row at the witness in exact rational arithmetic, and takes the
+witness's objective as an upper bound only if **every** row holds exactly.
+
+A floating-point solver point rarely satisfies equalities exactly, so on real
+OPF models the candidate usually gives no upper bound. Its exactly evaluated
+objective and residuals are then reported as diagnostics, and the bracket is
+`:open`. A witness that violates a row is projected onto the rows by default:
+minimum-norm Gauss–Newton steps, with fixed variables held. The projection is
+used only if it is exactly feasible. Proving that a feasible point exists near
+the candidate is the planned next milestone: an interval Newton or Krawczyk
+test on the equality system ([ref. 45](references.md#refs)).
+
+| bracket status | meaning |
+|---|---|
+| `:closed` | verified lower bound and an exactly feasible witness within the tolerance: the witness is globally optimal to the tolerance for the stored model |
+| `:closed_estimate` | the same with the lower-bound estimate |
+| `:open` | no upper bound, or a gap above the tolerance |
+| `:indeterminate`, `:inapplicable` | as for the lower bound; also for crossed bounds (`E.GLOBAL.CROSSED_BOUNDS`) |
 
 ## Reading the result
 
 | Field | Meaning |
 |---|---|
-| `lower_bound` | Estimate of a value no feasible point goes below (the exact derivation is valid; its Float64 evaluation is not a verified enclosure). |
-| `candidate_gap` | How far the candidate's objective is above the bound. |
-| `candidate_gap_relative` | The same, divided by `|candidate_objective|`. |
-| `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions; clearly negative values explain a loose bound. |
-| `terms` | The margins that make up the gap, in objective units. |
-| `diagnostics["max_candidate_violation"]` | Largest violation of any row at the candidate, normalized by the row's gradient over the variables not pinned by a fixing row. A diagnostic, not evidence of feasibility. |
+| `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). |
+| `candidate_gap` | The candidate's objective minus the lower bound. The candidate is not verified feasible, so this is not a verified optimality gap. |
+| `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions. Clearly negative values explain a loose bound. |
+| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, the elimination and rounding margins, and the complementarity loss, in objective units. |
+| `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 
-!!! warning "A small gap is not a certificate"
-    The lower bound is valid whatever the candidate is. The **candidate** is
-    only feasible to the solver's tolerance. A small `candidate_gap` therefore
-    says that nothing feasible is much cheaper than the candidate's
-    objective; it does not say that the candidate is feasible. Minimize ``x``
-    over ``0 \le x \le 1`` with ``\epsilon x \ge \epsilon``: the true optimum
-    is 1, and at the infeasible point ``x = 0`` the residual is only
-    ``\epsilon`` while the bound is 0, so the gap is zero. Read the gap
-    together with the candidate's violation, and use
-    [`profile_solution`](@ref) on the result.
+**Why a bound is loose.** There are three causes, and they can be told apart
+in `terms`:
 
-## The verified reference path
+- **Complementarity:** loosely converged multipliers sit on inactive limits.
+  Tight solver tolerances remove it. On ENWL feeders at Ipopt `tol = 1e-6` it
+  dominates, with gaps of 0.1–7 %, against 1e-7 to 1e-5 at `tol = 1e-10`.
+- **Curvature:** genuine negative curvature for the solver's multipliers.
+  These multipliers then do not certify the point, and a relaxation or a
+  global solver is the right next tool.
+- **Radius:** a weakly bounded coordinate. Add the limits the equipment
+  really has.
 
-`BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)` proves its bound
-in exact rational arithmetic on the stored coefficients, multipliers and
-candidate, and rounds outward where it leaves the rationals:
+## Performance
 
-1. **Box:** explicit bounds; exact sum-of-squares proofs of quadratic limit
-   rows (square roots rounded up); the coil-power implication on exact
-   intervals; interval propagation in rational arithmetic, each new side
-   rounded outward.
-2. **Lagrangian:** assembled exactly from the sign-projected multipliers.
-3. **Affine equalities:** reduced row echelon form over the rationals.
-   Feasible points are exactly ``x = x_0 + Z w``, so there is no elimination
-   error; inconsistent rows prove the model infeasible (lower bound ``+\infty``).
-4. **Curvature:** for each exactly decoupled block of
-   ``M = Z^\top H Z``, a shift ``\sigma \ge 0`` is proposed numerically to
-   maximize ``c - \tfrac12 g^\top (M+\sigma I)^{-1} g - \tfrac12\sigma R^2``,
-   the dual of the trust-region subproblem over the box's ball, and then
-   **proved** by an exact LDLᵀ of ``M + \sigma I`` with positive pivots. The
-   bound is evaluated exactly.
-5. **Rounding:** the rational sum is rounded down once.
+The estimate costs less than the NLP solve on the largest ENWL feeder and
+about as much on mid-sized ones. Measured with Ipopt at `tol = 1e-10`, per
+unit, `scripts/global_bound/benchmark_enwl.jl`:
 
-Floating point only proposes the shift; it never enters the bound. The cost
-grows quickly with size, so the path is limited to `max_variables` (200 by
-default). It is the reference the Float64 estimate is checked against: on the
-global-optimality test cases the estimate, dense and sparse, agrees with it
-within the gap tolerance, and both agree with the independent Gurobi bounds.
-
-## Closing the bracket
-
-[`BMOPFTools.assess_opf_global_optimality`](@ref) adds an upper bound from an
-exactly feasible witness point and reports the bracket:
-
-```julia
-br = BMOPFTools.assess_opf_global_optimality(ctx)        # witness: the candidate
-br.status       # :closed (verified bound), :closed_estimate, :open, ...
-br.lower_bound, br.upper_bound, br.gap, br.tolerance
-br.witness["feasible_exactly"], br.witness["rows_violated"]
-BMOPFTools.optimality_bracket_to_dict(br)
-
-# A repaired or reconstructed point, by variable or variable name:
-br = BMOPFTools.assess_opf_global_optimality(ctx; witness=Dict("vr_b3_1" => 1.02))
-```
-
-Every stored row and the objective are evaluated at the witness **exactly**:
-a Float64 point and Float64 coefficients are rational numbers. Each violation
-is divided by the row's gradient norm at the point, taken over the variables
-that are not pinned by a fixing row. This gives a scale-invariant, first-order
-distance to the row's surface in the coordinates that can move. A large
-coefficient on a pinned variable, such as a grounding admittance on a neutral
-fixed at zero, therefore cannot hide a real current imbalance. The ``\epsilon x
-\ge \epsilon`` example then has normalized violation 1 at ``x = 0``,
-whatever ``\epsilon`` is.
-
-Normalized violations are **diagnostics**. They cannot prove that a feasible
-point is nearby, because rows can conflict jointly. With ``-1 \le x \le 0``,
-``0 \le y \le 1`` and ``x + 2^{-60} y \ge 2^{-60}``, the point ``x = y = 0``
-violates the last row by a normalized ``10^{-18}``, yet the only feasible point
-is ``x = 0, y = 1``. Minimizing ``y^2`` there has optimum 1, not 0. The witness
-therefore gives an upper bound only when it satisfies **every** row exactly.
-The bracket is `:closed_estimate` when that bound is within
-`max(gap_atol, gap_rtol·|upper|)` of the lower-bound estimate, and `:closed`
-when the lower bound is verified (`method = :verified`, passed through to the
-bound). `:closed` then proves that the witness is globally optimal to the
-tolerance for the stored model.
-
-A witness that violates a row is **repaired** by default. Minimum-norm
-Gauss-Newton steps project it onto the stored rows, holding pinned variables
-and pulling violated inequalities inside their bounds by `repair_margin`. The
-projection becomes the witness only if it satisfies every row exactly; otherwise
-`br.witness["repair"]` records what it reached, as a diagnostic. The model is
-never changed or re-solved. Pass `repair=false` to judge the witness as given.
-
-A floating-point solver point rarely satisfies equalities exactly, so on real
-OPF models the bracket is usually `:open`, with the candidate's exactly
-evaluated objective and residuals reported. A verified feasible upper bound
-(an enclosure proving that a feasible point exists, e.g. interval Newton on
-the power-flow equations) is a separate milestone.
-
-### Rigor
-
-`rigor = :estimate`. The derivation is exact for the stored coefficients. The
-Float64 evaluation adds allowances for rounding and underflow in assembly,
-products and norms (``\gamma_n = n\,\epsilon`` terms plus an underflow term
-per product), an approximate-inverse residual test for the basic block, and
-Weyl's inequality for the curvature. The eigensolver's own error is covered
-only by a heuristic allowance, and nothing is outward-rounded. The value is
-therefore a numerical estimate: use it as a diagnostic of solution quality,
-not as a guarantee.
+| model | variables | NLP solve | estimate | verified |
+|---|---|---|---|---|
+| radial3, fourwire2 | 32–44 | ~0.01 s | ~1 ms | 1–20 ms |
+| ENWL reduced 23_3 | 92 | < 0.01 s | < 0.01 s | ~0.06 s |
+| ENWL reduced feeders | 400–9,400 | 0.03–1.2 s | 0.01–2 s | — |
+| ENWL unreduced 13_1, 2_4 | 18,000–26,000 | 1.4–12 s | 2–4 s | — |
+| ENWL unreduced 8_2 | 113,000 | 27 s | 7.4 s | — |
 
 ## Applicability
 
-Supported: the default OPF model, meaning a continuous minimization with an
+Supported: the default OPF model, that is, a continuous minimization with an
 affine or quadratic objective, affine and quadratic rows, variable bounds and
-fixings, and affine vector rows in `Zeros`. Refused (`:inapplicable`,
+fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
+type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop, integer variables, parameters, and maximization. A
-`model_hook!` row of a supported type is included like any other.
+Volt-watt droop, integer variables, parameters, and maximization.
 
-Basic blocks up to `dense_limit` (4000 by default) use a dense approximate
-inverse, which gives componentwise error bounds; larger ones use the sparse LU
-with a comparison-matrix bound on the inverse norm. `max_basic_size` and
-`max_workspace_bytes` refuse models whose basic block or estimated dense
-workspace is larger, before anything large is allocated. Where the curvature is negative,
-`diagnostics["negative_curvature_direction"]` names the variables that
-dominate the most negative direction.
+The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a
+sparse LU with comparison-matrix error bounds beyond it. `max_basic_size` and
+`max_workspace_bytes` refuse models whose basic block or dense workspace is
+too large, before anything large is allocated.
 
 ## Findings
 
@@ -235,20 +289,24 @@ dominate the most negative direction.
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
 | `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |
-| `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite (overflowing multipliers or radius). |
+| `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite. |
 | `W.GLOBAL.VERIFIED_TOO_LARGE` | The verified path was requested above `max_variables`. |
 | `W.GLOBAL.CURVATURE_UNVERIFIED` | No positive-definite shift could be proved exactly. |
 | `W.GLOBAL.NO_CANDIDATE` | The model has no primal values. |
-| `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used. |
+| `W.GLOBAL.DUALS_UNAVAILABLE` | Zero multipliers were used, or non-finite duals were replaced by zero. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | The reduced Lagrangian Hessian has negative curvature. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | The solver did not report a locally optimal status. |
 | `W.GLOBAL.WITNESS_INFEASIBLE` | The witness (after any repair) does not satisfy every row exactly. |
 | `I.GLOBAL.WITNESS_REPAIRED` | The witness was projected onto the rows and the projection satisfies every row exactly. |
 | `W.GLOBAL.WITNESS_UNCHECKED` | Refused content prevents an exact witness check. |
 | `I.GLOBAL.BRACKET_OPEN` | The bracket is wider than the tolerance. |
-| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower-bound estimate beyond the tolerance. |
+| `E.GLOBAL.CROSSED_BOUNDS` | An exactly feasible witness's objective is below the lower bound beyond the tolerance. |
 
-See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds).
+See the [Finding-code reference](findings.md#GLOBAL-—-global-lower-bounds),
+and, for the evidence behind these methods, the records
+`global-bound-closed-form`, `global-bound-verified` and `global-bracket-gurobi`
+in [Verification methods & evidence](validation.md). They compare the bounds
+with closed-form optima and with independent Gurobi global bounds.
 
 ## Reference
 

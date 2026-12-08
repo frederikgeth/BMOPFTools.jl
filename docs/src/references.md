@@ -110,3 +110,67 @@ References cited by number across this documentation.
     Open-Delta Step Voltage Regulators for Unbalanced Distribution Network With
     Photovoltaic Power Generation," *IEEE Transactions on Smart Grid* 9 (3)
     (2018) 2224–2234, doi:10.1109/TSG.2016.2609440.
+30. D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition for
+    Global Optimality of Solutions to the Optimal Power Flow Problem," *IEEE
+    Transactions on Power Systems* 29 (2) (2014) 978–979,
+    doi:10.1109/TPWRS.2013.2288009. Implemented as `testGlobalOpt` in the
+    MATPOWER Extras `sdp_pf` package (ref. 49).
+31. D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition for
+    Power Flow Insolvability With Applications to Voltage Stability Margins,"
+    *IEEE Transactions on Power Systems* 28 (3) (2013) 2592–2601,
+    doi:10.1109/TPWRS.2012.2233765.
+32. A. Barzegar, D. K. Molzahn, R. Su, "A method for quickly bounding the
+    optimal objective value of an OPF problem using a semidefinite relaxation
+    and a local solution," *Electric Power Systems Research* 177 (2019) 105954,
+    doi:10.1016/j.epsr.2019.105954.
+33. S. Xu, R. Ma, D. K. Molzahn, H. Hijazi, C. Josz, "Verifying Global
+    Optimality of Candidate Solutions to Polynomial Optimization Problems using
+    a Determinant Relaxation Hierarchy," arXiv:2101.00621, 2021.
+34. G. Qiu, M. Tanneau, P. Van Hentenryck, "Dual Conic Proxy for Semidefinite
+    Relaxation of AC Optimal Power Flow," arXiv:2502.06978, 2025.
+35. J. Lavaei, S. H. Low, "Zero Duality Gap in Optimal Power Flow Problem,"
+    *IEEE Transactions on Power Systems* 27 (1) (2012) 92–107,
+    doi:10.1109/TPWRS.2011.2160974.
+36. W. A. Bukhsh, A. Grothey, K. I. M. McKinnon, P. A. Trodden, "Local
+    Solutions of the Optimal Power Flow Problem," *IEEE Transactions on Power
+    Systems* 28 (4) (2013) 4780–4788, doi:10.1109/TPWRS.2013.2274577.
+37. F. Zhou, S. H. Low, "Conditions for Exact Convex Relaxation and No Spurious
+    Local Optima," *IEEE Transactions on Control of Network Systems* 9 (3)
+    (2022) 1468–1480, doi:10.1109/TCNS.2021.3112758.
+38. A. Neumaier, O. Shcherbina, "Safe bounds in linear and mixed-integer linear
+    programming," *Mathematical Programming* 99 (2) (2004) 283–296,
+    doi:10.1007/s10107-003-0433-3.
+39. C. Jansson, D. Chaykin, C. Keil, "Rigorous Error Bounds for the Optimal
+    Value in Semidefinite Programming," *SIAM Journal on Numerical Analysis*
+    46 (1) (2008) 180–200, doi:10.1137/050622870.
+40. J. J. Moré, D. C. Sorensen, "Computing a Trust Region Step," *SIAM Journal
+    on Scientific and Statistical Computing* 4 (3) (1983) 553–572,
+    doi:10.1137/0904038.
+41. I. Pólik, T. Terlaky, "A Survey of the S-Lemma," *SIAM Review* 49 (3)
+    (2007) 371–418, doi:10.1137/S003614450444614X.
+42. S. M. Rump, "Verification of Positive Definiteness," *BIT Numerical
+    Mathematics* 46 (2) (2006) 433–452, doi:10.1007/s10543-006-0056-1.
+43. N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed.,
+    SIAM, 2002, doi:10.1137/1.9780898718027.
+44. P. Belotti, S. Cafieri, J. Lee, L. Liberti, "Feasibility-Based Bounds
+    Tightening via Fixed Points," in *Combinatorial Optimization and
+    Applications (COCOA 2010)*, Lecture Notes in Computer Science, Springer,
+    2010, 65–76, doi:10.1007/978-3-642-17458-2_7.
+45. R. B. Kearfott, "On proving existence of feasible points in equality
+    constrained optimization problems," *Mathematical Programming* 83 (1998)
+    89–100, doi:10.1007/BF02680551.
+46. S. Elloumi, A. Lambert, B. Neveu, G. Trombettoni, "Global solution of
+    quadratic problems using interval methods and convex relaxations,"
+    *Journal of Global Optimization* 91 (2) (2025) 331–353,
+    doi:10.1007/s10898-024-01370-8.
+47. T. A. Davis, "Algorithm 915, SuiteSparseQR: Multifrontal multithreaded
+    rank-revealing sparse QR factorization," *ACM Transactions on Mathematical
+    Software* 38 (1) (2011), doi:10.1145/2049662.2049670.
+48. S. Boyd, L. Vandenberghe, *Convex Optimization*, Cambridge University
+    Press, 2004 (Chapter 5, duality).
+49. R. D. Zimmerman, C. E. Murillo-Sánchez, R. J. Thomas, "MATPOWER:
+    Steady-State Operations, Planning, and Analysis Tools for Power Systems
+    Research and Education," *IEEE Transactions on Power Systems* 26 (1) (2011)
+    12–19, doi:10.1109/TPWRS.2010.2051168; the `sdp_pf` Extras package by
+    D. K. Molzahn provides `testGlobalOpt` (ref. 30) and `insolvablepf`
+    (ref. 31).

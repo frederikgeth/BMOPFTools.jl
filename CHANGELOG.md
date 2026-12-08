@@ -21,7 +21,9 @@ Initial General release candidate. Registration has not yet been requested.
   exact rational reference path for small models (exact elimination, a
   curvature shift proved by exact LDLᵀ, one outward rounding;
   `rigor = :verified`), against which the estimate is checked, and with which
-  the bracket can report `:closed`. New `GLOBAL` Finding codes.
+  the bracket can report `:closed`. The method page explains the background
+  and literature, and a tutorial, "Is the local optimum global?", works through
+  it. New `GLOBAL` Finding codes.
 - DC reference and grounding checks follow the OPF builder (#521). Finding-code
   changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
   terminals and counts every voltage anchor the builder stamps
