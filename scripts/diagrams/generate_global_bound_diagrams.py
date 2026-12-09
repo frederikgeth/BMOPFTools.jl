@@ -4,6 +4,9 @@ one local solve".
 
 Writes ``docs/src/assets/global_bounds/*.svg``:
 
+* ``circuit_plane.svg``: the worked example in the (I, V) plane: Ohm's law
+  (a line, the affine set), the load (a hyperbola) and their two
+  intersections, inside the variable box;
 * ``two_solutions.svg``: the worked example (one line, one constant-power
   load). The objective along the line V = 1 - rI, the two feasible points, and
   the Lagrangian of each local solution restricted to that line: convex and
@@ -37,6 +40,35 @@ from generate_droop_encoding_diagrams import GREEN, ORANGE, Axes  # noqa: E402
 
 OUT = REPO / "docs" / "src" / "assets" / "global_bounds"
 
+
+class ClippedAxes(Axes):
+    """Axes whose curves are clipped to the plotting frame (y range)."""
+
+    def polyline(self, f, n=240, **kw):
+        lo, hi = self.yr
+        xs = [self.xr[0] + i * (self.xr[1] - self.xr[0]) / n for i in range(n + 1)]
+        ys = [f(x) for x in xs]
+        runs, run = [], []
+        for k, (x, y) in enumerate(zip(xs, ys)):
+            inside = lo <= y <= hi
+            if k > 0:
+                x0, y0 = xs[k - 1], ys[k - 1]
+                was = lo <= y0 <= hi
+                if inside != was:            # crossing: add the boundary point
+                    yb = hi if (y > hi or y0 > hi) else lo
+                    xb = x0 + (yb - y0) * (x - x0) / (y - y0)
+                    run.append(self.px(xb, yb))
+                    if was:
+                        runs.append(run)
+                        run = []
+            if inside:
+                run.append(self.px(x, y))
+        if run:
+            runs.append(run)
+        for r in runs:
+            if len(r) >= 2:
+                self.svg.wire(*r, **kw)
+
 # The worked example: V + rI = 1, VI = p, minimize I.
 R, P = 0.25, 0.75
 I_HV, I_LV = 1.0, 3.0                       # roots of r I^2 - I + p = 0
@@ -53,6 +85,54 @@ def lagrangian(i, y):
     return i - y * ((1.0 - R * i) * i - P)
 
 
+def circuit_plane() -> Svg:
+    s = Svg(780, 430, "The worked example in the (I, V) plane",
+            "Source current I on the horizontal axis, receiving voltage V on the "
+            "vertical axis. Ohm's law V = 1 - I/4 is a straight line; every point "
+            "on it satisfies the affine circuit equation. The load V I = 3/4 is a "
+            "hyperbola. They cross at exactly two points, (1, 3/4) and (3, 1/4), "
+            "which form the whole feasible set inside the box 0 <= I <= 4, "
+            "0 <= V <= 1.1. Moving along the line leaves the hyperbola, so a step "
+            "in a circuit-feasible direction is not OPF-feasible.")
+    ax = ClippedAxes(s, 92, 30, 450, 330, (-0.2, 4.3), (-0.05, 1.2))
+    X1, Y1 = ax.px(0.0, 1.1)
+    X2, Y2 = ax.px(4.0, 0.0)
+    s.rect(X1, Y1, X2 - X1, Y2 - Y1, fill="#f6f8fa", stroke="#d0d7de", width=1.0,
+           dash="4 3")
+    ax.frame([0, 1, 2, 3, 4], [0.0, 0.25, 0.5, 0.75, 1.0], "source current I (pu)",
+             "voltage V", yfmt="{:.2f}")
+    ax.polyline(lambda i: 1.0 - R * i, color=VAR, width=2.2)
+    ax.polyline(lambda i: P / i if i > 1e-9 else 1e9, n=600, color=ORANGE, width=2.0,
+                dash="7 4")
+    for i in (I_HV, I_LV):
+        X, Y = ax.px(i, 1.0 - R * i)
+        s.circle(X, Y, 5.0, fill=INK)
+    X, Y = ax.px(I_HV, 0.75)
+    s.text(X + 10, Y - 10, "(1, 3/4)", size=12, color=INK)
+    X, Y = ax.px(I_LV, 0.25)
+    s.text(X + 8, Y - 12, "(3, 1/4)", size=12, color=INK)
+    # The circuit-feasible direction Z = (1, -1/4) along the line.
+    Xa, Ya = ax.px(1.6, 1.0 - R * 1.6)
+    Xb, Yb = ax.px(2.3, 1.0 - R * 2.3)
+    s.line(Xa, Ya - 14, Xb, Yb - 14, color=VAR, width=1.4)
+    s.path(f"M {Xb:g} {Yb - 14:g} l -8 -1 l 3 6 Z", color=VAR, width=1.0, fill=VAR)
+    s.text((Xa + Xb) / 2, (Ya + Yb) / 2 - 24, "direction Z", size=12, color=VAR,
+           anchor="middle")
+    legend = [(VAR, None, "Ohm's law V = 1 − I/4"),
+              (ORANGE, "7 4", "load V·I = 3/4")]
+    for k, (c, d, label) in enumerate(legend):
+        y = 60 + 26 * k
+        s.line(560, y, 594, y, color=c, width=2.0, dash=d)
+        s.text(602, y + 4, label, size=13, color=INK)
+    s.circle(577, 120, 5.0, fill=INK)
+    s.text(602, 124, "feasible points", size=13, color=INK)
+    s.rect(566, 140, 22, 14, fill="#f6f8fa", stroke="#d0d7de", width=1.0, dash="4 3")
+    s.text(602, 152, "variable box", size=13, color=INK)
+    s.text(560, 190, "affine set: the line", size=12)
+    s.text(560, 208, "feasible set: two points", size=12)
+    return s
+
+
 def two_solutions() -> Svg:
     s = Svg(720, 430, "Two local solutions and their Lagrangians",
             "The source current I from 0 to 4 on the horizontal axis. The "
@@ -63,7 +143,7 @@ def two_solutions() -> Svg:
             "solution is certified. At I = 3 the Lagrangian is a concave parabola "
             "that touches the objective at 3 and falls to -1.5 at the edge of "
             "the box, I = 0: a valid lower bound, but far below 3.")
-    ax = Axes(s, 92, 30, 450, 330, (-0.25, 4.25), (-2.0, 4.5))
+    ax = ClippedAxes(s, 92, 30, 450, 330, (-0.25, 4.25), (-2.0, 4.5))
     lo, hi = I_BOX
     X1, Y1 = ax.px(lo, ax.yr[1])
     X2, Y2 = ax.px(hi, ax.yr[0])
@@ -129,7 +209,7 @@ def curvature_payment() -> Svg:
             "is -1, the true minimum on the interval. With a larger multiple "
             "(orange, dashed) the minimum is -1.5625, still a valid but looser "
             "bound.")
-    ax = Axes(s, 92, 30, 450, 330, (-1.6, 1.6), (-2.0, 0.6))
+    ax = ClippedAxes(s, 92, 30, 450, 330, (-1.6, 1.6), (-2.0, 0.6))
     for w in (-RHO, RHO):
         X1, Y1 = ax.px(w, ax.yr[0])
         X2, Y2 = ax.px(w, ax.yr[1])
@@ -164,6 +244,7 @@ def curvature_payment() -> Svg:
 
 
 FIGURES = {
+    "circuit_plane.svg": circuit_plane,
     "two_solutions.svg": two_solutions,
     "curvature_payment.svg": curvature_payment,
 }
