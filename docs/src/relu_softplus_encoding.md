@@ -1,9 +1,11 @@
-# Tech note: smooth droop encoding
+# Tech note: droop curve encodings
 
 !!! note "Technical explanation: reading route"
     This note explains the numerical encoding and its derivatives. For practical
     use, start with the [PV volt-var / volt-watt study](tutorial_vvwo.md) or
-    [Power-flow inverter controls](opf.md#Power-flow-inverter-controls).
+    [Power-flow inverter controls](opf.md#Power-flow-inverter-controls). The
+    tutorial [One curve, four encodings](tutorial_droop_encodings.md) compares
+    the encodings on one curve and one feeder, with live code.
     Familiarity with piecewise-linear curves and nonlinear optimization helps;
     running the external-data study is not a prerequisite for reading this note.
 
@@ -18,8 +20,10 @@ note documents how BMOPFTools encodes the droop so that the OPF stays smooth,
 exact to a controllable tolerance, and numerically robust — and writes out the
 derivatives and the stable evaluation that the source only summarizes.
 
-The approach follows Mhanna, Geth, Quiertant & Mancarella [1], §II-C.1; the
-smoothing is the Chen–Harker–Kanzow–Smale (CHKS) softplus [2]. Numbered citations
+The approach follows Mhanna, Geth, Quiertant & Mancarella [1], §II-C.1. The
+default smoothing is the softplus of Chen & Mangasarian [9], with the error
+bound of Chen & Harker [2]; a quadratic spline with the same peak error is the
+alternative (§2.2). Numbered citations
 refer to the [references](@ref relu-refs) below. The implementation lives in
 [`control_curves.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/control_curves.jl).
 
@@ -139,6 +143,141 @@ three encodings Gurobi accepts, so see
 [the solver guide](@ref solvers-gurobi)
 before running a control-curve case there.
 
+## 2.2. The quadratic spline
+
+`droop_encoding=:quadratic_spline` replaces each hinge by a quadratic
+transition of half-width $\Delta$ and leaves it exact outside:
+
+```math
+\operatorname{ReLU}^{\Delta}_{\mathrm{spline}}(z) =
+\begin{cases}
+0 & z \le -\Delta,\\
+\dfrac{(z+\Delta)^2}{4\Delta} & |z| < \Delta,\\
+z & z \ge \Delta.
+\end{cases}
+```
+
+This is the quadratic Bézier corner of Mhanna et al. [1, §II-C.2], with control
+points at $\bar x \pm \Delta$. It is also the Moreau envelope of the hinge,
+$\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)$, which is why it is
+convex and lies above the hinge. Its derivatives are
+$\operatorname{clamp}\bigl((z+\Delta)/(2\Delta), 0, 1\bigr)$ and
+$1/(2\Delta)$ inside the band, zero outside: the curve is $C^1$, and its
+second derivative is a step of height $1/(2\Delta)$ instead of a smooth bump.
+
+**The same $\varepsilon$ as softplus.** BMOPFTools sets
+$\Delta = 4\varepsilon\ln 2 \approx 2.77\,\varepsilon$, so the spline's peak
+error $\Delta/4$ equals softplus' $\varepsilon\ln 2$. Switching encodings at
+the same `volt_var_watt_eps` keeps the worst-case accuracy:
+
+| Encoding | Peak error | Error elsewhere | Peak curvature | Smoothness |
+|:--|:--|:--|:--|:--|
+| softplus | $+\varepsilon\ln 2$ at the knot | $\approx \varepsilon e^{-\lvert z\rvert/\varepsilon}$, never zero | $1/(4\varepsilon)$ | $C^\infty$ |
+| quadratic spline | $+\varepsilon\ln 2$ at the knot | **zero** for $\lvert z\rvert \ge 4\varepsilon\ln 2$ | $1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)$ | $C^1$ |
+| swish | $-0.2785\varepsilon$ at $z \approx \pm 1.28\varepsilon$ | $\approx -\lvert z\rvert e^{-\lvert z\rvert/\varepsilon}$ | sign-changing | $C^\infty$ |
+
+What the spline buys:
+
+- **Flats are flat.** A deadband, a saturation limit and the region past the
+  last breakpoint follow the kinked curve exactly; softplus leaks an
+  exponentially small tail into them, swish a signed one.
+- **Gentler curvature** at the same accuracy, about 70 % of softplus' peak.
+- **Exactness in a voltage window.** In a region of monitored voltages that
+  stays clear of every band, the spline *is* the piecewise-linear curve. A
+  model restricted to such a window (for instance a node of a branch and bound
+  on voltages) has exactly affine droop.
+
+What it costs: the second derivative jumps at $\pm\Delta$, so Newton steps
+that cross a band edge see a discontinuous Hessian. In practice Ipopt handles
+this well [1]. The bands of neighboring breakpoints must not overlap,
+$2\Delta$ at most the closest spacing; the build refuses a smoothing that
+violates this. With the default `volt_var_watt_eps = 2e-3` the AS/NZS curves
+have $\Delta \approx 1.3$–$1.4$ V against knot spacings of 7–20 V.
+
+`softplus=:user_defined` registers the spline as an operator with the
+derivatives above; `softplus=:builtin` writes it with native `ifelse`
+expressions for DiffOpt workflows. [`piecewise_linear_value`](@ref) evaluates
+it with `encoding=:quadratic_spline`. Like the other smooth encodings, it is
+a nonlinear row, which the [global lower bound](global_bounds.md) does not
+accept.
+
+## 2.3. Relaxing instead of smoothing: the convex hull
+
+The three encodings above *approximate* the curve: every solution follows the
+law to a known error. `droop_encoding=:convex_hull` instead *relaxes* it. Over
+a voltage window $[U_\ell, U_h]$ the graph of a piecewise-linear $f$ is
+replaced by its convex hull,
+
+```math
+\operatorname{conv}\{(U, f(U)) : U \in [U_\ell, U_h]\}
+  = \{(U, y) : \check f(U) \le y \le \hat f(U)\},
+```
+
+with $\hat f$ the concave and $\check f$ the convex envelope of $f$ on the
+window. Both envelopes are piecewise linear, so the relaxed law is a handful of
+**linear** rows in $(U, y)$:
+
+- **Volt-var**, an equality $Q = q_{\text{base}}\,f(U)$, keeps both envelopes:
+  $Q \le q_{\text{base}}(a_k U + b_k)$ for each concave piece and
+  $Q \ge q_{\text{base}}(a_k U + b_k)$ for each convex piece.
+- **Volt-watt**, a cap $P \le p_{\text{base}}\,f(U)$, needs only the concave
+  envelope. It is **exact** whenever $f$ is concave on the window. With the
+  AS/NZS curve and a 258 V limit that is the case, because the 260 V corner
+  lies outside.
+
+For the AS/NZS 4777.2 volt-var curve over $[207, 258]$ V the upper envelope
+runs $(207, .44)$–$(240, 0)$–$(258, -.6)$ and the lower one
+$(207, .44)$–$(220, 0)$–$(258, -.6)$. At 230 V the law says $Q = 0$, while the
+hull allows anything from $-0.158$ to $+0.133$ of rating.
+
+**The window is the whole story.** The hull of a wide window is a loose
+polygon; shrink the window and it collapses onto the curve, and inside one
+linear segment it *is* the segment. The window must hold at every feasible
+point, so BMOPFTools reads it only from limit rows the OPF itself stamps on the
+monitored quantity: `vpn_min`/`vpn_max` for a phase-to-neutral input,
+`v_min`/`v_max` for a phase-to-ground input (an averaged input uses the mean
+window). A source-fixed terminal carries no limit row. Without a row the hull
+falls back to the curve's range (a warning says so), which is valid but weak.
+[`piecewise_linear_hull`](@ref) computes the envelopes, exactly and rounded
+outward.
+
+**Containment is exact.** The relaxation is only useful for bounds if the
+stored rows contain the declared law, not an approximation of it. The rows are
+therefore built in exact rational arithmetic from the declared data: the SI
+breakpoints divided by the voltage base, and the ordinates as written in the
+profile (never the floating-point hinge sum, which turns a deadband zero into
+$5.6\times 10^{-17}$). The rating base is covered by a two-ulp interval, the
+window is widened by one ulp (the stored limit row is $U^2 \le
+\mathrm{fl}(U_h^2)$), and each row is written as $y - \alpha U \le \beta$ with
+$\alpha$ and $\beta$ rounded outward against every vertex. A test reads the
+stored rows back and checks every declared vertex in exact rationals, in SI and
+per unit.
+
+**What a relaxation is for.**
+
+- Every exactly compliant point is in the relaxed set, so the **global**
+  optimum of the hull model, and any valid lower bound on it, bounds the
+  optimum with the exact laws from below (for minimization). A *local* solve
+  of the hull model gives neither.
+- The result reports, under `droop_relaxation`, how far each unit's operating
+  point is from its law: the reactive deviation for volt-var and the excess
+  over the cap for volt-watt. Where every deviation is zero, the point
+  satisfies the exact laws, so (with the rest of the model satisfied) its
+  objective is attained under them. It is optimal for them only if it is a
+  global optimum of the hull model, for instance when a valid lower bound
+  matches its objective. The solution check reports off-curve volt-watt
+  output as `E.SOL.IBR_VIOLATION`.
+- The relaxed model is a QCQP, so the
+  [global lower bound](global_bounds.md) accepts it. Its bound is then also a
+  lower bound for the exact piecewise-linear laws, which no smooth encoding
+  offers. Whether it is tight is a separate question: the voltage magnitudes
+  that feed the laws keep the AC model nonconvex.
+
+`solve_pf` refuses the hull, since a set does not determine a power flow. DC
+converter droop and custom [`opf_piecewise_linear_expression`](@ref) curves
+have no hull encoding yet and are refused under it rather than silently
+smoothed.
+
 ## 3. Closed-form first and second derivatives
 
 Because the operator is a single-argument function, BMOPFTools registers it with
@@ -241,9 +380,10 @@ rebuilding the JuMP graph.
 
 Calls on the same context and `epsilon` share one cached smooth-ReLU operator. This
 keeps large populations of independently controlled devices compact and avoids
-re-registering identical nonlinear functions. The context's `softplus` mode is
-honored automatically, including `softplus=:builtin` for DiffOpt workflows and
-`softplus=:swish` for native-logistic backends.
+re-registering identical nonlinear functions. The context's encoding is
+honored automatically, including `droop_encoding=:quadratic_spline`,
+`softplus=:builtin` for DiffOpt workflows and `softplus=:swish` for
+native-logistic backends.
 The function only returns an expression: callers retain control over equality,
 inequality, current-limit, and topology-realizability constraints.
 
@@ -287,9 +427,10 @@ small enough to stay well inside the $\pm 7.5\,\%$ voltage-accuracy band of real
 IBRs while preserving reliability; in their normalization $\varepsilon\le
 10^{-5}$ was the sweet spot. The default here is deliberately conservative and can
 be tightened per study. The same paper presents a **quadratic Bézier spline** as
-an alternative smoothing with an equivalent $\Delta U$ tolerance; BMOPFTools uses
-softplus by default (`softplus=:user_defined`), which has the cheaper
-gradient/Hessian evaluation, and offers swish as an alternative (§2.1).
+an alternative smoothing with an equivalent $\Delta U$ tolerance. BMOPFTools uses
+softplus by default and offers the spline as `droop_encoding=:quadratic_spline`
+(§2.2), with $\varepsilon$ chosen so that both have the same peak error, and
+swish as a backend-compatibility alternative (§2.1).
 
 ### Parameterized curve points
 

@@ -23,6 +23,42 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- Tutorial "One curve, four encodings": the AS/NZS volt-var law under
+  softplus, quadratic spline, swish and convex hull, on one curve and on a
+  four-bus feeder, and what the global lower bound can prove under each.
+  Figures from `scripts/diagrams/generate_droop_encoding_diagrams.py`.
+- `droop_encoding = :convex_hull` (OPF only): each Volt-var / Volt-watt law is
+  relaxed to the convex hull of its curve over the voltage window that the
+  bus's own limit rows impose on the monitored voltage (`vpn_min`/`vpn_max`,
+  `v_min`/`v_max`): linear rows, so the model stays a QCQP and the global
+  lower bound applies; its global optimum, or any valid lower bound on it,
+  bounds the exact laws from below. The rows are built in exact arithmetic
+  from the declared breakpoints and ordinates and rounded outward, so they
+  contain the declared law for the stored coefficients.
+  Volt-watt is exact on a window where its curve is concave. Results report
+  each unit's distance from its law under `droop_relaxation`. `solve_pf`, DC
+  droop and custom curve expressions refuse it.
+- `droop_encoding = :quadratic_spline` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf`, `build_opf_model`): Volt-var, Volt-watt and DC
+  droop kinks smoothed by the quadratic spline instead of softplus, identical
+  to the kinked curve outside a band of half-width `4 ln2·ε` and with the same
+  peak error at the same `volt_var_watt_eps`. `softplus = :builtin` emits it
+  with native `ifelse` expressions. `droop_encoding = :swish` is the new
+  spelling of `softplus = :swish`, which remains accepted. Provenance reports
+  the encoding, and the solution check reconstructs a spline volt-watt cap.
+- Global lower bounds (#590): the box also bounds monitored voltage
+  magnitudes (`u² = |V_a − V_b|²`) from a matching voltage cap or from the boxes
+  of the voltages, so the bound applies to cases with inverter-based resources
+  instead of reporting their magnitude variables as unboxed.
+- `piecewise_linear_value(...; encoding = :quadratic_spline)` evaluates the
+  quadratic-spline (quadratic Bézier, Moreau-envelope) smoothing of a
+  piecewise-linear control curve. `epsilon` means the same as for softplus:
+  the worst-case hinge error is `epsilon·ln 2` for both. The spline is exact
+  outside ±`4 ln2·epsilon` of each breakpoint. New
+  `piecewise_linear_hull(breakpoints, values, lo, hi)` returns the convex hull
+  of the curve's graph over an input interval as linear pieces (concave upper
+  and convex lower envelopes), computed exactly and rounded outward. These are
+  the numeric building blocks of the planned droop encodings.
 - Global lower bounds (#590): the method page "Global lower bounds" gives
   the derivation and how to read a result, and a tutorial, "Is the local optimum
   global?", works through it.
