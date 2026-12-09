@@ -416,6 +416,75 @@ To combine several load classes on one connection, [`mix_zip`](@ref) weights
 their ZIP triples by nominal power. ZIP is closed under this aggregation at
 every voltage; the exponential law is not.
 
+#### Literature presets
+
+[`load_law_presets`](@ref) lists ZIP laws transcribed from Bokhari et al.
+(2014) ([ref. 9](@ref augrefs)), in three fit families:
+
+| Names | What they are | Fitted data |
+|---|---|---|
+| `bokhari2014_cvr_*` | 29 devices fitted with a 100 V cut-off (Table VII, first half), the fits the paper uses for CVR | 100–130 V on 120 V equipment; from 174 V on 208 V equipment, upper end not stated |
+| `bokhari2014_device_*` | the same 29 devices fitted with their actual cut-off voltage (Table VII, second half) | from the cut-off voltage to 130 V for the 120 V devices shown in Fig. 3 (television, projector, refrigerator); upper end not stated for the others |
+| `bokhari2014_class_*` | 13 customer classes (Table VI, summer), aggregated from the `device` fits with the paper's equipment weights | no fitted range stated |
+
+[`load_law_preset`](@ref) returns the coefficients with their provenance:
+table, page, printed values, fit family and the fitted endpoints the paper
+establishes (`nothing` for the rest). `LoadLawEdit(preset = …)` applies one:
+
+```julia
+p = load_law_preset("bokhari2014_class_residential_c")
+p.alpha_published, p.table, p.fit_family    # ((1.56, -2.49, 1.93), "VI", "class_aggregation")
+apply_scenario(net, LoadLawEdit(preset = "bokhari2014_class_residential_c",
+                                reference = :connection_nominal))
+```
+
+The coefficients are stored as printed, with two decimals, so a triple sums
+to 1 only within rounding. The preset divides each triple by its sum, and the
+manifest records the printed values. The transcription is checked against
+the paper itself:
+
+- **Class aggregation.** [`mix_zip`](@ref) applied to the `device` presets with
+  the Table V equipment shares reproduces each residential class's active
+  coefficients in Table VI within 0.012. The industrial class cannot be
+  reproduced this way, so it was evidently built from more than the tested
+  devices.
+- **Worked example.** The `cvr` row of the LCD television equals the worked
+  example the paper prints in its eqs. (9)–(10).
+
+For a CVR study, prefer the `cvr` device fits, which were made over the
+voltage range CVR uses. To build your own customer class from devices, weight
+each device by its share of the class's nominal active and reactive power:
+
+```julia
+fridge = load_law_preset("bokhari2014_cvr_refrigerator")
+tv     = load_law_preset("bokhari2014_cvr_lcd_television")
+mix = mix_zip([(alpha = fridge.alpha, beta = fridge.beta, p = 120.0, q = 52.0),
+               (alpha = tv.alpha,     beta = tv.beta,     p = 210.0, q = -21.0)])
+LoadLawEdit(load_ids = ["house_17"], law = :zip, alpha = mix.alpha, beta = mix.beta)
+```
+
+Three cautions come with every preset:
+
+- **Fitted range, not dropout.** A ZIP fit only holds over the data it was
+  fitted to. The fitted interval is not a model of the equipment: below its
+  cut-off voltage a real device stops or misbehaves, while the ZIP law keeps
+  drawing power at any voltage. The
+  reactive coefficients are large and of opposite sign, for example
+  ``\beta = (10.1, -16.75, 7.65)`` for residential stratum C, so the
+  polynomial can go far astray outside that range.
+- **Different equipment.** They describe US 120 V / 60 Hz appliances measured
+  in 2012. Using them for another supply system or another appliance stock
+  assumes the per-unit response carries over.
+- **Static model.** It is a static model for steady-state studies; the IEEE
+  Task Force cautions against static models for motor loads in dynamic
+  simulation ([ref. 7](@ref augrefs)).
+
+The review by Arif et al. ([ref. 8](@ref augrefs)) collects appliance ZIP
+coefficients from several studies in its Table I. Its first block repeats
+Bokhari et al.'s actual-cut-off fits with further rounding, and some of its
+other rows do not sum to one, which is why the presets come from the primary
+source.
+
 When cross-checking against OpenDSS, set `Vminpu=0` on the loads: OpenDSS load
 models switch to constant impedance below `Vminpu` (0.95 by default), and
 BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
@@ -708,11 +777,16 @@ are cited at their point of use in the
    1306–1315.
 7. IEEE Task Force on Load Representation for Dynamic Performance, "Standard
    load models for power flow and dynamic performance simulation," *IEEE
-   Transactions on Power Systems* 10(3) (1995) 1302–1313.
-8. A. Arif, Z. Wang, J. Wang, et al., "Load modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018) 5986–5999.
-9. A. Bokhari et al., "Experimental determination of
-   the ZIP coefficients for modern residential, commercial, and industrial
-   loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
+   Transactions on Power Systems* 10(3) (1995) 1302–1313,
+   doi:10.1109/59.466523.
+8. A. Arif, Z. Wang, J. Wang, B. Mather, H. Bashualdo, D. Zhao, "Load
+   modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018)
+   5986–5999.
+9. A. Bokhari, A. Alkan, R. Dogan, M. Diaz-Aguiló, F. de León,
+   D. Czarkowski, Z. Zabar, L. Birenbaum, A. Noel, R. E. Uosef, "Experimental
+   determination of the ZIP coefficients for modern residential, commercial,
+   and industrial loads," *IEEE Transactions on Power Delivery* 29(3) (2014)
+   1372–1381, doi:10.1109/TPWRD.2013.2285096.
 10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
     Press, 2017 (wye and delta load models, sequence components).
 11. R. M. Ciric, A. P. Feltrin, L. F. Ochoa, "Power flow in four-wire
