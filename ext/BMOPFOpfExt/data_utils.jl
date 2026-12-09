@@ -315,8 +315,15 @@ function _soc_norm!(model, a, b, lim::Union{Real,Nothing})
     lim = _magnitude_limit(lim)
     lim === nothing && return nothing
     iszero(lim) && return _zero_components!(model, a, b)
-    @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
+    cref = @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
+    # Recorded so that the cone's dual can be turned into a sensitivity to its
+    # limit (`opf_physical_dual`); the row itself no longer carries `lim`.
+    get!(() -> Dict{Any,Float64}(), model.ext, _CONE_LIMITS_KEY)[JuMP.index(cref)] =
+        Float64(lim)
+    return cref
 end
+
+const _CONE_LIMITS_KEY = :BMOPFToolsConeLimits
 _soc_norm!(model, a, lim::Union{Real,Nothing}) = _soc_norm!(model, a, 0.0, lim)
 
 """Enforce exact zero components without a degenerate squared norm row.
