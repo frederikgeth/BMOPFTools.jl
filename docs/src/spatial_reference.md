@@ -50,7 +50,7 @@ unavailable). Only `route_endpoint_tolerance_m`, `long_span_threshold_m` and
 | Comparison | Rule | Frames | Reported as |
 |---|---|---|---|
 | Line shorter than chord | comparison length + `max(5 m, 0.1 × chord)` < chord | geographic, Cartesian | `W.GEO.LINE_SHORTER_THAN_CHORD`; `length_context` `chord_check`; tag `shorter_than_chord` |
-| Line shorter than chord (descriptive counter) | same rule on the **declared** length | geographic, Cartesian | `lines.n_shorter_than_chord_beyond_tolerance` |
+| Line shorter than chord (descriptive counter) | same rule on the declared `line.length`, not the comparison length | geographic, Cartesian | `lines.n_shorter_than_chord_beyond_tolerance` |
 | Line far longer than chord | comparison length > `max(5 × chord, chord + 100 m)` and no valid route whose recomputed length matches the comparison length | geographic, Cartesian | `W.GEO.LINE_LONGER_THAN_CHORD`; tag `far_longer_than_chord` |
 | Length-context comparisons | \|a − b\| > `max(5 m, 0.1 × b)`: stored vs recomputed route length, comparison length vs recomputed route length, declared vs physical length | route checks WGS84 only | `length_context` statuses; tags `stored_route_length_mismatch`, `physical_route_length_mismatch`, `declared_physical_length_mismatch` |
 | Declared vs stored route length (descriptive counter) | \|declared − route `length_m`\| > `max(5 m, 0.1 × declared)` | WGS84 | `routes.n_length_mismatches` |
@@ -202,7 +202,7 @@ comparison basis, thresholds, `length_scales_impedance` and source references
 | `status`, `reason` | `assessed` / `completed_within_declared_scope`; `indeterminate` / `incomplete_scan_or_capture` or `invalid_configuration`; `inapplicable` / `disabled`. |
 | `queue_complete` | `false` if any scan or capture is incomplete, the queue was truncated, or a discrepancy scan was disabled. |
 | `queue_truncated`, `n_items`, `n_captured_before_queue_limit`, `max_review_candidates` | Final-queue cap. |
-| `coverage` | Per check (including `length_context`): `status`, `reason`, `n_observed`, `n_captured`, `scan_complete`, `capture_complete`, `scope`, `domain_counts`. |
+| `coverage` | Per candidate check: `status`, `reason`, `n_observed`, `n_captured`, `scan_complete`, `capture_complete`, `scope`, `domain_counts`. The `length_context` entry has the first six only. |
 | `items` | Ranked review items (below). |
 | `locations` | Location groups (below). |
 | `category_counts`, `disposition_counts`, `presentation_counts`, `review_status_counts` | Counts over captured items. |
@@ -369,3 +369,7 @@ the report; disposition replay and GeoJSON export are Julia-only.
 | `test/data/spatial_split_lengths.json` | Parent `physical_length_m` inherited by split child sections. |
 | `test/data/spatial_review_calibration.json` | Expected review categories and priorities. |
 | `test/data/spatial_shared_infrastructure.json` | Shared MV/LV infrastructure classification. |
+| `test/data/spatial_cartesian.json` | Local Cartesian frame declared in feet, with axis order. |
+| `test/data/spatial_context.json` | Exact coincidence context tags and transformer extent. |
+| `test/data/spatial_capacitor_attachment.json` | Capacitor attachment context, coverage banner and candidate navigation in the export. |
+| `test/data/spatial_review_identity_triangle.json` | Direct-alongside-series review identities that keep candidate roles. |

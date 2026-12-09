@@ -7,25 +7,26 @@
     bundled with BMOPFTools. These dataset examples are shown as code and
     are not executed by the package documentation build.
 
-Hosting-capacity and DER-coordination studies all turn on one question: *when the
-cheap distributed generation wants to run, which network constraint stops it?*
+This tutorial is for you if you study hosting capacity or DER coordination
+and want to read an OPF result for which network constraint limits the DERs.
+Afterward you can place a DER fleet with a recipe, impose voltage and thermal
+limits, and identify the binding constraint from the solved result.
 
-A power-flow tool can only answer it after the fact — inject some power, solve,
-and check whether a voltage or a current came out too high. An **optimal power
-flow (OPF)** answers it directly: it dispatches the DERs against the network
-physics and the operating envelope *at once*, and the **active constraint set** of
-the optimum *is* the hosting-capacity answer. Which constraint binds — and which
-DER is curtailed to respect it — is the modeling content, not the objective value.
+Such studies turn on one question: when the cheap distributed generation
+wants to run, which network constraint stops it? A power flow answers it only
+after the fact: inject some power, solve, and check whether a voltage or a
+current came out too high. An optimal power flow (OPF) dispatches the DERs
+against the network physics and the operating envelope in one solve, and the
+**active constraint set** of the optimum, the constraints that hold with
+equality, names the limit. Which constraint binds, and which DER is curtailed
+to respect it, is the result to read, more than the objective value.
 
-This tutorial builds that OPF from a raw LV feeder with recipe-driven DER
-placement (`add_ibrs` / `add_generators`), then runs three scenarios on the
-*same* feeder and DER fleet that each make a **different constraint bind**. The
-throughline:
-
-> B and C share a feeder, a DER fleet, an operating point, and a limit set. They
-> differ in the service-cable linecode — its ampacity, plus zeroed charging
-> shunts — yet the active constraint moves from **voltage** to **thermal**, and
-> the optimal dispatch moves with it.
+The tutorial places DERs on a raw LV feeder with recipes (`add_ibrs` and
+`add_generators`) and runs three scenarios on the same feeder and DER fleet.
+Scenarios B and C share the operating point and the limit set and differ only
+in the service-cable linecode (its ampacity, plus zeroed charging shunts), yet
+the active constraint moves from voltage to thermal, and the optimal dispatch
+moves with it.
 
 The framing follows the network-aware curtailment / dynamic-hosting-capacity view
 of Badmus & Pandey [[1]](@ref refs-ders), on the four-wire IVR-EN model of Deakin,
@@ -55,12 +56,12 @@ phases 1 and 2), loaded from its BMOPF JSON export with [`parse_bmopf`](@ref).
 !!! note "Terminal names differ from the from_dss path"
     This case comes from a BMOPF JSON file whose phase terminals are numbered
     `"1"`, `"2"`, `"3"`; the `from_dss` path used in the end-to-end tutorial
-    labels the same feeder's terminals `"a"`, `"b"`, `"c"`. Same physics,
-    different label convention — see the
+    labels the same feeder's terminals `"a"`, `"b"`, `"c"`. The physics is the
+    same; only the label convention differs. See the
     [terminals primer](terminals_primer.md).
 
-Instead of hand-writing each DER, we **declare** them with a recipe and let the
-library choose buses from the network's own semantics and record every field it
+Instead of hand-writing each DER, declare them with a recipe. The library
+chooses the buses from the network's own semantics and records every field it
 writes:
 
 ```julia
@@ -68,33 +69,33 @@ using BMOPFTools
 
 IBR_RECIPE = IBRRecipe(
     strategy = :load_following,   # one PV IBR per load bus
-    s_fraction = 5.0,             # s_max = 5.0 × local load  (≈ 50 kVA cluster)
-    s_to_p_ratio = 0.90,          # p_avail = 0.9 × s_max — leaves VA headroom
+    s_fraction = 5.0,             # s_max = 5.0 × local load (50 kVA here)
+    s_to_p_ratio = 0.90,          # p_avail = 0.9 × s_max: leaves VA headroom
     cost_basis = :uniform, der_cost_uniform = 0.2)   # cheaper than the slack (1.0)
 
 GEN_RECIPE = GeneratorRecipe(
     strategy = :load_following,
-    der_p_fraction = 0.5,         # p_max = 0.5 × local load  (≈ 5 kW)
+    der_p_fraction = 0.5,         # p_max = 0.5 × local load (5 kW here)
     cost_basis = :uniform, der_cost_uniform = 0.3)   # dearer than PV, cheaper than slack
 ```
 
 !!! note "Why both `add_ibrs` and `add_generators`"
-    The two calls place *different objects*: converter-interfaced `ibr` units
+    The two calls place different objects: converter-interfaced `ibr` units
     with an apparent-power nameplate and a `P²+Q²≤s_max²` circle, and thin
     `generator` units with only an active-power box and a cost. Placing both
-    gives the merit order below two priced tiers (cheap PV IBRs, mid-priced
+    gives two priced tiers below the slack (cheap PV IBRs, mid-priced
     generators). The `:load_following` strategy puts one of each on every load
     bus; the IBRs are PV because `:PV` is the default `prime_mover`. See
     [Adding IBRs](@ref adding-IBRs-der-placement) for the object choice,
     absolute (kVA) sizing, zero-load buses, and other DER technologies.
 
-The scenarios need a little network surgery before placement, so we wrap the
-whole preparation in one function: load the JSON, strip the pre-existing DERs
-(we place every DER from the recipes), scale the source voltage so the LV head
-sits at `head_pu` on a 230 V base, stretch the two service drops to a realistic 30 m
-(the raw ~6 m drops are too short to develop an LV voltage rise), and — for
-scenario C — swap the drops onto a derated 16 mm² linecode with its charging
-shunts zeroed:
+The scenarios need some network changes before placement, so one function
+wraps the whole preparation. It loads the JSON, strips the pre-existing DERs
+(the recipes place every DER), scales the source voltage so the LV head sits
+at `head_pu` on a 230 V base, and stretches the two service drops to 30 m
+(the raw drops of about 6 m are too short to develop an LV voltage rise). For
+scenario C it also moves the drops onto a derated 16 mm² linecode with its
+charging shunts zeroed:
 
 ```julia
 const LV_LN_V    = 230.0                        # phase-to-neutral base we report in
@@ -237,7 +238,7 @@ function show_outcome(o)
 end
 ```
 
-The blocks below also call reporting helpers — the worst phase-to-neutral
+The blocks below also call reporting helpers: the worst phase-to-neutral
 voltage (`vpn_pu`), the worst `cm_fr/i_max` utilization (`max_thermal`), a
 classifier that names the active constraint within 1 % of its bound
 (`classify`), and a `run_scenario` wrapper around `augment_case → solve_opf`.
@@ -245,8 +246,9 @@ They are defined in a setup block hidden from this page, so to run the
 scenarios use
 [`examples/place_and_solve_ders.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/place_and_solve_ders.jl),
 which contains the same helpers (its `run_scenario` also takes a label). The
-numbers quoted below come from that script. The recipes drop one PV IBR and one
-thinner generator on each load bus:
+numbers quoted below come from running that script; they were last checked
+against the package in December 2026. The recipes place one PV IBR and one
+generator on each load bus:
 
 ```julia
 demo = base_net()
@@ -260,11 +262,10 @@ for (gid, g) in sort(collect(demo["generator"]); by = first)
 end
 ```
 
-Because the loads — and therefore the PV — sit on *different* phases, the export
-is itself unbalanced, which is where four-wire modeling (explicit neutral, no
-Kron reduction) earns its keep. Both DER tiers are priced below the slack, so
-the OPF sees a layered **merit order** — cheap PV → mid-priced generator →
-expensive slack import.
+Because the loads, and therefore the PV, sit on different phases, the export
+is unbalanced, which is why the model keeps the neutral explicit (no Kron
+reduction). Both DER tiers are priced below the slack, so the OPF sees a
+merit order: cheap PV, then the mid-priced generators, then slack import.
 
 ## Three scenarios
 
@@ -279,10 +280,15 @@ A = run_scenario(base_net(), RECIPE_NOLIMITS)
 show_outcome(A)
 ```
 
-Every DER runs to its active-power bound and the surplus (≈ 66 kW) is exported —
-the slack simply absorbs negative power. The only active constraints are the
-imposed generation limits; the network is not yet in the way. This is the merit
-order working exactly as priced.
+Both PV units run to their 45 kW bound, and the surplus (≈ 66 kW) is exported:
+the slack absorbs negative power. The mid-priced generators stay near zero
+(≈ 0.1 kW each) even though the slack price is higher than theirs. Each
+drop already carries about 140 A (the 24 % of the stored 600 A rating that
+the script prints), so the marginal loss of injecting one more kilowatt at
+those buses makes it worth less than the generators' 0.3 \$/kWh. Losses, not
+a hard limit, set their dispatch: fixing the generators at `p_max` (set
+`p_min = p_max` before solving) gives a higher cost. No voltage or current
+limit binds, yet the network already shapes the dispatch.
 
 ### B — head run high, healthy cable → voltage binds
 
@@ -296,8 +302,8 @@ B = run_scenario(set_vpn_limits!(base_net(head_pu = 1.05)), RECIPE_LIMITS)
 show_outcome(B)
 ```
 
-The voltage is held at **exactly 1.10 pu** and the dispatch changes completely.
-Two things happen, co-optimized in a single solve:
+The maximum phase-to-neutral voltage sits at the 1.10 pu ceiling and the
+dispatch changes. Two things happen in the same solve:
 
 - **The IBRs absorb reactive power for voltage support** (≈ −11 kvar each), and
   that Q sits inside both of their limits. `augment_case` filled the reactive box
@@ -316,21 +322,20 @@ Two things happen, co-optimized in a single solve:
   nor the circle is active: the voltage ceiling is held by curtailment and
   reactive absorption together, and only reading the active set tells you which
   constraints bind.
-- **The merit order is respected on the way down.** The OPF sheds the dearer
-  generator (`der_*` → ~0) before curtailing the cheaper PV, which drops from
-  45 kW to ≈ 40 kW per unit. The two units sit on different phases, and the
+- **The merit order holds on the way down.** The dearer generators go to zero
+  before the cheaper PV is curtailed, from 45 kW to ≈ 40 kW per unit. The two units sit on different phases, and the
   neutral current their unbalanced export drives shifts the neutral-point
   voltage at the load buses — part of the phase-to-neutral rise a three-wire
   (Kron-reduced) model grounds away.
 
-A simulation-only tool would report the over-voltage of scenario A and stop; here
-the limit *reshapes* the optimal dispatch.
+A power flow of the scenario A dispatch at this head voltage would report the
+over-voltage and stop; the OPF changes the dispatch to respect the limit.
 
 ### C — same case, a thin cable → thermal binds instead
 
-Keep everything — head, feeder, DER fleet, the 1.10 pu ceiling — and change only
-the service drops' linecode: a realistically derated 16 mm² ampacity
-(`i_max = 90 A`) instead of the stored 600 A, with its charging shunts zeroed:
+Keep the head, feeder, DER fleet, and the 1.10 pu ceiling, and change only
+the service drops' linecode: a derated 16 mm² ampacity (`i_max = 90 A`)
+instead of the stored 600 A, with its charging shunts zeroed:
 
 ```julia
 C = run_scenario(set_vpn_limits!(base_net(head_pu = 1.05, derate = true)),
@@ -338,13 +343,13 @@ C = run_scenario(set_vpn_limits!(base_net(head_pu = 1.05, derate = true)),
 show_outcome(C)
 ```
 
-The **thermal limit binds** at 100 % of `i_max` and the voltage stays below the
+The thermal limit binds at 100 % of `i_max`, and the voltage stays below the
 ceiling (≈ 1.090 pu; the classifier's 1 % tolerance still labels the outcome
-"voltage + thermal"). The OPF curtails the PV to ≈ 32.6 kW per unit to hold the
-conductor current at its rating — a *different* binding constraint, curtailing a
-*different* amount on a *different* basis than the voltage case. Note the
-reactive dispatch flipped too: with no over-voltage to fight, each PV now
-*injects* a small ≈ +5 kvar instead of absorbing ≈ 11 kvar.
+"voltage + thermal"). The OPF curtails the PV to ≈ 32.6 kW per unit to hold
+the conductor current at its rating: a different binding constraint, and a
+different curtailment, than in the voltage case. The reactive dispatch flips
+too: with no over-voltage to counter, each PV now injects ≈ +5 kvar instead
+of absorbing ≈ 11 kvar.
 
 ### Summary
 
@@ -358,18 +363,16 @@ for (name, o) in (("A — no limits", A), ("B — voltage", B), ("C — thermal"
 end
 ```
 
-B and C differ only in the service-drop linecode — its ampacity, plus zeroed
-charging shunts — yet the **active constraint** moves from voltage to thermal,
+B and C differ only in the service-drop linecode (its ampacity, plus zeroed
+charging shunts), yet the active constraint moves from voltage to thermal,
 and with it how far the PV is curtailed and how much the feeder exports.
-Tightening a constraint cannot lower the objective — it weakly raises cost
-(less export revenue); *which* constraint binds is the signature of an
-optimization that respects the network physics and the operating envelope at
-once.
+Tightening a constraint cannot lower the optimal cost, and here it raises it
+through lost export revenue.
 
 ## Appendix: the hosting-capacity curve and the constraint crossover
 
-If one knob can flip the binding constraint, what does sweeping it look like? Hold
-the scenario-C setup fixed and sweep only the cable ampacity:
+One parameter can flip the binding constraint, so sweep it: hold the
+scenario-C setup fixed and vary only the cable ampacity:
 
 ```julia
 @printf("%8s%12s%13s   %s\n", "i_max(A)", "max V(pu)", "export(kW)", "binding")
@@ -380,15 +383,15 @@ for imax in (60.0, 90.0, 120.0, 160.0, 220.0, 600.0)
 end
 ```
 
-While the cable is thin the **thermal** limit binds and every extra amp of rating
-buys more export. Around 120–160 A both constraints are active at once — the
-crossover. Past it the **voltage** ceiling takes over: the voltage pins at 1.10 pu,
-export plateaus at ≈ 57 kW, and uprating the copper no longer buys hosting
-capacity, because the limit is now a voltage problem, not a thermal one.
+While the cable is thin the thermal limit binds and every extra ampere of
+rating buys more export (≈ 29 kW at 60 A, ≈ 43 kW at 90 A). At 120 A both
+constraints are active at once; this is the crossover. From 160 A on the
+voltage ceiling takes over: the voltage sits at 1.10 pu, export plateaus at
+≈ 57 kW, and uprating the conductor no longer buys hosting capacity, because
+the limit is now a voltage limit.
 
-That crossover is exactly the network-aware hosting-capacity question of
-[[1]](@ref refs-ders), read straight off the OPF's active constraint set — the
-practical payoff of solving the dispatch and the network together.
+That crossover is the network-aware hosting-capacity question of
+[[1]](@ref refs-ders), read from the OPF's active constraint set.
 
 ## [References](@id refs-ders)
 

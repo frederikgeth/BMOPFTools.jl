@@ -8,7 +8,8 @@ they concern something a positive-sequence tool never shows: where the neutral
 is, and what ties the network to earth. For the modeling background, read
 [Ground, neutral and earth return](tutorial_grounding.md) first; this page is
 about reading the profiler's output. Every block is executed when the
-documentation is built.
+documentation is built, and the outcome each section describes is asserted, so
+a change in the profiler that alters it fails the build.
 
 The examples use the regional fixtures in `test/data/profiler_systems/`, named
 after the IEC 60364 earthing systems. In a **TN** system the supply neutral is
@@ -105,6 +106,8 @@ net = case("eu_tn_four_wire")
 delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
 report = analyze(net)
 println(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL"))
+@assert codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL") == ["E.INT.NO_VOLTAGE_REFERENCE", "E.PROV.FLOATING_NEUTRAL", "I.PROV.WYE_NEUTRAL_UNGROUNDED"] # hide
+nothing # hide
 ```
 
 Three findings, one cause. The neutral joins the LV buses but reaches no earth
@@ -123,6 +126,8 @@ net["shunt"] = Dict{String,Any}("electrode" => Dict{String,Any}(
 report = analyze(net)
 println(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL"))
 println(report.results[:provenance]["grounding"]["n_grounding_points"], " earthing point")
+@assert isempty(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL")) # hide
+nothing # hide
 ```
 
 A 10 Ω electrode clears all three. In this case it is the only earth, so no
@@ -150,6 +155,8 @@ for l in values(net["load"])           # single-phase loads go phase-to-phase
 end
 delete!(net["load"], "shop")           # the wye shop uses the neutral: remove it
 println(codes(analyze(net), "FLOATING", "NO_VOLTAGE"))
+@assert codes(analyze(net), "FLOATING", "NO_VOLTAGE") == ["E.INT.NO_VOLTAGE_REFERENCE", "W.PROV.FLOATING_NEUTRAL"] # hide
+nothing # hide
 ```
 
 The neutral finding drops to `W.PROV.FLOATING_NEUTRAL`: latent rather than
@@ -170,6 +177,8 @@ delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
 net["transformer"]["delta_wye"]["sub"]["r_neutral_to"] = 5.0     # a 5 Ω earthing resistor
 report = analyze(net)
 println(isempty(errors(report)) ? "no errors" : [f.code for f in errors(report)])
+@assert isempty(errors(report)) # hide
+nothing # hide
 ```
 
 The star point is tied to earth through 5 Ω, so the island is referenced and
@@ -195,6 +204,8 @@ bare = analyze(case("it_delta_island_unreferenced"))
 finding = only(errors(bare))
 println(finding.code)
 println(finding.message)
+@assert finding.code == "E.INT.NO_VOLTAGE_REFERENCE" # hide
+nothing # hide
 ```
 
 **When it is right:** when the model truly contains no path to earth. The
@@ -210,6 +221,8 @@ conductors. Put that in the data and the island is referenced:
 capacitive = case("it_delta_island_capacitive")
 println("B to earth per meter: ", capacitive["linecode"]["cable"]["B_from_1_1"] * 2, " S/m")
 println(isempty(errors(analyze(capacitive))) ? "no errors" : "errors")
+@assert isempty(errors(analyze(capacitive))) # hide
+nothing # hide
 ```
 
 The finding is therefore not "this network is wrong" but "this model is
@@ -243,6 +256,8 @@ net["linecode"]["cable"] = merge(Dict{String,Any}(k => v for (k, v) in lc if !oc
                                  Dict{String,Any}("i_max" => fill(250.0, 3)))
 report = analyze(net)
 println(codes(report, "KRON", "IMPLICIT"))
+@assert codes(report, "KRON", "IMPLICIT") == ["I.PROV.KRON_LIKELY", "W.PROV.IMPLICIT_GROUNDING"] # hide
+nothing # hide
 ```
 
 The loads still connect to a neutral terminal that no conductor carries:
@@ -259,6 +274,9 @@ that could have been removed:
 report = analyze(case("it_delta_island_capacitive"))
 println(codes(report, "KRON", "IMPLICIT"))
 println(report.results[:provenance]["wires_by_level"]["LV_231V"]["delta_fed"])
+@assert isempty(codes(report, "KRON", "IMPLICIT")) # hide
+@assert report.results[:provenance]["wires_by_level"]["LV_231V"]["delta_fed"] === true # hide
+nothing # hide
 ```
 
 A section supplied only by delta secondary windings is recognized as three-wire
@@ -284,6 +302,9 @@ for s in values(net["shunt"])
 end
 delete!(net, "shunt")
 println(codes(analyze(net), "KRON"))
+@assert isempty(codes(analyze(case("au_men_four_wire")), "KRON")) # hide
+@assert codes(analyze(net), "KRON") == ["I.PROV.KRON_REDUCIBLE"] # hide
+nothing # hide
 ```
 
 With every neutral pinned to zero volts, the neutral conductor carries no
