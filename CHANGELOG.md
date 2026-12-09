@@ -22,7 +22,11 @@ Initial General release candidate. Registration has not yet been requested.
   still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
   gives 0 in both. Accepted coordinates are listed in
   `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
-  estimate covers the boxed coordinates only.
+  estimate covers the boxed coordinates only. When the Lagrangian bound
+  refuses but the box bound is finite, the box bound is returned as
+  `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
+  infeasibility keeps precedence. Cross terms of the box bound use
+  sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
 
 - Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
   split now covers every terminal. It used to skip terminals below 10% of the

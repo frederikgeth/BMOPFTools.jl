@@ -307,8 +307,11 @@ end
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, max_variables=1)
     @test b.status == :indeterminate
     @test "W.GLOBAL.VERIFIED_TOO_LARGE" in codes(b)
+    # No curvature proof: the Lagrangian bound refuses, the exact box bound is
+    # returned with the warning.
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, shift_attempts=0)
-    @test b.status == :indeterminate
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
     @test "W.GLOBAL.CURVATURE_UNVERIFIED" in codes(b)
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; method=:exact)
 end
@@ -551,7 +554,8 @@ end
     @test Rational{BigInt}(r.lower_bound) <= Rational{BigInt}(2)^53 + 1
     # A non-finite candidate coordinate used to throw from the rational
     # conversion; it is an unusable candidate.
-    r = _gbv_at(m, [NaN])
+    s = _gb_snap_at(m, [NaN])
+    r = _GBV._qcqp_verified_lagrangian_bound(s; box=_GBV._qcqp_box(s; exact=true))
     @test r.status == :indeterminate
     @test r.diagnostics["nonfinite_candidate"] == 1
 end
@@ -579,7 +583,7 @@ end
     end
     # Beyond the row budget the verified path refuses before allocating.
     snap = rows_model(1024)
-    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    r = _GBV._qcqp_verified_lagrangian_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
     @test r.status == :indeterminate && r.diagnostics["verified_too_large"]
 end
 

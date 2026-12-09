@@ -299,9 +299,16 @@ end
     _qcqp_verified_lower_bound(snap; box, multipliers=:solver, max_variables=200)
 
 Verified lower bound (see the file header). Returns the same shape as
-`_qcqp_lower_bound`, with `rigor = :verified` on success.
+`_qcqp_lower_bound`, with `rigor = :verified` on success. When the Lagrangian
+proof refuses, the objective's exact box bound is returned if it is finite
+(`_gb_box_fallback`).
 """
 function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
+                                    box::_QcqpBox=_qcqp_box(snap; exact=true), kwargs...)
+    return _gb_box_fallback(_qcqp_verified_lagrangian_bound(snap; box=box, kwargs...), snap, box)
+end
+
+function _qcqp_verified_lagrangian_bound(snap::_QcqpSnapshot;
                                     box::_QcqpBox=_qcqp_box(snap; exact=true),
                                     multipliers=:solver, max_variables::Int=200,
                                     shift_attempts::Int=20)

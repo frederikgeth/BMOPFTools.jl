@@ -3270,7 +3270,9 @@ box alone (exact per-variable minima plus corner bounds on cross terms) is
 also a lower bound; the larger of the two is returned, and
 `diagnostics["bound_source"]` (`"lagrangian"` or `"objective_box"`) says
 which, with both values in `terms["lagrangian_bound"]` and
-`terms["objective_box_bound"]`.
+`terms["objective_box_bound"]`. When the Lagrangian bound refuses
+(`:indeterminate`) but the box bound is finite, the box bound is returned as
+`:bounded`, with the refusal's reason in `diagnostics["lagrangian_refusal"]`.
 
 # Methods
 - `method = :estimate` (default): the Float64 path above, scaling to feeder
