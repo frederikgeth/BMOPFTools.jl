@@ -6,23 +6,25 @@
 const _GROUNDING_RULES = (:load_buses, :leaf_buses, :transformer_secondaries)
 
 """
-    GroundingEdit(; buses, impedance, policy=:add, every=1,
-                    id_prefix="gnd_", assumptions=String[])
+    GroundingEdit(; bus_ids=nothing, template=nothing, impedance, policy=:add,
+                    every=1, id_prefix="gnd_", assumptions=String[])
 
 Ground the neutral of selected buses through a finite impedance, or ideally.
 A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref) (issue #417).
 
 Where
 -----
-- `buses` — explicit bus ids, or a placement rule:
+- `bus_ids` — explicit bus ids; or
+- `template` — a placement template:
   `:load_buses` (every bus that hosts a load: a multiple-earthed-neutral,
   MEN / TN-C-S, study template), `:leaf_buses` (feeder ends: buses with one
   branch), or `:transformer_secondaries` (the non-source side of every
   two-bus transformer: a TT-style study template).
-- `every = n` keeps every n-th **eligible** rule candidate, in breadth-first
-  order from the voltage sources (ties broken by bus id); the others are
-  reported as `thinned`. Explicit lists take every bus. Source buses are never
-  leaf buses.
+- `every = n` keeps every n-th **eligible** template candidate, in
+  breadth-first order from the voltage sources (ties broken by bus id); the
+  others are reported as `thinned`. A bus this edit already grounded still
+  counts, so re-applying an edit keeps the same buses. Explicit `bus_ids`
+  take every bus. Source buses are never leaf buses.
 - The grounded terminal is the bus's **neutral by declared role** (the case's
   terminal conventions), never a label guess. A bus without a resolved
   neutral, or not connected to a voltage source, is not eligible.
@@ -45,7 +47,12 @@ Existing earth paths (`policy`)
   grounded inside a transformer (`r/x_neutral_*`) or by a multi-terminal shunt
   is not eligible; the transformer-internal case needs an explicit extraction
   first (issue #263).
-- `:skip_if_grounded` — leave a point that already has any earth path alone.
+- `:skip_if_grounded` — leave a point that already has an earth path alone.
+
+An existing earth path is a shunt at the neutral whose admittance carries net
+current to earth (a column of its G or B matrix that does not sum to zero),
+or transformer-internal neutral grounding. A shunt that only connects the
+neutral to another terminal, such as a phase-to-neutral load, is not one.
 
 A perfectly grounded neutral is never edited. Shunts this edit created are
 recorded in `extras.scenario_provenance`, so applying the edit again updates
@@ -61,19 +68,25 @@ Under a rule, an ineligible bus is reported as `I.SCENARIO.EXCLUDED` with
 or `thinned`.
 """
 struct GroundingEdit <: ScenarioEdit
-    buses       :: Union{Vector{String},Symbol}
+    bus_ids     :: Union{Vector{String},Nothing}
+    template    :: Union{Symbol,Nothing}
     impedance   :: Union{ComplexF64,Symbol}
     policy      :: Symbol
     every       :: Int
     id_prefix   :: String
     assumptions :: Vector{String}
 end
-function GroundingEdit(; buses, impedance, policy::Symbol=:add, every::Integer=1,
-                       id_prefix::AbstractString="gnd_", assumptions=String[])
+function GroundingEdit(; bus_ids=nothing, template=nothing, impedance, policy::Symbol=:add,
+                       every::Integer=1, id_prefix::AbstractString="gnd_", assumptions=String[])
     impedance isa Union{Number,Symbol} ||
         throw(ArgumentError("impedance must be a number [Ω] or :ideal"))
-    GroundingEdit(_edit_ids(buses, "buses"),
-                  impedance isa Symbol ? impedance : ComplexF64(impedance),
+    (bus_ids === nothing) == (template === nothing) && throw(ArgumentError(
+        "give exactly one of bus_ids (explicit buses) and template (one of $(_GROUNDING_RULES))"))
+    template === nothing || template isa Symbol ||
+        throw(ArgumentError("template must be one of $(_GROUNDING_RULES)"))
+    ids = bus_ids === nothing ? nothing : _edit_ids(bus_ids, "bus_ids")
+    ids isa Symbol && throw(ArgumentError("bus_ids takes ids; use template = :$ids for a placement template"))
+    GroundingEdit(ids, template, impedance isa Symbol ? impedance : ComplexF64(impedance),
                   policy, Int(every), String(id_prefix), String.(assumptions))
 end
 
@@ -86,14 +99,14 @@ _reason_hint(::GroundingEdit, r::AbstractString) =
     r == "multi_terminal_shunt" ? "use policy = :add; a multi-terminal shunt cannot be partly removed" : ""
 
 function _validate_edit(e::GroundingEdit)
-    if e.buses isa Symbol
-        e.buses in _GROUNDING_RULES || throw(ArgumentError(
-            "GroundingEdit buses must be a vector of ids or one of $(_GROUNDING_RULES)"))
+    if e.template !== nothing
+        e.template in _GROUNDING_RULES || throw(ArgumentError(
+            "GroundingEdit template must be one of $(_GROUNDING_RULES), got :$(e.template)"))
     else
-        isempty(e.buses) && throw(ArgumentError("buses must not be empty"))
-        length(unique(e.buses)) == length(e.buses) ||
-            throw(ArgumentError("buses contains duplicates"))
-        e.every == 1 || throw(ArgumentError("every applies only to a placement rule"))
+        isempty(e.bus_ids) && throw(ArgumentError("bus_ids must not be empty"))
+        length(unique(e.bus_ids)) == length(e.bus_ids) ||
+            throw(ArgumentError("bus_ids contains duplicates"))
+        e.every == 1 || throw(ArgumentError("every applies only to a placement template"))
     end
     e.every >= 1 || throw(ArgumentError("every must be a positive integer"))
     e.policy in (:add, :replace, :skip_if_grounded) || throw(ArgumentError(
@@ -151,8 +164,8 @@ function _grounding_bfs(net, adj)
 end
 
 function _grounding_candidates(net, e, order, adj)
-    e.buses isa Vector && return copy(e.buses)
-    rule = e.buses
+    e.bus_ids === nothing || return copy(e.bus_ids)
+    rule = e.template
     pick = if rule === :load_buses
         Set(String(l["bus"]) for l in values(get(net, "load", Dict()))
             if l isa AbstractDict && get(l, "bus", nothing) isa AbstractString)
@@ -197,6 +210,22 @@ function _grounding_owned(net, bid, t)
     sort!(ids)
 end
 
+# Whether a shunt connects its terminals to earth. Its net current to earth is
+# 1ᵀ(G + jB)V, which vanishes for every V only when every column of G and B
+# sums to zero (for example a phase-to-neutral admittance g·[1 -1; -1 1]).
+# A shunt that merely touches the neutral without an earth path is not one.
+function _shunt_earth_path(sh)
+    n = length(get(sh, "terminal_map", []))
+    n == 0 && return false
+    for prefix in ("G_", "B_"), j in 1:n
+        col = [get(sh, "$(prefix)$(i)_$(j)", 0.0) for i in 1:n]
+        all(x -> x isa Real, col) || return true          # malformed: assume a path
+        scale = maximum(abs, col; init=0.0)
+        abs(sum(col)) > 8 * eps(max(scale, 1.0)) * n && return true
+    end
+    false
+end
+
 function _grounding_internal(net, bid)
     for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
         c isa AbstractDict || continue
@@ -216,9 +245,9 @@ end
 function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
     _validate_edit(e)
     buses = get(net, "bus", Dict())
-    explicit = e.buses isa Vector
+    explicit = e.bus_ids !== nothing
     if explicit
-        for b in e.buses
+        for b in e.bus_ids
             haskey(buses, b) || throw(ArgumentError("unknown bus '$b'"))
         end
     end
@@ -246,10 +275,18 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
         grounded = String.(get(bus, "perfectly_grounded_terminals", String[]))
         owned = _grounding_owned(net, bid, n)
         if n in grounded
-            # Re-applying an ideal ground this edit made is a no-op.
+            # An ideal ground this edit made: re-applying is a no-op, but the bus
+            # still counts as an eligible candidate, so that `every = n` keeps
+            # the same buses on every application.
             rec = _scenario_baseline(net, "bus", bid, "perfectly_grounded_terminals")
             if e.impedance === :ideal && rec isa AbstractVector && !(n in String.(rec))
-                push!(selected, bid); continue
+                eligible_seen += 1
+                if (eligible_seen - 1) % e.every != 0
+                    _scenario_exclude!(plan, e, "bus", bid, "thinned")
+                else
+                    push!(selected, bid)
+                end
+                continue
             end
             reject(bid, "perfectly_grounded"); continue
         end
@@ -259,6 +296,7 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
             sid in owned && continue
             tm = String.(get(sh, "terminal_map", String[]))
             n in tm || continue
+            _shunt_earth_path(sh) || continue     # touches the neutral, carries no earth current
             length(tm) == 1 ? push!(single, sid) : push!(multi, sid)
         end
         sort!(single); sort!(multi)

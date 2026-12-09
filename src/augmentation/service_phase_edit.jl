@@ -13,17 +13,19 @@ const _LINE_MATRIX_PREFIXES = ("R_series_", "X_series_", "G_from_", "G_to_", "B_
 const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "vzero_max")
 
 """
-    ServicePhaseEdit(; services, operation, phase=nothing, assign=nothing, seed=nothing)
+    ServicePhaseEdit(; line_ids, operation, phase_by_line=nothing, assign=nothing, seed=nothing)
 
 Single-phase service scenarios on radial end services. A [`ScenarioEdit`](@ref)
 for [`apply_scenario`](@ref) (issue #414).
 
 A **service** is a line whose leaf end is a bus with no other branch (line,
-closed switch or transformer) and no voltage source. `services` is required: a
+closed switch or transformer) and no voltage source. `line_ids` is required: a
 line id, a vector of ids, or `:all` for every such line that the operation
 supports (changing phase allocation is never a default). With
-`phase = Dict(...)`, `services` may be omitted: the Dict's keys are the
-selection, and an unknown or unsupported key is an error.
+`phase_by_line = Dict(...)`, `line_ids` may be omitted: the Dict's keys are the
+selection, and an unknown or unsupported key is an error. Eligibility is decided
+before phases are assigned, and a collapse is offered only the parent phases it
+can keep.
 
 Operations
 ----------
@@ -44,7 +46,7 @@ Operations
 
 Phase choice
 ------------
-- `phase` — a `Dict` from line id to the parent-bus phase terminal; or
+- `phase_by_line` — a `Dict` from line id to the parent-bus phase terminal; or
 - `assign`, a rule applied to the services in breadth-first order from the
   sources:
   `:round_robin` (cycle through the parent bus's phase terminals),
@@ -65,29 +67,31 @@ named): `not_leaf_service`, `no_neutral_conductor`, `not_single_phase` /
 `not_multi_phase` (wrong service shape for the operation),
 `multi_phase_equipment` (a DELTA or phase-to-phase load, or any generator,
 IBR, capacitor or multi-terminal shunt on a removed terminal),
-`leaf_has_other_phases`, `unsupported_load_terminal`, `malformed_load`,
+`leaf_has_other_phases`, `terminal_referenced` (an open switch or other
+component still refers to a removed terminal), `unsupported_load_terminal`,
+`malformed_load`,
 `unequal_load_law`, `missing_linecode`, `geometry_linecode` (a linecode compiled
 from a line geometry), `time_varying` (a time series on the line, leaf bus or a
 changed load), and `unresolved_terminal_roles`.
 """
 struct ServicePhaseEdit <: ScenarioEdit
-    services  :: Union{Vector{String},Symbol}
-    operation :: Symbol
-    phase     :: Union{Dict{String,String},Nothing}
-    assign    :: Union{Symbol,Nothing}
-    seed      :: Union{Int,Nothing}
+    line_ids      :: Union{Vector{String},Symbol}
+    operation     :: Symbol
+    phase_by_line :: Union{Dict{String,String},Nothing}
+    assign        :: Union{Symbol,Nothing}
+    seed          :: Union{Int,Nothing}
 end
-function ServicePhaseEdit(; services=nothing, operation::Symbol, phase=nothing,
+function ServicePhaseEdit(; line_ids=nothing, operation::Symbol, phase_by_line=nothing,
                           assign=nothing, seed=nothing)
-    ph = phase === nothing ? nothing : phase isa AbstractDict ?
-         Dict{String,String}(string(k) => string(v) for (k, v) in phase) :
-         throw(ArgumentError("phase must be a Dict from line id to parent phase terminal"))
-    sv = services === nothing ? (ph === nothing ? throw(ArgumentError(
-            "services is required: line ids, or :all (or give phase = Dict(line => phase), " *
+    ph = phase_by_line === nothing ? nothing : phase_by_line isa AbstractDict ?
+         Dict{String,String}(string(k) => string(v) for (k, v) in phase_by_line) :
+         throw(ArgumentError("phase_by_line must be a Dict from line id to parent phase terminal"))
+    ids = line_ids === nothing ? (ph === nothing ? throw(ArgumentError(
+            "line_ids is required: line ids, or :all (or give phase_by_line = Dict(line => phase), " *
             "whose keys are then the selection)")) : sort!(collect(keys(ph)))) :
-         _edit_ids(services, "services")
+         _edit_ids(line_ids, "line_ids")
     seed isa Union{Nothing,Integer} || throw(ArgumentError("seed must be an integer"))
-    ServicePhaseEdit(sv, operation, ph, assign, seed === nothing ? nothing : Int(seed))
+    ServicePhaseEdit(ids, operation, ph, assign, seed === nothing ? nothing : Int(seed))
 end
 
 _reason_hint(::ServicePhaseEdit, r::AbstractString) =
@@ -102,15 +106,15 @@ _reason_hint(::ServicePhaseEdit, r::AbstractString) =
 function _validate_edit(e::ServicePhaseEdit)
     e.operation in (:rephase, :collapse) ||
         throw(ArgumentError("ServicePhaseEdit operation must be :rephase or :collapse"))
-    if e.services isa Symbol
-        e.services === :all || throw(ArgumentError("services must be :all or line ids"))
+    if e.line_ids isa Symbol
+        e.line_ids === :all || throw(ArgumentError("line_ids must be :all or line ids"))
     else
-        isempty(e.services) && throw(ArgumentError("services must not be empty"))
-        length(unique(e.services)) == length(e.services) ||
-            throw(ArgumentError("services contains duplicates"))
+        isempty(e.line_ids) && throw(ArgumentError("line_ids must not be empty"))
+        length(unique(e.line_ids)) == length(e.line_ids) ||
+            throw(ArgumentError("line_ids contains duplicates"))
     end
-    (e.phase === nothing) == (e.assign === nothing) && throw(ArgumentError(
-        "give exactly one of phase (a Dict from line id to phase) and assign (a rule)"))
+    (e.phase_by_line === nothing) == (e.assign === nothing) && throw(ArgumentError(
+        "give exactly one of phase_by_line (a Dict from line id to phase) and assign (a rule)"))
     if e.assign !== nothing
         e.assign in _SERVICE_RULES ||
             throw(ArgumentError("assign must be one of $(_SERVICE_RULES), got :$(e.assign)"))
@@ -118,8 +122,8 @@ function _validate_edit(e::ServicePhaseEdit)
             "seed is required by, and only used with, assign = :seeded_uniform"))
     else
         e.seed === nothing || throw(ArgumentError("seed is used only with assign = :seeded_uniform"))
-        e.services isa Vector && Set(keys(e.phase)) == Set(e.services) || throw(ArgumentError(
-            "with phase = Dict(...), the selection is its keys: pass no services, or exactly those lines"))
+        e.line_ids isa Vector && Set(keys(e.phase_by_line)) == Set(e.line_ids) || throw(ArgumentError(
+            "with phase_by_line, the selection is its keys: pass no line_ids, or exactly those lines"))
     end
     nothing
 end
@@ -171,9 +175,9 @@ end
 function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     _validate_edit(e)
     lines = get(net, "line", Dict())
-    explicit = e.services isa Vector
+    explicit = e.line_ids isa Vector
     if explicit
-        for lid in e.services
+        for lid in e.line_ids
             haskey(lines, lid) || throw(ArgumentError("unknown line '$lid'"))
         end
     end
@@ -198,7 +202,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     reject(lid, reason) = _scenario_reject!(plan, e, explicit, "line", lid, reason)
 
     # Eligible services, in breadth-first order of their leaf bus.
-    cands = explicit ? copy(e.services) : sort!(collect(keys(lines)))
+    cands = explicit ? copy(e.line_ids) : sort!(collect(keys(lines)))
     shapes = Dict{String,Any}()
     for lid in cands
         sh, reason = _service_shape(net, lid, lines[lid], roles, adj, source_buses)
@@ -215,9 +219,36 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         end
         shapes[lid] = sh
     end
+    # Eligibility comes before assignment: a service that cannot be changed
+    # must not take a slot in a rule's order or demand in its running totals.
+    # For a collapse, a service may support only some parent phases (equipment
+    # on the others), so the allowed phases are found by dry runs.
+    allowed = Dict{String,Vector{String}}()
+    why = Dict{String,Dict{String,String}}()
+    for lid in sort!(collect(keys(shapes)))
+        sh = shapes[lid]; line = lines[lid]
+        if get(line, "time_series", nothing) isa AbstractDict && !isempty(line["time_series"])
+            reject(lid, "time_varying"); delete!(shapes, lid); continue
+        end
+        phs = _service_parent_phases(net, sh.parent, roles)
+        if e.operation === :rephase
+            allowed[lid] = phs
+            continue
+        end
+        reasons = Dict{String,String}()
+        for ph in phs
+            r, _, _ = _service_collapse(net, lid, line, sh, ph, roles, Dict{String,Int}(), "")
+            r === nothing || (reasons[ph] = r)
+        end
+        ok = [ph for ph in phs if !haskey(reasons, ph)]
+        if isempty(ok)
+            reject(lid, reasons[first(phs)]); delete!(shapes, lid); continue
+        end
+        allowed[lid] = ok; why[lid] = reasons
+    end
     ordered = sort!(collect(keys(shapes)); by = lid -> (get(rank, shapes[lid].leaf, typemax(Int)), lid))
 
-    # Phase choice.
+    # Phase choice, among each service's allowed phases.
     islands = Dict{String,Int}()
     for (i, isl) in enumerate(_galvanic_islands(net)), b in isl
         islands[b] = i
@@ -231,7 +262,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         for lid in greedy
             sh = shapes[lid]; isl = get(islands, sh.parent, 0)
             phs = _service_parent_phases(net, sh.parent, roles)
-            best = argmin(ph -> (get(totals, (isl, ph), 0.0), findfirst(==(ph), phs)), phs)
+            best = argmin(ph -> (get(totals, (isl, ph), 0.0), findfirst(==(ph), phs)), allowed[lid])
             totals[(isl, best)] = get(totals, (isl, best), 0.0) + demand[lid]
             choice[lid] = best
             record[lid] = Dict{String,Any}("demand_VA" => demand[lid],
@@ -241,17 +272,28 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         for (i, lid) in enumerate(ordered)
             sh = shapes[lid]
             phs = _service_parent_phases(net, sh.parent, roles)
-            if e.phase !== nothing
-                haskey(e.phase, lid) || continue
-                choice[lid] = e.phase[lid]
+            if e.phase_by_line !== nothing
+                ph = e.phase_by_line[lid]
+                ph in phs || throw(ArgumentError(
+                    "phase '$ph' for line '$lid' is not a phase terminal of bus '$(sh.parent)' ($(join(phs, ", ")))"))
+                if !(ph in allowed[lid])
+                    reject(lid, why[lid][ph]); continue
+                end
+                choice[lid] = ph
             elseif e.assign === :round_robin
-                choice[lid] = phs[mod1(i, length(phs))]
+                # The i-th phase in turn, or the next allowed one after it.
+                start = mod1(i, length(phs))
+                choice[lid] = first(phs[mod1(k, length(phs))] for k in start:start+length(phs)-1
+                                    if phs[mod1(k, length(phs))] in allowed[lid])
                 record[lid] = Dict{String,Any}("order" => i)
             else
                 u = _service_draw(e.seed, lid)
-                choice[lid] = phs[min(length(phs), floor(Int, u * length(phs)) + 1)]
+                ok = allowed[lid]
+                choice[lid] = ok[min(length(ok), floor(Int, u * length(ok)) + 1)]
                 record[lid] = Dict{String,Any}("order" => i, "draw" => u)
             end
+            length(allowed[lid]) < length(phs) && haskey(record, lid) &&
+                (record[lid]["allowed_phases"] = copy(allowed[lid]))
         end
     end
 
@@ -261,14 +303,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     for lid in ordered
         haskey(choice, lid) || continue
         sh = shapes[lid]; line = lines[lid]; ph = choice[lid]
-        phs = _service_parent_phases(net, sh.parent, roles)
-        ph in phs || throw(ArgumentError(
-            "phase '$ph' for line '$lid' is not a phase terminal of bus '$(sh.parent)' ($(join(phs, ", ")))"))
-        if get(line, "time_series", nothing) isa AbstractDict && !isempty(line["time_series"])
-            reject(lid, "time_varying"); continue
-        end
         how = e.assign === nothing ? "explicit" : String(e.assign)
-        extra = ""
         if e.operation === :rephase
             k = only(sh.kph)
             old = sh.tmp[k]
@@ -278,12 +313,16 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
             push!(writes, _FieldWrite(["line", lid, sh.side_p], new))
             push!(plan.entries, TransformEntry(:line, lid, sh.side_p, copy(sh.tmp), new,
                 "scenario_service_rephase", :synthetic,
-                "$(plan.name): service moved from parent phase '$old' to '$ph' ($how)$extra"))
+                "$(plan.name): service moved from parent phase '$old' to '$ph' ($how)"))
             continue
         end
-        r = _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
-                               "$(plan.name): collapsed to parent phase '$ph' and neutral ($how)$extra")
-        r === nothing ? push!(selected, lid) : reject(lid, r)
+        r, W, E = _service_collapse(net, lid, line, sh, ph, roles, clones,
+                                    "$(plan.name): collapsed to parent phase '$ph' and neutral ($how)")
+        if r === nothing
+            push!(selected, lid); append!(writes, W); append!(plan.entries, E)
+        else
+            reject(lid, r)
+        end
     end
     choices = Dict{String,Any}[]
     for lid in selected
@@ -297,49 +336,71 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     writes
 end
 
-# Plan the writes of one collapse; returns a rejection reason or `nothing`.
-# Nothing is pushed to `writes`/`plan.entries` unless the whole service is
-# supported, so a rejected service leaves no partial change.
-function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan, note)
+# Plan one collapse: returns (reason, writes, entries), with `reason ===
+# nothing` when the service supports it. Nothing is written here, so the
+# eligibility pre-pass can dry-run it, and a rejected service leaves no change.
+function _service_collapse(net, lid, line, sh, ph, roles, clones, note)
     kφ = findfirst(k -> sh.tmp[k] == ph, sh.kph) |> i -> i === nothing ? nothing : sh.kph[i]
-    kφ === nothing && return "unresolved_terminal_roles"
+    kφ === nothing && return ("unresolved_terminal_roles", nothing, nothing)
     keep = [kφ, sh.kn]
     leaf = sh.leaf
     bus = net["bus"][leaf]
-    get(bus, "time_series", nothing) isa AbstractDict && !isempty(bus["time_series"]) && return "time_varying"
+    get(bus, "time_series", nothing) isa AbstractDict && !isempty(bus["time_series"]) && return ("time_varying", nothing, nothing)
     lφ = sh.tml[kφ]; ln = sh.tml[sh.kn]
     removed = Set(sh.tml[k] for k in sh.kph if k != kφ)
     # Leaf terminals that are phases but not carried by this line are left as
     # they are only if nothing uses them; keep the rule simple: the leaf bus
     # must have no phase terminal outside the line.
     leaf_phases = [x for x in String.(bus["terminal_names"]) if x in roles.phase]
-    all(x -> x == lφ || x in removed, leaf_phases) || return "leaf_has_other_phases"
+    all(x -> x == lφ || x in removed, leaf_phases) || return ("leaf_has_other_phases", nothing, nothing)
+    # Every reference to a removed terminal must go away with it, including
+    # branches that do not energize the leaf (an open tie switch).
+    refs_removed(b, tm) = b == leaf && any(x -> String(x) in removed, tm)
+    for kind in ("line", "switch"), (id, c) in get(net, kind, Dict())
+        c isa AbstractDict && !(kind == "line" && id == lid) || continue
+        (refs_removed(get(c, "bus_from", nothing), get(c, "terminal_map_from", String[])) ||
+         refs_removed(get(c, "bus_to", nothing), get(c, "terminal_map_to", String[]))) &&
+            return ("terminal_referenced", nothing, nothing)
+    end
+    for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
+        c isa AbstractDict || continue
+        hit = subtype in WINDING_LIST_SUBTYPES ?
+            any(w -> w isa AbstractDict && refs_removed(get(w, "bus", nothing), get(w, "terminal_map", String[])),
+                get(c, "windings", [])) :
+            refs_removed(get(c, "bus_from", nothing), get(c, "terminal_map_from", String[])) ||
+            refs_removed(get(c, "bus_to", nothing), get(c, "terminal_map_to", String[]))
+        hit && return ("terminal_referenced", nothing, nothing)
+    end
+    for (_, c) in get(net, "voltage_source", Dict())
+        c isa AbstractDict && refs_removed(get(c, "bus", nothing), get(c, "terminal_map", String[])) &&
+            return ("terminal_referenced", nothing, nothing)
+    end
     # Equipment at the leaf bus.
     W = _FieldWrite[]; E = TransformEntry[]
     for kind in ("generator", "ibr", "capacitor", "shunt")
         for (id, d) in get(net, kind, Dict())
             d isa AbstractDict && get(d, "bus", nothing) == leaf || continue
-            any(x -> x in removed, String.(get(d, "terminal_map", String[]))) && return "multi_phase_equipment"
+            any(x -> x in removed, String.(get(d, "terminal_map", String[]))) && return ("multi_phase_equipment", nothing, nothing)
         end
     end
     for (id, l) in sort!(collect(get(net, "load", Dict())); by=first)
         l isa AbstractDict && get(l, "bus", nothing) == leaf || continue
         tm = String.(get(l, "terminal_map", String[]))
         any(x -> x in removed || x == lφ, tm) || continue
-        get(l, "time_series", nothing) isa AbstractDict && !isempty(l["time_series"]) && return "time_varying"
+        get(l, "time_series", nothing) isa AbstractDict && !isempty(l["time_series"]) && return ("time_varying", nothing, nothing)
         cfg = string(get(l, "configuration", "WYE"))
         phases = [x for x in tm if x in roles.phase]
         if cfg == "DELTA" || length(phases) > 1 && cfg == "SINGLE_PHASE"
-            return "multi_phase_equipment"
+            return ("multi_phase_equipment", nothing, nothing)
         end
-        any(x -> !(x in roles.phase) && x != ln, tm) && return "unsupported_load_terminal"
+        any(x -> !(x in roles.phase) && x != ln, tm) && return ("unsupported_load_terminal", nothing, nothing)
         length(phases) == 1 && phases[1] == lφ && continue          # already on the kept phase
         n = length(phases)
         p = Float64.(l["p_nom"]); q = Float64.(l["q_nom"])
-        length(p) == length(q) == n || return "malformed_load"
+        length(p) == length(q) == n || return ("malformed_load", nothing, nothing)
         for k in ("model", "v_nom", _LOAD_LAW_FIELDS...)
             v = get(l, k, nothing)
-            v isa AbstractVector && length(v) > 1 && !allequal(v) && return "unequal_load_law"
+            v isa AbstractVector && length(v) > 1 && !allequal(v) && return ("unequal_load_law", nothing, nothing)
         end
         new_tm = ln in tm ? [lφ, ln] : [lφ]
         changes = Any[("terminal_map", tm, new_tm)]
@@ -377,34 +438,38 @@ function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
     matrix_key(k) = any(p -> startswith(k, p), _LINE_MATRIX_PREFIXES)
     # Inline line matrices and ratings.
     if any(matrix_key, keys(line)) || any(k -> get(line, k, nothing) isa AbstractVector, ("i_max", "s_max"))
+        # Rewrite the whole reindexed matrix: delete every old entry that the
+        # submatrix does not reuse under the same name, then write every new one.
         sl = slice(line)
         for k in sort!(collect(keys(line)))
             (matrix_key(k) || k in ("i_max", "s_max")) || continue
-            if haskey(sl, k)
-                line[k] == sl[k] && continue
-                push!(W, _FieldWrite(["line", lid, k], sl[k]))
-                push!(E, TransformEntry(:line, lid, k, deepcopy(line[k]), deepcopy(sl[k]),
-                    "scenario_service_collapse", :synthetic, "$note; principal submatrix, not Kron"))
-            elseif !(k in ("i_max", "s_max"))
-                push!(W, _FieldWrite(["line", lid, k], _DELETE_FIELD))
-                push!(E, TransformEntry(:line, lid, k, deepcopy(line[k]), nothing,
-                    "scenario_service_collapse", :synthetic, "$note; removed conductor"))
-            end
+            haskey(sl, k) && continue
+            push!(W, _FieldWrite(["line", lid, k], _DELETE_FIELD))
+            push!(E, TransformEntry(:line, lid, k, deepcopy(line[k]), nothing,
+                "scenario_service_collapse", :synthetic, "$note; reindexed or removed conductor"))
+        end
+        for k in sort!(collect(keys(sl)))
+            get(line, k, nothing) == sl[k] && continue
+            push!(W, _FieldWrite(["line", lid, k], sl[k]))
+            push!(E, TransformEntry(:line, lid, k, deepcopy(get(line, k, nothing)), deepcopy(sl[k]),
+                "scenario_service_collapse", :synthetic, "$note; principal submatrix, not Kron"))
         end
     end
     lc_id = get(line, "linecode", nothing)
     if lc_id isa AbstractString
         lc = get(get(net, "linecode", Dict()), lc_id, nothing)
-        lc isa AbstractDict || return "missing_linecode"
-        haskey(lc, "line_geometry") && return "geometry_linecode"
+        lc isa AbstractDict || return ("missing_linecode", nothing, nothing)
+        haskey(lc, "line_geometry") && return ("geometry_linecode", nothing, nothing)
         new_lc = slice(lc)
         haskey(lc, "source") && (new_lc["source"] = lc["source"])
         base = "$(lc_id)__svc_$(keep[1])_$(keep[2])"
-        clones[base] = get(clones, base, 0) + 1
-        cid = base
+        # Unique among existing linecodes and among clones planned in this edit.
+        n_used = get(clones, base, 0) + 1
+        cid = n_used == 1 ? base : "$(base)_$n_used"
         while haskey(get(net, "linecode", Dict()), cid)
-            cid = "$(base)_$(clones[base] += 1)"
+            n_used += 1; cid = "$(base)_$n_used"
         end
+        clones[base] = n_used
         push!(W, _FieldWrite(["linecode", cid], new_lc))
         push!(E, TransformEntry(:linecode, cid, "*", nothing, deepcopy(new_lc),
             "scenario_service_collapse", :synthetic,
@@ -441,6 +506,5 @@ function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
         push!(E, TransformEntry(:bus, leaf, "perfectly_grounded_terminals", copy(gt), newg,
             "scenario_service_collapse", :synthetic, note))
     end
-    append!(writes, W); append!(plan.entries, E)
-    nothing
+    (nothing, W, E)
 end

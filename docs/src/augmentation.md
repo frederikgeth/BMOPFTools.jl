@@ -9,7 +9,8 @@ be assessed separately.
 Augmentation adds selected bounds, costs and capability assumptions reproducibly,
 following the benchmark-curation motivation of PGLib-OPF ([ref. 1](#augrefs)).
 BMOPFTools supports this in the four-wire distribution setting with three
-composable, audited operations:
+composable, audited preparation operations, and with scenario edits for
+studies that change the physics on purpose:
 
 - **`fix_case`** — *structural repairs*. Remove inert elements, drop
   disconnected islands, optionally collapse near-zero-impedance lines to
@@ -22,6 +23,10 @@ composable, audited operations:
 - **`augment_case`** — *audited study assumptions*. Inject voltage bounds,
   optionally estimate synthetic thermal limits, price the slack, and derive
   reactive capability. Fills only what is missing; never overwrites.
+- **`apply_scenario`** — *scenario edits*. Change a physical assumption on
+  purpose, such as a source setpoint, a load law, a connection, an earth path
+  or a phase allocation, and record the change. See
+  [Scenario edits](@ref scenario-edits).
 
 Each returns a `(net′, TransformationManifest)` pair and **never mutates its
 input**. The manifest is the heart of the contract: every value written is
@@ -32,7 +37,8 @@ choices worth revisiting.
 
 This page explains the workflow and how to read its output. The
 [Augmentation reference](augmentation_reference.md) lists every pass, flag,
-default and recipe field.
+default and recipe field, and every scenario edit's keywords and
+eligibility rules.
 
 ## Why this sequence
 
@@ -191,37 +197,86 @@ manifest with the case, see
 ## [Scenario edits](@id scenario-edits)
 
 A benchmark case describes one network in one operating state. Many studies
-ask what happens when a physical assumption changes: a lower substation
-voltage, voltage-dependent loads instead of constant-power ones, a different
-earthing arrangement, a different allocation of customers to phases. Making
-such a change by hand is easy to get subtly wrong. A reference voltage is left
-in the wrong coordinate, a neutral is mistaken for a phase, or a "+5 %" is
-applied twice. `augment_case` and `fix_case` deliberately never change the
-operating physics. **Scenario edits** do, explicitly and with a record.
+ask what happens when a physical assumption changes. Each [`ScenarioEdit`](@ref)
+makes one such change, explicitly and with a record. The other operations on
+this page differ in purpose. `augment_case` fills in study assumptions that
+are missing. `fix_case` repairs structure; a few of its opt-in passes, such as
+promoting low-resistance grounding to ideal grounding or turning near-zero
+impedances into switches, also change the represented physics as
+simplifications. Scenario edits are for changes that are the point of the
+study.
 
-Each [`ScenarioEdit`](@ref) describes one change.
-[`preview_scenario`](@ref) shows what a list of edits would do.
-[`apply_scenario`](@ref) applies them, in order, to an independent copy and
-returns a manifest of every change:
+### Which edit answers which question
 
-```julia
-edits = [SourceVoltageEdit(factor = 0.95)]       # −5 % at every voltage source
-preview_scenario(net, edits)                     # prints a summary; changes nothing
-low_v, manifest = apply_scenario(net, edits; name = "low_v")
-render_manifest(manifest)                        # summary + field-by-field diff
+| Study question | Edit(s) |
+|---|---|
+| How much demand does a lower substation voltage save (CVR)? How much PV fits before voltages rise too far? | [`SourceVoltageEdit`](@ref), with [`LoadLawEdit`](@ref) for the load response |
+| How sensitive is my result to the load model? | [`LoadLawEdit`](@ref) |
+| How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
+| How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
+| What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
+
+The keywords, defaults and eligibility rules of every edit are listed together
+in the [Augmentation reference](@ref scenario-edits-reference).
+
+### The workflow: preview, inspect, apply, verify
+
+Take the case-development feeder that ships with the package and ask a CVR
+question: how much does the demand drop when the substation voltage is
+lowered, and what happens to the lowest customer voltage? CVR only pays off if
+loads draw less power at lower voltage, so the study needs a voltage-dependent
+load law as well as the source change. The ZIP coefficients here are
+illustrative; [literature presets](@ref "Voltage-dependent load laws") are
+listed below.
+
+**Preview** the edits. This changes nothing; it shows what each edit will
+select, change and skip:
+
+```@example scenario_cvr
+using BMOPFTools, JuMP, Ipopt
+base = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "case_development", "feeder.json"))
+law  = LoadLawEdit(law = :zip, alpha = (0.4, 0.3, 0.3), beta = (0.6, 0.2, 0.2),
+                   reference = :connection_nominal)
+preview_scenario(base, [SourceVoltageEdit(factor = 0.95), law]; name = "cvr_0.95")
 ```
 
-The summary for a case with one ordinary source and one source driven by a
-time series reads:
+**Inspect** anything that was skipped or chosen. The same records are in the
+manifest of the applied case:
 
-```
-Scenario 'low_v' (preview): 1 edit(s), 2 change(s)
-  1. SourceVoltageEdit(compound=false, factor=0.95, mode=scale, source_ids=all)
-     selected 1, changes 2, excluded 1
-     excluded (time_varying_setpoint): grid2
+```@example scenario_cvr
+low, manifest = apply_scenario(base, [SourceVoltageEdit(factor = 0.95), law]; name = "cvr_0.95")
+[(s["edit"], s["selected"], s["excluded"]) for s in manifest.edit_selections]
 ```
 
-The two changes are the new setpoint and its baseline record (see below).
+**Apply and verify** across a range of setpoints. Check the solver's
+termination and primal status before reading any number; an unsolved case is
+not a data point:
+
+```@example scenario_cvr
+function cvr_point(net)
+    res = solve_pf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes"))
+    ok = res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") &&
+         res["primal_status"] == "FEASIBLE_POINT"
+    p = sum(r["pd"] for l in values(res["load"]) for r in values(l))
+    v(b, t) = complex(res["bus"][b][t]["vr"], res["bus"][b][t]["vi"])
+    vmin = minimum(abs(v(b, t) - v(b, "n")) for b in keys(net["bus"]) for t in ("1", "2", "3"))
+    ok, p, vmin
+end
+println(rpad("factor", 8), rpad("solved", 8), rpad("load [kW]", 11), "lowest V_pn [V]")
+for f in (0.94, 0.97, 1.00, 1.03)
+    net, _ = apply_scenario(base, [SourceVoltageEdit(factor = f), law])
+    ok, p, vmin = cvr_point(net)
+    println(rpad(f, 8), rpad(ok, 8), rpad(round(p / 1e3; digits = 3), 11), round(vmin; digits = 1))
+end
+```
+
+The demand falls as the voltage falls, and the table shows how far the lowest
+phase-to-neutral voltage falls with it. Compare that voltage against your
+study's service limits; the edit does not move or check them. This is a
+snapshot of power, not energy. A kWh saving needs a time series or durations
+for each operating point. For larger families, put the edits into
+[`CaseScenario`](@ref)s and use [`run_case_sweep`](@ref); each row keeps its
+manifest, including `edit_selections`.
 
 ### What every edit guarantees
 
@@ -248,13 +303,11 @@ auditable:
   source by 5 % and the bus voltage bounds stay where they were, even if the
   OPF becomes infeasible. That outcome is a finding of the study, not
   something to repair silently.
-- **The manifest is the audit trail.** It records each edit's parameters,
-  which components it selected, the choices it made (for example a seeded
+- **The manifest is the audit trail.** It records each edit's parameters, its
+  selections and per-component choices (`edit_selections`, for example a seeded
   draw), every changed field with old and new values, and hashes of the input
-  and output cases with the package version.
-
-Scenario edits compose with operating-point sweeps: [`CaseScenario`](@ref)
-takes an `edits` vector, and [`run_case_sweep`](@ref) solves each scenario.
+  and output cases with the package version. This holds for
+  `apply_scenario` and for sweeps through `materialize_scenario`.
 
 A few terms recur below:
 
@@ -264,48 +317,6 @@ A few terms recur below:
 - **AC island.** Buses joined by lines, closed switches or transformers.
 - **PSK-0000NN.** A stable identifier of a scientific claim that the package's
   checks are tied to (see [Scientific contracts](scientific_contracts.md)).
-
-### Which edit answers which question
-
-| Study question | Edit(s) |
-|---|---|
-| How much energy does a lower substation voltage save (CVR)? How much PV fits before voltages rise too far? | [`SourceVoltageEdit`](@ref), with [`LoadLawEdit`](@ref) for the load response |
-| How sensitive is my result to the load model? | [`LoadLawEdit`](@ref) |
-| How much depends on loads being phase-to-neutral rather than phase-to-phase? | [`DeltaLoadEdit`](@ref) |
-| How do TT and multiple-earthed-neutral earthing compare? | [`GroundingEdit`](@ref) |
-| What spread of unbalance and neutral current do unknown customer phases cause? | [`ServicePhaseEdit`](@ref), swept over seeds |
-
-### Worked example: a CVR study
-
-Conservation voltage reduction (CVR) lowers the substation voltage to save
-energy. That only pays off if loads draw less power at lower voltage, so the
-study needs a voltage-dependent load law as well as a source sweep. The ZIP
-coefficients below are illustrative; take yours from measurements or the
-literature ([refs. 7–9](@ref augrefs)).
-
-```julia
-using BMOPFTools, JuMP, Ipopt          # JuMP loads the OPF and power-flow solvers
-
-base = parse_bmopf("my_feeder.json")
-law  = LoadLawEdit(law = :zip, alpha = (0.4, 0.3, 0.3), beta = (0.6, 0.2, 0.2),
-                   reference = :connection_nominal)     # anchor at the nominal voltage
-
-specs = [CaseScenario(name = "v=$f", edits = [SourceVoltageEdit(factor = f), law])
-         for f in 0.94:0.02:1.06]
-rows = run_case_sweep(base, specs;
-                      solve = n -> solve_pf(n; optimizer = Ipopt.Optimizer))
-
-for r in rows
-    r["status"] == "completed" || continue
-    println(rpad(r["name"], 8), round(r["metrics"]["p_load"] / 1e3; digits = 2), " kW")
-end
-```
-
-Each row keeps the scenario's manifest (`r["manifest"]`), so the table can
-always be traced back to the exact edits. Because the law is anchored at the
-nominal voltage (`:connection_nominal` ignores the source edit), the order of
-the two edits does not matter here. The load power responds to the voltage at
-each load terminal, which is lower than the source voltage along the feeder.
 
 ### Combining edits
 
@@ -318,12 +329,9 @@ sometimes matters:
   [`LoadLawEdit`](@ref).
 - **Source voltage and load law in either order.** With
   `reference = :connection_nominal` the law is anchored at the nominal
-  voltage, not at the edited setpoint.
+  voltage, not at the edited setpoint, as the workflow example above relies on.
 - **Grounding and services in either order.** A grounding shunt at a leaf bus
   stays on the neutral when the service is collapsed.
-
-Use [`preview_scenario`](@ref) on the whole list to check what each edit will
-select before solving anything.
 
 ### Source-voltage setpoints
 
@@ -371,7 +379,7 @@ the edit resolves it explicitly, per sub-load, and records the source:
 |---|---|
 | `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
 | `:existing` | the load's current `v_nom` |
-| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; ``\sqrt{3}`` times it for line-to-line coils, only on a bus with three phase terminals (balanced nominal arrangement) |
+| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
 
 Because `:connection_nominal` uses the baseline setpoints, a CVR study can
 combine a [`SourceVoltageEdit`](@ref) with a load law in either order and the
@@ -512,12 +520,31 @@ I'_k = I_k - I_0, \qquad I_{ab} = \tfrac{1}{3}\left(I'_a - I'_b\right) \;\text{(
 \qquad S_{ab} = V_{ab}\, \overline{I_{ab}} .
 ```
 
-Because ``I_{ab} - I_{ca} = I'_a``, the delta draws exactly the wye load's line
-currents minus their zero sequence. The total power is unchanged, since
-``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0`` when the voltages
-are balanced. The result depends only on the phase rotation, which `sequence`
-declares (`:positive` in the order of the load's phase terminals), not on the
-voltage magnitude. For a balanced load it reduces to `:equal`.
+Because ``I_{ab} - I_{ca} = I'_a``, at the balanced reference the delta draws
+exactly the wye load's line currents minus their zero sequence. The total
+power is unchanged, since ``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0``
+when the voltages are balanced. For a balanced load it reduces to `:equal`.
+
+Be precise about what carries over to a solved case. For a constant-power load,
+the specified total ``P + jQ`` of the pairs equals that of the wye load at every
+operating point, because the pair powers are fixed numbers. The line-current
+match holds only at the balanced reference: at the solved, unbalanced voltages
+the currents differ, and the power imported at the source can differ too,
+because losses change.
+
+**Phase rotation is read in each load's own terminal order.** The allocation
+depends on the rotation, not on the voltage magnitude, and `sequence` declares
+it in the order of the load's phase terminals:
+
+```julia
+# Both loads are positive sequence (a → b → c), listed in different orders.
+DeltaLoadEdit(load_ids = ["l_abc"])                         # terminal_map ["a","b","c","n"]
+DeltaLoadEdit(load_ids = ["l_acb"], sequence = :negative)   # terminal_map ["a","c","b","n"]
+```
+
+A single `sequence` over `load_ids = :all` assumes every selected load lists its
+phases in the same rotation. A case imported from several sources can mix
+orders. In that case, split the selection into one edit per order.
 
 Two consequences to expect:
 
@@ -551,15 +578,16 @@ comparing arrangements is a common study. Three arrangements recur (IEC
 arrangements can be compared on the same feeder:
 
 ```julia
-tt,  _ = apply_scenario(net, GroundingEdit(buses = :transformer_secondaries, impedance = 5.0))
-men, _ = apply_scenario(net, GroundingEdit(buses = :load_buses, impedance = 10.0,
+tt,  _ = apply_scenario(net, GroundingEdit(template = :transformer_secondaries, impedance = 5.0))
+men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 10.0,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode"]))
 ```
 
-- **Where.** Explicit buses, or a placement template: `:load_buses` (every
+- **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
   customer point), `:leaf_buses` (feeder ends, never a source bus) or
   `:transformer_secondaries`. `every = n` keeps every n-th eligible bus in
-  breadth-first order from the sources. The grounded terminal is the bus's
+  breadth-first order from the sources, and keeps the same buses when the
+  edit is applied again. The grounded terminal is the bus's
   neutral by declared role (PSK-000002). Buses without one, or not connected
   to a source, are skipped and reported.
 - **What.** A finite impedance ``Z`` becomes a scalar shunt ``Y = 1/Z`` on the
@@ -567,7 +595,10 @@ men, _ = apply_scenario(net, GroundingEdit(buses = :load_buses, impedance = 10.0
   `impedance = :ideal` adds the neutral to `perfectly_grounded_terminals`
   instead. A small impedance is never turned into an ideal ground, and
   `:ideal` is never turned into a large admittance.
-- **Existing paths.** `:add` keeps them, and reports the parallel path.
+- **Existing paths.** An earth path is a shunt at the neutral that carries
+  net current to earth, or transformer-internal grounding; a phase-to-neutral
+  device that merely touches the neutral is not one. `:add` keeps existing
+  paths, and reports the parallel path.
   `:replace` first removes single-terminal neutral-to-earth shunts at the
   point. `:skip_if_grounded` leaves grounded points alone. Grounding inside a
   transformer (`r/x_neutral_*`) blocks `:replace`. Re-applying an edit updates
@@ -609,10 +640,10 @@ applied in breadth-first order from the sources:
 ```julia
 # Explicit: the Dict's keys are the selection; a typo is an error.
 apply_scenario(net, ServicePhaseEdit(operation = :rephase,
-                                     phase = Dict("svc12" => "b", "svc13" => "c")))
+                                     phase_by_line = Dict("svc12" => "b", "svc13" => "c")))
 
 # By rule, over every supported service.
-apply_scenario(net, ServicePhaseEdit(services = :all, operation = :rephase,
+apply_scenario(net, ServicePhaseEdit(line_ids = :all, operation = :rephase,
                                      assign = :balance_greedy))
 ```
 
@@ -623,43 +654,31 @@ apply_scenario(net, ServicePhaseEdit(services = :all, operation = :rephase,
 | `:seeded_uniform` | a uniform draw per service from a SHA-256 hash of `seed` and the line id. A seed gives the same allocation on every Julia version and platform. |
 
 Every choice is recorded in the manifest, under the edit's selection
-(`manifest.recipe.selections[i]["choices"]`), with the line, the phase, and the
+(`manifest.edit_selections[i]["choices"]`, also in each `run_case_sweep` row's manifest), with the line, the phase, and the
 draw or running totals. A phase-allocation Monte Carlo is then a sweep over
 seeds:
 
 ```julia
 using JuMP, Ipopt
 specs = [CaseScenario(name = "alloc_$s",
-             edits = [ServicePhaseEdit(services = :all, operation = :rephase,
+             edits = [ServicePhaseEdit(line_ids = :all, operation = :rephase,
                                        assign = :seeded_uniform, seed = s)])
          for s in 1:20]
 rows = run_case_sweep(net, specs; solve = n -> solve_pf(n; optimizer = Ipopt.Optimizer))
 ```
 
-`services` is required, because changing every service's phase is never a
-sensible default. Services with equipment that cannot follow a collapse (a
+`line_ids` is required (or implied by the keys of `phase_by_line`), because
+changing every service's phase is never a sensible default. Eligibility is
+decided before any phase is assigned, so an ineligible service never takes a
+slot in a rule's order or demand in the greedy totals; a collapse is offered
+only the phases it can keep (equipment or a switch on the others rules them
+out). Services with equipment that cannot follow a collapse (a
 DELTA or phase-to-phase load, a generator or IBR on a removed phase, a
 multi-terminal shunt), with a load law that differs between phases, or whose
 linecode is compiled from a line geometry are skipped under a rule and
 refused when named; the [reason codes](@ref "SCENARIO — scenario edits") say
 which.
 
-```@docs
-ScenarioEdit
-SourceVoltageEdit
-LoadLawEdit
-DeltaLoadEdit
-GroundingEdit
-ServicePhaseEdit
-mix_zip
-load_law_presets
-load_law_preset
-apply_scenario
-preview_scenario
-ScenarioPreview
-render_scenario
-clear_scenario_provenance
-```
 
 ## Why augment? — rationale and literature
 

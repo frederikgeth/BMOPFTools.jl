@@ -51,8 +51,8 @@ end
     @testset "collapse keeps the principal submatrix and sums the phase powers" begin
         net = _sp_net()
         hash0 = BMOPFTools._case_hash(net)
-        out, mf = apply_scenario(net, [ServicePhaseEdit(services=["l3"], operation=:collapse,
-                                                        phase=Dict("l3" => "3"))])
+        out, mf = apply_scenario(net, [ServicePhaseEdit(line_ids=["l3"], operation=:collapse,
+                                                        phase_by_line=Dict("l3" => "3"))])
         @test BMOPFTools._case_hash(net) == hash0
         l = out["line"]["l3"]
         @test l["terminal_map_from"] == ["3", "n"] && l["terminal_map_to"] == ["3", "n"]
@@ -78,39 +78,39 @@ end
 
     @testset "rephase changes only the parent-side phase terminal" begin
         net = _sp_net()
-        out, mf = apply_scenario(net, [ServicePhaseEdit(services=["l2"], operation=:rephase,
-                                                        phase=Dict("l2" => "2"))])
+        out, mf = apply_scenario(net, [ServicePhaseEdit(line_ids=["l2"], operation=:rephase,
+                                                        phase_by_line=Dict("l2" => "2"))])
         @test out["line"]["l2"]["terminal_map_from"] == ["2", "n"]
         @test out["line"]["l2"]["terminal_map_to"] == ["1", "n"]   # leaf keeps its labels
         @test out["line"]["l2"]["linecode"] == "lc2"
         @test out["bus"]["c2"] == net["bus"]["c2"] && out["load"]["d2"] == net["load"]["d2"]
         e = only(mf.entries)
         @test (e.component_id, e.field, e.rule) == ("l2", "terminal_map_from", "scenario_service_rephase")
-        same, mfs = apply_scenario(out, [ServicePhaseEdit(services=["l2"], operation=:rephase,
-                                                          phase=Dict("l2" => "2"))])
+        same, mfs = apply_scenario(out, [ServicePhaseEdit(line_ids=["l2"], operation=:rephase,
+                                                          phase_by_line=Dict("l2" => "2"))])
         @test isempty(mfs.entries)
     end
 
     @testset "assignment rules" begin
         net = _sp_net()
         # Round robin over the two single-phase services in breadth-first order (c1, c2).
-        rr, _ = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:rephase, assign=:round_robin)])
+        rr, _ = apply_scenario(net, [ServicePhaseEdit(line_ids=:all, operation=:rephase, assign=:round_robin)])
         @test rr["line"]["l1"]["terminal_map_from"][1] == "1"
         @test rr["line"]["l2"]["terminal_map_from"][1] == "2"
         # Greedy: 900 VA first to phase 1 (tie broken by terminal order), 300 VA to phase 2.
-        g, mfg = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:rephase, assign=:balance_greedy)])
+        g, mfg = apply_scenario(net, [ServicePhaseEdit(line_ids=:all, operation=:rephase, assign=:balance_greedy)])
         @test g["line"]["l2"]["terminal_map_from"][1] == "1"
         @test g["line"]["l1"]["terminal_map_from"][1] == "2"
         # Seeded: reproducible, recorded, and drawn from [0, 1).
-        a, mfa = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
-        b, mfb = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
+        a, mfa = apply_scenario(net, [ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
+        b, mfb = apply_scenario(net, [ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
         @test a["line"] == b["line"] && a["load"] == b["load"]
         @test [e.note for e in mfa.entries] == [e.note for e in mfb.entries]
-        choices = only(mfa.recipe.selections)["choices"]
+        choices = only(mfa.edit_selections)["choices"]
         @test [c["line"] for c in choices] == ["l3", "l4"]
         @test all(c -> 0 <= c["draw"] < 1 && c["assign"] == "seeded_uniform", choices)
-        @test choices == only(mfb.recipe.selections)["choices"]
-        chosen(seed) = [apply_scenario(net, [ServicePhaseEdit(; services=:all, operation=:collapse,
+        @test choices == only(mfb.edit_selections)["choices"]
+        chosen(seed) = [apply_scenario(net, [ServicePhaseEdit(; line_ids=:all, operation=:collapse,
             assign=:seeded_uniform, seed)])[1]["line"][id]["terminal_map_from"][1] for id in ("l3", "l4")]
         @test length(unique(chosen.(1:6))) > 1        # the seed matters
     end
@@ -128,8 +128,8 @@ end
         for l in values(relab["load"]); l["terminal_map"] = rl(l["terminal_map"]); end
         relab["voltage_source"]["grid"]["terminal_map"] = rl(relab["voltage_source"]["grid"]["terminal_map"])
         relab["terminal_conventions"] = Dict{String,Any}("phase" => ["A", "B", "C"], "neutral" => ["N"], "earth" => String[])
-        o1, _ = apply_scenario(net, [ServicePhaseEdit(services=["l4"], operation=:collapse, phase=Dict("l4" => "2"))])
-        o2, _ = apply_scenario(relab, [ServicePhaseEdit(services=["l4"], operation=:collapse, phase=Dict("l4" => "B"))])
+        o1, _ = apply_scenario(net, [ServicePhaseEdit(line_ids=["l4"], operation=:collapse, phase_by_line=Dict("l4" => "2"))])
+        o2, _ = apply_scenario(relab, [ServicePhaseEdit(line_ids=["l4"], operation=:collapse, phase_by_line=Dict("l4" => "B"))])
         @test o2["line"]["l4"]["terminal_map_from"] == ["B", "N"]
         @test o2["linecode"][o2["line"]["l4"]["linecode"]] == o1["linecode"][o1["line"]["l4"]["linecode"]]
         @test o2["load"]["d4"]["p_nom"] == o1["load"]["d4"]["p_nom"] == [600.0]
@@ -137,14 +137,14 @@ end
 
     @testset "ineligible services" begin
         net = _sp_net()
-        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(services=["main"],
-            operation=:collapse, phase=Dict("main" => "1"))])              # not a leaf
-        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(services=["l1"],
-            operation=:collapse, phase=Dict("l1" => "1"))])                # already single-phase
-        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(services=["l3"],
-            operation=:rephase, phase=Dict("l3" => "1"))])                 # not single-phase
-        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(services=["l3"],
-            operation=:collapse, phase=Dict("l3" => "n"))])                # not a parent phase
+        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(line_ids=["main"],
+            operation=:collapse, phase_by_line=Dict("main" => "1"))])              # not a leaf
+        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(line_ids=["l1"],
+            operation=:collapse, phase_by_line=Dict("l1" => "1"))])                # already single-phase
+        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(line_ids=["l3"],
+            operation=:rephase, phase_by_line=Dict("l3" => "1"))])                 # not single-phase
+        @test_throws ArgumentError apply_scenario(net, [ServicePhaseEdit(line_ids=["l3"],
+            operation=:collapse, phase_by_line=Dict("l3" => "n"))])                # not a parent phase
         # Equipment that cannot follow a collapse.
         for (label, mutate!) in (
                 ("delta load", n -> n["load"]["dd"] = Dict{String,Any}("bus" => "c3",
@@ -158,41 +158,41 @@ end
                 ("geometry linecode", n -> n["linecode"]["lc4"]["line_geometry"] = "g1"),
                 ("time series", n -> n["line"]["l3"]["time_series"] = Dict{String,Any}("length" => "x")))
             bad = _sp_net(); mutate!(bad)
-            @test_throws ArgumentError apply_scenario(bad, [ServicePhaseEdit(services=["l3"],
-                operation=:collapse, phase=Dict("l3" => "1"))])
-            _, mf = apply_scenario(bad, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin)])
+            @test_throws ArgumentError apply_scenario(bad, [ServicePhaseEdit(line_ids=["l3"],
+                operation=:collapse, phase_by_line=Dict("l3" => "1"))])
+            _, mf = apply_scenario(bad, [ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:round_robin)])
             @test any(f -> f.component_id == "l3" && f.code == "I.SCENARIO.EXCLUDED", mf.edit_findings)
         end
         # A rejected service leaves no partial change.
         bad = _sp_net(); bad["load"]["dd"] = Dict{String,Any}("bus" => "c3",
             "terminal_map" => ["1", "2", "3"], "configuration" => "DELTA",
             "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
-        out, mf = apply_scenario(bad, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin)])
+        out, mf = apply_scenario(bad, [ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:round_robin)])
         @test out["line"]["l3"] == bad["line"]["l3"] && out["bus"]["c3"] == bad["bus"]["c3"]
         @test !any(e -> e.component_id in ("l3", "c3", "d3"), mf.entries)
     end
 
     @testset "malformed edits" begin
         net = _sp_net()
-        for e in (ServicePhaseEdit(services=:all, operation=:split, assign=:round_robin),
-                  ServicePhaseEdit(services=:all, operation=:collapse),
-                  ServicePhaseEdit(operation=:collapse, assign=:round_robin, phase=Dict("l3" => "1")),
-                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:random),
-                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform),
-                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin, seed=3),
-                  ServicePhaseEdit(services=String[], operation=:collapse, assign=:round_robin),
-                  ServicePhaseEdit(services=["l3", "l3"], operation=:collapse, assign=:round_robin),
-                  ServicePhaseEdit(services=["nope"], operation=:collapse, assign=:round_robin),
-                  ServicePhaseEdit(services=["l3"], operation=:collapse, phase=Dict("l4" => "1")),
-                  ServicePhaseEdit(services=:some, operation=:collapse, assign=:round_robin))
+        for e in (ServicePhaseEdit(line_ids=:all, operation=:split, assign=:round_robin),
+                  ServicePhaseEdit(line_ids=:all, operation=:collapse),
+                  ServicePhaseEdit(operation=:collapse, assign=:round_robin, phase_by_line=Dict("l3" => "1")),
+                  ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:random),
+                  ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:seeded_uniform),
+                  ServicePhaseEdit(line_ids=:all, operation=:collapse, assign=:round_robin, seed=3),
+                  ServicePhaseEdit(line_ids=String[], operation=:collapse, assign=:round_robin),
+                  ServicePhaseEdit(line_ids=["l3", "l3"], operation=:collapse, assign=:round_robin),
+                  ServicePhaseEdit(line_ids=["nope"], operation=:collapse, assign=:round_robin),
+                  ServicePhaseEdit(line_ids=["l3"], operation=:collapse, phase_by_line=Dict("l4" => "1")),
+                  ServicePhaseEdit(line_ids=:some, operation=:collapse, assign=:round_robin))
             @test_throws ArgumentError apply_scenario(net, [e])
         end
     end
 
     @testset "preview, round trip, composition with grounding" begin
         net = _sp_net()
-        edits = [GroundingEdit(buses=["c3"], impedance=10.0),
-                 ServicePhaseEdit(services=["l3"], operation=:collapse, phase=Dict("l3" => "2"))]
+        edits = [GroundingEdit(bus_ids=["c3"], impedance=10.0),
+                 ServicePhaseEdit(line_ids=["l3"], operation=:collapse, phase_by_line=Dict("l3" => "2"))]
         p = preview_scenario(net, edits; name="svc")
         out, mf = apply_scenario(net, edits; name="svc")
         key(e) = (e.component_id, e.field, e.old_value, e.new_value)
@@ -212,29 +212,69 @@ end
         net = _sp_net()
         @test_throws ArgumentError ServicePhaseEdit(operation=:collapse, assign=:round_robin)  # no default selection
         # The phase Dict's keys are the selection; a typo is an error, not a silent skip.
-        out, mf = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase=Dict("l1" => "3")))
+        out, mf = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase_by_line=Dict("l1" => "3")))
         @test out["line"]["l1"]["terminal_map_from"] == ["3", "n"]
         @test out["line"]["l2"] == net["line"]["l2"]
         @test_throws ArgumentError apply_scenario(net, ServicePhaseEdit(operation=:rephase,
-                                                                        phase=Dict("l9" => "3")))
+                                                                        phase_by_line=Dict("l9" => "3")))
         @test_throws ArgumentError apply_scenario(net, ServicePhaseEdit(operation=:rephase,
-                                                                        phase=Dict("l3" => "3")))
+                                                                        phase_by_line=Dict("l3" => "3")))
         # A service left on its phase is still recorded as a choice.
-        _, mfs = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase=Dict("l1" => "1")))
+        _, mfs = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase_by_line=Dict("l1" => "1")))
         @test isempty(mfs.entries)
-        c = only(only(mfs.recipe.selections)["choices"])
+        c = only(only(mfs.edit_selections)["choices"])
         @test c == Dict{String,Any}("line" => "l1", "phase" => "1", "assign" => "explicit")
         # Greedy records its running totals.
-        _, mfg = apply_scenario(net, ServicePhaseEdit(services=:all, operation=:rephase,
+        _, mfg = apply_scenario(net, ServicePhaseEdit(line_ids=:all, operation=:rephase,
                                                       assign=:balance_greedy))
-        g = only(mfg.recipe.selections)["choices"]
+        g = only(mfg.edit_selections)["choices"]
         @test Dict(x["line"] => x["demand_VA"] for x in g) == Dict("l1" => 300.0, "l2" => 900.0)
         # Distinct reasons, all reported at once.
         bad = _sp_net(); bad["line"]["l3"]["linecode"] = "nope"
         bad["load"]["d4"]["p_nom"] = [1.0, 2.0]
-        err = try apply_scenario(bad, ServicePhaseEdit(services=["l3", "l4"], operation=:collapse,
+        err = try apply_scenario(bad, ServicePhaseEdit(line_ids=["l3", "l4"], operation=:collapse,
                                                        assign=:round_robin)); nothing
         catch ex; ex end
         @test err isa ArgumentError && occursin("missing_linecode", err.msg) && occursin("malformed_load", err.msg)
+    end
+
+    @testset "review: references, matrix reindex, eligibility before assignment" begin
+        # An open tie switch at the leaf still references its terminals.
+        net = _sp_net()
+        net["bus"]["other"] = Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"])
+        net["switch"] = Dict{String,Any}("tie" => Dict{String,Any}("bus_from" => "c3", "bus_to" => "other",
+            "terminal_map_from" => ["2", "n"], "terminal_map_to" => ["2", "n"], "open_switch" => true))
+        err = try apply_scenario(net, ServicePhaseEdit(phase_by_line=Dict("l3" => "3"), operation=:collapse)); nothing
+        catch ex; ex end
+        @test err isa ArgumentError && occursin("terminal_referenced", err.msg)
+        # Keeping phase 2 leaves the switch's terminals in place: allowed.
+        ok, _ = apply_scenario(net, ServicePhaseEdit(phase_by_line=Dict("l3" => "2"), operation=:collapse))
+        @test ok["bus"]["c3"]["terminal_names"] == ["2", "n"]
+        # Inline line matrices are reindexed completely, shunt terms included.
+        inl = _sp_net()
+        l3 = inl["line"]["l3"]; delete!(l3, "linecode")
+        for i in 1:4, j in 1:4, pre in ("R_series_", "X_series_")
+            l3["$(pre)$(i)_$(j)"] = inl["linecode"]["lc4"]["$(pre)$(i)_$(j)"] * l3["length"]
+        end
+        for i in 1:4
+            l3["G_from_$(i)_$(i)"] = 1e-6 * i; l3["B_from_$(i)_$(i)"] = 2e-6 * i
+        end
+        out, _ = apply_scenario(inl, ServicePhaseEdit(phase_by_line=Dict("l3" => "3"), operation=:collapse))
+        o = out["line"]["l3"]
+        @test o["G_from_1_1"] == 3e-6 && o["G_from_2_2"] == 4e-6 && o["B_from_1_1"] == 6e-6
+        @test o["R_series_1_2"] == l3["R_series_3_4"] && o["R_series_2_2"] == l3["R_series_4_4"]
+        @test !any(k -> occursin(r"_[34]_|_[34]$", k), keys(o))
+        # Eligibility first: an ineligible 900 VA service takes no phase in the
+        # greedy totals, so the eligible 300 VA one goes to phase 1.
+        g = _sp_net(); g["line"]["l2"]["time_series"] = Dict{String,Any}("length" => "x")
+        out, mfg = apply_scenario(g, ServicePhaseEdit(line_ids=:all, operation=:rephase, assign=:balance_greedy))
+        @test out["line"]["l1"]["terminal_map_from"][1] == "1"
+        @test only(only(mfg.edit_selections)["choices"])["line"] == "l1"
+        # A collapse restricted by equipment picks among the phases it supports.
+        eq = _sp_net()
+        eq["load"]["pn2"] = Dict{String,Any}("bus" => "c4", "terminal_map" => ["1", "2"],
+            "configuration" => "SINGLE_PHASE", "p_nom" => [10.0], "q_nom" => [0.0])
+        @test_throws ArgumentError apply_scenario(eq, ServicePhaseEdit(phase_by_line=Dict("l4" => "1"),
+                                                                      operation=:collapse))
     end
 end

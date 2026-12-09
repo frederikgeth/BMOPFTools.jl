@@ -16,8 +16,8 @@ Initial General release candidate. Registration has not yet been requested.
   services. `:rephase` moves a single-phase service to another parent phase;
   `:collapse` turns a multi-phase service into a single-phase one, keeping
   the principal submatrix of the retained conductors (not Kron) in a cloned
-  linecode and summing leaf load phase powers. Phases are explicit
-  (`phase = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
+  linecode and summing leaf load phase powers. Services are selected with `line_ids`;
+  phases are explicit (`phase_by_line = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
   balancing, or a version-stable seeded draw), recorded as structured choices; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
 - `GroundingEdit` (#417): earth bus neutrals through a finite impedance
   (a `1/Z` shunt) or ideally, at explicit buses or by template (customer

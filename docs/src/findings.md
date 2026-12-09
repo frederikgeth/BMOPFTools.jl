@@ -618,9 +618,9 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | [`GroundingEdit`](@ref) | `no_neutral` | The bus has no terminal with the neutral role; nothing to ground. |
 | | `no_source_connection` | The bus is not connected to a voltage source. |
 | | `perfectly_grounded` | The neutral is already ideally grounded; it is never edited. |
-| | `already_grounded` | The neutral already has an earth path and `policy = :skip_if_grounded`. |
+| | `already_grounded` | The neutral already has an earth path (a shunt carrying net current to earth, or transformer-internal grounding) and `policy = :skip_if_grounded`. |
 | | `internal_transformer_grounding` | The neutral is grounded inside a transformer (`r/x_neutral_*`), which `policy = :replace` cannot remove; use `:add`, or extract it first (issue #263). |
-| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals; `policy = :replace` cannot remove only its earth path. |
+| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals and also to earth; `policy = :replace` cannot remove only its earth path. |
 | | `thinned` | The bus was eligible but skipped by `every = n`. |
 | [`ServicePhaseEdit`](@ref) | `not_leaf_service` | The line's far bus has another branch or a source; only radial end services are supported. |
 | | `no_neutral_conductor` | The line has no conductor joining the neutral of both buses. |
@@ -633,6 +633,7 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
 | | `unequal_load_law` | A load's law or `v_nom` differs between phases, so its phases cannot be merged into one. |
 | | `missing_linecode` | The line refers to a linecode that does not exist. |
+| | `terminal_referenced` | Another component at the leaf bus (for example an open tie switch, or a transformer) still refers to a terminal the collapse would remove. |
 | | `geometry_linecode` | The linecode is compiled from a line geometry; slicing it would be undone by recompilation. |
 | | `time_varying` | The line, leaf bus or a changed load has a time series. |
 
