@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "190898ecab390c0a42c710a549fe81ead4eae907b0889bc8e08e9318650ab901"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "2633a1fb76356bd59ba5dd338db5b67db1ef7acd96e060bdd4e829ae8a1dc414"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3223,6 +3223,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="PRICE",
         section_title="marginal prices",
         meaning="The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.PRICE.SETTLEMENT_INCOMPLETE" => (
+        severity="WARNING",
+        namespace="PRICE",
+        catalogue_section="PRICE",
+        section_title="marginal prices",
+        meaning="A device port that has no price (its port voltage is below the cutoff of `W.PRICE.PORT_VOLTAGE_TOO_SMALL`) carries power above `settlement_tolerance` times the largest device power in the report. Its payment or revenue is missing from the settlement totals, so `settlement[\"status\"]` is `\"incomplete\"` and a negative `surplus` is not evidence about the prices. The detail and `settlement[\"omitted_ports\"]` list each such port with its power. A probe port carries no power and never makes the settlement incomplete. The prices themselves are unaffected.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
