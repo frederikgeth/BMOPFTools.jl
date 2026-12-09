@@ -111,7 +111,8 @@ affine or quadratic objective, affine and quadratic rows, variable bounds and
 fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
 type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline` or `:swish`),
+Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline`,
+`:cubic_spline` or `:swish`),
 integer variables, parameters, maximization, and any backend
 model attribute other than the objective and its sense (an MOI `NLPBlock` set
 directly on the backend adds nonlinear rows or a nonlinear objective that

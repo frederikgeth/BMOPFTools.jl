@@ -54,8 +54,9 @@ end
 """Smooth evaluation of a ReLU-sum curve — mirrors the JuMP expression."""
 function curve_value_smooth(baseline::Real, triples, u::Real, ε::Real;
                             encoding::Symbol=:softplus)
-    encoding in (:softplus, :swish, :quadratic_spline) || throw(ArgumentError(
-        "encoding must be :softplus, :swish or :quadratic_spline, got :$encoding"))
+    encoding in BMOPFTools._SMOOTH_RELU_ENCODINGS || throw(ArgumentError(
+        "encoding must be one of " *
+        "$(join(repr.(BMOPFTools._SMOOTH_RELU_ENCODINGS), ", ")), got :$encoding"))
     acc = Float64(baseline)
     for (a, x̄) in triples
         acc += a * BMOPFTools._smooth_relu(
@@ -123,7 +124,7 @@ of the exact kink.
 """
 function spline_operator(model, ε::Float64; name::Symbol)
     ε > 0 || throw(ArgumentError("smoothing ε must be > 0, got $ε"))
-    Δ = BMOPFTools._spline_halfwidth(ε)
+    Δ = BMOPFTools._spline_halfwidth(ε, :quadratic_spline)
     f(x)   = x <= -Δ ? zero(x) : (x >= Δ ? x : (x + Δ)^2 / (4Δ))
     df(x)  = clamp((x + Δ) / (2Δ), zero(x), one(x))
     d2f(x) = abs(x) < Δ ? one(x) / (2Δ) : zero(x)
@@ -137,7 +138,7 @@ struct BuiltinSpline
 end
 (op::BuiltinSpline)(x::Real) = BMOPFTools._smooth_relu(Float64(x), op.eps, :quadratic_spline)
 function (op::BuiltinSpline)(x)
-    Δ = BMOPFTools._spline_halfwidth(op.eps)
+    Δ = BMOPFTools._spline_halfwidth(op.eps, :quadratic_spline)
     # Build the comparison and `ifelse` nodes explicitly: Base comparisons are
     # not defined on affine JuMP expressions.
     node(head, args...) = JuMP.GenericNonlinearExpr(head, args...)
@@ -145,24 +146,78 @@ function (op::BuiltinSpline)(x)
     return node(:ifelse, node(:<=, x, -Δ), 0.0, inner)
 end
 
+"""
+    cubic_spline_operator(model, ε; name) -> op
+
+Register the cubic-spline hinge as a JuMP nonlinear operator with analytic
+first and second derivatives. For smoothing `ε` the transition half-width is
+`Δ = 6·ln2·ε` (equal peak error with softplus and the quadratic spline):
+
+    h(x) = 0 (x ≤ −Δ),  (x + Δ)³/(6Δ²) (−Δ < x ≤ 0),
+           x + (Δ − x)³/(6Δ²) (0 < x < Δ),  x (x ≥ Δ)
+    h″(x) = max(0, Δ − |x|)/Δ².
+
+The hinge is C²: its second derivative is a continuous triangle of height
+`1/Δ`, and only the third derivative jumps (at −Δ, 0 and Δ). Each evaluation
+is a branch and a few multiplications.
+"""
+function cubic_spline_operator(model, ε::Float64; name::Symbol)
+    ε > 0 || throw(ArgumentError("smoothing ε must be > 0, got $ε"))
+    Δ = BMOPFTools._spline_halfwidth(ε, :cubic_spline)
+    f(x)   = BMOPFTools._cubic_hinge(x, Δ)
+    df(x)  = BMOPFTools._cubic_hinge_d1(x, Δ)
+    d2f(x) = BMOPFTools._cubic_hinge_d2(x, Δ)
+    return JuMP.add_nonlinear_operator(model, 1, f, df, d2f; name = name)
+end
+
+# Native-operator form of the cubic-spline hinge for wrappers that reject
+# user-defined operators (DiffOpt): nested `ifelse` over MOI comparison nodes.
+struct BuiltinCubicSpline
+    eps::Float64
+end
+(op::BuiltinCubicSpline)(x::Real) =
+    BMOPFTools._smooth_relu(Float64(x), op.eps, :cubic_spline)
+function (op::BuiltinCubicSpline)(x)
+    Δ = BMOPFTools._spline_halfwidth(op.eps, :cubic_spline)
+    node(head, args...) = JuMP.GenericNonlinearExpr(head, args...)
+    c = 1 / (6Δ^2)
+    left = node(:^, x + Δ, 3) * c
+    right = x + node(:^, Δ - x, 3) * c
+    inner = node(:ifelse, node(:<=, x, 0.0), left, right)
+    upper = node(:ifelse, node(:>=, x, Δ), x, inner)
+    return node(:ifelse, node(:<=, x, -Δ), 0.0, upper)
+end
+
 # The internal hinge modes, from the public (droop_encoding, softplus) pair.
-const _HINGE_MODES = (:user_defined, :builtin, :swish, :spline, :spline_builtin)
+const _HINGE_MODES = (:user_defined, :builtin, :swish, :spline, :spline_builtin,
+                      :cubic, :cubic_builtin)
+
+# The public spline encoding behind an internal hinge mode, or `nothing` for a
+# mode without a transition band.
+_spline_encoding(mode::Symbol) =
+    mode in (:spline, :spline_builtin) ? :quadratic_spline :
+    mode in (:cubic, :cubic_builtin) ? :cubic_spline : nothing
+
+# The public encoding name reported for an internal hinge mode.
+_public_hinge_mode(mode::Symbol) = something(_spline_encoding(mode), mode)
 
 """
     _resolve_droop_encoding(softplus, droop_encoding) -> (hinge_mode, encoding)
 
 `droop_encoding` selects the surrogate (`:softplus`, `:swish`,
-`:quadratic_spline`); `softplus` selects how a registered surrogate is emitted
-(`:user_defined` operator or `:builtin` native expression). `softplus = :swish`
+`:quadratic_spline`, `:cubic_spline`); `softplus` selects how a registered
+surrogate is emitted (`:user_defined` operator or `:builtin` native
+expression). `softplus = :swish`
 is accepted as the legacy spelling of `droop_encoding = :swish`.
 """
 function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(
         "softplus must be :user_defined, :builtin, or :swish, got :$softplus"))
-    droop_encoding in (:softplus, :swish, :quadratic_spline, :convex_hull) ||
+    droop_encoding in (:softplus, :swish, :quadratic_spline, :cubic_spline,
+                       :convex_hull) ||
         throw(ArgumentError(
-            "droop_encoding must be :softplus, :swish, :quadratic_spline or " *
-            ":convex_hull, got :$droop_encoding"))
+            "droop_encoding must be :softplus, :swish, :quadratic_spline, " *
+            ":cubic_spline or :convex_hull, got :$droop_encoding"))
     if softplus === :swish
         droop_encoding in (:softplus, :swish) || throw(ArgumentError(
             "softplus=:swish is the legacy spelling of droop_encoding=:swish " *
@@ -173,10 +228,12 @@ function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     droop_encoding === :convex_hull && return (:hull, :convex_hull)
     droop_encoding === :quadratic_spline &&
         return (softplus === :builtin ? :spline_builtin : :spline, :quadratic_spline)
+    droop_encoding === :cubic_spline &&
+        return (softplus === :builtin ? :cubic_builtin : :cubic, :cubic_spline)
     return (softplus, :softplus)
 end
 
-# The quadratic spline is exact outside its bands only when neighboring bands
+# A spline encoding is exact outside its bands only when neighboring bands
 # do not overlap; refuse a curve whose hinges are closer than 2Δ. A live
 # (parameterized) knot is checked at its current parameter value; the live
 # ordering rows (`_enforce_curve_order!`) keep later updates at 2Δ spacing.
@@ -185,10 +242,11 @@ _current_value(x) = JuMP.value(
     v -> JuMP.is_parameter(v) ? JuMP.parameter_value(v) : NaN, 1.0 * x)
 
 function _check_hinge_width(mode::Symbol, triples, ε::Float64)
-    mode in (:spline, :spline_builtin) || return nothing
+    encoding = _spline_encoding(mode)
+    encoding === nothing && return nothing
     knots = [_current_value(x) for (_, x) in triples]
     all(isfinite, knots) || return nothing
-    BMOPFTools._check_spline_width([(0.0, x) for x in knots], ε)
+    BMOPFTools._check_spline_width([(0.0, x) for x in knots], ε, encoding)
     return nothing
 end
 
@@ -206,7 +264,7 @@ function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
         "droop_encoding=:convex_hull relaxes IBR Volt-var/Volt-watt and DC " *
         "converter droop curves by linear rows; a custom " *
         "opf_piecewise_linear_expression has no hull encoding: use " *
-        ":softplus or :quadratic_spline"))
+        ":softplus, :quadratic_spline or :cubic_spline"))
     mode in _HINGE_MODES || throw(ArgumentError(
         "hinge mode must be one of $(join(repr.(_HINGE_MODES), ", ")), got :$mode"))
     haskey(cache, ε) && return cache[ε]
@@ -218,6 +276,11 @@ function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
         BuiltinSpline(ε)
     elseif mode == :spline
         spline_operator(model, ε; name=Symbol("op_splineε_$(length(cache) + 1)"))
+    elseif mode == :cubic_builtin
+        BuiltinCubicSpline(ε)
+    elseif mode == :cubic
+        cubic_spline_operator(model, ε;
+            name=Symbol("op_cubicε_$(length(cache) + 1)"))
     else
         try
             relu_operator(model, ε;

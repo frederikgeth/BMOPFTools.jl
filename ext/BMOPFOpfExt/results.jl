@@ -600,7 +600,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
         curve = item.curve
         rows = get!(modeled_vw, id, Dict{String,Any}())
-        mode = item.mode in (:spline, :spline_builtin) ? :quadratic_spline : item.mode
+        mode = _public_hinge_mode(item.mode)
         rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(mode),
             "epsilon_V"=>curve.eps*vb, "baseline_W"=>val(item.base*curve.baseline)*sb,
             "hinges"=>[Dict("slope_W_per_V"=>val(item.base*a)*sb/vb,

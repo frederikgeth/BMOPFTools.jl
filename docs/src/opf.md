@@ -1273,13 +1273,16 @@ the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
 [Droop curve encodings](relu_softplus_encoding.md) tech note derives the
 closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically
 stable `log1pexp`/`logistic` evaluation in full. The `droop_encoding` keyword
-selects the surrogate: `:softplus` (default), `:quadratic_spline`, or `:swish`;
+selects the surrogate: `:softplus` (default), `:quadratic_spline`,
+`:cubic_spline`, or `:swish`;
 `:convex_hull` instead relaxes each law to the convex hull of its curve over the
 bus's voltage window (linear rows, a lower bound on the exact laws; OPF only).
 The quadratic spline is identical to the kinked curve outside a band of
 half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
 error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
-same accuracy under either. The `softplus` keyword selects the implementation:
+same accuracy under either. The cubic spline keeps that peak error, is exact
+outside $\pm 6\varepsilon\ln 2$, and is twice continuously differentiable,
+where the quadratic spline is once. The `softplus` keyword selects the implementation:
 `:user_defined` (default, the registered operator above) or `:builtin` (the
 same function written with JuMP's built-in nonlinear primitives, for
 differentiation wrappers that cannot see a registered operator). For a backend

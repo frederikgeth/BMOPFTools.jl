@@ -44,7 +44,7 @@ closes this loop by iterating the controls until set-points and voltages agree.
 BMOPFTools writes the droop as constraints of the OPF and solves them together
 with the four-wire network equations, so there is no outer loop. The smooth
 encoding of the piecewise-linear curves (softplus by default, one of four
-encodings) is explained in [One curve, four encodings](tutorial_droop_encodings.md)
+encodings) is explained in [One curve, five encodings](tutorial_droop_encodings.md)
 and derived in [Droop curve encodings](relu_softplus_encoding.md). The four-wire
 formulation follows Mhanna, Geth, Quiertant & Mancarella [[5]](@ref refs-vvwo).
 

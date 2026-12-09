@@ -190,12 +190,13 @@ function _enforce_curve_order!(model, curve::Union{DroopCurve,Nothing},
                                profile_id, law::Symbol; mode::Symbol=:user_defined)
     curve === nothing && return
     all(x -> x isa Real, curve.knots) && return
-    # Under the quadratic spline, neighboring transition bands must not
+    # Under a spline encoding, neighboring transition bands must not
     # overlap: live breakpoints keep the documented 2Δ spacing, so a parameter
     # update that would break it makes the solve infeasible instead of
     # silently changing the curve.
-    gap = mode in (:spline, :spline_builtin) ?
-        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps)) : curve.min_gap
+    encoding = _spline_encoding(mode)
+    gap = encoding === nothing ? curve.min_gap :
+        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps, encoding))
     for i in 1:(length(curve.knots) - 1)
         @constraint(model,
             curve.knots[i + 1] - curve.knots[i] >= gap,

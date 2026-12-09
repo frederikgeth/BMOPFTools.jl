@@ -192,7 +192,7 @@ makedocs(
                 "Objectives tutorial" => "tutorial_objectives.md",
                 "Time series: a day on an LV feeder" => "tutorial_timeseries.md",
                 "PV volt-var / volt-watt study" => "tutorial_vvwo.md",
-                "One curve, four encodings" => "tutorial_droop_encodings.md",
+                "One curve, five encodings" => "tutorial_droop_encodings.md",
                 "Transformer tap optimization" => "tutorial_tap.md",
                 "D-STATCOM unbalance study" => "tutorial_statcom.md",
                 "SWER case study" => "tutorial_swer.md",

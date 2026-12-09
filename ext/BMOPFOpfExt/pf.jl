@@ -97,7 +97,8 @@ The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 Custom ownership follows the same `build_spec` contract, after the private
 power-flow working copy has had operational limit fields removed.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
-surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`;
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`;
 see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
@@ -123,7 +124,8 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               v_floor_pu::Union{Real,Nothing}=nothing)
     droop_encoding === :convex_hull && throw(ArgumentError(
         "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
-        "does not determine a power flow; use :softplus or :quadratic_spline"))
+        "does not determine a power flow; use :softplus, :quadratic_spline or " *
+        ":cubic_spline"))
     floor_pu = _check_v_floor(v_floor_pu)
     scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,

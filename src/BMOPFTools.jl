@@ -1230,6 +1230,7 @@ kinks. Passing a finite `epsilon > 0` replaces every hinge
 | `:softplus` | `epsilon * log1pexp(z / epsilon)` | ``0 \\le e \\le \\varepsilon \\ln 2``, peak at the knot |
 | `:swish` | `z * logistic(z / epsilon)` | ``-0.2785\\varepsilon \\le e \\le 0``, signed |
 | `:quadratic_spline` | ``(z + \\Delta)^2 / (4\\Delta)`` for ``\\lvert z\\rvert < \\Delta = 4\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
+| `:cubic_spline` | ``(z + \\Delta)^3 / (6\\Delta^2)`` for ``-\\Delta < z \\le 0``, ``z + (\\Delta - z)^3 / (6\\Delta^2)`` for ``0 < z < \\Delta = 6\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
 
 `:swish` is intended to match `softplus=:swish` in
 [`opf_piecewise_linear_expression`](@ref).
@@ -1245,8 +1246,17 @@ to the kinked curve, flats and saturation included, where softplus keeps an
 exponentially small tail. The bands of neighboring hinges must not overlap:
 ``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
 spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
-envelope of the hinge. `input`, `breakpoints`, and `epsilon`
-must use the same units; `values` determine the output units.
+envelope of the hinge.
+
+`:cubic_spline` keeps the same peak error ``\\varepsilon \\ln 2`` at the knot,
+with a wider band of half-width ``\\Delta = 6\\varepsilon\\ln 2 \\approx
+4.16\\varepsilon``. It is the hinge convolved with a triangular kernel on
+``[-\\Delta, \\Delta]``, where the quadratic spline uses a box: it is twice
+continuously differentiable, with curvature ``\\max(0, \\Delta - \\lvert
+z\\rvert)/\\Delta^2`` peaking at ``1/\\Delta``. It is exact outside its bands,
+and they must not overlap: ``2\\Delta`` at most the shortest hinge spacing.
+`input`, `breakpoints`, and `epsilon` must use the same units; `values`
+determine the output units.
 
 This numeric method is suitable as an exact control-law oracle outside an
 optimization model and as a reference for quantifying smoothing error.
@@ -1270,31 +1280,62 @@ function piecewise_linear_value(input::Real,
     eps = Float64(epsilon)
     isfinite(eps) && eps > 0 || throw(ArgumentError(
         "epsilon must be finite and positive, got $epsilon"))
-    encoding === :quadratic_spline && _check_spline_width(curve.hinges, eps)
+    encoding in _SPLINE_ENCODINGS && _check_spline_width(curve.hinges, eps, encoding)
     return curve.baseline + sum(
         slope * _smooth_relu(u - knot, eps, encoding)
         for (slope, knot) in curve.hinges; init=0.0)
 end
 export piecewise_linear_value
 
-const _SMOOTH_RELU_ENCODINGS = (:softplus, :swish, :quadratic_spline)
+const _SMOOTH_RELU_ENCODINGS = (:softplus, :swish, :quadratic_spline, :cubic_spline)
 
-# Half-width of the quadratic-spline transition band for smoothing `eps`:
-# chosen so that the spline's peak hinge error Δ/4 equals softplus' ε·ln 2.
-_spline_halfwidth(eps::Float64) = 4 * log(2.0) * eps
+# Compact-support encodings: exact outside a transition band around each knot.
+const _SPLINE_ENCODINGS = (:quadratic_spline, :cubic_spline)
 
-# The quadratic spline is exact outside ±Δ of each hinge only if neighboring
-# transition bands do not overlap.
-function _check_spline_width(hinges, eps::Float64)
+# Half-width of the spline transition band for smoothing `eps`. Each spline is
+# the hinge convolved with a symmetric kernel on [-Δ, Δ] (a box for the
+# quadratic, a triangle for the cubic), so its peak error, at the knot, is
+# E[Z⁺] for that kernel: Δ/4 for the box and Δ/6 for the triangle. Both are
+# set equal to softplus' ε·ln 2, so one `epsilon` means one worst-case error.
+function _spline_halfwidth(eps::Float64, encoding::Symbol)
+    encoding === :quadratic_spline && return 4 * log(2.0) * eps
+    encoding === :cubic_spline && return 6 * log(2.0) * eps
+    throw(ArgumentError(
+        "encoding must be :quadratic_spline or :cubic_spline, got :$encoding"))
+end
+
+# A spline is exact outside ±Δ of each hinge only if neighboring transition
+# bands do not overlap.
+function _check_spline_width(hinges, eps::Float64, encoding::Symbol)
     knots = sort!(unique!([knot for (_, knot) in hinges]))
     gap = length(knots) < 2 ? Inf : minimum(diff(knots))
-    Δ = _spline_halfwidth(eps)
+    Δ = _spline_halfwidth(eps, encoding)
+    factor = encoding === :quadratic_spline ? "4" : "6"
     2Δ <= gap || throw(ArgumentError(
-        "quadratic_spline epsilon = $eps gives transition half-width " *
-        "4·ln2·epsilon = $Δ, whose bands overlap neighboring hinges: " *
-        "2·4·ln2·epsilon must not exceed the shortest hinge spacing $gap"))
+        "$encoding epsilon = $eps gives transition half-width " *
+        "$(factor)·ln2·epsilon = $Δ, whose bands overlap neighboring hinges: " *
+        "2·$(factor)·ln2·epsilon must not exceed the shortest hinge spacing $gap"))
     return nothing
 end
+
+# The cubic-spline hinge of half-width Δ and its first two derivatives. The
+# hinge is max(0, z) convolved with the triangular density on [-Δ, Δ], which
+# equals the cubic B-spline combination
+#     [(z+Δ)³₊ − 2z³₊ + (z−Δ)³₊] / (6Δ²).
+# Its second derivative is that triangle, so the hinge is C²; the third
+# derivative jumps at −Δ, 0 and Δ. Evaluation is a branch and a few
+# multiplications: no transcendental functions.
+function _cubic_hinge(z, Δ)
+    z <= -Δ && return zero(z)
+    z >= Δ && return z
+    return z <= 0 ? (z + Δ)^3 / (6Δ^2) : z + (Δ - z)^3 / (6Δ^2)
+end
+function _cubic_hinge_d1(z, Δ)
+    z <= -Δ && return zero(z)
+    z >= Δ && return one(z)
+    return z <= 0 ? (z + Δ)^2 / (2Δ^2) : 1 - (Δ - z)^2 / (2Δ^2)
+end
+_cubic_hinge_d2(z, Δ) = max(zero(z), Δ - abs(z)) / Δ^2
 
 # Smooth ReLU surrogate shared by the numeric oracle and the OPF expression
 # builders. A plain branch keeps this type-stable and allocation-free inside the
@@ -1304,11 +1345,13 @@ function _smooth_relu(z::Float64, eps::Float64, encoding::Symbol)
     encoding === :softplus && return eps * log1pexp(z / eps)
     encoding === :swish && return z * logistic(z / eps)
     if encoding === :quadratic_spline
-        Δ = _spline_halfwidth(eps)
+        Δ = _spline_halfwidth(eps, encoding)
         return z <= -Δ ? 0.0 : (z >= Δ ? z : (z + Δ)^2 / (4Δ))
     end
+    encoding === :cubic_spline &&
+        return _cubic_hinge(z, _spline_halfwidth(eps, encoding))
     throw(ArgumentError(
-        "encoding must be :softplus, :swish or :quadratic_spline, got :$encoding"))
+        "encoding must be one of $(join(repr.(_SMOOTH_RELU_ENCODINGS), ", ")), got :$encoding"))
 end
 
 """
@@ -1450,7 +1493,10 @@ expression follows the context's `softplus` build mode: the numerically stable
 registered softplus operator by default, the native `log1p(exp(⋅))` expression
 selected with `softplus=:builtin`, or the native `logistic` primitive selected
 with `softplus=:swish`. The Swish mode is intended for solvers that expose a
-native logistic operator, such as Gurobi. Curve construction does not add
+native logistic operator, such as Gurobi. Under `droop_encoding=:quadratic_spline`
+or `:cubic_spline` the expression uses that spline (with the same `epsilon`
+meaning, see [`piecewise_linear_value`](@ref)) and refuses an `epsilon` whose
+transition bands would overlap. Curve construction does not add
 constraints or modify the staged OPF lifecycle.
 
 Use [`opf_bases`](@ref) to convert physical breakpoints and values to model

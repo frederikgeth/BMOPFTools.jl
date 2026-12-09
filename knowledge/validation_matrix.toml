@@ -1153,7 +1153,7 @@ threshold = "1e-3 var absolute"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve."
+note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic and cubic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail; the cubic's band is chosen inside so that the three smooth encodings are told apart. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve."
 
 [[row.evidence.check]]
 test = "test/droop_encoding_tests.jl"
@@ -1162,6 +1162,16 @@ testsets = [
   "Volt-watt cap in the OPF is exact outside the bands",
 ]
 observable = "reactive power against the spline volt-var curve; active power against the kinked volt-watt cap"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/droop_encoding_tests.jl"
+testsets = [
+  "Cubic: volt-var in the power flow, against the closed form",
+  "Cubic: volt-watt cap in the OPF is exact outside the bands",
+]
+observable = "reactive power against the cubic-spline volt-var curve; active power against the kinked volt-watt cap"
 unit = "var, W"
 threshold = "1e-3 var and 1e-3 W absolute"
 
