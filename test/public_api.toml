@@ -213,6 +213,7 @@ exported = [
     "optimize_opf!",
     "overhead_line_constants",
     "parse_bmopf",
+    "piecewise_linear_hull",
     "piecewise_linear_value",
     "powerio_findings",
     "powerio_source_behavior_contract",

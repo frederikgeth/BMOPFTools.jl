@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "d3aecb1612ad18ab312e90cff15a0c0322b35c31a19bdb06deaeeab3d307f1e0",
+  "corpus_sha256": "f3a513454e945026ab4a227c8e001f5a0831c52b9f7e50a5dea7c8f02c1b7f46",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "d91952f9474a58c0f7021748ff06796cbf84e22dd61d5ab58b4585346290c96a"
+      "sha256": "dc681449fdc0211374e5ff0d4502edf5e49ae06ee6facb3bd6eb7aa64ed4a161"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -154,7 +154,7 @@
     },
     {
       "path": "docs/src/opf.md",
-      "sha256": "a6bbdb11a862c02a0bc57be30c89bf8753125f89509511085c8feed354519fa7"
+      "sha256": "055bb854257c00dd5820f4ce14469e6bfaeef729857d9f931b96f84182772d41"
     },
     {
       "path": "docs/src/opf_transformers.md",
@@ -162,7 +162,7 @@
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
-      "sha256": "5e33285327688ed4f31e6a25fb8a280d97eb373153426cba6f04895ecfa9b726"
+      "sha256": "27331376a77920239fe4941d328fa0585b25beee43b7f4362d6c81ca86318ee3"
     },
     {
       "path": "docs/src/repeated_solves.md",
@@ -170,7 +170,7 @@
     },
     {
       "path": "docs/src/results.md",
-      "sha256": "2bd93ae3134bc6f870fb563c383ddc046665e8bc6ae89592702783876d26d5d7"
+      "sha256": "661f7eff354171053c9a41faa460bb42b9d5cda6b08f72d3f4ba0acabfb9e2a6"
     },
     {
       "path": "docs/src/solution_projection.md",
@@ -178,7 +178,7 @@
     },
     {
       "path": "docs/src/solvers.md",
-      "sha256": "51b05e2213b622a2a97afcabbcf84965a23c6c9dbe4224f7c1d5999f775426f2"
+      "sha256": "8449ccc28139795452ca62f0109142941cdf0396596c6125fd0feb8520c6b40a"
     },
     {
       "path": "docs/src/spatial_diagnostics.md",
@@ -270,7 +270,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
-      "sha256": "8b06f1aa4212bef034ea6088d484d876bc6e6274b512060e1f161dc67ac87dc8"
+      "sha256": "916c74ffecbc3a6aedb7c160092c7405cc24c79c12138606856cb290407a51fb"
     },
     {
       "path": "ext/BMOPFOpfExt/branch.jl",
@@ -282,7 +282,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/core.jl",
-      "sha256": "0dc6b070765f5225c1ce9e0def1577d87b22c1c62ff2452d2aeafd4f7c9a3b33"
+      "sha256": "e2224e09d101bcbad27d5202183c944973e3633988325d8f29327cb145ac9609"
     },
     {
       "path": "ext/BMOPFOpfExt/data_utils.jl",
@@ -294,7 +294,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/ibr.jl",
-      "sha256": "7979987ccd6d9685b65ab0f8b0a98cbdb7c1fa70e926de7208afad6e441fad42"
+      "sha256": "28563d38f2eb2a9023ffbbd55a5068741a7018b599f2800f50da515cb5ed3058"
     },
     {
       "path": "ext/BMOPFOpfExt/load.jl",
@@ -314,7 +314,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/pf.jl",
-      "sha256": "1c9c143de1ebbb3fe0797bfe49a9d99f291dc71f2b9df02b9aba348c5b7586d6"
+      "sha256": "9729a8960eb2db8fee9649c9d1f3550ca68604129d0e99ee182b911874b6359d"
     },
     {
       "path": "ext/BMOPFOpfExt/profile.jl",
@@ -322,7 +322,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/results.jl",
-      "sha256": "7550bc721f85c429b40b61c85fc137ef77a63f1d46f51eb66cef9d83a1449086"
+      "sha256": "81775181be56b19a417c3680a90ef14e3c39a0b34ee2bd9b7827b39e3f6d6162"
     },
     {
       "path": "ext/BMOPFOpfExt/source.jl",
@@ -342,7 +342,7 @@
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "5d0d1bce463b8fd62092e149451699a0477a9c2e02a7ab0995f52ea20e04a732"
+      "sha256": "ba410f946d07ea2ec10610ea3d46e7dfda5b15e152df0e8b7c068efbcfea054f"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "894e1770a52eb7f2994328e5d4e5161878b7b84d010490f03f052fa77671345f"
+      "sha256": "102d70d93f6b8feaed0fd5a11692473abd2f4bd8ca8669b6134ffde36846083e"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -754,7 +754,7 @@
     },
     {
       "path": "src/validation/solution.jl",
-      "sha256": "0fa8e0a27797d97ce6dbf0006569564dd34abbfafb54e20f9b5b628e3b03bddf"
+      "sha256": "0c29017c5c78d2f7c5a889b9466b99e191588e541fff814b953b42912c8536ac"
     },
     {
       "path": "src/validation/spec_conformance.jl",
@@ -1159,6 +1159,10 @@
     {
       "path": "test/diffopt/runtests.jl",
       "sha256": "f241b1297c28e9c0d87b9a2cbed843f0e4cf4528cacbecbf5240f591447e6902"
+    },
+    {
+      "path": "test/droop_encoding_tests.jl",
+      "sha256": "4a0c925163fd2212438dc0ea2111debf5d53eab447c13a4647b5c81406b73816"
     },
     {
       "path": "test/dss_conversion_error_tests.jl",

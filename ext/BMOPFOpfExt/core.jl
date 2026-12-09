@@ -62,7 +62,11 @@ struct OpfContext
     # literal is used as-is (divide by 1.0).
     bases
     relu_eps::Float64
+    # Internal hinge mode resolved from the public (droop_encoding, softplus)
+    # pair: :user_defined, :builtin, :swish, :spline or :spline_builtin.
     softplus::Symbol
+    # Public droop encoding: :softplus, :swish or :quadratic_spline.
+    droop_encoding::Symbol
     relu_ops::Dict{Float64,Any}
     # Stable downstream-extension substrate. `objects` maps public
     # `BMOPFTools.OpfModelKey`s to live JuMP objects; `extension_state` is
@@ -93,6 +97,7 @@ function BMOPFTools.opf_piecewise_linear_expression(
         "epsilon must be finite and positive, got $epsilon"))
     curve = BMOPFTools._piecewise_linear_hinges(breakpoints, values)
     isempty(curve.hinges) && return curve.baseline
+    _check_hinge_width(ctx.softplus, curve.hinges, eps)
     op = relu_operator_for!(ctx.relu_ops, ctx.model, eps; mode=ctx.softplus)
     return curve_expr(op, input, curve.baseline, curve.hinges)
 end
@@ -1733,6 +1738,13 @@ function BMOPFTools.opf_differentiability_report(
     any(op -> op isa BuiltinSwish, values(ctx.relu_ops)) &&
         push!(qualifications,
             "Smooth droop uses the native logistic/Swish encoding; it is solver-specific and does not preserve the softplus surrogate's monotonicity, convexity, or one-sided error.")
+    ctx.droop_encoding === :convex_hull &&
+        haskey(ctx.vars, :droop_hull_evidence) &&
+        push!(qualifications,
+            "Volt-var/Volt-watt laws are relaxed to the convex hull of each curve over its voltage window: the solution may lie off the curves (see `droop_relaxation` in the result), and sensitivities are those of the relaxation.")
+    ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
+        push!(qualifications,
+            "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")
     activity_failures > 0 && push!(qualifications,
         "$activity_failures inequality constraint(s) could not be evaluated by the active-set scan.")
     any(key -> key.category == :physics &&
@@ -2041,7 +2053,10 @@ function BMOPFTools.opf_research_provenance(
         ),
         "smoothing" => Dict{String,Any}(
             "volt_var_watt_relative_epsilon" => ctx.relu_eps,
-            "softplus_mode" => string(ctx.softplus),
+            "softplus_mode" => string(ctx.softplus in (:spline, :spline_builtin) ?
+                (ctx.softplus === :spline_builtin ? :builtin : :user_defined) :
+                ctx.softplus === :hull ? :not_used : ctx.softplus),
+            "droop_encoding" => string(ctx.droop_encoding),
             "registered_softplus_operators" => length(ctx.relu_ops),
             "uses_builtin_softplus" =>
                 any(op -> op isa BuiltinSoftplus, values(ctx.relu_ops)),
@@ -2540,6 +2555,7 @@ function _build_and_solve(net::Dict{String,Any};
                           configure!::Union{Function,Nothing}=nothing,
                           relu_eps::Float64=2e-3,
                           softplus::Symbol=:user_defined,
+                          droop_encoding::Symbol=:softplus,
                           verbose::Bool=false,
                           solver_options=(),
                           model_hook!::Union{Function,Nothing}=nothing,
@@ -2562,7 +2578,7 @@ function _build_and_solve(net::Dict{String,Any};
     effective_s_base = bases === nothing ? s_base : bases.s_base
     ctx = _new_context(model, working, bases, relu_eps;
                        problem=problem, s_base=effective_s_base, build_spec=build_spec,
-                       softplus=softplus)
+                       softplus=softplus, droop_encoding=droop_encoding)
 
     build!(ctx)
     model_hook! === nothing || model_hook!(ctx)
@@ -2683,9 +2699,9 @@ KCL accumulators and branch-injection ledger, and bundle them into an
 function _new_context(model, working::Dict{String,Any}, bases, relu_eps::Float64;
                       problem::Symbol, s_base::Float64,
                       softplus::Symbol=:user_defined,
+                      droop_encoding::Symbol=:softplus,
                       build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec())
-    softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(
-        "softplus must be :user_defined, :builtin, or :swish, got :$softplus"))
+    hinge_mode, encoding = _resolve_droop_encoding(softplus, droop_encoding)
     bus_terminals = _bus_terminals(working)
     grounded      = _grounded_terminals(working)
 
@@ -2703,8 +2719,8 @@ function _new_context(model, working::Dict{String,Any}, bases, relu_eps::Float64
         component_builders=copy(build_spec.component_builders),
         coefficient_providers=copy(build_spec.coefficient_providers))
     ctx = OpfContext(model, working, bus_terminals, grounded, vars,
-                     kcl_r, kcl_i, branch_inj, bases, relu_eps, softplus,
-                     Dict{Float64,Any}(),
+                     kcl_r, kcl_i, branch_inj, bases, relu_eps, hinge_mode,
+                     encoding, Dict{Float64,Any}(),
                      Dict{BMOPFTools.OpfModelKey,Any}(), Dict{Any,Any}(),
                      Dict{BMOPFTools.OpfModelKey,BMOPFTools.OpfParameterBinding}(),
                      Dict{Symbol,BMOPFTools.OpfModelKey}(),
@@ -2948,8 +2964,8 @@ end
     BMOPFTools.build_opf_model(net; optimizer=_default_optimizer(), t_index=1,
         per_unit=true, s_base=1e6, model=nothing, add_objective=true,
         build_spec=OpfBuildSpec(), model_hook!=nothing,
-        volt_var_watt_eps=2e-3, softplus=:user_defined, kcl_guard=true,
-        verbose=false) -> ctx
+        volt_var_watt_eps=2e-3, softplus=:user_defined,
+        droop_encoding=:softplus, kcl_guard=true, verbose=false) -> ctx
 
 Build the IVR-EN OPF device model, bounds, and (optionally) the generation-cost
 objective for one snapshot, **without enforcing KCL or optimizing**. The first
@@ -2992,14 +3008,21 @@ step of the staged API; see the module notes above.
   carries the hook but not the guard's state, so the guard cannot tell whether
   KCL was stamped before the copy was taken. Clear it with
   `JuMP.set_optimize_hook(copy, nothing)` if you meant to solve the copy.
-- `softplus` — selects the smooth-ReLU encoding used by Volt-var/Volt-watt
-  droop. The stable default is `:user_defined`. Pass `:builtin` explicitly for
-  current DiffOpt nonlinear wrappers, which reject `MOI.UserDefinedFunction`;
-  the built-in expression has a narrower overflow-safe range. Pass `:swish` to
-  emit the native `logistic` primitive as `z * logistic(z / ε)` for solvers
-  such as Gurobi that support that operator. Swish is not a drop-in
-  mathematical replacement for softplus: its local slope can be negative and
-  its curve is not convex.
+- `droop_encoding` — the smooth surrogate of each Volt-var/Volt-watt (and DC
+  droop) kink: `:softplus` (default), `:quadratic_spline` or `:swish`. The
+  quadratic spline is exact outside a band of half-width `4·ln2·ε` around each
+  breakpoint and has the same peak error as softplus at the same
+  `volt_var_watt_eps`; the bands of neighboring breakpoints must not overlap.
+  See [`piecewise_linear_value`](@ref) for the error of each encoding.
+- `softplus` — how a surrogate is emitted. The stable default is
+  `:user_defined` (a registered operator with analytic derivatives). Pass
+  `:builtin` explicitly for current DiffOpt nonlinear wrappers, which reject
+  `MOI.UserDefinedFunction`; the built-in softplus expression has a narrower
+  overflow-safe range. `:swish` is the legacy spelling of
+  `droop_encoding = :swish`, which emits the native `logistic` primitive as
+  `z * logistic(z / ε)` for solvers such as Gurobi that support that
+  operator. Swish is not a drop-in mathematical replacement for softplus: its
+  local slope can be negative and its curve is not convex.
 - `model_hook!` — called as `hook!(ctx)` after the standard build, exactly as in
   `solve_opf`, to add custom devices/constraints for this snapshot.
 
@@ -3021,12 +3044,14 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
                                     model_hook!::Union{Function,Nothing}=nothing,
                                     volt_var_watt_eps::Float64=2e-3,
                                     softplus::Symbol=:user_defined,
+                                    droop_encoding::Symbol=:softplus,
                                     kcl_guard::Bool=true,
                                     verbose::Bool=false)
     ctx = BMOPFTools.initialize_opf_model(net; optimizer, t_index, per_unit,
                                           s_base, scaling_policy, model,
                                           build_spec, volt_var_watt_eps,
-                                          softplus, kcl_guard, verbose)
+                                          softplus, droop_encoding, kcl_guard,
+                                          verbose)
     build_opf!(ctx; add_objective=add_objective)
     model_hook! === nothing || model_hook!(ctx)
     return ctx
@@ -3043,6 +3068,7 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
                                          build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                          volt_var_watt_eps::Float64=2e-3,
                                          softplus::Symbol=:user_defined,
+                                         droop_encoding::Symbol=:softplus,
                                          kcl_guard::Bool=true,
                                          verbose::Bool=false)
     working, bases = _prepare_working_net(
@@ -3054,7 +3080,7 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
     effective_s_base = bases === nothing ? s_base : bases.s_base
     ctx = _new_context(model, working, bases, volt_var_watt_eps;
                        problem=:opf, s_base=effective_s_base, build_spec=build_spec,
-                       softplus=softplus)
+                       softplus=softplus, droop_encoding=droop_encoding)
     kcl_guard && _install_kcl_guard!(ctx)
     return ctx
 end

@@ -540,6 +540,7 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         xs, ys = bp
         base, triples = breakpoints_to_triples(xs, ys)
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
+        _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
         register(:dc_converter_droop,
             @constraint(model, p_ac_expr ==
