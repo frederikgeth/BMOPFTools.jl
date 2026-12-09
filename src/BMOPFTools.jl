@@ -1188,6 +1188,14 @@ end
 # JuMP and a compatible optimizer are available in the calling environment).
 # ---------------------------------------------------------------------------
 
+# ReLU-sum form `f(u) = baseline + Σ slope·max(0, u − knot)` of a clamped
+# piecewise-linear curve. Each sloped segment turns its slope on at its start
+# knot and off at its end knot. Where two sloped segments meet, both terms sit
+# on the same knot and are merged into one hinge carrying the slope change, so
+# every knot appears at most once; a hinge whose slope change is exactly zero
+# (collinear neighbors) is dropped. The merge is exact: Σ aᵢ·h(u − x̄) =
+# (Σ aᵢ)·h(u − x̄) for any surrogate h, so the smooth encodings are unchanged,
+# and an exact-hinge encoding needs one hinge variable per distinct knot.
 function _piecewise_linear_hinges(breakpoints::AbstractVector{<:Real},
                                    values::AbstractVector{<:Real})
     n = length(breakpoints)
@@ -1206,7 +1214,17 @@ function _piecewise_linear_hinges(breakpoints::AbstractVector{<:Real},
     for i in 1:(n - 1)
         slope = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
         iszero(slope) && continue
-        push!(hinges, (slope, xs[i]))
+        if !isempty(hinges) && hinges[end][2] == xs[i]
+            # The previous segment ended on this knot: merge into one hinge.
+            change = hinges[end][1] + slope
+            if iszero(change)
+                pop!(hinges)
+            else
+                hinges[end] = (change, xs[i])
+            end
+        else
+            push!(hinges, (slope, xs[i]))
+        end
         push!(hinges, (-slope, xs[i + 1]))
     end
     return (baseline=ys[1], hinges=hinges)
