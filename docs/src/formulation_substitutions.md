@@ -1,9 +1,11 @@
 # Exact substitutions and formulation boundaries
 
-An alternative encoding can remove an auxiliary variable or equation without
-introducing a modeling approximation **within its supported domain**. Exact in
-that sense does not mean the same sparsity, conditioning, solve time, constraint
-multipliers, or derivative behavior at a singular boundary.
+This page is for readers who write or extend formulations and want to know
+when a variable or equation can be eliminated without changing the model. An
+alternative encoding can remove an auxiliary variable or equation without
+introducing a modeling approximation, within its supported domain. Exact in
+that sense does not mean the same sparsity, conditioning, solve time,
+constraint multipliers, or derivative behavior at a singular boundary.
 
 Read this after [First case](first_case.md) and the
 [buses and terminals primer](terminals_primer.md). It explains how to recognize

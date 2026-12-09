@@ -1,9 +1,16 @@
 # OPF result dictionary
 
-`solve_opf` returns a plain `Dict{String,Any}` in SI units (V, A, W, var).
-The structure mirrors the input network dict: top-level keys match the network's
-component types, and within each component the result is keyed by the component
-id, then by terminal name (or winding label for transformers).
+This page is a reference for the dictionary that [`solve_opf`](@ref) returns,
+for anyone who reads, stores or checks OPF results. [`solve_pf`](@ref) and
+[`solve_feasibility_opf`](@ref) return the same layout with a few extra keys
+(see [Keys added by other entry points](#Keys-added-by-other-entry-points)).
+The last section describes the report that [`profile_solution`](@ref) builds
+from a result.
+
+The result is a plain `Dict{String,Any}` in SI units (V, A, W, var). Its
+structure mirrors the input network: top-level keys match the network's
+component types, and within each component the result is keyed by the
+component id, then by terminal name (or winding label for transformers).
 
 ```julia
 result = solve_opf(net)
@@ -30,6 +37,28 @@ To turn the [`SolutionReport`](@ref) from [`profile_solution`](@ref) into a
 Markdown file, pass a path to [`render_solution`](@ref):
 `render_solution(report, "report.md")`.
 
+On the bundled first-case feeder, the top-level keys are:
+
+```@example results
+using BMOPFTools, JuMP, Ipopt
+net = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data",
+                           "case_development", "feeder.json"))
+result = solve_opf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer,
+                                                              "print_level" => 0))
+always = ["termination_status", "primal_status", "result_count", "feasible", # hide
+          "objective", "solve_time", "bus", "line", "switch", "load", "generator", # hide
+          "ibr", "transformer", "voltage_source", "ground", "capacitor", "dc_bus", # hide
+          "dc_branch", "modeled_volt_watt", "droop_relaxation", "opt_profile", # hide
+          "initialisation", "losses"] # hide
+@assert sort(collect(keys(result))) == sort(always) # hide
+sort(collect(keys(result)))
+```
+
+Every key in this list is present after every `solve_opf` call; a component
+type that the network does not have maps to an empty dictionary. The keys
+`marginal_prices` and `duals` appear only when you ask for them, and the keys
+in the next section only from other entry points.
+
 ## Top-level fields
 
 | Key | Type | Description |
@@ -52,13 +81,27 @@ Markdown file, pass a path to [`render_solution`](@ref):
 | `capacitor` | Dict | Per-bank terminal currents and delivered reactive power `q` [var] |
 | `dc_bus` | Dict | `dc_bus => terminal => {v_dc}` [V], signed pole voltage to earth |
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
-| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model |
-| `droop_relaxation` | Dict | Only with `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
-| `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, and dimensionless multiplier elasticities that do not depend on the scaling mode |
+| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model; empty without a Volt-watt IBR |
+| `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
+| `opt_profile` | Dict | Optimization fingerprint of the solve: problem dimensions, active-set counts and dimensionless multiplier elasticities that do not depend on the scaling mode (see [`opt_profile`](#opt_profile-—-optimization-profile-screens)) |
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
+
+## Keys added by other entry points
+
+| Key | Added by | Description |
+|---|---|---|
+| `is_power_flow` | [`solve_pf`](@ref) | `true`; marks the result of a power flow, where `objective` has no cost meaning |
+| `slack_injections` | [`solve_feasibility_opf`](@ref) | `bus => terminal => {cs_r, cs_i, cs_mag}` [A]: the elastic slack current injected into KCL at each terminal that is not perfectly grounded |
+| `total_slack_magnitude_A` | [`solve_feasibility_opf`](@ref) | Euclidean norm of all slack currents [A], ``\sqrt{\sum_k |c^s_k|^2}``; read this rather than `objective`, which adds a transformer tie-break |
+| `is_feasibility_opf` | [`solve_feasibility_opf`](@ref) | `true` |
+| `voltage_floor` | `solve_pf` or `solve_feasibility_opf` with `v_floor_pu` | The optional study floor: its value, definition, the floored magnitudes and those at the floor (see [Trusting the solver](bounds/solver_trust.md)) |
+| `custom_injection` | a `solution_hook!` that records it | Net terminal power `p`, `q` [W, var] of devices a custom formulation added, positive into the network, so that the power-balance check in `profile_solution` can account for them |
+
+[`diagnose_infeasibility`](@ref) reads `slack_injections`; the
+[infeasibility tutorial](@ref infeasibility-tutorial) shows the keys in use.
 
 ## Candidate availability
 
@@ -295,7 +338,7 @@ fixed-tap transformer reports neither.
 
 ## [`losses` — active/reactive losses](@id results-losses)
 
-Losses are computed exactly from the **terminal-power identity**
+Losses are computed from the terminal-power identity
 `S_loss = 1ᵀ S_from + 1ᵀ S_to`, summed over every conductor the element drives
 (phases and neutral, both winding sides), using the per-device ledger of
 terminal-current injections built during model construction. Because the
@@ -443,23 +486,34 @@ whatever the internal representation.
 
 ## `opt_profile` — optimization-profile screens
 
-`has_active_inequalities` reports whether any assessed inequality binds;
-`has_weakly_active_inequalities` reports small multipliers at binding
-inequalities, measured by the dimensionless multiplier elasticity: the dual
-times the row's magnitude at the solution, divided by the objective's
-magnitude. `tol_active` is its threshold, and the profile's
-`min_active_elasticity`, `median_active_elasticity` and
-`max_active_elasticity` summarize it over the binding rows. Unlike a raw dual,
-the elasticity is the same in SI and in every per-unit scaling mode. The keys `is_opf` and `degenerate` are aliases for those two
-screens, not task classifications or proofs of non-uniqueness. Unavailable
-evidence is `nothing`. `degrees_of_freedom` is the count
-`n_variables - n_eq_constraints`; `dimension_method` labels it as a count, not an
-equality-Jacobian rank.
+`result["opt_profile"]` holds counts and screens computed from the solved JuMP
+model:
 
-`strict_complementarity` is a numerical screen on that measure and on the
-primal activity threshold. Missing active duals or unassessed inequalities leave it unknown.
-It does not establish local uniqueness, second-order sufficiency, or global
-optimality. The profile records its thresholds and coverage counts.
+| Field | Description |
+|---|---|
+| `n_variables`, `n_eq_constraints`, `n_ineq_constraints` | Problem dimensions |
+| `degrees_of_freedom`, `dimension_method` | The count `n_variables - n_eq_constraints`, labeled as a count, not an equality-Jacobian rank |
+| `n_active`, `n_weakly_active`, `n_unassessed_inequalities` | Inequalities that bind, that bind with a small multiplier, and that could not be assessed |
+| `has_duals`, `n_missing_active_duals` | Whether duals were available, and how many binding rows lack one |
+| `min_active_elasticity`, `median_active_elasticity`, `max_active_elasticity` | The multiplier elasticity over the binding rows (defined below) |
+| `weak_activity_measure`, `tol_active`, `tol_primal` | The measure used for weak activity and its thresholds |
+| `strict_complementarity` | A numerical screen on that measure and on the primal activity threshold |
+| `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
+
+The multiplier elasticity is dimensionless: the dual times the row's magnitude
+at the solution, divided by the objective's magnitude. Unlike a raw dual, it
+is the same in SI and in every per-unit scaling mode. Unavailable evidence is
+`nothing`; missing active duals or unassessed inequalities leave
+`strict_complementarity` unknown. It does not establish local uniqueness,
+second-order sufficiency or global optimality.
+
+[`profile_solution`](@ref) copies these fields to
+`report.results[:optimization]` and adds two screens there:
+`has_active_inequalities` (some assessed inequality binds) and
+`has_weakly_active_inequalities` (some binding inequality has a small
+multiplier). The keys `is_opf` and `degenerate` are aliases for those two
+screens, not task classifications or proofs of non-uniqueness. These four keys
+are not in `result["opt_profile"]` itself.
 
 ## [Verification report fields (`profile_solution`)](@id results-verification)
 
@@ -467,11 +521,17 @@ The fields above are what the solver returned. [`profile_solution`](@ref) checks
 such a result independently and returns a [`SolutionReport`](@ref); this section
 describes what it reports.
 
-`profile_solution` reports `solver_claimed_feasible`, `verification_status`
-(`checks_passed`, `failed`, or `indeterminate`), missing paths, and unassessed
-dimensions. Its `feasible` flag additionally requires complete assessed data and
-no failing checks. None of these flags certifies all network physics or
-optimality. Bus checks derive magnitude and angle from `vr`/`vi`; an inconsistent
+The report's `results` field is a dictionary with the entries `:solution`,
+`:optimization`, `:transformer_loading` and `:voltage_zones`.
+`report.results[:solution]` holds `solver_claimed_feasible`,
+`verification_status` (`checks_passed`, `failed` or `indeterminate`),
+`missing_result_fields` and `unassessed_dimensions`, together with the power
+balance (`power_balance_err`, in W), `loss_fraction` (losses divided by total
+load) and counts of active and violated limits. Its `feasible` flag
+additionally requires complete assessed data and no failing checks. None of
+these flags certifies all network physics or optimality; see
+[Trust but verify](tutorial_trust_but_verify.md) for what the profiler does not
+reconstruct. Bus checks derive magnitude and angle from `vr`/`vi`; an inconsistent
 supplied `vm` is an error. The bound and phasor consistency tolerance is 0.2 %,
 with documented absolute floors.
 
