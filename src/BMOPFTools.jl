@@ -3265,9 +3265,11 @@ propagation through the affine rows. Weak duality makes the exact bound valid
 for any sign-valid multipliers; the Float64 evaluation adds rounding and
 underflow allowances but is not a verified enclosure. Where the reduced
 Lagrangian Hessian is positive semidefinite and the solver converged, it is
-tight against the candidate's objective. The minimum of the objective over the
-box alone (exact per-variable minima plus corner bounds on cross terms) is
-also a lower bound; the larger of the two is returned, and
+tight against the candidate's objective. The box alone also gives a lower
+bound on the objective (each variable's own terms minimized exactly, each
+cross term bounded by its corners; exact for an affine or separable
+objective, possibly below the true minimum over the box otherwise); the
+larger of the two is returned, and
 `diagnostics["bound_source"]` (`"lagrangian"` or `"objective_box"`) says
 which, with both values in `terms["lagrangian_bound"]` and
 `terms["objective_box_bound"]`. When the Lagrangian bound refuses

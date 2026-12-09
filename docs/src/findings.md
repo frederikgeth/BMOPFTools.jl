@@ -715,7 +715,7 @@ the experimental [`BMOPFTools.bound_opf_global_optimum`](@ref), which estimates 
 lower bound on the global optimum of a solved OPF from the local solution and its
 multipliers; they travel in the result's `findings`. Each `W.GLOBAL.*` refusal
 below stops the Lagrangian bound. The result is then `indeterminate`, unless the
-objective's own minimum over the box is finite: that value is returned as
+lower bound the box alone gives on the objective is finite: that value is returned as
 `bounded` with `diagnostics["bound_source"] = "objective_box"`, and the warning
 is still reported, because such a bound is usually loose.
 

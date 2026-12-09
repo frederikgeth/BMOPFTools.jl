@@ -27,8 +27,8 @@
 # A block of M whose free coordinates include one without a finite box
 # (R_b = ∞) is accepted when it is positive definite after its allowance and
 # those coordinates occur in no retained affine row; its term is then
-# −‖g_b‖²/(2λ). The result is the larger of this bound and the objective's
-# minimum over the box (`_objective_box_bound`, evaluated exactly).
+# −‖g_b‖²/(2λ). The result is the larger of this bound and a lower bound on
+# the objective over the box alone (`_objective_box_bound`, evaluated exactly).
 
 const _GB_SECTION = :global_bound
 
@@ -41,9 +41,10 @@ _gamma(k) = k * eps() / (1 - k * eps())
 # side −Inf, or lower > upper): each proves the model infeasible.
 _gb_impossible_rows(snap) = [r.id for r in snap.refusals if r.reason == :impossible_bounds]
 
-# Product of two Float64 interval endpoints, exact when both are finite, with
-# 0·(±∞) = 0 and ±∞ otherwise (signs multiplied): the corner values of an
-# interval product, whose minimum and maximum are its infimum and supremum.
+# Product of two Float64 interval endpoints: an exact Rational{BigInt} when
+# both are finite or either is zero (0·(±∞) = 0), else the Float64 ±Inf with
+# the product's sign. These are the corner values of an interval product,
+# whose minimum and maximum are its infimum and supremum.
 function _gb_xmul(a::Float64, b::Float64)
     (a == 0 || b == 0) && return zero(Rational{BigInt})
     (isfinite(a) && isfinite(b)) && return Rational{BigInt}(a) * Rational{BigInt}(b)
@@ -84,10 +85,15 @@ function _objective_box_bound(p::_QcqpPoly, lo::AbstractVector{Float64},
             # inf of c·uv over the two intervals: c·min or c·max of the
             # corner products, with 0·(±∞) = 0 (the extended corner rule of
             # interval multiplication). An infinite infimum gives no bound.
+            # Infinite corners are kept apart from the exact comparison: a
+            # minimum over Rational{BigInt} and Float64 promotes to BigFloat,
+            # whose rounding depends on the ambient precision.
             corners = [_gb_xmul(u, v) for u in (lo[i], hi[i]), v in (lo[j], hi[j])]
-            ext = c > 0 ? minimum(corners) : maximum(corners)
-            isfinite(ext) || return nothing
-            total += c * ext
+            bad = c > 0 ? -Inf : Inf          # the infinite corner that unbounds c·uv
+            any(z -> z isa Float64 && z == bad, corners) && return nothing
+            fin = Rq[z for z in corners if z isa Rq]
+            isempty(fin) && return nothing
+            total += c * (c > 0 ? minimum(fin) : maximum(fin))
         end
     end
     for j in union(keys(lin), keys(sq))
@@ -515,6 +521,11 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
         # only when it is positive definite; the estimate accepts it when that
         # holds after the allowance, and refuses a semidefinite or indefinite
         # one (method = :verified proves the semidefinite case exactly).
+        if !isfinite(Rb) && !(λlo > 0) && !any(unboxed[c])
+            # Every coordinate is boxed, but the block's radius overflows.
+            diag["radius_overflow"] = [snap.names[K[q]] for q in c]
+            return nonfinite_out()
+        end
         if !isfinite(Rb) && !(λlo > 0)
             return unboxed_out([K[q] for q in c if unboxed[q]],
                 "and its block of the reduced Hessian is not positive definite after the " *
@@ -690,7 +701,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
             Dict{String,Any}("terms" => res.diagnostics["terms"]) : nothing
         msg = res.status == :indeterminate ? "No lower bound: $(res.reason)." :
             "No Lagrangian bound: $(res.diagnostics["lagrangian_refusal"]). The returned " *
-            "bound is the objective's minimum over the box, which is usually loose."
+            "bound is a lower bound on the objective over the box alone, which is usually loose."
         push!(findings, _gb_finding(BMOPFTools.WARNING, code, msg; detail=detail))
     end
     if res.status != :inapplicable
