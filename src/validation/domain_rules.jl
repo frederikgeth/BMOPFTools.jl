@@ -812,7 +812,10 @@ end
 function _check_load_models(net, findings, n_checks,
                             thresholds::AbstractDict=_domain_thresholds())
     th = _config_section(Dict{String,Any}("domain_rules" => thresholds), "domain_rules")
+    _config_check_numbers(th, "domain_rules"; nonnegative=("load_vnom_ratio_min", "load_vnom_ratio_max"))
     vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
+    vnom_lo <= vnom_hi || throw(ArgumentError(
+        "invalid BMOPFTools configuration: `domain_rules.load_vnom_ratio_min` ($vnom_lo) exceeds `load_vnom_ratio_max` ($vnom_hi)"))
     bus_vnom = _assign_nominal_voltages(net)   # phase-to-neutral V, BFS from sources
     case_roles = _index_roles(net)
 

@@ -12,7 +12,11 @@ function diversity_analysis(net::Dict{String,Any},
     # A direct call builds whole-network indices once, as inside `analyze`.
     _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings; config=config))
     result = Dict{String,Any}()
-    cfg = _config_section(config, "diversity")
+    cfg = _config_check_numbers(_config_section(config, "diversity"), "diversity";
+        counts=("min_components",),
+        nonnegative=("load_imbalance_frac", "load_cv_min", "load_pf_default_window",
+                     "load_pf_cv_max", "phase_balance_frac", "line_length_rel_tol"),
+        fractions=("line_symmetric_share",))
     cfg["_dss_pf"] = Float64(_config_section(config, "provenance", "dss_defaults")["pf"])
 
     result["load"]      = _load_diversity(net, findings, cfg)

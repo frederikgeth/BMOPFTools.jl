@@ -414,6 +414,34 @@ function _config_section(cfg::AbstractDict, path::AbstractString...)
     deepcopy(given isa AbstractDict ? _deep_merge(base, given) : base)
 end
 
+"""
+    _config_check_numbers(section, prefix; counts=(), nonnegative=(), at_least_one=(), fractions=())
+
+Range-check numeric keys of a section that `_config_problems` has already
+kind-checked: `counts` must be integers >= 1, `nonnegative` finite and >= 0,
+`at_least_one` finite and >= 1, `fractions` finite in [0, 1]. Throws one
+`ArgumentError` naming every offending key by its dotted path under `prefix`.
+"""
+function _config_check_numbers(sec::AbstractDict, prefix::AbstractString;
+                               counts=(), nonnegative=(), at_least_one=(), fractions=())
+    bad = String[]
+    num(v) = v isa Real && !(v isa Bool) && isfinite(v)
+    for k in counts
+        v = sec[k]; v isa Integer && !(v isa Bool) && v >= 1 || push!(bad, "`$prefix.$k` must be an integer of at least 1, got $(repr(v))")
+    end
+    for k in nonnegative
+        v = sec[k]; num(v) && v >= 0 || push!(bad, "`$prefix.$k` must be a finite number of at least 0, got $(repr(v))")
+    end
+    for k in at_least_one
+        v = sec[k]; num(v) && v >= 1 || push!(bad, "`$prefix.$k` must be a finite number of at least 1, got $(repr(v))")
+    end
+    for k in fractions
+        v = sec[k]; num(v) && 0 <= v <= 1 || push!(bad, "`$prefix.$k` must be a finite number in [0, 1], got $(repr(v))")
+    end
+    isempty(bad) || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " * join(bad, "\n  - ")))
+    sec
+end
+
 # Convenience section accessors — used as default keyword values so each pass
 # stays decoupled from the file layout.
 _domain_thresholds(cfg=_DEFAULT_CONFIG) = cfg["domain_rules"]

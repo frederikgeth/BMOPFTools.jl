@@ -569,13 +569,20 @@ function _check_opendss_defaults(net::Dict{String,Any},
     0 < dss_pf <= 1 || (dss_pf = Float64(_dss_defaults_cfg()["pf"]))
     dss_pf_tan   = tan(acos(dss_pf))
     dss_kv_ll    = (_f("basekv_v", _DSS_KV_LL[1]), _f("kv_v", _DSS_KV_LL[2]))
-    full = _deep_merge(_PACKAGED_DEFAULTS["provenance"]["dss_defaults"], cfg)
-    dss_z1 = complex(Float64.(full["line_z1_ohm_per_kft"])...) / _FT_PER_KFT_M
-    dss_z0 = complex(Float64.(full["line_z0_ohm_per_kft"])...) / _FT_PER_KFT_M
-    dss_mvasc3 = Float64(full["source_mvasc3"])
-    dss_x1r1 = Float64(full["source_x1r1"])
-    len_norm_share = Float64(full["length_normalized_share"])
-    len_leak_share = Float64(full["length_leak_share_max"])
+    # Same contract for the line, source and length fingerprints: a value of
+    # the wrong shape or range falls back to the packaged one.
+    pkg = _PACKAGED_DEFAULTS["provenance"]["dss_defaults"]
+    _pair(key) = (v = get(cfg, key, nothing);
+        v isa AbstractVector && length(v) == 2 &&
+            all(x -> x isa Real && !(x isa Bool) && isfinite(x) && x >= 0, v) ?
+            complex(Float64(v[1]), Float64(v[2])) : complex(Float64(pkg[key][1]), Float64(pkg[key][2])))
+    _ranged(key, ok) = (v = _f(key, pkg[key]); ok(v) ? v : Float64(pkg[key]))
+    dss_z1 = _pair("line_z1_ohm_per_kft") / _FT_PER_KFT_M
+    dss_z0 = _pair("line_z0_ohm_per_kft") / _FT_PER_KFT_M
+    dss_mvasc3 = _ranged("source_mvasc3", >(0))
+    dss_x1r1 = _ranged("source_x1r1", >=(0))
+    len_norm_share = _ranged("length_normalized_share", v -> 0 <= v <= 1)
+    len_leak_share = _ranged("length_leak_share_max", v -> 0 <= v <= 1)
 
     # --- default line constants (via recovered sequence parameters) ---
     dz = String[]

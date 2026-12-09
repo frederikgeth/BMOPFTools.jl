@@ -81,6 +81,32 @@ _codes(fs) = Set(f.code for f in fs)
         @test_throws ArgumentError profile_solution(net, Dict{String,Any}(); config=cfg)
     end
 
+    @testset "out-of-range values are rejected or fall back" begin
+        net = parse_bmopf(_HEUR_NET)
+        # Kind-valid but out of range: an explicit error naming the key, not a
+        # crash deep in the pass (median of nothing) or a silently empty check.
+        c = load_config(); c["integrity"]["low_impedance_min_lines"] = 0
+        no_lines = deepcopy(net); delete!(no_lines, "line")
+        err = try integrity_check(no_lines, Finding[]; config=c); nothing catch e; e end
+        @test err isa ArgumentError && occursin("integrity.low_impedance_min_lines", err.msg)
+        c = load_config(); c["diversity"]["min_components"] = 0
+        @test_throws ArgumentError diversity_analysis(net, Finding[]; config=c)
+        c = load_config(); c["solution"]["init_ratio_max"] = 0.0
+        @test_throws ArgumentError profile_solution(net, Dict{String,Any}(); config=c)
+        th = load_config()["domain_rules"]; th["load_vnom_ratio_min"] = 2.0
+        @test_throws ArgumentError domain_rules_check(net, Finding[]; thresholds=th)
+        # OpenDSS fingerprints keep their documented contract: a malformed value
+        # falls back to the packaged one.
+        c = load_config()
+        c["provenance"]["dss_defaults"]["line_z1_ohm_per_kft"] = [0.058]
+        c["provenance"]["dss_defaults"]["source_mvasc3"] = -1.0
+        f_bad, f_def = Finding[], Finding[]
+        r_bad = provenance_analysis(net, f_bad; config=c)
+        r_def = provenance_analysis(net, f_def)
+        @test r_bad["opendss_defaults"] == r_def["opendss_defaults"]
+        @test _codes(f_bad) == _codes(f_def)
+    end
+
     @testset "partial sections fall back to the packaged defaults" begin
         sec = BMOPFTools._config_section(Dict("diversity" => Dict("load_cv_min" => 0.5)), "diversity")
         @test sec["load_cv_min"] == 0.5

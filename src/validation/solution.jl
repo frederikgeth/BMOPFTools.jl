@@ -570,7 +570,8 @@ function solution_check(net::Dict{String,Any},
                         findings::Vector{Finding};
                         config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     net = _with_materialized_roles(net)
-    sol_cfg = _config_section(config, "solution")
+    sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
+        nonnegative=("loss_fraction_max", "init_rel_error_max"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
     # identify phase and neutral terminals exactly as the engine does, never by
