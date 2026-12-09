@@ -124,10 +124,12 @@ const _POUNCE_SMOOTH_ENCODINGS = (
     end
 
     @testset "Swish is refused: no logistic operator" begin
-        # MOI's nonlinear parser has no `:logistic`; the build fails before
-        # any solve rather than solving a different law.
+        # MOI's nonlinear parser has no `:logistic`, and POUNCE does not list
+        # it among its operators; the build fails before any solve rather than
+        # solving a different law. Once the engine checks the operator list up
+        # front it raises an ArgumentError; before that, MOI's parser error.
         net = _pounce_smooth_net(; voltage=240.5, vw=false)
-        @test_throws JuMP.MOI.UnsupportedNonlinearOperator solve_pf(net;
+        @test_throws Union{ArgumentError,JuMP.MOI.UnsupportedNonlinearOperator} solve_pf(net;
             droop_encoding=:swish, optimizer=Pounce.Optimizer, verbose=false)
     end
 
