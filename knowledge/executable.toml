@@ -1101,6 +1101,7 @@ source_paths = [
   "test/pf_nameplate_contract_tests.jl",
   "test/pf_ibr_droop_tests.jl",
   "test/droop_encoding_tests.jl",
+  "test/pounce_droop_smooth_tests.jl",
   "test/data/pf_ibr_droop/rating_base.json",
   "test/data/pf_ibr_droop/README.md",
   "src/analysis/transformer_loading.jl",

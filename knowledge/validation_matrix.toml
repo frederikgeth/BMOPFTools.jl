@@ -1117,6 +1117,18 @@ observable = "active power against the volt-watt ramp and reactive power against
 unit = "var, W"
 threshold = "1e-3 var and 1e-3 W absolute"
 
+[[row.evidence.check]]
+test = "test/pounce_droop_smooth_tests.jl"
+testsets = [
+  "Volt-var in the power flow, each smooth encoding",
+  "Volt-watt cap in the OPF, each smooth encoding",
+  "Convex hull: Volt-watt exact on its window (concave curve)",
+  "Convex hull: Volt-var envelopes, probed from each side",
+]
+observable = "the same closed forms solved by POUNCE: reactive power against the softplus and quadratic-spline volt-var curves (registered and built-in emission), active power against the smoothed volt-watt caps, and the hull's volt-watt ramp and volt-var envelopes; runs only where POUNCE is installed, not in CI"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
 [[row.evidence]]
 kind = "opendss"
 note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. Node voltages are held to the default threshold of a plain power flow; the power threshold is wider. The OpenDSS control loop is required to settle before its iteration limit."
