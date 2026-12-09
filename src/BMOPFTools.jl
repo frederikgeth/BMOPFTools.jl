@@ -1253,13 +1253,14 @@ kinks. Passing a finite `epsilon > 0` replaces every hinge
 `:swish` is intended to match `softplus=:swish` in
 [`opf_piecewise_linear_expression`](@ref).
 
-`epsilon` is comparable across encodings: `:softplus` and `:quadratic_spline`
-have the same worst-case hinge error ``\\varepsilon \\ln 2`` at a breakpoint,
-both erring upward, so switching between them keeps the stated accuracy.
-(`:swish` errs downward, by at most ``0.2785\\varepsilon``.) The spline's
-transition band therefore has half-width ``\\Delta = 4\\varepsilon\\ln 2
-\\approx 2.77\\varepsilon``. Its curvature ``1/(2\\Delta)`` is gentler than
-softplus' peak ``1/(4\\varepsilon)``. Outside the bands the spline is identical
+`epsilon` is comparable across encodings: `:softplus`, `:quadratic_spline`
+and `:cubic_spline` have the same worst-case hinge error
+``\\varepsilon \\ln 2`` at a breakpoint, all erring upward, so switching
+between them keeps the stated accuracy. (`:swish` errs downward, by at most
+``0.2785\\varepsilon``.) The quadratic spline's transition band has
+half-width ``\\Delta = 4\\varepsilon\\ln 2 \\approx 2.77\\varepsilon``. Its
+curvature ``1/(2\\Delta)`` is gentler than softplus' peak
+``1/(4\\varepsilon)``. Outside the bands the spline is identical
 to the kinked curve, flats and saturation included, where softplus keeps an
 exponentially small tail. The bands of neighboring hinges must not overlap:
 ``2\\Delta`` at most the shortest distance between two hinge breakpoints. The

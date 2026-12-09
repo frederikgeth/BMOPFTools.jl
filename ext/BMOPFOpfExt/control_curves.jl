@@ -210,8 +210,8 @@ _public_hinge_mode(mode::Symbol) = something(_spline_encoding(mode), mode)
 `droop_encoding` selects the surrogate (`:softplus`, `:swish`,
 `:quadratic_spline`, `:cubic_spline`); `softplus` selects how a registered
 surrogate is emitted (`:user_defined` operator or `:builtin` native
-expression). `softplus = :swish`
-is accepted as the legacy spelling of `droop_encoding = :swish`.
+expression). `softplus = :swish` is accepted as the legacy spelling of
+`droop_encoding = :swish`.
 """
 function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(

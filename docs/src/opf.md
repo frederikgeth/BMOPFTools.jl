@@ -1282,7 +1282,8 @@ half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
 error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
 same accuracy under either. The cubic spline keeps that peak error, is exact
 outside $\pm 6\varepsilon\ln 2$, and is twice continuously differentiable,
-where the quadratic spline is once. The `softplus` keyword selects the implementation:
+where the quadratic spline is once. The `softplus` keyword selects the
+implementation:
 `:user_defined` (default, the registered operator above) or `:builtin` (the
 same function written with JuMP's built-in nonlinear primitives, for
 differentiation wrappers that cannot see a registered operator). For a backend
