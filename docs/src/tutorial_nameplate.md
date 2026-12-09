@@ -115,7 +115,7 @@ Reading those tiers back as engineering judgment:
   place dispatchable generation, which is a *scenario*, not a fact. Placement
   goes before `augment_case`, so the generation pass gives the new generators
   their reactive bounds (see
-  [Why this sequence](@ref "Why this sequence")):
+  [Why this sequence](@ref why-this-sequence)):
 
 ```julia
 raw_der, der_mf = add_generators(raw)
