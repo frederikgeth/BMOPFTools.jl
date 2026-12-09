@@ -455,8 +455,8 @@ excludes a solution.
 
 Finally, write ``\hat x`` for the solver's candidate, which need not be
 optimal or even exactly feasible. The gap between its objective
-``f(\hat x)`` and the bound ``\mathrm{LB}`` splits into parts that each have
-their own cause:
+``f(\hat x)`` and the Lagrangian bound ``\mathrm{LB}`` (`terms["lagrangian_bound"]`)
+splits into parts that each have their own cause:
 
 ```math
 f(\hat x) - \mathrm{LB} \;=\;
@@ -477,6 +477,16 @@ negative curvature costs ``\tfrac12 |\lambda| R^2``. That last case means
 these multipliers cannot certify the point, and a relaxation or a global
 solver is the next tool. The result reports these parts under `terms`
 (Section 6).
+
+The reported `candidate_gap` is measured against the returned bound, the
+larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
+wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
+recover the reported gap. At the low-voltage point of the worked example the
+candidate's objective is 3: the gap to the Lagrangian bound is
+``3 - (-1.5) = 4.5``, the box bound improves it by 1.5, and the reported gap
+is ``3 - 0 = 3``. When the Lagrangian bound refuses altogether, the box bound
+alone is returned (`diagnostics["lagrangian_refusal"]` keeps the reason) and
+the decomposition does not apply.
 
 ## 5. Where the box comes from
 
@@ -536,8 +546,10 @@ floating point, so it accepts a block only when it is positive definite
 after its rounding allowance and its unboxed coordinates occur in no
 retained affine row, whose elimination error would otherwise grow with them.
 
-When a block with an unboxed coordinate is not accepted, the method returns
-`:indeterminate` and names the coordinate. Usually this reflects the data:
+When a block with an unboxed coordinate is not accepted, the Lagrangian
+bound refuses and names the coordinate. The method then returns the
+objective's box bound if that is finite (Section 4), with the refusal kept as
+a warning, and `:indeterminate` otherwise. Usually a refusal reflects the data:
 two generators on one bus without reactive limits can exchange unlimited
 reactive current at no cost, so the feasible set has no finite box in that
 direction, and adding the limits the equipment really has restores the bound

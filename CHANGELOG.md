@@ -5,7 +5,7 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
-  two improvements from the review of the method note. (1) The minimum of the
+  three improvements from the review of the method note. (1) The minimum of the
   objective over the box alone (exact per-variable minima, corner bounds on
   cross terms, in rational arithmetic) is now an independent lower bound, and
   both methods return the larger of it and the Lagrangian bound. Multipliers
@@ -22,7 +22,12 @@ Initial General release candidate. Registration has not yet been requested.
   still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
   gives 0 in both. Accepted coordinates are listed in
   `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
-  estimate covers the boxed coordinates only. (3) The verified method also
+  estimate covers the boxed coordinates only. When the Lagrangian bound
+  refuses but the box bound is finite, the box bound is returned as
+  `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
+  infeasibility keeps precedence. Cross terms of the box bound use
+  sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
+  (3) The verified method also
   tries the zero-pivot proof on fully boxed blocks and keeps the larger of
   the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
   singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min

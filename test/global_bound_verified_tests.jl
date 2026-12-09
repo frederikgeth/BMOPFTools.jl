@@ -307,8 +307,13 @@ end
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, max_variables=1)
     @test b.status == :indeterminate
     @test "W.GLOBAL.VERIFIED_TOO_LARGE" in codes(b)
+    # No shift: the zero-pivot proof is still tried, but a block here is not
+    # positive semidefinite with the reduced gradient in its range, so the
+    # Lagrangian bound refuses and the exact box bound is returned with the
+    # warning.
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, shift_attempts=0)
-    @test b.status == :indeterminate
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
     @test "W.GLOBAL.CURVATURE_UNVERIFIED" in codes(b)
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; method=:exact)
 end
@@ -613,7 +618,9 @@ end
 
 @testset "Global bound verified: shift_attempts = 0 keeps the semidefinite proof" begin
     # Boxed (x − y)² (optimum 0): with the shift disabled, the zero-pivot
-    # proof still gives a verified 0. min x·y (indefinite) has no proof left.
+    # proof still gives a verified 0. min x·y (indefinite) has no curvature
+    # proof left: the Lagrangian path refuses, and the public result is the
+    # objective's box bound, −1 = min of xy over [−1, 1]² (the optimum).
     m = Model()
     @variable(m, -1e8 <= x <= 1e8)
     @variable(m, -1e8 <= y <= 1e8)
@@ -626,9 +633,16 @@ end
     @variable(m, -1 <= x <= 1)
     @variable(m, -1 <= y <= 1)
     @objective(m, Min, x * y)
+    s = _gb_snap_at(m, [0.0, 0.0])
+    box = _GBV._qcqp_box(s; exact=true)
+    inner = _GBV._qcqp_verified_lagrangian_bound(s; box=box, multipliers=:zero, shift_attempts=0)
+    @test inner.status == :indeterminate
+    @test inner.diagnostics["curvature_unverified"] == true
     r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero, shift_attempts=0)
-    @test r.status == :indeterminate
-    @test r.diagnostics["curvature_unverified"] == true
+    @test r.status == :bounded
+    @test r.diagnostics["bound_source"] == "objective_box"
+    @test haskey(r.diagnostics, "lagrangian_refusal")
+    @test r.lower_bound == -1.0                 # exact rational box bound
 end
 
 @testset "Global bound verified: terms and an unusable candidate (review)" begin
@@ -652,7 +666,8 @@ end
     @test Rational{BigInt}(r.lower_bound) <= Rational{BigInt}(2)^53 + 1
     # A non-finite candidate coordinate used to throw from the rational
     # conversion; it is an unusable candidate.
-    r = _gbv_at(m, [NaN])
+    s = _gb_snap_at(m, [NaN])
+    r = _GBV._qcqp_verified_lagrangian_bound(s; box=_GBV._qcqp_box(s; exact=true))
     @test r.status == :indeterminate
     @test r.diagnostics["nonfinite_candidate"] == 1
 end
@@ -680,7 +695,7 @@ end
     end
     # Beyond the row budget the verified path refuses before allocating.
     snap = rows_model(1024)
-    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    r = _GBV._qcqp_verified_lagrangian_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
     @test r.status == :indeterminate && r.diagnostics["verified_too_large"]
 end
 
