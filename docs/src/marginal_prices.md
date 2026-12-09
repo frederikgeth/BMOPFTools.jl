@@ -1,6 +1,6 @@
 # [Marginal prices](@id marginal-prices)
 
-## What does a solved OPF say about the value of power?
+## [The value of power at a port](@id What-does-a-solved-OPF-say-about-the-value-of-power?)
 
 What does one more kilowatt-hour cost the system when it is drawn by a
 single-phase load on phase a, by a load connected between two phases, or by a
@@ -15,8 +15,8 @@ differently from transmission LMPs, with worked cases, is explained in
 [Marginal prices at electrical ports](dlmp_explained.md). This page is the
 reference: the formula, the API, the report and its rules.
 
-**Prerequisites:** [Optimal power flow](opf.md) and
-[Extending the OPF model](differentiable_extensions.md) for the staged API.
+**Prerequisites:** [Optimal power flow](opf.md) and the
+[staged API](@ref staged-api).
 
 ## The port price
 
@@ -371,9 +371,9 @@ is the package's own:
   on every phase-to-neutral port.
 - **Independent formulation.** On a four-wire feeder with a floating neutral,
   the prices of phase-to-neutral and phase-to-phase ports agree with the duals
-  of explicit power rows in an independently written model, and with the
-  sensitivity of the optimal cost that DiffOpt computes through the optimality
-  conditions.
+  of explicit power rows in an independently written model. On a single-phase
+  feeder with a grounded neutral, the load price also equals the sensitivity
+  of the optimal cost that DiffOpt computes through the optimality conditions.
 - **Held-dispatch route.** On the same feeder with a binding voltage limit,
   the energy and loss parts equal the prices of a second solve in which the
   generator is fixed at the dispatch found and the limit is removed.

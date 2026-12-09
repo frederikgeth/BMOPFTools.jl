@@ -8,6 +8,10 @@ API names, serialized keys, accepted input aliases, Finding codes, paths,
 published documentation anchors, external protocol strings,
 quoted text, publication titles, proper names, and upstream license text.
 Regenerate derived files from their sources rather than editing them by hand.
+Before writing documentation, docstrings, or Finding messages, read
+`docs/src/dev/writing_guide.md`: decide the page type, follow its rules on
+claims and evidence, and open one exemplar page of the same type. Use its
+patterns-to-avoid table only as a last editing pass.
 
 Read `ARCHITECTURE.md` before changing scientific contracts or cross-repository metadata. This repository owns executable package behavior: APIs, applicability checks, structured results, Finding codes, fixtures, and executable export records. The sibling `multi-graph-book` owns scientific prose, evidence status, misconceptions, and stable `PSK-*` identities.
 

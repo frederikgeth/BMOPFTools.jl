@@ -364,7 +364,7 @@ end
     @test Set(keys(BMOPFTools._LEARN_MORE)) == Set(keys(BMOPFTools._FINDING_INTERPRETATIONS))
     report = analyze(_guidance_case("provenance_context.json"))
     markdown = sprint(io -> BMOPFTools.render_markdown(report, io))
-    @test occursin("**Learn more:** [5. Kron reduction is an assumption, not a simplification]", markdown)
+    @test occursin("**Learn more:** [5. When Kron reduction is exact]", markdown)
     @test occursin("Full record: `explain_finding(f)`", markdown)
 end
 

@@ -102,8 +102,9 @@ Q_{r,k} = \textcolor{red}{Q^{\text{base}}_{r,k}}\; f^{\text{VV}}(U_k),
   profile's `voltage_reference`, and may be per-phase or phase-averaged.
   $\textcolor{red}{Q^{\text{base}}_{r,k}}$ is the coil's `s_max` entry (`q_ref = VAR_MAX`).
 
-If a profile declares both `power_factor` and a droop curve, the power factor is
-used and both droop curves are dropped, with a warning.
+A profile that declares both `power_factor` and a droop curve is invalid, and
+validation reports `E.INT.CONTROL_PROFILE_CONFLICT`. If it reaches the OPF builder
+anyway, the power factor is used and both droop curves are dropped, with a warning.
 
 ## 5. Inequality constraints
 

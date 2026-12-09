@@ -2,8 +2,8 @@
 
 !!! warning "Experimental, not exported"
     These functions are held out of the public API while the method is under
-    review (issue #590). The default lower bound is a numerical **estimate**
-    (`rigor = :estimate`). `method = :verified` gives a lower bound **proved**
+    review (issue #590). The default lower bound is a numerical estimate
+    (`rigor = :estimate`). `method = :verified` gives a lower bound proved
     in exact arithmetic for small models (`rigor = :verified`). Reach the
     functions as `BMOPFTools.name`. A worked example is in the tutorial
     [Is the local optimum global?](tutorial_global_bounds.md).
@@ -36,7 +36,7 @@ derives this, works an example and reviews the literature.
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
 | affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2`` |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
 
@@ -63,26 +63,32 @@ gap against a verified bound proves the candidate infeasible.
 
 | Field | Meaning |
 |---|---|
-| `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). |
+| `lower_bound` | No feasible point is cheaper (`:verified`), or an estimate of that value (`:estimate`). It is the larger of the Lagrangian bound and a lower bound on the objective over the box alone ([tech note, Section 4](@ref global-bound-method)), or that box bound alone when the Lagrangian bound refuses. The box bound minimizes each variable's own terms exactly but bounds each cross term separately, so it can lie below the objective's true minimum over the box: for ``(x-y)^2`` on ``[-1, 1]^2`` it is −2, not 0. |
 | `candidate_gap` | The candidate's objective (evaluated exactly, rounded up) minus the lower bound, rounded up. The candidate is not verified feasible, so this is not a verified optimality gap. A negative gap against a verified bound proves the candidate infeasible. |
 | `min_reduced_eigenvalue` | Curvature of the Lagrangian on the feasible directions. Clearly negative values explain a loose bound. |
-| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, and the elimination and rounding margins, in objective units. `complementarity` is ``f(x) - L(x)`` at the solver's candidate: the multipliers times the row residuals there. `anchor_projection` is what moving the anchor from the candidate onto the affine equalities changed; it reflects the candidate's equality residuals, not the multipliers. |
+| `terms` | The Lagrangian at the anchor, the curvature and gradient penalty, and the elimination and rounding margins, in objective units. `complementarity` is ``f(x) - L(x)`` at the solver's candidate: the multipliers times the row residuals there. `anchor_projection` is what moving the anchor from the candidate onto the affine equalities changed; it reflects the candidate's equality residuals, not the multipliers. `lagrangian_bound` and `objective_box_bound` (absent when the box leaves the objective unbounded) are the two candidates for `lower_bound`; the other terms describe the Lagrangian bound. |
+| `diagnostics["bound_source"]` | `"lagrangian"` or `"objective_box"`: which of the two gave `lower_bound`. The box can win where the multipliers of a genuine local optimum bound the objective less well than its own limits. |
 | `diagnostics["box_coverage"]` | How many variables are boxed (`boxed`), how many by explicit bounds (`explicitly_boxed`), and per rule the quadratic rows that implied a box (`quadratic_box_rows`): caps proved to be sums of squares (`proved`), rows that imply none (`not_psd`), device coil currents (`coil_proved`) and magnitude definitions (`magnitude_proved`). |
-| `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound, when the status is `:indeterminate`. |
+| `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound whose curvature block could not be accepted without one: they stop the Lagrangian bound. |
+| `diagnostics["lagrangian_refusal"]` | Why the Lagrangian bound refused, when the status is nevertheless `:bounded` because the objective's box bound is finite (`bound_source = "objective_box"`). |
+| `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
+| `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 
 A loose bound has one of three causes, and `terms` tells them apart (see the
 gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
 Loosely converged multipliers left on inactive limits show up as
 complementarity, which tight solver tolerances remove: on ENWL feeders it
-dominates at Ipopt `tol = 1e-6`, with gaps of 0.1–7 %, against 1e-7 to 1e-5
-at `tol = 1e-10`. Genuine negative curvature means these multipliers cannot
+dominates at Ipopt `tol = 1e-6`, with relative gaps of 0.1–7 %, against
+1e-7 to 1e-5 at `tol = 1e-10` (measured with
+`scripts/global_bound/benchmark_enwl.jl --ipopt-tol`). Genuine negative curvature means these multipliers cannot
 certify the point, so a relaxation or a global solver is the next tool. A
 large radius comes from a weakly bounded coordinate, and the fix is to add the
 limits the equipment really has. Two generators on one bus without
 reactive-power limits, or a generator without a reactive limit in parallel
 with the voltage source, can exchange unlimited reactive current at no cost,
-and the result is then `:indeterminate`.
+and the result is then `:indeterminate`. An unboxed coordinate alone does not
+force that: for ``\min x^2`` over a free ``x`` both methods give 0.
 
 ## Performance
 
@@ -127,7 +133,7 @@ too large, before anything large is allocated.
 |---|---|
 | `E.GLOBAL.PROVEN_INFEASIBLE` | The stored model has no feasible point (impossible bounds, or contradictory equalities found exactly). |
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
-| `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
+| `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point, and its curvature block could not be accepted without one. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |
 | `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite. |
 | `W.GLOBAL.VERIFIED_TOO_LARGE` | The verified path was requested above `max_variables`. |
