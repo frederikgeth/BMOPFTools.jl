@@ -2,8 +2,13 @@
 
 This page describes how BMOPFTools prose is written: the documentation site,
 docstrings, Finding messages, and pull request descriptions. It applies to
-people and to coding agents alike. Agents in particular should read the
-[patterns to avoid](#Patterns-to-avoid) before writing a page.
+people and to coding agents alike. Before writing, decide the
+[page type](#Page-types), read the rules on
+[claims and evidence](#Claims-and-evidence), and open one
+[exemplar page](#Exemplar-pages) of the same type. Use the
+[patterns to avoid](#Patterns-to-avoid) as a last editing pass. They catch
+surface habits; they do not catch a sentence that has quietly changed what a
+claim says.
 
 The [style guide](style_guide.md) covers code, spelling, and the Markdown rules
 that the docs build checks. This page does not repeat them. It uses the same
@@ -44,11 +49,17 @@ on this page is decided in review.
 - **Markdown must render.** The docs build scans the built pages for leaked
   Markdown. The rules for underscores, HTML comments, backticks, and `@eval`
   output are in the [style guide](style_guide.md).
-- **Public names need docstrings.** `checkdocs = :public` fails the build when
-  an exported or `public` name has no docstring on an API page.
+- **Public names need docstrings.** The test suite checks this:
+  `Aqua.test_undocumented_names` fails on an exported or `public` name without
+  a docstring, and `test/public_api_tests.jl` compares the public surface with
+  `test/public_api.toml`. In the docs build, `checkdocs = :public` then fails
+  when an existing public docstring is missing from the manual.
 - **Cross-references must resolve.** A broken `@ref` link fails the build.
-- **Executed examples must run.** An `@example` or `@repl` block that throws
-  fails the build.
+- **`@example` blocks must run.** An `@example` block that throws fails the
+  build. An `@repl` block does not: the error is printed in the published
+  transcript and the build passes. When the conclusion of a worked example
+  matters, put it in an `@example` block and assert it, so that a change
+  that breaks the conclusion breaks the build.
 
 ## Tier 2: Conventions we follow
 
@@ -107,17 +118,30 @@ The docs make claims about physics and numerics, and readers act on them.
 - **State where a number comes from.** A voltage, error, or speedup in prose
   comes from an executed example on the same page, a test, or a cited source.
   Say which, and give the unit.
-- **Say "validated" only for what a test checks.** Name the reference (OpenDSS,
-  a closed form, a published value) and the tolerance, or link to the entry in
-  `knowledge/validation_matrix.toml`. Do not call solver output "exact".
-- **Name an approximation, and give its size.** "The tap referral is
-  approximate; against OpenDSS on the test decks the voltage error is below
-  N %" is useful. "The model is highly accurate" is not.
+- **Claim only what the evidence supports.** Agreement with OpenDSS supports
+  a claim that the two tools agree on deliberately aligned cases. A
+  closed-form fixture supports a claim about the checked observable, in the
+  fixture's stated domain. Neither is validation against field measurements,
+  which answer a different question. Name the reference and the tolerance, or
+  link to the entry in `knowledge/validation_matrix.toml`. The
+  [verification design](../verification/design.md#What-the-evidence-establishes)
+  page sets out what each kind of evidence can and cannot show. Do not call
+  solver output "exact".
+- **Name an approximation, and give its size if it is known.** "The tap
+  referral is approximate; against OpenDSS on the test decks the voltage error
+  is below N %" is useful. "The model is highly accurate" is not. When nobody
+  has measured the error, say so: "the error has not been quantified" is an
+  honest statement. The approximate series merge in `simplify_network` says
+  this of itself in its Finding message.
 - **Give the domain.** Say when a statement holds only for radial networks,
   for four-wire systems, or for one formulation.
 - **Link scientific claims to the book.** Where a claim has a `PSK-*` identity
   in `multi-graph-book`, link to it rather than restating or revising it here
   (see `ARCHITECTURE.md`).
+- **Show both sides of a decision.** When a how-to guide teaches a check or
+  a decision, run one case that passes and one that fails, and assert both
+  outcomes. A check demonstrated only on the passing side can be wrong
+  without anyone noticing.
 - **Mark what is not yet done.** "Not yet supported" or "tracked in issue N"
   is better than silence, and much better than an implied capability.
 
@@ -136,9 +160,12 @@ The docs make claims about physics and numerics, and readers act on them.
 These pages show the conventions working. Read one before writing a page of
 the same type.
 
-- [Accept and track findings](../howto_accept_findings.md): a how-to guide. It
-  opens with the reader's situation, states the design decision plainly, and
-  goes straight to code.
+- [Marginal prices at electrical ports](../dlmp_explained.md): an
+  explanation. It opens with a question an engineer would ask, what one more
+  kilowatt costs, and shows that the answer depends on which withdrawal is
+  meant: phase to neutral, phase to earth, or balanced. A researcher can then
+  follow the derivation, and each worked case is pinned by a test against
+  evidence that does not read the engine's duals.
 - [SWER case study](../tutorial_swer.md): a tutorial. It defines the domain
   term for readers new to it, cites its sources, and uses only numbers that
   the page computes.
@@ -148,8 +175,10 @@ the same type.
 ## Patterns to avoid
 
 Generated text, and hurried human text, falls into recognizable habits.
-Readers notice them and trust the page less. Agents writing for this
-repository should check a draft against this table before submitting it.
+Readers notice them and trust the page less. Check a finished draft against
+this table as a last pass. It is a list of surface habits, and passing it
+says nothing about whether the claims are right: a fluent sentence that drops
+a qualification does more harm than any pattern below.
 
 | Pattern | Example | Write instead |
 |---|---|---|
@@ -170,31 +199,41 @@ they are.
 
 ### Before and after
 
-These passages are adapted from current pages.
+These passages are adapted from current pages. Each rewrite keeps every
+qualification of the source: the scope of a bound, the cases a rule covers,
+and which check applies where. Smoother prose is the easy part; check the
+scope of the claim against the source before checking the style.
 
 > **Before:** unlike a series line merge, there is **no surviving branch to
 > project the limit onto**, and it is simply dropped (`SWITCH_LIMIT_DROPPED`,
 > warning).
 >
-> **After:** A series line merge moves the limit onto the merged line. A
-> collapsed switch leaves no branch to carry it, so the limit is dropped and
-> the `SWITCH_LIMIT_DROPPED` warning is raised.
+> **After:** Merging series-only segments gives the merged line the tighter
+> effective current rating of the segments, per conductor. An approximate
+> merge of π sections makes no promise about segment current limits. A
+> collapsed switch leaves no branch at all, so its limit is dropped and the
+> `SWITCH_LIMIT_DROPPED` warning is raised.
 
 > **Before:** This note documents how BMOPFTools encodes the droop so that the
 > OPF stays smooth, exact to a controllable tolerance, and numerically robust.
 >
 > **After:** This note shows how BMOPFTools encodes the droop so that the
-> constraints stay twice continuously differentiable, with a worst-case error of
-> ``\varepsilon \log 2`` at the kink, where ``\varepsilon`` is the smoothing
-> parameter.
+> constraints stay twice continuously differentiable. Each softplus hinge
+> differs from its kink by at most ``\varepsilon \log 2``, where
+> ``\varepsilon`` is the smoothing parameter. For a droop curve built from
+> hinges with slopes ``a_i``, the error is at most
+> ``\bigl(\sum_i \lvert a_i \rvert\bigr)\, \varepsilon \log 2``, in the
+> units of the curve's output.
 
 > **Before:** BMOPFTools accepts all three but **prefers them in that order**,
 > and the preference is not stylistic — it is the same "data-quality leverage >
 > encoding fidelity" stance, applied one level down.
 >
-> **After:** BMOPFTools accepts all three and prefers them in that order, for
-> the same reason it prefers semantic data elsewhere: the higher forms can be
-> checked for physical realizability, and the lower ones cannot.
+> **After:** BMOPFTools accepts all three and prefers them in that order,
+> because each supports different checks. Geometry can be checked directly
+> against physical construction: the GMR is within the radius, conductors do
+> not overlap, and cable layers nest. Per-length and total matrices support
+> only weaker checks, such as reciprocity and passivity.
 
 ## Beyond the docs site
 
@@ -234,9 +273,10 @@ the diff to learn whether a public behavior changed.
   purpose; propose a separate one.
 - **Split pages that do two jobs.** Some topic pages mix reference tables with
   explanation; new pages should not.
-- **Check word lists mechanically.** A prose linter such as
-  [Vale](https://vale.sh) could flag the patterns above in CI. Until one is
-  added, they are checked in review.
+- **Keep word lists out of CI for now.** A prose linter such as
+  [Vale](https://vale.sh) could flag the patterns above, but it would make the
+  surface habits the most visible sign of compliance. The patterns are
+  checked in review, after the claims.
 
 ## See also
 
