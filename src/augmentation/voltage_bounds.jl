@@ -236,13 +236,9 @@ function _apply_voltage_bounds!(net′::Dict{String,Any},
         # but we also support the single phase-pair case, length 1).
         if r.apply_vpp_bounds && n_phase >= 2
             n_pairs = n_phase * (n_phase - 1) ÷ 2
-            angles = get(bus, "va_nom", nothing)
-            pair_nominals = if angles isa AbstractVector && length(angles) == n_phase && all(isfinite, angles)
-                [v_dec * abs(cis(angles[i]) - cis(angles[j])) for i in 1:n_phase for j in i+1:n_phase]
-            elseif bid in split_phase_buses && n_phase == 2
-                [2 * v_dec]
-            elseif n_phase == 3
-                fill(v_dec * sqrt(3.0), n_pairs)
+            factors = _pair_voltage_factors(bus, n_phase, bid in split_phase_buses)
+            pair_nominals = if factors !== nothing
+                v_dec .* factors
             else
                 # Two unspecified terminals could be 120° or 180° apart.
                 push!(entries, TransformEntry(:bus, bid, "vpp_min/vpp_max", nothing, nothing,
@@ -335,4 +331,33 @@ function _apply_angle_diff_bounds!(net′::Dict{String,Any},
             end
         end
     end
+end
+
+# Nominal phase-pair voltage factors for a bus: the pair voltage is the factor
+# times the per-conductor (phase-to-neutral) nominal voltage. Pairs are ordered
+# (1,2), (1,3), …, (n-1,n) over the bus's phase terminals (terminal_names minus
+# neutral and earth), as `vpp_*` and `va_nom` are. The arrangement comes from a
+# declared `va_nom`; otherwise a recognized split-phase bus (two legs, 180°) or
+# a three-phase bus (balanced, 120°). `nothing` when it is not known: two
+# undeclared terminals could be 120° or 180° apart. Shared by the voltage-bound
+# pass and `LoadLawEdit(reference = :connection_nominal)`.
+function _pair_voltage_factors(bus, n_phase::Int, split_phase::Bool)
+    angles = get(bus, "va_nom", nothing)
+    if angles isa AbstractVector && length(angles) == n_phase &&
+       all(a -> a isa Real && isfinite(a), angles)
+        return [abs(cis(angles[i]) - cis(angles[j])) for i in 1:n_phase for j in i+1:n_phase]
+    elseif split_phase && n_phase == 2
+        return [2.0]
+    elseif n_phase == 3
+        return fill(sqrt(3.0), 3)
+    end
+    nothing
+end
+
+function _split_phase_buses(net)
+    s = Set{String}()
+    for zone in _classify_zones(net)
+        zone.topology == :split_phase && union!(s, zone.buses)
+    end
+    s
 end
