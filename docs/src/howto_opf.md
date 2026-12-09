@@ -49,9 +49,10 @@ method signatures in `ext/BMOPFOpfExt/`:
 (see [Marginal prices](marginal_prices.md)) and `duals`. `solve_pf` and
 `solve_feasibility_opf` alone take the optional study floor `v_floor_pu`.
 
-Ipopt-specific settings that the engine makes are skipped with a warning when
-another optimizer is passed: the per-unit `constr_viol_tol` of `solve_pf`, and
-the acceptable-termination settings of `solve_feasibility_opf` (see
+The engine's settings that use Ipopt's option names apply to Ipopt and POUNCE,
+which shares those names, and are skipped with a warning for any other
+optimizer: the per-unit `constr_viol_tol` of `solve_pf`, and the
+acceptable-termination settings of `solve_feasibility_opf` (see
 [Zero-degree-of-freedom solves](@ref solver-square-termination)).
 
 ## [Add a constraint or a device: hooks](@id extending-the-formulation)

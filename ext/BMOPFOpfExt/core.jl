@@ -2006,10 +2006,12 @@ function BMOPFTools.opf_research_provenance(
             # solver's own name (Ipopt, MadNLP, Gurobi, ...). Reporting a
             # fixed "Ipopt" key here attributed an Ipopt version to solves
             # done with another backend whenever Ipopt merely happened to be
-            # loaded, and recorded nothing at all otherwise.
+            # loaded, and recorded nothing at all otherwise. The package is
+            # found through `_SOLVER_PACKAGE_NAMES` where the solver's name
+            # differs from its package's (POUNCE / Pounce).
             "solver_package" => let name = _safe_provenance(
                     () -> JuMP.solver_name(model))
-                mod = name === nothing ? nothing : _loaded_module(name)
+                mod = name === nothing ? nothing : _solver_package_module(name)
                 version = mod === nothing ? nothing :
                     _safe_provenance(() -> Base.pkgversion(mod))
                 mod === nothing ? nothing : Dict{String,Any}(
@@ -2966,7 +2968,7 @@ end
 # ledger dicts, so multiple contexts coexist in one model without collision.
 
 """
-    BMOPFTools.build_opf_model(net; optimizer=_default_optimizer(), t_index=1,
+    BMOPFTools.build_opf_model(net; optimizer=<Ipopt if loaded>, t_index=1,
         per_unit=true, s_base=1e6, model=nothing, add_objective=true,
         build_spec=OpfBuildSpec(), model_hook!=nothing,
         volt_var_watt_eps=2e-3, softplus=:user_defined,
@@ -2997,6 +2999,9 @@ step of the staged API; see the module notes above.
   same model for every snapshot of a multi-period problem so they share one
   optimization. When `nothing`, a new `JuMP.Model(optimizer)` is created (and
   silenced unless `verbose`).
+- `optimizer` — used only when `model` is `nothing`. By default Ipopt, which
+  must then be loaded; pass another optimizer, `nothing` for a model without
+  one, or a `model`.
 - `add_objective` — when `false`, the per-snapshot generation cost is NOT set on
   the model; recover it with [`generation_cost`](@ref) and set one combined
   objective yourself. Setting `@objective` once per snapshot would overwrite, so
@@ -3039,7 +3044,7 @@ Returns the snapshot's context; use `opf_model`, `opf_object`, `opf_bases`, and
 The manual [`enforce_kcl!`](@ref) plus `JuMP.optimize!` sequence remains supported.
 """
 function BMOPFTools.build_opf_model(net::Dict{String,Any};
-                                    optimizer=_default_optimizer(),
+                                    optimizer=_DefaultOptimizer(),
                                     t_index::Int=1,
                                     per_unit::Bool=true,
                                     s_base::Float64=1e6,
@@ -3065,7 +3070,7 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
 end
 
 function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
-                                         optimizer=_default_optimizer(),
+                                         optimizer=_DefaultOptimizer(),
                                          t_index::Int=1,
                                          per_unit::Bool=true,
                                          s_base::Float64=1e6,
@@ -3081,7 +3086,10 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy)
     if model === nothing
-        model = JuMP.Model(optimizer)
+        # Resolved only here: a caller passing `model` needs no default
+        # optimizer, so Ipopt need not be loaded. An explicit `nothing` is
+        # JuMP's model without an optimizer.
+        model = JuMP.Model(_resolve_optimizer(optimizer))
         _silence_if_supported!(model, verbose)
     end
     effective_s_base = bases === nothing ? s_base : bases.s_base
@@ -3235,8 +3243,9 @@ end
 # `_refresh_parameter_optimizer!`), which discards the solver's own iterate.
 # Copy the previous solution into JuMP's start attributes first so the reload
 # carries it over. Primal starts are portable MOI attributes; dual starts are
-# set only where the optimizer supports them. For Ipopt, the options that make
-# it use those starts are set unless the caller already chose a value.
+# set only where the optimizer supports them. For solvers with Ipopt's option
+# vocabulary (`_IPOPT_OPTION_SOLVERS`), the options that make them use those
+# starts are set unless the caller already chose a value.
 const _WARM_START_STATE_KEY = :BMOPFToolsWarmStart
 const _IPOPT_WARM_START_OPTIONS = (
     "warm_start_init_point" => "yes",
@@ -3319,7 +3328,7 @@ function _transfer_warm_start!(ctx::OpfContext, model)
             continue
         JuMP.set_dual_start_value(c, d)
     end
-    if JuMP.solver_name(model) == "Ipopt"
+    if _uses_ipopt_options(model)
         owned = get!(state, :owned_options, Set{String}())
         for (name, value) in _IPOPT_WARM_START_OPTIONS
             current = _raw_attribute_or_nothing(model, name)
