@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Scenario edits (#135, #418): `apply_scenario(net, edits)` applies opt-in,
+  previewable physical changes to an independent copy of a case and records
+  them in a manifest; `preview_scenario` reports the same plan without
+  changing anything. Explicitly selected components must be eligible; rule
+  selections skip and report the rest (`I.SCENARIO.EXCLUDED`). Scale edits
+  multiply a baseline kept in `extras.scenario_provenance`, so they do not
+  compound on repeat or after a JSON round trip. First edit:
+  `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
+  terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
+  sources are edited in part). `CaseScenario` gains `edits`, and
+  `TransformationManifest` gains `edit_findings`.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
