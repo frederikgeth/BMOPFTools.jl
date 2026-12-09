@@ -203,3 +203,47 @@ if @isdefined(_HAS_JUMP_IPOPT) && _HAS_JUMP_IPOPT
         @test haskey(net3["generator"]["der_b1"], "q_max")      # q filled by augment
     end
 end
+
+# ── D-HC: :hosting_capacity resolves its own default size_basis ─────────────
+# Expected values are closed forms: the MV/LV fixture has one 100 kVA
+# transformer feeding a 3 × 2 kW load; the LV fixture has no transformer.
+
+@testset "D-HC: hosting-capacity default size basis" begin
+    mvlv = _der_mv_lv_net()
+    total_p(net′) = sum(sum(g["p_max"]) for g in values(net′["generator"]))
+
+    # Positive: the default basis is the feeding transformer rating.
+    hc, mf = add_generators(mvlv; recipe = GeneratorRecipe(
+        strategy = :hosting_capacity, voltage_levels = nothing))
+    @test isapprox(total_p(hc), 0.8 * 100_000.0; rtol = RTOL_IDENTITY)
+    @test any(e -> occursin("transformer 'tx' rating", e.note), mf.entries)
+
+    # Negative: :load_following keeps the local-load default.
+    lf, _ = add_generators(mvlv; recipe = GeneratorRecipe(
+        strategy = :load_following, voltage_levels = nothing))
+    @test isapprox(total_p(lf), 0.8 * 6_000.0; rtol = RTOL_IDENTITY)
+
+    # An explicit size_basis overrides the strategy's default.
+    hc_local, _ = add_generators(mvlv; recipe = GeneratorRecipe(
+        strategy = :hosting_capacity, voltage_levels = nothing,
+        size_basis = :fraction_of_local_load))
+    @test hc_local["generator"] == lf["generator"]
+
+    # Boundary: with no transformer upstream the basis falls back to local load.
+    lv_hc, _ = add_generators(_der_lv_net(); recipe = GeneratorRecipe(strategy = :hosting_capacity))
+    @test isapprox(total_p(lv_hc), 0.8 * 3_000.0; rtol = RTOL_IDENTITY)
+
+    # Serialization: the manifest records the recipe as given; `nothing` is null.
+    params = manifest_to_dict(mf)["recipe"]["parameters"]
+    @test params["size_basis"] === nothing
+    @test params["strategy"] == "hosting_capacity"
+    _, mf_local = add_generators(mvlv; recipe = GeneratorRecipe(
+        strategy = :hosting_capacity, size_basis = :fraction_of_local_load))
+    @test manifest_to_dict(mf_local)["recipe"]["parameters"]["size_basis"] == "fraction_of_local_load"
+end
+
+@testset "D-HC: placement feeder shares 0.8 × 250 kVA" begin
+    feeder = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "placement_feeder", "feeder.json"))
+    gens = add_generators(feeder; recipe = GeneratorRecipe(strategy = :hosting_capacity))[1]["generator"]
+    @test isapprox(sum(sum(g["p_max"]) for g in values(gens)), 0.8 * 250_000.0; rtol = RTOL_IDENTITY)
+end

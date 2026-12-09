@@ -17,6 +17,17 @@ Initial General release candidate. Registration has not yet been requested.
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
   when a `model` is passed: the default `optimizer` resolves to Ipopt only
   when a new model is created.
+- DER and IBR placement: `strategy = :hosting_capacity` now sizes units from
+  the feeding transformer rating by default, as its documentation said. It
+  used to share the `:load_following` default, `:fraction_of_local_load`, so
+  without an explicit `size_basis` the two strategies placed and sized the
+  same units. `GeneratorRecipe.size_basis` and `IBRRecipe.size_basis` now
+  default to `nothing`, which resolves to `:fraction_of_transformer_rating`
+  for `:hosting_capacity` and `:fraction_of_local_load` for the other
+  strategies; an explicit `size_basis` is used as given. A manifest records
+  the default as `"size_basis": null`. To keep the old `:hosting_capacity`
+  sizing, pass `size_basis = :fraction_of_local_load`.
+
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
   three improvements from the review of the method note. (1) A lower bound
   on the objective from the box alone (exact per-variable minima, corner
