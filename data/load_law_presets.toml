@@ -1,0 +1,1363 @@
+# Literature ZIP load-law presets for `load_law_preset` and `LoadLawEdit(preset = ...)`.
+#
+# Values are transcribed from the primary source and stored exactly as printed
+# (two decimals; a triple sums to 1 only within rounding). `load_law_preset`
+# divides each triple by its sum and keeps the printed values. Each entry
+# records its table and page. The tables are images in the PDF; they were read
+# from 400-dpi renderings. test/load_law_preset_tests.jl checks the
+# transcription against the paper's own redundancy: printed triples sum to 1;
+# the residential classes (Table VI) follow from the actual-cut-off device fits
+# (Table VII) and the equipment weights (Table V); and the 100 V-cut-off LCD
+# television row equals the worked example of eqs. (9)-(10).
+#
+# Fit families (`fit_family`):
+#   cutoff_100V      Table VII, first half: fits with a 100 V cut-off (174 V for
+#                    208 V equipment), to the data between 100 V and 130 V
+#                    (Section V) - the fits the paper uses for CVR assessment.
+#   actual_cutoff    Table VII, second half: fits with each device's actual
+#                    cut-off voltage. The paper states the interval (cut-off to
+#                    130 V) for the devices it shows in Fig. 3; the 120 V ones
+#                    (LCD television, projector, refrigerator) record it, the
+#                    others leave the upper end unknown.
+#   class_aggregation  Table VI: customer-class coefficients aggregated from the
+#                    actual-cut-off device fits with the equipment weights
+#                    (eqs. 5-8); the paper states a class cut-off of 100 V
+#                    (Table VI, note 2) but no fitted voltage range.
+# `fit_min_V`/`fit_max_V` are given only where the paper establishes them;
+# an absent endpoint is unknown.
+#
+# Coefficient order: alpha = (Z_p, I_p, P_p), beta = (Z_q, I_q, P_q), as in
+# P = P0 (Z_p (V/V0)^2 + I_p (V/V0) + P_p) (eqs. 1-2).
+
+[sources.bokhari2014]
+citation = "A. Bokhari, A. Alkan, R. Dogan, M. Diaz-Aguiló, F. de León, D. Czarkowski, Z. Zabar, L. Birenbaum, A. Noel, R. E. Uosef, \"Experimental determination of the ZIP coefficients for modern residential, commercial, and industrial loads,\" IEEE Transactions on Power Delivery 29(3) (2014) 1372-1381"
+doi = "10.1109/TPWRD.2013.2285096"
+region = "New York City (Con Edison service area), United States; 120 V and 208 V equipment, 60 Hz"
+method = "Laboratory voltage-reduction tests from 130 V down in 3 V steps (Section V); quadratic fits by constrained optimization."
+
+[[preset]]
+name = "bokhari2014_class_residential_a"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum A (summer)"
+printed_name = "stratum A"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.5, -2.31, 1.81]
+beta = [7.41, -11.97, 5.55]
+
+[[preset]]
+name = "bokhari2014_class_residential_b"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum B (summer)"
+printed_name = "stratum B"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.57, -2.48, 1.91]
+beta = [9.28, -15.29, 7.01]
+
+[[preset]]
+name = "bokhari2014_class_residential_c"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum C (summer)"
+printed_name = "stratum C"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.56, -2.49, 1.93]
+beta = [10.1, -16.75, 7.65]
+
+[[preset]]
+name = "bokhari2014_class_residential_d"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum D (summer)"
+printed_name = "stratum D"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.31, -1.94, 1.63]
+beta = [9.2, -15.27, 7.07]
+
+[[preset]]
+name = "bokhari2014_class_residential_e"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum E (summer)"
+printed_name = "stratum E"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.96, -1.17, 1.21]
+beta = [6.28, -10.16, 4.88]
+
+[[preset]]
+name = "bokhari2014_class_residential_f"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Residential, stratum F (summer)"
+printed_name = "stratum F"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.18, -1.64, 1.47]
+beta = [8.29, -13.67, 6.38]
+
+[[preset]]
+name = "bokhari2014_class_small_commercial_pharmacy"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Small commercial, Duane Reade (summer)"
+printed_name = "Duane Reade"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.27, -0.33, 1.06]
+beta = [5.48, -9.7, 5.22]
+
+[[preset]]
+name = "bokhari2014_class_small_commercial_restaurant"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Small commercial, 5Guys Burger (summer)"
+printed_name = "5Guys Burger"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.69, 0.04, 0.27]
+beta = [1.82, -2.24, 1.43]
+
+[[preset]]
+name = "bokhari2014_class_small_commercial_laundromat"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Small commercial, Laundromat (summer)"
+printed_name = "Laundromat"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.77, -0.84, 1.07]
+beta = [8.09, -13.65, 6.56]
+
+[[preset]]
+name = "bokhari2014_class_small_commercial_optical_store"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Small commercial, Optics (summer)"
+printed_name = "Optics"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.55, 0.24, 0.21]
+beta = [0.55, -0.09, 0.54]
+
+[[preset]]
+name = "bokhari2014_class_large_commercial_school"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Large commercial, School (summer)"
+printed_name = "School"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.4, -0.41, 1.01]
+beta = [4.43, -7.98, 4.56]
+
+[[preset]]
+name = "bokhari2014_class_large_commercial_hotel"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Large commercial, Hotel (summer)"
+printed_name = "Hotel"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.76, -0.52, 0.76]
+beta = [6.92, -11.75, 5.83]
+
+[[preset]]
+name = "bokhari2014_class_industrial"
+source = "bokhari2014"
+kind = "customer_class"
+fit_family = "class_aggregation"
+fit_basis = "Aggregated from the actual-cut-off device fits with the summer equipment weights (eqs. 5-8); class cut-off 100 V (Table VI, note 2); no fitted voltage range stated"
+description = "Industrial, Industrial (summer)"
+printed_name = "Industrial"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.21, -1.61, 1.41]
+beta = [4.35, -7.08, 3.72]
+
+[[preset]]
+name = "bokhari2014_cvr_air_compressor_1ph"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Air compressor 1 Ph (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Air compressor 1 Ph"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 1109.01
+q0_var = 487.08
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.71, 0.46, -0.17]
+beta = [-1.33, 4.04, -1.71]
+
+[[preset]]
+name = "bokhari2014_device_air_compressor_1ph"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Air compressor 1 Ph (laboratory test, actual cut-off voltage fit)"
+printed_name = "Air compressor 1 Ph"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 25.0
+v0_V = 120.0
+p0_W = 1109.01
+q0_var = 487.08
+fit_min_V = 25.0
+alpha = [0.73, 0.38, -0.11]
+beta = [0.45, 0.51, 0.04]
+
+[[preset]]
+name = "bokhari2014_cvr_air_compressor_3ph"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Cut-off 174 V on 208 V equipment; the paper states the 100-130 V data range for 120 V equipment only"
+description = "Air compressor 3 Ph (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Air compressor 3 Ph"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 174.0
+v0_V = 208.0
+p0_W = 1168.54
+q0_var = 844.71
+fit_min_V = 174.0
+alpha = [0.24, -0.23, 0.99]
+beta = [4.79, -7.61, 3.82]
+
+[[preset]]
+name = "bokhari2014_device_air_compressor_3ph"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Air compressor 3 Ph (laboratory test, actual cut-off voltage fit)"
+printed_name = "Air compressor 3 Ph"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 79.0
+v0_V = 208.0
+p0_W = 1168.54
+q0_var = 844.71
+fit_min_V = 79.0
+alpha = [1.16, -1.81, 1.65]
+beta = [3.58, -5.25, 2.67]
+
+[[preset]]
+name = "bokhari2014_cvr_air_conditioner"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Air conditioner (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Air conditioner"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 496.33
+q0_var = 125.94
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [1.17, -1.83, 1.66]
+beta = [15.68, -27.15, 12.47]
+
+[[preset]]
+name = "bokhari2014_device_air_conditioner"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Air conditioner (laboratory test, actual cut-off voltage fit)"
+printed_name = "Air conditioner"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 75.0
+v0_V = 120.0
+p0_W = 496.33
+q0_var = 125.94
+fit_min_V = 75.0
+alpha = [1.6, -2.69, 2.09]
+beta = [12.53, -21.11, 9.58]
+
+[[preset]]
+name = "bokhari2014_cvr_cfl_bulb"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "CFL bulb (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "CFL bulb"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 25.65
+q0_var = 37.52
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.81, -1.03, 1.22]
+beta = [0.86, -0.82, 0.96]
+
+[[preset]]
+name = "bokhari2014_device_cfl_bulb"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "CFL bulb (laboratory test, actual cut-off voltage fit)"
+printed_name = "CFL bulb"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 55.0
+v0_V = 120.0
+p0_W = 25.65
+q0_var = 37.52
+fit_min_V = 55.0
+alpha = [-0.63, 1.66, -0.03]
+beta = [-0.34, 1.4, -0.06]
+
+[[preset]]
+name = "bokhari2014_cvr_coffee_maker"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Coffeemaker (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Coffeemaker"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 1413.04
+q0_var = 13.32
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.13, 1.62, -0.75]
+beta = [3.89, -6.0, 3.11]
+
+[[preset]]
+name = "bokhari2014_device_coffee_maker"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Coffeemaker (laboratory test, actual cut-off voltage fit)"
+printed_name = "Coffeemaker"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 57.0
+v0_V = 120.0
+p0_W = 1413.04
+q0_var = 13.32
+fit_min_V = 57.0
+alpha = [0.98, 0.03, -0.01]
+beta = [0.84, -0.3, 0.46]
+
+[[preset]]
+name = "bokhari2014_cvr_copier"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Copier (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Copier"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 944.23
+q0_var = 84.57
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.87, -0.21, 0.34]
+beta = [2.14, -3.67, 2.53]
+
+[[preset]]
+name = "bokhari2014_device_copier"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Copier (laboratory test, actual cut-off voltage fit)"
+printed_name = "Copier"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 48.0
+v0_V = 120.0
+p0_W = 944.23
+q0_var = 84.57
+fit_min_V = 48.0
+alpha = [0.52, 0.45, 0.03]
+beta = [0.39, -0.25, 0.86]
+
+[[preset]]
+name = "bokhari2014_cvr_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Electronic ballast (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Electronic ballast"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 3
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 59.02
+q0_var = 5.06
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.22, -0.5, 1.28]
+beta = [9.64, -21.59, 12.95]
+
+[[preset]]
+name = "bokhari2014_device_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Electronic ballast (laboratory test, actual cut-off voltage fit)"
+printed_name = "Electronic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 95.0
+v0_V = 120.0
+p0_W = 59.02
+q0_var = 5.06
+fit_min_V = 95.0
+alpha = [-0.07, 0.08, 0.99]
+beta = [9.32, -20.96, 12.64]
+
+[[preset]]
+name = "bokhari2014_cvr_elevator"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Cut-off 174 V on 208 V equipment; the paper states the 100-130 V data range for 120 V equipment only"
+description = "Elevator (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Elevator"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 3
+v_cut_V = 174.0
+v0_V = 208.0
+p0_W = 1381.17
+q0_var = 1008.3
+fit_min_V = 174.0
+alpha = [0.4, -0.72, 1.32]
+beta = [3.76, -5.74, 2.98]
+
+[[preset]]
+name = "bokhari2014_device_elevator"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Elevator (laboratory test, actual cut-off voltage fit)"
+printed_name = "Elevator"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 110.0
+v0_V = 208.0
+p0_W = 1381.17
+q0_var = 1008.3
+fit_min_V = 110.0
+alpha = [2.36, -4.15, 2.79]
+beta = [11.69, -19.5, 8.81]
+
+[[preset]]
+name = "bokhari2014_cvr_fan"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Fan (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Fan"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 163.25
+q0_var = 83.28
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [-0.47, 1.71, -0.24]
+beta = [2.34, -3.12, 1.78]
+
+[[preset]]
+name = "bokhari2014_device_fan"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Fan (laboratory test, actual cut-off voltage fit)"
+printed_name = "Fan"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 163.25
+q0_var = 83.28
+fit_min_V = 20.0
+alpha = [0.26, 0.9, -0.16]
+beta = [0.5, 0.62, -0.12]
+
+[[preset]]
+name = "bokhari2014_cvr_game_console"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Game consol (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Game consol"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 3
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 60.65
+q0_var = 67.61
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [-0.63, 1.23, 0.4]
+beta = [0.76, -0.93, 1.17]
+
+[[preset]]
+name = "bokhari2014_device_game_console"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Game consol (laboratory test, actual cut-off voltage fit)"
+printed_name = "Game consol"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 66.0
+v0_V = 120.0
+p0_W = 60.65
+q0_var = 67.61
+fit_min_V = 66.0
+alpha = [0.36, -0.58, 1.22]
+beta = [0.34, -0.12, 0.78]
+
+[[preset]]
+name = "bokhari2014_cvr_halogen_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Halogen (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Halogen"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 3
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 97.36
+q0_var = 0.84
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.46, 0.64, -0.1]
+beta = [4.26, -6.62, 3.36]
+
+[[preset]]
+name = "bokhari2014_device_halogen_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Halogen (laboratory test, actual cut-off voltage fit)"
+printed_name = "Halogen"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 97.36
+q0_var = 0.84
+fit_min_V = 20.0
+alpha = [0.51, 0.55, -0.05]
+beta = [0.43, 0.52, 0.05]
+
+[[preset]]
+name = "bokhari2014_cvr_hps_hid_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "High pressure sodium HID (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "High pressure sodium HID"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 4
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 276.09
+q0_var = 52.65
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.09, 0.7, 0.21]
+beta = [16.6, -28.77, 13.17]
+
+[[preset]]
+name = "bokhari2014_device_hps_hid_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "High pressure sodium HID (laboratory test, actual cut-off voltage fit)"
+printed_name = "High pressure sodium HID"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 4
+v_cut_V = 62.0
+v0_V = 120.0
+p0_W = 276.09
+q0_var = 52.65
+fit_min_V = 62.0
+alpha = [-0.16, 1.2, -0.04]
+beta = [3.26, -4.11, 1.85]
+
+[[preset]]
+name = "bokhari2014_cvr_incandescent_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Incandescent light (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Incandescent light"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 87.16
+q0_var = 0.85
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.47, 0.63, -0.1]
+beta = [0.55, 0.38, 0.07]
+
+[[preset]]
+name = "bokhari2014_device_incandescent_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Incandescent light (laboratory test, actual cut-off voltage fit)"
+printed_name = "Incandescent light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 87.16
+q0_var = 0.85
+fit_min_V = 20.0
+alpha = [0.54, 0.5, -0.04]
+beta = [0.46, 0.51, 0.03]
+
+[[preset]]
+name = "bokhari2014_cvr_induction_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Induction light (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Induction light"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 44.5
+q0_var = 4.8
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [2.96, -6.04, 4.08]
+beta = [1.48, -1.29, 0.81]
+
+[[preset]]
+name = "bokhari2014_device_induction_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Induction light (laboratory test, actual cut-off voltage fit)"
+printed_name = "Induction light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 78.0
+v0_V = 120.0
+p0_W = 44.5
+q0_var = 4.8
+fit_min_V = 78.0
+alpha = [0.18, -0.75, 1.57]
+beta = [7.51, -12.35, 5.84]
+
+[[preset]]
+name = "bokhari2014_cvr_laptop_charger"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Laptop charger (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Laptop charger"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 35.94
+q0_var = 71.64
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [-0.28, 0.5, 0.78]
+beta = [-0.37, 1.24, 0.13]
+
+[[preset]]
+name = "bokhari2014_device_laptop_charger"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Laptop charger (laboratory test, actual cut-off voltage fit)"
+printed_name = "Laptop charger"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 46.0
+v0_V = 120.0
+p0_W = 35.94
+q0_var = 71.64
+fit_min_V = 46.0
+alpha = [0.25, -0.48, 1.23]
+beta = [0.14, 0.32, 0.54]
+
+[[preset]]
+name = "bokhari2014_cvr_lcd_television"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "LCD Television (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "LCD Television"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 208.03
+q0_var = -20.58
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.11, -0.17, 1.06]
+beta = [1.58, -1.72, 1.14]
+
+[[preset]]
+name = "bokhari2014_device_lcd_television"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
+description = "LCD Television (laboratory test, actual cut-off voltage fit)"
+printed_name = "LCD Television"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 73.0
+v0_V = 120.0
+p0_W = 208.03
+q0_var = -20.58
+fit_min_V = 73.0
+fit_max_V = 130.0
+alpha = [0.33, -0.57, 1.24]
+beta = [19.0, -33.22, 15.22]
+
+[[preset]]
+name = "bokhari2014_cvr_led_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "LED light (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "LED light"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 3.38
+q0_var = 5.85
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.58, 1.13, -0.71]
+beta = [1.78, -0.8, 0.02]
+
+[[preset]]
+name = "bokhari2014_device_led_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "LED light (laboratory test, actual cut-off voltage fit)"
+printed_name = "LED light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 81.0
+v0_V = 120.0
+p0_W = 3.38
+q0_var = 5.85
+fit_min_V = 81.0
+alpha = [0.69, 0.92, -0.61]
+beta = [1.84, -0.91, 0.07]
+
+[[preset]]
+name = "bokhari2014_cvr_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Magnetic ballast (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Magnetic ballast"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 81.23
+q0_var = 8.2
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [-1.58, 3.79, -1.21]
+beta = [36.18, -67.78, 32.6]
+
+[[preset]]
+name = "bokhari2014_device_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Magnetic ballast (laboratory test, actual cut-off voltage fit)"
+printed_name = "Magnetic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 91.0
+v0_V = 120.0
+p0_W = 81.23
+q0_var = 8.2
+fit_min_V = 91.0
+alpha = [-3.16, 6.85, -2.69]
+beta = [34.26, -64.04, 30.78]
+
+[[preset]]
+name = "bokhari2014_cvr_mercury_vapor_hid_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Mercury vapor HID light (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Mercury vapor HID light"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 268.27
+q0_var = 77.66
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.52, 1.02, -0.54]
+beta = [-1.33, 2.4, -0.07]
+
+[[preset]]
+name = "bokhari2014_device_mercury_vapor_hid_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Mercury vapor HID light (laboratory test, actual cut-off voltage fit)"
+printed_name = "Mercury vapor HID light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 88.0
+v0_V = 120.0
+p0_W = 268.27
+q0_var = 77.66
+fit_min_V = 88.0
+alpha = [-0.16, 2.33, -1.17]
+beta = [0.42, -1.01, 1.59]
+
+[[preset]]
+name = "bokhari2014_cvr_metal_halide_hid_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Metal halide HID electronic ballast (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Metal halide HID electronic ballast"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 113.7
+q0_var = 26.37
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [1.0, -2.02, 2.02]
+beta = [8.8, -18.64, 10.84]
+
+[[preset]]
+name = "bokhari2014_device_metal_halide_hid_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Metal halide HID electronic ballast (laboratory test, actual cut-off voltage fit)"
+printed_name = "Metal halide HID electronic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 80.0
+v0_V = 120.0
+p0_W = 113.7
+q0_var = 26.37
+fit_min_V = 80.0
+alpha = [-0.03, -0.06, 1.09]
+beta = [11.4, -23.5, 13.1]
+
+[[preset]]
+name = "bokhari2014_cvr_metal_halide_hid_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Metal halide HID magnetic ballast (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Metal halide HID magnetic ballast"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 450.0
+q0_var = 102.94
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.86, -0.66, 0.8]
+beta = [32.54, -59.83, 28.29]
+
+[[preset]]
+name = "bokhari2014_device_metal_halide_hid_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Metal halide HID magnetic ballast (laboratory test, actual cut-off voltage fit)"
+printed_name = "Metal halide HID magnetic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 47.0
+v0_V = 120.0
+p0_W = 450.0
+q0_var = 102.94
+fit_min_V = 47.0
+alpha = [-0.2, 1.35, -0.15]
+beta = [1.37, -0.63, 0.26]
+
+[[preset]]
+name = "bokhari2014_cvr_microwave"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Microwave (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Microwave"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 2
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 1365.53
+q0_var = 451.02
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [1.39, -1.96, 1.57]
+beta = [50.07, -93.55, 44.48]
+
+[[preset]]
+name = "bokhari2014_device_microwave"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Microwave (laboratory test, actual cut-off voltage fit)"
+printed_name = "Microwave"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 85.0
+v0_V = 120.0
+p0_W = 1365.53
+q0_var = 451.02
+fit_min_V = 85.0
+alpha = [-0.27, 1.16, 0.11]
+beta = [15.64, -27.74, 13.1]
+
+[[preset]]
+name = "bokhari2014_cvr_minibar"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Minibar (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Minibar"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 90.65
+q0_var = 126.94
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [2.5, -4.1, 2.6]
+beta = [2.56, -2.76, 1.2]
+
+[[preset]]
+name = "bokhari2014_device_minibar"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Minibar (laboratory test, actual cut-off voltage fit)"
+printed_name = "Minibar"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 58.0
+v0_V = 120.0
+p0_W = 90.65
+q0_var = 126.94
+fit_min_V = 58.0
+alpha = [3.95, -6.46, 3.51]
+beta = [4.84, -6.64, 2.8]
+
+[[preset]]
+name = "bokhari2014_cvr_pc"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "PC (Monitor & CPU) (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "PC (Monitor & CPU)"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 118.9
+q0_var = 172.79
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.2, -0.3, 1.1]
+beta = [0.0, 0.6, 0.4]
+
+[[preset]]
+name = "bokhari2014_device_pc"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "PC (Monitor & CPU) (laboratory test, actual cut-off voltage fit)"
+printed_name = "PC (Monitor & CPU)"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 63.0
+v0_V = 120.0
+p0_W = 118.9
+q0_var = 172.79
+fit_min_V = 63.0
+alpha = [0.18, -0.26, 1.08]
+beta = [-0.19, 0.96, 0.23]
+
+[[preset]]
+name = "bokhari2014_cvr_projector"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Projector (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Projector"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 253.0
+q0_var = 44.0
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.23, -0.52, 1.29]
+beta = [0.24, -0.17, 0.93]
+
+[[preset]]
+name = "bokhari2014_device_projector"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
+description = "Projector (laboratory test, actual cut-off voltage fit)"
+printed_name = "Projector"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 66.0
+v0_V = 120.0
+p0_W = 253.0
+q0_var = 44.0
+fit_min_V = 66.0
+fit_max_V = 130.0
+alpha = [0.19, -0.45, 1.26]
+beta = [10.18, -18.01, 8.83]
+
+[[preset]]
+name = "bokhari2014_cvr_refrigerator"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Refrigerator (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Refrigerator"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 119.55
+q0_var = 52.47
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [1.17, -1.83, 1.66]
+beta = [7.07, -10.94, 4.87]
+
+[[preset]]
+name = "bokhari2014_device_refrigerator"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
+description = "Refrigerator (laboratory test, actual cut-off voltage fit)"
+printed_name = "Refrigerator"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 60.0
+v0_V = 120.0
+p0_W = 119.55
+q0_var = 52.47
+fit_min_V = 60.0
+fit_max_V = 130.0
+alpha = [5.03, -8.48, 4.45]
+beta = [17.44, -28.62, 12.18]
+
+[[preset]]
+name = "bokhari2014_cvr_resistive_heater"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Resistive heater (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Resistive heater"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 914.78
+q0_var = 1.46
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.64, 0.59, -0.23]
+beta = [0.13, 0.75, 0.12]
+
+[[preset]]
+name = "bokhari2014_device_resistive_heater"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Resistive heater (laboratory test, actual cut-off voltage fit)"
+printed_name = "Resistive heater"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 914.78
+q0_var = 1.46
+fit_min_V = 20.0
+alpha = [0.92, 0.1, -0.02]
+beta = [0.15, 0.86, -0.01]
+
+[[preset]]
+name = "bokhari2014_cvr_tungsten_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Tungsten light (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Tungsten light"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 256.2
+q0_var = 21.04
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [0.43, 0.7, -0.13]
+beta = [-0.11, 0.66, 0.45]
+
+[[preset]]
+name = "bokhari2014_device_tungsten_light"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Tungsten light (laboratory test, actual cut-off voltage fit)"
+printed_name = "Tungsten light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 27.0
+v0_V = 120.0
+p0_W = 256.2
+q0_var = 21.04
+fit_min_V = 27.0
+alpha = [0.45, 0.66, -0.11]
+beta = [0.21, 0.11, 0.68]
+
+[[preset]]
+name = "bokhari2014_cvr_vacuum"
+source = "bokhari2014"
+kind = "device"
+fit_family = "cutoff_100V"
+fit_basis = "Data between 100 V and 130 V (Section V), cut-off 100 V"
+description = "Vaccum (laboratory test, 100 V cut-off fit for CVR)"
+printed_name = "Vaccum"
+table = "VII (first half: 100 V cut-off)"
+page = 1376
+n_tested = 1
+v_cut_V = 100.0
+v0_V = 120.0
+p0_W = 855.0
+q0_var = 221.0
+fit_min_V = 100.0
+fit_max_V = 130.0
+alpha = [1.18, -0.38, 0.2]
+beta = [4.1, -5.87, 2.77]
+
+[[preset]]
+name = "bokhari2014_device_vacuum"
+source = "bokhari2014"
+kind = "device"
+fit_family = "actual_cutoff"
+fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+description = "Vaccum (laboratory test, actual cut-off voltage fit)"
+printed_name = "Vaccum"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 855.0
+q0_var = 221.0
+fit_min_V = 20.0
+alpha = [0.92, 0.07, 0.01]
+beta = [0.91, -0.02, 0.11]

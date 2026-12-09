@@ -614,6 +614,8 @@ ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
 mix_zip
+load_law_presets
+load_law_preset
 DeltaLoadEdit
 GroundingEdit
 ServicePhaseEdit
