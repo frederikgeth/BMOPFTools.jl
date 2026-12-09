@@ -1913,12 +1913,14 @@ end
         @test abs(opf_constraint_value(ctx, link_key)) < 1e-7
         @test opf_constraint_slack(ctx, link_key) === nothing
         @test opf_constraint_slack(ctx, cap_key) > n0 / 2
-        @test isfinite(opf_dual(ctx, link_key))
+        @test isfinite(opf_dual(ctx, link_key; units=:model))
+        # A parameter link has no declared physical conversion.
+        @test_throws ArgumentError opf_dual(ctx, link_key)
         @test opf_primal(ctx, generation_cost_key) ≈
               opf_objective_value(ctx) atol=1e-8
         @test opf_objective_value(ctx) == JuMP.objective_value(model)
         @test_throws ArgumentError opf_primal(ctx, link_key)
-        @test_throws ArgumentError opf_dual(ctx, tkey)
+        @test_throws ArgumentError opf_dual(ctx, tkey; units=:model)
         @test_throws ArgumentError opf_primal(ctx, tkey; result=0)
         @test_throws KeyError opf_primal(ctx,
             OpfModelKey(:expression, :missing))

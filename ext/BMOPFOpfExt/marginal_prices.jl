@@ -174,21 +174,22 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         return _inapplicable_price_report(status, objective_kind,
             "the model has discrete variables")
 
-    # JuMP's dual of an equality row is ∂objective/∂rhs for a minimization and
-    # its negative for a maximization.
-    sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
+    # Every dual is read through the shared physical-dual conversion
+    # (`_physical_dual_factor`, see `opf_physical_dual`): ∂objective/∂rhs in SI.
+    factor(family, index) = _physical_dual_factor(ctx,
+        BMOPFTools.OpfModelKey(:constraint, family, index))
     vr = ctx.vars[:vr]; vi = ctx.vars[:vi]
     voltage_scale(bus) = BMOPFTools.opf_physical_scale(ctx, :V; bus=bus)
     current_scale(bus) = BMOPFTools.opf_physical_scale(ctx, :A; bus=bus)
-    power_scale(bus) = BMOPFTools.opf_physical_scale(ctx, :W; bus=bus)
 
     # ── Node duals and voltages in physical units ───────────────────────────
     node_duals = Dict{Tuple{String,String},ComplexF64}()
     for key in keys(ctx.kcl_r)
         row_r = ctx.objects[BMOPFTools.OpfModelKey(:constraint, :kcl_r, key)]
         row_i = ctx.objects[BMOPFTools.OpfModelKey(:constraint, :kcl_i, key)]
-        node_duals[(String(key[1]), String(key[2]))] = sense_sign *
-            complex(JuMP.dual(row_r), JuMP.dual(row_i)) / current_scale(key[1])
+        node_duals[(String(key[1]), String(key[2]))] = complex(
+            factor(:kcl_r, key) * JuMP.dual(row_r),
+            factor(:kcl_i, key) * JuMP.dual(row_i))
     end
     voltage(bus, terminal) = haskey(vr, (bus, terminal)) ?
         complex(JuMP.value(vr[(bus, terminal)]), JuMP.value(vi[(bus, terminal)])) *
@@ -208,7 +209,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             BMOPFTools.OpfModelKey(:constraint, :kcl_dc, key), nothing)
         row === nothing && continue
         dc_node_duals[(String(key[1]), String(key[2]))] =
-            sense_sign * JuMP.dual(row) / dc_bases(key[1]).current
+            factor(:kcl_dc, key) * JuMP.dual(row)
     end
     dc_voltage(bus, terminal) = haskey(v_dc, (bus, terminal)) ?
         JuMP.value(v_dc[(bus, terminal)]) * dc_bases(bus).voltage : 0.0
@@ -338,10 +339,9 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             key_p = BMOPFTools.OpfModelKey(:constraint, rows[1], (id, coil))
             key_q = BMOPFTools.OpfModelKey(:constraint, rows[2], (id, coil))
             if haskey(ctx.objects, key_p) && haskey(ctx.objects, key_q)
-                scale = 1000.0 * sense_sign / power_scale(bus)
-                mismatch = check_row!("$kind/$id/$coil", price,
-                    scale * complex(JuMP.dual(ctx.objects[key_p]),
-                                    JuMP.dual(ctx.objects[key_q])))
+                mismatch = check_row!("$kind/$id/$coil", price, 1000.0 * complex(
+                    factor(rows[1], (id, coil)) * JuMP.dual(ctx.objects[key_p]),
+                    factor(rows[2], (id, coil)) * JuMP.dual(ctx.objects[key_q])))
             end
         end
         # A load's nominal demand is worth its delivered-power price times the
@@ -377,7 +377,7 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         key = BMOPFTools.OpfModelKey(:constraint, :dc_load_power, id)
         if kind == :dc_load && haskey(ctx.objects, key)
             mismatch = check_row!("$kind/$id/$coil", price,
-                1000.0 * sense_sign * JuMP.dual(ctx.objects[key]) / dc_bases(bus).power)
+                1000.0 * factor(:dc_load_power, id) * JuMP.dual(ctx.objects[key]))
         end
         settle!(device, price * p / 1000.0)
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus, t_from,
