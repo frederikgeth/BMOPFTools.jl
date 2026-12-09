@@ -181,6 +181,10 @@ makedocs(
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
             ],
+            "Prices" => [
+                "Why distribution prices are different" => "dlmp_explained.md",
+                "Marginal prices reference" => "marginal_prices.md",
+            ],
             "Studies" => [
                 "Objectives tutorial" => "tutorial_objectives.md",
                 "Time series: a day on an LV feeder" => "tutorial_timeseries.md",
@@ -222,7 +226,6 @@ makedocs(
             "Extending the OPF model" => "differentiable_extensions.md",
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
-            "Marginal prices" => "marginal_prices.md",
             "Global lower bounds" => "global_bounds.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages

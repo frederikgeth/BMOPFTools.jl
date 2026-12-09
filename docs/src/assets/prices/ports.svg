@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" width="640" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Ports at one bus</title>
+  <desc id="desc">Terminals a, b, c and n of one bus above earth. A device or probe draws power across a terminal pair: a-n, a-b, a-earth. The price of a port is the conjugate of the difference of the KCL duals divided by the port voltage; the n-earth port has almost no voltage and no usable price.</desc>
+  <rect x="0.5" y="0.5" width="639" height="339" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <line x1="120" y1="70" x2="120" y2="230" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="120" cy="70" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="120" y="59" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="normal">μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">a</tspan><tspan dy="-4.80" font-size="16" font-style="normal">, </tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">a</tspan></text>
+  <line x1="220" y1="70" x2="220" y2="230" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="220" cy="70" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="220" y="59" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="normal">μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">b</tspan><tspan dy="-4.80" font-size="16" font-style="normal">, </tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">b</tspan></text>
+  <line x1="320" y1="70" x2="320" y2="230" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="320" cy="70" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="320" y="59" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="normal">μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">c</tspan><tspan dy="-4.80" font-size="16" font-style="normal">, </tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">c</tspan></text>
+  <line x1="420" y1="70" x2="420" y2="230" stroke="#57606a" stroke-width="1.6"/>
+  <circle cx="420" cy="70" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="420" y="59" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="normal">μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan><tspan dy="-4.80" font-size="16" font-style="normal">, </tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan></text>
+  <line x1="80" y1="250" x2="520" y2="250" stroke="#1f2328" stroke-width="2.2"/>
+  <text x="530" y="254" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">earth</text>
+  <polyline points="120,120 420,120" fill="none" stroke="#b3261e" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="120" cy="120" r="3" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <circle cx="420" cy="120" r="3" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="270" y="113" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#b3261e" text-anchor="middle" font-weight="normal">a-n (phase to neutral)</text>
+  <polyline points="120,165 220,165" fill="none" stroke="#b3261e" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="120" cy="165" r="3" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <circle cx="220" cy="165" r="3" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="170" y="158" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#b3261e" text-anchor="middle" font-weight="normal">a-b (phase to phase)</text>
+  <polyline points="90,205 90,250" fill="none" stroke="#b3261e" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="90,205 120,205" fill="none" stroke="#b3261e" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="120" cy="205" r="3" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="84" y="232" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#b3261e" text-anchor="end" font-weight="normal">a-earth</text>
+  <polyline points="420,205 450,205 450,250" fill="none" stroke="#8c959f" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="420" cy="205" r="3" fill="#8c959f" stroke="none" stroke-width="1.4"/>
+  <text x="458" y="232" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">n-earth: a few volts, indeterminate</text>
+  <text x="40" y="300" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="normal">π</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">P</tspan><tspan dy="-4.80" font-size="16" font-style="normal"> + </tspan><tspan font-size="16" font-style="italic">j</tspan><tspan font-size="16" font-style="normal">π</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">Q</tspan><tspan dy="-4.80" font-size="16" font-style="normal"> = ((μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">x</tspan><tspan dy="-4.80" font-size="16" font-style="normal"> − μ</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">y</tspan><tspan dy="-4.80" font-size="16" font-style="normal">) / (</tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">x</tspan><tspan dy="-4.80" font-size="16" font-style="normal"> − </tspan><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">y</tspan><tspan dy="-4.80" font-size="16" font-style="normal">))</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">*</tspan></text>
+  <text x="40" y="324" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">one formula for every port x-y; earth has μ = 0 and U = 0</text>
+</svg>

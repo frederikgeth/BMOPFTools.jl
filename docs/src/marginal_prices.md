@@ -8,16 +8,12 @@ delta-connected device? [`opf_marginal_prices`](@ref) answers that for every
 device coil of a solved OPF, and for any terminal pair you name. It reads the
 duals the solver already returned, so it makes no extra solve.
 
-In a transmission model this quantity is the locational marginal price, and it
-is the dual of a nodal power balance. The multiconductor OPF differs in two
-ways:
-
-- Kirchhoff's current law is written in **current**, so its dual is a price of
-  current, not of power.
-- A device draws power **between two terminals** of a bus (phase to neutral,
-  phase to phase), not from a node to ground.
-
-Both are handled by pricing power on a terminal pair, called a port here.
+The multiconductor OPF writes Kirchhoff's current law in current, and its
+devices draw power between two terminals of a bus. Both are handled by pricing
+power on a terminal pair, called a port here. Why these prices behave so
+differently from transmission LMPs, with worked cases, is explained in
+[Why distribution prices are different](dlmp_explained.md). This page is the
+reference: the formula, the API, the report and its rules.
 
 **Prerequisites:** [Optimal power flow](opf.md) and
 [Extending the OPF model](differentiable_extensions.md) for the staged API.
@@ -65,13 +61,11 @@ its power row is not its port price.
 
 ### What to expect
 
-- **Phases differ.** In an unbalanced feeder the three phase-to-neutral prices
-  at one bus are different numbers, and one of them can be negative.
-- **Phase to neutral is not phase to earth.** With a floating neutral the two
-  ports have different voltages and different prices.
-- **A port needs a voltage.** A price divides by the port voltage. A
-  neutral-to-earth port sits at a few volts and has no usable price; the
-  report marks it `indeterminate` instead of returning a large number.
+Phases at one bus have different prices, phase to neutral differs from phase to
+earth, and a price can be negative without reverse flow. The
+[technical note](dlmp_explained.md) shows each with a worked case. A port needs
+a voltage: a neutral-to-earth port sits at a few volts and is reported
+`indeterminate` instead of returning a large number.
 
 ## Usage
 
@@ -136,16 +130,13 @@ with real quantities. These ports appear with `component_type` `:dc_load`,
 
 ### Two different questions
 
-The **price** answers: what does the objective gain if the withdrawal grows
-and the OPF is solved again? Everything the optimizer controls is free to
-respond. The price is a property of the optimum and involves no convention.
-
-The **parts** of a price answer a narrower question: with the dispatch held
-where the optimizer left it, which source or limit accounts for how much of
-that price? Holding the dispatch turns the model into a power flow whose
-response to the withdrawal is fixed by the network, and each part is one
-multiplier times that response. The parts sum to the price exactly. How the
-total is shared among them depends on what is held.
+The price is what the objective gains if the withdrawal grows and the OPF is
+solved again. The parts say, with the dispatch held where the optimizer left
+it, which source or limit accounts for how much of that price. Each part is one
+multiplier times the network's response to the withdrawal, and the parts sum
+to the price exactly. How the total is shared depends on what is held; the
+[technical note](@ref dlmp-decomposition)
+draws the two questions side by side.
 
 ```julia
 report = opf_marginal_prices(ctx; decompose=true)
@@ -346,6 +337,12 @@ is the package's own:
 - **Held-dispatch route.** On the same feeder with a binding voltage limit,
   the energy and loss parts equal the prices of a second solve in which the
   generator is fixed at the dispatch found and the limit is removed.
+- **Multiconductor mechanisms.** The four cases of the
+  [technical note](dlmp_explained.md): a negative marginal loss on an unloaded
+  phase and a negative price under a binding neutral rating, both against
+  exact closed forms, and prices under a cross-phase overvoltage, with mutual
+  reactance and with a floating neutral, against the duals of explicit power
+  rows in an independent model.
 - **Closed forms.** A resistive feeder gives the load price, the
   nominal-demand price of a constant-impedance load, the loss and demand parts
   of the worked example above, and the price and loss part at a DC load fed
