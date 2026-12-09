@@ -17,6 +17,8 @@ goes deeper on the conventions and guard-rails:
 - [Style guide](style_guide.md) — Julia style plus the project-specific
   invariants, split into what CI enforces, what we follow, and where we are
   still heading.
+- [Writing guide](writing_guide.md) — how documentation pages, docstrings,
+  and Finding messages are written, for both of our audiences.
 - [Versioning & the data model](versioning.md) — the two version axes (package
   SemVer and the BMOPF spec version), the migration requirement, and how
   data-model changes go through the Task Force.
