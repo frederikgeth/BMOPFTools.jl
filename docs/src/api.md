@@ -265,6 +265,7 @@ opf_model
 opf_network
 opf_bases
 piecewise_linear_value
+piecewise_linear_hull
 opf_piecewise_linear_expression
 opf_coordinate_bases
 opf_diagnostic_schema

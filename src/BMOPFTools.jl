@@ -1222,13 +1222,31 @@ Breakpoints must be finite and strictly increasing and both vectors must have
 the same length of at least two.
 
 With the default `epsilon=nothing`, evaluation is exact and retains the PWL
-kinks. Passing a finite `epsilon > 0` replaces every hinge with a smooth
-ReLU surrogate. `encoding=:softplus` uses
-`epsilon * log1pexp(z / epsilon)`. `encoding=:swish` uses
-`z * logistic(z / epsilon)` and is intended to match
-`softplus=:swish` in [`opf_piecewise_linear_expression`](@ref). `input`,
-`breakpoints`, and `epsilon` must use the same units; `values` determine the
-output units.
+kinks. Passing a finite `epsilon > 0` replaces every hinge
+``\\max(0, z)`` with a smooth surrogate:
+
+| `encoding` | hinge | error against ``\\max(0, z)`` |
+|:--|:--|:--|
+| `:softplus` | `epsilon * log1pexp(z / epsilon)` | ``0 \\le e \\le \\varepsilon \\ln 2``, peak at the knot |
+| `:swish` | `z * logistic(z / epsilon)` | ``-0.2785\\varepsilon \\le e \\le 0``, signed |
+| `:quadratic_spline` | ``(z + \\Delta)^2 / (4\\Delta)`` for ``\\lvert z\\rvert < \\Delta = 4\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
+
+`:swish` is intended to match `softplus=:swish` in
+[`opf_piecewise_linear_expression`](@ref).
+
+`epsilon` is comparable across encodings: `:softplus` and `:quadratic_spline`
+have the same worst-case hinge error ``\\varepsilon \\ln 2`` at a breakpoint,
+both erring upward, so switching between them keeps the stated accuracy.
+(`:swish` errs downward, by at most ``0.2785\\varepsilon``.) The spline's
+transition band therefore has half-width ``\\Delta = 4\\varepsilon\\ln 2
+\\approx 2.77\\varepsilon``. Its curvature ``1/(2\\Delta)`` is gentler than
+softplus' peak ``1/(4\\varepsilon)``. Outside the bands the spline is identical
+to the kinked curve, flats and saturation included, where softplus keeps an
+exponentially small tail. The bands of neighboring hinges must not overlap:
+``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
+spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
+envelope of the hinge. `input`, `breakpoints`, and `epsilon`
+must use the same units; `values` determine the output units.
 
 This numeric method is suitable as an exact control-law oracle outside an
 optimization model and as a reference for quantifying smoothing error.
@@ -1240,8 +1258,8 @@ function piecewise_linear_value(input::Real,
                                 encoding::Symbol=:softplus)
     u = Float64(input)
     isfinite(u) || throw(ArgumentError("input must be finite"))
-    encoding in (:softplus, :swish) || throw(ArgumentError(
-        "encoding must be :softplus or :swish, got :$encoding"))
+    encoding in _SMOOTH_RELU_ENCODINGS || throw(ArgumentError(
+        "encoding must be one of $(join(repr.(_SMOOTH_RELU_ENCODINGS), ", ")), got :$encoding"))
     curve = _piecewise_linear_hinges(breakpoints, values)
     if isnothing(epsilon)
         return curve.baseline + sum(
@@ -1252,11 +1270,31 @@ function piecewise_linear_value(input::Real,
     eps = Float64(epsilon)
     isfinite(eps) && eps > 0 || throw(ArgumentError(
         "epsilon must be finite and positive, got $epsilon"))
+    encoding === :quadratic_spline && _check_spline_width(curve.hinges, eps)
     return curve.baseline + sum(
         slope * _smooth_relu(u - knot, eps, encoding)
         for (slope, knot) in curve.hinges; init=0.0)
 end
 export piecewise_linear_value
+
+const _SMOOTH_RELU_ENCODINGS = (:softplus, :swish, :quadratic_spline)
+
+# Half-width of the quadratic-spline transition band for smoothing `eps`:
+# chosen so that the spline's peak hinge error Δ/4 equals softplus' ε·ln 2.
+_spline_halfwidth(eps::Float64) = 4 * log(2.0) * eps
+
+# The quadratic spline is exact outside ±Δ of each hinge only if neighboring
+# transition bands do not overlap.
+function _check_spline_width(hinges, eps::Float64)
+    knots = sort!(unique!([knot for (_, knot) in hinges]))
+    gap = length(knots) < 2 ? Inf : minimum(diff(knots))
+    Δ = _spline_halfwidth(eps)
+    2Δ <= gap || throw(ArgumentError(
+        "quadratic_spline epsilon = $eps gives transition half-width " *
+        "4·ln2·epsilon = $Δ, whose bands overlap neighboring hinges: " *
+        "2·4·ln2·epsilon must not exceed the shortest hinge spacing $gap"))
+    return nothing
+end
 
 # Smooth ReLU surrogate shared by the numeric oracle and the OPF expression
 # builders. A plain branch keeps this type-stable and allocation-free inside the
@@ -1265,9 +1303,132 @@ export piecewise_linear_value
 function _smooth_relu(z::Float64, eps::Float64, encoding::Symbol)
     encoding === :softplus && return eps * log1pexp(z / eps)
     encoding === :swish && return z * logistic(z / eps)
+    if encoding === :quadratic_spline
+        Δ = _spline_halfwidth(eps)
+        return z <= -Δ ? 0.0 : (z >= Δ ? z : (z + Δ)^2 / (4Δ))
+    end
     throw(ArgumentError(
-        "encoding must be :softplus or :swish, got :$encoding"))
+        "encoding must be :softplus, :swish or :quadratic_spline, got :$encoding"))
 end
+
+"""
+    piecewise_linear_hull(breakpoints, values, lo, hi)
+        -> (; upper, lower, upper_vertices, lower_vertices)
+
+Convex hull of the graph of the continuous piecewise-linear function through
+`breakpoints` and `values` (clamped flat outside the breakpoint interval) over
+the input interval `[lo, hi]`:
+
+```math
+\\operatorname{conv}\\{(x, f(x)) : x \\in [\\ell, h]\\}
+  = \\{(x, y) : x \\in [\\ell, h],\\; \\check f(x) \\le y \\le \\hat f(x)\\},
+```
+
+where ``\\hat f`` is the concave envelope (upper hull) and ``\\check f`` the
+convex envelope (lower hull) of ``f`` on ``[\\ell, h]``. Both are
+piecewise linear. `upper` and `lower` are vectors of affine pieces
+`(slope, intercept)`, so that ``\\hat f(x) = \\min_k (a_k x + b_k)`` and
+``\\check f(x) = \\max_k (a_k x + b_k)`` on the interval. The hull is therefore
+described by the linear inequalities `y <= a*x + b` for each `upper` piece and
+`y >= a*x + b` for each `lower` piece.
+
+The hull is computed in exact rational arithmetic from the Float64 data. Each
+returned intercept is then rounded outward (up for `upper`, down for `lower`)
+until the piece lies on the correct side of every hull vertex, checked
+exactly. The described set therefore contains the exact hull and exceeds it
+by rounding only. `upper_vertices` and `lower_vertices` are the hull vertices
+`(x, y)` from left to right, rounded to nearest, for plotting and reporting.
+
+A volt-watt cap `P <= f(U)` needs only the `upper` pieces, and is exact when
+`f` is concave on the interval. A volt-var law `Q == f(U)` relaxes to both
+families. The narrower the interval, the closer the hull is to the curve;
+on an interval inside one linear segment it is that segment. A degenerate
+interval (`lo == hi`) returns the single point as one flat piece per side,
+the upper intercept rounded up and the lower one rounded down.
+"""
+function piecewise_linear_hull(breakpoints::AbstractVector{<:Real},
+                               values::AbstractVector{<:Real},
+                               lo::Real, hi::Real)
+    _piecewise_linear_hinges(breakpoints, values)       # validates the curve
+    (isfinite(lo) && isfinite(hi)) || throw(ArgumentError(
+        "hull interval must be finite, got [$lo, $hi]"))
+    lo <= hi || throw(ArgumentError("hull interval needs lo <= hi, got [$lo, $hi]"))
+    Rq = Rational{BigInt}
+    xs = Rq.(Float64.(breakpoints))
+    ys = Rq.(Float64.(values))
+    l, h = Rq(Float64(lo)), Rq(Float64(hi))
+    # Exact value of the clamped PWL function at a rational point.
+    function f(x)
+        x <= xs[1] && return ys[1]
+        x >= xs[end] && return ys[end]
+        k = searchsortedlast(xs, x)
+        return ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k])
+    end
+    pts = [(x, f(x)) for x in sort!(unique!(vcat(l, h, filter(x -> l < x < h, xs))))]
+    rnd(V) = [(Float64(x), Float64(y)) for (x, y) in V]
+    if length(pts) == 1
+        # A single point: each side is the flat piece through it, rounded
+        # outward on its own (an interpolated ordinate need not be a Float64).
+        y = pts[1][2]
+        v = rnd(pts)
+        return (upper=[(0.0, _round_outward(y, :upper))],
+                lower=[(0.0, _round_outward(y, :lower))],
+                upper_vertices=v, lower_vertices=copy(v))
+    end
+    upper_v = _exact_hull_chain(pts, :upper)
+    lower_v = _exact_hull_chain(pts, :lower)
+    return (upper=_outward_pieces(upper_v, :upper), lower=_outward_pieces(lower_v, :lower),
+            upper_vertices=rnd(upper_v), lower_vertices=rnd(lower_v))
+end
+
+# ── Exact hull machinery (shared with the convex-hull droop encoding) ─────────
+
+# The Float64 nearest to `q` on the outward side: ≥ q for :upper, ≤ q for :lower.
+function _round_outward(q::Rational{BigInt}, side::Symbol)
+    b = Float64(q)
+    if side === :upper
+        while Rational{BigInt}(b) < q; b = nextfloat(b); end
+    else
+        while Rational{BigInt}(b) > q; b = prevfloat(b); end
+    end
+    return b
+end
+
+# Upper (:upper) or lower (:lower) hull of points sorted by strictly increasing
+# x, by a monotone chain in exact arithmetic; collinear points are dropped.
+function _exact_hull_chain(pts::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                           side::Symbol)
+    cross(o, a, b) = (a[1] - o[1]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[1] - o[1])
+    keep(c) = side === :upper ? c < 0 : c > 0
+    H = Tuple{Rational{BigInt},Rational{BigInt}}[]
+    for p in pts
+        while length(H) >= 2 && !keep(cross(H[end-1], H[end], p))
+            pop!(H)
+        end
+        push!(H, p)
+    end
+    return H
+end
+
+# Affine pieces (slope, intercept) in Float64, one per hull edge, each on the
+# correct side of EVERY vertex of V in exact arithmetic (y ≤ a·x + b for :upper,
+# ≥ for :lower). Then (piece − envelope) is piecewise linear with the same
+# vertices, has its extremum at a vertex and keeps its sign, so the pieces
+# contain the exact envelope on the whole interval.
+function _outward_pieces(V::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                         side::Symbol)
+    out = Tuple{Float64,Float64}[]
+    for k in 1:length(V)-1
+        (x1, y1), (x2, y2) = V[k], V[k+1]
+        a = Float64((y2 - y1) / (x2 - x1))
+        aq = Rational{BigInt}(a)
+        need = side === :upper ? maximum(y - aq * x for (x, y) in V) :
+                                 minimum(y - aq * x for (x, y) in V)
+        push!(out, (a, _round_outward(need, side)))
+    end
+    return out
+end
+export piecewise_linear_hull
 
 """
     opf_piecewise_linear_expression(ctx, input, breakpoints, values;

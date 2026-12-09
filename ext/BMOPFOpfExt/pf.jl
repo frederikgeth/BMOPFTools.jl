@@ -27,7 +27,7 @@
 """
     BMOPFTools.solve_pf(net; optimizer=_default_optimizer(), t_index=1,
                         per_unit=true, s_base=1e6,
-                        softplus=:user_defined,
+                        softplus=:user_defined, droop_encoding=:softplus,
                         build_spec=OpfBuildSpec(),
                         v_floor_pu=nothing) -> Dict
 
@@ -96,12 +96,15 @@ The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 `generator`, `transformer`, `voltage_source`, …) plus `is_power_flow == true`.
 Custom ownership follows the same `build_spec` contract, after the private
 power-flow working copy has had operational limit fields removed.
-For cases with Volt-var/Volt-watt profiles, `softplus=:user_defined` uses the
-stable registered nonlinear operator. Pass `softplus=:builtin` explicitly for
-current DiffOpt nonlinear wrappers; the built-in expression has a narrower
-overflow-safe range. Pass `softplus=:swish` for a native `logistic`-based
-encoding on backends that support that primitive; Swish is solver-specific and
-does not preserve softplus's monotonicity or convexity.
+For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`;
+see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
+registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
+DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
+overflow-safe range. `softplus=:swish` is the legacy spelling of
+`droop_encoding=:swish`, a native `logistic`-based encoding on backends that
+support that primitive; Swish is solver-specific and does not preserve
+softplus's monotonicity or convexity.
 """
 function BMOPFTools.solve_pf(net::Dict{String,Any};
                               optimizer=_default_optimizer(),
@@ -111,18 +114,23 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               scaling_policy::Union{
                                   BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                               softplus::Symbol=:user_defined,
+                              droop_encoding::Symbol=:softplus,
                               build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                               verbose::Bool=false,
                               solver_options=(),
                               model_hook!::Union{Function,Nothing}=nothing,
                               solution_hook!::Union{Function,Nothing}=nothing,
                               v_floor_pu::Union{Real,Nothing}=nothing)
+    droop_encoding === :convex_hull && throw(ArgumentError(
+        "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
+        "does not determine a power flow; use :softplus or :quadratic_spline"))
     floor_pu = _check_v_floor(v_floor_pu)
     scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow,
-                     softplus=softplus, build_spec=build_spec,
+                     softplus=softplus, droop_encoding=droop_encoding,
+                     build_spec=build_spec,
                      configure! = scaled ? _configure_pf_per_unit! : nothing,
                      build! = ctx -> build_pf!(ctx; v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
