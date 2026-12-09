@@ -3265,7 +3265,16 @@ propagation through the affine rows. Weak duality makes the exact bound valid
 for any sign-valid multipliers; the Float64 evaluation adds rounding and
 underflow allowances but is not a verified enclosure. Where the reduced
 Lagrangian Hessian is positive semidefinite and the solver converged, it is
-tight against the candidate's objective.
+tight against the candidate's objective. The box alone also gives a lower
+bound on the objective (each variable's own terms minimized exactly, each
+cross term bounded by its corners; exact for an affine or separable
+objective, possibly below the true minimum over the box otherwise); the
+larger of the two is returned, and
+`diagnostics["bound_source"]` (`"lagrangian"` or `"objective_box"`) says
+which, with both values in `terms["lagrangian_bound"]` and
+`terms["objective_box_bound"]`. When the Lagrangian bound refuses
+(`:indeterminate`) but the box bound is finite, the box bound is returned as
+`:bounded`, with the refusal's reason in `diagnostics["lagrangian_refusal"]`.
 
 # Methods
 - `method = :estimate` (default): the Float64 path above, scaling to feeder
@@ -3298,8 +3307,11 @@ tight against the candidate's objective.
   block temporaries) is larger, before anything large is allocated.
 - `max_variables`, `shift_attempts` — size limit of the verified path, and how
   many times it doubles a rejected proposed shift before it falls back to an
-  exact Gershgorin shift. `shift_attempts = 0` disables the curvature proof
-  (`W.GLOBAL.CURVATURE_UNVERIFIED`).
+  exact Gershgorin shift. `shift_attempts = 0` disables only the shift; the
+  zero-pivot proof of a positive semidefinite block (with the reduced
+  gradient in its range) is still tried, so a boxed `min (x − y)²` still
+  gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
+  neither proof succeeds on some block.
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 
@@ -3311,7 +3323,13 @@ OPF model. Nonlinear rows (smooth Volt-var/Volt-watt droop), integer
 variables, parameters and maximization are refused (`:inapplicable`). A
 coordinate the box cannot bound, such as the current of a generator with no
 reactive-power limit, makes the result `:indeterminate`, with the variables in
-`diagnostics["unboxed_nonbasic"]`.
+`diagnostics["unboxed_nonbasic"]`, unless its block of the reduced Hessian
+needs no radius: the verified method accepts it when it proves the block
+positive semidefinite with the reduced gradient in its range (bound
+``-\tfrac12 g_b^\top M_b^{+} g_b``); the estimate when the block is positive
+definite after its allowance and the coordinate occurs in no retained affine
+equality. Accepted coordinates are listed in
+`diagnostics["unboxed_nonbasic_accepted"]`.
 
 Call after `enforce_kcl!` (or `optimize_opf!`) and a solve, while the model is
 live: the result dictionary of `solve_opf` does not retain the model.

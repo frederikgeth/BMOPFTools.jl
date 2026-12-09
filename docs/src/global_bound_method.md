@@ -272,7 +272,7 @@ restricted to Ohm's law. Both Lagrangians equal the objective at both
 feasible points, because the load row holds there; each has zero slope at
 its own generating point. The one from ``I = 1`` is convex with minimum 1,
 which certifies that point. The one from ``I = 3`` is concave and reaches
-−1.5 at the edge of the box, the bound of Section 4.
+−1.5 at the edge of the box, the Lagrangian bound of Section 4.
 
 The computation is short enough to repeat with any QCQP solver. With JuMP and
 Ipopt, from two starting points:
@@ -418,8 +418,10 @@ eigenvalue penalty gives ``-\tfrac12 \sqrt2 \cdot 101 \approx -71.4``. A
 diagonal shift needs ``(S_1 - 1)(1 + S_2) > 1`` and costs ``\tfrac12 (S_1 +
 100\,S_2)``, and letting ``S_2 \to 0`` and ``S_1 \to 2`` drives the bound to
 the true −1. The model has no affine rows, so both paths work in the same
-coordinates: the estimate returns −71.4, and the verified path, whose two
-shift proposals are not the optimal diagonal shift, proves −2.52.
+coordinates: the estimate's eigenvalue penalty gives −71.4, and the verified
+path, whose two shift proposals are not the optimal diagonal shift, proves
+−2.52. (The objective's own box bound, −½ + 0 − 10 = −10.5, is larger than
+the first and is what the estimate returns; see below.)
 
 Back at the low-voltage point of the worked example, ``c = 3`` because the
 load row holds exactly, ``g = 0`` and ``M = -1``. The box ``0 \le I \le 4``
@@ -430,9 +432,18 @@ model states directly: the box alone gives ``I \ge 0``, and ``VI = 3/4`` with
 ``V \le 1`` forces ``I \ge 3/4``. Multipliers from a genuine local optimum can
 thus bound the objective less well than elementary reasoning, so any
 independently proved bound on the objective is worth combining with the
-Lagrangian bound by taking the larger of the two. For an affine objective,
-its minimum over the box is such a bound and costs almost nothing; the
-package does not use it yet (Section 10).
+Lagrangian bound by taking the larger of the two. A lower bound on the
+objective over the box alone is such a bound and costs almost nothing, and
+both paths use it: each variable's own terms ``q x_k^2 + a x_k`` are minimized
+exactly over its interval and each cross term ``c\, x_i x_j`` is bounded by
+its extreme corner product (infinite sides allowed, with ``0 \cdot \infty =
+0``), in exact rational arithmetic on the box. This is valid for any quadratic
+objective and exact for an affine or separable one. With cross terms it can
+lie below the objective's true minimum over the box, because each term is
+bounded on its own: for ``(x - y)^2`` on ``[-1, 1]^2`` it gives −2, not 0.
+Here it gives ``I \ge 0``, so the method returns 0 rather than −1.5, and
+reports `diagnostics["bound_source"] = "objective_box"` with both values
+under `terms`.
 
 A tighter box improves this bound only when it cuts off the side where ``L``
 decreases. Here ``L(I) = 3 - \tfrac12 (I - 3)^2`` reaches −1.5 at ``I = 0``,
@@ -447,8 +458,8 @@ excludes a solution.
 
 Finally, write ``\hat x`` for the solver's candidate, which need not be
 optimal or even exactly feasible. The gap between its objective
-``f(\hat x)`` and the bound ``\mathrm{LB}`` splits into parts that each have
-their own cause:
+``f(\hat x)`` and the Lagrangian bound ``\mathrm{LB}`` (`terms["lagrangian_bound"]`)
+splits into parts that each have their own cause:
 
 ```math
 f(\hat x) - \mathrm{LB} \;=\;
@@ -469,6 +480,16 @@ negative curvature costs ``\tfrac12 |\lambda| R^2``. That last case means
 these multipliers cannot certify the point, and a relaxation or a global
 solver is the next tool. The result reports these parts under `terms`
 (Section 6).
+
+The reported `candidate_gap` is measured against the returned bound, the
+larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
+wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
+recover the reported gap. At the low-voltage point of the worked example the
+candidate's objective is 3: the gap to the Lagrangian bound is
+``3 - (-1.5) = 4.5``, the box bound improves it by 1.5, and the reported gap
+is ``3 - 0 = 3``. When the Lagrangian bound refuses altogether, the box bound
+alone is returned (`diagnostics["lagrangian_refusal"]` keeps the reason) and
+the decomposition does not apply.
 
 ## 5. Where the box comes from
 
@@ -509,20 +530,33 @@ row and nowhere else (no bound, no other row, not in the objective), such as
 an earth current, is eliminated together with that row, which is an exact
 projection because the row can always be satisfied by that variable.
 
-When a free coordinate still has no finite bound, the method returns
-`:indeterminate` and names the coordinate. Usually this reflects the data:
+A free coordinate without a finite bound has no radius to pay for negative
+curvature with, but an unbounded direction does not force an infinite bound.
+The reduced quadratic of a decoupled block ``b`` has a finite unconstrained
+minimum, ``-\tfrac12 g_b^\top M_b^{+} g_b``, exactly when ``M_b \succeq 0``
+and ``g_b`` lies in the range of ``M_b``; the simplest case is ``\min x^2``
+over ``\mathbb{R}``, with the exact bound 0. The verified path proves this
+with an exact ``LDL^\top`` of ``M_b`` without pivoting that allows a zero
+pivot only when its column of the Schur complement is zero (a semidefinite
+matrix has no nonzero entry in a zero row). With ``z = L^{-1} g_b``, the
+minimum is finite if and only if ``z_k = 0`` at every zero pivot, and it
+equals ``-\tfrac12 \sum_{D_k > 0} z_k^2 / D_k``. Boxed coordinates in the
+same block are relaxed. Because the minimum over all of ``\mathbb{R}^k`` is
+at most the minimum over a box, the same proof also bounds a fully boxed
+block; the verified path tries it there too and keeps the larger of it and
+the proved shift (Section 6). The estimate cannot check the range condition in
+floating point, so it accepts a block only when it is positive definite
+after its rounding allowance and its unboxed coordinates occur in no
+retained affine row, whose elimination error would otherwise grow with them.
+
+When a block with an unboxed coordinate is not accepted, the Lagrangian
+bound refuses and names the coordinate. The method then returns the
+objective's box bound if that is finite (Section 4), with the refusal kept as
+a warning, and `:indeterminate` otherwise. Usually a refusal reflects the data:
 two generators on one bus without reactive limits can exchange unlimited
 reactive current at no cost, so the feasible set has no finite box in that
 direction, and adding the limits the equipment really has restores the bound
 (tutorial, Section 4).
-
-!!! note "An unbounded direction does not force an infinite bound"
-    The reduced quadratic of a decoupled block has a finite unconstrained
-    minimum whenever ``M \succeq 0`` and ``g`` lies in the range of ``M``;
-    the simplest case is ``\min x^2`` over ``\mathbb{R}``, with the exact
-    bound 0. Both paths currently refuse an unboxed free coordinate before
-    examining its curvature and return `:indeterminate` on that example.
-    Accepting such blocks is an open improvement (Section 10).
 
 ## 6. The computation
 
@@ -579,7 +613,11 @@ stored Float64 data. It reduces the affine rows to exact row echelon form, so
 with a replayable certificate. It proposes the shift ``S`` in floating point,
 trying a uniform shift and one scaled by each coordinate's radius, and proves
 each proposal by an exact ``LDL^\top`` of ``M + S`` with positive pivots,
-falling back to a Gershgorin shift; the larger proved bound is kept. Floating
+falling back to a Gershgorin shift; the larger proved bound is kept. On each
+block it also tries the zero-pivot proof of Section 5: when ``M_b \succeq 0``
+with ``g_b`` in its range, ``-\tfrac12 g_b^\top M_b^{+} g_b`` bounds the
+block over its box with no radius term, and the larger of the two is kept
+(`diagnostics["boxed_block_treatment"]` records which). Floating
 point thus proposes but never enters the bound. The cost grows quickly with
 size, so this path is meant for small models.
 
@@ -608,13 +646,20 @@ coupled block, as in the two-variable example of Section 4.
     The estimate's derivation is exact, but its Float64 evaluation is not an
     outward-rounded enclosure. Reviews found two underflow counterexamples,
     both fixed and kept as regressions; allowances are not a proof that none
-    remain, which is why the estimate keeps its name. The verified proof
-    requires strictly positive pivots, so it adds a shift even when ``M`` is
-    positive semidefinite with ``g`` in its range, where mathematically none
-    is needed, and pays for it on the squared radius. For ``\min (x - y)^2``
-    over ``[-10^8, 10^8]^2``, anchored at the optimum with zero multipliers,
-    the optimum is 0 and the verified bound is about −40,000: valid, not
-    tight. Tight limits keep this margin small.
+    remain, which is why the estimate keeps its name. The verified shift
+    proof requires strictly positive pivots, so on a singular block it pays a
+    shift on the squared radius. Both proofs are therefore tried on every
+    boxed block and the larger bound is kept; neither dominates. The
+    zero-pivot proof ignores the box: for ``\min (x - y)^2`` over ``[-10^8,
+    10^8]^2`` with zero multipliers it gives 0, the optimum, where a shift
+    alone gave about −40,000. The shift uses the box and can win even when
+    the zero-pivot proof succeeds: for ``\min (x - y - 3)^2`` over ``[-1,
+    1]^2``, anchored at the origin, ``M`` is singular, ``g`` lies in its
+    range and the unconstrained minimum is 0, but ``x - y \le 2`` on the box,
+    so the box minimum is 1, which the proved shift reaches to within its
+    offset. A singular block whose gradient leaves its range, or a block with
+    negative curvature, has only the shift. Tight limits keep the offset
+    small.
 
 ## 7. What a lower bound proves
 
@@ -718,7 +763,7 @@ tightening ([ref. 44](references.md#refs)).
 | `testGlobalOpt`, MATPOWER `sdp_pf` ([ref. 49](references.md#refs)) (MATLAB, BSD-3) | global optimality of a MATPOWER OPF solution via the SDP dual ([ref. 30](references.md#refs)) | from the local solution, mapped to squared magnitudes and P/Q flows | indeterminate (flag 0) | floating point; shifted Cholesky test |
 | Barzegar et al. ([ref. 32](references.md#refs)) | an SDP-based lower bound | fixed where the dual is PSD, re-optimized elsewhere | still a bound (reduced SDP solve) | conic solver |
 | VSDP ([ref. 58](references.md#refs)) (MATLAB/Octave with INTLAB) | rigorous bounds on an SDP's optimal value | an approximate SDP dual | bound with an eigenvalue correction | verified (interval) |
-| this package, `bound_opf_global_optimum` | a lower bound on the stored current-voltage OPF | from the local solution, sign-projected | still a bound when every free coordinate is boxed and, for `:verified`, a shift is proved; otherwise indeterminate | `:estimate` (Float64 with allowances) or `:verified` (exact rationals) |
+| this package, `bound_opf_global_optimum` | a lower bound on the stored current-voltage OPF | from the local solution, sign-projected | still a bound when every free coordinate is boxed or its block needs no radius and, for `:verified`, a shift is proved; otherwise indeterminate (the larger of it and the objective's box bound) | `:estimate` (Float64 with allowances) or `:verified` (exact rationals) |
 
 `testGlobalOpt`, VSDP and this package are open source; for Barzegar et al.
 we rely on the published method. Our method differs from `testGlobalOpt` in
@@ -727,8 +772,8 @@ are quadratic in the voltages and enter ``\mathbf{A}``, whereas in the
 current-voltage form they are affine and can be eliminated exactly, which
 weakens the curvature requirement (Section 3); and where `testGlobalOpt`
 returns pass or fail, our method returns a bound whenever every free
-coordinate is boxed and, for `:verified`, a shift is proved, and
-`:indeterminate` otherwise (Sections 4 and 5).
+coordinate is boxed or its block needs no radius and, for `:verified`, a
+shift is proved, and `:indeterminate` otherwise (Sections 4 and 5).
 Whether the method is new beyond this combination, and how it ranks against
 relaxations, are scientific claims for the multi-graph book.
 
@@ -736,14 +781,19 @@ relaxations, are scientific claims for the multi-graph book.
 
 The tests compare the bounds with values that do not come from the code under
 test. Closed forms cover tiny QCQPs whose optimum and bound are derived by
-hand: the worked example of Section 3 (the test set "Global bound: one line,
-one load, two solutions (tech note)"), the two-variable example with unequal
+hand: the worked example of Section 3 (the test sets "Global bound: one line,
+one load, two solutions (tech note)" and "Global bound: the objective's box
+bound beats weak multipliers"), the objective's box bound and the unboxed
+blocks of Section 5 and its zero-pivot proof on boxed blocks (with the
+cases where it refuses and the shift decides), the two-variable example with unequal
 radii of Section 4, the wrong local optimum of ``\min x`` subject to
 ``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks.
 On random nonconvex models the bound must never exceed the exact objective of
 points feasible by construction, and on the engine test cases it is compared
 with independent nonconvex branch-and-bound bounds from Gurobi. These checks
-form the records `global-bound-closed-form`, `global-bound-gurobi` and
+form the records `global-bound-closed-form`, `global-bound-box-and-unboxed`,
+`global-bound-verified-unboxed`, `global-bound-verified-boxed-semidefinite`,
+`global-bound-gurobi` and
 `global-bound-verified` in [Verification methods & evidence](validation.md).
 
 ## 10. Open problems
@@ -756,15 +806,12 @@ curves exactly, its bound also bounds the exact piecewise-linear laws
 
 Several improvements are within reach:
 
-- keep the larger of the Lagrangian bound and an independently proved
-  objective bound, such as the minimum of an affine objective over the box
-  (Section 4);
-- accept an unboxed decoupled block when ``M \succeq 0`` and ``g`` lies in
-  the range of ``M`` (Section 5);
+- propagate bounds through quadratic rows, which would give ``I \ge 3/4``
+  in the worked example, so a box bound of 3/4 (Section 4);
+- shift only the boxed coordinates of a block that mixes boxed and unboxed
+  ones, instead of relaxing their box (Section 5);
 - optimize the diagonal shift, which would close gaps like −2.52 against −1
   in Section 4;
-- accept zero pivots in the verified proof when ``g`` lies in the range of
-  ``M``, which removes the singular-curvature margin (Section 6);
 - re-optimize a few multipliers, as Barzegar et al. do for the SDP dual
   ([ref. 32](references.md#refs)), trading a small solve for a tighter bound.
 
