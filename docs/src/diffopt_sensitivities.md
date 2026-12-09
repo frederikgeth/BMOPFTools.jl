@@ -144,7 +144,9 @@ report.ready || error(join(report.qualifications, "\n"))
 
 The report checks construction lifecycle, termination status, discrete
 variables, and unconsumed providers. It records parameter/coefficient keys and
-classifies scalar inequalities from normalized primal slack and dual magnitude:
+classifies scalar inequalities from normalized primal slack and the
+dimensionless multiplier elasticity (see [`opf_differentiability_report`](@ref)),
+so the classification does not depend on the scaling mode:
 `active_constraints`, `near_active_constraints`,
 `weakly_active_constraints`, and `violated_constraints`. Near-active and weakly
 active constraints make `ready=false`; tolerances are explicit keywords so a

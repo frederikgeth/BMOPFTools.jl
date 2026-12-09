@@ -3739,8 +3739,17 @@ function opf_coefficient_usage end
 
 Return a conservative readiness and qualification report for downstream
 implicit differentiation. Scalar inequalities are classified as active,
-near-active, weakly active, or violated using normalized primal slack and dual
-magnitude. Explicit extension annotations classify graph-invisible nonsmooth
+near-active, weakly active, or violated using normalized primal slack and the
+multiplier's size. An active inequality is weakly active when its multiplier
+elasticity ``|\\lambda| \\, s_{row} / s_{obj}`` is at most `dual_tolerance`: the
+dual times the row's magnitude at the solution (the larger of its summed
+absolute term values and its bound), divided by the objective's magnitude. The
+measure is dimensionless, so the classification is the same in SI and in every
+per-unit scaling mode; it is the relative change of the objective for a
+relative change of the row's right-hand side of order one. An objective that
+is numerically zero at the solution (magnitude at most `sqrt(eps())`, an
+optimum at zero) has no relative scale; the raw multiplier is then compared
+with `dual_tolerance`. Explicit extension annotations classify graph-invisible nonsmooth
 operators, dynamic branches, and unsupported parameter locations. This function
 computes diagnostics only; JVP/VJP operations remain the responsibility of
 DiffOpt or another downstream package.

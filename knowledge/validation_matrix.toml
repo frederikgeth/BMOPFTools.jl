@@ -1529,6 +1529,13 @@ observable = "circulating current, losses, bus voltages, per unit against SI"
 unit = "A, W, V"
 threshold = "1e-5 relative"
 
+[[row.evidence.check]]
+test = "test/activity_invariance_tests.jl"
+testsets = ["weak-activity screens are scale-invariant"]
+observable = "active and weakly active counts, strict-complementarity flag and multiplier elasticities of opt_profile, and the weakly active rows of opf_differentiability_report, SI against per unit on a feeder whose binding voltage cap has raw duals six orders of magnitude apart"
+unit = "dimensionless"
+threshold = "1e-5 relative on elasticities (ACTIVITY_RTOL_MODE); exact on counts and classifications"
+
 [row.gaps]
 opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."
 

@@ -4806,8 +4806,9 @@ end
         @test p["n_active"] isa Int && p["n_active"] >= 3
         @test p["n_weakly_active"] == 0
         @test p["strict_complementarity"] == true
-        @test p["min_active_multiplier"] isa Real && p["min_active_multiplier"] > 0
-        @test p["max_shadow_price"] >= p["min_active_multiplier"]
+        @test p["min_active_elasticity"] isa Real && p["min_active_elasticity"] > 0
+        @test p["max_active_elasticity"] >= p["min_active_elasticity"]
+        @test p["weak_activity_measure"] == "multiplier_elasticity"
 
         # profile_solution surfaces it and derives the flags
         rep = profile_solution(net, res)

@@ -54,7 +54,7 @@ Markdown file, pass a path to [`render_solution`](@ref):
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
 | `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model |
 | `droop_relaxation` | Dict | Only with `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap) [SI] |
-| `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, multipliers, in working units |
+| `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, and dimensionless multiplier elasticities that do not depend on the scaling mode |
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
@@ -445,14 +445,19 @@ whatever the internal representation.
 
 `has_active_inequalities` reports whether any assessed inequality binds;
 `has_weakly_active_inequalities` reports small multipliers at binding
-inequalities. The keys `is_opf` and `degenerate` are aliases for those two
+inequalities, measured by the dimensionless multiplier elasticity: the dual
+times the row's magnitude at the solution, divided by the objective's
+magnitude. `tol_active` is its threshold, and the profile's
+`min_active_elasticity`, `median_active_elasticity` and
+`max_active_elasticity` summarize it over the binding rows. Unlike a raw dual,
+the elasticity is the same in SI and in every per-unit scaling mode. The keys `is_opf` and `degenerate` are aliases for those two
 screens, not task classifications or proofs of non-uniqueness. Unavailable
 evidence is `nothing`. `degrees_of_freedom` is the count
 `n_variables - n_eq_constraints`; `dimension_method` labels it as a count, not an
 equality-Jacobian rank.
 
-`strict_complementarity` is a numerical screen in the solver's scaling and
-thresholds. Missing active duals or unassessed inequalities leave it unknown.
+`strict_complementarity` is a numerical screen on that measure and on the
+primal activity threshold. Missing active duals or unassessed inequalities leave it unknown.
 It does not establish local uniqueness, second-order sufficiency, or global
 optimality. The profile records its thresholds and coverage counts.
 
