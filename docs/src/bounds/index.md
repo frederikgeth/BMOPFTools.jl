@@ -23,10 +23,13 @@ for you, and where these choices quietly break down near voltage collapse.
 ## Scope: a formulation-agnostic discussion
 
 !!! info "What BMOPFTools ships, and what this page is about"
-    BMOPFTools ships a single reference optimizer — the **nonconvex four-wire
-    rectangular current–voltage**
-    engine ([`solve_opf`](@ref), [`solve_feasibility_opf`](@ref)). It
-    does **not** ship convex relaxations or linear approximations. This page is
+    BMOPFTools ships one reference network formulation, the nonconvex
+    four-wire rectangular current–voltage engine ([`solve_opf`](@ref),
+    [`solve_feasibility_opf`](@ref)). It does not ship convex relaxations
+    (SOC, SDP) or linear approximations of the network power-flow equations.
+    The one relaxation it does ship is local to IBR controls: the convex-hull
+    droop encoding (`droop_encoding = :convex_hull`, see
+    [Droop curve encodings](../relu_softplus_encoding.md)). This page is
     deliberately *formulation-agnostic*: it is written for anyone validating a linear,
     convex, or nonconvex formulation against the benchmarks — including formulations you
     bring yourself or reach through [`to_pmd`](../conversion.md) into
@@ -69,38 +72,38 @@ over.
     *because all physical systems have limits*
     ([JuMP docs](https://jump.dev/JuMP.jl/stable/tutorials/getting_started/debugging/)).
 
-In the bus-injection model the state is the complex voltage vector $V \in \mathbb{C}^n$
+In the bus-injection model the state is the complex voltage vector ``V \in \mathbb{C}^n``
 and the injections are
 
 ```math
 S_i = V_i \sum_{j} Y_{ij}^{*}\, V_j^{*}, \qquad i = 1,\dots,n .
 ```
 
-If the injections $S_i$ are free (no generator limits) and the voltages $V_i$ are free
+If the injections ``S_i`` are free (no generator limits) and the voltages ``V_i`` are free
 (no magnitude limits), then *every* voltage profile is feasible — the injections simply
-adjust to match. The feasible set is all of $\mathbb{C}^n$: closed, but unbounded.
+adjust to match. The feasible set is all of ``\mathbb{C}^n``: closed, but unbounded.
 
 !!! details "Derivation: why an unbounded feasible set defeats the optimizer"
-    Let $\mathcal{F}$ be the feasible set and $f$ the objective (minimization). A
-    minimizer is guaranteed to exist when $\mathcal{F}$ is closed and $f$ is
-    **coercive** on $\mathcal{F}$, i.e. $f(x)\to+\infty$ whenever $\|x\|\to\infty$ with
-    $x\in\mathcal{F}$ (a Weierstrass-type argument: sublevel sets are compact).
+    Let ``\mathcal{F}`` be the feasible set and ``f`` the objective (minimization). A
+    minimizer is guaranteed to exist when ``\mathcal{F}`` is closed and ``f`` is
+    **coercive** on ``\mathcal{F}``, i.e. ``f(x)\to+\infty`` whenever ``\|x\|\to\infty`` with
+    ``x\in\mathcal{F}`` (a Weierstrass-type argument: sublevel sets are compact).
 
     There are two independent ways this fails for an unconstrained power-flow model:
 
-    - **State unboundedness.** Even on the power-flow manifold, $|V_i|$ can grow
+    - **State unboundedness.** Even on the power-flow manifold, ``|V_i|`` can grow
       without limit. Nothing in the equations bounds it.
-    - **Objective unboundedness.** With several free injections, $\mathcal{F}$ admits
+    - **Objective unboundedness.** With several free injections, ``\mathcal{F}`` admits
       *unbounded feasible directions* — rays (or, on the nonconvex manifold, feasible
-      paths) along which you can move forever. A linear objective $c^\top S$ decreases
-      without bound along any such direction $d$ with $c^\top d < 0$. (Strictly, the
-      "recession cone" language is exact for the convex relaxation of $\mathcal{F}$; on
+      paths) along which you can move forever. A linear objective ``c^\top S`` decreases
+      without bound along any such direction ``d`` with ``c^\top d < 0``. (Strictly, the
+      "recession cone" language is exact for the convex relaxation of ``\mathcal{F}``; on
       the manifold itself read it as an asymptotic feasible direction.)
 
     The practical consequence: "the problem is unbounded" is really the conjunction
     *non-compact feasible set* **and** *non-coercive objective*. Fixing either one
     repairs well-posedness. A *strongly* convex generation cost (a strictly convex
-    quadratic, say — strict convexity alone is not enough: $e^{-x}$ is strictly convex yet
+    quadratic, say — strict convexity alone is not enough: ``e^{-x}`` is strictly convex yet
     bounded below with no minimizer) can be coercive in the injection coordinates and
     bound that part of the problem — yet still leave voltage magnitude free. This is why a
     cost objective alone does not save you: you must still bound the voltages.
@@ -121,14 +124,14 @@ faithfully.
     objective can **favor** one branch over another, but does not certify that a
     local algorithm found a unique physical branch.
 
-Fixing $V_1 = V^{\text{ref}}$ removes the reference degree of freedom; fixing $S_i$ at
+Fixing ``V_1 = V^{\text{ref}}`` removes the reference degree of freedom; fixing ``S_i`` at
 every other bus closes the system. Counting real equations and unknowns gives a square
 polynomial system, which generically has finitely many isolated solutions — not one.
 
 !!! details "Derivation: the two-bus quadratic and the high/low branch"
-    Take a source $E\angle 0$ feeding a load bus through a lossless reactance $X$, with
-    the load *consuming* $P + jQ$ (load-positive convention). Writing
-    $\delta = \theta_{\text{source}} - \theta_{\text{load}}$, the power-balance relations
+    Take a source ``E\angle 0`` feeding a load bus through a lossless reactance ``X``, with
+    the load *consuming* ``P + jQ`` (load-positive convention). Writing
+    ``\delta = \theta_{\text{source}} - \theta_{\text{load}}``, the power-balance relations
     at the load bus are
 
     ```math
@@ -136,8 +139,8 @@ polynomial system, which generically has finitely many isolated solutions — no
     Q = \frac{EV}{X}\cos\delta - \frac{V^2}{X},
     ```
 
-    where $V = |V_2|$. Eliminating $\delta$
-    (square and add) gives a quadratic in $u = V^2$:
+    where ``V = |V_2|``. Eliminating ``\delta``
+    (square and add) gives a quadratic in ``u = V^2``:
 
     ```math
     u^2 + \left(2QX - E^2\right)u + X^2\left(P^2 + Q^2\right) = 0,
@@ -193,16 +196,16 @@ is an *extrapolation*, not a theorem — see the caveat in the scope section abo
     But beware: feasibility checked through a **relaxation** is only a one-sided
     certificate.
 
-Once you impose $\underline{v}\le|V_i|\le\overline{v}$, branch limits
-$|S_{ij}|\le\overline{S}_{ij}$, and generator capability
-$\underline{S}^g\le S^g\le\overline{S}^g$, the feasible set becomes a compact
+Once you impose ``\underline{v}\le|V_i|\le\overline{v}``, branch limits
+``|S_{ij}|\le\overline{S}_{ij}``, and generator capability
+``\underline{S}^g\le S^g\le\overline{S}^g``, the feasible set becomes a compact
 semialgebraic set. Finding any point in it is the OPF feasibility problem — equivalently
 a load-flow-feasibility or restoration problem. The bounds are precisely what restored
 well-posedness in Section 1.
 
 !!! details "Proof sketch: relaxations certify infeasibility, not feasibility"
-    Write the AC feasible set $\mathcal{F}_{\text{AC}}$ and a convex relaxation
-    $\mathcal{F}_{\text{rel}}$. By construction a relaxation enlarges the feasible set:
+    Write the AC feasible set ``\mathcal{F}_{\text{AC}}`` and a convex relaxation
+    ``\mathcal{F}_{\text{rel}}``. By construction a relaxation enlarges the feasible set:
 
     ```math
     \mathcal{F}_{\text{AC}} \subseteq \mathcal{F}_{\text{rel}} .
@@ -210,11 +213,11 @@ well-posedness in Section 1.
 
     Therefore:
 
-    - $\mathcal{F}_{\text{rel}} = \varnothing \;\Rightarrow\;
-      \mathcal{F}_{\text{AC}} = \varnothing$ — relaxation infeasibility is a **valid
+    - ``\mathcal{F}_{\text{rel}} = \varnothing \;\Rightarrow\;
+      \mathcal{F}_{\text{AC}} = \varnothing`` — relaxation infeasibility is a **valid
       certificate** of AC infeasibility.
-    - $\mathcal{F}_{\text{rel}} \neq \varnothing \;\not\Rightarrow\;
-      \mathcal{F}_{\text{AC}} \neq \varnothing$ — a feasible relaxation says nothing,
+    - ``\mathcal{F}_{\text{rel}} \neq \varnothing \;\not\Rightarrow\;
+      \mathcal{F}_{\text{AC}} \neq \varnothing`` — a feasible relaxation says nothing,
       on its own, about AC feasibility.
 
     [Kocuk, Dey & Sun (2016)](https://doi.org/10.1109/TPWRS.2015.2402640) show
@@ -258,15 +261,15 @@ one). So with constant-power loads, feasibility silently encodes the stability l
     V^2_{\pm} = \frac{E^2}{2} - QX \pm \sqrt{\;\underbrace{\tfrac{E^4}{4} - X^2 P^2 - X E^2 Q}_{\text{radicand }\rho}\;}.
     ```
 
-    - $\rho > 0$: two solutions (operational $V_+$, collapsed $V_-$).
-    - $\rho = 0$: the saddle-node — a single double root; the loadability limit.
-    - $\rho < 0$: no real solution — infeasible AC, i.e. past collapse.
+    - ``\rho > 0``: two solutions (operational ``V_+``, collapsed ``V_-``).
+    - ``\rho = 0``: the saddle-node — a single double root; the loadability limit.
+    - ``\rho < 0``: no real solution — infeasible AC, i.e. past collapse.
 
-    Imposing $|V|\ge\underline{v}$ removes $V_-$ (and, near the nose, part of the
-    feasible $V_+$ range too). That is exactly what you want for *operational* studies
+    Imposing ``|V|\ge\underline{v}`` removes ``V_-`` (and, near the nose, part of the
+    feasible ``V_+`` range too). That is exactly what you want for *operational* studies
     and exactly what you must *not* do for *collapse* studies. A relaxation, by
     contrast, replaces the equality defining the manifold with an inequality, so its
-    feasible region can extend into the $\rho < 0$ region — reporting "feasible" for a
+    feasible region can extend into the ``\rho < 0`` region — reporting "feasible" for a
     loading the network cannot serve.
 
 ## 5. The objective changes what the optimization prefers
@@ -284,7 +287,7 @@ one). So with constant-power loads, feasibility silently encodes the stability l
     of low-voltage solutions and relaxation inexactness; neither outcome follows
     from the objective sign alone.
 
-In the branch-flow relaxation the squared-current variable $\ell_{ij}$ satisfies the
+In the branch-flow relaxation the squared-current variable ``\ell_{ij}`` satisfies the
 relaxed inequality
 
 ```math
@@ -292,8 +295,8 @@ relaxed inequality
 ```
 
 which equals the true physics only when it binds. A loss-minimizing objective *pushes
-$\ell_{ij}$ down onto the binding face* — recovering an AC-feasible point. A
-loss-maximizing objective *pulls $\ell_{ij}$ up off the face* — the cone goes slack and
+``\ell_{ij}`` down onto the binding face* — recovering an AC-feasible point. A
+loss-maximizing objective *pulls ``\ell_{ij}`` up off the face* — the cone goes slack and
 the solution is no longer physical
 ([Gan, Li, Topcu & Low, 2015](https://arxiv.org/abs/1311.7170);
 [Yuan & Paolone, 2020](https://arxiv.org/abs/1906.06105)).
@@ -302,10 +305,10 @@ the solution is no longer physical
     The exactness arguments of
     [Low (2014), Part II](https://doi.org/10.1109/TCNS.2014.2323634) and
     [Gan et al. (2015)](https://arxiv.org/abs/1311.7170) run by contradiction: if the
-    cone constraint were slack at the optimum, one could *decrease* $\ell_{ij}$, which
+    cone constraint were slack at the optimum, one could *decrease* ``\ell_{ij}``, which
     decreases losses and (with an objective non-decreasing in generation/losses) cannot
     worsen the objective, contradicting optimality. The catch is that decreasing
-    $\ell_{ij}$ changes the upstream flows, and the argument needs the result to stay
+    ``\ell_{ij}`` changes the upstream flows, and the argument needs the result to stay
     feasible; that is where the conditions on upstream reverse power flows below come
     from.
 
@@ -321,7 +324,7 @@ the solution is no longer physical
     ([Kocuk, Dey & Sun, 2016](https://doi.org/10.1109/TPWRS.2015.2402640);
     [Molzahn & Hiskens, 2019](https://doi.org/10.1561/3100000012)).
 
-A useful identity ties this back to feasibility: slack power $=$ losses $+$ net load, so
+A useful identity ties this back to feasibility: slack power ``=`` losses ``+`` net load, so
 **with all other injections fixed, minimizing slack injection is loss minimization**
 (when other generators are also free, min-slack minimizes losses *plus* their net output,
 which is why min-import can push dispatchable DER against upper voltage bounds — see the
@@ -344,13 +347,15 @@ are cataloged in [Objectives that imply loss maximization](@ref loss-maximizatio
 !!! note "Feasibility / restoration studies"
     Solve OPF with a constant objective, or min-slack, with full bounds. Remember the
     one-sided certificate: a feasible **relaxation** does not prove AC feasibility;
-    confirm with a nonconvex solve or [`primal_feasibility_report`](diagnostics.md).
+    confirm with a nonconvex solve or with JuMP's `primal_feasibility_report`
+    ([Diagnostics](diagnostics.md)).
 
 !!! note "Loadability / collapse studies"
     This is a **nonconvex / continuation** problem. Drop the voltage lower bound that
     clips the lower branch, expect multiplicity, and do **not** trust *any* relaxation
     as a feasibility oracle in this regime. Use BMOPFTools' nonconvex
-    [`solve_opf`](@ref) (continuation around it) here, not a relaxation reached via
+    [`solve_opf`](@ref) here, with your own continuation loop of repeated solves
+    around it (the package has no continuation API), not a relaxation reached via
     [`to_pmd`](../conversion.md). Maximizing loadability in an SOC model and believing
     the number is the single most common error this page exists to prevent.
 

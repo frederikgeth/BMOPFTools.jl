@@ -278,15 +278,7 @@ The OpenDSS documentation describes the related compensation-current approach
 - **Cross-validation.** Both matrices are checked against OpenDSS — see
   [System nodal admittance gates](../verification/circuit_equations.md#System-nodal-admittance-gates).
 
-## Validation summary
-
-- `ybus_passive` is compared term-by-term against OpenDSS `getYsparse` on
-  load-free decks (exact to machine precision for lines and capacitors, ``\sim
-  10^{-6}`` for the imported transformer).
-- `ybus_linearized` (both fold modes) satisfies the power-flow residual
-  ``\lVert (\mathbf{Y}\,\mathbf{v}_0 - \mathbf{i}_{\text{comp}}(\mathbf{v}_0))_u\rVert
-  \approx 0`` on non-source nodes at OpenDSS's converged voltage across WYE / DELTA / SINGLE\_PHASE +
-  ZIP / constant-power cases.
+## Bordered transformer ports
 
 ### Regulator ports and shared bushings
 
@@ -346,6 +338,21 @@ declared perfectly grounded terminals continue to map to earth explicitly.
 Floating winding references and ideal delta cycles can leave free voltages or
 circulating currents; callers must supply valid references and handle rank
 limitations. A border does not assert solvability or physical realizability.
+
+## Validation summary
+
+- `ybus_passive` is compared term-by-term against OpenDSS `getYsparse` on
+  load-free decks. The test (`test/ybus_tests.jl`) asserts an absolute
+  difference below ``10^{-9}`` S for a line and capacitor deck and below
+  ``10^{-4}`` S for a Yd transformer deck, whose residual comes from the
+  import of `%r` and `%noloadloss`.
+- `ybus_linearized` (both fold modes) satisfies the power-flow residual
+  ``\lVert (\mathbf{Y}\,\mathbf{v}_0 - \mathbf{i}_{\text{comp}}(\mathbf{v}_0))_u\rVert
+  < \tau`` on non-source nodes at OpenDSS's converged voltage
+  (`test/ybus_linearized_tests.jl`). The decks are a single-phase
+  exponential load (``\tau = 10^{-4}`` A), single-phase and delta ZIP loads
+  and single-phase and delta constant-power loads (``\tau = 10^{-3}`` A),
+  and delta loads behind a Yd transformer (``\tau = 10^{-2}`` A).
 
 ## References and next steps
 

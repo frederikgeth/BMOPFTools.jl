@@ -1,72 +1,73 @@
 # OPF engine: design and runtime contracts
 
-BMOPFTools ships **one reference optimizer**: a nonconvex **four-wire rectangular
-current–voltage** optimal power flow engine (see its
-[formulation principles](../opf.md#Formulation-principles)), in a package
-extension that activates when JuMP is loaded. Ipopt remains the default
-optimizer when available, while other JuMP-compatible solvers can be passed
-explicitly for formulations they support. It is not a general OPF framework, and
-it is deliberately the *smaller* half of the project. As the
-[positioning page](../positioning.md) puts it, the product is the model and the
-tooling around it, not the solver; the [bounds & feasibility](../bounds/index.md)
-series is written to be formulation-agnostic precisely because the benchmarks are
-meant to be solved by many engines, not just this one.
+This page is for contributors to the OPF engine and for authors of downstream
+extensions. It sets the bar for a new constraint or element, records the
+runtime contracts the engine enforces, and documents the private helpers that
+engine code reuses.
 
-This page sets the bar for contributions to the engine and the modeling
-conventions a new constraint or element should follow.
+BMOPFTools ships one reference optimizer: a nonconvex four-wire rectangular
+current–voltage optimal power flow engine (see its
+[formulation principles](../opf.md#Formulation-principles)), in a package
+extension that activates when JuMP is loaded. Ipopt is the default optimizer
+when it is installed; other JuMP-compatible solvers can be passed explicitly
+for the formulations they support. The engine is not a general OPF framework.
+As the [positioning page](../positioning.md) puts it, the product is the model
+and the tooling around it, not the solver. The
+[bounds & feasibility](../bounds/index.md) series is formulation-agnostic
+because the benchmarks are meant to be solved by many engines.
 
 ## The correctness bar
 
-The engine exists to **validate cases and profile solutions**, so its first
-obligation is correctness, not features. The mathematical models and methods are
-established, not exploratory:
+The engine exists to validate cases and profile solutions, so its first
+obligation is correctness, not features. The mathematical models and methods
+are established, not exploratory:
 
-- The formulation is fully derived in `docs/math-model.tex`.
+- The formulation is derived in `docs/math-model.tex` and stated in the
+  [specification](../spec/index.md).
 - Feasibility / correctness is checked, not assumed: see
   [`solve_feasibility_opf`](@ref) and the relaxed power-flow
   cross-check against OpenDSSDirect in the test suite.
-- The [bounds & feasibility](../bounds/index.md) series documents *why* a given
-  bound/objective combination is well-posed (or not), and
+- The [bounds & feasibility](../bounds/index.md) series documents why a given
+  combination of bounds and objective is well-posed or not, and
   [Verification methods & evidence](../validation.md) is the practical checklist.
 
 The expectation for a new formulation, constraint, or element is therefore:
 
-1. **It is mathematically established** — cite the model (the math-model
-   document, the spec, or the literature), don't invent physics in the solver.
-2. **It is validated against a known-good reference** — a power-flow comparison
-   against OpenDSSDirect, an analytic case, or an existing benchmark with a
-   known solution. A constraint that only "looks right" is not enough; the
-   feasibility/correctness of the model is the thing being benchmarked.
-   Prefer the **external** reference where one can express the case:
+1. **It is mathematically established.** Cite the model (the math-model
+   document, the spec, or the literature); do not invent physics in the solver.
+2. **It is checked against an independent reference:** a power-flow
+   comparison against OpenDSSDirect, an analytic case, or an existing
+   benchmark with a known solution. A constraint that only looks right is not
+   enough, because the correctness of the model is what is being benchmarked.
+   Prefer the external reference where one can express the case:
    agreement between the per-unit and SI builds of this engine is a useful
    supplement, but it cannot detect an error both builds share (see the
    review oracles in [Circuit equations and external comparisons](../verification/circuit_equations.md)).
 
 !!! warning "Not a model zoo"
-    It is **not in scope** to accumulate every state-of-the-art formulation here
-    so they can be compared through BMOPFTools. That is not what this engine is
-    for. The Task Force's role is to navigate towards a *workable, broad spec* —
-    a common, faithful representation that can serve as the **basis for your own
-    bespoke extensions and formulations**, which you build in your own code or
-    framework. If a piece of that work later becomes accepted practice, it can be
-    folded back in here (via the spec and the [migration path](versioning.md)).
-    Until then, the engine stays small and correct rather than broad.
+    Collecting every state-of-the-art formulation here, so that they can be
+    compared through BMOPFTools, is out of scope. The Task Force aims for a
+    broad, workable spec: a common representation that serves as the basis for
+    your own extensions and formulations, built in your own code or framework.
+    If a piece of that work becomes accepted practice, it can be folded back in
+    here through the spec and the [migration path](versioning.md). Until then,
+    the engine stays small.
 
 ## Modeling preferences
 
 New constraints should stay consistent with how the engine is built. A few
 preferences in particular:
 
-- **Current limits over power limits.** Branch and thermal ratings are already
-  current-based (`i_max`). For **device injections**, limits are still mostly
-  power-based (`p_max` / `q_max` / `s_max`), with the IBR current limit `i_max`
-  an optional add-on — so this is a *preferred direction*, not a description of
-  the whole engine. A current bound stays linear or quadratic in the rectangular
-  IVR variables and avoids bilinear power expressions, so **new injection
-  constraints should prefer a current form where practical**. (This mirrors the
-  Tier-3 note in the [style guide](style_guide.md).)
+- **Current limits over power limits.** Branch and thermal ratings are
+  already current-based (`i_max`). Device injection limits are still mostly
+  power-based (`p_max`, `q_max`, `s_max`), with the IBR current limit `i_max`
+  an optional addition, so this is a preferred direction, not a description
+  of the whole engine. A current bound stays linear or quadratic in the
+  rectangular IVR variables and avoids bilinear power expressions, so new
+  injection constraints should prefer a current form where practical. This
+  mirrors the Tier 3 note in the [style guide](style_guide.md).
 - **Impedance over admittance, for series elements.** Series elements (lines,
-  transformer windings) should retain **impedance** equations at their ideal
+  transformer windings) should keep impedance equations at their ideal
   limits, avoiding inversion of singular series impedance. The fixed-tap
   center-tap builder deliberately uses a coupled primitive-admittance stamp
   with nonzero leakage arms; its free-tap/zero-arm branch uses the T-model. Distinguish **lossless** (`R = 0`) from **zero impedance** (`Z = 0`):
@@ -79,19 +80,19 @@ preferences in particular:
   bounds tightens the feasible region and helps the solver. Where a defensible
   current bound exists (a conductor ampacity, a converter limit), prefer to state
   it on the current variable directly.
-- **Bounds are largely optional — do not infer one from another.** Many, if not
-  all, of the bounds in the data model are optional, and different formulations
-  activate different subsets (see [Optimal power flow](../opf.md)). So you
-  **cannot** assume that the presence of, say, a power bound lets you derive a
-  current bound: the case may carry one, both, or neither, by design. Stamp a
+- **Bounds are largely optional; do not infer one from another.** Most bounds
+  in the data model are optional, and different formulations activate
+  different subsets (see [Optimal power flow](../opf.md)). So you cannot
+  assume that the presence of, say, a power bound lets you derive a current
+  bound: the case may carry one, both, or neither, by design. Stamp a
   constraint only from data that is actually present; never synthesize a missing
   bound from an unrelated one.
 
 ### [Zero impedance: represent it as is, don't approximate it](@id zero-impedance)
 
 Represent a physically ideal branch by its exact zero impedance. The native
-engine retains branch currents and stamps voltage-equality or ideal-transformer
-rows; **it does not automatically merge buses**. Network transformations such as
+engine keeps branch currents and stamps voltage-equality or ideal-transformer
+rows; it does not merge buses automatically. Network transformations such as
 `fix_case` and `simplify_network` are separate operations with their own
 preservation requirements.
 
@@ -169,7 +170,7 @@ approximation serve different purposes:
 | Smoothing approximation | Changes the represented function; declare its scale, approximation error, and effect on the study | `smooth_norm`, smooth droop hinges |
 | Initialization | Selects a starting point; does not constrain the physical feasible set | `_magnitude_start` |
 
-The underscore-prefixed helpers below are **private implementation details**, not
+The underscore-prefixed helpers below are private implementation details, not
 a supported downstream API. They live principally in
 `ext/BMOPFOpfExt/data_utils.jl` and `load.jl`. Engine contributors should reuse
 and test them; downstream authors should use the public staged/coefficient APIs
@@ -200,14 +201,14 @@ structurally zero.
 At a zero cap, `_zero_components!` uses exact component equalities. The squared
 inequality would have a zero gradient at every feasible point. A single
 nontrivial component produces a scalar equality; several produce a vector
-equality, so callers must accept a **vector-valued dual**. Identically zero
+equality, so callers must accept a vector-valued dual. Identically zero
 polynomial components can be omitted; a JuMP parameter currently equal to zero
 is still symbolic. Do not infer structural simplifications from today's
 parameter values.
 
 `_limit_current_box!` adds the implied component bounds only when the cap applies
 to the supplied current variables themselves. If `I_total = I_series + Y_sh V`,
-then `|I_total| ≤ Imax` does **not** imply `|I_series| ≤ Imax`: the shunt current
+then `|I_total| ≤ Imax` does not imply `|I_series| ≤ Imax`: the shunt current
 can oppose the series current. `_terminal_vmax_to_ground` and
 `_line_shunt_row_bound` support a conservative shunt allowance when genuine
 voltage bounds exist. They do not supply missing physical limits. The zero-cap
@@ -243,7 +244,7 @@ zero voltage. A power cap cannot replace neutral ampacity.
 
 ### Angle windows and voltage-dependent loads
 
-`_angle_window` validates **static**, two-sided, finite windows strictly inside
+`_angle_window` validates static, two-sided, finite windows strictly inside
 `(-π/2, π/2)`. `_angle_window_constraints!` uses sine/cosine coefficients instead
 of tangent coefficients that diverge near those endpoints. An exact target uses
 one equality and a half-plane guard to exclude the antipodal solution. The
@@ -279,8 +280,8 @@ exists.
 
 The engine removes a dependent row under one rule only:
 
-> A hard constraint is omitted when rows already in the model **imply it
-> algebraically from static data**. Otherwise it stays.
+> A hard constraint is omitted when rows already in the model imply it
+> algebraically from static data. Otherwise it stays.
 
 Three consequences follow, and each is tested as a pair (the consistent case
 drops the row and solves; the conflicting or live case keeps it):
@@ -309,7 +310,7 @@ Where the rule is applied today:
 | `dc_converter_voltage_control` | the voltage references already recorded imply it. References form a graph over **electrical** DC nodes (terminals joined by zero-resistance conductors, or perfectly grounded, are one node), and only a spanning forest is independent: a second master on a port, a master across an ideal tie, and the third side of a triangle of ports (p−m, m−n, p−n) are all dependent. Terminals already fixed in the model (a perfect ground, equal voltage bounds) seed the graph, so a master that restates one is not stamped. A dependent reference that contradicts the others raises |
 | `dc_branch_voltage_drop` (ideal conductor) | both terminals are fixed at the same potential |
 
-**Ideal conductors need two separate checks.** An ideal conductor contributes
+Ideal conductors need two separate checks. An ideal conductor contributes
 a voltage relation ("its two ends are at one voltage") and a current that no
 impedance sets. These fail in different ways and are judged separately:
 
@@ -323,7 +324,7 @@ impedance sets. These fail in different ways and are judged separately:
 - *Is the current determined?* Only Kirchhoff's current law can fix it, and it
   does so exactly when the ideal conductors form a forest over the nodes. A
   loop leaves a circulating current free, and dropping a row does not cure
-  that, so loops are **rejected**, not reduced. On the DC side every perfectly
+  that, so loops are rejected, not reduced. On the DC side every perfectly
   grounded terminal is one node, because a ground supplies any current: a
   single ideal conductor between two grounds is a loop through the earth. A
   terminal pinned by equal voltage bounds supplies no current and is an
@@ -331,7 +332,7 @@ impedance sets. These fail in different ways and are judged separately:
   source terminals as the one node (see [zero impedance](@ref zero-impedance)):
   the neutral pole of a four-wire switch between two buses with grounded
   neutrals is a loop through the earth. That conductor is redundant rather
-  than wrong — both ends are at earth potential — so `fix_case` removes it, and
+  than wrong (both ends are at earth potential), so `fix_case` removes it, and
   the two `fix_case` passes that can create the pattern (low-impedance lines
   to switches, grounding shunts to perfect grounds) are followed by that
   cleanup.
@@ -366,7 +367,7 @@ things only the builder can see: an AC impedance replaced through a
 coefficient provider, and the winding wiring of ideal wye–delta transformers
 and regulators (static validation covers ideal `single_phase` units).
 
-Two known cases are **not** reduced, for different reasons.
+Two known cases are not reduced, for different reasons.
 
 - **Exact angle windows on all three phase pairs of a bus**
   (`va_diff_min == va_diff_max`). No reduction preserves the model: at nonzero voltage the three pairwise
@@ -442,79 +443,80 @@ attribute.
 
 ## Extending the engine without forking it
 
-The "not a model zoo" stance above is only tenable because the engine is
-extensible from *outside*: a downstream package can add devices, swap the
-objective, couple time steps, or pose an entirely different problem — reusing all
-the device physics, per-unit handling, and result extraction — without a new
-constraint landing in `ext/BMOPFOpfExt/`. Three seams, in increasing order of
+The engine can stay small because it is extensible from outside. A downstream
+package can add devices, swap the objective, couple time steps, or pose a
+different problem, reusing the device physics, per-unit handling, and result
+extraction, without a new constraint landing in `ext/BMOPFOpfExt/`. Three seams, in increasing order of
 reach (full detail under
 [extending the formulation](@ref extending-the-formulation)):
 
-- **`model_hook!(ctx)` / `solution_hook!(ctx, result)`** — add custom variables,
+- **`model_hook!(ctx)` and `solution_hook!(ctx, result)`**: add custom variables,
   constraints, or objective terms to a single solve, then read their solved
   values. A hook device stamps its current with `add_terminal_injection!` and may
   register its net injection as `result["custom_injection"]` so the power-balance
-  check in [`profile_solution`](@ref) stays honest. This is how a
-  battery, EV charger, or bespoke limit is added **without touching the JSON
-  spec**.
+  check in [`profile_solution`](@ref) accounts for it. This is how a
+  battery, EV charger, or custom limit is added without changing the JSON
+  spec.
 - **The staged API** ([`build_opf_model`](@ref) → [`optimize_opf!`](@ref) →
-  [`extract_result`](@ref), with [`generation_cost`](@ref) for the objective) —
-  unfuses build/solve/extract so several snapshots share one JuMP model. This is
-  what makes **inter-temporal** coupling (battery state of charge across a
+  [`extract_result`](@ref), with [`generation_cost`](@ref) for the objective)
+  separates build, solve, and extraction, so several snapshots share one JuMP
+  model. This makes inter-temporal coupling (battery state of charge across a
   horizon) expressible, which the single-shot [`solve_opf`](@ref) cannot do; see
   [the staged API](@ref staged-api).
-- **A different problem specification entirely.** Because `build_opf_model` adds
+- **A different problem specification.** Because `build_opf_model` adds
   operational limits only where the net *declares* them, a bounds-free net yields
   a pure physics model with free voltages; with `add_objective=false` and a
-  `model_hook!` objective this hosts **state estimation**, parameter estimation,
+  `model_hook!` objective this hosts state estimation, parameter estimation,
   and other model-fitting problems that are not dispatch optimization. See
   [Beyond OPF](@ref beyond-opf).
 
 Internally the same seam is the `build!` *recipe* (`build_opf!`, `build_pf!`,
 `build_feasibility!`): a fourth problem type is a fourth recipe over the
 invariant `_build_and_solve` pipeline. Promoting that recipe entry point to a
-public `build_custom_model` is the natural step **if** such a formulation
-graduates from a downstream experiment to accepted practice — the same "fold it
-back in via the spec" path the model-zoo warning describes. Until then, the
+public `build_custom_model` is the natural step if such a formulation
+graduates from a downstream experiment to accepted practice, following the
+same path through the spec as the model-zoo warning describes. Until then, the
 public hooks and staged API let you build it in your own package.
 
 ### Authoring a `model_hook!`
 
-A `model_hook!(ctx)` runs **after** the standard build (`_add_device_constraints!`
-has already stamped every element in the net and populated the KCL accumulators)
-and **before** [`enforce_kcl!`](@ref) turns those accumulators into constraints. Two
+A `model_hook!(ctx)` runs after the standard build (`_add_device_constraints!`
+has already stamped every element in the net and populated the KCL
+accumulators) and before [`enforce_kcl!`](@ref) turns those accumulators into
+constraints. Two
 conventions trip up first-time hook authors.
 
-**Hooks are additive.** A hook may add current with `add_terminal_injection!`, add
-variables and constraints, and set the objective. It **cannot replace** a
-constraint already stamped for a network element — by the time the hook runs, that
-element's Ohm's-law/KCL contribution is already in the model. There are therefore
+**Hooks are additive.** A hook may add current with `add_terminal_injection!`,
+add variables and constraints, and set the objective. It cannot replace a
+constraint already stamped for a network element: by the time the hook runs,
+that element's Ohm's-law and KCL contribution is already in the model. There are therefore
 two ways to make an element's parameter a decision variable:
 
-- **Native free variable — preferred where it exists.** Some element parameters are
+- **Native free variable, preferred where it exists.** Some element parameters are
   already exposed as optional free variables when the case declares bounds. A
-  transformer **tap** is the worked example: set `tap_min`/`tap_max` on the
+  transformer tap is the worked example: set `tap_min`/`tap_max` on the
   transformer, retrieve the effective from→to ratio with
   `opf_object(ctx, opf_transformer_tap_key(tid))`, and let the engine thread it
   through the per-unit-correct,
-  base-referred winding constraints. The hook just *reads* (and, across a staged
-  multi-snapshot build, *couples*) the handle — the engine keeps ownership of
-  per-unit, limits, and native loss/flow bookkeeping.
+  base-referred winding constraints. The hook only reads (and, across a staged
+  multi-snapshot build, couples) the handle; the engine keeps ownership of
+  per-unit scaling, limits, and native loss and flow bookkeeping.
 
 - **Use a coefficient provider, or omit-and-re-stamp when no native location
   exists.** Native scalar line `R_series`/`X_series` matrix entries can be
   supplied by typed coefficient providers without replacing the branch. If the
   quantity has no provider-aware native location (for example a line's length),
-  **omit that element from the net** and re-stamp its constraint in the hook with
+  omit that element from the net and re-stamp its constraint in the hook with
   your own variable, injecting its current into the KCL accumulators. The caveats
-  are the flip side of the above: for that element *you* now own the per-unit
-  scaling (`opf_bases(ctx)`), any current/power limit, and native loss/flow bookkeeping —
-  none of it is applied for an element the engine never saw.
+  are the reverse of the above: for that element you now own the per-unit
+  scaling (`opf_bases(ctx)`), any current or power limit, and the loss and
+  flow bookkeeping. None of it is applied for an element the engine never
+  saw.
 
 **Terminal injections are positive _into_ the terminal.** `enforce_kcl!` sets
 the sum at each `(bus, terminal)` to zero. So a series element from
 bus `f` to bus `g` carrying current `I = cr + j·ci` in the `f → g` direction
-**subtracts** at its from-terminal (current leaves `f`) and **adds** at its
+subtracts at its from-terminal (current leaves `f`) and adds at its
 to-terminal (current enters `g`):
 
 ```julia
@@ -543,22 +545,22 @@ be scaled by the matching `opf_bases(ctx)` base.
     leaving BMOPFTools focused on the data model, conversion, analysis, and
     profiling. To keep that option open:
 
-    - Keep the engine behind the existing extension boundary — it lives in
+    - Keep the engine behind the existing extension boundary: it lives in
       `ext/BMOPFOpfExt/`, with JuMP as the activation dependency and Ipopt as
       the optional default-solver dependency (see the `[weakdeps]` /
       `[extensions]` blocks in `Project.toml`).
-    - **Do not couple core analysis to the engine.** Parsing, validation,
+    - Do not couple core analysis to the engine. Parsing, validation,
       analysis, reporting, conversion, and augmentation must all work without
       JuMP loaded. Anything that needs the solver belongs in the extension,
       not in `src/`.
 
 ## See also
 
-- [Optimal power flow](../opf.md) — running the engine and the formulation.
-- [Parameterized and differentiable extensions](../differentiable_extensions.md) —
+- [Optimal power flow](../opf.md): running the engine, and the formulation.
+- [Parameterized and differentiable extensions](../differentiable_extensions.md):
   the stable downstream-extension contract, scientific scope, native coverage,
   and known limitations.
-- [OPF result dictionary](../results.md) — the result-dict shape (part of the
-  public API; see [Versioning](versioning.md)).
+- [OPF result dictionary](../results.md): the result-dict shape, which is
+  part of the public API (see [Versioning](versioning.md)).
 - [Verification methods & evidence](../validation.md) and
-  [Bounds & feasibility](../bounds/index.md) — the correctness machinery.
+  [Bounds & feasibility](../bounds/index.md): how correctness is checked.

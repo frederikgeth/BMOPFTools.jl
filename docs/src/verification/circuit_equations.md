@@ -1,7 +1,8 @@
 # Circuit equations and external comparisons
 
-This page holds the evidence that the network physics is implemented as
-intended: node voltages compared with OpenDSS on small fixtures that each
+This page is for readers who want to check that the network physics is
+implemented as intended, and for developers who want to reuse the comparison
+decks. It holds the evidence: node voltages compared with OpenDSS on small fixtures that each
 isolate one modeling concern, primitive and system admittance matrices
 compared term by term, and the conventions the comparison aligns. How these
 comparisons were designed, and what agreement can and cannot show, is on
@@ -68,13 +69,13 @@ re-solves with `solve_pf`; it checks a solution rather than the component
 models.
 
 The same network is then solved in OpenDSS through OpenDSSDirect.jl, and the
-complex node voltages are compared one-to-one. OpenDSS is solved *live* at test
-time — there are no stored golden voltages; the version-controlled `.dss` files
+complex node voltages are compared one-to-one. OpenDSS is solved live at test
+time, so there are no stored reference voltages; the version-controlled `.dss` files
 define the baseline for a given repository revision (see [Voltage source as current slack](../opf.md#source-slack)
 for how the source/slack convention is matched).
 
-On the BMOPF side the optimizer is **Ipopt at its defaults** — `tol = 1e-8`,
-`max_iter = 3000`, the MUMPS linear solver — with output silenced. The one
+On the BMOPF side the optimizer is Ipopt at its defaults (`tol = 1e-8`,
+`max_iter = 3000`, the MUMPS linear solver), with output silenced. The one
 change is in the feasibility variant, which sets `acceptable_iter = 0`, so
 Ipopt cannot stop early at an "acceptable" iterate and report
 `ALMOST_LOCALLY_SOLVED`, and `acceptable_tol = 1e-8` (issue #556). That
@@ -234,7 +235,7 @@ concern, so a failure points straight at the responsible component:
 | `pf_zip_1ph`, `pf_zip_3ph`, `pf_zip_delta`, `pf_exp_1ph`, `pf_delta_load` | voltage-dependent load models — ZIP (distinct P/Q fractions), exponential (γ), and delta (line-to-line) connection |
 | `pf_1ph_xfmr`, `pf_yd_xfmr`, `pf_dy_xfmr` | transformer windings/vector groups: YY, Yd, Dy (the split-phase decks are listed below; `pf_center_tap_xfmr` is used by the round-trip harness only) |
 | `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap` | a Dy unit whose **only earth path is its internal neutral impedance** (`rneut`/`xneut` → `r_neutral_to`/`x_neutral_to`, 2 + j1 Ω, with no external grounding reactor), and a Dy unit at a **fixed off-nominal tap** (`taps=` → `tap`). The first is also the oracle for the profiler: OpenDSS solves it, so `analyze` must not report its low-voltage island as unreferenced |
-| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own rating otherwise). The importer follows OpenDSS: the imported primitive admittance agrees with the OpenDSS one to 1e-6 relative, and the node voltages agree within 2 V or 3e-3 relative (`test/powerio_numerical_tests.jl`) |
+| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own rating otherwise). The importer follows OpenDSS: the imported primitive admittance agrees with the OpenDSS one to 1e-6 relative, and the node voltages within 0.7 mV, at the default tolerances; the other reading fails both comparisons (`test/powerio_numerical_tests.jl`, record [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base)) |
 | `pf_combined_3ph_split` | **source-bus angle offset**: one MV source feeding a 3-phase Dy *and* a split-phase center-tap transformer, solved both at the baseline angle and at a non-zero (+17°) source angle (see [Source-angle convention](#Source-angle-convention) below) |
 | `pf_3wdg_nwinding`, `pf_3wdg_nwinding_unbalanced`, `pf_4wdg_nwinding` | **general n-winding** transformer (all-wye), 3- and 4-winding, against OpenDSS's own multi-winding solve — exact ZB leakage (all pairwise reactances, no star approximation), balanced and unbalanced loading, SI and per-unit |
 | `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd` | **n-winding with a DELTA winding** (`Dyn`/`Dyyn`, delta primary): winding count (3/4), neutral grounding (solid vs 0.5 Ω-shunt MV neutral), unbalanced loading, the `solve_pf`/feasibility-OPF paths, and per-unit. The delta coil is line-to-line (`delta_roll = -1` matches OpenDSS's 30° rotation; `r_winding`/`x_sc` on the delta coil base `n_ph·V_LL²/S`) |
@@ -246,7 +247,7 @@ concern, so a failure points straight at the responsible component:
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
 | `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
 | `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance (#555, #557) |
-| `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, validated against OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
+| `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, compared with OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
 | `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
 
 † These decks live in
@@ -272,48 +273,48 @@ and its reading of inverter constraints against an independent linear program
 shows zero is feasible, not that it is forced.
 
 Single-phase, `FOUR_LEG` per-phase, and `FOUR_LEG` `AVERAGE`-reference **smart-IBR
-droop** are additionally validated against OpenDSS `InvControl` (deadband, slope,
+droop** are also compared with OpenDSS `InvControl` (deadband, slope,
 and saturation regimes) in `test/powerflow_comparison_tests.jl`.
 
 **Each case must produce a meaningful voltage difference between its buses.** If
-every terminal sat at ≈ 1 pu there would be nothing for a model error to
+every terminal sat at about 1 pu there would be nothing for a model error to
 perturb and agreement would be trivial, so each fixture is loaded to create a
-real change: the line and load cases sag 5–11 % under load, and the
-transformers' magnitudes fall a further 2–3.5 % beyond the turns ratio (the autotransformer is
-loaded to ≈ 82 % of rating for exactly this reason — at light load it would only
-exercise the fixed tap, not the series impedance). A dedicated **load-scaling
-sweep** solves `pf_3ph_line` at ×0.5 / ×1.0 / ×1.5 and asserts that agreement
-holds as the operating point moves and that the most heavily loaded phase sags
-further at each step. At those three points phase 3 sits 5.0 %, 11.0 % and
-19.4 % below nominal, with a worst node error of 0.02, 0.05 and 0.11 V.
+real change. The loading of each kind of deck is given under [Build each
+fixture against a named wrong answer](design.md#Build-each-fixture-against-a-named-wrong-answer);
+the multi-winding transformer decks are the lightly loaded exception. The
+autotransformer is loaded to about 82 % of its rating for this reason: at light
+load it would exercise only the fixed tap, not the series impedance. A
+load-scaling sweep solves `pf_3ph_line` at ×0.5, ×1.0 and ×1.5, and asserts
+at each point that every node agrees with OpenDSS within the default
+tolerances and that the most heavily loaded phase sags further than at the
+previous point. According to the test's own notes, phase 3 then sits 5.0 %,
+11.0 % and 19.4 % below nominal.
 
-The sweep stops at ×1.5 by choice. In a check made for this page (not part of
-the suite), OpenDSS stopped converging between ×1.6 and ×1.7, and BMOPF's
-feasibility solve was inconsistent between ×1.7 and ×2.0: it converged at
-×1.7 and ×1.9 and hit its iteration limit at ×1.8 and ×2.0. A solver failing
-to converge is not evidence of the loadability limit, so where that limit lies
-on this deck is not established. On a simple fold, two power-flow solutions
-exist below the limit loading, a high-voltage and a low-voltage one; they
-merge at the limit, and beyond it there is none.
+The sweep stops at ×1.5 by choice: OpenDSS stops converging on this deck
+between ×1.6 and ×1.7. A solver failing to converge is not evidence of the
+loadability limit, so where that limit lies on this deck is not established.
+On a simple fold, two power-flow solutions exist below the limit loading, a
+high-voltage and a low-voltage one; they merge at the limit, and beyond it
+there is none.
 
 ## Source-angle convention
 
 Every other fixture pins the slack reference at `New Circuit … angle=0`, so a
-mistake in the **source-angle convention** — BMOPF's `voltage_source.v_angle` is
-in **radians**, OpenDSS's `angle` in **degrees** — would never surface. The
+mistake in the source-angle convention would never surface: BMOPF's
+`voltage_source.v_angle` is in radians, OpenDSS's `angle` in degrees. The
 `pf_combined_3ph_split` case closes that gap. It is one MV source feeding two
 branches at once: a three-phase `delta_wye` (the 30° vector-group shift) and a
 split-phase `center_tap` (the leg-polarity model). It is solved twice:
 
 - **baseline** (`angle=0`) confirms the *combined* model is correct, isolating any
   model error from a convention error;
-- **offset** rotates the slack reference by **+17°** — a non-30°-multiple, so a
+- **offset** rotates the slack reference by +17°, not a multiple of 30°, so a
   wrong unit or a flipped sign would show as a tens-of-percent mismatch, not a
   small one. The OpenDSS reference is re-angled in place (`Edit Vsource.source
   angle=17; Solve`) and BMOPF's `v_angle` is shifted by the same amount in radians.
 
 Because a single-source, generator-free network has the source as its only angle
-anchor, the offset must **rigidly rotate the whole solution** — every transformer
+anchor, the offset must rotate the whole solution rigidly; every transformer
 phase shift is relative and survives the rotation. The feasibility solve
 converging from the offset also exercises the angle-aware voltage initialization.
 A companion analysis test asserts the corollary: **vector-group tagging**
@@ -323,7 +324,7 @@ ratios) read no angle, so both are byte-identical with and without the offset.
 ## Split-phase transformer depth
 
 The split-phase (`center_tap`) transformer gets extra scrutiny because its two
-LV half-windings are tightly coupled on a shared core — a per-leg *decoupled*
+LV half-windings are tightly coupled on a shared core. A per-leg decoupled
 drop omits that coupling and silently spreads the legs apart under load. The OPF
 therefore imposes the OpenDSS-consistent 5×5 primitive admittance (see the
 [OPF reference](../opf.md) and [Transformer primitive admittance](../spec/transformer-admittance.md)),
@@ -337,9 +338,8 @@ and a family of fixtures pins it down rather than a single light-load case:
   (`pf_center_tap_240` / `_singleleg_pn` / `_oneleg_extreme`): the 240 V load
   exercises the series-aiding winding polarity with zero center-tap current;
   the unbalanced loads drive the legs apart and check the split against OpenDSS.
-  Node voltages are asserted at **atol 0.3 V / rtol 3e-3** (the general default
-  is rtol 1e-3; `pf_center_tap_loaded` uses 0.5 V / 2e-3) and total losses
-  within **3 %**.
+  Node voltages are asserted at the default tolerances, 0.01 V and 2e-4, and
+  total losses within 3 %.
 - **OPF ↔ Ybus agreement** (`center_tap OPF and Ybus models agree`): the OPF
   builder and the Ybus exporter implement the device independently, so a test
   asserts the center-tap KCL closes on the `_yprim_center_tap` admittance, so
@@ -347,29 +347,33 @@ and a family of fixtures pins it down rather than a single light-load case:
 - **Continuous tap optimization under drop + unbalance** (*optimized tap vs
   OpenDSS (center_tap)*): a free HV tap on `pf_center_tap_loaded` (5 km feeder,
   heavy unequal legs) is optimized, then OpenDSS is solved with that tap set on
-  winding 1. Node voltages are asserted at **atol 0.5 V** (observed ≈ 0.25 V)
-  and **total losses at rtol 0.08** (observed ≈ 5 %)
-  (the core loss matches OpenDSS exactly on the boosted LV; the residual is a
-  documented `center_tap` leakage deviation at this extreme
-  boost point, see [transformer models](../transformer_models.md)), and a wide-band
-  internal-exactness check confirms the free degree-2 T-model reproduces the
-  fixed-`Yprim` re-solve at ``t^\star`` (asserted at **atol 1e-3 V**) — so
-  promoting the ratio to a variable adds no modeling error.
+  winding 1. Node voltages are asserted at the default tolerances (they
+  agree within 1.3 mV) and total losses within 8 %. The test records the
+  loss residual as about 5 % of the copper loss, a `center_tap` leakage
+  deviation that appears at this extreme boost point (see [transformer
+  models](../transformer_models.md)); the fixed-tap `center_tap` loss
+  comparisons hold within 3 %. A wide-band check re-solves with the tap fixed
+  at ``t^\star`` and asserts that the free degree-2 T-model gives the same
+  voltages within 1e-3 V, so promoting the ratio to a variable adds no
+  modeling error at that tolerance.
 - **Exact tap² referral for Yd/Dy** (*optimized tap vs OpenDSS (delta_wye Dy)*,
   and *Yd/Dy fixed tap across the schema band*): the coupled delta-arm leakage
   carries the exact ``tap²`` referral (matching OpenDSS's winding-1
   self-impedance scaling — verified directly against OpenDSS's short-circuit
   `Yprim`), applied identically in the OPF and the `Yprim` export. Validated at
   the ±10 % schema band edges at 4 fixed taps for both Yd and Dy against
-  OpenDSS's turns-scaled `Yprim`, plus the Dy optimized free tap — asserted at
-  atol 0.5 V / rtol 3e-3 (observed ≈ 0.3 V) at *every* tap, not just nominal.
+  OpenDSS's turns-scaled `Yprim`, plus the Dy optimized free tap, asserted at
+  the default tolerances at every tap, not only nominal. The largest error,
+  0.032 V (5e-6 relative), is at the 11 kV source bus, where the hand-built
+  networks omit OpenDSS's micro-ohm source impedance (see [Known
+  discrepancies](coverage.md#Known-discrepancies)).
 
 ## Parse-path and primitive-admittance gates
 
 Two further testsets validate the transformer modeling beyond the hand-built
 fixtures above:
 
-- **`from_dss` transformer fidelity** (`single_phase`/`wye_delta`/`delta_wye`):
+- **`from_dss` transformer import** (`single_phase`/`wye_delta`/`delta_wye`):
   the vector-group cases above are built as hand-authored BMOPF nets; this set
   runs the *parse* path (`from_dss` of the same `.dss`) through `solve_pf` and
   compares to OpenDSS, matching voltages and total losses. It guards the
@@ -430,18 +434,17 @@ whole-network ``\mathbf{Y}`` built by [`ybus_passive`](@ref) /
   loads would not isolate the passive network.
 - **Linearized `Ybus` power-flow residual** (`test/ybus_linearized_tests.jl`):
   at OpenDSS's converged voltage ``\mathbf{v}_0``, the fixed-point relation
-  ``\mathbf{Y}\,\mathbf{v}_0 = \mathbf{i}_{\text{comp}}(\mathbf{v}_0)`` must hold
-  — i.e. the net current is ``\approx 0`` at every non-source node. This is
-  asserted for **both** fold modes (`:constant_z` and `:all`) across the
+  ``\mathbf{Y}\,\mathbf{v}_0 = \mathbf{i}_{\text{comp}}(\mathbf{v}_0)`` must hold,
+  so the net current is ``\approx 0`` at every non-source node. This is
+  asserted for both fold modes (`:constant_z` and `:all`) across the
   `pf_comparison` ZIP (single-phase and delta), exponential, and constant-power
-  decks, and
-  is the strongest single check: it exercises the passive assembly *and* the
-  load folding together against an independent OpenDSS power flow, with the load
-  model's constant-Z / constant-I / constant-P split reconstructed exactly. One
+  decks. It exercises the passive assembly and the load folding together
+  against an independent OpenDSS power flow, with the load model's
+  constant-Z / constant-I / constant-P split reconstructed from the load data. One
   deck, `pf_zip_3ph`, is excluded because of a line-import quirk, not for any
   Ybus reason.
 
-The `Ybus` gates run without JuMP — they need only OpenDSSDirect.jl — so they
+The `Ybus` gates run without JuMP, needing only OpenDSSDirect.jl, so they
 execute on any CI job that has the OpenDSS reference available, independently of
 the solver stack.
 
