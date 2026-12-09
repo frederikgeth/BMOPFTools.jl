@@ -6,18 +6,18 @@
 #
 # - Balanced: equal phase-to-neutral loads leave the neutral without current,
 #   so each phase has the single-phase two-bus price (closed form).
-# - D1: on a four-wire feeder, load added on an unloaded phase cancels part of
+# - Case 1: on a four-wire feeder, load added on an unloaded phase cancels part of
 #   the neutral current, so its marginal loss is negative although no power
 #   flows backwards. Exact derivative of the losses (closed form), away from
 #   and near the loadability limit, where it alone makes the price negative.
-# - D2: a neutral current rating that binds makes the price on that phase
+# - Case 2: a neutral current rating that binds makes the price on that phase
 #   negative. Exact derivative of the optimal cost and its zero crossing
 #   (closed form).
-# - D3: mutual reactance raises the voltage of another phase. The no-limit
+# - Case 3: mutual reactance raises the voltage of another phase. The no-limit
 #   voltages are a closed form; the prices under a binding overvoltage are
 #   the duals of explicit power rows in an independent JuMP model.
-# - D4: a shift of the floating neutral raises the phase-to-neutral voltage of
-#   the light phase. Same evidence as D3.
+# - Case 4: a shift of the floating neutral raises the phase-to-neutral voltage of
+#   the light phase. Same evidence as Case 3.
 #
 # All cases share one feeder: an ideal three-phase source with an earthed
 # neutral, one four-conductor line, and a load bus whose neutral floats
@@ -38,7 +38,7 @@ const _MECH_A2 = cis(-2π / 3)     # phase-b rotation
 # solver setting gives 1e-6 relative on the two-bus closed form in
 # marginal_price_tests.jl; the cases here agree to about 1e-10.
 const MECH_PRICE_RTOL = 1e-6
-# D1 near the loadability limit: the price carries the factor 1/(1 − κ) = 1000,
+# Case 1 near the loadability limit: the price carries the factor 1/(1 − κ) = 1000,
 # which amplifies the solver's error by the same factor. Measured 1.1e-5 on
 # Julia 1.10 (CI, December 2026) and 1e-9 on Julia 1.12; this is a margin of 9
 # over the worst measured.
@@ -204,7 +204,7 @@ end
         end
     end
 
-    @testset "D1: negative marginal loss on the light phase" begin
+    @testset "Case 1: negative marginal loss on the light phase" begin
         r, rn, p = 0.1, 0.1, 10_000.0
         # Phase a loop: U = V − (r + rn) I with I = p/U, all real.
         u = (_MECH_V + sqrt(_MECH_V^2 - 4(r + rn) * p)) / 2
@@ -262,7 +262,7 @@ end
         @test _mech_probe(report, "b2:b-n").active_price ≈ price_bn rtol=MECH_NOSE_PRICE_RTOL
     end
 
-    @testset "D2: a binding neutral rating makes the light-phase price negative" begin
+    @testset "Case 2: a binding neutral rating makes the light-phase price negative" begin
         r, rn, p, i_max, cg = 0.1, 0.1, 10_000.0, 30.0, 1.20
         # The generator on a-n is dispatched only to hold the neutral current
         # at its rating, so the phase-a line current is i_max.
@@ -275,7 +275,7 @@ end
                    cg * (u - r * i_max) * β
         @test price_bn < 0
         # With the dispatch held, the a-n withdrawal is constant power and
-        # the loss part is that of D1 at the current i_max.
+        # the loss part is that of Case 1 at the current i_max.
         κ = i_max * (r + rn) / u
         loss_bn = _MECH_COST * 2i_max * rn * β / (1 - κ)
 
@@ -304,7 +304,7 @@ end
         @test _mech_probe(report, "b2:b-n").active_price ≈ 0.0 atol=MECH_PRICE_ATOL
     end
 
-    @testset "D3: mutual reactance couples a limit on one phase to the others" begin
+    @testset "Case 3: mutual reactance couples a limit on one phase to the others" begin
         r, xs, xm, p = 0.1, 0.3, 0.15, 20_000.0
         zs, zm = r + xs * im, xm * im
         # Closed form without a limit: only phase a carries current, so the
@@ -349,7 +349,7 @@ end
         @test real(a.components[:voltage]) > 0
     end
 
-    @testset "D4: neutral shift couples the light phase to the heavy one" begin
+    @testset "Case 4: neutral shift couples the light phase to the heavy one" begin
         r, rn, p = 0.1, 0.1, 20_000.0
         # Closed form without a limit: the neutral rises to rn I.
         u = (_MECH_V + sqrt(_MECH_V^2 - 4(r + rn) * p)) / 2
