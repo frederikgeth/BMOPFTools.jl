@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "83fc390ca44411f842d713090ad65f5ab8ec565a4e754c66f70e7c14c6b493b0"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "1e6709d1f60710aa8e9d156fe203ec01f4177efe5cf2e2d9d589f533fc2d1952"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -810,7 +810,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DOM",
         catalogue_section="DOM",
         section_title="domain plausibility",
-        meaning="A `generator` sits on an LV bus (≤ 1 kV). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
+        meaning="A `generator` sits on an LV bus (below 1 kV per conductor). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

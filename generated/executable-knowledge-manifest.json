@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "bed4fb823dc45fbe14c0d7f3a6da4b9bf58eb6215762aa6651b91eafc4c36fac",
+  "corpus_sha256": "d7ef8d3c1dd6fc5a0b75c61dd3136630889a1b615abd3db192e015e7f518aeb7",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "83fc390ca44411f842d713090ad65f5ab8ec565a4e754c66f70e7c14c6b493b0"
+      "sha256": "1e6709d1f60710aa8e9d156fe203ec01f4177efe5cf2e2d9d589f533fc2d1952"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "e6ce007604d157d04cc2b0b8493e3833bfb883e9050feb675f3dd370ff5d1b42"
+      "sha256": "48685f8211f6102ce9228f2336a70ece77b0e4bc56aba0ad7d2c6898983f3e38"
     },
     {
       "path": "knowledge/executable.toml",
@@ -478,7 +478,7 @@
     },
     {
       "path": "src/analysis/feeder_reach.jl",
-      "sha256": "891d3db0db96720773c9c5aea6b8a8701f6b375f264ad0c0bec381524def19c8"
+      "sha256": "d9acdc5af02dd9c585596307b89528610a26ddb50cab588eda0d03d0cc67ca1e"
     },
     {
       "path": "src/analysis/finding_interpretation.jl",
@@ -498,7 +498,7 @@
     },
     {
       "path": "src/analysis/provenance/interpretation.jl",
-      "sha256": "1088dec05f1b200f7f2073ae43ed5ac9cf708fe3c60d5e2a3284d8584586a889"
+      "sha256": "8321c9bb6d5e45980322541fcfa19e40b5df9d2ef478be290d0c8b785e4eabe5"
     },
     {
       "path": "src/analysis/provenance/linecodes.jl",
@@ -506,7 +506,7 @@
     },
     {
       "path": "src/analysis/provenance/wires_grounding.jl",
-      "sha256": "37a24e632f05a702759763fdd1083f4c37ff2c0d9932b7c292e40d7c14bcba77"
+      "sha256": "3cb357362854a92df2c150913001240aadaa1c272bd0572f40c968de421a82bd"
     },
     {
       "path": "src/analysis/provenance.jl",
@@ -554,7 +554,7 @@
     },
     {
       "path": "src/analysis/voltage_levels.jl",
-      "sha256": "4d9bdab706b527ca1e0fd983d23f978bdaefc5c4bc2df10612e7d7f8a158aeb2"
+      "sha256": "42eb043e4dc3cb52f16457b2c9365d32cbd87c182a905feded0997025a831329"
     },
     {
       "path": "src/analysis/winding_limit_coverage.jl",
@@ -566,7 +566,7 @@
     },
     {
       "path": "src/augmentation/der_placement.jl",
-      "sha256": "4e70b71a6b9f6edf5998f0d59b17bbd5cdb237b4e2042a1b14360ab2a75f135d"
+      "sha256": "feae629b95bd796b80b37a3e04c283c755266db2890db9685825c8aa852a3570"
     },
     {
       "path": "src/augmentation/fix.jl",
@@ -594,7 +594,7 @@
     },
     {
       "path": "src/augmentation/voltage_bounds.jl",
-      "sha256": "63a1a81070830ddd1fa252d6f9f60780c0e2f43ff0b81e0843f4257f4013ebae"
+      "sha256": "73e8731cb0212c53bbf19b0878a94ba4dffeeb596178e3f5f54f05cae3bf986a"
     },
     {
       "path": "src/execution/interface.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "5adbb0895d1d732a60868dcbdad329178b753c75580ec4dee1c89cd531a92164"
+      "sha256": "04542957542ecff03463ca6c8f85b988ab5e78bbb65e8fecf93c987940c9a990"
     },
     {
       "path": "src/report/formatting.jl",
@@ -726,7 +726,7 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "c6e390d8e564b36d9a49b293ccf3b962fff1a1199e666837bc431d1c3ffefcaf"
+      "sha256": "89c0e84cb0ecac8fde5254137c8a36bbcb5e12968511c128fb4c4e799a3baf71"
     },
     {
       "path": "src/validation/ideal_topology.jl",

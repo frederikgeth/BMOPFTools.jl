@@ -204,11 +204,11 @@ Applied to all non-source buses. Percentage windows follow EN 50160:2010.
 
 | Bound | Level | Default (pu of `v_declared`) | Standard |
 |---|---|---|---|
-| `vpn_min`/`vpn_max` | LV (≤ 1 kV) | 0.90 / 1.10 | EN 50160:2010 §3.5/§3.6, 95 %-of-week ±10 % |
+| `vpn_min`/`vpn_max` | LV (< 1 kV) | 0.90 / 1.10 | EN 50160:2010 §3.5/§3.6, 95 %-of-week ±10 % |
 | `vpn_min`/`vpn_max` | MV (1–35 kV) | 0.94 / 1.06 | DSO planning practice ±6 %, budgets for LV voltage drop |
 | `vpp_min`/`vpp_max` | LV | 0.90 / 1.10 | EN 50160:2010 §3.5, same ±10 % band |
 | `vpp_min`/`vpp_max` | MV | 0.94 / 1.06 | Same ±6 % band as `vpn` |
-| `vpp_min`/`vpp_max` | HV (> 35 kV) | 0.95 / 1.05 | Transmission planning ±5 % |
+| `vpp_min`/`vpp_max` | HV (≥ 35 kV) | 0.95 / 1.05 | Transmission planning ±5 % |
 | `vuf_max` | Three-phase | 0.02 (dimensionless) | Instantaneous study limit on negative/positive sequence magnitude, not time-aggregated standards compliance |
 
 Which bounds a bus receives depends on its terminals. A phase terminal is one
