@@ -148,6 +148,23 @@
 # tolerance-only inference boundary PSK-000013. method = :verified is an exact
 # rational reference path for small models (rigor = :verified). No PSK claim,
 # contract or JSON adapter.
+# Scenario edits (apply_scenario / preview_scenario / SourceVoltageEdit, issues
+# #135/#418) are opt-in physical study changes recorded in a manifest; source
+# terminal roles follow the resolved conventions (PSK-000002) and reference
+# entries are never edited. SCENARIO Findings are defined in docs/src/findings.md.
+# No PSK preservation claim, contract or JSON adapter.
+# LoadLawEdit (#416) resolves each sub-load's reference voltage explicitly and
+# runs the existing load_voltage_base_consistency contract (PSK-000004) on the
+# edited loads; it adds no contract of its own. mix_zip is exact ZIP aggregation.
+# DeltaLoadEdit (#415) changes a load connection (PSK-000007: not an equivalence);
+# terminal roles and permutation follow PSK-000002/PSK-000012; no new contract.
+# GroundingEdit (#417) adds neutral-to-earth paths on role-resolved neutrals
+# (PSK-000002); it claims no Kron precondition (PSK-000008); no new contract.
+# ServicePhaseEdit (#414) keeps the principal submatrix of retained service
+# conductors, which is not Kron reduction (PSK-000008); terminal relabeling is an
+# explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
+# Load-law presets (data/load_law_presets.toml) are literature data with page-level
+# provenance (Bokhari et al. 2014); no PSK claim or contract.
 schema_version = "0.6.0"
 
 [[contract]]

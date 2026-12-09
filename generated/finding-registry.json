@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "f7e8a26b07d3c5404bed5d429a88e878bcad512f0341beb6ef2bd4dcfce4fd58"
+    "sha256": "2633a1fb76356bd59ba5dd338db5b67db1ef7acd96e060bdd4e829ae8a1dc414"
   },
-  "finding_count": 422,
+  "finding_count": 429,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3099,6 +3099,76 @@
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
       "meaning": "Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SCENARIO.EXCLUDED",
+      "severity": "INFO",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.EMPTY_SELECTION",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.SOURCE_REFERENCE_CHANGED",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SCENARIO.LOAD_REFERENCE_MISMATCH",
+      "severity": "ERROR",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.LOAD_REFERENCE_UNCHECKED",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SCENARIO.GROUNDING_PARALLEL_PATH",
+      "severity": "INFO",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`GroundingEdit`](@ref) with `policy = :add` placed a neutral-to-earth shunt where an earth path already exists (an authored shunt touching the neutral, or transformer-internal neutral grounding). Both are kept: parallel earth paths are legitimate, and equal impedances do not make them duplicates. Evidence: the new `shunt`, `existing_shunts`, and `transformer_internal_grounding`.",
       "contract_id": null,
       "knowledge_ids": []
     },

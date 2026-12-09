@@ -4093,6 +4093,10 @@ export add_ibrs, IBRRecipe, default_ibr_recipe
 export add_statcom!
 export TransformationManifest, TransformEntry, manifest_to_dict, render_manifest
 export CaseScenario, materialize_scenario, run_case_sweep, write_case_log
+export ScenarioEdit, ScenarioPreview, SourceVoltageEdit, apply_scenario, preview_scenario
+export LoadLawEdit, mix_zip, DeltaLoadEdit, GroundingEdit, ServicePhaseEdit
+export load_law_preset, load_law_presets
+export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines
 export remove_open_switches, collapse_closed_switches

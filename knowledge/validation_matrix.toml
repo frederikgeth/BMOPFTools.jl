@@ -306,7 +306,7 @@ component = "Load: constant power, ZIP, exponential; wye and delta"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "Constant power, constant impedance and constant current on a resistive feeder. The exponential model with a non-integer exponent and the delta connection have no closed-form case; the OpenDSS comparison carries those."
+note = "Constant power, constant impedance and constant current on a resistive feeder. ZIP and exponential laws, including a non-integer exponent, on WYE, DELTA, phase-to-phase and phase-to-neutral loads on a stiff source bus, where every coil voltage is set by the source phasors and each law has a closed form."
 
 [[row.evidence.check]]
 test = "test/two_bus_feasibility_tests.jl"
@@ -336,6 +336,16 @@ testsets = [
 observable = "load-bus voltage magnitude and delivered power"
 unit = "V, W"
 threshold = "0.01 V absolute; 1e-4 relative on power"
+
+[[row.evidence.check]]
+test = "test/load_law_edit_opf_tests.jl"
+testsets = ["LoadLawEdit solved load response"]
+observable = "active and reactive power of every sub-load against p_nom·law(|V_coil|/v_nom), with coil voltages computed from the source phasors (factors 0.9, 1.0, 1.1 and an unbalanced target; ZIP and exponential with γ = 1.4, 2.6)"
+unit = "W, var"
+threshold = "1e-8 relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
