@@ -223,57 +223,67 @@ def fig_cross_phase() -> Svg:
 
 
 def fig_feeder() -> Svg:
-    g = Svg(760, 330, "The test feeder",
-            "An ideal 230 V three-phase source with an earthed neutral feeds "
-            "one four-conductor line, resistance r on each phase and r_n on "
-            "the neutral, to a load bus whose neutral floats. A load sits "
-            "between phase a and neutral. Prices are read at four ports of "
-            "the load bus: a-n, b-n, c-n and b-earth. Each case adds one "
-            "thing: a neutral rating and a generator, mutual reactance with "
-            "an earthed neutral, or a voltage limit with PV.")
-    ys = {"a": 60, "b": 100, "c": 140, "n": 180}
-    xsrc, xbus = 150, 470
+    g = Svg(760, 350, "The test feeder",
+            "Each bus is drawn as four separate terminals a, b, c and n inside "
+            "a light outline; the terminals are not connected to each other. "
+            "An ideal 230 V three-phase source feeds terminals a, b and c of "
+            "bus src, whose neutral is grounded. One four-conductor line, "
+            "resistance r on each phase and r_n on the neutral, runs to bus "
+            "b2. A load is connected between terminals a and n of b2. The "
+            "neutral of b2 is connected to the source neutral through r_n and "
+            "is grounded at b2 only in Case 3. Prices are read at four ports "
+            "of b2: a-n, b-n, c-n and b-earth.")
+    ys = {"a": 70, "b": 110, "c": 150, "n": 190}
+    xsrc, xbus = 170, 480
+
+    def bus(x, name):
+        g.rect(x - 16, ys["a"] - 22, 32, ys["n"] - ys["a"] + 44,
+               fill="none", stroke="#c4ccd4", rx=10)
+        g.text(x, ys["a"] - 30, name, size=12, color=INK, anchor="middle")
+        for t_name, y in ys.items():
+            g.circle(x, y, 4.2, fill=PANEL, stroke=INK, width=1.6)
+
     # source
-    g.rect(30, 44, 80, 112, fill=PANEL, stroke=INK, rx=6)
-    g.text(70, 92, "230 V", size=13, color=INK, anchor="middle")
-    g.text(70, 110, "0.30/kWh", size=12, color=PAR, anchor="middle")
+    g.rect(30, 54, 84, 112, fill=PANEL, stroke=INK, rx=6)
+    g.text(72, 102, "230 V", size=13, color=INK, anchor="middle")
+    g.text(72, 120, "0.30/kWh", size=12, color=PAR, anchor="middle")
+    for name in ("a", "b", "c"):
+        g.line(114, ys[name], xsrc - 4.2, ys[name])
+    # source neutral grounded
+    g.wire((xsrc - 4.2, ys["n"]), (xsrc - 40, ys["n"]), (xsrc - 40, 236))
+    g.ground(xsrc - 40, 236)
+    bus(xsrc, "src")
+    # line: one impedance per conductor, terminal to terminal
     for name, y in ys.items():
-        if name != "n":
-            g.line(110, y, xsrc, y)
-    g.line(xsrc, 44, xsrc, 196, width=3)
-    g.text(xsrc, 34, "src", size=12, color=INK, anchor="middle")
-    g.line(xsrc, ys["n"], xsrc - 40, ys["n"])
-    g.line(xsrc - 40, ys["n"], xsrc - 40, 214)
-    g.ground(xsrc - 40, 214)
-    # line
-    for name, y in ys.items():
-        g.zbox_h(xsrc, xbus, y, "r_{n}" if name == "n" else "r", w=50, h=14,
-                 color=PAR)
-        g.text(xsrc + 12, y - 5, name, size=11, color=MUTE)
-    g.line(xbus, 44, xbus, 196, width=3)
-    g.text(xbus, 34, "b2", size=12, color=INK, anchor="middle")
-    # floating neutral, earthed only in Case 3
-    g.line(xbus, ys["n"], xbus - 40, ys["n"], dash="4 3", color=MUTE)
-    g.line(xbus - 40, ys["n"], xbus - 40, 214, dash="4 3", color=MUTE)
-    g.ground(xbus - 40, 214, color=MUTE)
-    g.text(xbus - 40, 242, "earthed in Case 3 only", size=11,
+        g.zbox_h(xsrc + 4.2, xbus - 4.2, y, "r_{n}" if name == "n" else "r",
+                 w=50, h=14, color=PAR)
+        g.text(xsrc + 24, y - 6, name, size=11, color=MUTE)
+    bus(xbus, "b2")
+    # load between a and n of b2
+    xl = xbus + 60
+    g.wire((xbus + 4.2, ys["a"]), (xl, ys["a"]), (xl, 102))
+    g.rect(xl - 12, 102, 24, 56, fill=PANEL, stroke=INK)
+    g.text(xl, 135, "P", size=13, color=INK, anchor="middle")
+    g.wire((xl, 158), (xl, ys["n"]), (xbus + 4.2, ys["n"]))
+    g.text(xl + 18, 134, "load a-n", size=12, color=INK)
+    # optional ground of the b2 neutral
+    xg = xbus + 26
+    g.circle(xg, ys["n"], 2.6, fill=MUTE)
+    g.line(xg, ys["n"], xg, 236, dash="4 3", color=MUTE)
+    g.ground(xg, 236, color=MUTE)
+    g.text(xg, 264, "neutral grounded at b2 in Case 3 only;", size=11,
            anchor="middle")
-    # load a-n
-    xl = xbus + 50
-    g.wire((xbus, ys["a"]), (xl, ys["a"]), (xl, 92))
-    g.rect(xl - 12, 92, 24, 56, fill=PANEL, stroke=INK)
-    g.text(xl, 125, "P", size=13, color=INK, anchor="middle")
-    g.wire((xl, 148), (xl, ys["n"]), (xbus, ys["n"]))
-    g.text(xl + 18, 124, "load a-n", size=12, color=INK)
+    g.text(xg, 279, "otherwise it floats, joined to the source neutral "
+           "by the neutral conductor", size=11, anchor="middle")
     # probe ports
     xp = 650
-    g.text(xp, 64, "prices read at", size=12, color=INK)
+    g.text(xp, 74, "prices read at", size=12, color=INK)
     for k, s in enumerate(["a-n", "b-n", "c-n", "b-earth"]):
-        g.text(xp + 10, 86 + 20 * k, s, size=12, color=VAR)
+        g.text(xp + 10, 96 + 20 * k, s, size=12, color=VAR)
     # what each case adds
-    g.text(30, 280, "Baseline: P on every phase.  Case 1: P on phase a only.  "
+    g.text(30, 312, "Baseline: P on every phase.  Case 1: P on phase a only.  "
            "Case 2: neutral rated 30 A, generator on a-n.", size=12, color=INK)
-    g.text(30, 302, "Case 3: mutual reactance, earthed neutral, PV and a "
+    g.text(30, 334, "Case 3: mutual reactance, grounded b2 neutral, PV and a "
            "245 V limit on b.  Case 4: PV and a 245 V limit on b-n.",
            size=12, color=INK)
     return g

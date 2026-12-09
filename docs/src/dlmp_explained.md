@@ -8,9 +8,17 @@ more kilowatt between phase b and neutral, one more kilowatt between phase b
 and earth, and one more kilowatt spread evenly over three phases are different
 withdrawals, so the same pricing principle gives them different prices.
 
-This note builds that idea up on a two-bus feeder small enough to solve by
-hand. We start from a balanced load, where the multiconductor model and its
-single-phase equivalent agree, and then change one thing at a time:
+A **port** names the two terminals across which power is withdrawn: two
+terminals of one bus, or a terminal and earth. The ports in this note's
+tables are **probes**. No customer is connected there; a probe asks what an
+infinitesimal withdrawal would cost at the solved operating point. That is
+why b-earth can appear in a price table although nothing on the feeder is
+connected between phase b and earth.
+
+We work on a two-bus feeder small enough to solve by hand. A balanced load,
+where the multiconductor model and its single-phase equivalent agree, comes
+first, followed by four variants of the same feeder, each built to isolate
+one mechanism:
 
 | Case | What we change | Ports we compare | What we see | Part of the price that carries it |
 |---|---|---|---|---|
@@ -18,11 +26,10 @@ single-phase equivalent agree, and then change one thing at a time:
 | [1](@ref dlmp-case-1) | load on phase a only | b-n and b-earth | a negative marginal loss with no reverse flow | loss |
 | [2](@ref dlmp-case-2) | a 30 A neutral rating and an expensive local generator | a-n and b-n | a withdrawal on one phase relieves a conductor every phase shares | congestion |
 | [3](@ref dlmp-case-3) | mutual reactance, plus PV held back by a voltage limit on phase b | a-n and c-n | one limit pushes two phases' prices in opposite directions | voltage |
-| [4](@ref dlmp-case-4) | a floating neutral instead of mutual reactance, plus PV held back by a limit on b-n | a-n and c-n | load on either other phase moves the limited voltage through the neutral | voltage |
+| [4](@ref dlmp-case-4) | a floating neutral instead of mutual reactance, plus PV held back by a limit on b-n | a-n and c-n | load on phase a or on phase c pushes the limited b-n voltage up | voltage |
 
-Cases 2 and 3 produce negative prices on a phase that has no reverse flow,
-and Case 1 can, close to the loadability limit. None of them needs a penalty
-term in the objective.
+A model with one price per bus cannot tell apart the ports these cases
+compare.
 
 You will need [Optimal power flow](opf.md) and the
 [buses & terminals primer](terminals_primer.md). The API, the report fields
@@ -34,13 +41,17 @@ that does not read the engine's duals: exact closed forms for the baseline
 and Cases 1 and 2, and an independently written JuMP model with explicit
 power rows for Cases 3 and 4.
 
+```@raw html
+<a id="What-a-price-refers-to"></a>
+```
+
 ## What a price is
 
 ### The perturbation
 
 Take a locally optimal OPF solution with optimal cost ``J^\star`` (currency
-per hour). Pick a **port**, meaning an ordered pair of terminals at one bus,
-or a terminal and earth. Add a small withdrawal of delivered power across that
+per hour). Pick a port, ordered from the terminal power leaves to the one it
+returns to. Add a small withdrawal of delivered power across that
 port, ``dP`` in kW and ``dQ`` in kvar, and solve again without leaving the
 local solution. The port's active and reactive prices ``\pi_P`` and
 ``\pi_Q`` are the coefficients in
@@ -59,9 +70,10 @@ Because the OPF is nonconvex, these prices belong to the local optimum we
 found, and another local optimum would have its own. Ndrio, Winnicki and
 Bose (2024) show that prices built from local multipliers still support the
 dispatch as an equilibrium, although revenue adequacy then needs a sufficient
-condition. The derivative also assumes the solution is regular, which fails
-where a limit is just starting to bind; [Appendix B](@ref dlmp-kinks)
-shows what the reported price means there.
+condition. The derivative also assumes the solution is regular. A change of
+active set, a limit starting or stopping to bind, can leave the optimal cost
+without a derivative; [Appendix B](@ref dlmp-kinks) shows an example and what
+the reported number means there.
 
 ### The port price
 
@@ -104,13 +116,21 @@ one with a large enough neutral voltage is priced like any other port.
 ## Reading a price in parts
 
 The price says what a withdrawal costs. The report can also say why, by
-splitting the price into parts that add up to it exactly:
+splitting the price into parts that add up to it exactly. The reference lists
+[all the parts](marginal_prices.md#The-parts), including demand response,
+device limits, unclassified limits, and an unsplit objective part for when
+the energy split cannot be justified. In these feeder examples four parts
+suffice:
 
-- **energy**: the tariff of the supply that serves the withdrawal;
-- **loss**: the tariff times the extra network loss it causes, which can be
-  negative;
-- **voltage**: what it costs through binding voltage limits;
-- **congestion**: what it costs through binding current or power ratings.
+- **energy**: the common source tariff, 0.30 per kWh;
+- **loss**: the tariff times the extra network loss the withdrawal causes,
+  which can be negative;
+- **voltage**: the cost through binding voltage limits;
+- **congestion**: the cost through binding current or power ratings.
+
+The energy part stays at 0.30 even where a local generator sets the price. At
+the a-n port in Case 2, loss and congestion bring the total to the local
+generator's marginal cost of 1.20.
 
 ![How a price is decomposed](assets/prices/decomposition.svg)
 
@@ -203,6 +223,10 @@ OPF and prints each port's price with its parts.
     nothing # hide
     ```
 
+```@raw html
+<a id="Where-balanced-and-multiconductor-models-agree"></a>
+```
+
 ## [Baseline: a balanced load](@id dlmp-case-baseline)
 
 Put 10 kW on each phase to neutral. The three load currents are equal and
@@ -231,6 +255,11 @@ gives that price on every phase-to-neutral port
 (`test/marginal_price_oracle_tests.jl`). For a symmetric network at a
 balanced operating point, the multiconductor model and its single-phase
 equivalent ask the same question.
+
+```@raw html
+<a id="What-the-balanced-model-cannot-ask"></a>
+<a id="D1:-the-return-path"></a>
+```
 
 ## [Case 1: the return path](@id dlmp-case-1)
 
@@ -289,6 +318,10 @@ The two numbers differ slightly, and the difference is exact: one is a
 balanced increment at an unbalanced operating point, the other the price at a
 balanced operating point.
 
+```@raw html
+<a id="D2:-a-shared,-rated-conductor"></a>
+```
+
 ## [Case 2: a rated neutral](@id dlmp-case-2)
 
 Some low-voltage cables have a neutral of reduced cross-section. We give the
@@ -314,9 +347,12 @@ small voltage drops it reduces to ``\pi_{bn} \approx 1.5\,c - c_g/2``, for
 tariff ``c`` and generator cost ``c_g``, which turns negative above
 ``c_g = 3c``; the exact crossover on this feeder is ``c_g/c \approx 3.08``.
 The negative price comes from phasors cancelling in one conductor that every
-phase shares and that has its own rating. Real power is not redistributed
-around a mesh, which is how negative congestion prices usually arise in
-transmission.
+phase shares and that has its own rating; the feeder is radial, and no power
+flows around a loop.
+
+```@raw html
+<a id="D3:-the-phase-of-withdrawal-against-one-binding-limit"></a>
+```
 
 ## [Case 3: mutual reactance and a voltage limit](@id dlmp-case-3)
 
@@ -337,6 +373,12 @@ mutual impedance, that change lengthens phase b's voltage and shortens phase
 c's (left panel):
 
 ![How one phase moves another](assets/prices/cross_phase.svg)
+
+*Both panels: 20 kW on phase a; gray is the voltage before the load, red a
+magnitude that rises, green one that falls. Left, neutral grounded at b2:
+the phase voltages are measured from earth, and the current on phase a adds
+``-jX_m I_a`` to phases b and c. Right, floating neutral: the phase voltages
+are measured from the neutral point, which the load moves by ``r_n I_a``.*
 
 Next we add free PV on phase b and a 245 V upper limit on that phase. The PV
 has to be curtailed to respect the limit, so any withdrawal that moves phase
@@ -368,6 +410,10 @@ square of the transfer, so extra withdrawal at an exporting bus raises its
 voltage. What it has no way to represent is two ports at one bus with
 opposite sensitivities to the same limit.
 
+```@raw html
+<a id="D4:-the-same-through-the-neutral"></a>
+```
+
 ## [Case 4: a floating neutral and a voltage limit](@id dlmp-case-4)
 
 The same coupling appears without any mutual impedance. We go back to the
@@ -389,25 +435,35 @@ well (0.0523): a current on phase c pulls the neutral towards phase c, away
 from phase b, which also lengthens b-n. Unlike Case 3, both phases push the
 same way here. The b-n price is again the PV's cost, zero.
 
-Here are the prices the cases compare, side by side:
+The table collects the comparisons from the solves above, with the part of
+the price that sets the two ports apart. Cases 3 and 4 differ exactly there:
+mutual reactance gives the two phases voltage parts of opposite sign, the
+neutral shift gives them the same sign.
 
 ```@example dlmp
-price(r, port) = only(p.active_price for p in r.port_prices
-                      if p.component_type == :probe && p.component_id == "b2:" * port)
-for (name, r, ports) in (("Baseline", baseline, ("a-n", "b-n")),
-                         ("Case 1", case1, ("b-n", "b-earth")),
-                         ("Case 2", case2, ("a-n", "b-n")),
-                         ("Case 3", case3, ("a-n", "c-n")),
-                         ("Case 4", case4, ("a-n", "c-n")))
-    println(rpad(name, 10), join((rpad("$q $(round(price(r, q); digits=4))", 20)
-                                  for q in ports)))
-end
+using Markdown # hide
+probe(r, port) = only(p for p in r.port_prices # hide
+    if p.component_type == :probe && p.component_id == "b2:" * port) # hide
+num(x) = (round(x; digits=4) < 0 ? "−" : "") * string(abs(round(x; digits=4))) # hide
+signed(x) = round(x; digits=4) == 0 ? "0.0" : (x < 0 ? "−" : "+") * string(abs(round(x; digits=4))) # hide
+rows = ["| Case | Port pair | Active prices [currency/kWh] | Decisive component |", # hide
+        "|:--|:--|:--|:--|"] # hide
+for (name, r, (x, y), k) in (("Baseline", baseline, ("a-n", "b-n"), :loss), # hide
+                             ("Case 1", case1, ("b-n", "b-earth"), :loss), # hide
+                             ("Case 2", case2, ("a-n", "b-n"), :congestion), # hide
+                             ("Case 3", case3, ("a-n", "c-n"), :voltage), # hide
+                             ("Case 4", case4, ("a-n", "c-n"), :voltage)) # hide
+    px, py = probe(r, x), probe(r, y) # hide
+    push!(rows, "| $name | $x / $y | $(num(px.active_price)) / " * # hide
+        "$(num(py.active_price)) | $k: $(signed(real(px.components[k]))) / " * # hide
+        "$(signed(real(py.components[k]))) |") # hide
+end # hide
+Markdown.parse(join(rows, "\n")) # hide
 ```
 
 ## Where mutual impedance and the neutral enter
 
-The cases each isolated one mechanism. This section says where those
-mechanisms sit in a general line model.
+This section places the cases' mechanisms in a general line model.
 
 ### Losses
 
@@ -448,34 +504,36 @@ once (Case 4). Wang and Yu (2016) attribute phase-to-phase price differences
 in a three-phase DC-OPF to mutual coupling. [Appendix C](@ref dlmp-sequence-view)
 explains why sequence impedances alone cannot predict these effects.
 
+```@raw html
+<a id="How-this-relates-to-single-phase-AC-prices"></a>
+```
+
 ## How the cases relate to earlier work
 
 Losses, reactive prices, binding voltage limits and negative congestion parts
 all occur in single-phase AC models already, and Papavasiliou (2018)
 analyzes each of them. Hanif et al. (2018) decompose multiphase prices with
-wye and delta connections on a linearized model. What the cases here add is
-the exact local port price for the solved nonlinear multiconductor model and
-four mechanisms that only a multiconductor model can express, each checked
-against independent evidence.
+wye and delta connections on a linearized model. The port price here is
+exact and local for the solved nonlinear multiconductor model. What a
+single-phase model lacks is the degree of freedom the cases turn on: with
+one price per bus it cannot distinguish b-n from b-earth, or a-n from c-n.
 
-Each mechanism makes one part of a price negative. The whole price goes
-negative only when that part outweighs the rest, which happens through a
-binding limit in Cases 2 and 3 and only near the loadability limit in Case 1.
-Published studies disagree on how often this happens. Zabihi, Badesa and
+Published studies disagree on how often multiphase prices go negative.
+Zabihi, Badesa and
 Hernández (2025) report negative prices on the least-loaded phase when a
 voltage-unbalance penalty is part of the objective, while a three-phase study
 of unbalanced renewables
 ([TechRxiv 11419221](https://doi.org/10.36227/techrxiv.11419221.v1)) finds
-that active-power prices do not go strongly negative. Cases 2 and 3 show that
-the network's physical limits alone are enough to make prices negative.
+that active-power prices do not go strongly negative. In Cases 2 and 3 a
+binding network limit makes a price negative with no penalty in the
+objective; in Case 1 the loss part alone does so only near the loadability
+limit.
 
-## Using the report
+## Reading a report
 
 When you read a price report from your own network, keep these points in
 mind.
 
-- At one bus the three phase-to-neutral prices can differ widely, and one can
-  be negative while the others are high.
 - The status `:assessed` means the implemented checks passed. It does not
   guarantee that the price is a two-sided derivative; see
   [Appendix B](@ref dlmp-kinks). A vanishing
@@ -496,7 +554,7 @@ mind.
 - The unit follows the objective. Under a loss objective the "prices" are
   marginal loss factors, in watts of loss per kilowatt delivered.
 
-## What the cases do not show
+## What this note does not show
 
 We have not measured how large or common these effects are on real feeders.
 That needs a real feeder priced for phase-specific and for balanced
@@ -579,18 +637,23 @@ quantities and the parts.
 
 ## [Appendix B: kinks and what `:assessed` covers](@id dlmp-kinks)
 
-Where a limit is just starting or stopping to bind, the optimal cost can have
-different slopes for a slightly larger and a slightly smaller withdrawal. The
-port formula then returns a multiplier somewhere between the two slopes. It
-can equal either one or lie strictly between them, and any value in that
-range is a valid supporting price.
+Take one lossless bus with a generator at 0.10 per kWh capped at exactly the
+load, and behind it a source at 0.30 per kWh that cannot export
+(`p_min = 0`). One more unit of load has to come from the source, so the
+optimal cost rises at 0.30 per kWh; one unit less is taken off the
+generator, so it falls at 0.10 per kWh. Those two directional prices are the
+precise statement: the optimal cost has no derivative at this load. If the
+source could absorb surplus power at 0.30, the generator would stay at its
+cap on both sides and there would be no kink.
 
-A simple example: a generator at 0.10 per kWh is capped at exactly the load,
-and behind it sits a source at 0.30 per kWh that cannot export
-(`p_min = 0`). One more unit of load must come from the source, at 0.30; one
-unit less is taken off the generator, at 0.10. The returned multiplier is
-0.20. If the source could absorb surplus power at 0.30, the generator would
-stay at its cap on both sides and there would be no kink.
+The port formula still returns a number, the multiplier the solver found. On
+this case it reports 0.20, but nothing singles that value out; another
+solver or formulation could return another value between 0.10 and 0.30, and
+the test checks only that the reported price lies in that interval. Because
+this dispatch problem is convex, every value in the interval is a supporting
+price. A nonconvex AC OPF need not have a supporting line at a kink at all,
+so outside convex examples like this one the number is best read as one
+multiplier, not as a price that any withdrawal direction would see.
 
 The report's status `:assessed` means the implemented checks passed: a
 locally optimal status, available duals, no vanishing multiplier on an active
@@ -598,6 +661,10 @@ limit within tolerance, no blocking differentiability annotation, and
 agreeing self checks. It does not prove that the price is a two-sided
 derivative. Before reading it as one, check the active set or re-solve with
 the withdrawal nudged both ways.
+
+```@raw html
+<a id="The-sequence-view"></a>
+```
 
 ## [Appendix C: the sequence view](@id dlmp-sequence-view)
 
