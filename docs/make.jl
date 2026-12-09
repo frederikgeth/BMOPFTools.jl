@@ -198,14 +198,16 @@ makedocs(
                 "MVDC/LVDC converter stations" => "tutorial_mvdc.md",
             ],
         ],
+        # Tutorials first, then the how-to, the explanations, and the
+        # result-dictionary reference last.
         "Verify & diagnose results" => [
             "Trust but verify: one solved case" => "tutorial_trust_but_verify.md",
+            "Diagnosing infeasibility" => "tutorial_infeasibility.md",
             "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
-            "OPF result dictionary" => "results.md",
-            "Infeasibility diagnosis tutorial" => "tutorial_infeasibility.md",
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
+            "OPF result dictionary" => "results.md",
         ],
         # How the engine itself is tested: methods, evidence and gaps. The
         # landing page keeps the published URL /validation/ and its anchors.
