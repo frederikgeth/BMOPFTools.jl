@@ -178,10 +178,11 @@ makedocs(
         "Power flow & OPF studies" => [
             # Guides and reference first, then worked studies.
             "Guide & reference" => [
-                "OPF guide & model" => "opf.md",
-                "Transformer equations in the OPF" => "opf_transformers.md",
+                "Run, control and extend a solve" => "howto_opf.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
+                "OPF model" => "opf.md",
+                "Transformer equations in the OPF" => "opf_transformers.md",
             ],
             "Prices" => [
                 "Marginal prices at electrical ports" => "dlmp_explained.md",
