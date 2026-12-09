@@ -20,7 +20,7 @@ end
     @testset "sequence match keeps positive and negative sequence and total power" begin
         net = _dl_net()
         hash0 = BMOPFTools._case_hash(net)
-        out, mf = apply_scenario(net, [DeltaLoadEdit()])
+        out, mf = apply_scenario(net, [DeltaLoadEdit(load_ids=:all)])
         @test BMOPFTools._case_hash(net) == hash0
         for lid in ("near", "far"), seq in (:positive,)
             S = _dl_S(net["load"][lid]); l = out["load"][lid]
@@ -97,8 +97,9 @@ end
         zipped, _ = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
                                                      beta=(0.6, 0.2, 0.2))])
         @test_throws ArgumentError apply_scenario(zipped, [DeltaLoadEdit(load_ids=["near"])])
-        _, mfx = apply_scenario(zipped, [DeltaLoadEdit()])
-        @test all(f -> f.detail["reason"] == "voltage_dependent_law", mfx.edit_findings)
+        _, mfx = apply_scenario(zipped, [DeltaLoadEdit(load_ids=:all)])
+        @test all(f -> f.detail["reason"] == "voltage_dependent_law",
+                  filter(f -> f.code == "I.SCENARIO.EXCLUDED", mfx.edit_findings))
         out, mf = apply_scenario(zipped, [DeltaLoadEdit(load_ids=["near"],
                                                         law_policy=:carry_coefficients)])
         l = out["load"]["near"]
@@ -122,7 +123,7 @@ end
             "configuration" => "WYE", "p_nom" => [1.0, 1.0], "q_nom" => [0.0, 0.0])
         net["load"]["ts"] = deepcopy(net["load"]["far"])
         net["load"]["ts"]["time_series"] = Dict{String,Any}("p_nom" => "profile")
-        _, mf = apply_scenario(net, [DeltaLoadEdit()])
+        _, mf = apply_scenario(net, [DeltaLoadEdit(load_ids=:all)])
         reasons = Dict(f.component_id => f.detail["reason"] for f in mf.edit_findings
                        if f.code == "I.SCENARIO.EXCLUDED")
         @test reasons == Dict("pn" => "not_three_phase_wye", "dl" => "not_three_phase_wye",
@@ -130,11 +131,11 @@ end
         for id in ("pn", "dl", "two", "ts")
             @test_throws ArgumentError apply_scenario(net, [DeltaLoadEdit(load_ids=[id])])
         end
-        for e in (DeltaLoadEdit(allocation=:sequence), DeltaLoadEdit(sequence=:abc),
-                  DeltaLoadEdit(law_policy=:convert), DeltaLoadEdit(allocation=:weights),
-                  DeltaLoadEdit(allocation=:weights, weights=(0.5, 0.5, 0.5)),
-                  DeltaLoadEdit(allocation=:weights, weights=(NaN, 0.5, 0.5)),
-                  DeltaLoadEdit(weights=(1.0, 0.0, 0.0)),
+        for e in (DeltaLoadEdit(load_ids=:all, allocation=:sequence), DeltaLoadEdit(load_ids=:all, sequence=:abc),
+                  DeltaLoadEdit(load_ids=:all, law_policy=:convert), DeltaLoadEdit(load_ids=:all, allocation=:weights),
+                  DeltaLoadEdit(load_ids=:all, allocation=:weights, weights=(0.5, 0.5, 0.5)),
+                  DeltaLoadEdit(load_ids=:all, allocation=:weights, weights=(NaN, 0.5, 0.5)),
+                  DeltaLoadEdit(load_ids=:all, weights=(1.0, 0.0, 0.0)),
                   DeltaLoadEdit(load_ids=String[]), DeltaLoadEdit(load_ids=["nope"]),
                   DeltaLoadEdit(load_ids=["far", "far"]))
             @test_throws ArgumentError apply_scenario(net, [e])
@@ -143,7 +144,7 @@ end
 
     @testset "preview, repeat, round trip" begin
         net = _dl_net()
-        edits = [DeltaLoadEdit()]
+        edits = [DeltaLoadEdit(load_ids=:all)]
         p = preview_scenario(net, edits)
         out, mf = apply_scenario(net, edits; name="delta")
         key(e) = (e.component_id, e.field, e.old_value, e.new_value)
@@ -151,12 +152,31 @@ end
         # A second application finds no WYE load left to convert.
         _, mf2 = apply_scenario(out, edits)
         @test isempty(mf2.entries)
-        @test all(f -> f.detail["reason"] == "not_three_phase_wye", mf2.edit_findings)
+        @test all(f -> f.detail["reason"] == "not_three_phase_wye",
+                  filter(f -> f.code == "I.SCENARIO.EXCLUDED", mf2.edit_findings))
+        @test "W.SCENARIO.EMPTY_SELECTION" in [f.code for f in mf2.edit_findings]
         path = tempname() * ".json"
         write_bmopf(out, path)
         @test parse_bmopf(path)["load"]["near"]["configuration"] == "DELTA"
         rm(path)
         d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
         @test only(d["recipe"]["parameters"]["edits"])["parameters"]["allocation"] == "sequence_match"
+    end
+
+    @testset "usability: required selection, inputs, errors" begin
+        net = _dl_net()
+        @test_throws UndefKeywordError DeltaLoadEdit()            # never all loads by default
+        w, _ = apply_scenario(net, DeltaLoadEdit(load_ids="far", allocation=:weights, weights=[1, 0, 0]))
+        @test _dl_S(w["load"]["far"])[2:3] == [0.0im, 0.0im]
+        @test_throws ArgumentError DeltaLoadEdit(load_ids=:all, allocation=:weights, weights=[0.5, 0.5])
+        # A load without an explicit configuration is WYE and converts.
+        nc = _dl_net(); delete!(nc["load"]["far"], "configuration")
+        o, mf = apply_scenario(nc, DeltaLoadEdit(load_ids=["far"]))
+        @test o["load"]["far"]["configuration"] == "DELTA"
+        @test only(e for e in mf.entries if e.field == "configuration").old_value === nothing
+        # Unequal per-phase anchors have no single line-to-line value.
+        uv = _dl_net(); uv["load"]["far"]["v_nom"] = [230.0, 231.0, 230.0]
+        err = try apply_scenario(uv, DeltaLoadEdit(load_ids=["far", "near"])); nothing catch ex; ex end
+        @test err isa ArgumentError && occursin("unequal_reference", err.msg) && occursin("→", err.msg)
     end
 end

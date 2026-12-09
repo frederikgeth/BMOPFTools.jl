@@ -13,13 +13,18 @@
 # voltages as |V|.
 
 """
-    DeltaLoadEdit(; load_ids=:all, allocation=:sequence_match, weights=nothing,
+    DeltaLoadEdit(; load_ids, allocation=:sequence_match, weights=nothing,
                     sequence=:positive, law_policy=:reject)
 
 Reconnect selected three-phase WYE loads as DELTA loads across their three
 phase terminals. A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref)
 (issue #415). This changes the study's load connection; it is not an
 equivalence.
+
+Selection
+---------
+`load_ids` is required: a load id, a vector of ids, or `:all`. Reconnecting
+loads changes the network, so it is never the default.
 
 Supported loads
 ---------------
@@ -61,16 +66,30 @@ change and the anchor change are separate manifest entries. Apply a
 
 Under `:all`, an ineligible load is reported as `I.SCENARIO.EXCLUDED` with
 `reason` one of `not_three_phase_wye`, `unresolved_terminal_roles`,
-`malformed_load`, `time_varying_load`, `voltage_dependent_law` or
-`unequal_coefficients`.
+`malformed_load`, `time_varying_load`, `voltage_dependent_law`,
+`unequal_coefficients` or `unequal_reference`.
 """
-Base.@kwdef struct DeltaLoadEdit <: ScenarioEdit
-    load_ids   :: Union{Vector{String},Symbol} = :all
-    allocation :: Symbol = :sequence_match
-    weights    :: Union{NTuple{3,Float64},Nothing} = nothing
-    sequence   :: Symbol = :positive
-    law_policy :: Symbol = :reject
+struct DeltaLoadEdit <: ScenarioEdit
+    load_ids   :: Union{Vector{String},Symbol}
+    allocation :: Symbol
+    weights    :: Union{NTuple{3,Float64},Nothing}
+    sequence   :: Symbol
+    law_policy :: Symbol
 end
+# `load_ids` has no default: a connection change of every load must be asked for (`:all`).
+function DeltaLoadEdit(; load_ids, allocation::Symbol=:sequence_match, weights=nothing,
+                       sequence::Symbol=:positive, law_policy::Symbol=:reject)
+    w = weights === nothing ? nothing : _lle_triples(weights, "weights")
+    w isa AbstractVector && throw(ArgumentError("weights must be three numbers, one per pair"))
+    DeltaLoadEdit(_edit_ids(load_ids, "load_ids"), allocation, w, sequence, law_policy)
+end
+
+_reason_hint(::DeltaLoadEdit, r::AbstractString) =
+    r == "voltage_dependent_law" ? "pass law_policy = :carry_coefficients, or reconnect first and apply LoadLawEdit afterwards" :
+    r == "not_three_phase_wye" ? "only WYE loads with three phase terminals (and optionally a neutral) can be reconnected" :
+    r == "unequal_coefficients" ? "make the law identical on every phase first (LoadLawEdit)" :
+    r == "unequal_reference" ? "make v_nom identical on every phase first" :
+    r == "time_varying_load" ? "resolve the time series first (materialize_scenario with t_index)" : ""
 
 function _validate_edit(e::DeltaLoadEdit)
     e.allocation in (:sequence_match, :equal, :weights) || throw(ArgumentError(
@@ -124,9 +143,7 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
     roles = _index_roles(net)
     writes = _FieldWrite[]
     selected = String[]
-    reject(lid, reason) = explicit ? throw(ArgumentError(
-        "load '$lid' is not eligible for DeltaLoadEdit: $reason")) :
-        _scenario_exclude!(plan, e, "load", lid, reason)
+    reject(lid, reason) = _scenario_reject!(plan, e, explicit, "load", lid, reason)
     for lid in candidates
         load = loads[lid]
         if !(load isa AbstractDict)
@@ -155,12 +172,16 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
         end
         model = string(get(load, "model", "constant_power"))
         coeff_fields = [k for k in _LOAD_LAW_FIELDS if haskey(load, k)]
+        v0 = get(load, "v_nom", nothing)
+        if v0 isa AbstractVector && length(v0) > 1 && !allequal(v0)
+            reject(lid, "unequal_reference"); continue
+        end
         if model != "constant_power"
             if e.law_policy === :reject
                 reject(lid, "voltage_dependent_law"); continue
             end
             uniform = all(k -> (v = load[k]; !(v isa AbstractVector) || length(v) == 1 ||
-                                allequal(v)), [coeff_fields; "v_nom"])
+                                allequal(v)), coeff_fields)
             if !uniform
                 reject(lid, "unequal_coefficients"); continue
             end
@@ -179,7 +200,7 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
               e.allocation === :equal ? "equal thirds" : "weights $(e.weights)"
         note = "$(plan.name): WYE → DELTA across $(join(phase_terms, ", ")); $how; " *
                "total complex power preserved at the reference only"
-        for (key, old, new) in (("configuration", load["configuration"], "DELTA"),
+        for (key, old, new) in (("configuration", get(load, "configuration", nothing), "DELTA"),
                                 ("terminal_map", load["terminal_map"], phase_terms),
                                 ("p_nom", p, new_p), ("q_nom", q, new_q))
             push!(writes, _FieldWrite(["load", lid, key], new))
@@ -215,6 +236,7 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
             Dict{String,Any}("edit" => "DeltaLoadEdit", "allocation" => String(e.allocation),
                              "pairs" => neg, "p_nom" => new_p)))
     end
-    push!(plan.selections, Dict{String,Any}("edit" => "DeltaLoadEdit", "selected" => selected))
+    push!(plan.selections, Dict{String,Any}("edit" => "DeltaLoadEdit", "selected" => selected,
+                                            "explicit" => explicit))
     writes
 end

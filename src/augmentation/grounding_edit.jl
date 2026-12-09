@@ -19,8 +19,10 @@ Where
   MEN / TN-C-S, study template), `:leaf_buses` (feeder ends: buses with one
   branch), or `:transformer_secondaries` (the non-source side of every
   two-bus transformer: a TT-style study template).
-- `every = n` keeps every n-th rule candidate, in breadth-first order from the
-  voltage sources (ties broken by bus id). Explicit lists take every bus.
+- `every = n` keeps every n-th **eligible** rule candidate, in breadth-first
+  order from the voltage sources (ties broken by bus id); the others are
+  reported as `thinned`. Explicit lists take every bus. Source buses are never
+  leaf buses.
 - The grounded terminal is the bus's **neutral by declared role** (the case's
   terminal conventions), never a label guess. A bus without a resolved
   neutral, or not connected to a voltage source, is not eligible.
@@ -55,7 +57,8 @@ and protection behavior are outside this model.
 
 Under a rule, an ineligible bus is reported as `I.SCENARIO.EXCLUDED` with
 `reason` one of `no_neutral`, `no_source_connection`, `perfectly_grounded`,
-`already_grounded`, `internal_transformer_grounding` or `multi_terminal_shunt`.
+`already_grounded`, `internal_transformer_grounding`, `multi_terminal_shunt`
+or `thinned`.
 """
 struct GroundingEdit <: ScenarioEdit
     buses       :: Union{Vector{String},Symbol}
@@ -69,10 +72,18 @@ function GroundingEdit(; buses, impedance, policy::Symbol=:add, every::Integer=1
                        id_prefix::AbstractString="gnd_", assumptions=String[])
     impedance isa Union{Number,Symbol} ||
         throw(ArgumentError("impedance must be a number [Ω] or :ideal"))
-    GroundingEdit(buses isa Symbol ? buses : String.(buses),
+    GroundingEdit(_edit_ids(buses, "buses"),
                   impedance isa Symbol ? impedance : ComplexF64(impedance),
                   policy, Int(every), String(id_prefix), String.(assumptions))
 end
+
+_reason_hint(::GroundingEdit, r::AbstractString) =
+    r == "no_neutral" ? "the bus has no neutral-role terminal; check terminal_conventions" :
+    r == "no_source_connection" ? "the bus is not connected to a voltage source" :
+    r == "perfectly_grounded" ? "the neutral is already ideally grounded and is never edited" :
+    r == "already_grounded" ? "use policy = :add to keep the existing path, or :replace" :
+    r == "internal_transformer_grounding" ? "use policy = :add, or extract the transformer grounding first (issue #263)" :
+    r == "multi_terminal_shunt" ? "use policy = :add; a multi-terminal shunt cannot be partly removed" : ""
 
 function _validate_edit(e::GroundingEdit)
     if e.buses isa Symbol
@@ -146,7 +157,10 @@ function _grounding_candidates(net, e, order, adj)
         Set(String(l["bus"]) for l in values(get(net, "load", Dict()))
             if l isa AbstractDict && get(l, "bus", nothing) isa AbstractString)
     elseif rule === :leaf_buses
-        Set(b for b in keys(get(net, "bus", Dict())) if length(unique(get(adj, b, String[]))) == 1)
+        sources = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
+                      if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
+        Set(b for b in keys(get(net, "bus", Dict()))
+            if length(unique(get(adj, b, String[]))) == 1 && !(b in sources))
     else
         sources = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
                       if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
@@ -166,7 +180,7 @@ function _grounding_candidates(net, e, order, adj)
     end
     ordered = [b for b in order if b in pick]
     append!(ordered, sort!([b for b in pick if !(b in ordered)]))   # unreached: reported later
-    [ordered[k] for k in 1:e.every:length(ordered)]
+    ordered
 end
 
 # Owned shunt ids at (bus, terminal), from the provenance records.
@@ -216,9 +230,8 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
     taken = Set(keys(shunts))
     writes = _FieldWrite[]
     selected = String[]
-    reject(bid, reason) = explicit ? throw(ArgumentError(
-        "bus '$bid' is not eligible for GroundingEdit: $reason")) :
-        _scenario_exclude!(plan, e, "bus", bid, reason)
+    reject(bid, reason) = _scenario_reject!(plan, e, explicit, "bus", bid, reason)
+    eligible_seen = 0      # `every = n` thins the eligible candidates
     zdesc = e.impedance === :ideal ? "ideal ground" : "Z = $(e.impedance) Ω"
     assumptions = isempty(e.assumptions) ? "" : "; assumptions: " * join(e.assumptions, "; ")
     for bid in _grounding_candidates(net, e, order, adj)
@@ -261,6 +274,11 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
             if !isempty(multi)
                 reject(bid, "multi_terminal_shunt"); continue
             end
+        end
+        eligible_seen += 1
+        if (eligible_seen - 1) % e.every != 0
+            _scenario_exclude!(plan, e, "bus", bid, "thinned")
+            continue
         end
         push!(selected, bid)
         note = "$(plan.name): neutral '$n' to earth, $zdesc ($(e.policy))$assumptions"
@@ -327,6 +345,7 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
                                  "existing_shunts" => parallel,
                                  "transformer_internal_grounding" => internal)))
     end
-    push!(plan.selections, Dict{String,Any}("edit" => "GroundingEdit", "selected" => selected))
+    push!(plan.selections, Dict{String,Any}("edit" => "GroundingEdit", "selected" => selected,
+                                            "explicit" => explicit))
     writes
 end
