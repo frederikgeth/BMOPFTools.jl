@@ -57,6 +57,7 @@ _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
+include("config_tests.jl")
 include("validation_matrix_tests.jl")
 include("voltage_comparison_tests.jl")
 include("pmd_perturbation_check_tests.jl")
@@ -4266,7 +4267,7 @@ include("mcp_execution_tests.jl")
         @test cfg["domain_rules"]["pf_min"] == 0.70
         @test cfg["domain_rules"]["cost_max_per_kwh"] == 10.0
         @test cfg["thermal"]["tolerance"] == 0.15
-        @test cfg["provenance"]["grounding"]["earth_solid_ohm"] == 1.0 # compatibility only
+        @test !haskey(cfg["provenance"], "grounding")   # retired; see config_tests.jl
         @test cfg["provenance"]["dss_defaults"]["normamps"] == 400.0
 
         # The module consts are sourced from the config.
@@ -4274,7 +4275,7 @@ include("mcp_execution_tests.jl")
         @test !isdefined(BMOPFTools,:_EARTH_SOLID_OHM)
         legacy_cfg = tempname() * ".toml"
         write(legacy_cfg, "[provenance.grounding]\nearth_solid_ohm = 2.0\n")
-        @test_logs (:warn, r"no longer affect earthing reports") load_config(legacy_cfg)
+        @test_logs (:warn, r"earth_solid_ohm.*no longer has an effect") load_config(legacy_cfg)
         @test BMOPFTools._DSS_NORMAMPS == cfg["provenance"]["dss_defaults"]["normamps"]
         @test BMOPFTools._DEFAULT_THRESHOLDS["pf_min"] == cfg["domain_rules"]["pf_min"]
 

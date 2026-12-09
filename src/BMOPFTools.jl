@@ -1039,10 +1039,17 @@ that a stronger one already states for the same component is dropped;
 the per-component Findings. ERROR Findings are never consolidated. Set the
 threshold to `0` to disable roll-up.
 
+`config` is checked against the packaged defaults like a file passed to
+[`load_config`](@ref): an unknown key or a value of the wrong kind throws an
+`ArgumentError`. `results[:config]` records the settings that differ from the
+packaged defaults (`"overrides"`, dotted key path => value) and the SHA-256 of
+the full configuration (`"sha256"`), so a report states the thresholds behind it.
+
 For snapshot networks, `t_index` is ignored. For networks with a
 `"time_series"` key, the snapshot at `t_index` is materialized first.
 """
 function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
     # Whole-network indices are derived once per run, not once per component.
     _with_analysis_memo(() -> _analyze(net, t_index, config))
 end
@@ -1077,6 +1084,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     # Make the report proportional to distinct problems: drop a Finding a
     # stronger one already states and roll up a code raised on many components.
     findings, results[:consolidation] = _consolidate_findings(findings; config=config)
+    results[:config] = _config_record(config)
 
     SummaryReport(
         get(net, "name", nothing),

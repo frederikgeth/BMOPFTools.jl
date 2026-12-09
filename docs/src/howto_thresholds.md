@@ -57,8 +57,37 @@ println(cfg["domain_rules"]["pf_min"], "  ", cfg["operational"]["feeder_length"]
 nothing # hide
 ```
 
-Keep that file with the cases it was used on. A report is only reproducible
-together with the thresholds that produced it.
+A key that the packaged defaults do not declare, or a value of a different
+kind, is an error rather than a silent no-op. [`load_config`](@ref) names every
+such key by its dotted path, and `analyze` applies the same check to a config
+you edit in code:
+
+```@example thresholds
+write("typo.toml", "[domain_rules]\npf_mn = 0.85\n")
+try
+    load_config("typo.toml")
+catch err
+    println(err.msg)
+end
+```
+
+An integer is accepted where the default is a float, so `reach_long_m = 600`
+is fine.
+
+## See which thresholds a report used
+
+`analyze` records the configuration in `results[:config]`. `"overrides"` lists
+every setting that differs from the packaged defaults, by dotted key path, and
+`"sha256"` is a hash of the full configuration. Two reports with the same hash
+and package version used the same thresholds:
+
+```@example thresholds
+report = analyze(net; config = cfg)
+println(report.results[:config]["overrides"])
+println(report.results[:config]["sha256"] == report.results[:config]["defaults_sha256"])
+```
+
+The record is part of the JSON report and of the execution-interface response.
 
 ## Every threshold
 
@@ -139,7 +168,6 @@ value probably came from the tool, not from data.
 | `xhl_pu`, `rw_pu` | 0.07, 0.004 | `I.PROV.DSS_DEFAULT_XFMR` |
 | `pf` | 0.88 | `I.PROV.DSS_DEFAULT_PF` |
 | `basekv_v`, `kv_v` | 115 kV, 12.47 kV | `I.PROV.DSS_DEFAULT_KV` |
-| `emergamps` | 600 A | none: `emergamps` does not reach `i_max`, so it is not matched |
 
 `I.PROV.DSS_DEFAULT_KV` is reported only when the case records an OpenDSS
 import or another fingerprint in this table matched, because 115 kV and
@@ -174,8 +202,12 @@ fixed. See the [spatial thresholds](@ref spatial-thresholds).
 ### Not used by `analyze`
 
 `[thermal]` and `[augment.*]` configure [`augment_case`](@ref) and the IBR
-presets. The two `[provenance.grounding]` keys are ignored by every report;
-[`load_config`](@ref) warns when a file sets them.
+presets.
+
+Older default files also carried `[provenance.grounding]` (`earth_solid_ohm`,
+`earth_isolated_ohm`) and `provenance.dss_defaults.emergamps`. No report reads
+them; [`load_config`](@ref) drops them with a warning so that a full copy of an
+older file still loads.
 
 ## Thresholds that are fixed in the code
 

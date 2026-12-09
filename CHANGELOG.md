@@ -15,6 +15,17 @@ Initial General release candidate. Registration has not yet been requested.
   the default as `"size_basis": null`. To keep the old `:hosting_capacity`
   sizing, pass `size_basis = :fraction_of_local_load`.
 
+- Threshold configuration: `load_config` and the `config=` keyword of
+  `analyze` and `augment_case` now check a configuration against the packaged
+  defaults. An unknown key (with a suggestion for a near miss) or a value of
+  another kind throws an `ArgumentError` naming every offending dotted key;
+  previously a misspelled key was silently ignored. An integer is accepted where
+  the default is a float and stored as a float. `analyze` records
+  `results[:config]`: the settings that differ from the packaged defaults and a
+  SHA-256 of the full configuration, also in the JSON report and the execution
+  response. The ignored `[provenance.grounding]` keys and
+  `provenance.dss_defaults.emergamps` are removed from `config/default.toml`;
+  a file that still sets them loads with a warning.
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
   three improvements from the review of the method note. (1) A lower bound
   on the objective from the box alone (exact per-variable minima, corner

@@ -2,15 +2,23 @@
 #
 # Tunable thresholds for the analysis, validation, and augmentation passes.
 # These are *defaults*; they are loaded once at package load time into
-# `BMOPFTools._DEFAULT_CONFIG`. To override them for a particular study,
-# copy this file, edit the values you care about, and pass it via
+# `BMOPFTools._DEFAULT_CONFIG`. To override them for a particular study, write
+# a TOML file with only the keys you change and pass it via
 # `load_config("my.toml")` to the relevant entry point's `config=` keyword
 # (e.g. `analyze(net; config=load_config("my.toml"))`).
+#
+# This file is also the schema: `load_config` rejects a key it does not declare
+# and a value of a different kind (bool, integer, float, string, array, table).
+# `analyze` records the settings that differ from these defaults, and a hash of
+# the full configuration, in `report.results[:config]`.
 #
 # Only values that a user might reasonably want to tune per-network or
 # per-study live here. Schema-level facts (terminal maps, the IEC conductor
 # ampacity table, field-name sets, regexes) stay in the source code, since
-# changing them would be a correctness bug, not a preference.
+# changing them would be a correctness bug, not a preference. Verification and
+# solver tolerances are keyword arguments of the functions that use them, and
+# augmentation defaults (voltage bands, power factors, sizing) live in the
+# recipe structs.
 
 # ---------------------------------------------------------------------------
 # Report consolidation  (report/finding_consolidation.jl)
@@ -117,16 +125,6 @@ reach_long_m  = 300000.0
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------
-# Earthing reports use exact zero constraints and finite impedance evidence.
-# The earth_solid_ohm/earth_isolated_ohm keys do not classify protective-
-# earthing systems or turn finite impedances into perfect grounds.
-[provenance.grounding]
-# Accepted for configuration-file compatibility; ignored by earthing reports
-# (load_config warns when a user file sets them).
-earth_solid_ohm = 1.0
-earth_isolated_ohm = 200.0
-
-# ---------------------------------------------------------------------------
 # Provenance: OpenDSS default-value fingerprints  (provenance/data_quality.jl)
 # Defaults OpenDSS substitutes for missing fields; flagged so users know a
 # value came from a tool default rather than real data. Tune to a utility's
@@ -134,7 +132,6 @@ earth_isolated_ohm = 200.0
 # ---------------------------------------------------------------------------
 [provenance.dss_defaults]
 normamps = 400.0         # I.PROV.DSS_DEFAULT_AMPS matches i_max == normamps
-emergamps = 600.0        # not matched: emergamps does not reach i_max
 xhl_pu = 0.07            # transformer xhl = 7 %
 rw_pu = 0.004            # %r = 0.2 per winding, two windings
 pf = 0.88               # load power factor whose tan(acos(pf)) is fingerprinted
