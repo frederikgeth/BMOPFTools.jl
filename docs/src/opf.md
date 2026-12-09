@@ -1851,9 +1851,9 @@ accept:
   solver attributes *after* the problem's own defaults (so yours win), e.g.
   `solver_options = ["max_iter" => 3000, "tol" => 1e-9]` for Ipopt.
 - `optimizer` — any JuMP-compatible NLP optimizer, e.g.
-  `optimizer = MadNLP.Optimizer` (Ipopt is only the default; the one
-  Ipopt-specific setting in `solve_feasibility_opf` is skipped with a warning
-  for other solvers).
+  `optimizer = MadNLP.Optimizer` (Ipopt is only the default). The defaults
+  `solve_pf` and `solve_feasibility_opf` set use Ipopt's option names; they
+  apply to Ipopt and POUNCE and are skipped with a warning for other solvers.
 
 Researchers who need to modify the formulation — add a constraint, swap the
 objective, or stamp a new device — can pass a **`model_hook!`** without

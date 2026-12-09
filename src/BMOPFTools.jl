@@ -3797,8 +3797,8 @@ With `warm_start=true` (the default), the most recent feasible primal point
 from `optimize_opf!` or `resolve_opf!` (or a still-valid solution from a plain
 `JuMP.optimize!`) replaces the variable start values, and its duals become dual
 starts wherever the optimizer supports them. It is captured right after each
-solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt,
-`warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
+solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt
+and POUNCE, which share Ipopt's option names, `warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
 `warm_start_mult_bound_push=1e-6` are set unless the caller already set those
 options. A warm start steers the solver toward the previous operating point; it
 does not certify which local solution is found. `warm_start=false` restores the

@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- POUNCE support: `Pounce.Optimizer` is an optional JuMP backend, tested in
+  the isolated environment `test/pounce/` (POUNCE is not yet registered).
+  Solvers with Ipopt's option names are now recognized by exact solver name
+  (Ipopt, POUNCE), so POUNCE gets the per-unit `solve_pf` feasibility
+  tolerance (#561), the disabled acceptable termination of
+  `solve_feasibility_opf`, and the `resolve_opf!` warm-start options, which
+  were skipped before. Provenance finds the solver package when its solver
+  name differs from the package name ("POUNCE" from `Pounce`).
+- `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
+  when a `model` is passed; `optimizer` now defaults to `nothing` and
+  resolves to Ipopt only when a new model is created.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
