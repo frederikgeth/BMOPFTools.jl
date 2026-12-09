@@ -116,9 +116,9 @@ the verified number is a proof.
 A proved bound is not always this close. When the reduced Hessian is positive
 semidefinite but singular, the proof still needs a small shift, and its cost
 grows with the squared box radius: ``\min (x-y)^2`` over
-``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. See
-[Global lower bounds](global_bounds.md) for the distinction between the exact
-minimum and the number returned.
+``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. The
+tech note [Certifying global optimality from one local solve](global_bound_method.md)
+explains the distinction between the exact minimum and the number returned.
 
 ## 4. Where the radius comes from
 
@@ -249,6 +249,8 @@ ENWL feeders, gaps grow from 1e-7–1e-5 at `tol = 1e-10` to 0.1–7 % at
 | the same, proved | `bound_opf_global_optimum(ctx; method=:verified)` | a lower bound on the stored model (small models) |
 | why a bound is loose | `terms`, `min_reduced_eigenvalue`, `negative_curvature_direction` | complementarity, curvature or radius |
 
-The method's background, its relation to the literature, and the exact
-statement of what each function proves are on
+The method's derivation from first principles, its relation to the
+literature, and the exact statement of what each result proves are in the
+tech note [Certifying global optimality from one local solve](global_bound_method.md);
+the result fields and Finding codes are on
 [Global lower bounds](global_bounds.md).

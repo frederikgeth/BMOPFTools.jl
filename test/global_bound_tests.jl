@@ -50,6 +50,39 @@ _gb_bound(m; kw...) = _GBL._qcqp_lower_bound(_GBL._qcqp_snapshot(m); kw...)
     @test r.candidate_objective ≈ 1.0
 end
 
+@testset "Global bound: one line, one load, two solutions (tech note)" begin
+    # The worked example of the tech note "Certifying global optimality from
+    # one local solve". A source at 1 pu feeds a constant-power load p through
+    # a line of resistance r: V + rI = 1 (affine) and VI = p (bilinear). The
+    # feasible set is the two roots of rI² − I + p = 0; with r = 0.1 and
+    # p = 0.9 they are I = 1 (V = 0.9) and I = 9 (V = 0.1). Minimizing the
+    # source current I, stationarity gives y = 1/(1 − 2rI) on the load row and
+    # the curvature of L along the line V = 1 − rI is 2yr. By hand:
+    # - at I = 1: y = 5/4, curvature +1/4, L(1) = 1 and L′(1) = 0, so the
+    #   bound is 1, the global optimum, although the full Hessian −y[0 1; 1 0]
+    #   is indefinite;
+    # - at I = 9: y = −5/4, curvature −1/4. The box 0 ≤ I ≤ 10 (V ≥ 0 with
+    #   V = 1 − 0.1I implies the same upper limit) gives |I − 9| ≤ 9, so the bound is
+    #   9 − ½·(1/4)·9² = −1.125: valid (below 1) but not a certificate.
+    for (start, value, curvature) in ((2.0, 1.0, 0.25), (8.0, -1.125, -0.25))
+        m = Model()
+        @variable(m, 0 <= V <= 1.1, start = 1 - 0.1 * start)
+        @variable(m, 0 <= I <= 10, start = start)
+        @constraint(m, V + 0.1 * I == 1)
+        @constraint(m, V * I == 0.9)
+        @objective(m, Min, I)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap)
+        @test r.status == :bounded
+        @test _gb_tight(r.lower_bound, value)
+        @test r.min_reduced_eigenvalue ≈ curvature rtol=GB_ROUNDING_MARGIN_RTOL
+        v = _GBL._qcqp_verified_lower_bound(snap)
+        @test v.status == :bounded
+        @test _gb_tight(v.lower_bound, value)
+    end
+end
+
 @testset "Global bound: convex QP is tight; zero multipliers are valid" begin
     # min (x − 2)² over −10 ≤ x ≤ 1: optimum 1 at x = 1.
     m = Model()

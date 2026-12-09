@@ -80,6 +80,12 @@ formal list.
 
 ## Global optimization and optimality certificates
 
+Certificates and bounds from a single local solution (Molzahn et al.'s
+sufficient condition, safe bounds from approximate multipliers) are surveyed
+in the tech note
+[Certifying global optimality from one local solve](../global_bound_method.md),
+with its sources in the main [bibliography](../references.md#refs).
+
 - D. K. Molzahn and I. A. Hiskens, "Moment-based relaxation of the optimal power flow
   problem" (Lasserre / moment SDP hierarchy), *Power Systems Computation Conference
   (PSCC)*, 2014. [arXiv](https://arxiv.org/abs/1312.1992)

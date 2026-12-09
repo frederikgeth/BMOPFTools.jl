@@ -840,6 +840,7 @@ id = "global-bound-closed-form"
 test = "test/global_bound_tests.jl"
 testsets = [
   "Global bound: min x s.t. x² = 1 from the wrong local optimum",
+  "Global bound: one line, one load, two solutions (tech note)",
   "Global bound: convex QP is tight; zero multipliers are valid",
   "Global bound: adverse multipliers stay valid",
   "Global bound: cancelling multipliers in assembly",
