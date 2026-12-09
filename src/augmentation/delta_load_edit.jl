@@ -198,8 +198,17 @@ function _plan_edit(net, e::DeltaLoadEdit, plan::_ScenarioPlan)
         push!(selected, lid)
         how = e.allocation === :sequence_match ? "sequence-matched ($(e.sequence) rotation)" :
               e.allocation === :equal ? "equal thirds" : "weights $(e.weights)"
-        note = "$(plan.name): WYE → DELTA across $(join(phase_terms, ", ")); $how; " *
-               "total complex power preserved at the reference only"
+        # What is preserved depends on the law and the allocation: a
+        # constant-power load keeps its specified total P + jQ at every
+        # operating point; sequence matching also keeps the positive- and
+        # negative-sequence line currents, but only at the balanced reference.
+        kept = model == "constant_power" ?
+            "specified total complex power kept at every operating point" :
+            "total complex power equal at the reference voltage only (carried law)"
+        lines_kept = e.allocation === :sequence_match ?
+            "; line currents match the wye load's (zero sequence removed) at the balanced reference only" :
+            "; line currents are not matched"
+        note = "$(plan.name): WYE → DELTA across $(join(phase_terms, ", ")); $how; $kept$lines_kept"
         for (key, old, new) in (("configuration", get(load, "configuration", nothing), "DELTA"),
                                 ("terminal_map", load["terminal_map"], phase_terms),
                                 ("p_nom", p, new_p), ("q_nom", q, new_q))

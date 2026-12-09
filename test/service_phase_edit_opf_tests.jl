@@ -79,4 +79,12 @@ end
         # The current lags its own source phase by the same angle.
         @test angle(src(r1, "2") / cis(-2pi/3)) ≈ angle(src(r0, "1")) rtol=RTOL_SERVICE_SOLVED
     end
+
+    @testset "augment_case, then collapse: the case still solves" begin
+        base = _sp_service_case(["1", "2", "3", "n"], [1000.0, 1000.0, 1000.0], [200.0, 200.0, 200.0])
+        aug, _ = augment_case(base; recipe=AugmentationRecipe(apply_va_diff_bounds=true))
+        net, _ = apply_scenario(aug, ServicePhaseEdit(phase_by_line=Dict("svc" => "3"), operation=:collapse))
+        res = solve_pf(net; optimizer=opt)
+        @test res["termination_status"] in SOLVED_STATUSES
+    end
 end
