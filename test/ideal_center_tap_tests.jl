@@ -9,7 +9,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         x["g_no_load"]=.003; x["b_no_load"]=-.002
         x["r_neutral_from"]=3.; x["r_neutral_to"]=2.
         before=deepcopy(net)
-        r=ybus_augmented(net;config=_leakage_config(1.)); K=Matrix(r.K); n=length(r.nodes)
+        r=ybus_augmented(net;cutoffs=_leakage_config(1.)); K=Matrix(r.K); n=length(r.nodes)
         @test length(r.couplings)==2
         @test K ≈ transpose(K)
         @test r.index[("f","n")] != r.index[("t","n")]
@@ -25,7 +25,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         @test K[1:n,1:n] ≈ E
         if zf>0 && zl>0
             Y=E-K[1:n,n+1:end]*(lu(K[n+1:end,n+1:end])\collect(K[n+1:end,1:n]))
-            @test Y ≈ Matrix(ybus_passive(net;config=_leakage_config(0.)).Y) rtol=1e-7
+            @test Y ≈ Matrix(ybus_passive(net;cutoffs=_leakage_config(0.)).Y) rtol=1e-7
         end
         # Unequal secondary injections and a shifted primary neutral. The
         # finite LV grounding branch is the only sink for net secondary current.
@@ -53,7 +53,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         @test sum(v[1:n].*conj.(currents)) ≈ expected atol=1e-8
         @test net==before
         rt=JSON3.read(JSON3.write(net),Dict{String,Any})
-        @test ybus_augmented(rt;config=_leakage_config(1.)).K==r.K
+        @test ybus_augmented(rt;cutoffs=_leakage_config(1.)).K==r.K
     end
     # Grounded-neutral elimination keeps the independent ideal leg constraints.
     net,x=_leakage_net("center_tap")

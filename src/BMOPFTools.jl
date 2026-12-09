@@ -4152,7 +4152,7 @@ export opti_kron_screen, OptiKronScreen, opti_kron_errors, opti_kron_worst_error
 export opti_kron_reduction, OptiKronResult, opti_kron_required_buses
 export kron_reduce_buses, lift_solution, kron_reduce_neutrals
 export transformer_yprim, export_yprim, write_yprim
-export ybus_passive, YbusResult, line_yprim
+export ybus_passive, YbusResult, line_yprim, YbusCutoffs
 export ybus_linearized, LinearizedYbus
 export ybus_augmented, AugYbusResult, IdealCoupling
 export overhead_line_constants, compile_linecode, compile_linecodes!

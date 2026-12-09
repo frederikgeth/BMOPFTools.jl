@@ -219,6 +219,7 @@ export_yprim
 write_yprim
 ybus_passive
 YbusResult
+YbusCutoffs
 ybus_linearized
 LinearizedYbus
 ybus_augmented

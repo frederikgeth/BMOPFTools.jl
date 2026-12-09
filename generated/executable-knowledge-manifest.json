@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "b0e3a64cd39469f69d7f64f029121b8a266e91765be0c6854b8f369303513c1b",
+  "corpus_sha256": "85a68dad874ccd3535384a63d0bfb555ec576bfcdafb169f37c421928452f57e",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -74,7 +74,7 @@
     },
     {
       "path": "config/default.toml",
-      "sha256": "0efc701183d8f8ad2d3d58a15fdfcdffa0217d600cf47a35eed26184ebedd142"
+      "sha256": "e9660fac0d3c14a32064a2d63fdaf59b5f9fae7cbfd316a669bf5aa070d29fcc"
     },
     {
       "path": "docs/src/analysis.md",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "dd8f956819c0ccc376ba1c113a5e95ca42c0b95a305e0990b62ad458b82196de"
+      "sha256": "8740434470d1936eaaca1661d6707db88cc861bb1e09aea1423162576b34476a"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -190,7 +190,7 @@
     },
     {
       "path": "docs/src/spec/nodal-admittance.md",
-      "sha256": "fab6c21a7195a413162548df3534878aec414fb7175880c8bfd6b7e05990eb6f"
+      "sha256": "4aefbddd1d4c7cb2eb3fe2614d292f13a618c4595ee48b251e325eca68f6d0e3"
     },
     {
       "path": "docs/src/spec/transformer-admittance.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "f6c3c07f51652f0267c0b0b53de1e31b6ab397e556bbb6fd81c331fe9d867627"
+      "sha256": "e5f742cd61d8442cbc973e0225609cf1807c48be9e003915429ec1e585b82dfe"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -654,23 +654,23 @@
     },
     {
       "path": "src/io/to_ybus.jl",
-      "sha256": "da2059b0c8b9df314723bcd3abf539fcedbe855f147bf69d9169a6c99167911e"
+      "sha256": "888310daf4fb2f950a21065c3f1904c75ea88cd27bbe05e299f1bf1885d46a6a"
     },
     {
       "path": "src/io/transformer_leakage.jl",
-      "sha256": "f125f1dc44966a9b5bd46faa8ca16f942382fc33139e3a80518aa8c18a46099d"
+      "sha256": "4806801a1f7237eccb1eaa0a76620b8979677befaef2597ec50045794285ad82"
     },
     {
       "path": "src/io/ybus.jl",
-      "sha256": "cd2f6b8bf7d89245d0f7e075717a9687ad72e16ee376c135760529745ff3c2c9"
+      "sha256": "c878683dd4a960b14deed938b3661f8f22b6b1ddd753c2f9bec92c0181ffae5d"
     },
     {
       "path": "src/io/ybus_augmented.jl",
-      "sha256": "d6508e8a948a8132ee8ab2b89f6d7117e65481fca310273cfebe787419902cac"
+      "sha256": "2e7aa62376c76abcf5c72bd595add9451593600672fa6eeef4ecbfd66dfb6f2d"
     },
     {
       "path": "src/io/ybus_linearized.jl",
-      "sha256": "12b3d7bb44c49bc13b1196a69c153f2d1ffa4088d62cf2c4b13266b554349939"
+      "sha256": "7e625dcea90d9559a176af27f9283950dd030eef355f436854f52df71591bf19"
     },
     {
       "path": "src/knowledge/contracts.jl",
@@ -1518,19 +1518,19 @@
     },
     {
       "path": "test/ideal_center_tap_tests.jl",
-      "sha256": "c854995e06082ee96579be004221c1a27b1b0e4e4034c4c1a50a5906bdbc312a"
+      "sha256": "402015180972e196f86b61a4e209c234a7416b2f5e2d9dfef9b4b563bd86d369"
     },
     {
       "path": "test/ideal_nwinding_tests.jl",
-      "sha256": "b3880034f05fbf004a86f63e034f63135c282a76003c21cc8dc5f39870243c6e"
+      "sha256": "c4ee7d41b107a56bd224327d3c5b5d53d777dc0051467a54a8971e16c700dc40"
     },
     {
       "path": "test/ideal_regulator_tests.jl",
-      "sha256": "d78c9cdf99ad546f147b606a7e71cd0b82aeb7f271dc29a29b94d957dc8b7ac0"
+      "sha256": "095d7f63a2020912c0ecf195b927dee12e7c04efda97809ec67a896fd6705966"
     },
     {
       "path": "test/ideal_transformer_shunt_tests.jl",
-      "sha256": "262a759ef929602645e9ec707ad36eea4147aec99a43dc45f5fc01a7806db83f"
+      "sha256": "3341763f75f5af469193ca2a4a7faeeca6a270dde35c06866cea349ae7415397"
     },
     {
       "path": "test/ipopt_barrier_benchmark_tests.jl",
@@ -1782,7 +1782,7 @@
     },
     {
       "path": "test/transformer_leakage_policy_tests.jl",
-      "sha256": "357c19568e91431dda2fc8cdc712a3d15be0436c20bb4b4c1e575c76dc726d85"
+      "sha256": "32e177dd5d1e6c9cf9305c40761e0cde3181eaed078aa554a27fb535153da62d"
     },
     {
       "path": "test/transformer_loading_opf_tests.jl",

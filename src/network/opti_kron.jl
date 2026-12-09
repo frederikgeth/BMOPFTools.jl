@@ -192,13 +192,15 @@ function _ok_phase_terminals(net, bus::AbstractDict)
 end
 
 """
-    opti_kron_noload(net; config) -> (YbusResult, V)
+    opti_kron_noload(net; cutoffs=YbusCutoffs()) -> (YbusResult, V)
 
 Passive Ybus and no-load nodal voltages of `net`; pass the tuple as
 `noload=` to [`extract_downstream_network`](@ref) to reuse it across roots.
 """
-function opti_kron_noload(net::Dict{String,Any}; config=_DEFAULT_CONFIG)
-    y = ybus_passive(net; config=config)
+function opti_kron_noload(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
+                          config=nothing)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :opti_kron_noload)
+    y = ybus_passive(net; cutoffs=cutoffs)
     V, _, _, _, _ = _ok_noload(net, y)
     y, V
 end
@@ -237,7 +239,7 @@ function _ok_noload(net, y::YbusResult)
 end
 
 """
-    opti_kron_model(net; H=5, sbase=1e3, config=_DEFAULT_CONFIG) -> OptiKronModel
+    opti_kron_model(net; H=5, sbase=1e3, cutoffs=YbusCutoffs()) -> OptiKronModel
 
 Build the robust Opti-KRON structure for `net` (prototype; see the header of
 `src/network/opti_kron.jl` for the modeling choices and deviations from the
@@ -256,7 +258,9 @@ few thousand buses (use [`extract_downstream_network`](@ref) for larger
 models).
 """
 function opti_kron_model(net::Dict{String,Any}; H::Int=5, sbase::Real=1e3,
-                         slack_cross_zone::Bool=true, config=_DEFAULT_CONFIG)
+                         slack_cross_zone::Bool=true, cutoffs::YbusCutoffs=YbusCutoffs(),
+                         config=nothing)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :opti_kron_model)
     H ≥ 1 || throw(ArgumentError("H must be ≥ 1"))
     vs = _ok_source(net)
     root = string(vs["bus"])
@@ -294,7 +298,7 @@ function opti_kron_model(net::Dict{String,Any}; H::Int=5, sbase::Real=1e3,
     n_unreached = length(net["bus"]) - nb
 
     # ── linear voltage-magnitude model ──────────────────────────────────────
-    y = ybus_passive(net; config=config)
+    y = ybus_passive(net; cutoffs=cutoffs)
     V, fixed, free, F, Yff = _ok_noload(net, y)
     freepos = zeros(Int, size(y.Y, 1))
     freepos[free] .= 1:length(free)
@@ -1217,7 +1221,9 @@ Intended for trialing reductions on feeders of large models; the upstream
 source impedance is not represented.
 """
 function extract_downstream_network(net::Dict{String,Any}, root_bus::AbstractString;
-                                    config=_DEFAULT_CONFIG, noload=nothing)
+                                    cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing,
+                                    noload=nothing)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :extract_downstream_network)
     root = string(root_bus)
     par, kids = _ok_bfs_tree(net)
     haskey(par, root) || throw(ArgumentError("bus $root is not connected to the source"))
@@ -1229,7 +1235,7 @@ function extract_downstream_network(net::Dict{String,Any}, root_bus::AbstractStr
         end
     end
 
-    y, V = noload === nothing ? opti_kron_noload(net; config=config) : noload
+    y, V = noload === nothing ? opti_kron_noload(net; cutoffs=cutoffs) : noload
     ph, _ = _ok_phase_terminals(net, net["bus"][root])
     tm = String[]; vm = Float64[]; va = Float64[]
     for t in ph
