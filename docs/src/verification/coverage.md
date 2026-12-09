@@ -1,6 +1,8 @@
 # Coverage, discrepancies and reproduction
 
-This page collects what the verification suite does not show: the stated gaps
+This page is for readers who need to know where the evidence stops, and for
+developers who want to reuse the fixtures or run the suite. It collects what
+the verification suite does not show: the stated gaps
 and inapplicable kinds of the [evidence matrix](@ref validation-matrix), the
 questions its evidence records leave open, the comparisons that run by hand
 rather than in CI, and the known discrepancies between the two sides of a
@@ -85,9 +87,11 @@ accepted, with where each is described:
 - **W1 and X1.** The asserted dispatch is this package's optimum;
   PowerModelsDistribution's differs by a few watts. See [bound-binding
   optima](limits_dispatch.md#Bound-binding-optima).
-- **Center-tap leakage at an extreme boost point.** Losses agree with OpenDSS
-  within 8 % (observed ≈ 5 %) after an optimized tap; the residual is a
-  documented leakage deviation. See [split-phase transformer
+- **Center-tap leakage at an extreme boost point.** After an optimized tap,
+  total losses are asserted against OpenDSS within 8 %, where the fixed-tap
+  center-tap comparisons hold within 3 %. The test records the residual as
+  about 5 % of the copper loss, a known leakage deviation of the `center_tap`
+  model. See [split-phase transformer
   depth](circuit_equations.md#Split-phase-transformer-depth).
 - **The load sweep stops at ×1.5.** OpenDSS stops converging on the deck
   between ×1.6 and ×1.7, and where the loadability limit lies has not been
@@ -130,29 +134,45 @@ closed-form constant-impedance law.
 | validate smart-IBR control | the volt-var and volt-watt setpoints | control laws are enforced as modeled |
 | validate your network-limit encodings | the bind-and-recompute method + the [limit inventory](limits_dispatch.md#The-limit-inventory) | agreement with the intended quantity on the tested binding fixtures |
 
-The `.dss` files are portable and engine-agnostic: point your own solver at a
+The `.dss` files do not depend on BMOPFTools: point your own solver at a
 case, solve the same `.dss` in OpenDSS for the reference voltages, and compare
-node by node with the mapping and tolerances given there. No BMOPFTools
-dependency is needed to reuse the baseline. The two reuse paths are complementary: the analytic and PMD numbers are
-*self-contained* baselines (copy the table, no dependency), while the `.dss`
-feasibility cases need an OpenDSS solve to regenerate the reference — which is the
-point, since OpenDSS is the external reference implementation used by this suite.
+node by node with the mapping and tolerances given there. The two reuse paths
+differ in what they need. The closed-form and PMD numbers are tables you can
+copy, with no dependency. The `.dss` cases need an OpenDSS solve to produce the
+reference, because OpenDSS is the external reference implementation of this
+suite.
 
 
 ## Running the suite
 
-The OPF and OpenDSS tests are optional dependencies, guarded in
-[`test/runtests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/runtests.jl):
+The OPF and OpenDSS tests need optional dependencies, which
+[`test/runtests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/runtests.jl)
+checks for:
 
-- the optimality tests (`opf_tests.jl`, `pmd_opf_port_tests.jl`,
-  `volt_var_watt_tests.jl`) run when JuMP + Ipopt are present (`_HAS_JUMP_IPOPT`);
-- the feasibility comparison (`powerflow_comparison_tests.jl`) additionally needs
-  OpenDSSDirect.jl (`_HAS_ODS`).
+- the optimization tests (`opf_tests.jl`, `pmd_opf_port_tests.jl`,
+  `volt_var_watt_tests.jl` and the others in the OPF extension group) run when
+  JuMP and Ipopt are present (`_HAS_JUMP_IPOPT`);
+- the OpenDSS comparisons (`powerflow_comparison_tests.jl` and others) also
+  need OpenDSSDirect.jl (`_HAS_ODS`).
 
-When a dependency is absent the relevant testset is `@test_skip`-ped rather than
-failed, so the core suite runs anywhere; CI sets `BMOPF_REQUIRE_TEST_DEPS=true` so
-that a missing dependency fails instead. Run everything from the package root:
+When a dependency is absent, the affected test set is recorded with
+`@test_skip` rather than failed, so the core suite runs anywhere. CI sets
+`BMOPF_REQUIRE_TEST_DEPS=true`, so that a missing dependency fails instead.
+The global-optimality script needs Gurobi and runs by hand only (see [Operating
+limits and dispatch](limits_dispatch.md#Global-optimality-certificate)).
 
-```
+To run the whole suite, from the package root:
+
+```bash
 julia --project=test --startup-file=no test/runtests.jl
+```
+
+To list the test files and run a selection of them by name:
+
+```bash
+julia --project=test --startup-file=no test/run_selected.jl --list
+```
+
+```bash
+julia --project=test --startup-file=no test/run_selected.jl powerflow_comparison
 ```
