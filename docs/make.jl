@@ -220,17 +220,20 @@ makedocs(
         ],
         "Advanced formulations & numerics" => [
             "Choose an advanced route" => "advanced.md",
-            "Nodal admittance builders" => "spec/nodal-admittance.md",
-            "Transformer primitive admittance" => "spec/transformer-admittance.md",
-            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
-            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Build a different study: tutorial first, then the references.
             "Custom formulations: CVR, envelopes & hooks" => "tutorial_custom_formulations.md",
             "Extending the OPF model" => "differentiable_extensions.md",
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
+            # How the equations are encoded.
+            "Nodal admittance builders" => "spec/nodal-admittance.md",
+            "Transformer primitive admittance" => "spec/transformer-admittance.md",
+            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
+            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Numerical behavior and bounds.
+            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
-            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.
             "Bounds & feasibility" => [

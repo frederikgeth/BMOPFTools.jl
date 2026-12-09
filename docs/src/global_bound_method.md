@@ -502,8 +502,8 @@ bounded by the matching voltage cap, compared coefficient
 for coefficient.
 
 Interval propagation through the affine rows then spreads these bounds to
-other variables, repeated until no bound changes or 50 sweeps have run
-(`max_sweeps`); this is feasibility-based bounds tightening
+other variables, repeated until no bound changes or a fixed limit of 50 sweeps
+has run; this is feasibility-based bounds tightening
 ([ref. 44](references.md#refs)). A variable that appears in a single affine
 row and nowhere else (no bound, no other row, not in the objective), such as
 an earth current, is eliminated together with that row, which is an exact
@@ -606,8 +606,8 @@ coupled block, as in the two-variable example of Section 4.
 
 !!! warning "Limits of the two paths"
     The estimate's derivation is exact, but its Float64 evaluation is not an
-    outward-rounded enclosure. Reviews found two underflow counterexamples,
-    both fixed and kept as regressions; allowances are not a proof that none
+    outward-rounded enclosure. Reviews found underflow counterexamples, all
+    fixed and kept as regression tests; allowances are not a proof that none
     remain, which is why the estimate keeps its name. The verified proof
     requires strictly positive pivots, so it adds a shift even when ``M`` is
     positive semidefinite with ``g`` in its range, where mathematically none

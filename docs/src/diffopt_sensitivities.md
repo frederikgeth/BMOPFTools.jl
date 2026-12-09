@@ -1,6 +1,6 @@
 # [Sensitivities with DiffOpt](@id diffopt-sensitivities)
 
-## What does differentiating a solved model provide?
+## What differentiating a solved model provides
 
 How much does a bus voltage change if a line resistance increases slightly?
 How does a dispatch decision respond to a demand or cost parameter? These are
@@ -69,9 +69,9 @@ source = read(joinpath(Main.REPOSITORY_ROOT, "examples", "diffopt_resistance_sen
 Markdown.parse("```julia\n" * source * "\n```")
 ```
 
-Forward and reverse results should agree with the analytic derivative to about
-``10^{-7}`` V/ohm, and the central difference to about ``10^{-5}`` V/ohm in the
-tested environment. The finite-difference step is in ohms, and `per_unit=false`
+The optional DiffOpt test (`test/diffopt/runtests.jl`) asserts that forward
+and reverse results agree with the analytic derivative within ``10^{-7}``
+V/ohm, and the central difference within ``10^{-5}`` V/ohm. The finite-difference step is in ohms, and `per_unit=false`
 makes the output voltage an SI quantity. For a per-unit model, the provider
 must divide physical resistance by the impedance base, and the output
 sensitivity must be multiplied by the voltage base; the optional integration
@@ -89,7 +89,7 @@ For production experiments, continue to
 above is an example-specific check; larger studies need the independent
 [solution-verification workflow](tutorial_trust_but_verify.md) too.
 
-## Who owns which part?
+## What the package owns and what you own
 
 DiffOpt computes sensitivities of supported models built with the
 [extension API](differentiable_extensions.md). Downstream research code chooses
@@ -148,8 +148,9 @@ classifies scalar inequalities from normalized primal slack and the
 dimensionless multiplier elasticity (see [`opf_differentiability_report`](@ref)),
 so the classification does not depend on the scaling mode:
 `active_constraints`, `near_active_constraints`,
-`weakly_active_constraints`, and `violated_constraints`. Near-active and weakly
-active constraints make `ready=false`; tolerances are explicit keywords so a
+`weakly_active_constraints`, and `violated_constraints`. Near-active, weakly
+active and violated constraints, a rejected KKT check, and a blocking
+annotation make `ready=false`; tolerances are explicit keywords so a
 study can align them with its solver tolerances and report them. This catches
 common active-set and strict-complementarity hazards, but is not a proof of LICQ,
 second-order sufficiency, or solution-branch uniqueness.
@@ -188,7 +189,9 @@ The supported kinds are `:nonsmooth_operator`, `:dynamic_branch`, and
 `OpfCoefficientKey` locates the issue. Annotations block readiness by default;
 `blocking=false` is an explicit owner assertion that the disclosed choice is
 fixed or otherwise outside the differentiated path. It remains in
-`report.qualifications`, `opf_differentiability_annotations(ctx)`, provenance,
+the report fields `nonsmooth_operators`, `dynamic_branches` and
+`unsupported_parameter_locations`, in `opf_differentiability_annotations(ctx)`,
+in provenance,
 and the annotation hash. This mechanism is an auditable declaration, not static
 analysis of extension code and not a proof that undeclared operations are
 smooth.
