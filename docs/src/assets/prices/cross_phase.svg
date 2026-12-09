@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370" width="760" height="370" role="img" aria-labelledby="title desc">
+  <title id="title">How one phase moves another</title>
+  <desc id="desc">Left: mutual reactance. Current on phase a drops a voltage minus j X_m I_a on phases b and c; it lengthens the phase-b voltage and shortens the phase-c one. Right: neutral shift. The floating neutral rises to r_n I_a, which shortens the a-n voltage and lengthens the b-n and c-n voltages.</desc>
+  <rect x="0.5" y="0.5" width="759" height="369" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="190" y="30" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">mutual reactance (earthed neutral)</text>
+  <line x1="190" y1="170" x2="310" y2="170" stroke="#57606a" stroke-width="2.2"/>
+  <polygon points="312.00,170.00 300.00,173.72 300.00,166.28" fill="#57606a"/>
+  <text x="326" y="175" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#57606a" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">a</tspan></text>
+  <line x1="190" y1="170" x2="130" y2="273.923" stroke="#57606a" stroke-width="2.2"/>
+  <polygon points="129.00,275.66 131.78,263.40 138.22,267.12" fill="#57606a"/>
+  <line x1="130" y1="273.923" x2="130" y2="307.923" stroke="#b3261e" stroke-width="2.2"/>
+  <polygon points="130.00,309.92 126.28,297.92 133.72,297.92" fill="#b3261e"/>
+  <line x1="190" y1="170" x2="130" y2="307.923" stroke="#b3261e" stroke-width="2.4"/>
+  <text x="104" y="311.923" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">b</tspan></text>
+  <line x1="190" y1="170" x2="130" y2="66.077" stroke="#57606a" stroke-width="2.2"/>
+  <polygon points="129.00,64.34 138.22,72.88 131.78,76.60" fill="#57606a"/>
+  <line x1="130" y1="66.077" x2="130" y2="100.077" stroke="#b3261e" stroke-width="2.2"/>
+  <polygon points="130.00,102.08 126.28,90.08 133.72,90.08" fill="#b3261e"/>
+  <line x1="190" y1="170" x2="130" y2="100.077" stroke="#1a7f37" stroke-width="2.4"/>
+  <text x="104" y="110.077" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a7f37" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">c</tspan></text>
+  <text x="140" y="298" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="normal">−</tspan><tspan font-size="14" font-style="italic">jX</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">m</tspan><tspan dy="-4.20" font-size="14" font-style="italic">I</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">a</tspan></text>
+  <text x="190" y="330" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">phase b rises, phase c falls</text>
+  <text x="560" y="30" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">neutral shift (floating neutral)</text>
+  <circle cx="560" cy="170" r="3" fill="#57606a" stroke="none" stroke-width="1.4"/>
+  <circle cx="590" cy="170" r="4" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="594" y="192" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">U</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">n</tspan><tspan dy="-4.20" font-size="14" font-style="normal"> = </tspan><tspan font-size="14" font-style="italic">r</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">n</tspan><tspan dy="-4.20" font-size="14" font-style="italic">I</tspan><tspan dy="4.20" font-size="9.8" font-style="normal">a</tspan></text>
+  <line x1="560" y1="170" x2="680" y2="170" stroke="#57606a" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <line x1="590" y1="170" x2="680" y2="170" stroke="#1a7f37" stroke-width="2.4"/>
+  <circle cx="680" cy="170" r="3.5" fill="#1a7f37" stroke="none" stroke-width="1.4"/>
+  <text x="694" y="175" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a7f37" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">an</tspan></text>
+  <line x1="560" y1="170" x2="500" y2="273.923" stroke="#57606a" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <line x1="590" y1="170" x2="500" y2="273.923" stroke="#b3261e" stroke-width="2.4"/>
+  <circle cx="500" cy="273.923" r="3.5" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="482" y="291.923" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">bn</tspan></text>
+  <line x1="560" y1="170" x2="500" y2="66.077" stroke="#57606a" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <line x1="590" y1="170" x2="500" y2="66.077" stroke="#b3261e" stroke-width="2.4"/>
+  <circle cx="500" cy="66.077" r="3.5" fill="#b3261e" stroke="none" stroke-width="1.4"/>
+  <text x="482" y="58.077" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">U</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">cn</tspan></text>
+  <text x="560" y="330" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">a-n falls, b-n and c-n rise</text>
+  <text x="380" y="354" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">red: magnitude rises · green: magnitude falls · gray: before</text>
+</svg>
