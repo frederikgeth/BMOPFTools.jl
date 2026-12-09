@@ -163,7 +163,16 @@ only from what the stored model implies:
    ``P^2 + Q^2 = |V|^2 |I|^2`` coefficient for coefficient, bounded ``P`` and
    ``Q`` together with a voltage floor (a matching `>=` row, or fixed source
    voltages) bound the coil current by ``S_{\max}/|V|_{\min}``;
-4. interval propagation through the affine rows
+4. magnitude definitions. A monitored voltage magnitude is an auxiliary
+   variable ``u`` defined by one equality ``u^2 = (V_a - V_b)^2`` written out
+   in its real and imaginary parts, as for the IBR droop inputs. When a
+   ``\le`` row caps the same stored quadratic form (a ``v_{\max}`` or
+   ``v_{pn,\max}`` cap, compared coefficient for coefficient once grounded
+   terminals are dropped), or when the form is proved a sum of squares of
+   linear forms whose boxes are known, ``|u|`` is bounded by the square root of
+   that maximum, rounded up exactly. Without such a cap, an IBR's magnitude
+   variables stay unboxed and the bound is `:indeterminate`;
+5. interval propagation through the affine rows
    ([ref. 44](references.md#refs)).
 
 A variable that occurs in a single affine equality and nowhere else, such as
