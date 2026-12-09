@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "83fc390ca44411f842d713090ad65f5ab8ec565a4e754c66f70e7c14c6b493b0"
+    "sha256": "ebd714b418783d29adaf179c47f0ca2a436db00f22d8b02d6b33a07a0fde770c"
   },
   "finding_count": 429,
   "findings": [
@@ -667,7 +667,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Load power factor below 0.70 — plausible but unusual for aggregated demand; often a P/Q unit mix-up.",
+      "meaning": "Load power factor below `domain_rules.pf_min` (default 0.70) — plausible but unusual for aggregated demand; often a P/Q unit mix-up.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -687,7 +687,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Cost above 10 \\$/kWh — outside the package's default plausibility threshold; check units and whether an extreme scarcity/subsidy scenario is intentional.",
+      "meaning": "Cost above `domain_rules.cost_max_per_kwh` (default 10 per kWh) — outside the plausibility threshold; check units and whether an extreme scarcity/subsidy scenario is intentional.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -727,7 +727,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Near-zero or negative self-resistance on **any** linecode diagonal — a superconducting conductor, usually a placeholder.",
+      "meaning": "Self-resistance below `domain_rules.r_series_min` (default 1e-9 Ω/m), or negative, on **any** linecode diagonal — a superconducting conductor, usually a placeholder.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -747,7 +747,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Direction-agnostic transformer step ratio `max(r, 1/r)` above 1000:1. Calibrated so standard distribution step-downs (e.g. 11 kV/433 V ≈ 25:1) do **not** flag.",
+      "meaning": "Direction-agnostic transformer step ratio `max(r, 1/r)` above `domain_rules.xfmr_ratio_max` (default 1000:1). Calibrated so standard distribution step-downs (e.g. 11 kV/433 V ≈ 25:1) do **not** flag.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -777,7 +777,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The sum of the magnitudes of the declared leakage reactances of an isolating transformer is at or below `xfmr_z_min_ohm` (default 1e-6 Ω). The current–voltage equations retain all supplied resistances and reactances. Exactly zero series impedance gives ideal coupling. Core loss, excitation and grounding are separate. Inspect the winding data if a measured leakage was expected.",
+      "meaning": "The sum of the magnitudes of the declared leakage reactances of an isolating transformer is at or below `domain_rules.xfmr_z_min_ohm` (default 1e-6 Ω). The current–voltage equations retain all supplied resistances and reactances. Exactly zero series impedance gives ideal coupling. Core loss, excitation and grounding are separate. Inspect the winding data if a measured leakage was expected.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -787,7 +787,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A two-winding transformer has a **tiny non-zero** series impedance — `|Z| < xfmr_z_min_pu` (default 0.1 %) on its winding-local rating bases, where real units are 1–15 %. Delta–wye `r_series`/`x_series` is wye-side (to-side) ohms, so its secondary base must be used. Almost always a small placeholder for zero carried over from an admittance-based tool (which forbids exact zero). In this IVR engine a tiny leakage ill-conditions the winding voltage-drop equation, whereas **exact zero is better conditioned** (collapses to `V_fr = N·V_to`). The transformer analogue of `W.DOM.LINE_LOW_IMPEDANCE`. Fix: set it to exactly zero (`FixRecipe(apply_snap_transformer_impedance = true)`) or to a realistic %Z.",
+      "meaning": "A two-winding transformer has a **tiny non-zero** series impedance — `|Z| < domain_rules.xfmr_z_min_pu` (default 0.1 %) on its winding-local rating bases, where real units are 1–15 %. Delta–wye `r_series`/`x_series` is wye-side (to-side) ohms, so its secondary base must be used. Almost always a small placeholder for zero carried over from an admittance-based tool (which forbids exact zero). In this IVR engine a tiny leakage ill-conditions the winding voltage-drop equation, whereas **exact zero is better conditioned** (collapses to `V_fr = N·V_to`). The transformer analogue of `W.DOM.LINE_LOW_IMPEDANCE`. Fix: set it to exactly zero (`FixRecipe(apply_snap_transformer_impedance = true)`) or to a realistic %Z.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -867,7 +867,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A voltage source's fixed `v_magnitude` sits within `source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
+      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -917,7 +917,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A line whose absolute series impedance ‖Z‖_F (linecode ‖(R+jX)‖_F × length, or the inline total matrices directly) is below 10⁻⁴ Ω. Near-zero impedance makes the KVL constraint nearly rank-deficient; model the section as a switch instead.",
+      "meaning": "A line whose absolute series impedance ‖Z‖_F (linecode ‖(R+jX)‖_F × length, or the inline total matrices directly) is below `domain_rules.z_line_min_ohm` (default 10⁻⁴ Ω). Near-zero impedance makes the KVL constraint nearly rank-deficient; model the section as a switch instead.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -927,7 +927,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The worst adjacent-line ‖Z‖_F ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds 10⁵. At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
+      "meaning": "The worst adjacent-line ‖Z‖_F ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -937,7 +937,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Same as above but ratio is between 10³ and 10⁵ — common at MV/LV boundaries and usually benign, but worth reviewing if solvers struggle to converge. The result dict key `max_adjacent_impedance_ratio` always carries the worst observed value.",
+      "meaning": "Same as above but the ratio is between `domain_rules.z_spread_info` and `domain_rules.z_spread_warn` (defaults 10³ and 10⁵) — common at MV/LV boundaries and usually benign, but worth reviewing if solvers struggle to converge. The result dict key `max_adjacent_impedance_ratio` always carries the worst observed value.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1631,7 +1631,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A line has near-zero series impedance and may be better represented by the spec's lossless `switch` object. Not repeated in an `analyze` report for a line that also raises `W.DOM.LINE_LOW_IMPEDANCE`, which states the same fact more strongly.",
+      "meaning": "A line has near-zero series impedance (below `provenance.switch_like.z_per_m` on every linecode diagonal, or `z_total` after length scaling) and may be better represented by the spec's lossless `switch` object. Not repeated in an `analyze` report for a line that also raises `W.DOM.LINE_LOW_IMPEDANCE`, which states the same fact more strongly.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1922,7 +1922,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "`i_max` exactly 400 A (the `normamps` default; 600 A is excluded as a common genuine rating).",
+      "meaning": "`i_max` exactly `provenance.dss_defaults.normamps` (default 400 A, the OpenDSS `normamps` default; 600 A is excluded as a common genuine rating).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1932,7 +1932,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Transformer per-unit impedance equal to `xhl = 7 %` / `%r = 0.2` per winding.",
+      "meaning": "Transformer per-unit impedance equal to `provenance.dss_defaults.xhl_pu` / `rw_pu` (defaults: the OpenDSS `xhl = 7 %` and `%r = 0.2` per winding).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1942,7 +1942,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Loads at power factor exactly 0.88 — reactive demand defaulted.",
+      "meaning": "Loads at power factor exactly `provenance.dss_defaults.pf` (default 0.88, the OpenDSS default) — reactive demand defaulted.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1952,7 +1952,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Components sitting exactly at 115 kV or 12.47 kV, the OpenDSS `basekv`/`kv` defaults. Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
+      "meaning": "Components sitting exactly at `provenance.dss_defaults.basekv_v` or `kv_v` (defaults 115 kV and 12.47 kV, the OpenDSS `basekv`/`kv` defaults). Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
       "contract_id": null,
       "knowledge_ids": []
     },

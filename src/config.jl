@@ -263,6 +263,10 @@ float such as `25.0` where it is an integer; each is stored in the default's
 kind. Keys that earlier releases
 read and this one ignores are dropped with a warning.
 
+Every key, its default, kind, unit and the Findings it decides are listed in
+the [configuration reference](@ref config-reference); the same information is
+in `schemas/config.schema.json`.
+
 The returned dict is sectioned exactly like `config/default.toml`
 (`["domain_rules"]`, `["thermal"]`, `["provenance"]["dss_defaults"]`, …) and is
 suitable to pass to any entry point's `config=` keyword:

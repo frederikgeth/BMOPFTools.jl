@@ -1,3 +1,4 @@
+#:schema ../schemas/config.schema.json
 # BMOPFTools default configuration
 #
 # Tunable thresholds for the analysis, validation, and augmentation passes.
