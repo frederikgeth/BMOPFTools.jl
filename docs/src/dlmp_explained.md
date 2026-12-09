@@ -110,8 +110,8 @@ The same formula covers every port: phase to neutral, phase to earth (where
 because each port divides by its own voltage, so the a-b price is not the a-n
 price minus the b-n price. A port with a small voltage divides a small
 difference of duals by a small number, and the report marks it
-`indeterminate` when its voltage is below `min_port_voltage` times the bus's
-reference voltage. Neutral-to-earth ports usually fall below that threshold;
+`indeterminate` when its voltage is below `min_port_voltage` times the
+largest terminal voltage at its bus. Neutral-to-earth ports usually fall below that threshold;
 one with a large enough neutral voltage is priced like any other port.
 
 ## Reading a price in parts
@@ -546,7 +546,8 @@ mind.
 - Check that settlement is complete before reading the surplus. `settlement`
   sums the assessed device ports, and a device port below `min_port_voltage`
   carries a `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding. If such a port carries
-  power, its payment is missing from the totals and the surplus can look
+  power, its payment is missing from the totals, the settlement is marked
+  `incomplete` with `W.PRICE.SETTLEMENT_INCOMPLETE`, and the surplus can look
   negative for that reason alone. Once every device payment is counted, a
   negative surplus is an economic result, which a nonconvex model does not
   rule out.
@@ -649,10 +650,10 @@ precise statement: the optimal cost has no derivative at this load. If the
 source could absorb surplus power at 0.30, the generator would stay at its
 cap on both sides and there would be no kink.
 
-The port formula still returns a number, the multiplier the solver found. On
-this case it reports 0.20, but nothing singles that value out; another
-solver or formulation could return another value between 0.10 and 0.30, and
-the test checks only that the reported price lies in that interval. Because
+The port formula still returns a number, the multiplier the solver found, but
+nothing singles that value out: another solver or formulation could return
+another value between 0.10 and 0.30, and the test checks only that the
+reported price lies in that interval. Because
 this dispatch problem is convex, every value in the interval is a supporting
 price. A nonconvex AC OPF need not have a supporting line at a kink at all,
 so outside convex examples like this one the number is best read as one

@@ -1,29 +1,32 @@
-# [What are you actually optimizing?](@id tutorial-objectives)
+# [Comparing OPF objectives on one feeder](@id tutorial-objectives)
 
-*One feeder, six objectives, six different answers.*
+This tutorial is for readers who can already run [`solve_opf`](@ref) and want
+to choose what the OPF minimizes. It solves one unbalanced four-wire LV feeder
+under six objectives and compares cost, losses, voltage unbalance, and neutral
+current. Afterward you can compose an objective from terms, read the trade-offs
+it makes, and record the weights you used.
 
-`solve_opf` minimizes generation cost. That is a choice, not a law, and on a
-distribution feeder it is frequently the wrong one — least-cost dispatch has no
-opinion about losses and no opinion at all about unbalance.
+By default `solve_opf` minimizes generation cost. Least-cost dispatch puts no
+price on losses or on unbalance, so on a distribution feeder it may not answer
+the question you are asking.
 
-This tutorial takes **one unbalanced four-wire LV feeder** and solves it under
-six objectives, so you can see what each one buys and what it costs. Every code
-block runs when the docs are built, so the numbers below are real.
-
-*Prerequisites: `BMOPFTools`, `JuMP` and `Ipopt`, and familiarity with the JSON
-input format — see the [end-to-end tutorial](tutorial_end_to_end.md). For the
-reference on each term, see [Choosing an objective](objectives.md).*
+!!! note "Prerequisites"
+    A Julia session with BMOPFTools plus **JuMP** and **Ipopt**, or
+    `julia --project=docs` from a clone of the repository. The page uses the
+    JSON input format from the [end-to-end tutorial](tutorial_end_to_end.md).
+    Building it runs six Ipopt OPF solves on a three-bus case. The reference
+    for each objective term is [Choosing an objective](objectives.md).
 
 ## The feeder
 
 A 230 V four-wire feeder, two spans, with a badly unbalanced load at the far end
-(7 kW / 1.5 kW / 0.8 kW). Two things can respond: a **four-leg STATCOM** at the
-midpoint, and an **expensive local generator** at the load end. The grid supply
+(7 kW / 1.5 kW / 0.8 kW). Two things can respond: a four-leg STATCOM at the
+midpoint, and an expensive local generator at the load end. The grid supply
 is cheap (0.30/kWh) and far away; the local generator is dear (0.45/kWh) and
 close.
 
-That price gap is what makes "minimize cost" and "minimize losses" *different
-questions*.
+Because of that price gap, minimizing cost and minimizing losses lead to
+different dispatches.
 
 ```@example objectives
 using BMOPFTools, JuMP, Ipopt, Printf
@@ -69,9 +72,10 @@ nothing # hide
 
 ## One harness, six objectives
 
-Each study builds the model **without** its default objective, assembles terms,
-sets them, enforces KCL, and solves. The reported quantities are all physical, so
-they are directly comparable across objectives.
+Each study builds the model without its default objective, assembles terms,
+sets them, enforces KCL, and solves. The reported quantities are physical
+(currency per hour, W, V, A), so they are comparable across objectives.
+`study` prints one row and returns the same values for the comparisons below.
 
 ```@example objectives
 function study(label, maketerms)
@@ -80,74 +84,95 @@ function study(label, maketerms)
     m = opf_model(ctx)
     set_attribute(m, "print_level", 0)
     optimize_opf!(ctx)                     # finalize KCL and solve once
+    @assert is_solved_and_feasible(m) # hide
     res = extract_result(ctx)
     v2(b) = hypot(value.(opf_sequence_voltage(ctx, b; component = :negative))...) *
             opf_physical_scale(ctx, :V; bus = b)
     In = hypot(value.(opf_neutral_current(ctx, "line", "l2"; side = :to))...) *
          opf_physical_scale(ctx, :A; bus = "end")
+    r = (cost = value(generation_cost(ctx)), loss = res["losses"]["p_loss"],
+         v2mid = v2("mid"), v2end = v2("end"), In = In)
     @printf("%-20s cost=%6.3f  loss=%7.1f W  |V2|mid=%5.3f V  |V2|end=%5.3f V  |In|=%5.2f A\n",
-            label, value(generation_cost(ctx)), res["losses"]["p_loss"],
-            v2("mid"), v2("end"), In)
+            label, r.cost, r.loss, r.v2mid, r.v2end, r.In)
+    return r
 end
 
-study("min cost",      ctx -> [opf_generation_cost_term(ctx)])
-study("min loss",      ctx -> [opf_loss_term(ctx)])
-study("min |V2|^2",    ctx -> [opf_sequence_term(ctx, ["mid","end"]; norm = :squared)])
-study("min |V2| (L1)", ctx -> [opf_sequence_term(ctx, ["mid","end"]; norm = :magnitude)])
-study("min |In|^2",    ctx -> [opf_current_term(ctx, [("line","l2",:to)])])
-study("cost + unbal",  ctx -> [opf_generation_cost_term(ctx; weight = 1.0),
-                               opf_sequence_term(ctx, ["mid","end"];
-                                                 norm = :squared, weight = 2e-3)])
+r = Dict(
+    :cost    => study("min cost",      ctx -> [opf_generation_cost_term(ctx)]),
+    :loss    => study("min loss",      ctx -> [opf_loss_term(ctx)]),
+    :v2sq    => study("min |V2|^2",    ctx -> [opf_sequence_term(ctx, ["mid","end"]; norm = :squared)]),
+    :v2l1    => study("min |V2| (L1)", ctx -> [opf_sequence_term(ctx, ["mid","end"]; norm = :magnitude)]),
+    :in      => study("min |In|^2",    ctx -> [opf_current_term(ctx, [("line","l2",:to)])]),
+    :blended => study("cost + unbal",  ctx -> [opf_generation_cost_term(ctx; weight = 1.0),
+                                               opf_sequence_term(ctx, ["mid","end"];
+                                                                 norm = :squared, weight = 2e-3)]))
+nothing # hide
 ```
 
 ## Reading the table
 
-**Cost and losses are different questions.** Least-cost dispatch leaves the
-expensive local generator idle and hauls everything down a resistive feeder;
-least-loss dispatch buys the dear local power instead and cuts losses by roughly
-three quarters, for about 28% more money. Neither answer is wrong — they answer
-different questions. If you have ever assumed minimizing losses is a reasonable
-proxy for minimizing cost, this row is the counterexample.
+These ratios are computed from the rows above:
 
-**Balancing is not free.** Driving `|V₂|` to near zero roughly doubles the
-losses relative to least-cost dispatch, because the STATCOM circulates active
-power between phases to do it and that circulation has `I²R` attached.
+```@example objectives
+ratio(a, b, f) = getfield(r[a], f) / getfield(r[b], f)
+@printf("loss (min loss)     / loss (min cost)   = %.2f\n", ratio(:loss, :cost, :loss))
+@printf("cost (min loss)     / cost (min cost)   = %.2f\n", ratio(:loss, :cost, :cost))
+@printf("loss (min |V2|^2)   / loss (min cost)   = %.2f\n", ratio(:v2sq, :cost, :loss))
+@printf("cost (cost + unbal) / cost (min cost)   = %.4f\n", ratio(:blended, :cost, :cost))
+@printf("|V2|end (cost + unbal) / |V2|end (min cost) = %.2f\n", ratio(:blended, :cost, :v2end))
+@assert ratio(:loss, :cost, :loss) < 0.35                    # hide
+@assert 1.2 < ratio(:loss, :cost, :cost) < 1.35              # hide
+@assert 1.7 < ratio(:v2sq, :cost, :loss) < 2.5               # hide
+@assert r[:in].v2end > maximum(r[k].v2end for k in keys(r) if k != :in) # hide
+@assert r[:in].v2mid > maximum(r[k].v2mid for k in keys(r) if k != :in) # hide
+@assert r[:in].In < 0.01 * r[:cost].In                       # hide
+@assert ratio(:blended, :cost, :cost) < 1.01                 # hide
+@assert r[:blended].v2end < r[:cost].v2end                   # hide
+const NORMTOL = 1e-3  # V; far above Ipopt's default tol (1e-8) and the norm's ε smoothing  # hide
+@assert abs(r[:v2sq].v2end - r[:v2l1].v2end) < NORMTOL       # hide
+@assert abs(r[:v2sq].v2mid - r[:v2l1].v2mid) < NORMTOL       # hide
+nothing # hide
+```
 
-**Voltage unbalance and current unbalance actively conflict.** This is the row
-worth staring at. Minimizing the neutral current drives `|In|` to essentially
-zero — and makes `|V₂|` *dramatically worse* than any other objective, including
-doing nothing about unbalance at all. Zero neutral current is not the same
-condition as balanced voltage, and optimizing for one can wreck the other. If
-someone hands you "we minimize unbalance", ask **which** unbalance.
+Cost and losses lead to different dispatches. Least-cost dispatch leaves the
+expensive local generator idle and sends all the power down the resistive
+feeder. Least-loss dispatch buys the dearer local power instead: it cuts the
+losses to about a quarter of the least-cost value, for about a quarter more
+money (first two ratios). When prices differ by location, minimizing losses is
+a poor proxy for minimizing cost.
 
-**A small weight buys a cheap improvement.** The combined objective barely moves
-the cost while measurably reducing `|V₂|` at the load end — the near-flat part of
-the Pareto front. Trading the *whole* way to balanced is the expensive part.
+Balancing voltage costs losses. Driving `|V₂|` toward zero roughly doubles the
+losses relative to least-cost dispatch (third ratio), because the STATCOM
+circulates active power between phases and that circulation flows through the
+line resistance.
 
-## When does `:magnitude` differ from `:squared`?
+Voltage unbalance and current unbalance conflict on this feeder. Minimizing the
+neutral current drives `|In|` close to zero and gives the largest `|V₂|` of all
+six rows, larger even than least-cost dispatch, which ignores unbalance. Zero
+neutral current and balanced voltage are different conditions. If someone says
+they minimize unbalance, ask which unbalance.
 
-Not here — and that is worth understanding rather than glossing over.
+A small weight buys an inexpensive improvement. The combined objective changes
+the cost by less than 1 % and lowers `|V₂|` at the load end (last two ratios).
+That is the flat part of the Pareto front; going all the way to balanced
+voltage is the expensive part.
 
-`:magnitude` is the group-lasso norm; its selling point is *sparsity*, driving a
-few targets to zero rather than shrinking all of them. That behavior needs the
-targets to be **independently controllable**. On this radial feeder `mid` and
-`end` sit on the same path with one compensator between them, so their `V₂` move
-together: there is effectively one degree of freedom and nothing to choose
-between. Both norms find the same point here.
+The two norms of `|V₂|` give the same row here. The `:magnitude` (group-lasso)
+norm differs from `:squared` only when the targets are independently
+controllable, and on this radial feeder `mid` and `end` share one compensator.
+[Pitfalls](@ref objective-pitfalls) on the objectives page says when to choose
+each norm.
 
-Reach for `:magnitude` when your targets genuinely compete — several laterals
-with their own compensators and a shared budget, or a control-effort penalty
-where you want *few devices moving* rather than *all devices moving slightly*.
-On a single controllable axis, prefer `:squared`: it is exact, cheaper, and has
-no ε to size.
-
-The harness calls [`optimize_opf!`](@ref), which finalizes KCL before solving;
-see the [KCL note](@ref objectives) on the objectives page for why that matters.
+The harness calls [`optimize_opf!`](@ref), which finalizes KCL before solving.
+A model solved before KCL is finalized has disconnected buses, so an unbalance
+objective can reach zero with every compensator idle. `JuMP.optimize!` and
+`extract_result` refuse an unfinalized context; building with
+`kcl_guard=false` turns off the optimize-time check.
 
 ## What you combined is recorded
 
-A weighted objective whose weights are not written down is not a reproducible
-experiment. Every term registers its weight, units and purpose:
+A weighted objective whose weights are not written down cannot be reproduced.
+Every term registers its weight, units, and purpose:
 
 ```@example objectives
 ctx = build_opf_model(feeder(); add_objective = false)
@@ -159,34 +184,19 @@ for (_, r) in sort(collect(opf_regularizations(ctx)); by = first)
 end
 ```
 
-Note the `units` field. A weight of `2e-3` means *per V²* here; the same number
-against `norm = :magnitude` would mean *per V*, roughly 230× different in effect
-on an LV feeder — and the objective value would look perfectly reasonable either
-way. Weights are declared per physical unit precisely so this stays visible, and
-so the same specification gives the same answer in `per_unit = true` and
-`per_unit = false`.
+Look at the `units` field. A weight of `2e-3` here means per V²; the same number
+against `norm = :magnitude` would mean per V, a different trade-off, and the
+objective value would look plausible either way. Weights are declared per
+physical unit so that this stays visible and so that the same specification
+gives the same answer with `per_unit = true` and `per_unit = false`.
 
-## The traps that bite hardest
-
-All three of these are silent: nothing errors and the numbers look plausible.
-
-1. **Solving before KCL is finalized** gives a disconnected network in which an
-   unbalance objective reaches exactly zero with every compensator idle. The
-   engine guards against it (`JuMP.optimize!` and `extract_result` refuse an
-   unfinalized context), but `kcl_guard=false` turns the optimize-time check off.
-2. **Sizing `ε` from a unit-conversion factor** rather than the quantity's
-   characteristic magnitude makes one specification give two different answers
-   in the two unit modes.
-3. **Putting a smoothed norm inside a ratio** — the `ε` that conditions a
-   vanishing norm mis-states a ratio built on it by tens of percent. It is why
-   [`opf_vuf_term`](@ref) is the *squared* ratio.
-
-The full list, with the numbers, is under
-[Pitfalls](@ref objective-pitfalls).
+Other mistakes with composed objectives also fail silently, such as sizing `ε`
+from a unit-conversion factor or putting a smoothed norm inside a ratio.
+[Pitfalls](@ref objective-pitfalls) lists them with their effects.
 
 ## Where to go next
 
-- [Choosing an objective](objectives.md) — the full catalog, the ε guidance,
-  and which quantities do and do not need a square root.
-- [D-STATCOM unbalance study](@ref statcom-unbalance) — why a four-leg converter
-  can balance a feeder at all.
+- [Choosing an objective](objectives.md): the full catalog, the ε guidance,
+  and which quantities need a square root.
+- [D-STATCOM unbalance study](@ref statcom-unbalance): how a four-leg converter
+  balances a feeder.
