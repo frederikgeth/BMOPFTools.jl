@@ -235,8 +235,10 @@ polygon; shrink the window and it collapses onto the curve, and inside one
 linear segment it *is* the segment. The window must hold at every feasible
 point, so BMOPFTools reads it only from limit rows the OPF itself stamps on the
 monitored quantity: `vpn_min`/`vpn_max` for a phase-to-neutral input,
-`v_min`/`v_max` for a phase-to-ground input (an averaged input uses the mean
-window). A source-fixed terminal carries no limit row. Without a row the hull
+`v_min`/`v_max` for a phase-to-ground input, and `vpp_min`/`vpp_max` for a
+phase-to-phase input, read at the monitored pair's index in the bus's
+``i < j`` pair order (an averaged input uses the mean window). A source-fixed
+or grounded terminal carries no limit row. Without a row the hull
 falls back to the curve's range (a warning says so), which is valid but weak.
 [`piecewise_linear_hull`](@ref) computes the envelopes, exactly and rounded
 outward.
@@ -273,10 +275,19 @@ per unit.
   offers. Whether it is tight is a separate question: the voltage magnitudes
   that feed the laws keep the AC model nonconvex.
 
-`solve_pf` refuses the hull, since a set does not determine a power flow. DC
-converter droop and custom [`opf_piecewise_linear_expression`](@ref) curves
-have no hull encoding yet and are refused under it rather than silently
-smoothed.
+**DC converter droop.** A converter with `dc_control = "droop"` follows the
+saturated V–P law $P_{ac} = f(\tilde U)$ on its oriented DC port voltage
+$\tilde U$. Under the hull encoding it becomes the same two families of rows,
+$P_{ac} - \alpha \tilde U \le \beta$ and $\ge \beta$. The breakpoints are
+recomputed in exact arithmetic from the converter's data (set point, droop
+gain, deadband, power limits) in the model's working coordinates, and the
+window comes from the DC terminal voltages' bounds (`v_dc_min`/`v_dc_max`, or
+fixings) by exact interval arithmetic. `droop_relaxation[id]["dc"]` reports
+the port voltage, the law's power there and the deviation.
+
+`solve_pf` refuses the hull, since a set does not determine a power flow.
+Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
+and are refused under it rather than silently smoothed.
 
 ## 3. Closed-form first and second derivatives
 

@@ -23,6 +23,12 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :convex_hull` now covers phase-to-phase inputs, with the
+  window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
+  converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed
+  to its exact hull over the port's voltage window from the DC terminal
+  bounds, reported under `droop_relaxation[id]["dc"]`. Previously the first
+  fell back to the curve's range and the second was refused.
 - Tutorial "One curve, four encodings": the AS/NZS volt-var law under
   softplus, quadratic spline, swish and convex hull, on one curve and on a
   four-bus feeder, and what the global lower bound can prove under each.

@@ -613,7 +613,9 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
     droop_relaxation = Dict{String,Any}()
     for ((id, idx, controller), item) in get(vars, :droop_hull_evidence, Dict())
         bus = net["ibr"][id]["bus"]
-        vb = bases === nothing ? 1.0 : bases.v_base[bus]
+        dc = controller === :dc_droop
+        vb = bases === nothing ? 1.0 :
+             dc ? Float64(bases.v_dc_base[item.dc_bus]) : bases.v_base[bus]
         sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
         U = val(item.U)
         law = val(item.base) * BMOPFTools.piecewise_linear_value(U, item.xs, item.ys)
@@ -625,14 +627,25 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
             row["q_var"] = y * sb
             row["law_q_var"] = law * sb
             row["deviation_var"] = (y - law) * sb
+        elseif dc
+            # Oriented DC port voltage against AC active power (equality law).
+            delete!(row, "monitored_voltage_V")
+            row["port_voltage_V"] = U * vb
+            row["p_W"] = y * sb
+            row["law_p_W"] = law * sb
+            row["deviation_W"] = (y - law) * sb
         else
             row["p_W"] = y * sb
             row["cap_W"] = law * sb
             row["excess_W"] = max(0.0, y - law) * sb
         end
-        rows = get!(get!(droop_relaxation, id, Dict{String,Any}()), string(idx),
-                    Dict{String,Any}())
-        rows[String(controller)] = row
+        if dc
+            get!(droop_relaxation, id, Dict{String,Any}())["dc"] = row
+        else
+            rows = get!(get!(droop_relaxation, id, Dict{String,Any}()), string(idx),
+                        Dict{String,Any}())
+            rows[String(controller)] = row
+        end
     end
 
     # ── Transformer currents (positional: "fr"/"to" => "1","2",...) ──────────

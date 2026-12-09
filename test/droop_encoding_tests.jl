@@ -298,7 +298,7 @@ pv_q(ctx) = opf_object(ctx, opf_ibr_power_key("pv", 1; component=:reactive))
     @testset "Without a voltage limit the hull is the curve's range" begin
         for (sense, expected) in ((:max, 6000 * 0.44), (:min, -6000 * 0.6))
             net = hull_net(; voltage=230.0, vw=false, limits=false)
-            result = @test_logs (:warn, r"no voltage limit row") match_mode=:any solve_opf(
+            result = @test_logs (:warn, r"no voltage limit") match_mode=:any solve_opf(
                 net; droop_encoding=:convex_hull, solver_options=DROOP_SOLVER,
                 model_hook! = ctx -> sense === :max ?
                     @objective(opf_model(ctx), Max, pv_q(ctx)) :
@@ -368,5 +368,168 @@ pv_q(ctx) = opf_object(ctx, opf_ibr_power_key("pv", 1; component=:reactive))
         # Curves without a hull encoding are refused, not silently smoothed.
         @test_throws ArgumentError opf_piecewise_linear_expression(
             ctx, JuMP.@variable(opf_model(ctx)), [0.0, 1.0], [0.0, 1.0]; epsilon=0.1)
+    end
+end
+
+# A three-phase four-wire feeder (230 V phase-to-neutral, 398 V phase-to-phase)
+# with an inverter at `b` monitoring phase-to-phase voltage, and the bus's
+# phase-to-phase limits as the hull window: pairs (a,b), (a,c), (b,c).
+const PP_BPS = [360.0, 380.0, 415.0, 445.0]
+function pp_net(; topology="SINGLE_PHASE", vpp_min=fill(350.0, 3), vpp_max=[440.0, 445.0, 450.0])
+    lc = Dict{String,Any}()
+    for i in 1:4, j in 1:4
+        lc["R_series_$(i)_$(j)"] = i == j ? 2.5e-4 : 5e-5
+        lc["X_series_$(i)_$(j)"] = i == j ? 2.5e-4 : 1e-4
+    end
+    terms = ["a", "b", "c", "n"]
+    single = topology == "SINGLE_PHASE"
+    inv = Dict{String,Any}("bus" => "b", "terminal_map" => single ? ["a", "b"] : terms,
+        "topology" => topology, "prime_mover" => "PV", "control_profile" => "pp",
+        "s_max" => fill(6000.0, single ? 1 : 3), "p_min" => fill(0.0, single ? 1 : 3),
+        "p_max" => fill(0.0, single ? 1 : 3))
+    return Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "src" => Dict{String,Any}("terminal_names" => terms, "perfectly_grounded_terminals" => ["n"]),
+            "b" => Dict{String,Any}("terminal_names" => terms, "perfectly_grounded_terminals" => ["n"],
+                                    "vpp_min" => vpp_min, "vpp_max" => vpp_max)),
+        "voltage_source" => Dict{String,Any}("source" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["a", "b", "c"], "v_magnitude" => fill(230.0, 3),
+            "v_angle" => [0.0, -2pi/3, 2pi/3], "cost" => fill(1.0, 3))),
+        "linecode" => Dict{String,Any}("lc" => lc),
+        "line" => Dict{String,Any}("l" => Dict{String,Any}("bus_from" => "src", "bus_to" => "b",
+            "terminal_map_from" => terms, "terminal_map_to" => terms, "linecode" => "lc",
+            "length" => 10.0)),
+        "ibr" => Dict{String,Any}("pv" => inv),
+        "control_profile" => Dict{String,Any}("pp" => Dict{String,Any}(
+            "volt_var" => Dict{String,Any}("voltage_reference" => "PP_PER_PHASE",
+                "breakpoints" => PP_BPS, "q_limits" => [-0.6, 0.44],
+                "q_unit" => "VA_FRACTION", "q_ref" => "VAR_MAX"))))
+end
+
+# The DC converter case of the DC network tests: vM pins the DC bus at
+# `v_master`; vD runs droop around 800 V with 0.001 V/W, p_ref 3 kW, ±8 kW.
+function dc_droop_net(; v_master=800.0)
+    parse_bmopf("""
+    {"bus":{
+        "f1":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"],"v_min":[210.0],"v_max":[250.0]},
+        "f2":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"],"v_min":[210.0],"v_max":[250.0]}},
+     "voltage_source":{
+        "s1":{"bus":"f1","terminal_map":["a","n"],"v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],"cost":[1.0]},
+        "s2":{"bus":"f2","terminal_map":["a","n"],"v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0],"cost":[1.0]}},
+     "ibr":{
+        "vM":{"bus":"f1","terminal_map":["a","n"],"topology":"SINGLE_PHASE","prime_mover":"GENERIC","s_max":[20000.0],
+              "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"V","dc_v_set":$(v_master)},
+        "vD":{"bus":"f2","terminal_map":["a","n"],"topology":"SINGLE_PHASE","prime_mover":"GENERIC","s_max":[8000.0],
+              "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"droop",
+              "dc_v_set":800.0,"dc_droop":0.001,"dc_p_ref":3000.0}},
+     "dc_bus":{"dcA":{"terminal_names":["p","m"],"pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                      "v_dc_min":[600.0,0.0],"v_dc_max":[1000.0,0.0]}},
+     "dc_grounding":{"g":{"dc_bus":"dcA","terminal":"m","r":0.0}}}
+    """; from_string=true)
+end
+
+# Check stored rows (read back from the snapshot) against declared vertices
+# (U, Y) in exact rationals: Y + Σ a_v·x_v + c within the row's sides, where
+# the vertex sets the variables in `point` (variable => value).
+function check_rows_contain(ctx, families, verts)
+    snap = Base.get_extension(BMOPFTools, :BMOPFOpfExt)._qcqp_snapshot(ctx)
+    R = Rational{BigInt}
+    n = 0
+    for key in opf_object_keys(ctx; kind=:constraint)
+        key.family in families || continue
+        row = only(r for r in snap.rows if r.ref == opf_object(ctx, key))
+        for (point, Y) in verts
+            lhs = Y + R(row.poly.constant) +
+                  sum(R(row.poly.a[snap.index[v]]) * x for (v, x) in point)
+            isfinite(row.hi) && @test lhs <= R(row.hi)
+            isfinite(row.lo) && @test lhs >= R(row.lo)
+            n += 1
+        end
+    end
+    return n
+end
+
+@testset "Droop encodings: hull windows and DC droop (PSK-000013)" begin
+    @testset "Phase-to-phase input: the window comes from vpp" begin
+        # Hand-derived hull of the curve (360, .44)–(380, 0)–(415, 0)–(445, −.6)
+        # over the (a,b) window [350, 440] V: upper (350,.44)–(360,.44)–(415,0)–
+        # (440,−.5), lower (350,.44)–(380,0)–(440,−.5). Near 398 V the upper
+        # piece is .44 − .008·(U − 360) and the lower −.5·(U − 380)/60.
+        for (sense, envelope) in ((:max, U -> 6000 * (0.44 - 0.008 * (U - 360))),
+                                  (:min, U -> -6000 * 0.5 * (U - 380) / 60))
+            result = solve_opf(pp_net(); droop_encoding=:convex_hull, solver_options=DROOP_SOLVER,
+                model_hook! = ctx -> sense === :max ?
+                    @objective(opf_model(ctx), Max, pv_q(ctx)) :
+                    @objective(opf_model(ctx), Min, pv_q(ctx)))
+            @test result["termination_status"] in SOLVED_STATUSES
+            row = result["droop_relaxation"]["pv"]["1"]["volt_var"]
+            @test row["voltage_window_V"] ≈ [350.0, 440.0] rtol=RTOL_IDENTITY
+            U = row["monitored_voltage_V"]
+            @test 380.0 < U < 415.0
+            @test result["ibr"]["pv"]["a"]["qg"] ≈ envelope(U) atol=DROOP_ENCODING_ATOL_VA
+        end
+        # The stored rows contain the declared curve at its vertices in the
+        # window, exactly, in SI and per unit.
+        R = Rational{BigInt}
+        ys = R.([0.44, 0.0, 0.0, -0.6]); xs = R.(PP_BPS)
+        f(x) = x <= xs[1] ? ys[1] : x >= xs[end] ? ys[end] :
+               (k = searchsortedlast(xs, x); ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k]))
+        for per_unit in (false, true)
+            ctx = build_opf_model(pp_net(); droop_encoding=:convex_hull, per_unit,
+                                  optimizer=Ipopt.Optimizer)
+            enforce_kcl!(ctx)
+            bases = opf_coordinate_bases(ctx, "b")
+            vb, sb = R(bases.voltage), R(bases.power)
+            u = opf_object(ctx, opf_ibr_voltage_magnitude_key("pv", 1;
+                           reference=:single_diff, controller=:single))
+            verts = [([u => x / vb], f(x) * R(6000) / sb) for x in R.([350.0, 360.0, 380.0, 415.0, 440.0])]
+            @test check_rows_contain(ctx, (:ibr_q_volt_var_hull_upper, :ibr_q_volt_var_hull_lower), verts) > 0
+        end
+        # A four-leg unit monitors (a,b), (b,c), (c,a): pair indices 1, 3, 2.
+        result = solve_opf(pp_net(; topology="FOUR_LEG"); droop_encoding=:convex_hull,
+                           solver_options=DROOP_SOLVER)
+        @test result["termination_status"] in SOLVED_STATUSES
+        his = [result["droop_relaxation"]["pv"][string(k)]["volt_var"]["voltage_window_V"][2] for k in 1:3]
+        @test his ≈ [440.0, 450.0, 445.0] rtol=RTOL_IDENTITY
+    end
+
+    @testset "DC converter droop: hull of the V–P characteristic" begin
+        # Breakpoints from the data: 789 V (P_lo = −8 kW), 800 V (p_ref 3 kW),
+        # 805 V (P_hi = 8 kW). Over the port window [600, 1000] V (the pole's
+        # v_dc bounds, metallic return at 0) the upper envelope runs
+        # (600, −8000)–(805, 8000)–(1000, 8000) and the lower one
+        # (600, −8000)–(789, −8000)–(1000, 8000). With the master pinning
+        # 800 V, maximizing and minimizing vD's AC power reach them.
+        pD(ctx) = opf_object(ctx, opf_ibr_power_key("vD", 1))
+        for (sense, expected) in ((:max, -8000 + 16000 * 200 / 205),
+                                  (:min, -8000 + 16000 * 11 / 211))
+            result = solve_opf(dc_droop_net(); droop_encoding=:convex_hull,
+                solver_options=DROOP_SOLVER,
+                model_hook! = ctx -> sense === :max ?
+                    @objective(opf_model(ctx), Max, pD(ctx)) :
+                    @objective(opf_model(ctx), Min, pD(ctx)))
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test result["ibr"]["vD"]["a"]["pg"] ≈ expected atol=DROOP_ENCODING_ATOL_VA
+            row = result["droop_relaxation"]["vD"]["dc"]
+            @test row["port_voltage_V"] ≈ 800.0 rtol=RTOL_IDENTITY
+            @test row["voltage_window_V"] ≈ [600.0, 1000.0] rtol=RTOL_IDENTITY
+            @test row["law_p_W"] ≈ 3000.0 atol=DROOP_ENCODING_ATOL_VA
+            @test row["deviation_W"] ≈ expected - 3000.0 atol=DROOP_ENCODING_ATOL_VA
+        end
+        # The stored rows contain the declared characteristic exactly (SI).
+        R = Rational{BigInt}
+        ctx = build_opf_model(dc_droop_net(); droop_encoding=:convex_hull, per_unit=false,
+                              optimizer=Ipopt.Optimizer)
+        enforce_kcl!(ctx)
+        vp = opf_object(ctx, opf_dc_voltage_key("dcA", "p"))
+        vm = opf_object(ctx, opf_dc_voltage_key("dcA", "m"))
+        verts = [([vp => R(U), vm => R(0)], R(P)) for (U, P) in
+                 ((600, -8000), (789, -8000), (800, 3000), (805, 8000), (1000, 8000))]
+        @test check_rows_contain(ctx, (:dc_converter_droop_hull_upper,
+                                       :dc_converter_droop_hull_lower), verts) > 0
+        # Smooth encodings keep the equality law; custom curves stay refused.
+        ctx = build_opf_model(dc_droop_net(); kcl_guard=false)
+        @test OpfModelKey(:constraint, :dc_converter_droop, "vD") in
+              Set(opf_object_keys(ctx; kind=:constraint))
     end
 end
