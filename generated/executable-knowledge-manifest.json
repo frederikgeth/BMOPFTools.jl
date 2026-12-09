@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "2ef2b9e02888012fd5e766db449db9b342c0cf429beb71be2bb7742494a7de10",
+  "corpus_sha256": "099a491c733e850569df8f0ae2bf28c53963a58dee9ac8c1f59c4b5f02a9b639",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,11 +106,11 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "9607736482afb719f1cf7dbd0f048f65d263b2cb0ea8dac4b2eba8d2b62644f7"
+      "sha256": "cd43527acdba177981a5eac42ddafee3a8b10387b24b84d7108d49a1b097d426"
     },
     {
       "path": "docs/src/conversion.md",
-      "sha256": "dce86b16e1dcfd101c1ce74c6805373dde24be4179a28bc03bd6f37306f43c3f"
+      "sha256": "e6d10f1102f569e965ded88d79548470310dcede3e255450fb891bb13804d5e2"
     },
     {
       "path": "docs/src/dev/opf_engine.md",
@@ -186,7 +186,7 @@
     },
     {
       "path": "docs/src/spec/control-profile.md",
-      "sha256": "1e8c94f54b0646e478d0fd54ca99957fd7d8a727e4de50c7d9b6cfa98a6ba14a"
+      "sha256": "6daca17e6be0943aa95021e6f81fb20a7085fb9cc480fb5277f71eba7ac57d1c"
     },
     {
       "path": "docs/src/spec/nodal-admittance.md",
@@ -198,7 +198,7 @@
     },
     {
       "path": "docs/src/transformer_models.md",
-      "sha256": "1d82b7266f19dba119449cd9849805a1943da2c121a441d873db01dcae2f3d14"
+      "sha256": "fc74e3bc64cb00eb376645e3e7c25fabfa85fa6c1d3208cc9eee71ff670fd888"
     },
     {
       "path": "docs/src/transformer_phase.md",
@@ -234,7 +234,7 @@
     },
     {
       "path": "docs/src/tutorial_units.md",
-      "sha256": "1e1525d85a89b19ceac3ff2b3ecaf938e7a668322a40cf2310b08d725eaeec51"
+      "sha256": "bdc256395187291006d7d9a21cbd72db533bf669c6ebfdeb0fac3693b7f5ef92"
     },
     {
       "path": "docs/src/validation.md",
@@ -646,7 +646,7 @@
     },
     {
       "path": "src/io/to_dss.jl",
-      "sha256": "b65ac6da84dffecc84491d09d9004c11a435b4e7c39a00347c0d4460356efaff"
+      "sha256": "c065e8d5a5ebf1a2b55e144f184f00928102ff2d9ca0c4e214b225a1dba944e6"
     },
     {
       "path": "src/io/to_pmd.jl",
