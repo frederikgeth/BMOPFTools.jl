@@ -12,6 +12,8 @@ Initial General release candidate. Registration has not yet been requested.
   `solve_feasibility_opf`, and the `resolve_opf!` warm-start options, which
   were skipped before. Provenance finds the solver package when its solver
   name differs from the package name ("POUNCE" from `Pounce`).
+  The solver guide notes that POUNCE 0.20 needs `mu_min` set to at most
+  `tol/11` when `tol` is below about 1e-10 (POUNCE issue 1336).
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
   when a `model` is passed: the default `optimizer` resolves to Ipopt only
   when a new model is created.

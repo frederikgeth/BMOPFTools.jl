@@ -337,6 +337,25 @@ write Volt-var/Volt-watt and DC droop laws exactly with
 lowered NLP solves inside POUNCE, so it costs more than a smooth encoding;
 POUNCE's `complementarity_*` options pass through `solver_options`.
 
+!!! warning "Set `mu_min` when `tol` is below 1e-10"
+    POUNCE 0.20 keeps its barrier parameter at or above `mu_min` (default
+    1e-11), which Ipopt lowers when you ask for a tighter `tol` and POUNCE
+    does not ([POUNCE issue 1336](https://github.com/jkitchin/pounce/issues/1336)).
+    With `tol` below about `11 * mu_min` the complementarity residual cannot
+    drop below `tol`, so a converged solve ends as `SLOW_PROGRESS` or
+    `ITERATION_LIMIT` instead of `LOCALLY_SOLVED`. The point it returns is
+    usually the solution, but the status no longer says so. Pass
+    `"mu_min" => tol / 11` alongside `tol`:
+
+    ```julia
+    solver_options = ("tol" => 1e-11, "constr_viol_tol" => 1e-11,
+                      "mu_min" => 1e-12)
+    ```
+
+    In the BMOPFTools test suite run with POUNCE as the default optimizer,
+    this affected the nine solves that use `tol = 1e-11`. All nine reach
+    `LOCALLY_SOLVED` with `mu_min = 1e-12` or lower.
+
 ## MadNLP: an alternative local NLP solver
 
 [MadNLP](https://madsuite.org/MadNLP.jl/) is another interior-point local NLP
