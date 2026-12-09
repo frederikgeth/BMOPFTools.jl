@@ -3005,7 +3005,9 @@ end
 Result of [`opf_marginal_prices`](@ref).
 
 - `status` — `:assessed`, `:inapplicable`, or `:indeterminate`; `reason` says
-  why when it is not `:assessed`.
+  why when it is not `:assessed`. `:assessed` means that the implemented checks
+  passed; it does not establish that a price is a two-sided derivative (see
+  Applicability in [`opf_marginal_prices`](@ref)).
 - `termination_status` — solver status the prices were read at.
 - `objective_kind` — `:generation_cost` when the solved objective is the
   registered generation cost itself, else `:composed` or `:custom`. Prices are
@@ -3022,7 +3024,12 @@ Result of [`opf_marginal_prices`](@ref).
   `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
   their difference `"surplus"`. A converter on the DC network has a port on
   each side, both inside the network; their net is `"converter_net"` and is in
-  neither total.
+  neither total. `"status"` is `"complete"` when every device port that
+  carries power is in the totals, and `"incomplete"` otherwise, with
+  `W.PRICE.SETTLEMENT_INCOMPLETE`; `"omitted_ports"` lists the device ports
+  left out for want of a price whose power exceeds `"settlement_tolerance"`
+  times the largest device power. Read a negative surplus as economic only
+  when the settlement is complete. Empty for an `:inapplicable` report.
 - `self_checks` — numerical evidence: largest device-row mismatch, largest
   dual on a grounded terminal, and counts.
 - `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
@@ -3042,7 +3049,7 @@ struct OpfMarginalPriceReport
     node_duals::Dict{Tuple{String,String},ComplexF64}
     dc_node_duals::Dict{Tuple{String,String},Float64}
     port_prices::Vector{OpfPortPrice}
-    settlement::Dict{String,Float64}
+    settlement::Dict{String,Any}
     self_checks::Dict{String,Any}
     decomposition::Dict{String,Any}
     findings::Vector{Finding}
@@ -3052,7 +3059,8 @@ end
     opf_marginal_prices(ctx; ports=:devices, min_port_voltage=0.1,
         active_tolerance=1e-7, dual_tolerance=1e-7,
         self_check_tolerance=1e-6, decompose=false,
-        decomposition_tolerance=1e-7) -> OpfMarginalPriceReport
+        decomposition_tolerance=1e-7,
+        settlement_tolerance=1e-6) -> OpfMarginalPriceReport
 
 Marginal prices of active and reactive power for a solved multiconductor OPF,
 read from the duals of the Kirchhoff current law rows. No extra solve is made.
@@ -3079,6 +3087,9 @@ delta, and phase-to-earth connections.
 - `decompose` — also split every price into parts (see below).
 - `decomposition_tolerance` — relative tolerance on the residuals of the
   decomposition.
+- `settlement_tolerance` — a device port without a price makes the settlement
+  `"incomplete"` when its apparent power exceeds this fraction of the largest
+  device power in the report.
 
 # Decomposition
 With `decompose=true` each port price is split into the part owed to the
@@ -3125,6 +3136,13 @@ point, has no duals, has no objective, or has discrete variables. It is
 has a vanishing multiplier, a blocking differentiability annotation is
 declared, or a self-check fails. Prices describe the selected local solution
 of a nonconvex problem.
+
+`:assessed` means that these checks passed. It does not mean that the price is
+a two-sided derivative of the optimal cost. Where two limits bind at once with
+nonzero multipliers, for example a cheap generator at its upper limit and a
+dearer source at its lower limit, the cost rises at one rate with more demand
+and falls at another with less. The report then returns one supporting
+multiplier between those two rates, and no check flags it.
 
 Call after `enforce_kcl!` and a solve. `solve_opf(...; marginal_prices=true)`
 writes the same content to `result["marginal_prices"]`.
