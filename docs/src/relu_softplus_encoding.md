@@ -44,8 +44,13 @@ Each interior segment ``i`` (between ``\bar x_i`` and ``\bar x_{i+1}``) with slo
 ``s_i`` contributes **two** terms — ``(+s_i,\bar x_i)`` turns the slope on at the
 segment start and ``(-s_i,\bar x_{i+1})`` turns it off at the end — so the slopes
 *telescope*: the running slope below ``\bar x_1`` is ``0``, equals ``s_i`` on segment
-``i``, and returns to ``0`` above ``\bar x_n``. This is the "two-triple per segment"
-form produced by `breakpoints_to_triples`.
+``i``, and returns to ``0`` above ``\bar x_n``. Where two sloped segments meet at
+``\bar x_{i+1}``, their terms ``(-s_i,\bar x_{i+1})`` and ``(+s_{i+1},\bar x_{i+1})``
+share a knot, and `breakpoints_to_triples` merges them into the single triple
+``(s_{i+1}-s_i,\bar x_{i+1})``, dropping it when the slopes are equal. Each knot
+then carries one triple. The merge does not change the curve or its smooth
+surrogate, since ``a\,h(z)+b\,h(z)=(a+b)\,h(z)`` for any surrogate ``h``, and it
+saves one surrogate term per interior knot.
 
 For the canonical Volt-watt curve (100 % below 253 V dropping to 20 % at 260 V)
 the encoding is the two triples ``(-\tfrac{0.8}{7},253)`` and ``(+\tfrac{0.8}{7},260)``

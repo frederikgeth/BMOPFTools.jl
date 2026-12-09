@@ -152,6 +152,14 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- Piecewise-linear curves (Volt-var, Volt-watt, DC droop,
+  `piecewise_linear_value`, `opf_piecewise_linear_expression`): where two
+  sloped segments meet, their two ReLU terms are merged into one hinge carrying
+  the slope change, and a hinge whose slope change is exactly zero is dropped.
+  The curve and every smooth surrogate are unchanged; a curve without a
+  deadband now emits one smooth term per knot instead of two per segment, and
+  the modeled Volt-watt `hinges` evidence lists one entry per knot. Curves with
+  live (parameterized) points keep the unmerged per-segment form.
 - `droop_encoding = :convex_hull` now covers phase-to-phase inputs, with the
   window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
   converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed
