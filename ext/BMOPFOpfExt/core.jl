@@ -1041,7 +1041,12 @@ function BMOPFTools.opf_constraint_slack(
 end
 
 function BMOPFTools.opf_dual(ctx::OpfContext,
-                             key::BMOPFTools.OpfModelKey; result=1)
+                             key::BMOPFTools.OpfModelKey; result=1,
+                             units::Symbol=:physical)
+    units === :physical &&
+        return BMOPFTools.opf_physical_dual(ctx, key; result=result).value
+    units === :model || throw(ArgumentError(
+        "units must be :physical or :model, got $(repr(units))"))
     return JuMP.dual(_semantic_constraint(ctx, key);
                      result=_solution_result_index(result))
 end
@@ -1625,6 +1630,7 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
         _rethrow_fatal(err)
         false
     end
+    objective_scale = has_duals ? _objective_magnitude(model) : 0.0
     for (F, S) in JuMP.list_of_constraint_types(model)
         (S <: JuMP.MOI.LessThan || S <: JuMP.MOI.GreaterThan ||
          S <: JuMP.MOI.Interval) || continue
@@ -1661,7 +1667,11 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                         _rethrow_fatal(err)
                         NaN
                     end
-                    (!isfinite(multiplier) || multiplier <= dual_tolerance) &&
+                    # Dimensionless, so the classification is the same in
+                    # every scaling mode (see `_multiplier_elasticity`).
+                    elasticity = _multiplier_elasticity(constraint, multiplier,
+                        value, set, objective_scale)
+                    (isnan(elasticity) || elasticity <= dual_tolerance) &&
                         push!(weak, label(constraint, ordinal))
                 end
             else
@@ -2558,6 +2568,7 @@ function _build_and_solve(net::Dict{String,Any};
                           model_hook!::Union{Function,Nothing}=nothing,
                           solution_hook!::Union{Function,Nothing}=nothing,
                           marginal_prices::Union{Bool,Symbol}=false,
+                          duals::Bool=false,
                           v_floor_pu::Union{Float64,Nothing}=nothing)
 
     working, bases = _prepare_working_net(
@@ -2597,6 +2608,7 @@ function _build_and_solve(net::Dict{String,Any};
     _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
         _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
             decompose=marginal_prices === :decomposed)))
+    duals && (result["duals"] = BMOPFTools.opf_physical_duals(ctx))
 
     # Optimization fingerprint of the best-known solution — must be captured here,
     # while `model` is live (it is discarded when this function returns).
@@ -3163,17 +3175,19 @@ end
 
 """
     BMOPFTools.extract_result(ctx; solution_hook!=nothing,
-                              marginal_prices=false) -> Dict{String,Any}
+                              marginal_prices=false, duals=false) -> Dict{String,Any}
 
 Extract one snapshot's result dict from the solved model (call `JuMP.optimize!`
 on `ctx.model` first). Mirrors `solve_opf`'s output for that snapshot: runs the
 optional `solution_hook!(ctx, result)`, attaches `opt_profile`, and unwraps
 per-unit back to SI. Safe to call once per snapshot `ctx` after a single solve.
-`marginal_prices=true` adds `result["marginal_prices"]` as `solve_opf` does.
+`marginal_prices=true` adds `result["marginal_prices"]` and `duals=true` adds
+`result["duals"]`, as `solve_opf` does.
 """
 function BMOPFTools.extract_result(ctx::OpfContext;
                                    solution_hook!::Union{Function,Nothing}=nothing,
-                                   marginal_prices::Union{Bool,Symbol}=false)
+                                   marginal_prices::Union{Bool,Symbol}=false,
+                                   duals::Bool=false)
     BMOPFTools.opf_stage_completed(ctx, :kcl) || throw(ArgumentError(
         "enforce_kcl! was never called on this staged OPF context. " *
         "$_KCL_SKIPPED_MESSAGE Call `enforce_kcl!(ctx)` before optimizing, " *
@@ -3186,6 +3200,7 @@ function BMOPFTools.extract_result(ctx::OpfContext;
     _wants_marginal_prices(marginal_prices) && (result["marginal_prices"] =
         _marginal_prices_dict(BMOPFTools.opf_marginal_prices(ctx;
             decompose=marginal_prices === :decomposed)))
+    duals && (result["duals"] = BMOPFTools.opf_physical_duals(ctx))
     per_unit = ctx.bases !== nothing
     result["opt_profile"] = _optimization_profile(ctx.model; per_unit=per_unit)
     per_unit ? _from_per_unit(result, ctx.bases, ctx.net) : result

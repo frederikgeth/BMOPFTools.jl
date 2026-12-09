@@ -25,6 +25,92 @@ _slack(v, s::MOI.GreaterThan) = v - s.lower
 _slack(v, s::MOI.Interval)    = min(v - s.lower, s.upper - v)
 _slack(v, ::Any) = nothing
 
+# ── Scale-invariant multiplier size ─────────────────────────────────────────
+#
+# A raw dual is in the units of its row and of the objective, so an absolute
+# threshold on it classifies the same binding row differently in SI and in
+# per unit (a voltage-squared bound at 11 kV has a dual of ~1e-6 per V² in SI
+# and ~35 in per unit). The multiplier elasticity
+#
+#     e = |λ| · s_row / s_obj
+#
+# is dimensionless and unchanged by scaling a row (λ and s_row scale
+# inversely), the variables (term values are invariant), or the objective
+# (λ and s_obj scale together). s_row is the row's magnitude at the solution:
+# the larger of the summed absolute term values and its bound; s_obj is the
+# same for the objective, or |f*|. e is the relative change of the objective
+# for a relative change of the row's right-hand side of order one.
+
+function _function_magnitude(f::JuMP.VariableRef)
+    return abs(JuMP.value(f))
+end
+
+function _function_magnitude(f::JuMP.GenericAffExpr)
+    total = abs(f.constant)
+    for (x, c) in f.terms
+        total += abs(c * JuMP.value(x))
+    end
+    return total
+end
+
+function _function_magnitude(f::JuMP.GenericQuadExpr)
+    total = _function_magnitude(f.aff)
+    for (pair, c) in f.terms
+        total += abs(c * JuMP.value(pair.a) * JuMP.value(pair.b))
+    end
+    return total
+end
+
+_function_magnitude(::Any) = nothing
+
+_bound_magnitude(s::MOI.LessThan) = abs(s.upper)
+_bound_magnitude(s::MOI.GreaterThan) = abs(s.lower)
+_bound_magnitude(s::MOI.Interval) = max(abs(s.lower), abs(s.upper))
+_bound_magnitude(s::MOI.EqualTo) = abs(s.value)
+_bound_magnitude(::Any) = 0.0
+
+# Magnitude of a solved objective in its own units, for `_multiplier_elasticity`.
+function _objective_magnitude(model::JuMP.Model)
+    value = try
+        abs(JuMP.objective_value(model))
+    catch
+        0.0
+    end
+    terms = try
+        _function_magnitude(JuMP.objective_function(model))
+    catch
+        nothing
+    end
+    return max(value, something(terms, 0.0))
+end
+
+# Dimensionless size of the multiplier `dual` of `constraint` (see above).
+# `value` is the row's solved function value; `objective_scale` comes from
+# `_objective_magnitude`. `NaN` for a non-finite dual.
+#
+# An objective that is numerically zero at the solution (an optimum at f* = 0
+# whose terms all vanish, magnitude at most `_VANISHING_OBJECTIVE`) has no
+# relative scale: every ratio is then 0/0 noise. The raw multiplier is
+# returned instead, so the caller's threshold applies to it as an absolute one.
+# This is the only case in which the classification can depend on the scaling
+# mode.
+const _VANISHING_OBJECTIVE = sqrt(eps(Float64))
+
+function _multiplier_elasticity(constraint, dual::Real, value::Real, set,
+                                objective_scale::Real)
+    isfinite(dual) || return NaN
+    objective_scale <= _VANISHING_OBJECTIVE && return abs(dual)
+    row = try
+        _function_magnitude(JuMP.constraint_object(constraint).func)
+    catch
+        nothing
+    end
+    row_scale = max(something(row, abs(value)), abs(value), _bound_magnitude(set))
+    size = abs(dual) * row_scale
+    objective_scale > 0 && return size / objective_scale
+    return iszero(size) ? 0.0 : Inf
+end
+
 """
     _optimization_profile(model; per_unit, tol_active, tol_primal) -> Dict
 
@@ -41,8 +127,10 @@ function _optimization_profile(model::JuMP.Model;
         "n_ineq_constraints" => nothing, "degrees_of_freedom" => nothing,
         "barrier_iterations" => nothing, "solve_time_s" => nothing,
         "has_duals" => false, "n_active" => nothing, "n_weakly_active" => nothing,
-        "strict_complementarity" => nothing, "min_active_multiplier" => nothing,
-        "max_shadow_price" => nothing, "median_shadow_price" => nothing,
+        "strict_complementarity" => nothing,
+        "min_active_elasticity" => nothing, "max_active_elasticity" => nothing,
+        "median_active_elasticity" => nothing,
+        "weak_activity_measure" => "multiplier_elasticity",
         "dimension_method" => "variable_minus_equality_count",
         "n_unassessed_inequalities" => 0, "n_missing_active_duals" => 0,
         "tol_active" => tol_active, "tol_primal" => tol_primal,
@@ -85,8 +173,11 @@ function _optimization_profile(model::JuMP.Model;
     # "Active" is judged from the PRIMAL slack (the constraint binds), not by
     # dual-thresholding — an interior-point solver returns tiny-but-nonzero duals
     # for inactive bounds too, which would grossly overcount. The dual is then used
-    # to screen for weak activity: a binding constraint with a near-zero multiplier.
-    # This numerical screen does not establish uniqueness or solver difficulty.
+    # to screen for weak activity: a binding constraint whose multiplier is small
+    # relative to the row and the objective (the dimensionless multiplier
+    # elasticity, `tol_active` is its threshold), so the screen gives the same
+    # answer in every scaling mode. It does not establish uniqueness or solver
+    # difficulty.
     hd = false
     try
         hd = JuMP.has_duals(model)
@@ -94,7 +185,8 @@ function _optimization_profile(model::JuMP.Model;
     end
     prof["has_duals"] = hd
 
-    active_mults = Float64[]   # multipliers of primal-binding constraints
+    active_mults = Float64[]   # elasticities of primal-binding constraints
+    objective_scale = hd ? _objective_magnitude(model) : 0.0
     n_active = 0
     n_weak = 0
     n_unassessed = 0
@@ -138,8 +230,11 @@ function _optimization_profile(model::JuMP.Model;
                                 JuMP.dual(con) : batch.duals[r])
                     catch
                     end
-                    !isfinite(d) ? (n_missing_duals += 1) :
-                        (d > tol_active ? push!(active_mults, d) : (n_weak += 1))
+                    set = batch === nothing ? JuMP.constraint_object(con).set :
+                          batch.sets[r]
+                    e = _multiplier_elasticity(con, d, v, set, objective_scale)
+                    !isfinite(d) || isnan(e) ? (n_missing_duals += 1) :
+                        (e > tol_active ? push!(active_mults, e) : (n_weak += 1))
                 end
             end
         end
@@ -151,11 +246,11 @@ function _optimization_profile(model::JuMP.Model;
             prof["strict_complementarity"] =
                 n_unassessed == 0 && n_missing_duals == 0 ? (n_weak == 0) : nothing
             if !isempty(active_mults)
-                prof["min_active_multiplier"] = minimum(active_mults)
-                prof["max_shadow_price"] = maximum(active_mults)
+                prof["min_active_elasticity"] = minimum(active_mults)
+                prof["max_active_elasticity"] = maximum(active_mults)
                 sorted = sort(active_mults)
                 m = length(sorted)
-                prof["median_shadow_price"] = isodd(m) ? sorted[(m + 1) ÷ 2] :
+                prof["median_active_elasticity"] = isodd(m) ? sorted[(m + 1) ÷ 2] :
                     (sorted[m ÷ 2] + sorted[m ÷ 2 + 1]) / 2
             end
         end

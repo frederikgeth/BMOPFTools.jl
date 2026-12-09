@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "f0f1c93da56b22f9f8f35140dd83b80e5719f33b87c1784492b683c4a125daf0",
+  "corpus_sha256": "567b7f804548a4c64c40d4fd6d9c03bcde4ff2119f1bb99bfe580ee2cf2d8813",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "3984a0aa0762a1d7d960a48eb5e348ad4b66c107b332384ff53fe3810ca69d88"
+      "sha256": "dc681449fdc0211374e5ff0d4502edf5e49ae06ee6facb3bd6eb7aa64ed4a161"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -126,11 +126,11 @@
     },
     {
       "path": "docs/src/differentiable_extensions.md",
-      "sha256": "bd326f7ef2d7c1549a6c4a5c3379b392c6a7d697079927972a090e65b98c4fe7"
+      "sha256": "bc022ad2476ebb3a4cc7c6e1dbb8c7675669d8299d257cca05a0034395ad6776"
     },
     {
       "path": "docs/src/diffopt_sensitivities.md",
-      "sha256": "08e7fc6f264d2f2e1cbb29d6b25b62a3d16146f93f3a7b7dfbf7c0e3107704ca"
+      "sha256": "79bb3085c016c34d9d1bd41de51f391c4b95b8bee1199726cf52feac81487867"
     },
     {
       "path": "docs/src/findings.md",
@@ -146,7 +146,7 @@
     },
     {
       "path": "docs/src/numerical_workflows.md",
-      "sha256": "016abc252a1cf8638752c292d286a9394b4ceb608b5df8332f4201a64bda0518"
+      "sha256": "893049182c5f6a43430dbd50e89de8630b690ef497bf03c9a340fd8e4a34272a"
     },
     {
       "path": "docs/src/objectives.md",
@@ -170,7 +170,7 @@
     },
     {
       "path": "docs/src/results.md",
-      "sha256": "6a5be41a4dfe1a056702bef194c2ee2f0d14f4247c7233b8fd55cff6c32bf646"
+      "sha256": "4bb8960f08bbf5976afcfb13c6cb0647371befb78778c08e7265698c0be63cb4"
     },
     {
       "path": "docs/src/solution_projection.md",
@@ -234,7 +234,7 @@
     },
     {
       "path": "docs/src/tutorial_units.md",
-      "sha256": "acb61998e750c5c53f80eb45e47b02dc39c934fc9a8f8ddb5c0ef95b01dac225"
+      "sha256": "1e1525d85a89b19ceac3ff2b3ecaf938e7a668322a40cf2310b08d725eaeec51"
     },
     {
       "path": "docs/src/validation.md",
@@ -270,7 +270,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
-      "sha256": "1a7a9334583c9a8829e54cae6bb46a5cccb3ee372bcfb34fc98d50278afd654c"
+      "sha256": "4542fa393aeb5fb6fe0291f3fee85224c4b7f98722c4a3b5ad46680a6cff7dd4"
     },
     {
       "path": "ext/BMOPFOpfExt/branch.jl",
@@ -282,11 +282,11 @@
     },
     {
       "path": "ext/BMOPFOpfExt/core.jl",
-      "sha256": "ffe69512384bb31770d00ea76e20e3d5209ec5107c8d1dcd1cbc1013e45b019b"
+      "sha256": "05869555ddc7270805178f847760cca649788059c2d20344bf0879c06e014f86"
     },
     {
       "path": "ext/BMOPFOpfExt/data_utils.jl",
-      "sha256": "073dccdd4fe5ccf10b151ffcdfe246dc99d3c7896325b77476c5d8db259c84c2"
+      "sha256": "ebbb0c4ef69b82e41bf1f04283f85923e1c1c9c97f8f3724a7912161820ec6da"
     },
     {
       "path": "ext/BMOPFOpfExt/generator.jl",
@@ -318,7 +318,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/profile.jl",
-      "sha256": "00df0c9999938306a2b13646b07bf1cedd669df07483943a3d7210b722340b20"
+      "sha256": "c87517c9fdc33950af634897fa69b57c58cc33f2a100837ff6f292c86dd07d64"
     },
     {
       "path": "ext/BMOPFOpfExt/results.jl",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "fc86051fc3b790de3028aff671cca816a8a7bd1b123b512a3052787751b59419"
+      "sha256": "3f626851e939983343d74d125f436ff3e2f566b183d3f2b2f6b08f046977e0d6"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -706,7 +706,7 @@
     },
     {
       "path": "src/report/render_solution_markdown.jl",
-      "sha256": "801336df1d19ac1ee880b5377c312374402ba800ad451f94e72672197e285666"
+      "sha256": "5bbb56638919a785fe6355d9ef44c947744e84b0d091a02f55d4fd31fa1e1017"
     },
     {
       "path": "src/report/render_terminal.jl",
@@ -1610,7 +1610,7 @@
     },
     {
       "path": "test/opf_tests.jl",
-      "sha256": "9b48b998f2fd659fe5b95e5799884e458b2fc7e77fc15dfff55c3671b0c2202a"
+      "sha256": "0d530c0d45a8103ae26fa316cd199ecb55340e5c242e9a04dc6647c8f1e8a44d"
     },
     {
       "path": "test/parameter_resolve_tests.jl",
