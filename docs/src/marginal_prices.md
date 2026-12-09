@@ -8,16 +8,12 @@ delta-connected device? [`opf_marginal_prices`](@ref) answers that for every
 device coil of a solved OPF, and for any terminal pair you name. It reads the
 duals the solver already returned, so it makes no extra solve.
 
-In a transmission model this quantity is the locational marginal price, and it
-is the dual of a nodal power balance. The multiconductor OPF differs in two
-ways:
-
-- Kirchhoff's current law is written in **current**, so its dual is a price of
-  current, not of power.
-- A device draws power **between two terminals** of a bus (phase to neutral,
-  phase to phase), not from a node to ground.
-
-Both are handled by pricing power on a terminal pair, called a port here.
+The multiconductor OPF writes Kirchhoff's current law in current, and its
+devices draw power between two terminals of a bus. Both are handled by pricing
+power on a terminal pair, called a port here. Why these prices behave so
+differently from transmission LMPs, with worked cases, is explained in
+[Marginal prices at electrical ports](dlmp_explained.md). This page is the
+reference: the formula, the API, the report and its rules.
 
 **Prerequisites:** [Optimal power flow](opf.md) and
 [Extending the OPF model](differentiable_extensions.md) for the staged API.
@@ -47,11 +43,16 @@ the current returning to ``b``. Collecting the factors of ``dP`` and ``dQ``
 gives the price of active and reactive power across the port,
 
 ```math
-\pi_P + j\,\pi_Q = \left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
+\pi_P + j\,\pi_Q = 1000\,\frac{\text{W}}{\text{kW}} \times
+\left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
 ```
 
 The difference of duals is the two terminals, the conjugate is the one in
-``dI``, and the sign is that of a withdrawal. Earth has ``\mu = 0`` and
+``dI``, and the sign is that of a withdrawal. With ``\mu`` in objective units
+per hour per ampere (`node_duals`) and ``U`` in volts, the ratio is in
+objective units per watt-hour. The factor 1000 gives the per-kWh and per-kvarh
+prices the report prints. Without it, a price recomputed from the exported
+duals comes out 1000 times too small. Earth has ``\mu = 0`` and
 ``U = 0``, so a port to earth is the per-phase nodal price of a three-wire
 model. A phase-to-neutral port, a phase-to-phase port and each coil of a delta
 device are the same expression with different terminals.
@@ -65,13 +66,11 @@ its power row is not its port price.
 
 ### What to expect
 
-- **Phases differ.** In an unbalanced feeder the three phase-to-neutral prices
-  at one bus are different numbers, and one of them can be negative.
-- **Phase to neutral is not phase to earth.** With a floating neutral the two
-  ports have different voltages and different prices.
-- **A port needs a voltage.** A price divides by the port voltage. A
-  neutral-to-earth port sits at a few volts and has no usable price; the
-  report marks it `indeterminate` instead of returning a large number.
+Phases at one bus have different prices, phase to neutral differs from phase to
+earth, and a price can be negative without reverse flow. The
+[technical note](dlmp_explained.md) shows each with a worked case. A port needs
+a voltage: a neutral-to-earth port sits at a few volts and is reported
+`indeterminate` instead of returning a large number.
 
 ## Usage
 
@@ -126,7 +125,8 @@ negative, and above nominal voltage for one whose exponent is positive.
 ## DC network ports
 
 Every load, source and converter port of the DC network is priced the same
-way, from the duals of the DC KCL rows: ``\pi = (\mu_a - \mu_b)/(U_a - U_b)``,
+way, from the duals of the DC KCL rows: ``\pi = 1000\,(\mu_a - \mu_b)/(U_a - U_b)``
+per kWh,
 with real quantities. These ports appear with `component_type` `:dc_load`,
 `:dc_source` or `:dc_converter`, `bus` is then a `dc_bus`, and
 `reactive_price` is `nothing`. A converter is listed twice: its AC coils as
@@ -136,16 +136,13 @@ with real quantities. These ports appear with `component_type` `:dc_load`,
 
 ### Two different questions
 
-The **price** answers: what does the objective gain if the withdrawal grows
-and the OPF is solved again? Everything the optimizer controls is free to
-respond. The price is a property of the optimum and involves no convention.
-
-The **parts** of a price answer a narrower question: with the dispatch held
-where the optimizer left it, which source or limit accounts for how much of
-that price? Holding the dispatch turns the model into a power flow whose
-response to the withdrawal is fixed by the network, and each part is one
-multiplier times that response. The parts sum to the price exactly. How the
-total is shared among them depends on what is held.
+The price is what the objective gains if the withdrawal grows and the OPF is
+solved again. The parts say, with the dispatch held where the optimizer left
+it, which source or limit accounts for how much of that price. Each part is one
+multiplier times the network's response to the withdrawal, and the parts sum
+to the price exactly. How the total is shared depends on what is held; the
+[technical note](@ref dlmp-decomposition)
+draws the two questions side by side.
 
 ```julia
 report = opf_marginal_prices(ctx; decompose=true)
@@ -193,8 +190,12 @@ justified, and otherwise the three are given together as `:objective`:
 
 - the solved objective must be the generation cost itself;
 - the voltage sources must share one tariff in physical units;
-- the inventory must close: at every node the objective part must equal the
-  tariff plus the loss and demand shares.
+- the inventory must close: at every checked node the objective part must
+  equal the tariff plus the loss and demand shares. Terminals whose voltage
+  to earth is below 10 % of the largest at their bus are not checked. Such a
+  terminal can still belong to an assessed port, and a consumption missing
+  from the inventory there is then reported as `:energy`. The total price is
+  unaffected.
 
 The third condition fails when a priced power moves under the holds. A
 converter with a cost on its active power that controls its DC voltage is the
@@ -286,7 +287,7 @@ unaffected.
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
-| `settlement` | Per hour: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
+| `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `decomposition` | Status of the optional decomposition, what was held and dropped, whether the energy split was made, the reference energy price, the rank and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
@@ -298,7 +299,11 @@ loss per kW delivered. A composed or regularized objective raises
 
 The settlement difference is reported, not asserted to be positive. Prices
 from a local solution of a nonconvex problem do not guarantee that payments
-cover revenues.
+cover revenues. A device port below `min_port_voltage` is `indeterminate` and
+is left out of the totals. If it carries power, the surplus is incomplete,
+and it can look negative for that reason alone. Check the
+`W.PRICE.PORT_VOLTAGE_TOO_SMALL` Findings before reading the surplus as an
+economic result.
 
 ## When prices are not reported
 
@@ -346,6 +351,12 @@ is the package's own:
 - **Held-dispatch route.** On the same feeder with a binding voltage limit,
   the energy and loss parts equal the prices of a second solve in which the
   generator is fixed at the dispatch found and the limit is removed.
+- **Multiconductor mechanisms.** The four cases of the
+  [technical note](dlmp_explained.md): a negative marginal loss on an unloaded
+  phase and a negative price under a binding neutral rating, both against
+  exact closed forms, and prices under a cross-phase overvoltage, with mutual
+  reactance and with a floating neutral, against the duals of explicit power
+  rows in an independent model.
 - **Closed forms.** A resistive feeder gives the load price, the
   nominal-demand price of a constant-impedance load, the loss and demand parts
   of the worked example above, and the price and loss part at a DC load fed
