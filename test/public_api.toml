@@ -15,6 +15,7 @@ exported = [
     "Finding",
     "FixRecipe",
     "GeneratorRecipe",
+    "GroundingEdit",
     "IBRRecipe",
     "INFO",
     "IdealCoupling",

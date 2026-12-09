@@ -158,6 +158,8 @@
 # edited loads; it adds no contract of its own. mix_zip is exact ZIP aggregation.
 # DeltaLoadEdit (#415) changes a load connection (PSK-000007: not an equivalence);
 # terminal roles and permutation follow PSK-000002/PSK-000012; no new contract.
+# GroundingEdit (#417) adds neutral-to-earth paths on role-resolved neutrals
+# (PSK-000002); it claims no Kron precondition (PSK-000008); no new contract.
 schema_version = "0.6.0"
 
 [[contract]]

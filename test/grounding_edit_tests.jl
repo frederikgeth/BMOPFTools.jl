@@ -1,0 +1,186 @@
+# GroundingEdit (#417). Expected admittances are hand-computed from Y = 1/Z;
+# expected selections follow from the rule definitions on the fixture topology.
+using Test, BMOPFTools, JSON3
+
+_gr_net() = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "feeder.json"))
+_gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if s["bus"] == bus])
+
+@testset "Scenario edits: neutral grounding" begin
+    @testset "finite impedance: Y = 1/Z on the neutral" begin
+        net = _gr_net()
+        hash0 = BMOPFTools._case_hash(net)
+        out, mf = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=10 + 5im,
+            assumptions=["MEN at the customer point"])])
+        @test BMOPFTools._case_hash(net) == hash0
+        sh = out["shunt"]["gnd_far_n"]
+        # 1/(10 + 5j) = (10 − 5j)/125 = 0.08 − 0.04j S.
+        @test sh["terminal_map"] == ["n"] && sh["bus"] == "far"
+        @test sh["G_1_1"] ≈ 0.08 rtol=RTOL_IDENTITY
+        @test sh["B_1_1"] ≈ -0.04 rtol=RTOL_IDENTITY
+        # Prescribed neutral voltage: I = Y·V and S = V·conj(I) from the record.
+        Vn = 3.0 - 4.0im
+        Y = complex(sh["G_1_1"], sh["B_1_1"])
+        @test Y * Vn ≈ Vn / (10 + 5im) rtol=RTOL_IDENTITY
+        @test Vn * conj(Y * Vn) ≈ abs2(Vn) / conj(10 + 5im) rtol=RTOL_IDENTITY
+        e = only(mf.entries)
+        @test (e.component_type, e.component_id, e.field, e.old_value) == (:shunt, "gnd_far_n", "*", nothing)
+        @test occursin("MEN at the customer point", e.note)
+        rec = out["extras"]["scenario_provenance"]["shunt/gnd_far_n/owner"]
+        @test rec["bus"] == "far" && rec["terminal"] == "n"
+        # Pure resistance and pure reactance.
+        r, _ = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=4.0)])
+        @test (r["shunt"]["gnd_far_n"]["G_1_1"], r["shunt"]["gnd_far_n"]["B_1_1"]) == (0.25, 0.0)
+        x, _ = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=2.0im)])
+        @test x["shunt"]["gnd_far_n"]["B_1_1"] ≈ -0.5 rtol=RTOL_IDENTITY
+    end
+
+    @testset "repeat application updates, never duplicates" begin
+        net = _gr_net()
+        e = GroundingEdit(buses=:load_buses, impedance=10.0)
+        once, _ = apply_scenario(net, [e])
+        twice, mf2 = apply_scenario(once, [e])
+        @test twice["shunt"] == once["shunt"] && isempty(mf2.entries)
+        changed, mfc = apply_scenario(once, [GroundingEdit(buses=:load_buses, impedance=2.0)])
+        @test sort!(collect(keys(changed["shunt"]))) == ["gnd_far_n", "gnd_near_n"]
+        @test changed["shunt"]["gnd_far_n"]["G_1_1"] == 0.5
+        @test all(e -> e.rule == "scenario_grounding_update", mfc.entries)
+        # Survives a JSON round trip: the owner record travels in extras.
+        path = tempname() * ".json"
+        write_bmopf(once, path)
+        back = parse_bmopf(path)
+        again, mfa = apply_scenario(back, [e])
+        @test length(again["shunt"]) == 2 && isempty(mfa.entries)
+        rm(path)
+        # Ideal ground replaces the edit's own shunt and is idempotent.
+        ideal, mfi = apply_scenario(once, [GroundingEdit(buses=["far"], impedance=:ideal)])
+        @test !haskey(ideal["shunt"], "gnd_far_n") && haskey(ideal["shunt"], "gnd_near_n")
+        @test "n" in ideal["bus"]["far"]["perfectly_grounded_terminals"]
+        ideal2, mfi2 = apply_scenario(ideal, [GroundingEdit(buses=["far"], impedance=:ideal)])
+        @test isempty(mfi2.entries)
+        @test count(==("n"), ideal2["bus"]["far"]["perfectly_grounded_terminals"]) == 1
+    end
+
+    @testset "existing earth paths" begin
+        net = _gr_net()
+        net["shunt"] = Dict{String,Any}("authored" => Dict{String,Any}("bus" => "far",
+            "terminal_map" => ["n"], "G_1_1" => 0.1, "B_1_1" => 0.0))
+        added, mfa = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=10.0)])
+        @test _gr_shunts_at(added, "far") == ["authored", "gnd_far_n"]
+        f = only(mfa.edit_findings)
+        @test f.code == "I.SCENARIO.GROUNDING_PARALLEL_PATH" && f.detail["existing_shunts"] == ["authored"]
+        # Equal impedance is still a second path, not a duplicate.
+        same, _ = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=10.0)])
+        @test length(_gr_shunts_at(same, "far")) == 2
+        repl, mfr = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=10.0, policy=:replace)])
+        @test _gr_shunts_at(repl, "far") == ["gnd_far_n"]
+        removed = only(e for e in mfr.entries if e.rule == "scenario_grounding_replace")
+        @test removed.component_id == "authored" && removed.new_value === nothing
+        skip, mfs = apply_scenario(net, [GroundingEdit(buses=:load_buses, impedance=10.0,
+                                                       policy=:skip_if_grounded)])
+        @test _gr_shunts_at(skip, "far") == ["authored"] && haskey(skip["shunt"], "gnd_near_n")
+        @test only(f for f in mfs.edit_findings if f.code == "I.SCENARIO.EXCLUDED").detail["reason"] ==
+              "already_grounded"
+        # A multi-terminal shunt touching the neutral blocks :replace.
+        multi = _gr_net()
+        multi["shunt"] = Dict{String,Any}("cap" => Dict{String,Any}("bus" => "far",
+            "terminal_map" => ["1", "n"], "G_1_1" => 0.0, "B_1_1" => 1e-3, "G_1_2" => 0.0,
+            "B_1_2" => -1e-3, "G_2_1" => 0.0, "B_2_1" => -1e-3, "G_2_2" => 0.0, "B_2_2" => 1e-3))
+        @test_throws ArgumentError apply_scenario(multi, [GroundingEdit(buses=["far"],
+            impedance=10.0, policy=:replace)])
+        # A perfectly grounded neutral is never edited.
+        @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["source"], impedance=10.0)])
+        # Generated ids avoid collisions with authored ones.
+        clash = _gr_net()
+        clash["shunt"] = Dict{String,Any}("gnd_far_n" => Dict{String,Any}("bus" => "near",
+            "terminal_map" => ["n"], "G_1_1" => 0.1, "B_1_1" => 0.0))
+        c, _ = apply_scenario(clash, [GroundingEdit(buses=["far"], impedance=10.0)])
+        @test c["shunt"]["gnd_far_n"]["bus"] == "near" && c["shunt"]["gnd_far_n_2"]["bus"] == "far"
+    end
+
+    @testset "placement rules" begin
+        net = _gr_net()
+        @test sort!(collect(keys(apply_scenario(net, [GroundingEdit(buses=:load_buses,
+            impedance=10.0)])[1]["shunt"]))) == ["gnd_far_n", "gnd_near_n"]
+        @test collect(keys(apply_scenario(net, [GroundingEdit(buses=:leaf_buses,
+            impedance=10.0)])[1]["shunt"])) == ["gnd_far_n"]
+        # Breadth-first order from the source: near (depth 1), far (depth 3).
+        p = preview_scenario(net, [GroundingEdit(buses=:load_buses, impedance=10.0, every=2)])
+        @test only(p.selections)["selected"] == ["near"]
+        _, mf = apply_scenario(net, [GroundingEdit(buses=:transformer_secondaries, impedance=10.0)])
+        @test isempty(mf.entries)          # the fixture has no transformer
+    end
+
+    @testset "eligibility" begin
+        net = _gr_net()
+        net["bus"]["island"] = Dict{String,Any}("terminal_names" => ["1", "n"])
+        net["load"]["isl"] = Dict{String,Any}("bus" => "island", "terminal_map" => ["1", "n"],
+            "configuration" => "WYE", "p_nom" => [1.0], "q_nom" => [0.0])
+        net["bus"]["threewire"] = Dict{String,Any}("terminal_names" => ["1", "2", "3"])
+        net["line"]["l4"] = Dict{String,Any}("bus_from" => "far", "bus_to" => "threewire",
+            "terminal_map_from" => ["1", "2", "3"], "terminal_map_to" => ["1", "2", "3"],
+            "linecode" => "cable", "length" => 10.0)
+        net["load"]["tw"] = Dict{String,Any}("bus" => "threewire", "terminal_map" => ["1", "2", "3"],
+            "configuration" => "DELTA", "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
+        _, mf = apply_scenario(net, [GroundingEdit(buses=:load_buses, impedance=10.0)])
+        reasons = Dict(f.component_id => f.detail["reason"] for f in mf.edit_findings)
+        @test reasons == Dict("island" => "no_source_connection", "threewire" => "no_neutral")
+        @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["island"], impedance=10.0)])
+        @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["threewire"], impedance=10.0)])
+        # Custom neutral label resolved from declared conventions.
+        custom = _gr_net()
+        for b in values(custom["bus"])
+            b["terminal_names"] = replace(b["terminal_names"], "n" => "PEN")
+            haskey(b, "perfectly_grounded_terminals") &&
+                (b["perfectly_grounded_terminals"] = replace(b["perfectly_grounded_terminals"], "n" => "PEN"))
+        end
+        for l in values(custom["load"]); l["terminal_map"] = replace(l["terminal_map"], "n" => "PEN"); end
+        for l in values(custom["line"])
+            l["terminal_map_from"] = replace(l["terminal_map_from"], "n" => "PEN")
+            l["terminal_map_to"] = replace(l["terminal_map_to"], "n" => "PEN")
+        end
+        custom["terminal_conventions"] = Dict{String,Any}("phase" => ["1", "2", "3"],
+            "neutral" => ["PEN"], "earth" => String[])
+        out, _ = apply_scenario(custom, [GroundingEdit(buses=["far"], impedance=10.0)])
+        @test out["shunt"]["gnd_far_PEN"]["terminal_map"] == ["PEN"]
+    end
+
+    @testset "transformer-internal grounding blocks :replace" begin
+        net = from_dss(joinpath(@__DIR__, "data", "pf_comparison", "pf_dy_xfmr_rneut.dss"))
+        @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["lv"],
+            impedance=10.0, policy=:replace)])
+        out, mf = apply_scenario(net, [GroundingEdit(buses=["lv"], impedance=10.0)])
+        f = only(mf.edit_findings)
+        @test f.code == "I.SCENARIO.GROUNDING_PARALLEL_PATH" && f.detail["transformer_internal_grounding"]
+        @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["lv"],
+            impedance=10.0, policy=:skip_if_grounded)])
+    end
+
+    @testset "malformed edits" begin
+        net = _gr_net()
+        for kw in ((buses=["far"], impedance=0.0), (buses=["far"], impedance=-1.0),
+                   (buses=["far"], impedance=-1.0 + 1im), (buses=["far"], impedance=Inf),
+                   (buses=["far"], impedance=NaN + 0im), (buses=["far"], impedance=:solid),
+                   (buses=:everywhere, impedance=1.0), (buses=String[], impedance=1.0),
+                   (buses=["far", "far"], impedance=1.0), (buses=["nope"], impedance=1.0),
+                   (buses=["far"], impedance=1.0, every=2), (buses=:load_buses, impedance=1.0, every=0),
+                   (buses=["far"], impedance=1.0, policy=:merge),
+                   (buses=["far"], impedance=1.0, id_prefix=" "))
+            @test_throws ArgumentError apply_scenario(net, [GroundingEdit(; kw...)])
+        end
+        @test_throws ArgumentError GroundingEdit(buses=["far"], impedance="10 ohm")
+    end
+
+    @testset "preview and manifest serialization" begin
+        net = _gr_net()
+        edits = [GroundingEdit(buses=:load_buses, impedance=10 + 5im)]
+        p = preview_scenario(net, edits)
+        out, mf = apply_scenario(net, edits; name="men")
+        key(e) = (e.component_id, e.field, e.old_value, e.new_value)
+        @test key.(p.entries) == key.(mf.entries)
+        @test !haskey(net, "shunt")
+        d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
+        edit = only(d["recipe"]["parameters"]["edits"])
+        @test edit["type"] == "GroundingEdit" && edit["parameters"]["buses"] == "load_buses"
+        @test d["entries"][1]["new_value"]["terminal_map"] == ["n"]
+    end
+end

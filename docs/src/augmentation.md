@@ -329,11 +329,46 @@ because the same coefficients then act on pair voltages, which is a different
 physical response. Under strong unbalance a pair can receive negative active
 power; `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` reports it.
 
+### Neutral-grounding scenarios
+
+In four-wire networks the grounding arrangement shapes neutral voltages,
+neutral and earth currents, losses and therefore OPF results
+([refs. 11–12](@ref augrefs)). [`GroundingEdit`](@ref) adds earth connections
+to bus neutrals so that arrangements can be compared:
+
+```julia
+men, mf = apply_scenario(net, [GroundingEdit(buses = :load_buses, impedance = 10.0,
+    assumptions = ["MEN earthing at every customer point, 10 Ω electrode"])])
+```
+
+- **Where.** Explicit buses, or a placement template: `:load_buses` (every
+  customer point, as in a multiple-earthed-neutral / TN-C-S study),
+  `:leaf_buses` (feeder ends) or `:transformer_secondaries` (as in a TT study,
+  where only the supply neutral is earthed; IEC 60364-1 defines these
+  systems). `every = n` thins a template in breadth-first order from the
+  sources. The grounded terminal is the bus's neutral by declared role
+  (PSK-000002); buses without one, or not connected to a source, are skipped.
+- **What.** A finite impedance ``Z`` becomes a scalar shunt ``Y = 1/Z`` on the
+  neutral; `impedance = :ideal` adds the neutral to
+  `perfectly_grounded_terminals`. One never stands in for the other.
+- **Existing paths.** `:add` keeps them (and reports the parallel path),
+  `:replace` removes single-terminal neutral-to-earth shunts first, and
+  `:skip_if_grounded` leaves grounded points alone. Transformer-internal
+  grounding (`r/x_neutral_*`) blocks `:replace`. Re-applying an edit updates
+  its own shunts instead of adding parallel copies.
+
+The templates are study assumptions, not a statement of what any standard or
+installation requires; record the assumption with `assumptions`. Electrode,
+soil, touch-voltage and protection behavior are outside the model, and adding
+grounding does not by itself establish the grounding precondition of a Kron
+reduction (PSK-000008).
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
 DeltaLoadEdit
+GroundingEdit
 mix_zip
 apply_scenario
 preview_scenario
@@ -435,3 +470,9 @@ are cited at their point of use in the
    loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
 10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
     Press, 2017 (wye and delta load models, sequence components).
+11. R. M. Ciric, A. P. Feltrin, L. F. Ochoa, "Power flow in four-wire
+    distribution networks—general approach," *IEEE Transactions on Power
+    Systems* 18(4) (2003) 1283–1290.
+12. S. Claeys, F. Geth, G. Deconinck, "Optimal power flow in four-wire
+    distribution networks: Formulation and benchmarking," *Electric Power
+    Systems Research* 213 (2022) 108522.

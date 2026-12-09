@@ -4,6 +4,11 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `GroundingEdit` (#417): earth bus neutrals through a finite impedance
+  (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
+  points, feeder ends, transformer secondaries). `:add`, `:replace` and
+  `:skip_if_grounded` control existing earth paths; re-applying updates the
+  edit's own shunts. Checked against OpenDSS and by current conservation.
 - `DeltaLoadEdit` (#415): reconnect three-phase WYE loads as DELTA loads.
   The default sequence-matched allocation keeps the positive- and
   negative-sequence line currents and the total complex power at the balanced

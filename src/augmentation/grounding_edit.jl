@@ -1,0 +1,332 @@
+# GroundingEdit (#417): add or change neutral-to-earth grounding at selected
+# buses. Scenario-edit contract in scenario_edits.jl. This changes network
+# physics (neutral voltages, currents, losses, feasibility); it is a study
+# assumption, not an earthing-system certification.
+
+const _GROUNDING_RULES = (:load_buses, :leaf_buses, :transformer_secondaries)
+
+"""
+    GroundingEdit(; buses, impedance, policy=:add, every=1,
+                    id_prefix="gnd_", assumptions=String[])
+
+Ground the neutral of selected buses through a finite impedance, or ideally.
+A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref) (issue #417).
+
+Where
+-----
+- `buses` — explicit bus ids, or a placement rule:
+  `:load_buses` (every bus that hosts a load: a multiple-earthed-neutral,
+  MEN / TN-C-S, study template), `:leaf_buses` (feeder ends: buses with one
+  branch), or `:transformer_secondaries` (the non-source side of every
+  two-bus transformer: a TT-style study template).
+- `every = n` keeps every n-th rule candidate, in breadth-first order from the
+  voltage sources (ties broken by bus id). Explicit lists take every bus.
+- The grounded terminal is the bus's **neutral by declared role** (the case's
+  terminal conventions), never a label guess. A bus without a resolved
+  neutral, or not connected to a voltage source, is not eligible.
+
+What
+----
+- `impedance` — a finite complex impedance Z [Ω] with Re Z ≥ 0 and Z ≠ 0,
+  added as a scalar shunt `G_1_1 + jB_1_1 = 1/Z` on the neutral; or `:ideal`,
+  which adds the neutral to the bus's `perfectly_grounded_terminals`. A small
+  impedance is never turned into an ideal ground, nor `:ideal` into a large
+  admittance.
+
+Existing earth paths (`policy`)
+-------------------------------
+- `:add` — keep every existing path. An added shunt in parallel with an
+  existing one is reported (`I.SCENARIO.GROUNDING_PARALLEL_PATH`); equal
+  impedances do not make them duplicates.
+- `:replace` — remove the single-terminal neutral-to-earth shunts at the point
+  (each removal is recorded) and add the new one. A bus whose neutral is
+  grounded inside a transformer (`r/x_neutral_*`) or by a multi-terminal shunt
+  is not eligible; the transformer-internal case needs an explicit extraction
+  first (issue #263).
+- `:skip_if_grounded` — leave a point that already has any earth path alone.
+
+A perfectly grounded neutral is never edited. Shunts this edit created are
+recorded in `extras.scenario_provenance`, so applying the edit again updates
+them in place instead of adding parallel copies, under every policy.
+
+`assumptions` are free-text study assumptions (for example the MEN practice
+being modeled); they are recorded with the edit. Soil, electrode, touch-voltage
+and protection behavior are outside this model.
+
+Under a rule, an ineligible bus is reported as `I.SCENARIO.EXCLUDED` with
+`reason` one of `no_neutral`, `no_source_connection`, `perfectly_grounded`,
+`already_grounded`, `internal_transformer_grounding` or `multi_terminal_shunt`.
+"""
+struct GroundingEdit <: ScenarioEdit
+    buses       :: Union{Vector{String},Symbol}
+    impedance   :: Union{ComplexF64,Symbol}
+    policy      :: Symbol
+    every       :: Int
+    id_prefix   :: String
+    assumptions :: Vector{String}
+end
+function GroundingEdit(; buses, impedance, policy::Symbol=:add, every::Integer=1,
+                       id_prefix::AbstractString="gnd_", assumptions=String[])
+    impedance isa Union{Number,Symbol} ||
+        throw(ArgumentError("impedance must be a number [Ω] or :ideal"))
+    GroundingEdit(buses isa Symbol ? buses : String.(buses),
+                  impedance isa Symbol ? impedance : ComplexF64(impedance),
+                  policy, Int(every), String(id_prefix), String.(assumptions))
+end
+
+function _validate_edit(e::GroundingEdit)
+    if e.buses isa Symbol
+        e.buses in _GROUNDING_RULES || throw(ArgumentError(
+            "GroundingEdit buses must be a vector of ids or one of $(_GROUNDING_RULES)"))
+    else
+        isempty(e.buses) && throw(ArgumentError("buses must not be empty"))
+        length(unique(e.buses)) == length(e.buses) ||
+            throw(ArgumentError("buses contains duplicates"))
+        e.every == 1 || throw(ArgumentError("every applies only to a placement rule"))
+    end
+    e.every >= 1 || throw(ArgumentError("every must be a positive integer"))
+    e.policy in (:add, :replace, :skip_if_grounded) || throw(ArgumentError(
+        "GroundingEdit policy must be :add, :replace or :skip_if_grounded"))
+    if e.impedance isa Symbol
+        e.impedance === :ideal ||
+            throw(ArgumentError("impedance must be a finite complex number or :ideal"))
+    else
+        z = e.impedance
+        isfinite(real(z)) && isfinite(imag(z)) && real(z) >= 0 && !iszero(z) ||
+            throw(ArgumentError("grounding impedance must be finite and nonzero with " *
+                                "nonnegative resistance, got $z Ω; use :ideal for a solid ground"))
+    end
+    isempty(strip(e.id_prefix)) && throw(ArgumentError("id_prefix must not be empty"))
+    nothing
+end
+
+# Bus adjacency over lines, closed switches and transformers.
+function _grounding_adjacency(net)
+    adj = Dict{String,Vector{String}}()
+    link(a, b) = a isa AbstractString && b isa AbstractString && a != b &&
+        (push!(get!(adj, a, String[]), b); push!(get!(adj, b, String[]), a))
+    for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
+        c isa AbstractDict || continue
+        kind == "switch" && get(c, "open_switch", false) === true && continue
+        link(get(c, "bus_from", nothing), get(c, "bus_to", nothing))
+    end
+    for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
+        c isa AbstractDict || continue
+        if subtype in WINDING_LIST_SUBTYPES
+            bs = [get(w, "bus", nothing) for w in get(c, "windings", []) if w isa AbstractDict]
+            for k in 2:length(bs); link(bs[1], bs[k]); end
+        else
+            link(get(c, "bus_from", nothing), get(c, "bus_to", nothing))
+        end
+    end
+    adj
+end
+
+# Breadth-first bus order from the voltage-source buses; unreached buses are
+# not connected to a source.
+function _grounding_bfs(net, adj)
+    order = String[]; seen = Set{String}()
+    queue = sort!(unique([String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
+                          if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString]))
+    foreach(b -> push!(seen, b), queue)
+    while !isempty(queue)
+        b = popfirst!(queue); push!(order, b)
+        for nb in sort!(unique(get(adj, b, String[])))
+            nb in seen && continue
+            push!(seen, nb); push!(queue, nb)
+        end
+    end
+    order
+end
+
+function _grounding_candidates(net, e, order, adj)
+    e.buses isa Vector && return copy(e.buses)
+    rule = e.buses
+    pick = if rule === :load_buses
+        Set(String(l["bus"]) for l in values(get(net, "load", Dict()))
+            if l isa AbstractDict && get(l, "bus", nothing) isa AbstractString)
+    elseif rule === :leaf_buses
+        Set(b for b in keys(get(net, "bus", Dict())) if length(unique(get(adj, b, String[]))) == 1)
+    else
+        sources = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
+                      if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
+        rank = Dict(b => i for (i, b) in enumerate(order))
+        s = Set{String}()
+        for (subtype, sub) in get(net, "transformer", Dict())
+            subtype in WINDING_LIST_SUBTYPES && continue
+            for (_, c) in (sub isa AbstractDict ? sub : Dict())
+                f = get(c, "bus_from", nothing); t = get(c, "bus_to", nothing)
+                (f isa AbstractString && t isa AbstractString) || continue
+                # The side farther from the sources is the secondary.
+                rf = get(rank, f, typemax(Int)); rt = get(rank, t, typemax(Int))
+                push!(s, rt >= rf ? t : f)
+            end
+        end
+        setdiff(s, sources)
+    end
+    ordered = [b for b in order if b in pick]
+    append!(ordered, sort!([b for b in pick if !(b in ordered)]))   # unreached: reported later
+    [ordered[k] for k in 1:e.every:length(ordered)]
+end
+
+# Owned shunt ids at (bus, terminal), from the provenance records.
+function _grounding_owned(net, bid, t)
+    prov = _scenario_provenance(net)
+    prov === nothing && return String[]
+    ids = String[]
+    for (k, rec) in prov
+        startswith(k, "shunt/") && endswith(k, "/owner") || continue
+        rec isa AbstractDict && get(rec, "bus", nothing) == bid && get(rec, "terminal", nothing) == t || continue
+        id = k[length("shunt/")+1:end-length("/owner")]
+        haskey(get(net, "shunt", Dict()), id) && push!(ids, id)
+    end
+    sort!(ids)
+end
+
+function _grounding_internal(net, bid)
+    for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
+        c isa AbstractDict || continue
+        nz(keys...) = any(k -> (v = get(c, k, 0.0); v isa Real && !iszero(v)), keys)
+        if subtype in WINDING_LIST_SUBTYPES
+            any(w -> w isa AbstractDict && get(w, "bus", nothing) == bid &&
+                any(k -> (v = get(w, k, 0.0); v isa Real && !iszero(v)),
+                    ("r_neutral", "x_neutral")), get(c, "windings", [])) && return true
+        else
+            get(c, "bus_from", nothing) == bid && nz("r_neutral_from", "x_neutral_from") && return true
+            get(c, "bus_to", nothing) == bid && nz("r_neutral_to", "x_neutral_to") && return true
+        end
+    end
+    false
+end
+
+function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
+    _validate_edit(e)
+    buses = get(net, "bus", Dict())
+    explicit = e.buses isa Vector
+    if explicit
+        for b in e.buses
+            haskey(buses, b) || throw(ArgumentError("unknown bus '$b'"))
+        end
+    end
+    adj = _grounding_adjacency(net)
+    order = _grounding_bfs(net, adj)
+    reached = Set(order)
+    roles = _index_roles(net)
+    shunts = get(net, "shunt", Dict())
+    taken = Set(keys(shunts))
+    writes = _FieldWrite[]
+    selected = String[]
+    reject(bid, reason) = explicit ? throw(ArgumentError(
+        "bus '$bid' is not eligible for GroundingEdit: $reason")) :
+        _scenario_exclude!(plan, e, "bus", bid, reason)
+    zdesc = e.impedance === :ideal ? "ideal ground" : "Z = $(e.impedance) Ω"
+    assumptions = isempty(e.assumptions) ? "" : "; assumptions: " * join(e.assumptions, "; ")
+    for bid in _grounding_candidates(net, e, order, adj)
+        bus = buses[bid]
+        n = _index_bus_neutral(net, bid, roles)
+        if n === nothing
+            reject(bid, "no_neutral"); continue
+        end
+        if !(bid in reached)
+            reject(bid, "no_source_connection"); continue
+        end
+        grounded = String.(get(bus, "perfectly_grounded_terminals", String[]))
+        owned = _grounding_owned(net, bid, n)
+        if n in grounded
+            # Re-applying an ideal ground this edit made is a no-op.
+            rec = _scenario_baseline(net, "bus", bid, "perfectly_grounded_terminals")
+            if e.impedance === :ideal && rec isa AbstractVector && !(n in String.(rec))
+                push!(selected, bid); continue
+            end
+            reject(bid, "perfectly_grounded"); continue
+        end
+        single = String[]; multi = String[]
+        for (sid, sh) in shunts
+            sh isa AbstractDict && get(sh, "bus", nothing) == bid || continue
+            sid in owned && continue
+            tm = String.(get(sh, "terminal_map", String[]))
+            n in tm || continue
+            length(tm) == 1 ? push!(single, sid) : push!(multi, sid)
+        end
+        sort!(single); sort!(multi)
+        internal = _grounding_internal(net, bid)
+        existing = !isempty(single) || !isempty(multi) || internal
+        if e.policy === :skip_if_grounded && existing
+            reject(bid, "already_grounded"); continue
+        end
+        if e.policy === :replace
+            if internal
+                reject(bid, "internal_transformer_grounding"); continue
+            end
+            if !isempty(multi)
+                reject(bid, "multi_terminal_shunt"); continue
+            end
+        end
+        push!(selected, bid)
+        note = "$(plan.name): neutral '$n' to earth, $zdesc ($(e.policy))$assumptions"
+        if e.policy === :replace
+            for sid in single
+                push!(writes, _FieldWrite(["shunt", sid], _DELETE_FIELD))
+                push!(plan.entries, TransformEntry(:shunt, sid, "*", deepcopy(shunts[sid]),
+                    nothing, "scenario_grounding_replace", :synthetic,
+                    "$(plan.name): existing neutral-to-earth shunt removed (policy :replace)"))
+            end
+        end
+        if e.impedance === :ideal
+            for sid in owned       # an ideal ground replaces this edit's own shunts
+                push!(writes, _FieldWrite(["shunt", sid], _DELETE_FIELD))
+                push!(plan.entries, TransformEntry(:shunt, sid, "*", deepcopy(shunts[sid]),
+                    nothing, "scenario_grounding_update", :synthetic, note))
+            end
+            new = vcat(grounded, [n])
+            push!(writes, _FieldWrite(["bus", bid, "perfectly_grounded_terminals"], new))
+            push!(plan.entries, TransformEntry(:bus, bid, "perfectly_grounded_terminals",
+                haskey(bus, "perfectly_grounded_terminals") ? copy(grounded) : nothing,
+                copy(new), "scenario_grounding_ideal", :synthetic, note))
+            _scenario_baseline(net, "bus", bid, "perfectly_grounded_terminals") === nothing &&
+                push!(plan.baselines, (_scenario_baseline_key("bus", bid, "perfectly_grounded_terminals"),
+                    Dict{String,Any}("baseline" => copy(grounded), "edit" => "GroundingEdit",
+                                     "scenario" => plan.name)))
+            continue
+        end
+        y = inv(e.impedance)
+        record = Dict{String,Any}("bus" => bid, "terminal_map" => [n],
+                                  "G_1_1" => real(y), "B_1_1" => imag(y))
+        if !isempty(owned)
+            sid = first(owned)
+            old = shunts[sid]
+            if old != record
+                push!(writes, _FieldWrite(["shunt", sid], record))
+                push!(plan.entries, TransformEntry(:shunt, sid, "*", deepcopy(old), deepcopy(record),
+                    "scenario_grounding_update", :synthetic, note))
+            end
+            for extra in owned[2:end]
+                push!(writes, _FieldWrite(["shunt", extra], _DELETE_FIELD))
+                push!(plan.entries, TransformEntry(:shunt, extra, "*", deepcopy(shunts[extra]),
+                    nothing, "scenario_grounding_update", :synthetic, note))
+            end
+            continue
+        end
+        base = "$(e.id_prefix)$(bid)_$(n)"
+        sid = base; k = 1
+        while sid in taken
+            k += 1; sid = "$(base)_$k"
+        end
+        push!(taken, sid)
+        push!(writes, _FieldWrite(["shunt", sid], record))
+        push!(plan.entries, TransformEntry(:shunt, sid, "*", nothing, deepcopy(record),
+            "scenario_grounding_add", :synthetic, note))
+        push!(plan.baselines, ("shunt/$sid/owner", Dict{String,Any}("baseline" => nothing,
+            "edit" => "GroundingEdit", "scenario" => plan.name, "bus" => bid, "terminal" => n)))
+        parallel = e.policy === :add ? [single; multi] : String[]
+        (isempty(parallel) && !internal) || e.policy !== :add || push!(plan.findings,
+            Finding(INFO, "I.SCENARIO.GROUNDING_PARALLEL_PATH", :scenario, :bus, bid,
+                "GroundingEdit added shunt '$sid' at bus '$bid' in parallel with an existing " *
+                "earth path; both are kept.",
+                Dict{String,Any}("edit" => "GroundingEdit", "shunt" => sid,
+                                 "existing_shunts" => parallel,
+                                 "transformer_internal_grounding" => internal)))
+    end
+    push!(plan.selections, Dict{String,Any}("edit" => "GroundingEdit", "selected" => selected))
+    writes
+end

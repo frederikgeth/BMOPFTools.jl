@@ -23,7 +23,7 @@
 Supertype of the scenario edits accepted by [`apply_scenario`](@ref),
 [`preview_scenario`](@ref) and [`CaseScenario`](@ref)'s `edits` field.
 Implemented edits: [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref),
-[`DeltaLoadEdit`](@ref).
+[`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref).
 """
 abstract type ScenarioEdit end
 
@@ -155,7 +155,7 @@ function _commit_writes!(net, writes::Vector{_FieldWrite})
     for w in writes
         d = net
         for k in w.path[1:end-1]
-            d = d[k]
+            d = get!(d, k, Dict{String,Any}())   # e.g. the first shunt of a case
         end
         if w.value === _DELETE_FIELD
             delete!(d, w.path[end])
