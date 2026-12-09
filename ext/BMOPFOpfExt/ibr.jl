@@ -947,13 +947,38 @@ function _hull_rows_exact(xs, ys, window, bs, inv_id, controller)
     us = sort!(collect(us))
     up = [(u, ymax(_declared_value(xs, ys, u))) for u in us]
     dn = [(u, ymin(_declared_value(xs, ys, u))) for u in us]
-    if length(us) == 1
-        return (upper=[(0.0, BMOPFTools._round_outward(up[1][2], :upper))],
-                lower=[(0.0, BMOPFTools._round_outward(dn[1][2], :lower))])
+    rows = if length(us) == 1
+        (upper=[(0.0, BMOPFTools._round_outward(up[1][2], :upper))],
+         lower=[(0.0, BMOPFTools._round_outward(dn[1][2], :lower))])
+    else
+        (upper=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(up, :upper), :upper),
+         lower=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(dn, :lower), :lower))
     end
-    return (upper=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(up, :upper), :upper),
-            lower=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(dn, :lower), :lower))
+    # The stored (rounded) rows must contain every vertex of the declared law
+    # in the window; between consecutive points the envelopes are linear, so
+    # that is containment of the whole graph.
+    _assert_rows_contain(rows, up, dn, inv_id, controller)
+    return rows
 end
+
+function _assert_rows_contain(rows, up, dn, inv_id, controller)
+    Rq = Rational{BigInt}
+    for (α, β) in rows.upper, (u, y) in up
+        y - Rq(α) * u <= Rq(β) || error("internal: an upper hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    for (α, β) in rows.lower, (u, y) in dn
+        y - Rq(α) * u >= Rq(β) || error("internal: a lower hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    return nothing
+end
+
+# Upper and lower envelopes that are the same single line (a window inside one
+# affine segment): stamp one equality, since the two inequalities would be
+# active together with dependent gradients and nonunique multipliers.
+_hull_rows_coincide(rows) =
+    length(rows.upper) == 1 && length(rows.lower) == 1 && rows.upper[1] == rows.lower[1]
 
 # The variable the hull rows act on: the monitored magnitude itself, or, for an
 # averaged input (an expression), one auxiliary variable defined by the model's
@@ -1085,6 +1110,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         rows = _exact_hull_rows(vv, vv_window, base, inv_id, :volt_var)
         Uh = _hull_input!(ctx, inv_id, :volt_var, U_vv)
+        if _hull_rows_coincide(rows)
+            α, β = only(rows.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_equality, (string(inv_id), idx, 1)),
+                @constraint(model, q_expr - α * Uh == β))
+            rows = (upper=Tuple{Float64,Float64}[], lower=Tuple{Float64,Float64}[])
+        end
         for (k, (α, β)) in enumerate(rows.upper)
             BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
                 :ibr_q_volt_var_hull_upper, (string(inv_id), idx, k)),

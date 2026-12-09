@@ -279,11 +279,18 @@ per unit.
 saturated V–P law $P_{ac} = f(\tilde U)$ on its oriented DC port voltage
 $\tilde U$. Under the hull encoding it becomes the same two families of rows,
 $P_{ac} - \alpha \tilde U \le \beta$ and $\ge \beta$. The breakpoints are
-recomputed in exact arithmetic from the converter's data (set point, droop
-gain, deadband, power limits) in the model's working coordinates, and the
-window comes from the DC terminal voltages' bounds (`v_dc_min`/`v_dc_max`, or
-fixings) by exact interval arithmetic. `droop_relaxation[id]["dc"]` reports
-the port voltage, the law's power there and the deviation.
+computed in exact arithmetic from the converter's data as declared, in SI (set
+point, droop gain, deadband, power limits), and mapped into the working
+coordinates by the exact quotients by the voltage and power bases, so the law
+is the same in every scaling. Only exactly coincident breakpoints merge: a
+saturation knot a fraction of a millivolt from the set point is still a knot.
+The window comes from the DC terminal voltages' bounds (`v_dc_min`/`v_dc_max`,
+or fixings) by exact interval arithmetic. When the window lies inside one
+segment of the law and the two stored lines coincide, the encoding stamps one
+equality instead of two inequalities whose gradients would be dependent.
+`droop_relaxation[id]["dc"]` reports the port voltage, the law's power there
+and the deviation; after a solver exit without a candidate these are `NaN` and
+the solver status is kept.
 
 `solve_pf` refuses the hull, since a set does not determine a power flow.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding

@@ -407,8 +407,9 @@ function pp_net(; topology="SINGLE_PHASE", vpp_min=fill(350.0, 3), vpp_max=[440.
 end
 
 # The DC converter case of the DC network tests: vM pins the DC bus at
-# `v_master`; vD runs droop around 800 V with 0.001 V/W, p_ref 3 kW, ±8 kW.
-function dc_droop_net(; v_master=800.0)
+# `v_master`; vD runs droop around 800 V with 0.001 V/W, p_ref 3 kW, ±8 kW,
+# on a pole bounded to [v_min, v_max].
+function dc_droop_net(; v_master=800.0, droop=0.001, p_ref=3000.0, v_min=600.0, v_max=1000.0)
     parse_bmopf("""
     {"bus":{
         "f1":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"],"v_min":[210.0],"v_max":[250.0]},
@@ -421,9 +422,9 @@ function dc_droop_net(; v_master=800.0)
               "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"V","dc_v_set":$(v_master)},
         "vD":{"bus":"f2","terminal_map":["a","n"],"topology":"SINGLE_PHASE","prime_mover":"GENERIC","s_max":[8000.0],
               "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"droop",
-              "dc_v_set":800.0,"dc_droop":0.001,"dc_p_ref":3000.0}},
+              "dc_v_set":800.0,"dc_droop":$(droop),"dc_p_ref":$(p_ref)}},
      "dc_bus":{"dcA":{"terminal_names":["p","m"],"pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
-                      "v_dc_min":[600.0,0.0],"v_dc_max":[1000.0,0.0]}},
+                      "v_dc_min":[$(v_min),0.0],"v_dc_max":[$(v_max),0.0]}},
      "dc_grounding":{"g":{"dc_bus":"dcA","terminal":"m","r":0.0}}}
     """; from_string=true)
 end
@@ -527,6 +528,61 @@ end
                  ((600, -8000), (789, -8000), (800, 3000), (805, 8000), (1000, 8000))]
         @test check_rows_contain(ctx, (:dc_converter_droop_hull_upper,
                                        :dc_converter_droop_hull_lower), verts) > 0
+        # A saturation knot 0.2 mV beyond the setpoint (p_ref 0.2 W short of
+        # 8 kW, 1e-6 V/W) is distinct in the declared data, so at 820 V the
+        # law is saturated at 8 kW in every scaling. Maximizing vD's power
+        # reaches it; dropping the knot would cap the hull at p_ref (review).
+        for per_unit in (false, true)
+            result = solve_opf(dc_droop_net(; v_master=820.0, droop=1e-6, p_ref=7999.8);
+                per_unit, droop_encoding=:convex_hull, solver_options=DROOP_SOLVER,
+                model_hook! = ctx -> @objective(opf_model(ctx), Max, pD(ctx)))
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test result["ibr"]["vD"]["a"]["pg"] ≈ 8000.0 atol=DROOP_ENCODING_ATOL_VA
+            row = result["droop_relaxation"]["vD"]["dc"]
+            @test row["law_p_W"] ≈ 8000.0 atol=DROOP_ENCODING_ATOL_VA
+            @test abs(row["deviation_W"]) <= DROOP_ENCODING_ATOL_VA
+        end
+        # A window inside one segment: on [799, 801] V with 1/1024 V/W the law
+        # is the line P = 3000 + 1024·(U − 800), so the hull is that line, one
+        # equality (exactly representable in SI), not two dependent rows.
+        ctx = build_opf_model(dc_droop_net(; droop=1/1024, v_min=799.0, v_max=801.0);
+                              droop_encoding=:convex_hull, per_unit=false,
+                              optimizer=Ipopt.Optimizer)
+        enforce_kcl!(ctx)
+        families = Set(k.family for k in opf_object_keys(ctx; kind=:constraint))
+        @test :dc_converter_droop_hull_equality in families
+        @test !(:dc_converter_droop_hull_upper in families)
+        @test !(:dc_converter_droop_hull_lower in families)
+        vp = opf_object(ctx, opf_dc_voltage_key("dcA", "p"))
+        vm = opf_object(ctx, opf_dc_voltage_key("dcA", "m"))
+        verts = [([vp => R(U), vm => R(0)], R(3000) + 1024 * (R(U) - 800)) for U in (799, 801)]
+        @test check_rows_contain(ctx, (:dc_converter_droop_hull_equality,), verts) == 2
+        # A solver exit without a candidate keeps its status; the deviation
+        # evidence is unavailable (NaN) rather than an error (review).
+        no_solution() = begin
+            mock = JuMP.MOI.Utilities.MockOptimizer(
+                JuMP.MOI.Utilities.UniversalFallback(JuMP.MOI.Utilities.Model{Float64}()))
+            JuMP.MOI.Utilities.set_mock_optimize!(mock, m -> begin
+                JuMP.MOI.Utilities.mock_optimize!(m, JuMP.MOI.TIME_LIMIT)
+                JuMP.MOI.set(m, JuMP.MOI.SolveTimeSec(), 0.0)
+            end)
+            mock
+        end
+        result = solve_opf(dc_droop_net(); droop_encoding=:convex_hull, optimizer=no_solution)
+        @test result["termination_status"] == "TIME_LIMIT"
+        @test result["primal_status"] == "NO_SOLUTION"
+        @test isnan(result["droop_relaxation"]["vD"]["dc"]["deviation_W"])
+        # The same for volt-var: a [225, 235] V window lies inside the 220–240 V
+        # deadband, where Q = 0, so the hull is the single equality Q = 0.
+        for per_unit in (false, true)
+            ctx = build_opf_model(hull_net(; voltage=230.0, vw=false, window=(225.0, 235.0));
+                                  droop_encoding=:convex_hull, per_unit,
+                                  optimizer=Ipopt.Optimizer)
+            families = Set(k.family for k in opf_object_keys(ctx; kind=:constraint))
+            @test :ibr_q_volt_var_hull_equality in families
+            @test !(:ibr_q_volt_var_hull_upper in families)
+            @test !(:ibr_q_volt_var_hull_lower in families)
+        end
         # Smooth encodings keep the equality law; custom curves stay refused.
         ctx = build_opf_model(dc_droop_net(); kcl_guard=false)
         @test OpfModelKey(:constraint, :dc_converter_droop, "vD") in

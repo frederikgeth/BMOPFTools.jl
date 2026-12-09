@@ -617,9 +617,13 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         vb = bases === nothing ? 1.0 :
              dc ? Float64(bases.v_dc_base[item.dc_bus]) : bases.v_base[bus]
         sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
-        U = val(item.U)
-        law = val(item.base) * BMOPFTools.piecewise_linear_value(U, item.xs, item.ys)
-        y = val(item.expr)
+        # Without a primal point (a solver exit with no candidate) the evidence
+        # is unavailable: NaN, like every other numeric field, and the solver
+        # status is reported as returned.
+        U = has_values ? val(item.U) : NaN
+        law = has_values ?
+            Float64(item.base) * BMOPFTools.piecewise_linear_value(U, item.xs, item.ys) : NaN
+        y = has_values ? val(item.expr) : NaN
         row = Dict{String,Any}("units" => "SI", "monitored_voltage_V" => U * vb,
             "voltage_window_V" => item.window === nothing ? nothing :
                 [item.window[1] * vb, item.window[2] * vb])

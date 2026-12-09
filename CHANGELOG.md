@@ -27,8 +27,13 @@ Initial General release candidate. Registration has not yet been requested.
   window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
   converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed
   to its exact hull over the port's voltage window from the DC terminal
-  bounds, reported under `droop_relaxation[id]["dc"]`. Previously the first
-  fell back to the curve's range and the second was refused.
+  bounds, built from the declared SI data so it is the same in every scaling,
+  and reported under `droop_relaxation[id]["dc"]`. Previously the first fell
+  back to the curve's range and the second was refused. A window inside one
+  segment of a volt-var or DC droop law, where the two hull lines coincide,
+  is stamped as one equality (`ibr_q_volt_var_hull_equality`,
+  `dc_converter_droop_hull_equality`), and every stored hull row is checked
+  against the law's vertices in exact arithmetic when it is built.
 - Tutorial "One curve, four encodings": the AS/NZS volt-var law under
   softplus, quadratic spline, swish and convex hull, on one curve and on a
   four-bus feeder, and what the global lower bound can prove under each.
