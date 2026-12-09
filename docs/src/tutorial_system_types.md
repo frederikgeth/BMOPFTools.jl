@@ -1,8 +1,12 @@
 # [System types and regional practice](@id system-types)
 
-*What the profiler reports for the wiring and earthing practices used in North
-America, Europe, Japan and Australia, shown on one small case each, and where
-its knowledge stops.*
+This page is for engineers and researchers whose networks follow a regional
+wiring and earthing practice, and who want to know whether the profiler reads
+that practice correctly. It shows what the profiler reports for the practices
+used in North America, Europe, Japan and Australia, on one small case each,
+and where its knowledge stops. Afterward you can read the zones, bus levels
+and grounding results of your own case and tell a recognized practice from a
+defect.
 
 Distribution networks are not built the same way everywhere. A European LV
 feeder is three-phase four-wire with the neutral earthed at the substation. A
@@ -41,7 +45,7 @@ nothing # hide
 ```
 
 `summarize` prints the three things to look at first for any case: the error
-and warning counts, the **zones**, and the **bus levels**.
+and warning counts, the zones, and the bus levels.
 
 A *zone* is a set of buses joined by lines and closed switches. Transformers
 separate zones, because their windings are galvanically isolated. Each zone is
@@ -53,6 +57,9 @@ the transformer ratios.
 
 ```@example systems
 report = summarize(case("eu_tn_four_wire"))
+@assert isempty(errors(report)) && isempty(warnings(report)) # hide
+@assert all(z["topology"] == "three_phase" for z in report.results[:connectivity]["zones"]) # hide
+@assert round(Int, report.results[:voltage_levels]["bus_voltage_map"]["lv1"]) == 231 # hide
 nothing # hide
 ```
 
@@ -64,6 +71,8 @@ g = report.results[:provenance]["grounding"]
 println("neutral sections: ", g["n_neutral_components"],
         ", earthing points: ", g["n_grounding_points"],
         ", floating: ", g["n_floating"])
+@assert g["n_grounding_points"] == 1 && g["n_floating"] == 0 # hide
+nothing # hide
 ```
 
 One earthing point is enough for the profiler: the neutral section has a path
@@ -86,6 +95,8 @@ every customer installation.
 report = summarize(case("au_men_four_wire"))
 g = report.results[:provenance]["grounding"]
 println("  earthing points: ", g["n_grounding_points"])
+@assert g["n_grounding_points"] == 3 && isempty(errors(report)) # hide
+nothing # hide
 ```
 
 The earths are finite resistances (10 Ω at the transformer, 30 Ω at each
@@ -103,13 +114,16 @@ secondary.
 
 ```@example systems
 report = summarize(case("na_mgn_split_phase"))
+zones = report.results[:connectivity]["zones"] # hide
+@assert sort([z["label"] for z in zones]) == ["sub", "svc"] # hide
+@assert only(z for z in zones if z["label"] == "svc")["topology"] == "split_phase" # hide
 nothing # hide
 ```
 
 Read the zones. The single-phase lateral bus `lat` does not appear as its own
 zone: it is joined to the three-phase primary by a line, so it belongs to the
 primary's zone. Only the service bus `svc`, behind the pole transformer, is a
-separate zone, and it is tagged **split-phase**:
+separate zone, and it is tagged split-phase:
 
 ```@example systems
 split = only(f for f in report.findings if f.code == "I.PROV.SPLIT_PHASE_ZONE")
@@ -130,6 +144,7 @@ at 208 V to neutral.
 ```@example systems
 net = case("na_high_leg_open_delta")
 report = summarize(net)
+@assert isempty(errors(report)) && isempty(warnings(report)) # hide
 nothing # hide
 ```
 
@@ -146,7 +161,7 @@ println("legs            : ", split.detail["legs"], ", high leg: ", split.detail
 ```
 
 - The two units join the same two buses on different conductors. They are one
-  **bank**: one branch of the network graph, not a loop.
+  bank: one branch of the network graph, not a loop.
 - Together they supply all three phase conductors, although neither does alone.
 - The bus has no single nominal voltage to neutral. Its level is reported as
   the leg voltage, and it is listed as a mixed-level bus.
@@ -165,6 +180,11 @@ for t in ("a", "b", "c")
     v = result["bus"]["svc"][t]
     println(t, ": ", round(hypot(v["vr"], v["vi"]), digits = 1), " V to neutral")
 end
+vmag(id, t) = hypot(result["bus"][id][t]["vr"], result["bus"][id][t]["vi"]) # hide
+# High-leg ratio within 1 % of sqrt(3); the residual is the load-dependent drop. # hide
+@assert abs(vmag("svc", "c") / vmag("svc", "a") / sqrt(3) - 1) < 0.01 # hide
+@assert 115 < vmag("svc", "a") < 120 && 200 < vmag("svc", "c") < 208 # hide
+nothing # hide
 ```
 
 ## [Japan: three-wire primary and V-connection](@id systems-japan)
@@ -194,6 +214,9 @@ for t in ("a", "b", "c")
     v = result["bus"]["shop"][t]
     println(t, ": ", round(hypot(v["vr"], v["vi"]), digits = 1), " V to neutral")
 end
+@assert vl["mixed_phase_to_neutral_buses"] == ["shop"] # hide
+@assert 95 < vmag("shop", "a") < 100 && 165 < vmag("shop", "c") < 173.3 # hide
+nothing # hide
 ```
 
 About 100 V on the two legs and about 173 V on the third conductor, again
@@ -217,6 +240,8 @@ bare = analyze(case("it_delta_island_unreferenced"))
 cap = analyze(case("it_delta_island_capacitive"))
 println("no capacitance modeled : ", [f.code for f in errors(bare)])
 println("capacitance modeled    : ", [f.code for f in errors(cap)])
+@assert [f.code for f in errors(bare)] == ["E.INT.NO_VOLTAGE_REFERENCE"] && isempty(errors(cap)) # hide
+nothing # hide
 ```
 
 Without any path to earth, the voltages of the island to earth are not
