@@ -363,12 +363,53 @@ soil, touch-voltage and protection behavior are outside the model, and adding
 grounding does not by itself establish the grounding precondition of a Kron
 reduction (PSK-000008).
 
+### Single-phase service scenarios
+
+Which phase each single-phase customer is connected to drives unbalance,
+neutral current and hosting capacity in low-voltage networks, and real
+allocations are often unknown. Monte Carlo phase allocation is common practice
+([refs. 13–14](@ref augrefs)). [`ServicePhaseEdit`](@ref) changes the phase
+allocation of radial end services: a line whose leaf bus has no other branch.
+
+- `operation = :rephase` moves a single-phase service (one phase conductor and
+  a neutral) to another phase of its parent bus. Only the parent-side terminal
+  of the phase conductor changes.
+- `operation = :collapse` turns a multi-phase service into a single-phase one:
+  the line keeps the chosen phase conductor and the neutral, with the
+  **principal** 2 × 2 submatrix of its impedance and ratings in a cloned
+  linecode, and a WYE load at the leaf carries the sum of its phase powers.
+  Keeping the submatrix is exact for the conductors that remain (the removed
+  ones carry no current); it is not a Kron reduction, which would assume the
+  removed conductors were grounded (PSK-000008).
+
+The phase is given per line (`phase = Dict(line => phase)`) or by a rule over
+the services in breadth-first order from the sources: `:round_robin`,
+`:balance_greedy` (largest demand first onto the least-loaded phase of its
+galvanic island, the usual greedy baseline for phase balancing
+([ref. 15](@ref augrefs))), or `:seeded_uniform`. The seeded rule draws from a
+SHA-256 hash of the seed and line id, so a seed gives the same allocation on
+every Julia version and platform, and the draw is recorded:
+
+```julia
+specs = [CaseScenario(name = "alloc_$s",
+             edits = [ServicePhaseEdit(operation = :rephase,
+                                       rule = :seeded_uniform, seed = s)])
+         for s in 1:20]
+rows = run_case_sweep(net, specs; solve = n -> solve_pf(n; optimizer = Ipopt.Optimizer))
+```
+
+Services with equipment that cannot follow the change (a DELTA or
+phase-to-phase load, a generator or IBR on a removed phase, a multi-terminal
+shunt), with unequal per-phase load laws, or whose linecode is compiled from a
+line geometry are skipped under a rule and refused when named.
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
 DeltaLoadEdit
 GroundingEdit
+ServicePhaseEdit
 mix_zip
 apply_scenario
 preview_scenario
@@ -476,3 +517,11 @@ are cited at their point of use in the
 12. S. Claeys, F. Geth, G. Deconinck, "Optimal power flow in four-wire
     distribution networks: Formulation and benchmarking," *Electric Power
     Systems Research* 213 (2022) 108522.
+13. A. Navarro-Espinosa, L. F. Ochoa, "Probabilistic impact assessment of low
+    carbon technologies in LV distribution systems," *IEEE Transactions on
+    Power Systems* 31(3) (2016) 2192–2203.
+14. V. Rigoni, L. F. Ochoa, G. Chicco, A. Navarro-Espinosa, T. Gruber,
+    "Representative residential LV feeders: A case study for the North West of
+    England," *IEEE Transactions on Power Systems* 31(1) (2016) 348–360.
+15. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer linear
+    programming," *IEEE Transactions on Power Systems* 13(4) (1998) 1487–1492.

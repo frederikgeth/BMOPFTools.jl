@@ -50,6 +50,7 @@ exported = [
     "ScenarioEdit",
     "ScenarioPreview",
     "ScientificContractResult",
+    "ServicePhaseEdit",
     "Severity",
     "SolutionReport",
     "SourceVoltageEdit",

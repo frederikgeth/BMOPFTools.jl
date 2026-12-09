@@ -4,6 +4,13 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `ServicePhaseEdit` (#414): change the phase allocation of radial end
+  services. `:rephase` moves a single-phase service to another parent phase;
+  `:collapse` turns a multi-phase service into a single-phase one, keeping
+  the principal submatrix of the retained conductors (not Kron) in a cloned
+  linecode and summing leaf load phase powers. Phases are explicit or chosen
+  by round-robin, greedy balancing, or a version-stable seeded draw, all
+  recorded; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
 - `GroundingEdit` (#417): earth bus neutrals through a finite impedance
   (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
   points, feeder ends, transformer secondaries). `:add`, `:replace` and

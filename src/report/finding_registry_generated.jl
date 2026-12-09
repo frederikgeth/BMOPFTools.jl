@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "e52a8da9f9206e9782077a9dfc592ad302bf20b0fa1150c1423ea19f3a013f60"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "f2b1eb2efbc33a9755f3216d9205d067b3c36dc070f8ec13626ad3d53950b21e"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2772,7 +2772,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SCENARIO",
         catalogue_section="SCENARIO",
         section_title="scenario edits",
-        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`; for [`DeltaLoadEdit`](@ref): `not_three_phase_wye`, `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `voltage_dependent_law`, `unequal_coefficients`; for [`GroundingEdit`](@ref): `no_neutral`, `no_source_connection`, `perfectly_grounded`, `already_grounded`, `internal_transformer_grounding`, `multi_terminal_shunt`). An explicitly selected ineligible component is an `ArgumentError` instead.",
+        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`; for [`DeltaLoadEdit`](@ref): `not_three_phase_wye`, `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `voltage_dependent_law`, `unequal_coefficients`; for [`GroundingEdit`](@ref): `no_neutral`, `no_source_connection`, `perfectly_grounded`, `already_grounded`, `internal_transformer_grounding`, `multi_terminal_shunt`; for [`ServicePhaseEdit`](@ref): `not_leaf_service`, `no_neutral_conductor`, `not_single_phase`, `not_multi_phase`, `multi_phase_equipment`, `unequal_load_law`, `geometry_linecode`, `time_varying`, `unresolved_terminal_roles`). An explicitly selected ineligible component is an `ArgumentError` instead.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
