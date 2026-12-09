@@ -681,9 +681,11 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 averaged = override_avg === nothing ? c.averaged : override_avg
                 quantity = c.quantity == :PN && t_n === nothing ? :PG :
                            c.quantity == :PP && length(ph_terms) < 2 ? :PG : c.quantity
+                n_ph = length(ph_terms)
                 w = [quantity == :PG ? _monitored_window(ctx, bus, t, nothing) :
-                     quantity == :PN ? _monitored_window(ctx, bus, t, t_n) : nothing
-                     for t in ph_terms]
+                     quantity == :PN ? _monitored_window(ctx, bus, t, t_n) :
+                     _monitored_window(ctx, bus, t, ph_terms[mod1(k + 1, n_ph)])
+                     for (k, t) in enumerate(ph_terms)]
                 return averaged ? fill(_averaged_window(w), length(w)) : w
             end
             W_vv = multi_windows(vv)
@@ -835,14 +837,28 @@ function _monitored_window(ctx, bus, t, ref)
         neutral = BMOPFTools._neutral_terminal(terminals, BMOPFTools._neutral_labels(ctx.net))
         lo_f, hi_f = "v_min", "v_max"
     else
-        # Phase-to-neutral rows (`_add_bus_limit_constraints!`): vpn_min / vpn_max.
+        # Phase-to-neutral rows (`_add_bus_limit_constraints!`): vpn_min /
+        # vpn_max; phase-to-phase rows: vpp_min / vpp_max, one per unordered
+        # phase pair in (i < j) order over the full phase list.
         neutral = BMOPFTools._neutral_terminal(b)
-        (neutral !== nothing && ref == neutral) || return nothing
-        lo_f, hi_f = "vpn_min", "vpn_max"
+        if neutral !== nothing && ref == neutral
+            lo_f, hi_f = "vpn_min", "vpn_max"
+        else
+            ((bus, ref) in ctx.grounded || (bus, ref) in _source_fixed_terminals(ctx.net)) &&
+                return nothing
+            lo_f, hi_f = "vpp_min", "vpp_max"
+        end
     end
     phases = [x for x in terminals if x != neutral && !(x in earth)]
     k = findfirst(==(t), phases)
     k === nothing && return nothing
+    if lo_f == "vpp_min"
+        j = findfirst(==(ref), phases)
+        (j === nothing || j == k) && return nothing
+        i1, i2 = minmax(k, j)
+        n = length(phases)
+        k = (i1 - 1) * n - (i1 - 1) * i1 ÷ 2 + (i2 - i1)   # (i<j) pair index
+    end
     pick(v) = v isa AbstractVector ? (k <= length(v) ? v[k] : nothing) : v
     hi = pick(get(b, hi_f, nothing))
     (hi isa Real && isfinite(hi)) || return nothing
@@ -893,15 +909,22 @@ function _exact_hull_rows(c::DroopCurve, window, base, inv_id, controller)
     Rq = Rational{BigInt}
     xs, ys = _declared_curve(c, inv_id, controller)
     b = Float64(base)
-    bs = (Rq(prevfloat(prevfloat(b))), Rq(nextfloat(nextfloat(b))))
-    ymax(y) = max(y * bs[1], y * bs[2])
-    ymin(y) = min(y * bs[1], y * bs[2])
+    return _hull_rows_exact(xs, ys, window,
+        (Rq(prevfloat(prevfloat(b))), Rq(nextfloat(nextfloat(b)))), inv_id, controller)
+end
+
+# The hull rows of the exact curve (xs, ys) scaled by every b ∈ [bs[1], bs[2]]
+# (bs === nothing: unscaled), over a window in the curve's input units.
+function _hull_rows_exact(xs, ys, window, bs, inv_id, controller)
+    Rq = Rational{BigInt}
+    ymax(y) = bs === nothing ? y : max(y * bs[1], y * bs[2])
+    ymin(y) = bs === nothing ? y : min(y * bs[1], y * bs[2])
     if window === nothing
-        @warn "IBR '$inv_id': no voltage limit row bounds the monitored voltage " *
+        @warn "IBR '$inv_id': no voltage limit bounds the monitored voltage " *
               "of its $controller curve, so its convex hull is the curve's range " *
-              "[$(Float64(minimum(ys))), $(Float64(maximum(ys)))] of its base. " *
-              "Declare vpn_min/vpn_max (or v_min/v_max) on its bus for a " *
-              "tighter relaxation."
+              "[$(Float64(minimum(ys))), $(Float64(maximum(ys)))]" *
+              (bs === nothing ? "" : " of its base") * ". Declare the matching " *
+              "voltage limits for a tighter relaxation."
         return (upper=[(0.0, BMOPFTools._round_outward(maximum(ymax, ys), :upper))],
                 lower=[(0.0, BMOPFTools._round_outward(minimum(ymin, ys), :lower))])
     end
@@ -913,22 +936,49 @@ function _exact_hull_rows(c::DroopCurve, window, base, inv_id, controller)
     for x in xs
         l < x < h && push!(us, x)
     end
-    for k in 1:length(xs)-1
-        if ys[k] * ys[k+1] < 0
-            x0 = xs[k] - ys[k] * (xs[k+1] - xs[k]) / (ys[k+1] - ys[k])
-            l < x0 < h && push!(us, x0)
+    if bs !== nothing
+        for k in 1:length(xs)-1
+            if ys[k] * ys[k+1] < 0
+                x0 = xs[k] - ys[k] * (xs[k+1] - xs[k]) / (ys[k+1] - ys[k])
+                l < x0 < h && push!(us, x0)
+            end
         end
     end
     us = sort!(collect(us))
     up = [(u, ymax(_declared_value(xs, ys, u))) for u in us]
     dn = [(u, ymin(_declared_value(xs, ys, u))) for u in us]
-    if length(us) == 1
-        return (upper=[(0.0, BMOPFTools._round_outward(up[1][2], :upper))],
-                lower=[(0.0, BMOPFTools._round_outward(dn[1][2], :lower))])
+    rows = if length(us) == 1
+        (upper=[(0.0, BMOPFTools._round_outward(up[1][2], :upper))],
+         lower=[(0.0, BMOPFTools._round_outward(dn[1][2], :lower))])
+    else
+        (upper=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(up, :upper), :upper),
+         lower=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(dn, :lower), :lower))
     end
-    return (upper=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(up, :upper), :upper),
-            lower=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(dn, :lower), :lower))
+    # The stored (rounded) rows must contain every vertex of the declared law
+    # in the window; between consecutive points the envelopes are linear, so
+    # that is containment of the whole graph.
+    _assert_rows_contain(rows, up, dn, inv_id, controller)
+    return rows
 end
+
+function _assert_rows_contain(rows, up, dn, inv_id, controller)
+    Rq = Rational{BigInt}
+    for (α, β) in rows.upper, (u, y) in up
+        y - Rq(α) * u <= Rq(β) || error("internal: an upper hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    for (α, β) in rows.lower, (u, y) in dn
+        y - Rq(α) * u >= Rq(β) || error("internal: a lower hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    return nothing
+end
+
+# Upper and lower envelopes that are the same single line (a window inside one
+# affine segment): stamp one equality, since the two inequalities would be
+# active together with dependent gradients and nonunique multipliers.
+_hull_rows_coincide(rows) =
+    length(rows.upper) == 1 && length(rows.lower) == 1 && rows.upper[1] == rows.lower[1]
 
 # The variable the hull rows act on: the monitored magnitude itself, or, for an
 # averaged input (an expression), one auxiliary variable defined by the model's
@@ -944,10 +994,15 @@ function _hull_input!(ctx, inv_id, controller, U)
 end
 
 function _record_hull_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr, window)
+    _record_hull_evidence!(ctx, inv_id, idx, controller, Float64.(curve.knots),
+                           Float64.(curve.ordinates), base, U, expr, window)
+end
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::Vector{Float64},
+                                ys::Vector{Float64}, base, U, expr, window; dc_bus=nothing)
     ev = get!(ctx.vars, :droop_hull_evidence, Dict{Tuple{String,Int,Symbol},Any}())
     ev[(string(inv_id), idx, controller)] =
-        (xs=Float64.(curve.knots), ys=Float64.(curve.ordinates), base=base, U=U,
-         expr=expr, window=window)
+        (xs=xs, ys=ys, base=base, U=U, expr=expr, window=window, dc_bus=dc_bus)
     return nothing
 end
 
@@ -1055,6 +1110,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         rows = _exact_hull_rows(vv, vv_window, base, inv_id, :volt_var)
         Uh = _hull_input!(ctx, inv_id, :volt_var, U_vv)
+        if _hull_rows_coincide(rows)
+            α, β = only(rows.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_equality, (string(inv_id), idx, 1)),
+                @constraint(model, q_expr - α * Uh == β))
+            rows = (upper=Tuple{Float64,Float64}[], lower=Tuple{Float64,Float64}[])
+        end
         for (k, (α, β)) in enumerate(rows.upper)
             BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
                 :ibr_q_volt_var_hull_upper, (string(inv_id), idx, k)),
