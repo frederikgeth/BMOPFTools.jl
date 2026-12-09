@@ -22,7 +22,7 @@
 
 Supertype of the scenario edits accepted by [`apply_scenario`](@ref),
 [`preview_scenario`](@ref) and [`CaseScenario`](@ref)'s `edits` field.
-Implemented edits: [`SourceVoltageEdit`](@ref).
+Implemented edits: [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref).
 """
 abstract type ScenarioEdit end
 
@@ -217,13 +217,21 @@ struct _FieldWrite
     value :: Any
 end
 
+# A write of this value deletes the field.
+struct _DeleteField end
+const _DELETE_FIELD = _DeleteField()
+
 function _commit_writes!(net, writes::Vector{_FieldWrite})
     for w in writes
         d = net
         for k in w.path[1:end-1]
             d = d[k]
         end
-        d[w.path[end]] = deepcopy(w.value)
+        if w.value === _DELETE_FIELD
+            delete!(d, w.path[end])
+        else
+            d[w.path[end]] = deepcopy(w.value)
+        end
     end
 end
 

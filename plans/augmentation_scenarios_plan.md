@@ -248,6 +248,11 @@ LoadLawEdit(; load_ids, law, alpha=nothing, beta=nothing, gamma_p=nothing,
 
 ### 5.3 Presets and aggregation (most of the value to modelers)
 
+*(PR B status: `mix_zip` landed. The literature presets are **deferred**: the
+PNNL-19596 PDF at pnnl.gov returned 404 on 2026-12-09, and Bokhari et al. is
+paywalled. Add `load_law_preset` in a follow-up once primary copies are
+available to transcribe from.)*
+
 - `load_law_preset(name) -> (law, coefficients, citation)`, backed by a data file
   `data/load_law_presets.toml`.
   - Each entry records the source, table or page, load class, and whether the values

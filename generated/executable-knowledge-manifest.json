@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "d84dae952cbdf319304e8c1df215e37b8866a3a84981ccbcc28d177b48864d21",
+  "corpus_sha256": "f7daa5573cab235d5cb597b9896a2de0f658226914b98b375c925640789a2394",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "f7d8fc366087f4162aec59b24b499cbfdbc439e83f7c0b08ff027ee923a9ccad"
+      "sha256": "e5f2049324a75e4567a83d2f56c7b25d2feee0a216a0d5f7d1b279b5253ca15c"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "7eb9cdfc0131cc5fe0d0602fbacd3ca8a22306f3734b954f3dd0101cd9465241"
+      "sha256": "3c70c30a005b7f7700a0f95970d0df181ea003895c449d7de0ad247691c70776"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,11 +338,11 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "e9395fd149d4ae14da98e549e34d8abde355f0153d928315398926ed3c960d3e"
+      "sha256": "969833de4014a8e4c7621b1a9cbde5bb07764c9750469b533f7c88d9930f5894"
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "5c30c202432d4b69b22f836f433b4d9e673bddbeb689b4fcf5772259106cd346"
+      "sha256": "1293445cfd8cf4e1ac77fd96fd02aa3a922ba90a358fd7d5f655ea0242651741"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "dae55e3d9a9b538326a3c3389220a3b744e1f008a8d99ad30c8afb76db16bd48"
+      "sha256": "44ff88e430c8dc765f3dcadb16511d404a646b81f229510c0f0dbea2520eef63"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -594,7 +594,7 @@
     },
     {
       "path": "src/augmentation/voltage_bounds.jl",
-      "sha256": "67b052da634adeef3591c528f2d734f1e5d6e5240f1cda3c126cba8344bdb42c"
+      "sha256": "63a1a81070830ddd1fa252d6f9f60780c0e2f43ff0b81e0843f4257f4013ebae"
     },
     {
       "path": "src/execution/interface.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "b7cdbb672ced7783670bdbf4b884140d0788940a6ac839c712637de39fceb0d0"
+      "sha256": "89c5759a23dbb2e57ed2e854e5c7835f9c589a81c69116c42156269ae4609e44"
     },
     {
       "path": "src/report/formatting.jl",

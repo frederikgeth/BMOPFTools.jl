@@ -286,9 +286,75 @@ one source in an AC island that has other sources raises
 `W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
 source whose `time_series` scales `v_magnitude` is not supported yet.
 
+### Voltage-dependent load laws
+
+[`LoadLawEdit`](@ref) assigns one of the engine's load laws to selected loads:
+constant power, current or impedance, ZIP, or exponential
+([refs. 7–8](@ref augrefs)). For sub-load ``k`` with coil voltage magnitude
+``V`` and reference ``V_0 =`` `v_nom[k]`,
+
+```math
+P = p_\text{nom}\left(\alpha_Z \Big(\frac{V}{V_0}\Big)^2 + \alpha_I \frac{V}{V_0} + \alpha_P\right),
+\qquad
+P = p_\text{nom}\Big(\frac{V}{V_0}\Big)^{\gamma_P},
+```
+
+and likewise for ``Q`` with ``\beta`` or ``\gamma_Q``. The edit keeps `p_nom`
+and `q_nom` as the power **at the reference voltage**, so each ZIP triple must
+sum to one; individual coefficients may be negative, as measured fits often
+are ([ref. 9](@ref augrefs)).
+
+The reference voltage is where most load-model mistakes hide (PSK-000004), so
+the edit resolves it explicitly, per sub-load, and records the source:
+
+| `reference` | ``V_0`` |
+|---|---|
+| `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
+| `:existing` | the load's current `v_nom` |
+| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
+
+Because `:connection_nominal` uses the baseline setpoints, a CVR study can
+combine a [`SourceVoltageEdit`](@ref) with a load law in either order and the
+law stays anchored at the nominal voltage:
+
+```julia
+cvr, mf = apply_scenario(net, [
+    SourceVoltageEdit(factor = 0.97),
+    LoadLawEdit(law = :zip, alpha = (0.4, 0.3, 0.3), beta = (0.6, 0.2, 0.2),
+                reference = :connection_nominal)])
+```
+
+Matching the power at one reference voltage does not make two laws
+equivalent elsewhere. This matters when a load already has a
+voltage-dependent law and the reference moves, because its `p_nom` was stated
+at the old reference. Take a ZIP load with ``\alpha = (0.4, 0.3, 0.3)`` drawing
+1000 W at 230 V, re-anchored at 240 V. With ``r = 240/230 = 1.0435`` the old law
+gives ``1000 \cdot (0.4 r^2 + 0.3 r + 0.3) = 1048.6`` W at 240 V, and
+`reanchor = :preserve_reference_power` stores exactly that as the new `p_nom`.
+The default refuses instead, so that a moved anchor is never silent.
+
+After the edit, each edited load's reference is checked against its
+connection voltage (PSK-000004), with the same geometry the
+`:connection_nominal` reference uses, so a derived reference is never rejected
+by a different assumption. A ratio outside 0.8–1.25 is an error unless
+`allow_base_mismatch = true`; a load whose connection voltage cannot be
+determined is reported as unchecked. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
+require explicit `load_ids`.
+
+To combine several load classes on one connection, [`mix_zip`](@ref) weights
+their ZIP triples by nominal power. ZIP is closed under this aggregation at
+every voltage; the exponential law is not.
+
+When cross-checking against OpenDSS, set `Vminpu=0` on the loads: OpenDSS load
+models switch to constant impedance below `Vminpu` (0.95 by default), and
+BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
+a zero cut-off voltage, and its exponential law to `model=4`.
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
+LoadLawEdit
+mix_zip
 apply_scenario
 preview_scenario
 ScenarioPreview
@@ -382,3 +448,10 @@ are cited at their point of use in the
 6. Z. Wang, J. Wang, "Review on implementation and assessment of conservation
    voltage reduction," *IEEE Transactions on Power Systems* 29(3) (2014)
    1306–1315.
+7. IEEE Task Force on Load Representation for Dynamic Performance, "Standard
+   load models for power flow and dynamic performance simulation," *IEEE
+   Transactions on Power Systems* 10(3) (1995) 1302–1313.
+8. A. Arif, Z. Wang, J. Wang, et al., "Load modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018) 5986–5999.
+9. A. Bokhari et al., "Experimental determination of
+   the ZIP coefficients for modern residential, commercial, and industrial
+   loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.

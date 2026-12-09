@@ -590,6 +590,8 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component. |
 | `W.SCENARIO.EMPTY_SELECTION` | W | An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`. |
 | `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
+| `E.SCENARIO.LOAD_REFERENCE_MISMATCH` | E | A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`. |
+| `W.SCENARIO.LOAD_REFERENCE_UNCHECKED` | W | A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -599,6 +601,13 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `malformed_setpoint` | `v_magnitude`/`v_angle` do not have one finite entry per terminal. |
 | | `no_phase_terminal` | The source has no phase-role terminal to change. |
 | | `time_varying_setpoint` | A time series scales `v_magnitude`; resolve a snapshot first (`materialize_scenario` with `t_index`). |
+| [`LoadLawEdit`](@ref) | `unresolved_terminal_roles` | The load's terminals do not resolve to roles; declare `terminal_conventions`. |
+| | `malformed_load` | `p_nom`/`q_nom` are missing, non-finite or do not match the sub-load count. |
+| | `time_varying_load` | The load has a time series; resolve a snapshot first. |
+| | `coefficient_count` | A per-sub-load coefficient vector does not match the load's sub-load count. |
+| | `reference_count` | A per-sub-load `v_ref` vector does not match the load's sub-load count. |
+| | `unresolved_reference` | No reference voltage could be resolved: no `v_nom` for `reference = :existing`, no propagated bus voltage (see the evidence `cause`), or a line-to-line coil on a bus without three phases. Pass `reference = :explicit` with `v_ref`. |
+| | `reanchor_required` | The load already has a voltage-dependent law anchored at another voltage; pass `reanchor = :preserve_reference_power` or keep `reference = :existing`. |
 
 ## BENCH — benchmark readiness
 
