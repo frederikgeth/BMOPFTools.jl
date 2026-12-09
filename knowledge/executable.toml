@@ -163,6 +163,8 @@
 # ServicePhaseEdit (#414) keeps the principal submatrix of retained service
 # conductors, which is not Kron reduction (PSK-000008); terminal relabeling is an
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
+# Load-law presets (data/load_law_presets.toml) are literature data with page-level
+# provenance (Bokhari et al. 2014); no PSK claim or contract.
 schema_version = "0.6.0"
 
 [[contract]]

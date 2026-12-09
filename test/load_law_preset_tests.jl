@@ -1,0 +1,101 @@
+# Literature ZIP presets (load_law_preset). The values were transcribed from
+# Bokhari et al. (2014). Two checks use the paper's own redundancy, not the code
+# under test: every printed triple sums to 1 within print rounding, and the
+# residential class coefficients of Table VI are reproduced from the device
+# coefficients of Table VII (second half) weighted by the summer equipment
+# shares of Table V, as the paper's eqs. (5)-(6) describe.
+using Test, BMOPFTools, JSON3
+
+# Three coefficients printed to two decimals: each sum is off by at most 0.015.
+const PRESET_PRINT_ROUNDING = 0.015
+# Table V weights (two decimals, in %) times Table VII coefficients (two
+# decimals), summed over up to 12 devices: observed residuals are at most 0.012.
+const PRESET_CROSSCHECK_ATOL = 0.02
+
+# Table V (p. 1375), summer equipment weights [%] for residential strata A-F,
+# keyed by the device preset each Table V row corresponds to.
+const _TABLE_V = Dict(
+    "a" => Dict("air_conditioner" => 53.06, "minibar" => 14.68, "fan" => 7.4, "cfl_bulb" => 2.25,
+                "incandescent_light" => 5.37, "laptop_charger" => 2.79, "pc" => 7.7, "lcd_television" => 6.75),
+    "b" => Dict("air_conditioner" => 57.24, "refrigerator" => 11.89, "cfl_bulb" => 5.2,
+                "incandescent_light" => 9.53, "laptop_charger" => 1.93, "pc" => 4.73,
+                "lcd_television" => 8.27, "game_console" => 1.21),
+    "c" => Dict("air_conditioner" => 68.19, "refrigerator" => 8.83, "cfl_bulb" => 5.85,
+                "incandescent_light" => 7.1, "laptop_charger" => 1.59, "pc" => 4.04,
+                "lcd_television" => 3.68, "game_console" => 0.72),
+    "d" => Dict("air_conditioner" => 58.42, "refrigerator" => 6.28, "fan" => 4.29, "vacuum" => 2.25,
+                "cfl_bulb" => 4.77, "incandescent_light" => 8.88, "electronic_ballast" => 1.55,
+                "laptop_charger" => 2.27, "pc" => 2.5, "lcd_television" => 4.37, "game_console" => 0.83,
+                "microwave" => 3.59),
+    "e" => Dict("air_conditioner" => 32.1, "refrigerator" => 6.9, "fan" => 11.88, "vacuum" => 2.47,
+                "cfl_bulb" => 8.24, "incandescent_light" => 12.59, "electronic_ballast" => 2.04,
+                "laptop_charger" => 2.49, "pc" => 3.43, "lcd_television" => 12.01, "game_console" => 1.12,
+                "microwave" => 4.73),
+    "f" => Dict("air_conditioner" => 53.07, "refrigerator" => 5.01, "fan" => 8.19, "vacuum" => 1.08,
+                "cfl_bulb" => 5.33, "incandescent_light" => 10.96, "electronic_ballast" => 1.48,
+                "laptop_charger" => 2.27, "pc" => 2.49, "lcd_television" => 6.02, "game_console" => 0.66,
+                "microwave" => 3.44))
+
+@testset "Load-law presets" begin
+    @testset "inventory and provenance" begin
+        names = load_law_presets()
+        @test length(names) == 42 && issorted(names) && allunique(names)
+        kinds = [load_law_preset(n).kind for n in names]
+        @test count(==("customer_class"), kinds) == 13 && count(==("device"), kinds) == 29
+        for n in names
+            p = load_law_preset(n)
+            @test startswith(n, "bokhari2014_")
+            @test p.doi == "10.1109/TPWRD.2013.2285096" && occursin("Bokhari", p.source)
+            @test p.page in (1375, 1376) && !isempty(p.table) && !isempty(p.printed_name)
+            @test p.fit_range_V == (100.0, 130.0) && p.v0_V in (120.0, 208.0)
+            @test p.kind == "device" ? p.v_cut_V isa Real && p.p0_W isa Real : p.season == "summer"
+        end
+    end
+
+    @testset "printed triples sum to 1 within rounding; normalized exactly" begin
+        for n in load_law_presets()
+            p = load_law_preset(n)
+            @test abs(sum(p.alpha_published) - 1) <= PRESET_PRINT_ROUNDING
+            @test abs(sum(p.beta_published) - 1) <= PRESET_PRINT_ROUNDING
+            @test sum(p.alpha) ≈ 1 rtol=RTOL_IDENTITY
+            @test sum(p.beta) ≈ 1 rtol=RTOL_IDENTITY
+            @test collect(p.alpha) ≈ collect(p.alpha_published ./ sum(p.alpha_published)) rtol=RTOL_IDENTITY
+        end
+    end
+
+    @testset "Table VI residential classes from Table VII devices and Table V weights" begin
+        for (stratum, weights) in _TABLE_V
+            @test sum(values(weights)) ≈ 100 rtol=RTOL_IDENTITY
+            # Active power only: Table V weights are active-power shares.
+            classes = [(alpha = load_law_preset("bokhari2014_" * dev).alpha_published,
+                        beta = (0.0, 0.0, 1.0), p = w, q = 1.0) for (dev, w) in weights]
+            mixed = mix_zip(classes)
+            published = load_law_preset("bokhari2014_residential_" * stratum).alpha_published
+            @test all(abs.(mixed.alpha .- published) .<= PRESET_CROSSCHECK_ATOL)
+        end
+    end
+
+    @testset "LoadLawEdit(preset = ...)" begin
+        net = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "feeder.json"))
+        p = load_law_preset("bokhari2014_refrigerator")
+        out, mf = apply_scenario(net, LoadLawEdit(load_ids="far", preset=:bokhari2014_refrigerator))
+        l = out["load"]["far"]
+        @test l["model"] == "zip"
+        @test (l["alpha_z"][1], l["alpha_i"][1], l["alpha_p"][1]) == p.alpha
+        @test (l["beta_z"][1], l["beta_i"][1], l["beta_p"][1]) == p.beta
+        e = first(e for e in mf.entries if e.field == "model")
+        @test occursin("bokhari2014_refrigerator", e.note) && occursin("p. 1376", e.note)
+        d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
+        @test only(d["recipe"]["parameters"]["edits"])["parameters"]["preset"] == "bokhari2014_refrigerator"
+        # Same result as passing the normalized coefficients by hand.
+        by_hand, _ = apply_scenario(net, LoadLawEdit(load_ids="far", law=:zip, alpha=p.alpha, beta=p.beta))
+        @test by_hand["load"]["far"]["alpha_z"] == l["alpha_z"]
+        @test_throws ArgumentError LoadLawEdit(preset="bokhari2014_fridge")
+        @test_throws ArgumentError LoadLawEdit(preset="bokhari2014_refrigerator", alpha=(1, 0, 0))
+        @test_throws ArgumentError LoadLawEdit(preset="bokhari2014_refrigerator", law=:exponential)
+        @test_throws ArgumentError LoadLawEdit(preset="bokhari2014_refrigerator", normalize=true)
+        @test_throws ArgumentError LoadLawEdit()
+        err = try load_law_preset("residential stratum c"); nothing catch ex; ex end
+        @test err isa ArgumentError && occursin("bokhari2014_residential_c", err.msg)
+    end
+end

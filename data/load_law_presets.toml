@@ -1,0 +1,654 @@
+# Literature ZIP load-law presets for `load_law_preset` and `LoadLawEdit(preset = ...)`.
+#
+# Values are transcribed from the primary source, not from secondary
+# compilations, and are stored exactly as printed (two decimals; a triple may
+# sum to 1 only within rounding). `load_law_preset` divides each triple by its
+# sum and keeps the printed values alongside. Each entry records the table and
+# page it comes from. Transcriptions were read from 400-dpi renderings of the
+# tables; test/load_law_preset_tests.jl checks that every printed triple sums to
+# 1 within rounding, and that the residential class coefficients (Table VI) are
+# reproduced from the device coefficients (Table VII) and the equipment weights
+# (Table V) within rounding.
+#
+# Coefficient order: alpha = (Z_p, I_p, P_p), beta = (Z_q, I_q, P_q), as in
+# P = P0 (Z_p (V/V0)^2 + I_p (V/V0) + P_p) (Bokhari et al., eqs. 1-2).
+
+[sources.bokhari2014]
+citation = "A. Bokhari, A. Alkan, R. Dogan, M. Diaz-Aguiló, F. de León, D. Czarkowski, Z. Zabar, L. Birenbaum, A. Noel, R. E. Uosef, \"Experimental determination of the ZIP coefficients for modern residential, commercial, and industrial loads,\" IEEE Transactions on Power Delivery 29(3) (2014) 1372-1381"
+doi = "10.1109/TPWRD.2013.2285096"
+region = "New York City (Con Edison service area), United States; 120 V and 208 V equipment, 60 Hz"
+method = "Laboratory voltage-reduction tests from 130 V down in 3 V steps; quadratic fits by constrained optimization to the data between 100 V and 130 V (Section V)."
+fit_range_V = [100.0, 130.0]
+
+[[preset]]
+name = "bokhari2014_residential_a"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum A (summer)"
+printed_name = "stratum A"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.5, -2.31, 1.81]
+beta = [7.41, -11.97, 5.55]
+
+[[preset]]
+name = "bokhari2014_residential_b"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum B (summer)"
+printed_name = "stratum B"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.57, -2.48, 1.91]
+beta = [9.28, -15.29, 7.01]
+
+[[preset]]
+name = "bokhari2014_residential_c"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum C (summer)"
+printed_name = "stratum C"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.56, -2.49, 1.93]
+beta = [10.1, -16.75, 7.65]
+
+[[preset]]
+name = "bokhari2014_residential_d"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum D (summer)"
+printed_name = "stratum D"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.31, -1.94, 1.63]
+beta = [9.2, -15.27, 7.07]
+
+[[preset]]
+name = "bokhari2014_residential_e"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum E (summer)"
+printed_name = "stratum E"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.96, -1.17, 1.21]
+beta = [6.28, -10.16, 4.88]
+
+[[preset]]
+name = "bokhari2014_residential_f"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Residential, stratum F (summer)"
+printed_name = "stratum F"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.18, -1.64, 1.47]
+beta = [8.29, -13.67, 6.38]
+
+[[preset]]
+name = "bokhari2014_small_commercial_pharmacy"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Small commercial, Duane Reade (summer)"
+printed_name = "Duane Reade"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.27, -0.33, 1.06]
+beta = [5.48, -9.7, 5.22]
+
+[[preset]]
+name = "bokhari2014_small_commercial_restaurant"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Small commercial, 5Guys Burger (summer)"
+printed_name = "5Guys Burger"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.69, 0.04, 0.27]
+beta = [1.82, -2.24, 1.43]
+
+[[preset]]
+name = "bokhari2014_small_commercial_laundromat"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Small commercial, Laundromat (summer)"
+printed_name = "Laundromat"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.77, -0.84, 1.07]
+beta = [8.09, -13.65, 6.56]
+
+[[preset]]
+name = "bokhari2014_small_commercial_optical_store"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Small commercial, Optics (summer)"
+printed_name = "Optics"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.55, 0.24, 0.21]
+beta = [0.55, -0.09, 0.54]
+
+[[preset]]
+name = "bokhari2014_large_commercial_school"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Large commercial, School (summer)"
+printed_name = "School"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.4, -0.41, 1.01]
+beta = [4.43, -7.98, 4.56]
+
+[[preset]]
+name = "bokhari2014_large_commercial_hotel"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Large commercial, Hotel (summer)"
+printed_name = "Hotel"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [0.76, -0.52, 0.76]
+beta = [6.92, -11.75, 5.83]
+
+[[preset]]
+name = "bokhari2014_industrial"
+source = "bokhari2014"
+kind = "customer_class"
+description = "Industrial (summer)"
+printed_name = "Industrial"
+table = "VI"
+page = 1375
+season = "summer"
+v0_V = 120.0
+alpha = [1.21, -1.61, 1.41]
+beta = [4.35, -7.08, 3.72]
+
+[[preset]]
+name = "bokhari2014_air_compressor_1ph"
+source = "bokhari2014"
+kind = "device"
+description = "Air compressor 1 Ph (laboratory test, actual cut-off voltage)"
+printed_name = "Air compressor 1 Ph"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 25.0
+v0_V = 120.0
+p0_W = 1109.01
+q0_var = 487.08
+alpha = [0.73, 0.38, -0.11]
+beta = [0.45, 0.51, 0.04]
+
+[[preset]]
+name = "bokhari2014_air_compressor_3ph"
+source = "bokhari2014"
+kind = "device"
+description = "Air compressor 3 Ph (laboratory test, actual cut-off voltage)"
+printed_name = "Air compressor 3 Ph"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 79.0
+v0_V = 208.0
+p0_W = 1168.54
+q0_var = 844.71
+alpha = [1.16, -1.81, 1.65]
+beta = [3.58, -5.25, 2.67]
+
+[[preset]]
+name = "bokhari2014_air_conditioner"
+source = "bokhari2014"
+kind = "device"
+description = "Air conditioner (laboratory test, actual cut-off voltage)"
+printed_name = "Air conditioner"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 75.0
+v0_V = 120.0
+p0_W = 496.33
+q0_var = 125.94
+alpha = [1.6, -2.69, 2.09]
+beta = [12.53, -21.11, 9.58]
+
+[[preset]]
+name = "bokhari2014_cfl_bulb"
+source = "bokhari2014"
+kind = "device"
+description = "CFL bulb (laboratory test, actual cut-off voltage)"
+printed_name = "CFL bulb"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 55.0
+v0_V = 120.0
+p0_W = 25.65
+q0_var = 37.52
+alpha = [-0.63, 1.66, -0.03]
+beta = [-0.34, 1.4, -0.06]
+
+[[preset]]
+name = "bokhari2014_coffee_maker"
+source = "bokhari2014"
+kind = "device"
+description = "Coffeemaker (laboratory test, actual cut-off voltage)"
+printed_name = "Coffeemaker"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 57.0
+v0_V = 120.0
+p0_W = 1413.04
+q0_var = 13.32
+alpha = [0.98, 0.03, -0.01]
+beta = [0.84, -0.3, 0.46]
+
+[[preset]]
+name = "bokhari2014_copier"
+source = "bokhari2014"
+kind = "device"
+description = "Copier (laboratory test, actual cut-off voltage)"
+printed_name = "Copier"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 48.0
+v0_V = 120.0
+p0_W = 944.23
+q0_var = 84.57
+alpha = [0.52, 0.45, 0.03]
+beta = [0.39, -0.25, 0.86]
+
+[[preset]]
+name = "bokhari2014_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+description = "Electronic ballast (laboratory test, actual cut-off voltage)"
+printed_name = "Electronic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 95.0
+v0_V = 120.0
+p0_W = 59.02
+q0_var = 5.06
+alpha = [-0.07, 0.08, 0.99]
+beta = [9.32, -20.96, 12.64]
+
+[[preset]]
+name = "bokhari2014_elevator"
+source = "bokhari2014"
+kind = "device"
+description = "Elevator (laboratory test, actual cut-off voltage)"
+printed_name = "Elevator"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 110.0
+v0_V = 208.0
+p0_W = 1381.17
+q0_var = 1008.3
+alpha = [2.36, -4.15, 2.79]
+beta = [11.69, -19.5, 8.81]
+
+[[preset]]
+name = "bokhari2014_fan"
+source = "bokhari2014"
+kind = "device"
+description = "Fan (laboratory test, actual cut-off voltage)"
+printed_name = "Fan"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 163.25
+q0_var = 83.28
+alpha = [0.26, 0.9, -0.16]
+beta = [0.5, 0.62, -0.12]
+
+[[preset]]
+name = "bokhari2014_game_console"
+source = "bokhari2014"
+kind = "device"
+description = "Game consol (laboratory test, actual cut-off voltage)"
+printed_name = "Game consol"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 66.0
+v0_V = 120.0
+p0_W = 60.65
+q0_var = 67.61
+alpha = [0.36, -0.58, 1.22]
+beta = [0.34, -0.12, 0.78]
+
+[[preset]]
+name = "bokhari2014_halogen_light"
+source = "bokhari2014"
+kind = "device"
+description = "Halogen (laboratory test, actual cut-off voltage)"
+printed_name = "Halogen"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 3
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 97.36
+q0_var = 0.84
+alpha = [0.51, 0.55, -0.05]
+beta = [0.43, 0.52, 0.05]
+
+[[preset]]
+name = "bokhari2014_hps_hid_light"
+source = "bokhari2014"
+kind = "device"
+description = "High pressure sodium HID (laboratory test, actual cut-off voltage)"
+printed_name = "High pressure sodium HID"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 4
+v_cut_V = 62.0
+v0_V = 120.0
+p0_W = 276.09
+q0_var = 52.65
+alpha = [-0.16, 1.2, -0.04]
+beta = [3.26, -4.11, 1.85]
+
+[[preset]]
+name = "bokhari2014_incandescent_light"
+source = "bokhari2014"
+kind = "device"
+description = "Incandescent light (laboratory test, actual cut-off voltage)"
+printed_name = "Incandescent light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 87.16
+q0_var = 0.85
+alpha = [0.54, 0.5, -0.04]
+beta = [0.46, 0.51, 0.03]
+
+[[preset]]
+name = "bokhari2014_induction_light"
+source = "bokhari2014"
+kind = "device"
+description = "Induction light (laboratory test, actual cut-off voltage)"
+printed_name = "Induction light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 78.0
+v0_V = 120.0
+p0_W = 44.5
+q0_var = 4.8
+alpha = [0.18, -0.75, 1.57]
+beta = [7.51, -12.35, 5.84]
+
+[[preset]]
+name = "bokhari2014_laptop_charger"
+source = "bokhari2014"
+kind = "device"
+description = "Laptop charger (laboratory test, actual cut-off voltage)"
+printed_name = "Laptop charger"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 46.0
+v0_V = 120.0
+p0_W = 35.94
+q0_var = 71.64
+alpha = [0.25, -0.48, 1.23]
+beta = [0.14, 0.32, 0.54]
+
+[[preset]]
+name = "bokhari2014_lcd_television"
+source = "bokhari2014"
+kind = "device"
+description = "LCD Television (laboratory test, actual cut-off voltage)"
+printed_name = "LCD Television"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 73.0
+v0_V = 120.0
+p0_W = 208.03
+q0_var = -20.58
+alpha = [0.33, -0.57, 1.24]
+beta = [19.0, -33.22, 15.22]
+
+[[preset]]
+name = "bokhari2014_led_light"
+source = "bokhari2014"
+kind = "device"
+description = "LED light (laboratory test, actual cut-off voltage)"
+printed_name = "LED light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 81.0
+v0_V = 120.0
+p0_W = 3.38
+q0_var = 5.85
+alpha = [0.69, 0.92, -0.61]
+beta = [1.84, -0.91, 0.07]
+
+[[preset]]
+name = "bokhari2014_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+description = "Magnetic ballast (laboratory test, actual cut-off voltage)"
+printed_name = "Magnetic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 91.0
+v0_V = 120.0
+p0_W = 81.23
+q0_var = 8.2
+alpha = [-3.16, 6.85, -2.69]
+beta = [34.26, -64.04, 30.78]
+
+[[preset]]
+name = "bokhari2014_mercury_vapor_hid_light"
+source = "bokhari2014"
+kind = "device"
+description = "Mercury vapor HID light (laboratory test, actual cut-off voltage)"
+printed_name = "Mercury vapor HID light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 88.0
+v0_V = 120.0
+p0_W = 268.27
+q0_var = 77.66
+alpha = [-0.16, 2.33, -1.17]
+beta = [0.42, -1.01, 1.59]
+
+[[preset]]
+name = "bokhari2014_metal_halide_hid_electronic_ballast"
+source = "bokhari2014"
+kind = "device"
+description = "Metal halide HID electronic ballast (laboratory test, actual cut-off voltage)"
+printed_name = "Metal halide HID electronic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 80.0
+v0_V = 120.0
+p0_W = 113.7
+q0_var = 26.37
+alpha = [-0.03, -0.06, 1.09]
+beta = [11.4, -23.5, 13.1]
+
+[[preset]]
+name = "bokhari2014_metal_halide_hid_magnetic_ballast"
+source = "bokhari2014"
+kind = "device"
+description = "Metal halide HID magnetic ballast (laboratory test, actual cut-off voltage)"
+printed_name = "Metal halide HID magnetic ballast"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 47.0
+v0_V = 120.0
+p0_W = 450.0
+q0_var = 102.94
+alpha = [-0.2, 1.35, -0.15]
+beta = [1.37, -0.63, 0.26]
+
+[[preset]]
+name = "bokhari2014_microwave"
+source = "bokhari2014"
+kind = "device"
+description = "Microwave (laboratory test, actual cut-off voltage)"
+printed_name = "Microwave"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 2
+v_cut_V = 85.0
+v0_V = 120.0
+p0_W = 1365.53
+q0_var = 451.02
+alpha = [-0.27, 1.16, 0.11]
+beta = [15.64, -27.74, 13.1]
+
+[[preset]]
+name = "bokhari2014_minibar"
+source = "bokhari2014"
+kind = "device"
+description = "Minibar (laboratory test, actual cut-off voltage)"
+printed_name = "Minibar"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 58.0
+v0_V = 120.0
+p0_W = 90.65
+q0_var = 126.94
+alpha = [3.95, -6.46, 3.51]
+beta = [4.84, -6.64, 2.8]
+
+[[preset]]
+name = "bokhari2014_pc"
+source = "bokhari2014"
+kind = "device"
+description = "PC (Monitor & CPU) (laboratory test, actual cut-off voltage)"
+printed_name = "PC (Monitor & CPU)"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 63.0
+v0_V = 120.0
+p0_W = 118.9
+q0_var = 172.79
+alpha = [0.18, -0.26, 1.08]
+beta = [-0.19, 0.96, 0.23]
+
+[[preset]]
+name = "bokhari2014_projector"
+source = "bokhari2014"
+kind = "device"
+description = "Projector (laboratory test, actual cut-off voltage)"
+printed_name = "Projector"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 66.0
+v0_V = 120.0
+p0_W = 253.0
+q0_var = 44.0
+alpha = [0.19, -0.45, 1.26]
+beta = [10.18, -18.01, 8.83]
+
+[[preset]]
+name = "bokhari2014_refrigerator"
+source = "bokhari2014"
+kind = "device"
+description = "Refrigerator (laboratory test, actual cut-off voltage)"
+printed_name = "Refrigerator"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 60.0
+v0_V = 120.0
+p0_W = 119.55
+q0_var = 52.47
+alpha = [5.03, -8.48, 4.45]
+beta = [17.44, -28.62, 12.18]
+
+[[preset]]
+name = "bokhari2014_resistive_heater"
+source = "bokhari2014"
+kind = "device"
+description = "Resistive heater (laboratory test, actual cut-off voltage)"
+printed_name = "Resistive heater"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 914.78
+q0_var = 1.46
+alpha = [0.92, 0.1, -0.02]
+beta = [0.15, 0.86, -0.01]
+
+[[preset]]
+name = "bokhari2014_tungsten_light"
+source = "bokhari2014"
+kind = "device"
+description = "Tungsten light (laboratory test, actual cut-off voltage)"
+printed_name = "Tungsten light"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 27.0
+v0_V = 120.0
+p0_W = 256.2
+q0_var = 21.04
+alpha = [0.45, 0.66, -0.11]
+beta = [0.21, 0.11, 0.68]
+
+[[preset]]
+name = "bokhari2014_vacuum"
+source = "bokhari2014"
+kind = "device"
+description = "Vaccum (laboratory test, actual cut-off voltage)"
+printed_name = "Vaccum"
+table = "VII (second half: actual cut-off voltage)"
+page = 1376
+n_tested = 1
+v_cut_V = 20.0
+v0_V = 120.0
+p0_W = 855.0
+q0_var = 221.0
+alpha = [0.92, 0.07, 0.01]
+beta = [0.91, -0.02, 0.11]

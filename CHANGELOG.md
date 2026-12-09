@@ -4,6 +4,12 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Literature load-law presets: `load_law_presets()` / `load_law_preset(name)`
+  provide 13 customer-class and 29 device ZIP laws transcribed from Bokhari
+  et al. (2014, Tables VI and VII) with source, table, page, printed values
+  and fitted voltage range; `LoadLawEdit(preset = ...)` applies them. The
+  transcription is checked against the paper's own redundancy (triples sum to
+  one; residential classes are reproduced from devices and Table V weights).
 - `ServicePhaseEdit` (#414): change the phase allocation of radial end
   services. `:rephase` moves a single-phase service to another parent phase;
   `:collapse` turns a multi-phase service into a single-phase one, keeping

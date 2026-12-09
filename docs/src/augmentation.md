@@ -404,6 +404,65 @@ To combine several load classes on one connection, [`mix_zip`](@ref) weights
 their ZIP triples by nominal power. ZIP is closed under this aggregation at
 every voltage; the exponential law is not.
 
+#### Literature presets
+
+[`load_law_presets`](@ref) lists ZIP laws transcribed from Bokhari et al.
+(2014) ([ref. 9](@ref augrefs)). There are two kinds:
+
+- 13 **customer classes**, from Table VI (summer): six residential strata,
+  four small and two large commercial customers, and one industrial customer.
+- 29 **devices**, from Table VII, the coefficients fitted with each device's
+  actual cut-off voltage.
+
+[`load_law_preset`](@ref) returns the coefficients with their provenance, and
+`LoadLawEdit(preset = …)` applies them:
+
+```julia
+p = load_law_preset("bokhari2014_residential_c")
+p.alpha_published, p.table, p.page        # ((1.56, -2.49, 1.93), "VI", 1375)
+apply_scenario(net, LoadLawEdit(preset = "bokhari2014_residential_c",
+                                reference = :connection_nominal))
+```
+
+The coefficients are stored as printed, with two decimals, so a triple sums
+to 1 only within rounding. The preset divides each triple by its sum and the
+manifest records the printed values. The transcription has been checked
+against the paper itself. The paper builds each residential class's
+coefficients from the device coefficients, weighted by the equipment shares of
+its Table V, and [`mix_zip`](@ref) applied to the device presets with those
+shares reproduces Table VI's active coefficients within 0.012. The industrial
+class cannot be reproduced this way, so it was evidently built from more than
+the tested devices.
+
+Building your own class from devices works the same way. Weight each device by
+its share of the class's nominal active and reactive power:
+
+```julia
+fridge, tv = load_law_preset("bokhari2014_refrigerator"), load_law_preset("bokhari2014_lcd_television")
+mix = mix_zip([(alpha = fridge.alpha, beta = fridge.beta, p = 120.0, q = 52.0),
+               (alpha = tv.alpha,     beta = tv.beta,     p = 210.0, q = -21.0)])
+LoadLawEdit(load_ids = ["house_17"], law = :zip, alpha = mix.alpha, beta = mix.beta)
+```
+
+Three cautions come with every preset:
+
+- **Fitted range.** The fits used measurements between 100 V and 130 V on
+  120 V equipment, about 0.83–1.08 per unit. The reactive coefficients are
+  large and of opposite sign, for example
+  ``\beta = (10.1, -16.75, 7.65)`` for residential stratum C, so the
+  polynomial can go far astray outside that range.
+- **Different equipment.** They describe US 120 V / 60 Hz appliances measured
+  in 2012. Using them for another supply system or another appliance stock
+  assumes the per-unit response carries over.
+- **Static model.** It is a static model for steady-state studies; the IEEE
+  Task Force cautions against static models for motor loads in dynamic
+  simulation ([ref. 7](@ref augrefs)).
+
+The review by Arif et al. ([ref. 8](@ref augrefs)) collects appliance ZIP
+coefficients from several studies in its Table I. Its first block repeats
+Bokhari et al.'s Table VII with further rounding, and some of its other rows
+do not sum to one, which is why the presets come from the primary source.
+
 When cross-checking against OpenDSS, set `Vminpu=0` on the loads: OpenDSS load
 models switch to constant impedance below `Vminpu` (0.95 by default), and
 BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
@@ -586,6 +645,8 @@ DeltaLoadEdit
 GroundingEdit
 ServicePhaseEdit
 mix_zip
+load_law_presets
+load_law_preset
 apply_scenario
 preview_scenario
 ScenarioPreview
@@ -681,11 +742,16 @@ are cited at their point of use in the
    1306–1315.
 7. IEEE Task Force on Load Representation for Dynamic Performance, "Standard
    load models for power flow and dynamic performance simulation," *IEEE
-   Transactions on Power Systems* 10(3) (1995) 1302–1313.
-8. A. Arif, Z. Wang, J. Wang, et al., "Load modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018) 5986–5999.
-9. A. Bokhari et al., "Experimental determination of
-   the ZIP coefficients for modern residential, commercial, and industrial
-   loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
+   Transactions on Power Systems* 10(3) (1995) 1302–1313,
+   doi:10.1109/59.466523.
+8. A. Arif, Z. Wang, J. Wang, B. Mather, H. Bashualdo, D. Zhao, "Load
+   modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018)
+   5986–5999.
+9. A. Bokhari, A. Alkan, R. Dogan, M. Diaz-Aguiló, F. de León,
+   D. Czarkowski, Z. Zabar, L. Birenbaum, A. Noel, R. E. Uosef, "Experimental
+   determination of the ZIP coefficients for modern residential, commercial,
+   and industrial loads," *IEEE Transactions on Power Delivery* 29(3) (2014)
+   1372–1381, doi:10.1109/TPWRD.2013.2285096.
 10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
     Press, 2017 (wye and delta load models, sequence components).
 11. R. M. Ciric, A. P. Feltrin, L. F. Ochoa, "Power flow in four-wire
