@@ -4,6 +4,111 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
+  three improvements from the review of the method note. (1) A lower bound
+  on the objective from the box alone (exact per-variable minima, corner
+  bounds on cross terms, in rational arithmetic; exact for an affine or
+  separable objective) is now an independent lower bound, and
+  both methods return the larger of it and the Lagrangian bound. Multipliers
+  from a genuine local optimum can be weaker than the box: on the two-solution
+  line example, the low-voltage point's multipliers give −1.5 and the box 0.
+  `diagnostics["bound_source"]` and `terms["lagrangian_bound"]` /
+  `terms["objective_box_bound"]` record both. (2) A free coordinate without a
+  finite box no longer makes the result `:indeterminate` by itself: its block
+  of the reduced Hessian is accepted when it needs no radius. The verified
+  method proves `M_b ⪰ 0` with the reduced gradient in its range by an exact
+  LDLᵀ that allows zero pivots, with contribution `−½ g_bᵀM_b⁺g_b`; the
+  estimate accepts a block that is positive definite after its allowance and
+  whose unboxed coordinates occur in no retained affine row, and otherwise
+  still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
+  gives 0 in both. Accepted coordinates are listed in
+  `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
+  estimate covers the boxed coordinates only. When the Lagrangian bound
+  refuses but the box bound is finite, the box bound is returned as
+  `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
+  infeasibility keeps precedence. Cross terms of the box bound use
+  sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
+  (3) The verified method also
+  tries the zero-pivot proof on fully boxed blocks and keeps the larger of
+  the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
+  singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min
+  (x − y)²` over `[−10⁸, 10⁸]²` gives 0 instead of about −40,000.
+  `diagnostics["boxed_block_treatment"]` records, per boxed block, which
+  treatment won (`"diagonal_shift"` or `"semidefinite_minimum"`), and
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter.
+
+- Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
+  split now covers every terminal. It used to skip terminals below 10% of the
+  largest voltage at their bus, so a consumption there that the inventory does
+  not list (for example a current added with `add_terminal_injection!`) was
+  reported as `:energy` with `energy_split = true`. The identity is now
+  checked before dividing by the terminal voltage, and
+  `decomposition["inventory_mismatch"]` is that residual divided by the
+  largest voltage at the bus.
+
+- Tutorial "Phase-allocation Monte Carlo" (#135): an executed sweep of 20
+  seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
+  single-phase services, with and without MEN earthing via `GroundingEdit`,
+  compared against `:balance_greedy` and `:round_robin`. Plots the spread of
+  the maximum neutral voltage, maximum VUF and line losses (each solve is
+  required to terminate with a feasible point) with a dependency-free
+  SVG helper (`docs/strip_plot.jl`).
+- Literature load-law presets: `load_law_presets()` / `load_law_preset(name)`
+  provide ZIP laws transcribed from Bokhari et al. (2014) in three fit
+  families: 29 devices with the 100 V cut-off used for CVR (`bokhari2014_cvr_*`),
+  the same devices with their actual cut-off (`bokhari2014_device_*`), and 13
+  customer-class aggregates (`bokhari2014_class_*`), each with table, page,
+  printed values and only the fitted endpoints the paper establishes.
+  `LoadLawEdit(preset = ...)` applies them. The transcription is checked
+  against the paper's own redundancy.
+- `ServicePhaseEdit` (#414): change the phase allocation of radial end
+  services. `:rephase` moves a single-phase service to another parent phase;
+  `:collapse` turns a multi-phase service into a single-phase one, keeping
+  the principal submatrix of the retained conductors (not Kron) in a cloned
+  linecode and summing leaf load phase powers. Services are selected with `line_ids`;
+  phases are explicit (`phase_by_line = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
+  balancing, or a version-stable seeded draw), recorded as structured choices; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
+- `GroundingEdit` (#417): earth bus neutrals through a finite impedance
+  (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
+  points, feeder ends, transformer secondaries). `:add`, `:replace` and
+  `:skip_if_grounded` control existing earth paths; re-applying updates the
+  edit's own shunts. Checked against OpenDSS and by current conservation.
+- `DeltaLoadEdit` (#415): reconnect three-phase WYE loads as DELTA loads.
+  The default sequence-matched allocation keeps the positive- and
+  negative-sequence line currents and the total complex power at the balanced
+  reference (the zero sequence, and with it the neutral current, cannot be
+  kept); `:equal` and `:weights` keep the total only. Negative pair power is
+  reported (`W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER`).
+- `LoadLawEdit` (#416): assign a constant-power/current/impedance, ZIP or
+  exponential law to selected loads at an explicitly resolved reference
+  voltage (`:explicit`, `:existing`, or `:connection_nominal` from the
+  sources' baseline setpoints), keeping `p_nom`/`q_nom` as the power at that
+  reference. Re-anchoring an existing law is opt-in; the PSK-000004
+  voltage-base contract runs on the edited loads. `mix_zip` aggregates ZIP
+  classes exactly. Checked against OpenDSS ZIPV and exponential loads.
+- Scenario edits (#135, #418): `apply_scenario(net, edits)` applies opt-in,
+  previewable physical changes to an independent copy of a case and records
+  them in a manifest; `preview_scenario` reports the same plan without
+  changing anything. Explicitly selected components must be eligible; rule
+  selections skip and report the rest (`I.SCENARIO.EXCLUDED`). Scale edits
+  multiply a baseline kept in `extras.scenario_provenance`, so they do not
+  compound on repeat or after a JSON round trip. First edit:
+  `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
+  terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
+  sources are edited in part). `CaseScenario` gains `edits`, and
+  `TransformationManifest` gains `edit_findings`. The manifest records each
+  edit's selections and choices and the input/output case hashes;
+  `render_scenario` prints a summary (also the REPL display of a preview),
+  and `clear_scenario_provenance` adopts an edited case as a new base.
+- Marginal prices: the settlement now reports whether it is complete.
+  A device port below the `min_port_voltage` cutoff has no price, and its
+  payment or revenue used to be dropped silently, which could show a negative
+  `surplus` in an `:assessed` report. `settlement["status"]` is `"complete"`
+  or `"incomplete"`, `settlement["omitted_ports"]` lists the device ports with
+  power and no price, and `W.PRICE.SETTLEMENT_INCOMPLETE` is raised (new
+  keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
+  a `Dict{String,Any}`. The documentation states that `:assessed` means the
+  implemented checks passed, not that a price is a two-sided derivative.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
@@ -23,6 +128,53 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :convex_hull` now covers phase-to-phase inputs, with the
+  window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
+  converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed
+  to its exact hull over the port's voltage window from the DC terminal
+  bounds, built from the declared SI data so it is the same in every scaling,
+  and reported under `droop_relaxation[id]["dc"]`. Previously the first fell
+  back to the curve's range and the second was refused. A window inside one
+  segment of a volt-var or DC droop law, where the two hull lines coincide,
+  is stamped as one equality (`ibr_q_volt_var_hull_equality`,
+  `dc_converter_droop_hull_equality`), and every stored hull row is checked
+  against the law's vertices in exact arithmetic when it is built.
+- Tutorial "One curve, four encodings": the AS/NZS volt-var law under
+  softplus, quadratic spline, swish and convex hull, on one curve and on a
+  four-bus feeder, and what the global lower bound can prove under each.
+  Figures from `scripts/diagrams/generate_droop_encoding_diagrams.py`.
+- `droop_encoding = :convex_hull` (OPF only): each Volt-var / Volt-watt law is
+  relaxed to the convex hull of its curve over the voltage window that the
+  bus's own limit rows impose on the monitored voltage (`vpn_min`/`vpn_max`,
+  `v_min`/`v_max`): linear rows, so the model stays a QCQP and the global
+  lower bound applies; its global optimum, or any valid lower bound on it,
+  bounds the exact laws from below. The rows are built in exact arithmetic
+  from the declared breakpoints and ordinates and rounded outward, so they
+  contain the declared law for the stored coefficients.
+  Volt-watt is exact on a window where its curve is concave. Results report
+  each unit's distance from its law under `droop_relaxation`. `solve_pf`, DC
+  droop and custom curve expressions refuse it.
+- `droop_encoding = :quadratic_spline` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf`, `build_opf_model`): Volt-var, Volt-watt and DC
+  droop kinks smoothed by the quadratic spline instead of softplus, identical
+  to the kinked curve outside a band of half-width `4 ln2·ε` and with the same
+  peak error at the same `volt_var_watt_eps`. `softplus = :builtin` emits it
+  with native `ifelse` expressions. `droop_encoding = :swish` is the new
+  spelling of `softplus = :swish`, which remains accepted. Provenance reports
+  the encoding, and the solution check reconstructs a spline volt-watt cap.
+- Global lower bounds (#590): the box also bounds monitored voltage
+  magnitudes (`u² = |V_a − V_b|²`) from a matching voltage cap or from the boxes
+  of the voltages, so the bound applies to cases with inverter-based resources
+  instead of reporting their magnitude variables as unboxed.
+- `piecewise_linear_value(...; encoding = :quadratic_spline)` evaluates the
+  quadratic-spline (quadratic Bézier, Moreau-envelope) smoothing of a
+  piecewise-linear control curve. `epsilon` means the same as for softplus:
+  the worst-case hinge error is `epsilon·ln 2` for both. The spline is exact
+  outside ±`4 ln2·epsilon` of each breakpoint. New
+  `piecewise_linear_hull(breakpoints, values, lo, hi)` returns the convex hull
+  of the curve's graph over an input interval as linear pieces (concave upper
+  and convex lower envelopes), computed exactly and rounded outward. These are
+  the numeric building blocks of the planned droop encodings.
 - Global lower bounds (#590): the method page "Global lower bounds" gives
   the derivation and how to read a result, and a tutorial, "Is the local optimum
   global?", works through it.

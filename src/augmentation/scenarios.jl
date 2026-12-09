@@ -1,6 +1,7 @@
 """
     CaseScenario(; name="scenario", demand_scale=1.0, reactive_scale=nothing,
-                   pv_scale=1.0, t_index=nothing, pv_ids=nothing)
+                   pv_scale=1.0, t_index=nothing, pv_ids=nothing,
+                   edits=ScenarioEdit[])
 
 An independent operating point. Scale load `p_nom` and `q_nom` after resolving
 an optional time-series snapshot; `reactive_scale=nothing` follows demand and
@@ -10,6 +11,11 @@ preserves each load's power factor. Scale PV IBR `p_avail` and resolve per-phase
 restrict the PV selection and must identify PV devices with finite availability.
 Factors must be finite and nonnegative. These are study assumptions, not a
 probability model. A time-series input requires an explicit `t_index`.
+
+`edits` lists [`ScenarioEdit`](@ref)s (for example a
+[`SourceVoltageEdit`](@ref)) applied, in order, after the snapshot and the
+scaling, as by [`apply_scenario`](@ref). This lets [`run_case_sweep`](@ref)
+sweep setpoints and other physical scenario choices together with demand and PV.
 """
 Base.@kwdef struct CaseScenario
     name::String = "scenario"
@@ -18,6 +24,7 @@ Base.@kwdef struct CaseScenario
     pv_scale::Float64 = 1.0
     t_index::Union{Int,Nothing} = nothing
     pv_ids::Union{Vector{String},Nothing} = nothing
+    edits::Vector{ScenarioEdit} = ScenarioEdit[]
 end
 
 function _scenario_pv_phase_order(net, inv)
@@ -44,7 +51,8 @@ voltage base, hardware ratings and non-PV bounds are retained. Repeated calls al
 start from the supplied base, not the preceding scenario. An increased PV
 availability is still capped by the base case's explicit operating ceiling.
 A retained positive `p_min` may conflict with a low-availability scenario; this
-incompatibility is not silently repaired.
+incompatibility is not silently repaired. The scenario's `edits` run last, on
+the scaled copy; their changes and Findings are part of the same manifest.
 """
 function materialize_scenario(net::Dict{String,Any}, scenario::CaseScenario)
     r = scenario
@@ -113,9 +121,23 @@ function materialize_scenario(net::Dict{String,Any}, scenario::CaseScenario)
             "scenario_pv_operating_limit", :synthetic,
             "rating-proportional availability, capped by nameplate and existing p_max"))
     end
+    edit_findings = Finding[]
+    selections = Dict{String,Any}[]
+    if !isempty(r.edits)
+        out, plan = _plan_scenario(out, r.edits, r.name; commit=true)
+        offset = length(entries)       # the scaling entries come first
+        for sel in plan.selections
+            rng = get(sel, "entries", nothing)
+            rng === nothing || (sel["entries"] = rng .+ offset)
+            push!(selections, sel)
+        end
+        append!(entries, plan.entries)
+        append!(edit_findings, plan.findings)
+    end
     before = Finding[]; after = Finding[]
     benchmark_readiness_check(net, before); benchmark_readiness_check(out, after)
-    out, TransformationManifest(string(Dates.now()), r, entries, before, after)
+    out, TransformationManifest(string(Dates.now()), r, entries, before, after, edit_findings,
+                                selections)
 end
 
 # Stable in-memory identity: sorted JSON object keys, preserving array order.

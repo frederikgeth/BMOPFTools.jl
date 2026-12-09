@@ -63,6 +63,32 @@ function _price_two_bus(; vs=1000.0, resistance=0.5, p0=100_000.0, extra="")
     """; from_string=true)
 end
 
+# A load across a 12 V port: two voltage sources at the source cost hold the
+# terminals at 230 V and 218 V, with no line between them and the load.
+_price_small_port() = parse_bmopf("""
+    {"bus":{"b":{"terminal_names":["a","c"]}},
+     "voltage_source":{"vs":{"bus":"b","terminal_map":["a","c"],
+         "v_magnitude":[230.0,218.0],"v_angle":[0.0,0.0],
+         "cost":[$_PRICE_SOURCE_COST,$_PRICE_SOURCE_COST]}},
+     "load":{"ld":{"bus":"b","terminal_map":["a","c"],
+         "configuration":"SINGLE_PHASE","p_nom":[120.0],"q_nom":[0.0]}}}
+    """; from_string=true)
+
+# One lossless bus: a generator at 0.10 per kWh up to 1 kW, and a voltage
+# source at the source cost that cannot absorb power.
+_price_kink(load) = parse_bmopf("""
+    {"bus":{"b":{"terminal_names":["1","n"],
+                 "perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"vs":{"bus":"b","terminal_map":["1"],
+         "v_magnitude":[230.0],"v_angle":[0.0],
+         "cost":[$_PRICE_SOURCE_COST],"p_min":[0.0]}},
+     "generator":{"g":{"bus":"b","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_min":[0.0],"p_max":[1000.0],
+         "q_min":[-1000.0],"q_max":[1000.0],"cost":[0.10]}},
+     "load":{"ld":{"bus":"b","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[$load],"q_nom":[0.0]}}}
+    """; from_string=true)
+
 # Four-wire feeder with a floating neutral at the load bus: phase-to-neutral
 # loads on a, b and c, a phase-to-phase load on a-b, and a generator on c-n.
 function _price_four_wire(; p_ab=3000.0, v_min=nothing)
@@ -599,6 +625,65 @@ end
             @test real(parts[:demand]) ≈ -_PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
         end
 
+        # A consumption at a terminal near earth. Independent 230 V and 12 V
+        # source terminals at one tariff feed a two-wire line of 0.2 Ω per
+        # wire; a 1 S conductance from the second receiving terminal to earth
+        # holds it at 12/(1 + 0.2) = 10 V. A current I withdrawn through the
+        # 220 V port between the receiving terminals raises the second terminal
+        # by I/6, so per ampere the 12 V source supplies 10 W less, the second
+        # wire loses 2·0.2·10·5/6 = 10/3 W less and the conductance draws 10/3 W
+        # more, out of 220 W delivered.
+        loss_share = -_PRICE_SOURCE_COST * (10 / 3) / 220
+        function low_terminal_net(native)
+            net = parse_bmopf("""
+            {"bus":{
+              "src":{"terminal_names":["1","2","n"],"perfectly_grounded_terminals":["n"]},
+              "b":{"terminal_names":["1","2","n"],"perfectly_grounded_terminals":["n"]}},
+             "voltage_source":{"vs":{"bus":"src","terminal_map":["1","2"],
+                 "v_magnitude":[230.0,12.0],"v_angle":[0.0,0.0],
+                 "cost":[$_PRICE_SOURCE_COST,$_PRICE_SOURCE_COST]}},
+             "linecode":{"lc":{"R_series_1_1":0.2,"R_series_2_2":0.2}},
+             "line":{"l":{"bus_from":"src","bus_to":"b","terminal_map_from":["1","2"],
+                 "terminal_map_to":["1","2"],"linecode":"lc","length":1.0}}}
+            """; from_string=true)
+            native && (net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}(
+                "bus" => "b", "terminal_map" => ["2"], "G_1_1" => 1.0,
+                "B_1_1" => 0.0)))
+            return net
+        end
+        # As a native shunt the inventory lists the consumption: the split is
+        # made, with the terminal at 10 V checked like any other.
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(low_terminal_net(true); per_unit);
+                decompose=true, ports=[("b", "1", "2")])
+            @test report.decomposition["energy_split"]
+            port = _price_port(report, :probe, "b:1-2")
+            @test port.voltage ≈ 220.0 rtol=PRICE_RTOL_SOLVE
+            @test port.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:energy]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:loss]) ≈ loss_share rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:demand]) ≈ -loss_share rtol=PRICE_RTOL_SOLVE
+        end
+        # The same conductance through `add_terminal_injection!`, in SI units so
+        # that 1 S is 1 in working units. The inventory does not list it, so the
+        # objective part is left whole instead of passing it off as energy.
+        ctx = build_opf_model(low_terminal_net(false); per_unit=false)
+        vr = opf_object(ctx, OpfModelKey(:variable, :vr, ("b", "2")))
+        vi = opf_object(ctx, OpfModelKey(:variable, :vi, ("b", "2")))
+        add_terminal_injection!(ctx, "b", "2", -1.0 * vr, -1.0 * vi)
+        JuMP.set_silent(BMOPFTools.opf_model(ctx))
+        JuMP.set_attribute(BMOPFTools.opf_model(ctx), "tol", 1e-10)
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true, ports=[("b", "1", "2")])
+        @test report.decomposition["status"] == "assessed"
+        @test !report.decomposition["energy_split"]
+        @test report.decomposition["reference_energy_price"] === nothing
+        port = _price_port(report, :probe, "b:1-2")
+        @test port.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+        @test real(port.components[:objective]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+        @test !haskey(port.components, :energy)
+        @test !haskey(port.components, :loss)
+
         # A lossless DC feeder whose voltage-controlling converter has a cost.
         # Its active power is fixed by the DC voltage control, not held, so it
         # moves with a DC withdrawal and its cost enters the price. No loss
@@ -806,6 +891,96 @@ end
         @test real(sum(values(load.components))) ≈ load.active_price rtol=PRICE_RTOL_SOLVE
     end
 
+    @testset "settlement completeness" begin
+        # Two sources hold terminals a and c at 230 V and 218 V, both at the
+        # source cost, and a 120 W load sits across the 12 V port between them.
+        # The supply is lossless, so the load pays 0.30 × 0.120 per hour and
+        # the sources earn the same: the surplus is zero.
+        net = _price_small_port()
+        expected = _PRICE_SOURCE_COST * 120.0 / 1000
+        ctx = _price_solve(net)
+
+        # Negative: 12 V is below the default cutoff of 0.1 × 230 V, so the
+        # load has no price and its payment is missing from the totals.
+        report = opf_marginal_prices(ctx)
+        @test _price_port(report, :load, "ld").status == :indeterminate
+        @test report.settlement["status"] == "incomplete"
+        @test report.settlement["payments"] == 0.0   # sentinel: nothing settled
+        @test report.settlement["revenues"] ≈ expected rtol=PRICE_RTOL_SOLVE
+        @test report.settlement["surplus"] ≈ -expected rtol=PRICE_RTOL_SOLVE
+        omitted = only(report.settlement["omitted_ports"])
+        @test omitted["component_type"] == "load"
+        @test omitted["component_id"] == "ld"
+        @test (omitted["terminal_from"], omitted["terminal_to"]) == ("a", "c")
+        @test omitted["active_power"] ≈ 120.0 rtol=PRICE_RTOL_SOLVE
+        @test "W.PRICE.SETTLEMENT_INCOMPLETE" in _price_codes(report)
+        @test "W.PRICE.PORT_VOLTAGE_TOO_SMALL" in _price_codes(report)
+        # Completeness of the settlement is not a property of the prices.
+        @test report.status == :assessed
+
+        # Positive: with a lower cutoff the port is priced and settled.
+        report = opf_marginal_prices(ctx; min_port_voltage=0.01)
+        @test report.settlement["status"] == "complete"
+        @test isempty(report.settlement["omitted_ports"])
+        @test report.settlement["payments"] ≈ expected rtol=PRICE_RTOL_SOLVE
+        @test abs(report.settlement["surplus"]) ≤ PRICE_RTOL_SOLVE * expected
+        @test "W.PRICE.SETTLEMENT_INCOMPLETE" ∉ _price_codes(report)
+
+        # Boundary: a probe below the cutoff carries no power and leaves the
+        # settlement complete, though the probe itself has no price.
+        report = opf_marginal_prices(_price_solve(_price_two_bus());
+                                     ports=[("bus1", "n", nothing)])
+        probe = _price_port(report, :probe, "bus1:n-earth")
+        @test probe.status == :indeterminate
+        @test "W.PRICE.PORT_VOLTAGE_TOO_SMALL" in _price_codes(report)
+        @test report.settlement["status"] == "complete"
+        @test isempty(report.settlement["omitted_ports"])
+        @test "W.PRICE.SETTLEMENT_INCOMPLETE" ∉ _price_codes(report)
+
+        @test_throws ArgumentError opf_marginal_prices(ctx; settlement_tolerance=1.0)
+
+        # Serialization through the result dictionary.
+        result = solve_opf(net; marginal_prices=true,
+                           solver_options=("tol" => 1e-10,))
+        decoded = JSON3.read(JSON3.write(result["marginal_prices"]),
+                             Dict{String,Any})
+        settlement = decoded["settlement"]
+        @test settlement["status"] == "incomplete"
+        @test settlement["surplus"] ≈ -expected rtol=PRICE_RTOL_SOLVE
+        omitted = only(settlement["omitted_ports"])
+        @test omitted["component_id"] == "ld"
+        @test omitted["active_power"] ≈ 120.0 rtol=PRICE_RTOL_SOLVE
+        @test "W.PRICE.SETTLEMENT_INCOMPLETE" in
+              Set(f["code"] for f in decoded["findings"])
+    end
+
+    @testset "a kink in the marginal cost: the price is a supporting multiplier" begin
+        # One lossless bus. A generator supplies the first 1 kW at 0.10 per kWh
+        # and the voltage source the rest at 0.30 per kWh. At a 1 kW load the
+        # generator is at its upper limit and the source at its lower limit, so
+        # by dispatch arithmetic the cost falls at 0.10 per kWh with less load
+        # and rises at 0.30 per kWh with more. Every price in [0.10, 0.30] is a
+        # valid multiplier; none is a two-sided derivative.
+        left_slope, right_slope = 0.10, 0.30
+        cost(load) = JuMP.objective_value(
+            BMOPFTools.opf_model(_price_solve(_price_kink(load))))
+        # The case behaves as the arithmetic says.
+        @test 1000 * (cost(1000.0) - cost(999.0)) ≈ left_slope rtol=PRICE_RTOL_DIFFERENCE
+        @test 1000 * (cost(1001.0) - cost(1000.0)) ≈ right_slope rtol=PRICE_RTOL_DIFFERENCE
+
+        report = opf_marginal_prices(_price_solve(_price_kink(1000.0)))
+        price = _price_port(report, :load, "ld").active_price
+        @test left_slope * (1 - PRICE_RTOL_SOLVE) ≤ price ≤
+              right_slope * (1 + PRICE_RTOL_SOLVE)
+        # Current behavior, pinned: both limits carry a nonzero multiplier, so
+        # no active limit has a vanishing one and the report is `:assessed`.
+        # `:assessed` means the implemented checks passed, not that the price
+        # is the same for a withdrawal and an injection.
+        @test report.status == :assessed
+        @test report.self_checks["n_weakly_active"] == 0
+        @test "W.PRICE.SENSITIVITY_UNCERTAIN" ∉ _price_codes(report)
+    end
+
     @testset "applicability gates" begin
         # Called before the KCL rows exist.
         staged = build_opf_model(_price_two_bus())
@@ -918,6 +1093,7 @@ end
         @test decoded["node_dual"]["b2"]["a"]["re"] ≈
               real(report.node_duals[("b2", "a")]) rtol=PRICE_RTOL_SOLVE
         @test decoded["settlement"]["surplus"] ≈ report.settlement["surplus"] rtol=PRICE_RTOL_UNIT_MODE
+        @test decoded["settlement"]["status"] == "complete"
 
         # The staged path writes the same block.
         ctx = _price_solve(net)

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Convex hull of the volt-var curve over three windows</title>
+  <desc id="desc">The AS/NZS volt-var curve from 205 to 260 volts and the convex hull of its graph over three voltage windows: 207 to 258 volts, 230 to 250 volts and 242 to 250 volts. The widest hull is a large quadrilateral, the middle one a triangle under the slope; the narrowest is the curve segment itself, drawn as a thick green stroke.</desc>
+  <rect x="0.5" y="0.5" width="719" height="419" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="92" y="30" width="470" height="320" rx="0" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <line x1="134.73" y1="350" x2="134.73" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="134.73" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">210</text>
+  <line x1="220.18" y1="350" x2="220.18" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="220.18" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">220</text>
+  <line x1="305.64" y1="350" x2="305.64" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="305.64" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">230</text>
+  <line x1="391.09" y1="350" x2="391.09" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="391.09" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">240</text>
+  <line x1="476.55" y1="350" x2="476.55" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="476.55" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">250</text>
+  <line x1="562" y1="350" x2="562" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="562" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">260</text>
+  <line x1="87" y1="336.09" x2="92" y2="336.09" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="340.09" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.6</text>
+  <line x1="87" y1="280.43" x2="92" y2="280.43" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="284.43" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.4</text>
+  <line x1="87" y1="224.78" x2="92" y2="224.78" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="228.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.2</text>
+  <line x1="87" y1="169.13" x2="92" y2="169.13" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="173.13" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.0</text>
+  <line x1="87" y1="113.48" x2="92" y2="113.48" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="117.48" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.2</text>
+  <line x1="87" y1="57.83" x2="92" y2="57.83" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="61.83" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.4</text>
+  <text x="327" y="390" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">monitored voltage U (V)</text>
+  <text x="40" y="190" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">Q / rating</text>
+  <path d="M 109.09 46.7 L 391.09 169.13 L 544.91 336.09 L 220.18 169.13 Z" fill="#dbe7ff" stroke="#1a47c8" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 305.64 169.13 L 391.09 169.13 L 476.55 261.88 Z" fill="#fde2c8" stroke="#bc4c00" stroke-width="1.4" stroke-linejoin="round"/>
+  <polyline points="92,46.7 93.96,46.7 95.92,46.7 97.88,46.7 99.83,46.7 101.79,46.7 103.75,46.7 105.71,46.7 107.67,46.7 109.62,47.28 111.58,49.44 113.54,51.6 115.5,53.76 117.46,55.92 119.42,58.08 121.38,60.23 123.33,62.39 125.29,64.55 127.25,66.71 129.21,68.87 131.17,71.03 133.12,73.18 135.08,75.34 137.04,77.5 139,79.66 140.96,81.82 142.92,83.98 144.88,86.13 146.83,88.29 148.79,90.45 150.75,92.61 152.71,94.77 154.67,96.93 156.62,99.08 158.58,101.24 160.54,103.4 162.5,105.56 164.46,107.72 166.42,109.88 168.38,112.03 170.33,114.19 172.29,116.35 174.25,118.51 176.21,120.67 178.17,122.82 180.12,124.98 182.08,127.14 184.04,129.3 186,131.46 187.96,133.62 189.92,135.77 191.88,137.93 193.83,140.09 195.79,142.25 197.75,144.41 199.71,146.57 201.67,148.72 203.62,150.88 205.58,153.04 207.54,155.2 209.5,157.36 211.46,159.52 213.42,161.67 215.38,163.83 217.33,165.99 219.29,168.15 221.25,169.13 223.21,169.13 225.17,169.13 227.12,169.13 229.08,169.13 231.04,169.13 233,169.13 234.96,169.13 236.92,169.13 238.88,169.13 240.83,169.13 242.79,169.13 244.75,169.13 246.71,169.13 248.67,169.13 250.62,169.13 252.58,169.13 254.54,169.13 256.5,169.13 258.46,169.13 260.42,169.13 262.38,169.13 264.33,169.13 266.29,169.13 268.25,169.13 270.21,169.13 272.17,169.13 274.12,169.13 276.08,169.13 278.04,169.13 280,169.13 281.96,169.13 283.92,169.13 285.88,169.13 287.83,169.13 289.79,169.13 291.75,169.13 293.71,169.13 295.67,169.13 297.62,169.13 299.58,169.13 301.54,169.13 303.5,169.13 305.46,169.13 307.42,169.13 309.38,169.13 311.33,169.13 313.29,169.13 315.25,169.13 317.21,169.13 319.17,169.13 321.12,169.13 323.08,169.13 325.04,169.13 327,169.13 328.96,169.13 330.92,169.13 332.88,169.13 334.83,169.13 336.79,169.13 338.75,169.13 340.71,169.13 342.67,169.13 344.62,169.13 346.58,169.13 348.54,169.13 350.5,169.13 352.46,169.13 354.42,169.13 356.38,169.13 358.33,169.13 360.29,169.13 362.25,169.13 364.21,169.13 366.17,169.13 368.12,169.13 370.08,169.13 372.04,169.13 374,169.13 375.96,169.13 377.92,169.13 379.88,169.13 381.83,169.13 383.79,169.13 385.75,169.13 387.71,169.13 389.67,169.13 391.62,169.71 393.58,171.84 395.54,173.96 397.5,176.09 399.46,178.21 401.42,180.34 403.38,182.46 405.33,184.59 407.29,186.71 409.25,188.84 411.21,190.97 413.17,193.09 415.12,195.22 417.08,197.34 419.04,199.47 421,201.59 422.96,203.72 424.92,205.85 426.88,207.97 428.83,210.1 430.79,212.22 432.75,214.35 434.71,216.47 436.67,218.6 438.62,220.72 440.58,222.85 442.54,224.98 444.5,227.1 446.46,229.23 448.42,231.35 450.38,233.48 452.33,235.6 454.29,237.73 456.25,239.86 458.21,241.98 460.17,244.11 462.12,246.23 464.08,248.36 466.04,250.48 468,252.61 469.96,254.73 471.92,256.86 473.88,258.99 475.83,261.11 477.79,263.24 479.75,265.36 481.71,267.49 483.67,269.61 485.62,271.74 487.58,273.86 489.54,275.99 491.5,278.12 493.46,280.24 495.42,282.37 497.38,284.49 499.33,286.62 501.29,288.74 503.25,290.87 505.21,293 507.17,295.12 509.12,297.25 511.08,299.37 513.04,301.5 515,303.62 516.96,305.75 518.92,307.87 520.88,310 522.83,312.13 524.79,314.25 526.75,316.38 528.71,318.5 530.67,320.63 532.62,322.75 534.58,324.88 536.54,327 538.5,329.13 540.46,331.26 542.42,333.38 544.38,335.51 546.33,336.09 548.29,336.09 550.25,336.09 552.21,336.09 554.17,336.09 556.12,336.09 558.08,336.09 560.04,336.09 562,336.09" fill="none" stroke="#1f2328" stroke-width="2.2" stroke-linejoin="round"/>
+  <polyline points="408.18,187.68 476.55,261.88" fill="none" stroke="#1a7f37" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="586" y="52" width="22" height="14" rx="0" fill="none" stroke="#1a47c8" stroke-width="2"/>
+  <text x="616" y="64" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="start" font-weight="normal">[207, 258] V</text>
+  <rect x="586" y="78" width="22" height="14" rx="0" fill="none" stroke="#bc4c00" stroke-width="2"/>
+  <text x="616" y="90" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="start" font-weight="normal">[230, 250] V</text>
+  <rect x="586" y="104" width="22" height="14" rx="0" fill="none" stroke="#1a7f37" stroke-width="2"/>
+  <text x="616" y="116" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="start" font-weight="normal">[242, 250] V</text>
+  <text x="586" y="150" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">window → hull</text>
+  <text x="586" y="168" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">narrower window,</text>
+  <text x="586" y="186" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">tighter relaxation</text>
+  <text x="586" y="216" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">black: exact law</text>
+</svg>

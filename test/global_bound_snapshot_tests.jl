@@ -507,6 +507,129 @@ end
     @test box.sos[:coil_no_voltage_floor] >= 1
 end
 
+@testset "Global bound box: magnitude-definition implication" begin
+    # Smallest Float64 whose square is ≥ x, computed independently of the code
+    # under test by stepping from a correctly rounded BigFloat root.
+    function sqrt_up_ref(x::Rational)
+        r = Float64(sqrt(big(x)), RoundUp)
+        while Rational{BigInt}(prevfloat(r))^2 >= x
+            r = prevfloat(r)
+        end
+        return r
+    end
+    magnitude(box, snap, u) = (j = _gb_idx(snap, u); (box.lo[j], box.hi[j], box.hi_source[j]))
+
+    # From the boxes: x ∈ [-3, 4], y ∈ [-1, 2] give u² = x² + y² ≤ 16 + 4.
+    m = Model()
+    @variable(m, -3 <= x <= 4); @variable(m, -1 <= y <= 2); @variable(m, u >= 0)
+    @constraint(m, u^2 == x^2 + y^2)
+    @objective(m, Min, x)
+    snap = _GBX._qcqp_snapshot(m)
+    for exact in (false, true)
+        box = _GBX._qcqp_box(snap; exact=exact)
+        lo, hi, src = magnitude(box, snap, u)
+        @test hi == sqrt_up_ref(20 // 1)
+        @test lo == 0.0                              # the explicit bound is tighter
+        @test startswith(src, "magnitude(") && endswith(src, ";box)")
+        @test box.sos[:magnitude_proved] >= 1
+    end
+
+    # From a matching cap row: x, y, z free, (x − z)² + y² ≤ 25 (stored scaled
+    # by 2) gives |u| ≤ 5 exactly. A grounded terminal (n fixed to 0) is dropped
+    # from both forms before they are compared.
+    for scale in (1.0, 2.0)
+        m = Model()
+        @variable(m, x); @variable(m, y); @variable(m, z); @variable(m, n == 0.0)
+        @variable(m, u >= 0)
+        @constraint(m, u^2 == (x - z)^2 + y^2 + (x - n)^2 - x^2 + 2 * x * n)
+        @constraint(m, scale * ((x - z)^2 + y^2) <= scale * 25)
+        @objective(m, Min, x)
+        snap = _GBX._qcqp_snapshot(m)
+        box = _GBX._qcqp_box(snap)
+        lo, hi, src = magnitude(box, snap, u)
+        @test hi == 5.0
+        @test !endswith(src, ";box)")                # the cap row, not the boxes
+    end
+
+    # Rows that do not define a magnitude give nothing.
+    m = Model()
+    @variable(m, -3 <= x <= 4); @variable(m, -1 <= y <= 2)
+    @variable(m, u1 >= 0); @variable(m, u2 >= 0); @variable(m, u3 >= 0)
+    @constraint(m, u1^2 == x^2 - y^2)             # remainder not PSD, no cap
+    @constraint(m, u2^2 + u2 * x == x^2 + y^2)    # u2 in a cross term
+    @constraint(m, u3^2 + x == y^2)               # live linear part
+    @objective(m, Min, x)
+    snap = _GBX._qcqp_snapshot(m)
+    box = _GBX._qcqp_box(snap)
+    for v in (u1, u2, u3)
+        @test isinf(box.hi[_gb_idx(snap, v)])
+    end
+    @test box.sos[:magnitude_unbounded] >= 1
+end
+
+@testset "Global bound box: IBR monitored magnitudes are boxed (engine)" begin
+    # A single-phase PV without a control profile still creates its monitored
+    # magnitude variables (phase-to-ground and phase-to-neutral). At b2 the
+    # phase-to-ground caps of 245 V and the perfectly grounded neutral bound
+    # both by 245 V, and the global bound becomes applicable.
+    function pv_case(; caps=true)
+        net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "fourwire2_vmax.json"))
+        caps || delete!(net["bus"]["b2"], "v_max")
+        net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}(
+            "bus" => "b2", "terminal_map" => ["1", "n"], "topology" => "SINGLE_PHASE",
+            "prime_mover" => "PV", "s_max" => [5000.0], "p_min" => [0.0],
+            "p_max" => [4000.0], "q_min" => [-2000.0], "q_max" => [2000.0], "cost" => [0.0]))
+        return net
+    end
+    function solve_tight(net)
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false)
+        for (k, v) in SOLVER_TIGHT
+            set_attribute(opf_model(ctx), k, v)
+        end
+        optimize_opf!(ctx)
+        return ctx
+    end
+    vmax = 245.0
+    ctx = solve_tight(pv_case())
+    snap = _GBX._qcqp_snapshot(ctx)
+    box = _GBX._qcqp_box(snap)
+    for ref in (:single_pg, :single_diff)
+        u = opf_object(ctx, opf_ibr_voltage_magnitude_key("pv", 1; reference=ref,
+                                                         controller=:single))
+        j = _gb_idx(snap, u)
+        @test box.hi[j] == vmax
+        @test startswith(box.hi_source[j], "magnitude(")
+    end
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    @test b.status == :bounded
+
+    # Without the caps no finite magnitude follows from the stored rows, so the
+    # magnitudes stay unboxed. Each occurs in no affine row, only in its
+    # definition u² = |V|², so its block of the reduced Hessian is the 1×1
+    # curvature −2y of that row's multiplier y. The solver's y is roundoff
+    # (about 1e-17, either sign), so the outcome is fixed here by supplying
+    # the multipliers: the solver's, with y on the two definitions replaced.
+    # y = 0: zero curvature, not positive definite, so the bound refuses
+    # rather than guess a radius. y = −1/1000: curvature 1/500 > 0, a benign
+    # unboxed block, accepted; weak duality holds for any multiplier, so the
+    # bound stays below the candidate's objective.
+    ctx = solve_tight(pv_case(caps=false))
+    snap = _GBX._qcqp_snapshot(ctx)
+    defs = findall(r -> occursin("ibr_voltage_magnitude_definition", r.id), snap.rows)
+    @test length(defs) == 2
+    ys0 = [r.dual === nothing || !isfinite(r.dual) ? 0.0 : r.dual for r in snap.rows]
+    with_def(y) = (ys = copy(ys0); ys[defs] .= y; ys)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=with_def(0.0))
+    @test b.status == :indeterminate
+    f = only(x for x in b.findings if x.code == "W.GLOBAL.UNBOXED_COORDINATE")
+    @test !isempty(f.detail["variables"])          # the first refused block
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=with_def(-1e-3))
+    @test b.status == :bounded
+    @test length(b.diagnostics["unboxed_nonbasic_accepted"]) == 2
+    @test b.lower_bound <= b.candidate_objective
+    @test !any(x -> x.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings)
+end
+
 @testset "Global bound snapshot: memory scales with row terms" begin
     # A row's quadratic part is stored as its own triplets. An n×n sparse
     # matrix per row would cost n + 1 column pointers each: here

@@ -68,8 +68,8 @@ IBR model
 - `prime_mover` — `:PV` by default; one of `:PV`, `:BATTERY`, `:GENERIC`,
   `:STATCOM`, `:DSTATCOM` (other values are an `ArgumentError` in `add_ibrs`).
   In the augment pass `PV` gets `p_min = 0` and `BATTERY` `p_min = -p_max`.
-- `inverter_topology` — `:infer` (FOUR_LEG when the host load has a neutral
-  terminal, else SINGLE_PHASE), or a forced `:FOUR_LEG` / `:THREE_LEG` /
+- `inverter_topology` — `:infer` (`FOUR_LEG` when the host load has a neutral
+  terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG` / `:THREE_LEG` /
   `:SINGLE_PHASE`.
 
 Cost (declares the dispatch incentive)

@@ -1,5 +1,7 @@
 # Operating limits and dispatch
 
+This page is for readers who want to know whether the optimizer reaches the
+right dispatch and whether each operating limit means what its name says.
 The power-flow comparisons on [Circuit equations and external
 comparisons](circuit_equations.md) take the constraint set as given. This
 page holds the evidence about the optimization itself: dispatch targets whose
@@ -236,19 +238,28 @@ injection's cost), so an error in that reading would reach both. The
 sensitivity of the optimum to a physical-unit perturbation, and its behavior
 at an active-set change, are not tested.
 
+The package's own lower bound, `BMOPFTools.bound_opf_global_optimum`
+(experimental and not exported; see [Global lower bounds](../global_bounds.md)),
+is checked against the same two stored Gurobi bounds. Its numerical estimate,
+and its bound proved in exact arithmetic (`method = :verified`), must each lie
+within the gap tolerance above of the Gurobi bound (evidence records
+[`global-bound-gurobi`](@ref record-global-bound-gurobi) and
+[`global-bound-verified`](@ref record-global-bound-verified)). This checks the
+package's bound on these two cases; it adds no case to the certificate.
+
 ## Limit encoding
 
-Feasibility checks the physics and optimality checks the dispatch — but both take
-the **constraint set as given**. Neither asks the prior question: does each
-inequality *limit* actually encode the engineering limit it is named for? A limit
-can be wrong in a way that passes every test above — a sign error in an angle
-constraint still yields "an optimum", just the optimum of the wrong feasible set.
+Feasibility checks the physics and optimality checks the dispatch, but both
+take the constraint set as given. Neither asks the prior question: does each
+inequality limit encode the engineering limit it is named for? A limit can be
+wrong in a way that passes every test above. A sign error in an angle
+constraint still yields an optimum, the optimum of the wrong feasible set.
 
 This needs its own axis for two reasons:
 
 - **OpenDSS cannot be the oracle.** OpenDSS is a power-flow engine with no OPF
-  inequality limits, so the feasibility harness structurally cannot exercise a
-  single limit constraint — they are *invisible* to it.
+  inequality limits, so the comparison with it cannot exercise a limit
+  constraint.
 - **The limits are not box bounds.** The engine's variables are rectangular
   (`vr`, `vi`, `cr`, `ci`), so almost no network limit is a simple bound on a
   variable. They take four mathematically distinct shapes, and each shape hides a
@@ -256,23 +267,24 @@ This needs its own axis for two reasons:
 
   | Class | Shape | Encoding (rectangular) | The trap |
   |---|---|---|---|
-  | **A — magnitude** | quadratic ball / annulus | `vr²+vi² ∈ [lb², ub²]`; `cr²+ci² ≤ ilim²`; `pg²+qg² ≤ s_max²` | the *lower* bound makes a magnitude limit a **nonconvex annulus** |
-  | **B — angle** | bilinear cross/dot | `s = vr_k·vi_j − vi_k·vr_j`, `c = vr_k·vr_j + vi_k·vi_j`, then `tan_min·c ≤ s ≤ tan_max·c` | no angle variable exists; a **flipped cross-product sign or wrong pair ordering** is silent |
-  | **C — sequence** | Fortescue then magnitude | `|V₁|², |V₂|², |V₀|²` from the `a`-operator combination of the three phase phasors | a **wrong rotation constant or `1/3` factor** passes feasibility unnoticed |
-  | **D — power** | bound on a bilinear expression | `p = vr·ir + vi·ii`; `p_min ≤ p ≤ p_max`; `pf·q + tan_φ·p = 0` | even a "simple" P/Q bound is a **nonconvex constraint**, not a variable bound |
+  | A: magnitude | quadratic ball / annulus | `vr²+vi² ∈ [lb², ub²]`; `cr²+ci² ≤ ilim²`; `pg²+qg² ≤ s_max²` | the lower bound makes a magnitude limit a nonconvex annulus |
+  | B: angle | bilinear cross/dot | `s = vr_k·vi_j − vi_k·vr_j`, `c = vr_k·vr_j + vi_k·vi_j`, then `tan_min·c ≤ s ≤ tan_max·c` | no angle variable exists; a flipped cross-product sign or wrong pair ordering is silent |
+  | C: sequence | Fortescue then magnitude | `|V₁|², |V₂|², |V₀|²` from the `a`-operator combination of the three phase phasors | a wrong rotation constant or `1/3` factor passes feasibility unnoticed |
+  | D: power | bound on a bilinear expression | `p = vr·ir + vi·ii`; `p_min ≤ p ≤ p_max`; `pf·q + tan_φ·p = 0` | a P or Q bound is a nonconvex constraint, not a variable bound |
 
 ### The method: bind, then recompute from the primal
 
 Source: [`test/network_limit_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/network_limit_tests.jl).
-Each test (1) builds a minimal case in which the **target limit is active** at
-the optimum, driving the network onto it (other constraints may be active too); (2) solves; (3) **recomputes the
-limited quantity from the primal solution by an independent route** — `sqrt(vr²+vi²)`,
-`atan2(vi, vr)` differences, an explicit Fortescue matrix, `sqrt(pg²+qg²)` — *never*
-by reading back the constraint's own expression — and asserts it equals the named
-threshold. Recomputing by a different route is what catches a factor-of, a flipped
-sign, or a wrong constant; a test that echoed the constraint expression would not.
-This mirrors the **control-law tests** above, which "land on the curve" by the
-same logic.
+Each test builds a minimal case in which the target limit is active at the
+optimum (other constraints may be active too), solves it, and recomputes the
+limited quantity from the primal solution by an independent route:
+`sqrt(vr²+vi²)`, `atan2(vi, vr)` differences, an explicit Fortescue matrix,
+`sqrt(pg²+qg²)`. It never reads back the constraint's own expression. It then
+asserts that the recomputed quantity equals the named threshold. Recomputing
+by a different route is what catches a wrong factor, a flipped sign or a
+wrong constant; a test that echoed the constraint expression would not. The
+control-law tests above, which check that the dispatch lands on the droop
+curve, follow the same logic.
 
 The sequence-bound test T10 in [`opf_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/opf_tests.jl)
 is the worked example: it rebuilds `V₁`, `V₂`, `V₀` from the solved rectangular
@@ -300,7 +312,13 @@ bound-binding cases are the letters of the table above.
 import TOML, Markdown
 using BMOPFTools
 matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
-cell(text) = replace(text, "|" => "\\|")
+# Escape table pipes, and underscores outside code spans, which would otherwise
+# open emphasis (`s_max ... vpos_min` swallows the text between them).
+function cell(text)
+    parts = String.(split(replace(text, "|" => "\\|"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
 function label(name)
     head = first(split(name, ": "))
     return head != name && !occursin(' ', head) ? head : "“" * name * "”"

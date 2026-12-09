@@ -18,8 +18,9 @@ DSS string and a vector of fidelity-loss warnings.
 
 The dict is serialized to BMOPF JSON (via [`write_bmopf`](@ref)) and handed to
 PowerIO's DSS writer. BMOPF terminal labels (`"a"`, `"b"`, `"c"`, `"n"`) are
-accepted by the writer and re-normalized to OpenDSS numeric nodes (`.1`, `.2`,
-`.3`, `.0`); merged polyphase sources are re-expanded as needed by the writer.
+accepted by the writer and written as OpenDSS numeric nodes (`.1`, `.2`, `.3`,
+`.4`); the neutral is a numbered node, not ground (`.0`). Merged polyphase
+sources are re-expanded as needed by the writer.
 
 This is the inverse of [`from_dss`](@ref). It produces valid OpenDSS but does
 not (yet) guarantee that a `from_dss → to_dss` round trip reproduces the

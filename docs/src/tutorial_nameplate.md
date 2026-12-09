@@ -7,29 +7,34 @@
     bundled with BMOPFTools. These dataset examples are shown as code and
     are not executed by the package documentation build.
 
+This tutorial is for you if you prepare cases with [`augment_case`](@ref) and
+need to say, for each value it wrote, where that value came from. Afterward
+you can sort a manifest's entries into what was derived from a standard, what
+was assumed, and what was left unknown, and decide which to check before
+publishing.
+
 Real network data arrives incomplete. A cable has an impedance but no current
-rating; a bus has a nominal voltage but no operating envelope; a feeder has loads
-but nothing dispatchable to optimize. Turning that into a model an OPF can
-respect means *writing numbers the source never gave you*, and the integrity of
-the study depends on being honest about where each one came from.
+rating; a bus has a nominal voltage but no operating envelope; a feeder has
+loads but nothing dispatchable to optimize. Turning that into a model an OPF
+can respect means writing numbers the source never gave you, and the study is
+only as defensible as the record of where each one came from. BMOPFTools
+records every value a preparation pass writes in a **manifest**, together
+with the rule that produced it and a **confidence tag**. This tutorial takes
+one incomplete feeder through `augment_case` and reads that provenance back
+out.
 
-BMOPFTools records every value a preparation pass writes in a **manifest**,
-together with the rule that produced it and a **confidence tag**. This tutorial
-takes one incomplete feeder through [`augment_case`](@ref) and reads that
-provenance back out, sorting the written values into three groups: what can be
-derived from a standard, what has to be assumed, and what must stay unknown.
-
-*Prerequisites: a Julia environment with `BMOPFTools` — the augmentation passes
-need no solver. The [Case augmentation](augmentation.md) guide explains the
-workflow; the [Augmentation reference](augmentation_reference.md) lists every
-pass and rule.*
+!!! note "Prerequisites"
+    A Julia environment with `BMOPFTools`; the augmentation passes need no
+    solver. The [Case augmentation](augmentation.md) guide explains the
+    workflow, and the [Augmentation reference](augmentation_reference.md)
+    lists every pass and rule.
 
 ## 1. An incomplete case
 
 We start from a small LV feeder and, to mimic datasheets that list conductor
-impedances but no ampacities, strip the current ratings. Nothing here is
-invalid — it is just *optimization-meaningless*: with no voltage bounds nothing
-can be infeasible, and with no ratings nothing can bind.
+impedances but no ampacities, strip the current ratings. The case is still
+valid, but as an OPF it says little: with no voltage bounds nothing can be
+infeasible, and with no ratings no current limit can bind.
 
 ```julia
 using BMOPFTools, Printf
@@ -56,8 +61,9 @@ net, mf = augment_case(raw; recipe)
 length(mf.entries)   # one entry per value written (or deliberately skipped)
 ```
 
-Each entry carries a `confidence` tag. Grouping the written values by tag sorts
-them onto a spectrum from *fully defensible* to *your call*:
+Each entry carries a `confidence` tag. Grouping the written values by tag
+sorts them from values traceable to a standard to values that are your
+choice:
 
 ```julia
 tier(c) = c === :standard  ? "1. standards-derived" :
@@ -87,22 +93,21 @@ end
 
 Reading those tiers back as engineering judgment:
 
-- **Standards-derived** (`:standard`) — the rule is traceable to a published
+- **Standards-derived** (`:standard`): the rule is traceable to a published
   standard. The voltage envelopes use EN 50160 (`EN50160:2010§3.5`), and the
   slack cost follows the form the Task Force spec fixes
   (`TFspec_Eq135_slack_generation`); the spec fixes the form of the cost term,
   not its value, so the 1.0 \$/kWh default (`slack_cost`) is yours to choose.
-  This is strong provenance, not
-  universal applicability: confirm the jurisdiction, voltage class, revision,
+  Traceability does not make the value applicable everywhere: confirm the jurisdiction, voltage class, revision,
   planning/operational purpose, and any local connection agreement before using
   the value in a published study.
-- **Heuristic** (`:heuristic`) — two kinds of value share this tag. The thermal
+- **Heuristic** (`:heuristic`): two kinds of value share this tag. The thermal
   ratings (`heuristic_ampacity_estimate`): the pass reads each conductor's diagonal
-  resistance R₁₁ as a *size fingerprint* and looks up a representative ampacity.
-  This is **not** a standards-conformant rating: R₁₁ is the series resistance
-  (conductor AC resistance **plus** the Carson earth-return term), so it does not
-  identify the conductor's material, class, or installation — see the
-  [thermal pass](@ref "Pass 2 — Thermal limits"). On this feeder the
+  resistance R₁₁ as a size fingerprint and looks up a representative ampacity.
+  This is not a standards-conformant rating: R₁₁ is the series resistance
+  (conductor AC resistance plus the Carson earth-return term), so it does not
+  identify the conductor's material, class, or installation (see the
+  [thermal pass](@ref "Pass 2 — Thermal limits")). On this feeder the
   effect is visible in the notes: a 185 mm² copper linecode matches the 95 mm²
   row. Only linecodes whose impedance classification meets
   `thermal_min_confidence` (default `:medium`) are rated; the `:high` /
@@ -111,11 +116,11 @@ Reading those tiers back as engineering judgment:
   real conductor schedule before publishing. The second kind is the loose
   guard bounds (`solver_regularisation` on `v_min`/`v_max`) and the
   instantaneous unbalance limit `vuf_max`: study policies, not physical claims.
-- **Synthetic** (`:synthetic`) — pure design choices. These appear the moment you
-  place dispatchable generation, which is a *scenario*, not a fact. Placement
+- **Synthetic** (`:synthetic`): design choices. These appear when you place
+  dispatchable generation, which is a scenario choice rather than a fact. Placement
   goes before `augment_case`, so the generation pass gives the new generators
   their reactive bounds (see
-  [Why this sequence](@ref "Why this sequence")):
+  [Order of the operations](@ref why-this-sequence)):
 
 ```julia
 raw_der, der_mf = add_generators(raw)
@@ -125,37 +130,37 @@ net_der, _      = augment_case(raw_der; recipe)
 
 ## 3. What must stay unknown
 
-The passes fill what can be *defensibly* defaulted and leave the rest — the
-confidence tag is the tell for what to revisit:
+The passes fill what can be defaulted with a stated rule and leave the rest.
+The confidence tag tells you what to revisit:
 
-- A conductor's **material and installation** cannot be recovered from R₁₁ alone,
+- A conductor's material and installation cannot be recovered from R₁₁ alone,
   so the ampacity is a heuristic estimate, tagged `:heuristic` rather than
   presented as a standard, and written only when the thermal pass is requested.
-- Values a datasheet simply omits — a transformer's core-loss branch, a load's
-  true ZIP split — are **not invented**. `augment_case` adds no such field; it
-  fills operating *envelopes*, not missing *physics*.
-- **Where and how large** to place DER is a study input, not a derivable quantity
-  ([`add_generators`](@ref) is explicit about this — every placement is a
-  `:synthetic` entry with a stated strategy, never random).
+- Values a datasheet omits, such as a transformer's core-loss branch or a
+  load's ZIP split, are not invented. `augment_case` adds no such field; it
+  fills operating envelopes, not missing physics.
+- Where to place DER, and how large, is a study input, not a derivable
+  quantity. [`add_generators`](@ref) records every placement as a
+  `:synthetic` entry with its stated strategy; it never places at random.
 
 ## 4. Provenance travels with the case
 
-The manifest serializes, so the augmented case and its provenance can ship as a
-pair — `(case.json, case_manifest.json)` — and every default stays auditable
-long after the study:
+The manifest serializes, so the augmented case and its provenance can ship as
+a pair, `case.json` and `case_manifest.json`, and every default stays
+auditable after the study:
 
 ```julia
 sort(collect(keys(manifest_to_dict(mf))))
 ```
 
-For the human-readable view, `render_manifest(mf)` prints the full diff grouped
-by component. The discipline is the point: a benchmark is only as defensible as
-its least-documented default, and the tag on every number tells the next reader —
-or the reviewer — exactly which ones to trust and which to challenge.
+For the human-readable view, `render_manifest(mf)` prints the full diff
+grouped by component. A benchmark is only as defensible as its
+least-documented default; the tag on every number tells the next reader or
+reviewer which values to check first.
 
 !!! tip "Where to go next"
     The [Augmentation reference](augmentation_reference.md) documents every
-    pass and rule; the [conversion guide](conversion.md) covers getting
-    faithful data *in* from OpenDSS in the first place. Once the model is built and solved, the companion
-    discipline is [Trust but verify](tutorial_trust_but_verify.md) — checking the
-    *solution* as rigorously as you documented the *inputs*.
+    pass and rule; the [conversion guide](conversion.md) covers importing
+    OpenDSS data in the first place. Once the model is built and solved,
+    [Trust but verify](tutorial_trust_but_verify.md) checks the solution as
+    carefully as this page documented the inputs.

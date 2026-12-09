@@ -8,9 +8,11 @@
 
 Robust Opti-KRON [1] chooses which buses of a distribution network to keep so
 that the reduced network has as few buses as possible, while every original
-bus voltage stays within a threshold Ē of its estimate, for **every** loading
-in an uncertainty set. BMOPFTools implements the method and turns the result
-into a solvable BMOPF case.
+bus voltage stays within a threshold Ē of its estimate, for every loading in
+an uncertainty set. BMOPFTools implements the method and turns the result
+into a solvable BMOPF case. This page is for readers who want the
+formulation behind that guarantee, its limits, and how the implementation
+compares with the paper.
 
 For a hands-on introduction, start with the [tutorial](@ref tutorial-opti-kron);
 for how it compares with the other reductions, see
@@ -40,12 +42,12 @@ multiconductor network at its no-load operating point:
 \Delta v_r = \frac{\operatorname{Re}\!\big(\overline{U_{0,r}}\,\Delta U_r\big)}{|U_{0,r}|^2},
 ```
 
-where Y_ff is the passive admittance matrix ([`ybus_passive`](@ref)) of all
+where ``Y_{ff}`` is the passive admittance matrix ([`ybus_passive`](@ref)) of all
 nodes not fixed by the source, and U is the phase-to-neutral voltage (or
 phase-to-earth where there is no ungrounded neutral). This gives v = 1 + K u
-with K = [K_P K_Q] ([`opti_kron_model`](@ref)). For a single-phase radial
-feeder with a flat no-load profile this is exactly LinDistFlow [2]: K_P is the
-resistance shared by the two buses' paths to the source divided by U₀², K_Q
+with ``K = [K_P \; K_Q]`` ([`opti_kron_model`](@ref)). For a single-phase radial
+feeder with a flat no-load profile this is exactly LinDistFlow [2]: ``K_P`` is the
+resistance shared by the two buses' paths to the source divided by U₀², ``K_Q``
 the shared reactance divided by U₀² (each scaled by 1000 for injections in kW
 and kvar). The general form also includes neutrals, MEN earthing, mutual
 coupling, transformers and meshes.
@@ -118,9 +120,10 @@ the final master was solved to optimality (`:optimal`), it is also minimal
 among the assignments the master admits: candidate pairs within H hops that
 survive screening, connected clusters, the `keep` buses, and
 `preserve_radial`. The master's optimum (or its proven bound, after a time
-limit) is always a valid lower bound (`result.lower_bound`). A good
-MILP solver matters: on real feeders HiGHS often stalls, and Gurobi solves the
-same masters in seconds to minutes.
+limit) is always a valid lower bound (`result.lower_bound`). The MILP solver
+matters: in the development runs on the European LV feeder behind the
+validation below, HiGHS often stalled on masters that Gurobi solved in
+seconds to minutes. These timings are not recorded in a test.
 
 ## From an assignment to a solvable case
 
@@ -133,9 +136,10 @@ same masters in seconds to minutes.
    Kron-reduced (Schur complement of their multiconductor admittance matrix)
    and written back as lines with inline series impedance and matrix shunts.
    Transformers and elements between kept buses are copied unchanged. For the
-   AC model this step introduces no error: on a real four-wire feeder, the
-   reduced case reproduces the full network with relocated devices to
-   5 × 10⁻¹³ p.u.
+   AC model this step introduces no error beyond solver tolerance: the test
+   set `"AC exactness and lift_solution"` in `test/opti_kron_tests.jl` checks
+   that the reduced six-bus case reproduces the full network with relocated
+   devices to within 10⁻⁶ p.u.
 3. **Certify voltage limits (optional).** If bus j is within ±Ē of its
    super-node i, then tightening i's band to
    ``(U_j^{\min} + \bar E\,U_{0,j})\,U_{0,i}/U_{0,j}`` (and likewise for the
@@ -160,7 +164,7 @@ eliminated bus keeps its ideal ground.
 
 [`lift_solution`](@ref) maps a solution of the reduced case back to every
 original bus. The default linear lift uses the certificate itself:
-v_j = ṽ_i − c_ij(A)ᵀu holds exactly in the linear model, and u (the solved
+``v_j = \tilde{v}_i - c_{ij}(A)^\top u`` holds exactly in the linear model, and u (the solved
 device powers) is known after a solve. Only the second-order AC part of the
 error remains; in the Opti-KRON rows of the comparison on
 [Network reduction](@ref network-reduction) this cut the error by about
@@ -182,8 +186,10 @@ paper's results on the IEEE European LV test feeder: 907 nodes, all 1,440
 one-minute load samples as training data, H = 5, ε = 0.01, 95% quantile
 radii, and `K = 3` worst-case loadings added per iteration. The numbers come
 from `scripts/opti_kron_eulv.jl` with Gurobi as the MILP solver and a 1 h time
-limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s); the feeder data come from the IEEE
-European LV test case.
+limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s);
+the feeder data come from the IEEE European LV test case. They were recorded
+when the implementation was added (pull request #491, November 2026) and are
+not recomputed by the documentation build or the test suite.
 
 **Structure.** The candidate set has 11,227 pairs and the structural maximum
 (no error bound) is 88.6% of buses removed (103 super-nodes), both as in the

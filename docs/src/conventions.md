@@ -48,7 +48,7 @@ further scaling is applied on ingest.
     serialized. It says nothing about the units a solver computes in: the
     reference OPF can solve directly in SI or in an internally-scaled per-unit
     copy and return SI results either way (see
-    [Units & scaling](opf.md#Units-and-scaling)). The representation choice and
+    [Choosing a scaling mode](@ref scaling-modes)). The representation choice and
     the numerical-scaling choice are independent. The
     [units, bases & economics tutorial](tutorial_units.md) works both layers —
     and the cost units — on one feeder.
@@ -181,7 +181,7 @@ Every connected device — `load`, `generator`, `ibr`, `voltage_source`,
 wye/four-leg wiring, **one neutral terminal** — classified by the same
 `terminal_conventions`. This has a concrete consequence for the data:
 
-> WYE/FOUR_LEG **phase-indexed arrays line up with the phase terminals of
+> `WYE`/`FOUR_LEG` **phase-indexed arrays line up with the phase terminals of
 > `terminal_map`, in map order, with the identified neutral excluded.** Other
 > fields use their own [device indexing contracts](device_indexing.md).
 
@@ -349,8 +349,8 @@ model is defensible.
 
 Generators additionally carry `cost` and optional `p_min/p_max/q_min/q_max`.
 `cost` is a **per-phase vector of energy prices** (\$/kWh), one element per
-phase term. For a snapshot, the objective contribution of phase $k$ is the cost
-rate $c_k \, P_k / 1000$ (\$/h), because $P_k$ is stored in watts. A multi-period
+phase term. For a snapshot, the objective contribution of phase ``k`` is the cost
+rate ``c_k \, P_k / 1000`` (\$/h), because ``P_k`` is stored in watts. A multi-period
 monetary objective must additionally multiply each rate by the period duration
 in hours. (There is no polynomial/quadratic cost form.) A generator without
 bounds is an unbounded
@@ -359,7 +359,7 @@ bounds is an unbounded
 **A missing `q_min`/`q_max` means no bound, not zero.** Each declared bound is
 one inequality; an absent one adds no row. A generator that declares only
 `p_min`/`p_max` and no apparent-power rating `s_max` (the circle
-$P_k^2 + Q_k^2 \le s_{\max,k}^2$ bounds both sides) therefore has no explicit
+``P_k^2 + Q_k^2 \le s_{\max,k}^2`` bounds both sides) therefore has no explicit
 bound on its reactive power. A current limit `i_max` together with voltage
 limits can still bound it implicitly; without them it is unbounded.
 Pre-flight reports such a generator at any bus as
@@ -397,7 +397,7 @@ native OPF does not stamp a physical filter; `grid_forming = true` is read by
 the integrity check that looks for a voltage reference in a DC-fed island. Bounds left
 absent are filled by the augmentation pass. `i_max` is **per conductor** (like a
 line's): for a `FOUR_LEG` IBR, one entry per phase plus a recommended trailing
-entry capping the **neutral** return $-\sum_k I_k$ (which can exceed the phase
+entry capping the **neutral** return ``-\sum_k I_k`` (which can exceed the phase
 currents under unbalance compensation; a phases-only vector warns). A
 `SINGLE_PHASE` IBR has one current, so `i_max` is length 1 or 2 (the two collapse
 to a single limit; a length-1 vector is standardized to 2). Generators take the
@@ -414,7 +414,7 @@ same per-conductor `i_max` convention.
       active-power injection *without* committing to converter physics (no
       apparent-power circle, no topology, no droop control).
     - **`ibr`** adds exactly that converter physics: an apparent-power nameplate
-      `s_max` with the $P^2 + Q^2 \le (S^{\max})^2$ circle, a `topology`
+      `s_max` with the ``P^2 + Q^2 \le (S^{\max})^2`` circle, a `topology`
       (`SINGLE_PHASE`/`THREE_LEG`/`FOUR_LEG`) that fixes the voltage reference, a
       `prime_mover`, and reference-able `control_profile` droop laws.
 
@@ -444,13 +444,13 @@ they set a converter's active/reactive power from its *AC* terminal voltage (the
 DC-port counterpart is configured separately; see below). Each profile holds one or
 more optional sub-objects, and the *presence* of a sub-object activates that law:
 
-- **`volt_var`** — reactive-power droop $Q = f(U)$. Fields: `breakpoints`
+- **`volt_var`** — reactive-power droop ``Q = f(U)``. Fields: `breakpoints`
   `[U1,U2,U3,U4]` (V, non-decreasing); `q_limits` `[q_absorb, q_inject]`
-  ($q_\text{absorb} \le 0 \le q_\text{inject}$);
+  (``q_\text{absorb} \le 0 \le q_\text{inject}``);
   `q_unit` (`VA_FRACTION` of `s_max`, or `VAR`); `q_ref` (`VAR_MAX`, or
-  `VAR_AVAILABLE` scaling with $\sqrt{(S^{\max})^2 - P^2}$); and `voltage_reference`.
+  `VAR_AVAILABLE` scaling with ``\sqrt{(S^{\max})^2 - P^2}``); and `voltage_reference`.
   Optional `p_min_for_q` / `p_min_for_q_max` mirror OpenDSS's low-power cut-ins.
-- **`volt_watt`** — active-power curtailment cap $P \le f(U)$. Fields: `breakpoints`
+- **`volt_watt`** — active-power curtailment cap ``P \le f(U)``. Fields: `breakpoints`
   `[U5,U6]`; `p_limits` `[p_low, p_high]`; `p_unit` (`VA_FRACTION` or `W`); `p_ref`
   (`S_MAX` / `P_MAX` / `P_AVAILABLE`); and `voltage_reference`.
 - **`power_factor`** — constant power factor: a signed `pf` (positive = lagging,
@@ -464,17 +464,19 @@ phase-to-phase `PP`) crossed with **aggregation** (`_PER_PHASE` or `_AVERAGED`);
 monitored quantity (e.g. ≈230 V phase-to-neutral nominal).
 
 The augmentation pass can fill a *declared-but-blank* sub-object from a regional
-preset (e.g. AS/NZS 4777.2 "Aus_A"), so a study can pin individual breakpoints and
-default the rest. The OPF currently implements `volt_var` with `q_unit =
-VA_FRACTION` and `q_ref = VAR_MAX`; other variants warn and fall back to box
-bounds. See [the OPF IBR model](opf.md#IBRs) for how each law is stamped as a
+preset (e.g. AS/NZS 4777.2 `"Aus_A"`), so a study can pin individual breakpoints and
+default the rest. The OPF currently implements `volt_var` with
+`q_unit = VA_FRACTION` and `q_ref = VAR_MAX`, and `volt_watt` with
+`p_unit = VA_FRACTION` and any of the three `p_ref` values. Validation reports other variants as
+`E.INT.DROOP_UNSUPPORTED`; if one reaches the OPF builder anyway, it is skipped
+with a warning and the IBR keeps its box bounds. See [the OPF IBR model](opf.md#IBRs) for how each law is stamped as a
 smooth constraint, and the [VVWO tutorial](tutorial_vvwo.md) for a worked example.
 
 **DC-port control.** A converter's DC-side law is *also* an IBR control law, but it
 acts on the **signed DC-port voltage** rather than an AC magnitude, so it lives on
 the `ibr` directly via `dc_control` — not in a `control_profile`. Its `"droop"`
 mode is a **power–voltage (V–P) droop** stamped as an equality
-$P = P^\text{ref} + (v_\text{dc} - v_\text{dc}^\text{set})/k_\text{droop}$
+``P = P^\text{ref} + (v_\text{dc} - v_\text{dc}^\text{set})/k_\text{droop}``
 (fields `dc_p_ref`, `dc_v_set`, `dc_droop`; saturated at the converter limits)
 using the same smooth-ReLU machinery as `volt_var`/`volt_watt`. See the
 [DC network](@ref dc-network) section's `dc_control`.
@@ -483,11 +485,11 @@ using the same smooth-ReLU machinery as `volt_var`/`volt_watt`. See the
 
 A `capacitor` is a fixed shunt capacitor bank with fields `bus`, `terminal_map`,
 `configuration` (`WYE` / `SINGLE_PHASE` / `DELTA`), `q_rated` (var) and `v_nom`
-(V). It is a **constant susceptance** $B = Q^\text{rated}/(V^\text{nom})^2$
-delivering the voltage-dependent reactive power $Q = B\,V^2$ (equal to the
+(V). It is a **constant susceptance** ``B = Q^\text{rated}/(V^\text{nom})^2``
+delivering the voltage-dependent reactive power ``Q = B\,V^2`` (equal to the
 nameplate `q_rated` only at `v_nom`). `q_rated` is a per-phase array for WYE, per-pair for DELTA, length 1
-for SINGLE_PHASE; `v_nom` is phase-to-neutral (WYE/SINGLE_PHASE) or
-line-to-line (DELTA). It is electrically a connection-aware `shunt` and adds **no
+for `SINGLE_PHASE`; `v_nom` is phase-to-neutral (`WYE`/`SINGLE_PHASE`) or
+line-to-line (`DELTA`). It is electrically a connection-aware `shunt` and adds **no
 OPF variables** (fixed). A `shunt` remains the general constant-admittance
 element (`G_i_j`/`B_i_j`, S); the `capacitor` adds nameplate and connection
 semantics. Controllable/smooth capacitors are a future extension. See the
@@ -518,8 +520,8 @@ bounds are measured against.
 `perfectly_grounded_terminals` entry on the `dc_bus`) sets the signed-voltage
 reference and provides the earth-return path. `r = 0`/omitted is **perfect**
 grounding (the terminal's `v_dc` is fixed to 0, with a free earth-return current);
-`r > 0` is grounding **through impedance** (earth current $i = v_\text{dc}/r$,
-with the electrode floating to the ground-potential rise $i\,r$). Every connected DC
+`r > 0` is grounding **through impedance** (earth current ``i = v_\text{dc}/r``,
+with the electrode floating to the ground-potential rise ``i\,r``). Every connected DC
 network needs at least one connection to earth, else `E.INT.NO_DC_VOLTAGE_REFERENCE`
 fires: a grounding in either encoding, a terminal fixed by equal voltage bounds, or
 a one-terminal port of a `"V"` converter. A network referenced only through other
@@ -530,7 +532,7 @@ current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 **Converters are lossless** at this fidelity: a converter's DC-port power equals
 its AC active power, so a back-to-back SOP conserves power exactly and an MVDC tie
-loses only the $I^2 R$ of its DC line.
+loses only the ``I^2 R`` of its DC line.
 
 **DC-voltage control (`dc_control`).** An MVDC zone normally has a converter that
 regulates the DC voltage, holding it when a power changes, much as an AC network has
@@ -539,12 +541,12 @@ constant-power devices can have a determined operating point without it, and
 whether the voltages to earth are fixed is a question of grounding and references.
 Mirroring HVDC/MVDC practice (master–slave and droop):
 - `"P"` (default) — constant power; the OPF dispatches the converter's power.
-- `"V"` — DC-voltage **master**: holds the pole-to-return $v_\text{dc}$ at
+- `"V"` — DC-voltage **master**: holds the pole-to-return ``v_\text{dc}`` at
   `dc_v_set` (a fixed setpoint, like an AC source's `v_magnitude`); its AC power
   floats to balance the zone. When `dc_v_set` is absent, the `dc_bus`'s
   `v_dc_nom` is used, in `"droop"` mode too.
 - `"droop"` — **saturated** V–P droop: the AC power follows
-  $P = P^\text{ref} + (v_\text{dc} - v_\text{dc}^\text{set})/k_\text{droop}$
+  ``P = P^\text{ref} + (v_\text{dc} - v_\text{dc}^\text{set})/k_\text{droop}``
   inside an optional `±dc_deadband`,
   and **clamps to the converter's power limits** outside the droop band (a
   piecewise-linear P–V curve, implemented with the smooth-ReLU machinery so it is
@@ -598,7 +600,7 @@ shunt. What the stored number means (a bank total or a per-coil value) depends
 on the subtype. Both are tabulated in
 [Magnetizing-shunt placement](@ref Magnetising-shunt-placement).
 
-**`single_phase`**: the series impedance $R = R_1 + N^2 R_2$, $X = X_1 + N^2 X_2$
+**`single_phase`**: the series impedance ``R = R_1 + N^2 R_2``, ``X = X_1 + N^2 X_2``
 is lumped onto the from side (Γ convention).  `r_series_from`/`x_series_from`
 are the from-winding values (Ω on the from-side voltage base);
 `r_series_to`/`x_series_to` are the to-winding values (Ω on the to-side voltage
@@ -610,7 +612,7 @@ leg 2; the order is positional).
 `v_nom_to` is the **per-leg** voltage (e.g. 120 V, not 240 V).
 The OPF models it as a genuine coupled-coil 3-winding transformer: the two LV
 half-windings are series-aiding about the center tap (winding 3 dotted at the
-center tap, span $V_g-V_c$) and the OPF imposes the same 5×5 primitive admittance
+center tap, span ``V_g-V_c``) and the OPF imposes the same 5×5 primitive admittance
 the Ybus exporter builds. This captures the mutual coupling between the
 half-windings — a per-leg *decoupled* drop spreads the legs apart under load —
 and matches OpenDSS's transformer `Yprim` to machine precision. Unbalanced
@@ -643,15 +645,15 @@ migrated onto the **wye** winding's fields (`_from` for `wye_delta`, `_to` for
 **`single_phase_autotransformer`**: a single-phase step voltage regulator
 modeled as an autotransformer (series + common winding sharing a node), so the
 from and to sides are galvanically tied — not isolated.  The ratio is the
-**fixed** `tap_ratio` $a$ (regulated/source); `regulator_type` selects the ANSI
-connection, giving the effective from→to ratio $n_\text{eff}=1/a$ (Type B,
-default) or $n_\text{eff}=a$ (Type A).  The OPF voltage/current constraints are
-the `single_phase` YY form with $N:=n_\text{eff}$ and the tap-independent
-from-referred series impedance $Z_\text{from}+Z_\text{to}$ (OpenDSS's convention:
+**fixed** `tap_ratio` ``a`` (regulated/source); `regulator_type` selects the ANSI
+connection, giving the effective from→to ratio ``n_\text{eff}=1/a`` (Type B,
+default) or ``n_\text{eff}=a`` (Type A).  The OPF voltage/current constraints are
+the `single_phase` YY form with ``N:=n_\text{eff}`` and the tap-independent
+from-referred series impedance ``Z_\text{from}+Z_\text{to}`` (OpenDSS's convention:
 per-unit leakage constant on the tapped winding's base, the regulator's
 equivalent being tapped on the regulated winding; a convention for OpenDSS
 parity, since a physical regulator's impedance varies slightly with the tap), plus a **shared-neutral KCL**
-($I_n + I_\text{series} + I_\text{to}=0$) that closes the common-winding return.
+(``I_n + I_\text{series} + I_\text{to}=0``) that closes the common-winding return.
 `v_nom_*` are not used (the ratio is `tap_ratio`); per-unit propagates the same
 base across the galvanic tie (no voltage-level change).
 
@@ -660,7 +662,7 @@ single-phase autotransformer windings connected line-to-line across the phase
 pairs implied by `connection` (`ABBC`/`BCAC`/`CABA`, GridLAB-D convention),
 with per-regulator taps `tap_ratio = [a1, a2]`.  The phase common to both
 regulators is a **galvanic straight-through**
-($V^\text{shared}_\text{from} = V^\text{shared}_\text{to}$),
+(``V^\text{shared}_\text{from} = V^\text{shared}_\text{to}``),
 the physically-correct "common neutral" model of Yan et al. (2018); the two
 regulated line-to-line voltages are boosted by their taps while the shared phase
 passes through unchanged.  See the [OPF reference](opf.md) and
@@ -674,14 +676,14 @@ the earlier key names `connection` and `v_ref` are renamed on parse by
 `BMOPFTools.migrate`, but a dict built in memory must use the current names)
 with inter-winding leakage stored as **pairwise short-circuit reactances**
 `x_sc["i_j"]` (referred to winding 1).  The leakage is the OpenDSS-style **ZB
-matrix** referred to winding 1 ($ZB[i,i]=Z_{1,i+1}$,
-$ZB[i,j]=\tfrac12(Z_{1,i+1}+Z_{1,j+1}-Z_{i+1,j+1})$), which is **exact for any
-$n$** — it has $n(n-1)/2$ entries and reconstructs every pairwise reactance (for
-$n\le 3$ it coincides with the star/T model).  The OPF references winding 1
-($V_1^r - V_{i+1}^r = -\sum_j ZB[i,j] I_{j+1}^r$, ideal core
-$\sum_k N_k I_k = 0$, $N_k = v_\text{nom}[k]/v_\text{nom}[1]$), so no internal
-star node is required; a ZB entry **may be negative** for $n\ge 3$ (physical).
-Each isolated winding is its **own galvanic zone** (n_winding is treated as
+matrix** referred to winding 1 (``ZB[i,i]=Z_{1,i+1}``,
+``ZB[i,j]=\tfrac12(Z_{1,i+1}+Z_{1,j+1}-Z_{i+1,j+1})``), which is **exact for any
+``n``** — it has ``n(n-1)/2`` entries and reconstructs every pairwise reactance (for
+``n\le 3`` it coincides with the star/T model).  The OPF references winding 1
+(``V_1^r - V_{i+1}^r = -\sum_j ZB[i,j] I_{j+1}^r``, ideal core
+``\sum_k N_k I_k = 0``, ``N_k = v_\text{nom}[k]/v_\text{nom}[1]``), so no internal
+star node is required; a ZB entry **may be negative** for ``n\ge 3`` (physical).
+Each isolated winding is its **own galvanic zone** (`n_winding` is treated as
 isolating, like the other non-regulator subtypes — see the connectivity pass in
 [Analysis & reports](analysis.md)).  A winding's `configuration` is `WYE`
 **or** `DELTA`: a wye winding's `v_nom` is its line-to-neutral coil voltage, a
@@ -695,10 +697,12 @@ two-bus subtypes, validated against OpenDSS's own 3- and 4-winding solves
 [conversion guide § n-winding transformers](@ref n-winding).
 
 For a three-phase wye-wye unit you therefore have two options: an `n_winding`
-transformer with two wye windings, or three `single_phase` transformers.  The
-converter currently parks PowerIO's three-phase wye-wye output in `single_phase`
-with 3-phase terminal maps and the conformance check flags the arity
-(`W.SPEC.XFMR_TMAP_ARITY`) — see the [conversion guide](conversion.md).
+transformer with two wye windings, or three `single_phase` transformers. The
+OpenDSS importer produces the second form: PowerIO decomposes a three-phase
+wye-wye transformer into three `single_phase` units (see the
+[conversion guide](conversion.md)). A single `single_phase` entry with
+three-phase terminal maps is also accepted by the OPF, but the conformance
+check flags its arity (`W.SPEC.XFMR_TMAP_ARITY`).
 
 ## Switches
 
@@ -711,7 +715,7 @@ lossless* two-bus element: there is no `linecode`, no `length`, and no `R`/`X`
 (contrast [Lines](#Lines,-linecodes-and-matrices)). Its fields are the two
 endpoints and terminal maps, the `open_switch` flag, and optional per-conductor
 ratings `i_max` (A) and `s_max` (VA). The closed switch imposes
-$v_{b^\text{fr}} = v_{b^\text{to}}$ on every conductor in its terminal map and
+``v_{b^\text{fr}} = v_{b^\text{to}}`` on every conductor in its terminal map and
 the open switch fixes its currents to zero (see
 [the OPF switch model](opf.md#Switches)).
 
@@ -726,7 +730,7 @@ steady-state OPF, all reduce to the same idealization. The intended scope:
 | **Recloser** | As above — a breaker with reclosing control; only its open/closed conduction state matters here. |
 | **Tie switch** | Normally-open reconfiguration link between feeders. |
 | **Busbar section / jumper / bus-tie** | A near-zero-impedance metallic connection between nodes; an explicit object instead of merging the buses. |
-| **Near-zero-impedance line** | A line whose $\|Z\|$ is below the conditioning threshold is reported as `W.DOM.LINE_LOW_IMPEDANCE`; the opt-in [`fix_case`](@ref) pass `apply_low_impedance_to_switch` (off by default) converts it to a closed switch ([ref. 2](references.md#refs)). |
+| **Near-zero-impedance line** | A line whose ``\|Z\|`` is below the conditioning threshold is reported as `W.DOM.LINE_LOW_IMPEDANCE`; the opt-in [`fix_case`](@ref) pass `apply_low_impedance_to_switch` (off by default) converts it to a closed switch ([ref. 2](references.md#refs)). |
 
 What it is **not**: a switch never carries impedance, losses, shunt admittance,
 tap or phase-shift (use a `line`, `shunt`, or `transformer`); it never connects

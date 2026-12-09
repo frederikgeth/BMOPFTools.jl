@@ -533,7 +533,7 @@ function _modeled_volt_watt_cap(row, voltage)
     row isa AbstractDict && get(row,"units",nothing)=="SI" || return nothing
     mode=get(row,"mode",nothing); eps=get(row,"epsilon_V",nothing)
     baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
-    mode in ("user_defined","builtin","swish") && eps isa Real &&
+    mode in ("user_defined","builtin","swish","quadratic_spline") && eps isa Real &&
         isfinite(eps) && eps>0 && baseline isa Real && isfinite(baseline) &&
         hinges isa AbstractVector || return nothing
     cap=Float64(baseline)
@@ -544,6 +544,10 @@ function _modeled_volt_watt_cap(row, voltage)
         z=voltage-x
         hinge = if mode=="swish"
             z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
+        elseif mode=="quadratic_spline"
+            # Transition half-width 4·ln2·ε (equal peak error with softplus).
+            w = 4*log(2)*eps
+            z <= -w ? 0.0 : (z >= w ? z : (z+w)^2/(4w))
         else
             max(z,0)+eps*log1p(exp(-abs(z)/eps))
         end
