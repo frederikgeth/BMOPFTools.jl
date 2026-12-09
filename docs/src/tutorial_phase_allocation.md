@@ -165,22 +165,30 @@ println(r_all1["termination_status"], ": max |Vn| = ", round(max_neutral_v(r_all
 
 ## 3. One seeded allocation
 
-[`preview_scenario`](@ref) shows what an edit would do without solving. The
-seeded rule hashes the seed and each line id with SHA-256, so seed 1 gives
-the same allocation on every Julia version and platform, and the draw is
-recorded with each change.
+[`preview_scenario`](@ref) shows what an edit would do without solving.
+`services = :all` selects every radial end service the operation supports,
+and `assign = :seeded_uniform` draws a phase for each. The seeded rule hashes
+the seed and each line id with SHA-256, so seed 1 gives the same allocation
+on every Julia version and platform.
 
 ```@example phasemc
-edit(s) = ServicePhaseEdit(operation = :rephase, rule = :seeded_uniform, seed = s)
+edit(s) = ServicePhaseEdit(services = :all, operation = :rephase,
+                           assign = :seeded_uniform, seed = s)
 pv = preview_scenario(net, [edit(1)])
-for e in pv.entries
-    println(rpad(e.component_id, 8), e.old_value[1], " → ", e.new_value[1])
+```
+
+Every choice is recorded as a structured record, with the line, the phase,
+its order and the draw:
+
+```@example phasemc
+for c in pv.selections[1]["choices"]
+    println(rpad(c["line"], 8), "phase ", c["phase"], "   draw ", round(c["draw"], digits = 3))
 end
 ```
 
-Services that keep phase 1 are not listed, because nothing about them changes.
-The allocation as a phase per service can be read back from these entries;
-the helper below does that for a sweep row, and sums the demand on each phase.
+A sweep row keeps the manifest's change entries, one per service that
+changes phase. The helper below reads the allocation back from them (services
+that keep phase 1 have no entry) and sums the demand on each phase.
 
 ```@example phasemc
 function allocation(entries)
@@ -216,10 +224,11 @@ men = GroundingEdit(buses = :load_buses, impedance = Z_MEN,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode (study assumption)"])
 
 function specs(prefix, extra)
-    rule(name, r; seed = nothing) = CaseScenario(name = "$(prefix)$name",
-        edits = ScenarioEdit[ServicePhaseEdit(operation = :rephase, rule = r, seed = seed); extra])
-    [[rule("seed_$s", :seeded_uniform; seed = s) for s in 1:20];
-     rule("balance_greedy", :balance_greedy); rule("round_robin", :round_robin)]
+    scenario(name, r; seed = nothing) = CaseScenario(name = "$(prefix)$name",
+        edits = ScenarioEdit[ServicePhaseEdit(services = :all, operation = :rephase,
+                                              assign = r, seed = seed); extra])
+    [[scenario("seed_$s", :seeded_uniform; seed = s) for s in 1:20];
+     scenario("balance_greedy", :balance_greedy); scenario("round_robin", :round_robin)]
 end
 
 rows = run_case_sweep(net, [specs("", ScenarioEdit[]); specs("men_", ScenarioEdit[men])];
