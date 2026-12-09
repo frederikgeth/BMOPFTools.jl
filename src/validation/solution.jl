@@ -567,8 +567,10 @@ Appends `Finding` objects to `findings` and returns a summary dict.
 """
 function solution_check(net::Dict{String,Any},
                         result::Dict{String,Any},
-                        findings::Vector{Finding})::Dict{String,Any}
+                        findings::Vector{Finding};
+                        config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     net = _with_materialized_roles(net)
+    sol_cfg = _config_section(config, "solution")
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
     # identify phase and neutral terminals exactly as the engine does, never by
@@ -1945,11 +1947,11 @@ function solution_check(net::Dict{String,Any},
                 isfinite(vm_sol) && vm_sol > 0 || continue
 
                 ratio = vm_init / vm_sol
-                if ratio > 10.0 || ratio < 0.1
+                if ratio > sol_cfg["init_ratio_max"] || ratio < 1 / sol_cfg["init_ratio_max"]
                     n_level_mismatch += 1
                     push!(level_mismatch_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
-                elseif abs(vm_init - vm_sol) / vm_sol > 0.20
+                elseif abs(vm_init - vm_sol) / vm_sol > sol_cfg["init_rel_error_max"]
                     n_large_error += 1
                     push!(large_error_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
@@ -2008,7 +2010,7 @@ function solution_check(net::Dict{String,Any},
     if p_load > 0
         loss_frac = p_loss / p_load
         out["loss_fraction"] = loss_frac
-        if loss_frac > 0.20
+        if loss_frac > sol_cfg["loss_fraction_max"]
             push!(findings, Finding(INFO, "I.SOL.LOSS_FRACTION", :solution, :network, nothing,
                 "Line losses are $(round(loss_frac*100; digits=1)) % of total load — " *
                 "unusually high; verify impedance scaling and operating point.",

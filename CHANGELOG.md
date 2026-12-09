@@ -15,6 +15,16 @@ Initial General release candidate. Registration has not yet been requested.
   the default as `"size_basis": null`. To keep the old `:hosting_capacity`
   sizing, pass `size_basis = :fraction_of_local_load`.
 
+- Threshold configuration: Finding heuristics that were hardcoded are now keys
+  of `config/default.toml` with unchanged defaults: `[diversity]` (load
+  imbalance, coefficient of variation, default-power-factor window, phase
+  balance, symmetric lines, minimum group size), `[integrity]` (relative
+  low-impedance line rule), `[solution]` (loss fraction, initial-point
+  mismatch; `profile_solution` takes `config=`), `domain_rules.load_vnom_ratio_*`,
+  and the OpenDSS line, source and length fingerprints in
+  `[provenance.dss_defaults]`. `diversity_analysis` and `integrity_check` take
+  `config=`. `I.DIV.LOAD_PF_DSS_DEFAULT` now compares against
+  `provenance.dss_defaults.pf` instead of its own copy of 0.88.
 - Admittance cutoffs: `ybus_passive`, `ybus_augmented`, `ybus_linearized`,
   `transformer_yprim`, `nwinding_yprim`, `kron_reduce_buses`, `lift_solution`,
   `opti_kron_model`, `opti_kron_noload` and `extract_downstream_network` take

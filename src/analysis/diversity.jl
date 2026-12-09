@@ -1,19 +1,23 @@
 """
-    diversity_analysis(net, findings) -> Dict{String,Any}
+    diversity_analysis(net, findings; config=_DEFAULT_CONFIG) -> Dict{String,Any}
 
 Assess parameter diversity across component categories. Flags datasets
 with high symmetry (low coefficient of variation, duplicate tuples) which
-may indicate copy-paste or templated parameterization.
+may indicate copy-paste or templated parameterization. Thresholds come from
+`config["diversity"]` (see the [configuration reference](@ref config-reference)).
 """
 function diversity_analysis(net::Dict{String,Any},
-                             findings::Vector{Finding})::Dict{String,Any}
+                             findings::Vector{Finding};
+                             config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings))
+    _analysis_memo_active() || return _with_analysis_memo(() -> diversity_analysis(net, findings; config=config))
     result = Dict{String,Any}()
+    cfg = _config_section(config, "diversity")
+    cfg["_dss_pf"] = Float64(_config_section(config, "provenance", "dss_defaults")["pf"])
 
-    result["load"]      = _load_diversity(net, findings)
+    result["load"]      = _load_diversity(net, findings, cfg)
     result["generator"] = _generator_diversity(net, findings)
-    result["line"]      = _line_diversity(net, findings)
+    result["line"]      = _line_diversity(net, findings, cfg)
     result["linecode"]  = _linecode_diversity(net, findings)
     result["transformer"] = _transformer_diversity(net, findings)
     result["bus"]       = _bus_diversity(net, findings)
@@ -38,7 +42,8 @@ end
 # The reference is the mean of |p|, not |mean(p)|: with import on one phase and
 # export on another the signed mean cancels toward zero and the ratio would
 # diverge. For setpoints of one sign the two references are equal.
-function _load_phase_imbalance!(r::Dict{String,Any}, loads, findings::Vector{Finding})
+function _load_phase_imbalance!(r::Dict{String,Any}, loads, findings::Vector{Finding},
+                                cfg::AbstractDict=_config_section(_DEFAULT_CONFIG, "diversity"))
     imbalances = Float64[]
     for (id, l) in loads
         _profile_valid_pq(l) || continue
@@ -49,7 +54,7 @@ function _load_phase_imbalance!(r::Dict{String,Any}, loads, findings::Vector{Fin
         spread = maximum(p) - minimum(p)
         imb = spread / reference
         push!(imbalances, imb)
-        if imb > 0.20
+        if imb > cfg["load_imbalance_frac"]
             mixed = minimum(p) < 0 < maximum(p)
             push!(findings, Finding(INFO, "I.DIV.LOAD_IMBALANCE", :diversity, :load, id,
                 "Load '$id' has an active-power setpoint spread of $(round(spread, digits=1)) W " *
@@ -65,13 +70,15 @@ function _load_phase_imbalance!(r::Dict{String,Any}, loads, findings::Vector{Fin
 end
 
 function _load_diversity(net::Dict{String,Any},
-                          findings::Vector{Finding})::Dict{String,Any}
+                          findings::Vector{Finding},
+                          cfg::AbstractDict=_config_section(_DEFAULT_CONFIG, "diversity"))::Dict{String,Any}
+    n_min = cfg["min_components"]
     loads = get(net, "load", Dict())
     r = Dict{String,Any}("analysed" => false)
     # Imbalance is a property of each load, so it is assessed even when there
     # are too few loads to compare with one another.
     if length(loads) < 2
-        _load_phase_imbalance!(r, loads, findings)
+        _load_phase_imbalance!(r, loads, findings, cfg)
         return r
     end
     r["analysed"] = true
@@ -112,7 +119,7 @@ function _load_diversity(net::Dict{String,Any},
     n_total = repeat["n_total_loads"]
 
     flag = false
-    if n_total >= 3 && n_distinct < n_total ÷ 2
+    if n_total >= n_min && n_distinct < n_total ÷ 2
         flag = true
         push!(findings, Finding(WARNING, "W.DIV.LOAD_SYMMETRIC", :diversity, :load, nothing,
             "$n_total assessed loads have $n_distinct distinct ordered P/Q tuples and " *
@@ -120,27 +127,29 @@ function _load_diversity(net::Dict{String,Any},
             "repetition does not establish duplicate customers.",
             merge(copy(repeat), Dict{String,Any}("n_duplicates" => n_total - n_distinct, "n_total" => n_total))))
     end
-    if haskey(r, "p_nom") && get(r["p_nom"], "cv", 1.0) < 0.05 && n_total >= 3
+    if haskey(r, "p_nom") && get(r["p_nom"], "cv", 1.0) < cfg["load_cv_min"] && n_total >= n_min
         flag = true
         push!(findings, Finding(INFO, "I.DIV.LOAD_CV_LOW", :diversity, :load, nothing,
             "Load p_nom has very low coefficient of variation ($(round(r["p_nom"]["cv"], digits=3))) — all loads nearly identical.",
             nothing))
     end
-    if haskey(r, "power_factor") && n_total >= 3
+    if haskey(r, "power_factor") && n_total >= n_min
+        dss_pf  = get(cfg, "_dss_pf", Float64(_PACKAGED_DEFAULTS["provenance"]["dss_defaults"]["pf"]))
         pf_mean = get(r["power_factor"], "mean", NaN)
         pf_cv   = get(r["power_factor"], "cv",   NaN)
         if isfinite(pf_mean) && isfinite(pf_cv) &&
-           abs(pf_mean - 0.88) < 0.01 && pf_cv < 0.05
+           abs(pf_mean - dss_pf) < cfg["load_pf_default_window"] && pf_cv < cfg["load_pf_cv_max"]
             push!(findings, Finding(INFO, "I.DIV.LOAD_PF_DSS_DEFAULT", :diversity,
                 :load, nothing,
-                "Load power factor mean $(round(pf_mean, digits=3)) is within 1% of " *
-                "the OpenDSS default PF=0.88 (CV=$(round(pf_cv, digits=3))) — " *
+                "Load power factor mean $(round(pf_mean, digits=3)) is within " *
+                "$(cfg["load_pf_default_window"]) of the OpenDSS default PF=$(dss_pf) " *
+                "(CV=$(round(pf_cv, digits=3))) — " *
                 "reactive power may not have been explicitly set.",
                 Dict{String,Any}("pf_mean" => pf_mean, "pf_cv" => pf_cv)))
         end
     end
 
-    _load_phase_imbalance!(r, loads, findings)
+    _load_phase_imbalance!(r, loads, findings, cfg)
 
     # config + model breakdown
     cfg_counts = Dict{String,Int}()
@@ -158,7 +167,7 @@ function _load_diversity(net::Dict{String,Any},
 
     # Uniformity (coverage signal, not a defect): all loads share one model /
     # configuration. Strictly uniform only, on ≥3 loads.
-    if n_total >= 3 && length(model_counts) == 1
+    if n_total >= n_min && length(model_counts) == 1
         only_model = first(keys(model_counts))
         msg = only_model == "constant_power" ?
             "All $n_total loads use the constant_power model — no load exercises " *
@@ -168,7 +177,7 @@ function _load_diversity(net::Dict{String,Any},
         push!(findings, Finding(INFO, "I.DIV.LOAD_UNIFORM_MODEL", :diversity, :load, nothing,
             msg, Dict{String,Any}("model" => only_model, "n_total" => n_total)))
     end
-    if n_total >= 3 && length(cfg_counts) == 1
+    if n_total >= n_min && length(cfg_counts) == 1
         only_cfg = first(keys(cfg_counts))
         push!(findings, Finding(INFO, "I.DIV.LOAD_UNIFORM_CONFIG", :diversity, :load, nothing,
             "All $n_total loads share the '$only_cfg' configuration — no connection diversity.",
@@ -221,7 +230,7 @@ function _load_diversity(net::Dict{String,Any},
         total_max = maximum(totals)
         total_max <= 0 && continue
         spread = (total_max - minimum(totals)) / total_max
-        spread > 0.02 && continue
+        spread > cfg["phase_balance_frac"] && continue
 
         n_balanced_zones += 1
         zone_label = let src = intersect(zone, vsrc_buses)
@@ -271,7 +280,8 @@ function _generator_diversity(net::Dict{String,Any},
 end
 
 function _line_diversity(net::Dict{String,Any},
-                          findings::Vector{Finding})::Dict{String,Any}
+                          findings::Vector{Finding},
+                          cfg::AbstractDict=_config_section(_DEFAULT_CONFIG, "diversity"))::Dict{String,Any}
     lines = get(net, "line", Dict())
     r = Dict{String,Any}("analysed" => false)
     length(lines) < 2 && return r
@@ -293,13 +303,14 @@ function _line_diversity(net::Dict{String,Any},
         push!(get!(lc_groups, string(lc), Float64[]), len)
     end
     for (lc, lens) in lc_groups
-        if length(lens) >= 3
+        if length(lens) >= cfg["min_components"]
             m = median(lens)  # once per group, not once per line
-            similar = count(l -> abs(l - m) / max(m, 1.0) <= 0.10, lens)
-            if similar >= length(lens) * 0.8
+            tol = cfg["line_length_rel_tol"]
+            similar = count(l -> abs(l - m) / max(m, 1.0) <= tol, lens)
+            if similar >= length(lens) * cfg["line_symmetric_share"]
                 flag = true
                 push!(findings, Finding(INFO, "I.DIV.LINE_SYMMETRIC", :diversity, :line, nothing,
-                    "$(similar) lines share linecode '$lc' with similar length (±10%) — electrically near-identical.",
+                    "$(similar) lines share linecode '$lc' with similar length (±$(round(100tol; sigdigits=3))%) — electrically near-identical.",
                     Dict{String,Any}("linecode" => lc, "n_similar" => similar)))
             end
         end

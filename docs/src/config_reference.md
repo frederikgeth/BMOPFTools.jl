@@ -50,6 +50,8 @@ Plausibility thresholds of `domain_rules_check`, run by `analyze`.
 | `domain_rules.z_spread_info` | `1000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (information level). | `I.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.z_spread_warn` | `100000` | float | — | Reports adjacent lines whose impedance ratio exceeds this (warning level). | `W.DOM.LINE_IMPEDANCE_SPREAD` | `analyze`, `domain_rules_check` |
 | `domain_rules.source_v_margin_frac` | `0.05` | float | — | Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor. | `W.DOM.SOURCE_V_NEAR_BOUND` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_min` | `0.8` | float | — | Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
+| `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the bus nominal voltage is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_witness_limit` | `20` | integer | — | Example rows kept in `terminal_conventions.usage_witnesses` of the results. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_ledger` | `false` | bool | — | `true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder. | — | `analyze`, `domain_rules_check` |
 
@@ -68,6 +70,40 @@ by default.
 |---|---|---|---|---|---|---|
 | `operational.feeder_length.*.reach_short_m` | LV `30` / MV `200` / HV `0` / EHV `0` | float | m | Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables. | `I.OPS.FEEDER_SHORT` | `analyze`, `operational_analysis` |
 | `operational.feeder_length.*.reach_long_m` | LV `1000` / MV `20000` / HV `100000` / EHV `300000` | float | m | Reports a zone whose reach is above this. `0` disables. | `I.OPS.FEEDER_LONG` | `analyze`, `operational_analysis` |
+
+## `[diversity]`: Parameter diversity
+
+Observational checks of `diversity_analysis`, run by `analyze`, for templated or copy-pasted data. Uniform data can be legitimate.
+
+| Key | Default | Kind | Unit | Effect | Findings | Used by |
+|---|---|---|---|---|---|---|
+| `diversity.min_components` | `3` | integer | — | Fewest loads, or lines sharing a linecode, a uniformity check considers. | `W.DIV.LOAD_SYMMETRIC`, `I.DIV.LOAD_CV_LOW`, `I.DIV.LOAD_PF_DSS_DEFAULT`, `I.DIV.LOAD_UNIFORM_MODEL`, `I.DIV.LOAD_UNIFORM_CONFIG`, `I.DIV.LINE_SYMMETRIC` | `analyze`, `diversity_analysis` |
+| `diversity.load_imbalance_frac` | `0.2` | float | — | Reports a multi-phase load whose active-power setpoint spread across phases exceeds this fraction of its mean setpoint magnitude. | `I.DIV.LOAD_IMBALANCE` | `analyze`, `diversity_analysis` |
+| `diversity.load_cv_min` | `0.05` | float | — | Reports loads whose `p_nom` coefficient of variation is below this. | `I.DIV.LOAD_CV_LOW` | `analyze`, `diversity_analysis` |
+| `diversity.load_pf_default_window` | `0.01` | float | — | Reports loads whose mean power factor is within this of `provenance.dss_defaults.pf` (and whose variation is below `load_pf_cv_max`). | `I.DIV.LOAD_PF_DSS_DEFAULT` | `analyze`, `diversity_analysis` |
+| `diversity.load_pf_cv_max` | `0.05` | float | — | Power-factor coefficient of variation below which the default-PF check applies. | `I.DIV.LOAD_PF_DSS_DEFAULT` | `analyze`, `diversity_analysis` |
+| `diversity.phase_balance_frac` | `0.02` | float | — | Reports a galvanic zone whose per-phase load totals are within this fraction of each other. | `I.DIV.LOAD_PHASE_BALANCED` | `analyze`, `diversity_analysis` |
+| `diversity.line_length_rel_tol` | `0.1` | float | — | Lines of one linecode count as similar when their length is within this fraction of the group median. | `I.DIV.LINE_SYMMETRIC` | `analyze`, `diversity_analysis` |
+| `diversity.line_symmetric_share` | `0.8` | float | — | Reports a linecode group when at least this share of its lines is similar in length. | `I.DIV.LINE_SYMMETRIC` | `analyze`, `diversity_analysis` |
+
+## `[integrity]`: Network integrity
+
+Thresholds of `integrity_check`, run by `analyze`.
+
+| Key | Default | Kind | Unit | Effect | Findings | Used by |
+|---|---|---|---|---|---|---|
+| `integrity.low_impedance_rel_median` | `0.001` | float | — | Reports lines whose total series impedance is below this multiple of the network median. | `W.INT.LOW_IMPEDANCE_LINE` | `analyze`, `integrity_check` |
+| `integrity.low_impedance_min_lines` | `3` | integer | — | Fewest lines for which the relative low-impedance check runs. | `W.INT.LOW_IMPEDANCE_LINE` | `analyze`, `integrity_check` |
+
+## `[solution]`: Solution profile
+
+Informational checks of `profile_solution` on a solved case.
+
+| Key | Default | Kind | Unit | Effect | Findings | Used by |
+|---|---|---|---|---|---|---|
+| `solution.loss_fraction_max` | `0.2` | float | — | Reports total losses above this share of the load. | `I.SOL.LOSS_FRACTION` | `profile_solution` |
+| `solution.init_ratio_max` | `10` | float | — | Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal. | `W.SOL.INIT_LEVEL_MISMATCH` | `profile_solution` |
+| `solution.init_rel_error_max` | `0.2` | float | — | Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction. | `W.SOL.INIT_LARGE_ERROR` | `profile_solution` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -91,6 +127,12 @@ match means the value probably came from the tool, not from data.
 | `provenance.dss_defaults.pf` | `0.88` | float | — | OpenDSS default load power factor; its tan(acos(pf)) is fingerprinted. | `I.PROV.DSS_DEFAULT_PF` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.basekv_v` | `115000` | float | V | OpenDSS default `basekv` (line-to-line). Reported only when the case records an OpenDSS import or another fingerprint matched, since 115 kV is also a real system voltage. | `I.PROV.DSS_DEFAULT_KV` | `analyze`, `provenance_analysis` |
 | `provenance.dss_defaults.kv_v` | `12470` | float | V | OpenDSS default `kv` (line-to-line). Same gating as `basekv_v`; set it to a voltage your network does not use to silence the Finding on a genuine 12.47 kV feeder. | `I.PROV.DSS_DEFAULT_KV` | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.line_z1_ohm_per_kft` | `[0.058, 0.1206]` | array | Ω/kft | OpenDSS default linecode positive-sequence `[R1, X1]`, matched together with `line_z0_ohm_per_kft` against the recovered sequence impedances. | `W.PROV.DSS_DEFAULT_Z` | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.line_z0_ohm_per_kft` | `[0.1784, 0.4047]` | array | Ω/kft | OpenDSS default linecode zero-sequence `[R0, X0]`. | `W.PROV.DSS_DEFAULT_Z` | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.source_mvasc3` | `2000` | float | MVA | OpenDSS default source short-circuit power; with `source_x1r1` it gives the Thévenin impedance that is fingerprinted. | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.source_x1r1` | `4` | float | — | OpenDSS default source X1/R1 ratio. | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.length_normalized_share` | `0.9` | float | — | When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths. | — | `analyze`, `provenance_analysis` |
+| `provenance.dss_defaults.length_leak_share_max` | `0.5` | float | — | Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths). | `I.PROV.DSS_DEFAULT_LENGTH` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_per_m` | `1e-6` | float | Ω/m | Reports a line whose every linecode diagonal is below this. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 | `provenance.switch_like.z_total` | `0.0001` | float | Ω | Reports a line whose impedance × length is below this on every diagonal. | `I.PROV.LINE_SWITCH_LIKE` | `analyze`, `provenance_analysis` |
 
@@ -133,15 +175,25 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 
 | Finding | Keys |
 |---|---|
+| `I.DIV.LINE_SYMMETRIC` | `diversity.min_components`, `diversity.line_length_rel_tol`, `diversity.line_symmetric_share` |
+| `I.DIV.LOAD_CV_LOW` | `diversity.min_components`, `diversity.load_cv_min` |
+| `I.DIV.LOAD_IMBALANCE` | `diversity.load_imbalance_frac` |
+| `I.DIV.LOAD_PF_DSS_DEFAULT` | `diversity.min_components`, `diversity.load_pf_default_window`, `diversity.load_pf_cv_max` |
+| `I.DIV.LOAD_PHASE_BALANCED` | `diversity.phase_balance_frac` |
+| `I.DIV.LOAD_UNIFORM_CONFIG` | `diversity.min_components` |
+| `I.DIV.LOAD_UNIFORM_MODEL` | `diversity.min_components` |
 | `I.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_info` |
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
 | `I.PROV.DSS_DEFAULT_AMPS` | `provenance.dss_defaults.normamps` |
 | `I.PROV.DSS_DEFAULT_KV` | `provenance.dss_defaults.basekv_v`, `provenance.dss_defaults.kv_v` |
+| `I.PROV.DSS_DEFAULT_LENGTH` | `provenance.dss_defaults.length_leak_share_max` |
 | `I.PROV.DSS_DEFAULT_PF` | `provenance.dss_defaults.pf` |
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
+| `W.DIV.LOAD_SYMMETRIC` | `diversity.min_components` |
 | `W.DOM.GEN_COST_HIGH` | `domain_rules.cost_max_per_kwh` |
 | `W.DOM.LC_ZERO_R` | `domain_rules.r_series_min` |
 | `W.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_warn` |
@@ -150,6 +202,12 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.DOM.SOURCE_V_NEAR_BOUND` | `domain_rules.source_v_margin_frac` |
 | `W.DOM.XFMR_LOW_IMPEDANCE` | `domain_rules.xfmr_z_min_pu` |
 | `W.DOM.XFMR_RATIO_OOB` | `domain_rules.xfmr_ratio_max` |
+| `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
+| `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
+| `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
+| `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
+| `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
+| `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
 
 ## Retired keys
 
@@ -235,6 +293,11 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
+# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
+# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
+load_vnom_ratio_min = 0.8
+load_vnom_ratio_max = 1.25
 # Terminal-usage inventory in results[:domain_rules]["terminal_conventions"]:
 # counts by reference status and component type, plus this many example rows
 # (problem statuses first). The full per-reference ledger has one row per
@@ -290,6 +353,43 @@ reach_short_m = 0.0
 reach_long_m  = 300000.0
 
 # ---------------------------------------------------------------------------
+# Parameter diversity  (analysis/diversity.jl)
+#
+# Templated or copy-pasted data shows as near-identical parameters. These
+# checks are observational: uniform data can be legitimate.
+# ---------------------------------------------------------------------------
+[diversity]
+min_components = 3              # fewest loads (or lines of one linecode) a check considers
+load_imbalance_frac = 0.20      # per-load phase setpoint spread / mean |p| (I.DIV.LOAD_IMBALANCE)
+load_cv_min = 0.05              # p_nom coefficient of variation below this (I.DIV.LOAD_CV_LOW)
+load_pf_default_window = 0.01   # mean PF within this of provenance.dss_defaults.pf ...
+load_pf_cv_max = 0.05           # ... and PF variation below this (I.DIV.LOAD_PF_DSS_DEFAULT)
+phase_balance_frac = 0.02       # zone phase totals within this fraction (I.DIV.LOAD_PHASE_BALANCED)
+line_length_rel_tol = 0.10      # lengths within this of the linecode group's median ...
+line_symmetric_share = 0.8      # ... on at least this share of its lines (I.DIV.LINE_SYMMETRIC)
+
+# ---------------------------------------------------------------------------
+# Network integrity  (validation/integrity.jl)
+# ---------------------------------------------------------------------------
+[integrity]
+# A line whose total series impedance is below this multiple of the network
+# median degrades NLP conditioning (W.INT.LOW_IMPEDANCE_LINE); evaluated only
+# with at least `low_impedance_min_lines` lines.
+low_impedance_rel_median = 1e-3
+low_impedance_min_lines = 3
+
+# ---------------------------------------------------------------------------
+# Solution profile  (validation/solution.jl, profile_solution)
+# ---------------------------------------------------------------------------
+[solution]
+loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FRACTION)
+# Initial point against the solution, per terminal: a magnitude ratio outside
+# [1/init_ratio_max, init_ratio_max] is a level mismatch (W.SOL.INIT_LEVEL_MISMATCH);
+# otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
+init_ratio_max = 10.0
+init_rel_error_max = 0.20
+
+# ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------
 [thermal]
@@ -309,6 +409,16 @@ rw_pu = 0.004            # %r = 0.2 per winding, two windings
 pf = 0.88               # load power factor whose tan(acos(pf)) is fingerprinted
 basekv_v = 115000.0     # basekv default (V, line-to-line)
 kv_v = 12470.0          # kv default (V, line-to-line)
+line_z1_ohm_per_kft = [0.058, 0.1206]   # default linecode R1, X1 (W.PROV.DSS_DEFAULT_Z)
+line_z0_ohm_per_kft = [0.1784, 0.4047]  # default linecode R0, X0 (Ω per 1000 ft)
+source_mvasc3 = 2000.0  # default source short-circuit MVA (W.PROV.DSS_DEFAULT_SOURCE_Z)
+source_x1r1 = 4.0       # default source X1/R1
+# Length 1.0 is the OpenDSS default. On at least `length_normalized_share` of
+# lines it reads as a deliberate per-unit-length convention (results flag
+# `length_normalized`); on at most `length_leak_share_max` of lines it reads as
+# scattered unset lengths and is reported (I.PROV.DSS_DEFAULT_LENGTH).
+length_normalized_share = 0.9
+length_leak_share_max = 0.5
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]

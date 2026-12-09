@@ -67,6 +67,11 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
+# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
+# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
+load_vnom_ratio_min = 0.8
+load_vnom_ratio_max = 1.25
 # Terminal-usage inventory in results[:domain_rules]["terminal_conventions"]:
 # counts by reference status and component type, plus this many example rows
 # (problem statuses first). The full per-reference ledger has one row per
@@ -122,6 +127,43 @@ reach_short_m = 0.0
 reach_long_m  = 300000.0
 
 # ---------------------------------------------------------------------------
+# Parameter diversity  (analysis/diversity.jl)
+#
+# Templated or copy-pasted data shows as near-identical parameters. These
+# checks are observational: uniform data can be legitimate.
+# ---------------------------------------------------------------------------
+[diversity]
+min_components = 3              # fewest loads (or lines of one linecode) a check considers
+load_imbalance_frac = 0.20      # per-load phase setpoint spread / mean |p| (I.DIV.LOAD_IMBALANCE)
+load_cv_min = 0.05              # p_nom coefficient of variation below this (I.DIV.LOAD_CV_LOW)
+load_pf_default_window = 0.01   # mean PF within this of provenance.dss_defaults.pf ...
+load_pf_cv_max = 0.05           # ... and PF variation below this (I.DIV.LOAD_PF_DSS_DEFAULT)
+phase_balance_frac = 0.02       # zone phase totals within this fraction (I.DIV.LOAD_PHASE_BALANCED)
+line_length_rel_tol = 0.10      # lengths within this of the linecode group's median ...
+line_symmetric_share = 0.8      # ... on at least this share of its lines (I.DIV.LINE_SYMMETRIC)
+
+# ---------------------------------------------------------------------------
+# Network integrity  (validation/integrity.jl)
+# ---------------------------------------------------------------------------
+[integrity]
+# A line whose total series impedance is below this multiple of the network
+# median degrades NLP conditioning (W.INT.LOW_IMPEDANCE_LINE); evaluated only
+# with at least `low_impedance_min_lines` lines.
+low_impedance_rel_median = 1e-3
+low_impedance_min_lines = 3
+
+# ---------------------------------------------------------------------------
+# Solution profile  (validation/solution.jl, profile_solution)
+# ---------------------------------------------------------------------------
+[solution]
+loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FRACTION)
+# Initial point against the solution, per terminal: a magnitude ratio outside
+# [1/init_ratio_max, init_ratio_max] is a level mismatch (W.SOL.INIT_LEVEL_MISMATCH);
+# otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
+init_ratio_max = 10.0
+init_rel_error_max = 0.20
+
+# ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
 # ---------------------------------------------------------------------------
 [thermal]
@@ -141,6 +183,16 @@ rw_pu = 0.004            # %r = 0.2 per winding, two windings
 pf = 0.88               # load power factor whose tan(acos(pf)) is fingerprinted
 basekv_v = 115000.0     # basekv default (V, line-to-line)
 kv_v = 12470.0          # kv default (V, line-to-line)
+line_z1_ohm_per_kft = [0.058, 0.1206]   # default linecode R1, X1 (W.PROV.DSS_DEFAULT_Z)
+line_z0_ohm_per_kft = [0.1784, 0.4047]  # default linecode R0, X0 (Ω per 1000 ft)
+source_mvasc3 = 2000.0  # default source short-circuit MVA (W.PROV.DSS_DEFAULT_SOURCE_Z)
+source_x1r1 = 4.0       # default source X1/R1
+# Length 1.0 is the OpenDSS default. On at least `length_normalized_share` of
+# lines it reads as a deliberate per-unit-length convention (results flag
+# `length_normalized`); on at most `length_leak_share_max` of lines it reads as
+# scattered unset lengths and is reported (I.PROV.DSS_DEFAULT_LENGTH).
+length_normalized_share = 0.9
+length_leak_share_max = 0.5
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]

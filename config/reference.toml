@@ -48,6 +48,18 @@ more than one qualified supply-boundary bus uses the optional
 `multi_boundary` subtable of its band, which takes the same keys and is absent
 by default."""
 
+[section.diversity]
+title = "Parameter diversity"
+intro = "Observational checks of `diversity_analysis`, run by `analyze`, for templated or copy-pasted data. Uniform data can be legitimate."
+
+[section.integrity]
+title = "Network integrity"
+intro = "Thresholds of `integrity_check`, run by `analyze`."
+
+[section.solution]
+title = "Solution profile"
+intro = "Informational checks of `profile_solution` on a solved case."
+
 [section.thermal]
 title = "Thermal-rating inference"
 intro = "Used by `augment_case` when it infers current ratings from linecodes."
@@ -162,6 +174,135 @@ effect = "Reports a zone whose reach is above this. `0` disables."
 unit = "m"
 findings = ["I.OPS.FEEDER_LONG"]
 used_by = ["analyze", "operational_analysis"]
+
+["domain_rules.load_vnom_ratio_min"]
+effect = "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+unit = ""
+findings = ["W.LOAD.VNOM_MISMATCH"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.load_vnom_ratio_max"]
+effect = "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+unit = ""
+findings = ["W.LOAD.VNOM_MISMATCH"]
+used_by = ["analyze", "domain_rules_check"]
+
+["provenance.dss_defaults.line_z1_ohm_per_kft"]
+effect = "OpenDSS default linecode positive-sequence `[R1, X1]`, matched together with `line_z0_ohm_per_kft` against the recovered sequence impedances."
+unit = "Ω/kft"
+findings = ["W.PROV.DSS_DEFAULT_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.line_z0_ohm_per_kft"]
+effect = "OpenDSS default linecode zero-sequence `[R0, X0]`."
+unit = "Ω/kft"
+findings = ["W.PROV.DSS_DEFAULT_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.source_mvasc3"]
+effect = "OpenDSS default source short-circuit power; with `source_x1r1` it gives the Thévenin impedance that is fingerprinted."
+unit = "MVA"
+findings = ["W.PROV.DSS_DEFAULT_SOURCE_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.source_x1r1"]
+effect = "OpenDSS default source X1/R1 ratio."
+unit = ""
+findings = ["W.PROV.DSS_DEFAULT_SOURCE_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.length_normalized_share"]
+effect = "When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths."
+unit = ""
+findings = []
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.length_leak_share_max"]
+effect = "Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths)."
+unit = ""
+findings = ["I.PROV.DSS_DEFAULT_LENGTH"]
+used_by = ["analyze", "provenance_analysis"]
+
+# ── [diversity] ─────────────────────────────────────────────────────────────
+["diversity.min_components"]
+effect = "Fewest loads, or lines sharing a linecode, a uniformity check considers."
+unit = ""
+findings = ["W.DIV.LOAD_SYMMETRIC", "I.DIV.LOAD_CV_LOW", "I.DIV.LOAD_PF_DSS_DEFAULT", "I.DIV.LOAD_UNIFORM_MODEL", "I.DIV.LOAD_UNIFORM_CONFIG", "I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_imbalance_frac"]
+effect = "Reports a multi-phase load whose active-power setpoint spread across phases exceeds this fraction of its mean setpoint magnitude."
+unit = ""
+findings = ["I.DIV.LOAD_IMBALANCE"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_cv_min"]
+effect = "Reports loads whose `p_nom` coefficient of variation is below this."
+unit = ""
+findings = ["I.DIV.LOAD_CV_LOW"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_pf_default_window"]
+effect = "Reports loads whose mean power factor is within this of `provenance.dss_defaults.pf` (and whose variation is below `load_pf_cv_max`)."
+unit = ""
+findings = ["I.DIV.LOAD_PF_DSS_DEFAULT"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_pf_cv_max"]
+effect = "Power-factor coefficient of variation below which the default-PF check applies."
+unit = ""
+findings = ["I.DIV.LOAD_PF_DSS_DEFAULT"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.phase_balance_frac"]
+effect = "Reports a galvanic zone whose per-phase load totals are within this fraction of each other."
+unit = ""
+findings = ["I.DIV.LOAD_PHASE_BALANCED"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.line_length_rel_tol"]
+effect = "Lines of one linecode count as similar when their length is within this fraction of the group median."
+unit = ""
+findings = ["I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.line_symmetric_share"]
+effect = "Reports a linecode group when at least this share of its lines is similar in length."
+unit = ""
+findings = ["I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+# ── [integrity] ─────────────────────────────────────────────────────────────
+["integrity.low_impedance_rel_median"]
+effect = "Reports lines whose total series impedance is below this multiple of the network median."
+unit = ""
+findings = ["W.INT.LOW_IMPEDANCE_LINE"]
+used_by = ["analyze", "integrity_check"]
+
+["integrity.low_impedance_min_lines"]
+effect = "Fewest lines for which the relative low-impedance check runs."
+unit = ""
+findings = ["W.INT.LOW_IMPEDANCE_LINE"]
+used_by = ["analyze", "integrity_check"]
+
+# ── [solution] ──────────────────────────────────────────────────────────────
+["solution.loss_fraction_max"]
+effect = "Reports total losses above this share of the load."
+unit = ""
+findings = ["I.SOL.LOSS_FRACTION"]
+used_by = ["profile_solution"]
+
+["solution.init_ratio_max"]
+effect = "Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal."
+unit = ""
+findings = ["W.SOL.INIT_LEVEL_MISMATCH"]
+used_by = ["profile_solution"]
+
+["solution.init_rel_error_max"]
+effect = "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
+unit = ""
+findings = ["W.SOL.INIT_LARGE_ERROR"]
+used_by = ["profile_solution"]
 
 # ── [thermal] ───────────────────────────────────────────────────────────────
 ["thermal.tolerance"]
