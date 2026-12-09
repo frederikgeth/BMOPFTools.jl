@@ -517,9 +517,12 @@ Kron reduction (PSK-000008).
 ### Single-phase service scenarios
 
 Which phase each single-phase customer is connected to drives unbalance,
-neutral current and hosting capacity in low-voltage networks. Real
-allocations are often unknown, and Monte Carlo phase allocation is common
-practice ([refs. 13–14](@ref augrefs)). [`ServicePhaseEdit`](@ref) changes the
+neutral current and hosting capacity in low-voltage networks, and real
+allocations are often unknown. Probabilistic LV impact studies sample, for
+example, which houses adopt low-carbon technologies and their profiles, while
+keeping each house's phase connection fixed ([ref. 13](@ref augrefs)).
+Sampling the phase connection itself is a further study assumption, which
+this edit makes reproducible. [`ServicePhaseEdit`](@ref) changes the
 phase allocation of **radial end services**: lines whose far bus has no other
 branch and no source.
 
@@ -550,7 +553,7 @@ apply_scenario(net, ServicePhaseEdit(services = :all, operation = :rephase,
 | `assign` | Chooses |
 |---|---|
 | `:round_robin` | the parent bus's phases in turn |
-| `:balance_greedy` | the largest demand first, each onto the phase with the least demand assigned so far in its galvanic island: the usual greedy baseline for phase balancing ([ref. 15](@ref augrefs)). It balances only the moved demand, not the existing loading. |
+| `:balance_greedy` | the largest demand first, each onto the phase with the least demand assigned so far in its galvanic island, a simple greedy heuristic. It balances only the moved demand, not the existing loading, and need not give the most even split; optimal phase balancing is a separate optimization problem ([ref. 14](@ref augrefs)). |
 | `:seeded_uniform` | a uniform draw per service from a SHA-256 hash of `seed` and the line id. A seed gives the same allocation on every Julia version and platform. |
 
 Every choice is recorded in the manifest, under the edit's selection
@@ -694,8 +697,5 @@ are cited at their point of use in the
 13. A. Navarro-Espinosa, L. F. Ochoa, "Probabilistic impact assessment of low
     carbon technologies in LV distribution systems," *IEEE Transactions on
     Power Systems* 31(3) (2016) 2192–2203.
-14. V. Rigoni, L. F. Ochoa, G. Chicco, A. Navarro-Espinosa, T. Gruber,
-    "Representative residential LV feeders: A case study for the North West of
-    England," *IEEE Transactions on Power Systems* 31(1) (2016) 348–360.
-15. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer linear
+14. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer
     programming," *IEEE Transactions on Power Systems* 13(4) (1998) 1487–1492.
