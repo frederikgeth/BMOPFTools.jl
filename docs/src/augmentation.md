@@ -254,7 +254,7 @@ not a data point:
 
 ```@example scenario_cvr
 function cvr_point(net)
-    res = solve_pf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0))
+    res = solve_pf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes"))
     ok = res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") &&
          res["primal_status"] == "FEASIBLE_POINT"
     p = sum(r["pd"] for l in values(res["load"]) for r in values(l))
