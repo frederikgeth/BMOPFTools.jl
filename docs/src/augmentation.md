@@ -151,7 +151,7 @@ first to bind, so choose it from the question the benchmark should probe:
 |---|---|---|
 | Realistic prosumer dispatch, CVR, self-consumption | `:load_following` | Mild, distributed counter-flow where the demand already is |
 | Voltage rise, embedded-generation hosting capacity | `:topology_targeted` with `topology_mode = :leaves` | Voltage rise at feeder ends, far from the source |
-| Bulk reverse power flow, upstream thermal limits | `:topology_targeted` with `topology_mode = :near_source`, or `:hosting_capacity` with `size_basis = :fraction_of_transformer_rating` | Transformer and head-of-feeder loading |
+| Bulk reverse power flow, upstream thermal limits | `:topology_targeted` with `topology_mode = :near_source`, or `:hosting_capacity` | Transformer and head-of-feeder loading |
 
 The figure below runs each strategy on a small teaching feeder,
 `test/data/placement_feeder/feeder.json`: a 250 kVA, 10 kV / 400 V
@@ -268,8 +268,7 @@ strategies = [
      kw = (; topology_mode = :leaves)),
     (label = ":topology_targeted, :near_source", strategy = :topology_targeted,
      kw = (; topology_mode = :near_source)),
-    (label = ":hosting_capacity, transformer-rating basis", strategy = :hosting_capacity,
-     kw = (; size_basis = :fraction_of_transformer_rating)),
+    (label = ":hosting_capacity", strategy = :hosting_capacity, kw = (;)),
 ]
 panels = [s.label => add_ibrs(feeder; recipe = IBRRecipe(; strategy = s.strategy, s.kw...))[1]["ibr"]
           for s in strategies]
@@ -283,11 +282,14 @@ for (s, buses) in zip(strategies, expected)
     gens = add_generators(feeder; recipe = GeneratorRecipe(; strategy = s.strategy, s.kw...))[1]["generator"]
     @assert placed_buses(gens) == buses
 end
-# The transformer-rating basis shares 0.8 × 250 kVA over the load buses.
+# :hosting_capacity defaults to the transformer-rating basis, which shares
+# 0.8 × 250 kVA over the load buses.
 roundoff = 1e-9  # relative error of a sum of nine floating-point shares
 @assert isapprox(sum(sum(i["s_max"]) for i in values(last(panels[4]))), 0.8 * 250_000; rtol = roundoff)
-# Without it, :hosting_capacity places and sizes exactly as :load_following.
-@assert add_ibrs(feeder; recipe = IBRRecipe(strategy = :hosting_capacity))[1]["ibr"] == last(panels[1])
+# Setting the local-load basis explicitly gives back the :load_following units.
+@assert add_ibrs(feeder; recipe = IBRRecipe(strategy = :hosting_capacity,
+                                            size_basis = :fraction_of_local_load))[1]["ibr"] ==
+        last(panels[1])
 placement_figure(feeder, panels)
 ```
 
@@ -302,10 +304,11 @@ of the trunk and the end of each lateral. Load buses along a branch, such as
 `a1` and `t3`, get nothing. Topology mode `:near_source` takes the first half
 of the longest source-to-leaf path, here `mv`, `lv0`, `t1` and `t2`, and
 places at its load buses, `t1` and `t2`. `:hosting_capacity` places at
-the same buses as `:load_following`, and with the transformer-rating basis
-each unit gets 0.8 times the 250 kVA rating times its bus's share of the
-load, 200 kVA in total. With the default `size_basis`, the strategy places
-and sizes exactly as `:load_following` does, so set the basis explicitly.
+the same buses as `:load_following` but sizes from the transformer rather
+than the load: each unit gets 0.8 times the 250 kVA rating times its bus's
+share of the load, 200 kVA in total. With
+`size_basis = :fraction_of_local_load` set explicitly, it gives the same
+units as `:load_following`.
 
 Running several strategies on one base feeder gives a family of instances,
 each with a different active constraint. Such a family is more useful for

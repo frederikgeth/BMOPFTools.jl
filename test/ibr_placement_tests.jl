@@ -388,3 +388,51 @@ end
     @test length(unique(round.(sized; digits = 3))) == 1
     @test sized[1] ≈ 5000.0 rtol = 1e-3
 end
+
+# ── I-HC: :hosting_capacity resolves its own default size_basis ─────────────
+# Closed-form expected values; see the D-HC test set in der_placement_tests.jl.
+
+_inv_mv_lv_net() = parse_bmopf("""
+{"bus":{
+    "mv_src":{"terminal_names":["a","b","c","n"],"perfectly_grounded_terminals":["n"]},
+    "lv_bus":{"terminal_names":["1","2","3","n"],"perfectly_grounded_terminals":["n"]}},
+ "voltage_source":{"vs":{"bus":"mv_src","terminal_map":["a","b","c"],
+     "v_magnitude":[6350.0,6350.0,6350.0],"v_angle":[0.0,-2.0944,2.0944]}},
+ "transformer":{"single_phase":{"tx":{"bus_from":"mv_src","bus_to":"lv_bus",
+     "terminal_map_from":["a","b","c"],"terminal_map_to":["1","2","3"],
+     "s_rating":100000.0,"v_nom_from":11000.0,"v_nom_to":400.0,
+     "r_series_from":1.0,"r_series_to":0.01,"x_series_from":5.0,"x_series_to":0.05}}},
+ "load":{"ld":{"bus":"lv_bus","terminal_map":["1","2","3","n"],"configuration":"WYE",
+     "p_nom":[2000.0,2000.0,2000.0],"q_nom":[0.0,0.0,0.0]}}}
+""", from_string=true)
+
+@testset "I-HC: hosting-capacity default size basis" begin
+    mvlv = _inv_mv_lv_net()
+    total_s(net′) = sum(sum(i["s_max"]) for i in values(net′["ibr"]))
+
+    # Positive: the default basis is the feeding transformer rating.
+    hc, mf = add_ibrs(mvlv; recipe = IBRRecipe(strategy = :hosting_capacity, voltage_levels = nothing))
+    @test isapprox(total_s(hc), 0.8 * 100_000.0; rtol = RTOL_IDENTITY)
+
+    # Negative: :load_following keeps the local-load default.
+    lf, _ = add_ibrs(mvlv; recipe = IBRRecipe(strategy = :load_following, voltage_levels = nothing))
+    @test isapprox(total_s(lf), 0.8 * 6_000.0; rtol = RTOL_IDENTITY)
+
+    # An explicit size_basis overrides the strategy's default.
+    hc_local, _ = add_ibrs(mvlv; recipe = IBRRecipe(strategy = :hosting_capacity,
+        voltage_levels = nothing, size_basis = :fraction_of_local_load))
+    @test hc_local["ibr"] == lf["ibr"]
+
+    # Boundary: with no transformer upstream the basis falls back to local load.
+    lv_hc, _ = add_ibrs(_inv_lv_net(); recipe = IBRRecipe(strategy = :hosting_capacity))
+    @test isapprox(total_s(lv_hc), 0.8 * 3_000.0; rtol = RTOL_IDENTITY)
+
+    # Serialization: the manifest records the recipe as given; `nothing` is null.
+    @test manifest_to_dict(mf)["recipe"]["parameters"]["size_basis"] === nothing
+end
+
+@testset "I-HC: placement feeder shares 0.8 × 250 kVA" begin
+    feeder = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "placement_feeder", "feeder.json"))
+    ibrs = add_ibrs(feeder; recipe = IBRRecipe(strategy = :hosting_capacity))[1]["ibr"]
+    @test isapprox(sum(sum(i["s_max"]) for i in values(ibrs)), 0.8 * 250_000.0; rtol = RTOL_IDENTITY)
+end
