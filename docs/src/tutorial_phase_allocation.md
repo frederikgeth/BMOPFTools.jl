@@ -166,13 +166,13 @@ println(r_all1["termination_status"], ": max |Vn| = ", round(max_neutral_v(r_all
 ## 3. One seeded allocation
 
 [`preview_scenario`](@ref) shows what an edit would do without solving.
-`services = :all` selects every radial end service the operation supports,
+`line_ids = :all` selects every radial end service the operation supports,
 and `assign = :seeded_uniform` draws a phase for each. The seeded rule hashes
 the seed and each line id with SHA-256, so seed 1 gives the same allocation
 on every Julia version and platform.
 
 ```@example phasemc
-edit(s) = ServicePhaseEdit(services = :all, operation = :rephase,
+edit(s) = ServicePhaseEdit(line_ids = :all, operation = :rephase,
                            assign = :seeded_uniform, seed = s)
 pv = preview_scenario(net, [edit(1)])
 ```
@@ -186,21 +186,19 @@ for c in pv.selections[1]["choices"]
 end
 ```
 
-A sweep row keeps the manifest's change entries, one per service that
-changes phase. The helper below reads the allocation back from them (services
-that keep phase 1 have no entry) and sums the demand on each phase.
+Every sweep row carries the same records in its manifest, under
+`edit_selections`, one per edit; services that keep their phase are listed
+too. The helper below reads the allocation from the phase edit's choices and
+sums the demand on each phase.
 
 ```@example phasemc
-function allocation(entries)
-    phase = Dict(id => "1" for id in keys(net["line"]) if startswith(id, "svc_"))
-    for e in entries
-        e["field"] == "terminal_map_from" && (phase[e["component_id"]] = e["new_value"][1])
-    end
-    phase
+function allocation(manifest)
+    sel = only(s for s in manifest["edit_selections"] if haskey(s, "choices"))
+    Dict(c["line"] => c["phase"] for c in sel["choices"])
 end
 phase_kw(phase) = [sum(DEMAND_KW[parse(Int, id[5:end])] for (id, p) in phase if p == ph; init = 0.0)
                    for ph in ("1", "2", "3")]
-phase_kw(allocation(manifest_to_dict(apply_scenario(net, [edit(1)])[2])["entries"]))
+phase_kw(allocation(manifest_to_dict(apply_scenario(net, [edit(1)])[2])))
 ```
 
 ## 4. The sweep
@@ -213,19 +211,19 @@ points:
 - `:balance_greedy` places the largest demand first, each on the phase with
   the least demand so far, a simple greedy heuristic for phase balancing.
 
-The sweep runs twice: once as built (customer neutrals not earthed) and once
-with every customer neutral earthed through a 10 Ω electrode, a multiple
+The sweep runs twice: once as built (only the source star point earthed) and
+once with every customer neutral also earthed through a 10 Ω electrode, a multiple
 earthed neutral (MEN) arrangement. The 10 Ω value is an assumption for this
 study, recorded in the manifest, not a design value.
 
 ```@example phasemc
 const Z_MEN = 10.0     # Ω, per customer electrode
-men = GroundingEdit(buses = :load_buses, impedance = Z_MEN,
+men = GroundingEdit(template = :load_buses, impedance = Z_MEN,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode (study assumption)"])
 
 function specs(prefix, extra)
     scenario(name, r; seed = nothing) = CaseScenario(name = "$(prefix)$name",
-        edits = ScenarioEdit[ServicePhaseEdit(services = :all, operation = :rephase,
+        edits = ScenarioEdit[ServicePhaseEdit(line_ids = :all, operation = :rephase,
                                               assign = r, seed = seed); extra])
     [[scenario("seed_$s", :seeded_uniform; seed = s) for s in 1:20];
      scenario("balance_greedy", :balance_greedy); scenario("round_robin", :round_robin)]
@@ -253,7 +251,7 @@ electrode_w(row) = startswith(row["name"], "men_") ?
     sum(abs2(vbus(row["result"], b, "n")) / Z_MEN for b in keys(net["load"])) : 0.0
 outcomes(row) = (vn = max_neutral_v(row["result"]), vuf = 100 * max_vuf(row["result"]),
                  loss = row["metrics"]["p_loss"], electrode = electrode_w(row),
-                 kw = phase_kw(allocation(row["manifest"]["entries"])))
+                 kw = phase_kw(allocation(row["manifest"])))
 out = Dict(row["name"] => outcomes(row) for row in rows)
 
 println(rpad("allocation", 20), rpad("kW on phases 1/2/3", 22), rpad("max |Vn| [V]", 14),
@@ -279,11 +277,11 @@ end
 ## 5. The distributions
 
 Each dot is one seeded allocation; the two symbols are the deterministic
-rules. The upper strip of each panel has the customer neutrals unearthed, the
-lower strip has the 10 Ω MEN electrodes.
+rules. The upper strip of each panel has the source earth only, the lower
+strip adds the 10 Ω MEN electrodes at every customer.
 
 ```@example phasemc
-strips = ("neutral unearthed" => "", "MEN, 10 Ω per customer" => "men_")
+strips = ("source earth only" => "", "+ MEN, 10 Ω per customer" => "men_")
 seeds = ["seed_$s" for s in 1:20]
 panel(title, unit, f) = (title = title, unit = unit, data = Dict(
     label => (draws = [f(out[prefix * s]) for s in seeds],
@@ -304,7 +302,7 @@ for (label, prefix) in strips, (name, f) in (("max |Vn| [V]", o -> o.vn),
                                              ("max VUF [%]", o -> o.vuf),
                                              ("line losses [W]", o -> o.loss))
     x = [f(out[prefix * s]) for s in seeds]
-    println(rpad(label, 24), rpad(name, 17), "min ", rpad(round(minimum(x), sigdigits = 3), 7),
+    println(rpad(label, 26), rpad(name, 17), "min ", rpad(round(minimum(x), sigdigits = 3), 7),
             "median ", rpad(round(median(x), sigdigits = 3), 7), "max ", round(maximum(x), sigdigits = 3))
 end
 ```
