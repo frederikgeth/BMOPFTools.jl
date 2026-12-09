@@ -24,7 +24,10 @@ the model is built. [`solve_opf`](@ref), [`solve_pf`](@ref),
 
 All four share the same rules:
 
-- An explicit `scaling_policy` overrides the `per_unit` and `s_base` keywords.
+- An explicit `scaling_policy` takes precedence over `per_unit` and `s_base`.
+  A conflicting `per_unit = false`, or an `s_base` that conflicts with an SI
+  or classic policy, raises an `ArgumentError`. With a custom or zone-local
+  policy, `s_base` is ignored with a warning.
 - Only voltage and power bases are chosen. Current, impedance and admittance
   bases are always derived (``I_B = S_B/V_B``, ``Z_B = V_B^2/S_B``,
   ``Y_B = S_B/V_B^2``), because the IVR equations assume these identities.
@@ -61,7 +64,8 @@ next to long mains; see the
 ### [Risks of per-unit coordinates](@id scaling-risks)
 
 1. **Solver tolerances are absolute in model coordinates.** Ipopt's
-   `constr_viol_tol` defaults to `1e-4`. At the default 1 MVA power base that is
+   `constr_viol_tol` defaults to `1e-4`
+   ([Ipopt options](https://coin-or.github.io/Ipopt/OPTIONS.html)). At the default 1 MVA power base that is
    100 W in a power row and about 0.4 A in a KCL row on a 230 V bus. A problem
    with degrees of freedom is also held to the scaled optimality tolerance
    `tol`, so this rarely matters there. It matters for a *square* problem — a
@@ -93,9 +97,10 @@ next to long mains; see the
 ### Power-base sensitivity
 
 Keep the power base fixed and explicit when comparing solver settings: changing
-it changes the coordinates the solver works in, and on some feeders a smaller
-base has markedly increased the iteration count. There is no universal best
-base; BMOPFTools defaults to 1 MVA. Seeding zone-local power bases from
+it changes the coordinates the solver works in, and with them the iteration
+path and the point where the solver stops. How large the effect is depends on
+the feeder and has not been measured systematically. There is no universal
+best base; BMOPFTools defaults to 1 MVA. Seeding zone-local power bases from
 transformer ratings is a separate experiment, not an automatic recommendation.
 Compare physical results under the same initialization policy as well as
 numerical effort, and do not infer a scaling defect only because a chosen base
@@ -232,7 +237,7 @@ How the coefficients enter, by subtype:
 | `wye_delta` / `delta_wye` | A reciprocal pair: delta terminal currents are converted into wye-current coordinates by ``S_\Delta / S_Y``, and delta-arm impedance acting on the wye current uses ``S_Y / S_\Delta``. The wye-coil nameplate and initialization use the wye-side base. |
 | `center_tap` | The fixed 5×5 primitive is assembled on the primary power base. Secondary star impedances acquire ``S_\text{primary}/S_\text{secondary}``, the secondary shunt the reciprocal, and the three secondary current rows are transformed back to their local current base. The normalized primitive is generally nonsymmetric even though the physical primitive is reciprocal, as expected for an operator whose input and output coordinates use different power bases. |
 | `n_winding` | Winding 1 defines the referred-current and ZB coordinates, so winding ``k`` enters ampere-turn balance and every ZB column as ``N_k (S_k / S_1) I_k``. The ZB matrix is divided once by the winding-1 impedance base; winding-local shunts, limits, and recovered results keep their owning winding's bases. |
-| AC/DC converter | AC bus ``b`` uses its local ``S_\text{ac}(b)`` while the DC grid uses ``S_\text{dc}``, so the lossless converter equation carries ``S_\text{ac}(b)/S_\text{dc}``. In droop mode, `dc_p_ref` and the droop output keep the converter's AC power base; the voltage setpoint and deadband keep the DC voltage base. This covers the native lossless `P`, `V`, and `droop` formulations, not custom or lossy converter builders. |
+| AC/DC converter | AC bus ``b`` uses its local ``S_\text{ac}(b)`` while the DC grid uses ``S_\text{dc}``, so the lossless converter equation carries ``S_\text{ac}(b)/S_\text{dc}``. In droop mode, `dc_p_ref` and the droop output keep the converter's AC power base; the voltage setpoint and deadband keep the DC voltage base. This covers the native lossless `P`, `V`, and `droop` formulations, not custom converter builders. |
 
 `opf_coordinate_bases(ctx, bus)` and
 `opf_coordinate_bases(ctx, bus; domain = :dc)` expose the voltage, current, and
