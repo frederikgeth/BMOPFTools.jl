@@ -21,11 +21,20 @@ net["load"]["h3"]["q_nom"] = [3000.0]          # 4 kW at power factor 0.8
 
 cfg = load_config()
 println("default pf_min: ", cfg["domain_rules"]["pf_min"])
-println("default : ", [f.code for f in warnings(analyze(net))])
+default_codes = [f.code for f in warnings(analyze(net))]
+println("default : ", default_codes)
 
 cfg["domain_rules"]["pf_min"] = 0.85           # a stricter house rule
-println("stricter: ", [f.code for f in warnings(analyze(net; config = cfg))])
+stricter_codes = [f.code for f in warnings(analyze(net; config = cfg))]
+println("stricter: ", stricter_codes)
+@assert !("W.DOM.LOAD_PF_LOW" in default_codes)   # hide
+@assert "W.DOM.LOAD_PF_LOW" in stricter_codes     # hide
+nothing # hide
 ```
+
+The same load passes at the default `pf_min = 0.70` and is reported as
+`W.DOM.LOAD_PF_LOW` under the stricter rule, because its power factor of 0.8
+lies between the two thresholds.
 
 ## Keep the thresholds in a file
 
@@ -44,6 +53,8 @@ reach_long_m = 600.0
 cfg = load_config("house_rules.toml")
 println(cfg["domain_rules"]["pf_min"], "  ", cfg["operational"]["feeder_length"]["LV"]["reach_long_m"],
         "  ", cfg["domain_rules"]["xfmr_ratio_max"], " (unchanged default)")
+@assert cfg["domain_rules"]["xfmr_ratio_max"] == load_config()["domain_rules"]["xfmr_ratio_max"] # hide
+nothing # hide
 ```
 
 Keep that file with the cases it was used on. A report is only reproducible
@@ -128,6 +139,7 @@ value probably came from the tool, not from data.
 | `xhl_pu`, `rw_pu` | 0.07, 0.004 | `I.PROV.DSS_DEFAULT_XFMR` |
 | `pf` | 0.88 | `I.PROV.DSS_DEFAULT_PF` |
 | `basekv_v`, `kv_v` | 115 kV, 12.47 kV | `I.PROV.DSS_DEFAULT_KV` |
+| `emergamps` | 600 A | none: `emergamps` does not reach `i_max`, so it is not matched |
 
 `I.PROV.DSS_DEFAULT_KV` is reported only when the case records an OpenDSS
 import or another fingerprint in this table matched, because 115 kV and

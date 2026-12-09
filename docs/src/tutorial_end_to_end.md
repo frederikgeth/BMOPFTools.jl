@@ -7,28 +7,40 @@
     bundled with BMOPFTools. These dataset examples are shown as code and
     are not executed by the package documentation build.
 
-This page is the overview of case preparation: one real feeder taken from a
-utility-style OpenDSS model to a solved, exported OPF benchmark, through every
-stage of the pipeline:
+!!! warning "Known import failure on this deck"
+    When this page was checked (December 2026, PowerIO 0.11.12), a deck
+    that sets `basefrequency` or `defaultbasefrequency` after `New Circuit`
+    imported with a voltage source of `v_magnitude = [0, 0, 0]`. `LV1_14bus`
+    does this. `augment_case` then writes zero voltage bounds and raises
+    `E.DOM.VMAX_NONPOSITIVE`, and the OPF returns 0 V everywhere. Check
+    `net["voltage_source"]` after import. Until the import is fixed, the
+    stages below reproduce only on a copy of the deck with those `set`
+    lines removed.
+
+This tutorial is for you if you have a utility OpenDSS model and want an OPF
+benchmark from it. It takes one real feeder from its OpenDSS deck to a solved,
+exported case with an audit trail, through every stage of the preparation
+pipeline. Afterward you can run each stage on your own feeder and know which
+page covers it in depth.
 
 ```
 load → analyze → fix → place DERs → augment → re-validate → solve → export
 ```
 
-Each stage gets one short section here; the focused pages go deeper:
+Each stage gets one short section here. The focused pages go deeper:
 
-- [Reading augmentation provenance](tutorial_nameplate.md) — what the manifest
+- [Reading augmentation provenance](tutorial_nameplate.md): what the manifest
   says was derived, assumed, or left unknown.
-- [From test report to transformer model](tutorial_transformer_tests.md) —
+- [From test report to transformer model](tutorial_transformer_tests.md):
   building transformer parameters from test data instead of defaults.
-- [Placing DERs](tutorial_ders.md) — placement strategies and how the binding
-  constraint moves; the [VVWO tutorial](tutorial_vvwo.md) adds smart-IBR
+- [Placing DERs](tutorial_ders.md): how the binding constraint moves with the
+  network limits; the [VVWO tutorial](tutorial_vvwo.md) adds smart-IBR
   Volt-var/Volt-watt control inside the OPF.
 - [Case augmentation](augmentation.md) (guide) and the
-  [Augmentation reference](augmentation_reference.md) — every pass, flag and
+  [Augmentation reference](augmentation_reference.md): every pass, flag and
   default of `fix_case`, `add_generators`/`add_ibrs` and `augment_case`.
 - [Simplifying a network](tutorial_simplify.md) and
-  [Network reduction: which tool?](network_reduction.md) — shrinking the
+  [Network reduction: which tool?](network_reduction.md): shrinking the
   prepared case.
 
 New to the package? Start with [First case: inspect, solve and verify](first_case.md)
@@ -36,20 +48,22 @@ for a bundled example, and return here for the OpenDSS conversion and
 preparation steps on the external utility dataset.
 
 Run the code blocks in order in one Julia session with the external dataset
-available. These blocks are not executed by the documentation build; inventory
-counts and findings can change with the importer version. Companion scripts live in
+available. These blocks are not executed by the documentation build, so the
+build does not check them; inventory counts and findings can change with the
+importer version. Companion scripts live in
 [`examples/lv1_14bus_walkthrough.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/lv1_14bus_walkthrough.jl)
 (analysis) and
 [`examples/augment_and_solve.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/augment_and_solve.jl)
 (preparation and solve).
 
 The feeder is `LV1_14bus`: a real LV network whose OpenDSS deck declares an
-11 kV / 433 V delta–wye transformer, nine cables, four normally-closed switches
+11 kV / 433 V delta-wye transformer, nine cables, four normally-closed switches
 (a fifth, normally-open switch is commented out), two single-phase loads and
-three neutral grounding reactors.
+three neutral grounding reactors. The deck also sets every load to 1 kW
+(`batchedit load..* kw=1`).
 
 !!! note "Prerequisites"
-    A Julia session with BMOPFTools plus **JuMP** and **Ipopt** for the solve
+    A Julia session with BMOPFTools plus JuMP and Ipopt for the solve
     step: `using Pkg; Pkg.add(["JuMP", "Ipopt"])` in your own environment. If
     you are working from a clone of the repository, the docs environment
     already has everything: `julia --project=docs`. First time with Julia, or
@@ -77,19 +91,20 @@ println(rpad("transformer", 16), ": ", sum(length(v) for v in values(xfmr) if v 
         "  (", join(keys(xfmr), ", "), ")")
 ```
 
-`from_dss` is loud about fidelity: the `Warning` it prints above lists every
-piece of OpenDSS information that has no BMOPF representation and was dropped
-(here mostly cosmetic fields such as linecode `units`). The console preview
-shows one line per diagnostic class — the full, untruncated list stays
-inspectable at `net["_meta"]["powerio_warnings"]`, and the same diagnostics
+`from_dss` reports what it could not convert: the `Warning` it prints lists
+every piece of OpenDSS information that has no BMOPF representation and was
+dropped (here mostly fields such as the voltage source's `basemva` and the
+linecode classes that the per-line impedances replace). The console preview
+shows one line per diagnostic class. The full list stays inspectable at
+`net["_meta"]["powerio_warnings"]`, and the same diagnostics
 reach [`analyze`](@ref) as findings (see
 [Ingest warnings](@ref ingest-warnings)).
 
 ## 2. Analyze & diagnose
 
-[`analyze`](@ref) runs fifteen passes — inventory, connectivity, voltage levels,
+[`analyze`](@ref) runs fifteen passes (inventory, connectivity, voltage levels,
 provenance, schema, completeness, domain rules, redundancy, integrity, spec
-conformance, benchmark readiness, and more — and returns a
+conformance, benchmark readiness, and more) and returns a
 [`SummaryReport`](@ref). Each diagnostic is a [`Finding`](@ref) with a stable
 dot-separated code; see [Analysis & reports](analysis.md) for what each pass
 computes and the [finding-code reference](findings.md) for the full catalog.
@@ -102,14 +117,16 @@ println("WARNINGs : ", length(warnings(report)))
 println("INFOs    : ", length(infos(report)))
 ```
 
-Findings are meant to be matched on their **code**, never on message text.
-Read the warnings by code: on a utility import they typically flag structural
-details such as degree-1 buses with nothing attached (`W.CONN.DANGLING`, for
-example switch and stub endpoints). The feeder has **no local generation at
-all**: `report.results[:operational]["passive_feeder"]` is true. A passive load feeder imports by construction, so that is recorded as a
-fact rather than raised as a warning, but it does mean there is nothing for an
-OPF to optimize yet, which is exactly what the DER-placement step below is for. The missing operating bounds show up as INFO
-findings such as `I.PRE.NO_VOLT_BOUNDS`, which the augmentation step fills.
+Match findings on their code, never on message text. On a utility import the
+warnings typically flag structural details such as degree-1 buses with
+nothing attached (`W.CONN.DANGLING`, here switch and stub endpoints) and
+lines without a current rating (`W.PROV.I_MAX_ABSENT`). The feeder has no
+local generation: `report.results[:operational]["passive_feeder"]` is true.
+A passive load feeder imports by construction, so that is recorded as a fact
+rather than raised as a warning. It does mean there is nothing for an OPF to
+optimize yet; the DER-placement step below adds it. The missing operating
+bounds show up as INFO findings such as `I.PRE.NO_VOLT_BOUNDS`, which the
+augmentation step fills.
 
 ```julia
 for f in warnings(report)
@@ -117,9 +134,9 @@ for f in warnings(report)
 end
 ```
 
-The full report renders to a terminal or a Markdown file. The one-line
-**modeling-convention statement** (wires per voltage level, grounding style,
-normalizations) makes the case's hidden assumptions explicit:
+The full report renders to a terminal or a Markdown file. Its one-line
+modeling-convention statement (wires per voltage level, grounding style, line
+models) makes the case's implicit assumptions explicit:
 
 ```julia
 render(report, stdout)
@@ -133,7 +150,9 @@ The default [`FixRecipe`](@ref) runs the exact and scope-reducing repairs
 (largest connected component, series-line merging, zero-load removal, satisfied
 source-bus bounds, earthed ideal conductors); the passes that idealize
 impedances or change OPF physics are opt-in. The
-[`fix_case` pass table](@ref fix) lists all ten.
+[`fix_case` pass table](@ref fix) lists all eleven. On this feeder the
+manifest shows the stub lines and their leaf buses removed, and the lines at
+buses where the linecode changes left unmerged.
 
 ```julia
 net_fixed, fix_mf = fix_case(net; recipe = FixRecipe())
@@ -149,11 +168,12 @@ branch. The readback in Step 5 follows those references without deleting records
 ## 4. Place DERs
 
 The feeder is passive, so there is nothing for an OPF to optimize yet.
-[`add_ibrs`](@ref) (and its sibling [`add_generators`](@ref)) **declare** a DER
+[`add_ibrs`](@ref) (and its sibling [`add_generators`](@ref)) declare a DER
 fleet with a recipe and let the library choose buses from the network's own
 semantics, recording every field it writes. Here a `:load_following` recipe
-drops one PV IBR on each load bus; the
-[DER placement tutorial](tutorial_ders.md) compares strategies.
+places one PV IBR on each load bus. The
+[augmentation guide](@ref "Choosing a placement strategy") maps the other
+strategies to research questions.
 
 ```julia
 ibr_recipe = IBRRecipe(
@@ -170,8 +190,8 @@ render_manifest(der_mf)
 
 ## 5. Augment — standards-grounded gap-filling
 
-[`augment_case`](@ref) fills missing bounds and costs, **without overwriting
-any value already present**, and records each fill's rule and confidence tag in
+[`augment_case`](@ref) fills missing bounds and costs without overwriting any
+value already present, and records each fill's rule and confidence tag in
 the manifest. The voltage and reactive-capability passes draw on EN 50160 and
 EN 50549-1 (the P-based cos φ = 0.90 rule does not reproduce IEEE 1547-2018;
 see [Pass 3](@ref "Pass 3 — Generation")). Synthetic thermal estimation is
@@ -183,7 +203,7 @@ net_ready, aug_mf = augment_case(net_der; recipe = AugmentationRecipe())
 render_manifest(aug_mf)
 ```
 
-**Read the current limits actually present.** A line's own `i_max` takes
+Read the current limits that are actually present. A line's own `i_max` takes
 precedence over its referenced linecode's `i_max`. Reading only the linecodes
 therefore misses line-level overrides. The following loop reports the selected
 current-limit array in amperes and its storage location for each surviving line;
@@ -228,15 +248,15 @@ that lack `i_max` and tags each estimate `:heuristic`. Read the
 [thermal pass](@ref "Pass 2 — Thermal limits") reference for its R₁₁ lookup and
 applicability limits before relying on the numbers.
 
-A **transformer's** thermal limit is a different mechanism: its nameplate
-`s_rating` is stored in **VA**, and the OPF enforces its winding power limits.
+A transformer's thermal limit is a different mechanism: its nameplate
+`s_rating` is stored in VA, and the OPF enforces its winding power limits.
 `augment_case` does not infer a transformer thermal rating.
 
 ## 6. Re-validate
 
 Re-running [`analyze`](@ref) on the prepared case shows what the pipeline
-actually changed. Raw counts are a blunt instrument — the interesting signal is
-*which* finding codes appeared and disappeared, so we diff them:
+actually changed. Raw counts say little; the useful signal is which finding
+codes appeared and disappeared, so the block diffs them:
 
 ```julia
 report2 = analyze(net_ready)
@@ -258,14 +278,15 @@ phase-to-neutral envelopes now coexist). `passive_feeder` is now false:
 the DER-placement step gave the feeder local active capacity, and that pass
 counts both dispatchable `generator` units and the `ibr` fleet we placed (a PV
 IBR on each load bus, sized well above the local load), so the feeder is no
-longer a passive import. Structural warnings such as `W.CONN.DANGLING` on
-degree-1 switch endpoints are not touched by gap-filling, and should not be.
-Re-validation is a diff to be read, not a score to be zeroed.
+longer a passive import. `W.CONN.DANGLING` also disappears, because
+`fix_case` removed the dangling stubs in Step 3; gap-filling does not change
+structure. Read each new warning by code as well. Re-validation is a diff to
+be read, not a score to be zeroed.
 
 ## 7. Solve
 
-`solve_opf` lives in a package extension that loads once **JuMP** and a solver
-such as **Ipopt** are present. It solves the four-wire IVR-EN model
+`solve_opf` lives in a package extension that loads once JuMP and a solver
+such as Ipopt are present. It solves the four-wire IVR-EN model
 (see [Optimal power flow](opf.md)) and returns a result dictionary mirroring the
 network structure (see [OPF result dictionary](results.md)).
 
@@ -279,10 +300,10 @@ println("Termination : ", result["termination_status"])
 println("Cost rate   : ", round(result["objective"]; sigdigits = 6), " \$/h")
 ```
 
-The **negative objective is correct**: the PV fleet placed in step 4 is priced
-well below the slack and sized at five times the local load, so the cheap DERs
-over-generate and the feeder *exports* the surplus. Negative grid import is
-revenue at the slack price, hence a negative cost objective.
+Expect a negative objective: the PV fleet placed in Step 4 is priced below
+the slack and sized at five times the local load, so the PV runs at its
+available power and the feeder exports the surplus. Negative grid import is
+revenue at the slack price, hence a negative cost.
 
 ### Inspecting the result dictionary
 
@@ -305,18 +326,19 @@ println("\nGrid import : ", round(p_grid / 1e3; digits = 2), " kW")
 println("Network loss: ", round(result["losses"]["p_loss"] / 1e3; digits = 2), " kW")
 ```
 
-Note the fourth terminal: the neutral at `b2656` sits above ground, not at 0 V. The single-phase load and PV cluster on this bus load the phases
-unevenly, the imbalance current returns through the neutral conductor, and the
-neutral point shifts — so the phase-to-*neutral* voltages the customer actually
-sees differ from the phase-to-ground magnitudes. This neutral-point shift is
-exactly what the four-wire model resolves and a Kron-reduced three-wire model
-would silently ground away. Grid import is negative, as anticipated above: the
-feeder exports the PV surplus.
+Look at the fourth terminal: the neutral at `b2656` sits above ground, not
+at 0 V. The single-phase load and PV on this bus load the phases unevenly,
+the imbalance current returns through the neutral conductor, and the neutral
+point shifts. The phase-to-neutral voltages the customer sees therefore
+differ from the phase-to-ground magnitudes. The four-wire model resolves
+this shift; a Kron-reduced three-wire model would set the neutral to 0 V.
+Grid import is negative, as anticipated above: the feeder exports the PV
+surplus.
 
 ### Profiling the solution
 
-[`profile_solution`](@ref) checks the result against the network bounds —
-flagging violations, near-active constraints, and residuals — without access to
+[`profile_solution`](@ref) checks the result against the network bounds,
+flagging violations, near-active constraints, and residuals, without access to
 solver internals, and returns a [`SolutionReport`](@ref):
 
 ```julia
@@ -333,7 +355,7 @@ render_solution(sol_report, stdout)
     `solve_feasibility_opf`, which relaxes the problem with elastic current
     slacks, then call `diagnose_infeasibility` to rank the buses absorbing the
     most slack. The [Bounds & feasibility](bounds/index.md) chapter explains how
-    to trust — and act on — the solver's verdict.
+    to trust and act on the solver's verdict.
 
 ## 8. Export
 
@@ -365,7 +387,7 @@ manifests = Dict(
     "augment" => manifest_to_dict(aug_mf),
 )
 
-# The manifests are plain dicts — write them next to the case with any JSON
+# The manifests are plain dicts: write them next to the case with any JSON
 # library, and the audit trail ships with the benchmark.
 using JSON3
 open(io -> JSON3.write(io, manifests), joinpath(out_dir, "LV1_14bus_manifests.json"), "w")
@@ -380,6 +402,6 @@ println("Captured ", sum(length(m["entries"]) for m in values(manifests)),
         " transformation entries across the three manifests")
 ```
 
-That is the full arc: a raw OpenDSS export is now a clean, bounded, DER-equipped
-BMOPF benchmark with a solved OPF, an exported result and report, and an audit
-trail for every transformation.
+To check the solved case in more depth, continue with
+[Trust but verify](tutorial_trust_but_verify.md); to shrink the prepared case
+before a study, see [Network reduction: which tool?](network_reduction.md).
