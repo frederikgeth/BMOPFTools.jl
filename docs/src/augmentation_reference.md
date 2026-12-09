@@ -471,8 +471,8 @@ writes only `bus`, `terminal_map`, `configuration`, `p_min`, `p_max` and
 Placement is controlled by a [`GeneratorRecipe`](@ref):
 
 - **`strategy`**: `:load_following` (one DER per load bus, phasing inherited
-  from the load), `:hosting_capacity` (DERs sized to a fraction of the feeding
-  transformer's `s_rating`), or `:topology_targeted` (`topology_mode = :leaves`
+  from the load), `:hosting_capacity` (one DER per load bus, sized by default
+  to a fraction of the feeding transformer's `s_rating`), or `:topology_targeted` (`topology_mode = :leaves`
   for embedded generation at feeder ends, or `:near_source` for bulk
   injection). The guide's
   [Choosing a placement strategy](@ref "Choosing a placement strategy") maps
@@ -482,7 +482,13 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
 - **Sizing**: `size_basis` (`:fraction_of_local_load`,
   `:fraction_of_transformer_rating`, `:fraction_of_downstream_load`) multiplies
   a network quantity by `der_p_fraction`; `:fixed_tiers` reads absolute sizes
-  in W from `fixed_tier_w`.
+  in W from `fixed_tier_w`. The default, `size_basis = nothing`, resolves per
+  strategy: `:fraction_of_transformer_rating` for `:hosting_capacity` and
+  `:fraction_of_local_load` for the others. Each unit's transformer-rating
+  basis is the `s_rating` of the nearest transformer upstream times the bus's
+  share of the load below that transformer, so the units below one
+  transformer share `der_p_fraction × s_rating`. A bus with no transformer
+  upstream falls back to its local load.
 - **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
   `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
   the solver uses local generation until a voltage or thermal constraint
