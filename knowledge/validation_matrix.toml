@@ -1568,7 +1568,7 @@ component = "Marginal prices of power from the KCL duals"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch."
+note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch. Mechanisms of the technical note on multiconductor prices, on a four-wire resistive feeder: balanced phase-to-neutral loads, which see the two-bus price with the phase resistance alone; and one constant-power load on a-n, with the exact derivative of the losses for a withdrawal on the unloaded phase b-n (negative without reverse flow, and a negative price near the loadability limit), the exact derivative of the optimal cost when a neutral current rating binds (a negative price on b-n) and its zero crossing, the tariff on a b-earth port that leaves the neutral current unchanged, and the load-flow voltages raised on another phase by mutual reactance and by a shift of the floating neutral."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
@@ -1582,9 +1582,44 @@ observable = "price of active power at an AC and at a DC load; nominal-demand pr
 unit = "currency/kWh, currency/h per A, W/kW"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE)"
 
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["settlement completeness"]
+observable = "settlement payments, revenues and surplus of a lossless 120 W load across a 12 V port against the closed-form 0.30 × 0.120 per hour, with the port priced and with it omitted; the omitted port and its power"
+unit = "currency/h, W"
+threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
+observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"
+unit = "currency/kWh"
+threshold = "1e-3 relative on the slopes (PRICE_RTOL_DIFFERENCE); 1e-6 relative on the bracket (PRICE_RTOL_SOLVE)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "balanced withdrawal sees the positive-sequence price",
+  "D1: negative marginal loss on the light phase",
+  "D2: a binding neutral rating makes the light-phase price negative",
+]
+observable = "phase-to-neutral prices and voltages under a balanced load (two-bus closed form with the phase resistance only); active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the average of the three port prices (a balanced increment) against its closed form and against the balanced closed form at a third of the load; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
+unit = "currency/kWh"
+threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-4 relative on the b-n price near the loadability limit (MECH_NOSE_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port and on the zero price at the crossover (MECH_PRICE_ATOL); 1e-6 V absolute on the balanced voltages (MECH_VOLTAGE_ATOL_V)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "D3: mutual reactance couples a limit on one phase to the others",
+  "D4: neutral shift couples the light phase to the heavy one",
+]
+observable = "magnitude of the b-n and c-n port voltages with load on phase a only"
+unit = "V"
+threshold = "1e-6 V absolute (MECH_VOLTAGE_ATOL_V)"
+
 [[row.evidence]]
 kind = "equation"
-note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite."
+note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite. Prices under a binding overvoltage on phase b, which a free generator on b is curtailed to respect, recomputed as the duals of explicit power rows in an independently written JuMP model: with mutual reactance and an earthed neutral, and with a floating neutral and a phase-to-neutral limit."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
@@ -1604,6 +1639,16 @@ testsets = [
 observable = "energy and loss parts of the port prices against the prices of a second solve with the generator fixed at the dispatch found and the voltage limit removed; the loss and demand parts against the closed-form marginal loss of a feeder with a constant-impedance load; the loss part at a DC load; the sum of the parts against the price"
 unit = "currency/kWh, currency/kvarh"
 threshold = "1e-5 relative (PRICE_RTOL_UNIT_MODE); 1e-7 absolute on the sum (PRICE_ATOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "D3: mutual reactance couples a limit on one phase to the others",
+  "D4: neutral shift couples the light phase to the heavy one",
+]
+observable = "active price of the a-n load and of a c-n probe port"
+unit = "currency/kWh"
+threshold = "1e-6 relative (MECH_REFERENCE_RTOL)"
 
 [[row.evidence]]
 kind = "invariance"
