@@ -4,6 +4,12 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `DeltaLoadEdit` (#415): reconnect three-phase WYE loads as DELTA loads.
+  The default sequence-matched allocation keeps the positive- and
+  negative-sequence line currents and the total complex power at the balanced
+  reference (the zero sequence, and with it the neutral current, cannot be
+  kept); `:equal` and `:weights` keep the total only. Negative pair power is
+  reported (`W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER`).
 - `LoadLawEdit` (#416): assign a constant-power/current/impedance, ZIP or
   exponential law to selected loads at an explicitly resolved reference
   voltage (`:explicit`, `:existing`, or `:connection_nominal` from the

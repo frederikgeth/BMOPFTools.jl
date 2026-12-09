@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "0856948563adfced831e521d301915c146abb3554afb74f722ec9b21343a7c23"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "7b59eebf3e13c38246f350fbd0d8bfb6795050b97422d6838b65c04982bf1068"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2772,7 +2772,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SCENARIO",
         catalogue_section="SCENARIO",
         section_title="scenario edits",
-        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`). An explicitly selected ineligible component is an `ArgumentError` instead.",
+        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`; for [`DeltaLoadEdit`](@ref): `not_three_phase_wye`, `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `voltage_dependent_law`, `unequal_coefficients`). An explicitly selected ineligible component is an `ArgumentError` instead.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2782,6 +2782,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SCENARIO",
         section_title="scenario edits",
         meaning="A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

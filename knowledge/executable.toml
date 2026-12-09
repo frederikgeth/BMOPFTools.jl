@@ -156,6 +156,8 @@
 # LoadLawEdit (#416) resolves each sub-load's reference voltage explicitly and
 # runs the existing load_voltage_base_consistency contract (PSK-000004) on the
 # edited loads; it adds no contract of its own. mix_zip is exact ZIP aggregation.
+# DeltaLoadEdit (#415) changes a load connection (PSK-000007: not an equivalence);
+# terminal roles and permutation follow PSK-000002/PSK-000012; no new contract.
 schema_version = "0.6.0"
 
 [[contract]]

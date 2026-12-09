@@ -10,6 +10,7 @@ exported = [
     "AugmentationRecipe",
     "CaseScenario",
     "DSSConversionError",
+    "DeltaLoadEdit",
     "ERROR",
     "Finding",
     "FixRecipe",

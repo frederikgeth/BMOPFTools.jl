@@ -67,6 +67,8 @@ include("scenario_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("scenario_edit_opf_tests.jl")
 include("load_law_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("load_law_edit_opf_tests.jl")
+include("delta_load_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("delta_load_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
 _HAS_JUMP_IPOPT && include("benchmark_baseline_tests.jl")
 

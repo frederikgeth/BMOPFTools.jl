@@ -297,10 +297,43 @@ models switch to constant impedance below `Vminpu` (0.95 by default), and
 BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
 a zero cut-off voltage, and its exponential law to `model=4`.
 
+### Delta-load scenarios
+
+[`DeltaLoadEdit`](@ref) reconnects selected three-phase WYE loads across their
+phase terminals as DELTA loads. This changes the load's connection, and no
+allocation of its power is an equivalence: a three-wire delta draws no
+zero-sequence line current, so the neutral current of an unbalanced wye load
+disappears ([ref. 10](@ref augrefs)). What can be kept, at the balanced
+nominal reference ``V_a``, ``V_b = a^2 V_a``, ``V_c = a V_a`` with
+``a = e^{j2\pi/3}``, is the rest of the line current and the total power.
+The default `allocation = :sequence_match` removes the zero-sequence current
+``I_0 = (I_a + I_b + I_c)/3`` and takes the delta currents with no circulating
+component,
+
+```math
+I'_k = I_k - I_0, \qquad I_{ab} = \tfrac{1}{3}\left(I'_a - I'_b\right) \;\text{(cyclic)},
+\qquad S_{ab} = V_{ab}\, \overline{I_{ab}},
+```
+
+so that ``I_{ab} - I_{ca} = I'_a``: the delta draws the same positive- and
+negative-sequence line currents. The total complex power is unchanged because
+``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0`` for balanced
+voltages. The pair powers do not depend on the voltage magnitude, only on the
+phase rotation, which `sequence` declares (`:positive` by default, in the
+order of the phase terminals). `:equal` and `:weights` keep only the total.
+
+A constant-power load's `v_nom` becomes ``\sqrt{3}`` times its phase value, the
+line-to-line coordinate of the balanced arrangement (PSK-000004). A
+voltage-dependent load is refused unless `law_policy = :carry_coefficients`,
+because the same coefficients then act on pair voltages, which is a different
+physical response. Under strong unbalance a pair can receive negative active
+power; `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` reports it.
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
+DeltaLoadEdit
 mix_zip
 apply_scenario
 preview_scenario
@@ -400,3 +433,5 @@ are cited at their point of use in the
 9. A. Bokhari et al., "Experimental determination of
    the ZIP coefficients for modern residential, commercial, and industrial
    loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
+10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
+    Press, 2017 (wye and delta load models, sequence components).
