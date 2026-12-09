@@ -162,6 +162,7 @@ makedocs(
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
+                "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
             ],
             # Decision guide, exact simplification, then Opti-KRON from the
@@ -228,6 +229,7 @@ makedocs(
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
             "Global lower bounds" => "global_bounds.md",
+            "Tech note: lower bounds from multipliers" => "global_bound_method.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.
@@ -255,6 +257,7 @@ makedocs(
             "Developer guide" => [
                 "Contributing & workflow" => "dev/contributing.md",
                 "Style guide" => "dev/style_guide.md",
+                "Writing guide" => "dev/writing_guide.md",
                 "Versioning & the data model" => "dev/versioning.md",
                 "OPF engine: design & runtime contracts" => "dev/opf_engine.md",
                 "Profiling pipeline" => "dev/profiling.md",

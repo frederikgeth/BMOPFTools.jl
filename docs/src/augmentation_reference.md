@@ -1,13 +1,40 @@
 # Augmentation reference
 
-Passes, flags, defaults and recipe fields of the case-preparation operations,
-the manifest they return, and their API. For why the operations run in this
-order and how to read their output, see the
-[Case augmentation](augmentation.md) guide.
+This page lists the passes, flags, defaults and recipe fields of the
+case-preparation operations, the manifest they return, and the keywords of
+every scenario edit, followed by their docstrings. It is organized for
+lookup. For the order of the operations, a worked example and how to read
+the manifest, see the [Case augmentation](augmentation.md) guide; for when to
+use each scenario edit and the physics behind it, see
+[Scenario edits](scenario_edits.md).
+
+## [Fields written by each operation](@id fields-by-operation)
+
+Use this table to find which operation can have written a field of a prepared
+case; the manifest then gives the rule and the confidence. Numbers are pass
+numbers. `augment_case` fills missing fields only. Placement and
+`augment_case` never write the same field: placement writes the nameplate and
+the active-power side, and `augment_case` writes the bounds derived from
+them.
+
+| Component | `fix_case` | `add_generators`, `add_ibrs`, `add_statcom!` | `augment_case` | Scenario edits |
+|---|---|---|---|---|
+| `bus` | removes buses with no path to a source, and their elements (1); removes satisfied source-bus bounds (5); `perfectly_grounded_terminals` (7) | — | `v_declared` (0); `v_min`/`v_max`, `vpn_*`, `vpp_*`, `vuf_max` (1); `va_nom`, `va_diff_*` (1, opt-in) | `perfectly_grounded_terminals` (`GroundingEdit`, `:ideal`); `terminal_names`, `vpn_*` at a collapsed leaf (`ServicePhaseEdit`) |
+| `line`, `switch`, `linecode` | merges series lines and removes stubs (2); removes earthed ideal conductors (8); lines to switches (4); `i_max` from neighbors (6) | — | linecode `i_max` (2, opt-in); `i_max` from `s_max` (2, opt-in) | `terminal_map_from`/`_to`, cloned `linecode` (`ServicePhaseEdit`) |
+| `transformer` | zeroes placeholder leakage (10) | — | — | — |
+| `shunt`, `capacitor` | removes grounding shunts (7); capacitive shunt to `capacitor` (9) | — | — | adds or replaces neutral-to-earth `shunt`s (`GroundingEdit`) |
+| `load` | removes zero loads (3) | — | — | `model`, ZIP coefficients or exponents, `v_nom` (`LoadLawEdit`); `configuration`, `terminal_map`, `p_nom`, `q_nom`, `v_nom` (`DeltaLoadEdit`, `ServicePhaseEdit`) |
+| `generator` | `s_max` (11, opt-in) | `bus`, `terminal_map`, `configuration`, `p_min`, `p_max`, `cost` | `q_min`, `q_max` (3); per-conductor `i_max` shape | — |
+| `ibr` | — | `bus`, `terminal_map`, `topology`, `prime_mover`, `s_max`, `p_avail`, `cost`; `dc_link_coupled` (`add_statcom!`) | `p_min`, `p_max`, `q_min`, `q_max`, `p_dc_min`, `p_dc_max` (4); per-conductor `i_max` shape | — |
+| `control_profile` | — | — | Volt-var and Volt-watt fields (5, opt-in) | — |
+| `voltage_source` | — | — | `cost` (3) | `v_magnitude` (`SourceVoltageEdit`) |
+| `dc_bus`, `dc_source` | — | — | `v_dc_min`/`v_dc_max`, `p_min`/`p_max` (6) | — |
+
+Scenario edits also record their baselines in `extras.scenario_provenance`.
 
 ## [`fix_case` — structural repairs](@id fix)
 
-Ten passes run in order. Each is independently controlled by the
+Eleven passes run in order. Each is independently controlled by the
 corresponding `apply_*` flag in [`FixRecipe`](@ref). Review the manifest against
 your study: removing disconnected assets changes its scope. Finite-impedance
 idealization and grounding changes are opt-in approximations.
@@ -16,7 +43,7 @@ idealization and grounding changes are opt-in approximations.
 |---|---|---|---|---|
 | 1 | Largest connected component | `apply_largest_component` | `true` | Drops buses, lines, loads, generators, and shunts that have no path to a voltage source. |
 | 2 | Simplify network | `apply_simplify_network` | `true` | Merges consecutive same-linecode series lines; removes dangling stub lines (wraps [`simplify_network`](@ref)). |
-| 3 | Remove zero loads | `apply_remove_zero_loads` | `true` | Deletes loads with `p_nom = q_nom = 0` on all phases — electrically inert. |
+| 3 | Remove zero loads | `apply_remove_zero_loads` | `true` | Deletes loads with `p_nom = q_nom = 0` on all phases, which are electrically inert. |
 | 4 | Low-impedance lines → switches | `apply_low_impedance_to_switch` | `false` | Idealizes lines below 10⁻⁴ Ω as switches. Retains current ratings; skips shunted lines and unsupported extra branch limits. Small finite impedance is still an approximation to zero. |
 | 5 | Source bus bounds | `apply_source_bus_bounds` | `true` | Removes satisfied `v_*`, `vpn_*`, and `vpp_*` magnitude bounds only when the required terminal voltages are explicitly fixed. Retains inconsistent, unknown, sequence and angle bounds; preserves `va_nom`. |
 | 6 | Adjacent current bounds | `apply_adjacent_current_bounds` | `false` | Infers `i_max` for lines/switches that lack it from directly adjacent elements (one hop). Transformers contribute `s_rating / (√3 × V_ref)`; lines and switches propagate their own `i_max`. Takes the minimum over all adjacent bounds. |
@@ -24,13 +51,13 @@ idealization and grounding changes are opt-in approximations.
 | 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
 | 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default 0.1 % on the rating base). |
-| 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | For a generator with a phase that has no explicit reactive-power bound (no `q_min`/`q_max` and no `s_max`; a missing bound adds no constraint, it does not mean zero), sets `s_max[k] = hypot(max(\|p_min[k]\|, \|p_max[k]\|), max(\|q_min[k]\|, \|q_max[k]\|))` over the declared entries, so the apparent-power circle caps `\|Q_k\|`. The circle contains the finite points used to size it (the declared corners of the P/Q box), but it cuts into the open side of a missing Q bound: it can remove dispatches that were feasible and make a case that solved before infeasible. A study assumption (`:heuristic`), so opt-in. Never overwrites a declared bound; an earlier phase that already has both Q bounds gets a non-binding filler entry; a generator with no safe value is skipped. Also available alone as [`bound_generator_reactive_power`](@ref); preflight reports the gap as `W.PRE.GENERATOR_Q_BOUND_MISSING`. |
+| 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
 pole, or a line conductor with zero self and mutual impedance. If both its ends
 are perfectly grounded, it closes a loop through the earth: nothing determines
 its current and the OPF rejects the case (`E.INT.IDEAL_LOOP`). Both ends are at
-zero volts, so the removal is **exact** and no other quantity changes. The pass
+zero volts, so the removal is exact and no other quantity changes. The pass
 runs after passes 4 and 7 because together they create the pattern. The
 surviving conductors keep their impedance and shunt entries (a shunt matrix
 written smaller than the conductor count is read with its omitted entries as
@@ -39,21 +66,38 @@ without conductors is removed.
 
 **Pass 9 — capacitive shunts.** The pass targets shunts with G ≈ 0, as flagged
 by `I.PROV.SHUNT_LIKELY_CAPACITOR`. The susceptance matrix `B` is
-**fingerprinted** by sign pattern, sparsity and row sums into `SINGLE_PHASE`,
+fingerprinted by sign pattern, sparsity and row sums into `SINGLE_PHASE`,
 `WYE`, or `DELTA` (or a phase-to-ground bank → `WYE`/`SINGLE_PHASE` on a grounded
 neutral), and the nameplate `q_rated = B·v_nom²` is recovered (`v_nom` = bus
-P-N nominal, or √3·P-N = L-L for DELTA). The conversion is committed **only when
-the emitted capacitor's susceptance reproduces `B` exactly** (round-trip guard),
-so it is faithful by construction. Anything ambiguous or unsupported — mixed
+P-N nominal, or √3·P-N = L-L for DELTA). The conversion is committed only when
+the emitted capacitor's susceptance reproduces `B` exactly (round-trip guard),
+so it is faithful by construction. Anything ambiguous or unsupported is left untouched: mixed
 return paths, `n>3` cyclic banks, a star with no name-resolvable neutral, no
-grounded return for a phase-to-ground bank, or no resolvable nominal — is left
-untouched.
+grounded return for a phase-to-ground bank, or no resolvable nominal.
 
 **Pass 10 — placeholder transformer leakage.** The tiny impedance this pass
 targets (flagged by `W.DOM.XFMR_LOW_IMPEDANCE`) is typically a placeholder for
 zero written by an admittance-based tool. It is the transformer analogue of
 pass 4. Genuine leakage (1–15 %) is never touched; n_winding units are skipped
 because their rating base differs.
+
+**Pass 11 — generator apparent-power rating.** A generator phase with no
+`q_min`, `q_max` or `s_max` has no reactive-power limit at all; a missing
+bound adds no constraint, it does not mean zero. Preflight reports the gap as
+`W.PRE.GENERATOR_Q_BOUND_MISSING`. The pass sets
+
+```math
+s_{\max,k} = \sqrt{\max(|p_{\min,k}|, |p_{\max,k}|)^2 + \max(|q_{\min,k}|, |q_{\max,k}|)^2}
+```
+
+over the declared entries, so that the apparent-power circle caps
+``|Q_k|``. The circle contains the declared corners of the P/Q box used to size
+it, but it cuts into the open side of a missing Q bound. It can therefore
+remove dispatches that were feasible and make a case that solved before
+infeasible, which is why the pass is opt-in and tagged `:heuristic`. It never
+overwrites a declared bound. An earlier phase that already has both Q bounds
+gets a non-binding filler entry, and a generator with no safe value is
+skipped.
 
 !!! note "Why exact zero, not a small ε (passes 4 and 10)"
     Both passes replace a near-zero impedance with an *exact* zero handled
@@ -86,8 +130,8 @@ The passes run in order:
 
 The `apply_*` flags are fields of [`AugmentationRecipe`](@ref); passes 0 and 5
 are enabled through the TOML `config`
-(`augment_case(net; config = load_config("my.toml"))`). **No pass overwrites an
-existing value** — augmentation only fills gaps. The one rewrite is a shape
+(`augment_case(net; config = load_config("my.toml"))`). No pass overwrites an
+existing value; augmentation only fills gaps. The one rewrite is a shape
 change: after pass 3, a single-phase generator or IBR whose `i_max` has length 1
 gets that value duplicated to the per-conductor `[phase, neutral]` form (rule
 `per_conductor_imax_single_phase`), which leaves the limit unchanged.
@@ -100,8 +144,8 @@ enabled, `augment_case` first snaps each bus's `v_nom` to the nearest
 standardized level (IEC 60038 / ANSI C84.1) and writes the result as
 `v_declared`, so the pass 1 bounds reference the standard voltage (e.g. 230 V).
 
-Configured in the TOML `config` (off by default — no behavior change unless
-opted in):
+Configured in the TOML `config` (off by default, so behavior is unchanged unless
+you opt in):
 
 ```toml
 [augment.voltage_snap]
@@ -113,7 +157,7 @@ levels    = []          # extra phase-to-neutral volts, merged with the preset
 
 A value outside every tolerance band is left unchanged, so genuinely
 non-standard buses (e.g. a real 277 V LV) are preserved. Levels are
-phase-to-neutral (per-conductor) volts — the same basis as `v_nom`; custom
+phase-to-neutral (per-conductor) volts, the same basis as `v_nom`; custom
 `levels` follow the same convention (line-to-line ÷ √3). A bus that already
 carries an explicit `v_declared` is never re-snapped. Each snap is recorded in
 the manifest as a `v_declared` entry with rule `IEC60038_snap`.
@@ -125,25 +169,25 @@ Sets `v_min`/`v_max`, `vpn_min`/`vpn_max`, `vpp_min`/`vpp_max`, and
 arrays and `vpp_*` as per-pair arrays (see [Conventions](conventions.md)); the
 OPF consumes them in those shapes.
 
-Bounds are expressed as fractions of a **declared supply voltage** — the
+Bounds are expressed as fractions of a **declared supply voltage**: the
 nominal voltage defined by the relevant power-quality standard, which may
 differ from the transformer rated voltage in the network model (e.g. a 240 V
 transformer in a grid declared at 230 V per EN 50160). The declared voltage
 is resolved per bus in priority order:
 
-1. `bus["v_declared"]` — explicit field set at import time (e.g. authored in
+1. `bus["v_declared"]`: an explicit field set at import time (e.g. authored in
    the BMOPF JSON)
-2. the optional voltage-snap pass (pass 0) — writes `v_declared` by snapping
+2. the optional voltage-snap pass (pass 0), which writes `v_declared` by snapping
    `v_nom` to a standard level; never overrides an explicit value
 3. `AugmentationRecipe` fields `v_declared_lv` / `v_declared_mv` /
-   `v_declared_hv` — regional fallback (e.g. `v_declared_lv = 230.0` for
+   `v_declared_hv`: a regional fallback (e.g. `v_declared_lv = 230.0` for
    Europe/Australia)
-4. `v_nom` from `voltage_level_analysis` — last resort when none of
+4. `v_nom` from `voltage_level_analysis`: the last resort when none of
    the above is set
 
 #### [Solver regularization bounds (`v_min` / `v_max`)](@id Solver-regularisation-bounds-(v_min-/-v_max))
 
-`v_min` and `v_max` are **hyperparameters**, not power-quality guarantees.
+`v_min` and `v_max` are hyperparameters, not power-quality guarantees.
 They are loose guard bounds, deliberately wider than the power-quality window,
 that keep the solver away from non-physical voltage solutions without binding
 at realistic operating points. The same values are applied to all buses
@@ -151,11 +195,8 @@ regardless of voltage level.
 
 | Field | Default (pu of `v_declared`) | Purpose |
 |---|---|---|
-| `v_min` | 0.85 | Lower regularization bound — disable with `v_min_pu = nothing` |
-| `v_max` | 1.15 | Upper regularization bound — disable with `v_max_pu = nothing` |
-
-**Source buses** receive `v_min`/`v_max` only — `vpn`/`vpp`/`vuf` bounds
-are meaningless there because the voltage source pins the terminal voltages.
+| `v_min` | 0.85 | Lower regularization bound; disable with `v_min_pu = nothing` |
+| `v_max` | 1.15 | Upper regularization bound; disable with `v_max_pu = nothing` |
 
 #### Power-quality bounds
 
@@ -170,23 +211,30 @@ Applied to all non-source buses. Percentage windows follow EN 50160:2010.
 | `vpp_min`/`vpp_max` | HV (> 35 kV) | 0.95 / 1.05 | Transmission planning ±5 % |
 | `vuf_max` | Three-phase | 0.02 (dimensionless) | Instantaneous study limit on negative/positive sequence magnitude, not time-aggregated standards compliance |
 
-Which bounds a bus receives depends on its terminals:
+Which bounds a bus receives depends on its terminals. A phase terminal is one
+that is neither the neutral nor earth by the case's terminal conventions.
 
-- **Four-wire buses** (have a neutral terminal) receive `vpn` bounds, since
-  customers experience the phase-to-neutral voltage; `vpp` bounds are also
-  set when ≥ 2 phase terminals are present.
-- **Three-wire buses** (no neutral terminal) receive `vpp` and, with three
-  phases, `vuf_max`; phase-to-ground regularization remains a separate study
-  policy.
-- **Single-phase buses** (one phase terminal + neutral) receive `vpn` but not
-  `vpp` or sequence limits.
-- **Unassigned buses** (islanded from all voltage sources) are skipped; the
-  manifest records a note.
+| Bus | `v_min`/`v_max` | `vpn_*` | `vpp_*` | `vuf_max` | `va_nom`, `va_diff_*` (opt-in) |
+|---|---|---|---|---|---|
+| Source bus | yes | — | — | — | — |
+| Four-wire, three phases plus neutral | yes | yes | yes | yes | yes |
+| Four-wire, two phases plus neutral | yes | yes | if the pair nominal is known | — | split-phase only |
+| Single phase plus neutral | yes | yes | — | — | — |
+| Three-wire, three phases | yes | — | yes | yes | yes |
+| Three-wire, two phases | yes | — | if the pair nominal is known | — | split-phase only |
+| Not connected to a voltage source | — | — | — | — | by phase count, as above |
+
+The voltage source pins the terminal voltages of a source bus, so
+power-quality bounds there would constrain nothing. Customers experience the
+phase-to-neutral voltage, so `vpn` needs a neutral; phase-to-ground limits on
+a three-wire bus remain a separate study policy. A bus that no voltage source
+reaches is skipped without a manifest entry.
 
 Pair nominal voltages use `va_nom` when supplied. A center-tapped split-phase
 zone uses twice the per-leg nominal (120 V → 240 V); a full three-phase bus uses
-√3. An ambiguous two-phase bus is skipped with a manifest entry until its
-nominal angles are supplied. Sequence limits require all three phase terminals.
+√3. A two-phase bus that is neither declared nor recognized as split-phase
+gets no `vpp` bounds, and the manifest records why, until its nominal angles
+are supplied.
 
 #### Intra-bus angle-difference bounds (opt-in)
 
@@ -203,16 +251,16 @@ non-source buses whose nominal phasor arrangement is unambiguous:
 The OPF bounds the *centered* difference `θⱼ − θₖ − (va_nom[j] − va_nom[k])`, so
 the window pins the correct rotation while staying inside the tangent-valid
 (−90°, 90°) regime (see [Bus limits](opf.md)). Single-phase and ambiguous buses
-are skipped — the offset is never guessed.
+are skipped; the offset is never guessed.
 
 ### Pass 2 — Thermal limits
 
 Off by default (`apply_thermal = false`). When enabled, the pass infers a
 heuristic `i_max` for linecodes that lack it by matching the diagonal series
 resistance R₁₁ against a lookup table of representative conductor
-cross-sections and their ampacities. This is a **synthetic estimate**, not a
+cross-sections and their ampacities. This is a heuristic estimate, not a
 standards lookup: R₁₁ is the *series* resistance (the conductor's AC resistance
-**plus** the Carson earth-return coupling), so on its own it does not uniquely
+plus the Carson earth-return coupling), so on its own it does not uniquely
 identify a conductor's material, construction class, cross-section, or
 installation method. Treat the result as a plausible default; a high-confidence
 rating requires the conductor material/class and installation method to be known
@@ -234,13 +282,13 @@ independently.
 | 185 | 0.107 | 451 | 490 |
 | 240 | 0.082 | 541 | 600 |
 
-**The columns.** The R₁₁ values are representative **maximum DC resistances at
-20 °C** for standard conductor sizes — the quantity IEC 60228:2004 actually
+**The columns.** The R₁₁ values are representative maximum DC resistances at
+20 °C for standard conductor sizes, the quantity IEC 60228:2004 actually
 specifies (its procedure measures DC resistance), used here only as a size
 fingerprint, not an AC or earth-return-inclusive value. The underground column
 is loosely calibrated to IEC 60364-5-52:2009 Table B.52 installation ampacity
 (70 °C conductor, single circuit, in-ground or in-air); the overhead column is
-an illustrative overhead rating, **not** an IEC 60364-5-52 value (that standard
+an illustrative overhead rating, not an IEC 60364-5-52 value (that standard
 covers LV installation ampacity, not an overhead-AAC catalog). The table as a
 whole is a heuristic default and is deliberately *not* tagged as an
 IEC-conformant result.
@@ -259,7 +307,7 @@ is skipped or matched to a smaller row.
 **Eligibility and tagging.** Existing ratings are never overwritten. The
 `thermal_min_confidence` keyword (default `:medium`) gates linecodes by their
 impedance classification (`distinct`: `:high`, `near_balanced`: `:medium`,
-others: `:low`); it does **not** measure ampacity confidence. Even a distinct
+others: `:low`); it does not measure ampacity confidence. Even a distinct
 matrix does not establish material, conductor size, or installation. Every
 written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 `:high`/`:medium`/`:low` tags appear only on manifest entries that record a
@@ -279,13 +327,12 @@ rating is required.
 
 **Power → current conversion (opt-in).** With
 `AugmentationRecipe(apply_power_to_current = true)`, any line or switch that
-carries an apparent-power limit `s_max` but **no** `i_max` gets an equivalent
+carries an apparent-power limit `s_max` but no `i_max` gets an equivalent
 per-conductor current limit `i_max = s_max / v_ref`, where `v_ref` is the
 resolved phase-to-ground reference voltage at the from-bus. Current is the
-preferred thermal representation for conductors (no voltage-reference ambiguity,
-no neutral degeneracy — see
-[current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits)); the
-conversion is exact only at `v_ref`. Transformers are never converted — their
+preferred thermal representation for conductors because it has no voltage-reference ambiguity and no neutral degeneracy (see
+[current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits)).
+The conversion is exact only at `v_ref`. Transformers are never converted; their
 kVA nameplate stays canonical. Each write is recorded in the manifest.
 
 ### Pass 3 — Generation
@@ -324,28 +371,32 @@ rating directly.
 
 `ibr` (inverter-based resource) elements carry a richer model than generators
 (an apparent-power nameplate `s_max`, a `topology`, a `prime_mover`, and an
-optional smart-IBR `control_profile`). This pass fills their **active and
-reactive dispatch box** from the nameplate, leaving the nameplate itself
+optional smart-IBR `control_profile`). This pass fills their active and
+reactive dispatch box from the nameplate, leaving the nameplate itself
 untouched. Controlled by the recipe's `apply_ibr` flag.
 
 **Active power.** If `p_max` is absent it is derived per phase — from `p_avail`
 (split in proportion to the per-phase `s_max` when those ratings are present,
 equally across phases otherwise) or, without `p_avail`, from the per-phase
-`s_max` ratings. When `p_min` is absent, `PV` gets `p_min = 0` (PV cannot absorb
-active power) and `BATTERY` gets `p_min = -p_max` (charge limit assumed equal to
-the discharge limit, `:heuristic`).
+`s_max` ratings. When `p_min` is absent, it depends on the `prime_mover`:
+
+| `prime_mover` | `p_min` written | Rule, confidence |
+|---|---|---|
+| `PV` | 0 (PV cannot absorb active power) | `PV_prime_mover_unidirectional`, `:standard` |
+| `BATTERY` | `-p_max` (charge limit assumed equal to the discharge limit) | `BATTERY_symmetric_charge`, `:heuristic` |
+| `GENERIC` | none; active power is bounded only by the apparent-power circle | — |
+| `STATCOM`, `DSTATCOM` | see [STATCOMs](@ref "STATCOMs and active power circulation") | — |
+
+Set `p_min` explicitly for an asymmetric converter or a state-of-charge
+window.
 
 **Reactive power.** If the IBR references a `control_profile` carrying a
 `power_factor` sub-object, `q_min`/`q_max` are *left absent* — the OPF enforces
 the exact PF coupling `Q = f(P)` as an equality constraint instead. Otherwise,
 for IBRs lacking explicit `q_min`/`q_max`, symmetric bounds are derived from
-`p_max` using the recipe's `ibr_default_pf` (EN 50549-1:2019 default
-cos φ = 0.90), exactly as for generators; a value other than 0.90 is recorded as
-`cos_phi_<pf>_P_based_ibr_default` with confidence `:heuristic`:
-
-```
-Q_max = P_max × tan(arccos(pf)),   Q_min = -Q_max
-```
+`p_max` with the [Pass 3](@ref "Pass 3 — Generation") rule, using the
+recipe's `ibr_default_pf` (default 0.90). A value other than 0.90 is recorded
+as `cos_phi_<pf>_P_based_ibr_default` with confidence `:heuristic`.
 
 STATCOMs and `dc_link_coupled` IBRs are bounded differently; see
 [STATCOMs and active power circulation](@ref "STATCOMs and active power circulation").
@@ -380,7 +431,7 @@ default_recipe
 Every operation on this page returns a [`TransformationManifest`](@ref): one
 [`TransformEntry`](@ref) per value written or deliberately skipped, each with
 the rule that produced it and a confidence tag, plus the Findings before and
-after. How to read the tags is explained in
+after. The guide explains how to read the tags in
 [Reading the manifest](@ref starting-point).
 
 ```@docs
@@ -409,31 +460,33 @@ end
 
 ## Adding generators (DER placement)
 
-`augment_case` does **not** create generation; without dispatchable generators
-the OPF is trivial (the slack imports everything). [`add_generators`](@ref)
-*places* dispatchable `generator` elements using the semantic and topological
-knowledge the library already computes — never randomly. It writes only `bus`,
-`terminal_map`, `configuration`, `p_min`, `p_max`, and `cost`; reactive bounds
-are left to `augment_case`'s generation pass
-([Why this sequence](@ref "Why this sequence")).
+`augment_case` does not create generation; without dispatchable generators
+the OPF is trivial, because the source imports everything.
+[`add_generators`](@ref) places dispatchable `generator` elements at buses
+chosen from the voltage-level and connectivity analyses, never at random. It
+writes only `bus`, `terminal_map`, `configuration`, `p_min`, `p_max` and
+`cost`; reactive bounds are left to `augment_case`'s generation pass
+([Order of the operations](@ref why-this-sequence)).
 
 Placement is controlled by a [`GeneratorRecipe`](@ref):
 
-- **`strategy`** — `:load_following` (one DER per load bus, phasing inherited
+- **`strategy`**: `:load_following` (one DER per load bus, phasing inherited
   from the load), `:hosting_capacity` (DERs sized to a fraction of the feeding
   transformer's `s_rating`), or `:topology_targeted` (`topology_mode = :leaves`
-  for embedded generation at feeder ends, or `:near_source` for bulk injection).
-  Which to choose is a research-design question; see
-  [Choosing a placement strategy](@ref "Choosing a placement strategy").
-- **filters** — `voltage_levels` (e.g. `[:LV]`), `min_local_load_va`, and
-  `skip_source_buses` compose over any strategy.
-- **sizing** — `size_basis` (`:fraction_of_local_load`,
-  `:fraction_of_transformer_rating`, `:fraction_of_downstream_load`,
-  `:fixed_tiers`) with `der_p_fraction`; `:fixed_tiers` reads absolute sizes in
-  **W** from `fixed_tier_w`.
-- **cost** — `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
-  `:uniform`); pricing DERs below the slack makes dispatch non-trivial — the
-  solver uses local generation until a voltage or thermal constraint binds.
+  for embedded generation at feeder ends, or `:near_source` for bulk
+  injection). The guide's
+  [Choosing a placement strategy](@ref "Choosing a placement strategy") maps
+  strategies to research questions.
+- **Filters**: `voltage_levels` (for example `[:LV]`), `min_local_load_va` and
+  `skip_source_buses` apply to any strategy.
+- **Sizing**: `size_basis` (`:fraction_of_local_load`,
+  `:fraction_of_transformer_rating`, `:fraction_of_downstream_load`) multiplies
+  a network quantity by `der_p_fraction`; `:fixed_tiers` reads absolute sizes
+  in W from `fixed_tier_w`.
+- **Cost**: `cost_basis` (`:cheaper_than_slack`, `:tiered_by_level`,
+  `:uniform`). Pricing DERs below the slack makes the dispatch non-trivial:
+  the solver uses local generation until a voltage or thermal constraint
+  binds.
 
 Every generator field written is recorded as a `TransformEntry` with rule
 `DER_PLACEMENT/<strategy>` and confidence `:synthetic` (a design choice, not a
@@ -450,38 +503,35 @@ default_generator_recipe
 
 [`add_ibrs`](@ref) is the inverter-interfaced counterpart to
 [`add_generators`](@ref). Where a `generator` is a thin active-power object, an
-`ibr` carries a richer model — an apparent-power nameplate `s_max`, a
-`topology` (`FOUR_LEG` / `THREE_LEG` / `SINGLE_PHASE`), a `prime_mover`, and an
-apparent-power circle `P² + Q² ≤ s_max²` in the OPF. Use it when the benchmark
+`ibr` carries an apparent-power nameplate `s_max`, a `topology`
+(`FOUR_LEG` / `THREE_LEG` / `SINGLE_PHASE`) and a `prime_mover`, and the OPF
+limits it by the apparent-power circle `P² + Q² ≤ s_max²`. Use it when the benchmark
 should model PV/storage converters with explicit VA headroom rather than plain
 dispatchable generation.
 
-The division of labor mirrors generators: **placement places, augment
-bounds.** `add_ibrs` writes only the nameplate — `bus`, `terminal_map`,
-`topology`, `prime_mover`, `s_max`, `p_avail`, `cost` — and
+The division of labor mirrors generators: placement writes the nameplate,
+and augmentation writes the bounds. `add_ibrs` writes only `bus`,
+`terminal_map`, `topology`, `prime_mover`, `s_max`, `p_avail` and `cost`.
 [Pass 4](@ref pass-4-IBR-dispatch-bounds) of `augment_case` then derives the
-`p_max`/`p_min`/`q_min`/`q_max` dispatch box from that nameplate, so the
-intended order is `add_ibrs → augment_case`.
+`p_max`/`p_min`/`q_min`/`q_max` dispatch box from that nameplate.
 
 Placement is controlled by an [`IBRRecipe`](@ref). The strategy, filter and
 cost fields mean the same as in [`GeneratorRecipe`](@ref), with these
 IBR-specific additions:
 
-- **`prime_mover`** — default `:PV`; one of `:PV`, `:BATTERY`, `:GENERIC`,
-  `:STATCOM`, `:DSTATCOM` (other values are an `ArgumentError`). In the augment
-  pass `PV` gets `p_min = 0`, `BATTERY` `p_min = -p_max`, and
-  `STATCOM`/`DSTATCOM` the reactive-only treatment.
-- **`inverter_topology`** — `:infer` (`FOUR_LEG` when the host load has a neutral
-  terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG` / `:THREE_LEG` /
-  `:SINGLE_PHASE`.
-- **sizing targets `s_max`**, not `p_max`: `size_basis` selects *how* the
-  nameplate is derived. The `:fraction_of_*` bases (`:fraction_of_local_load`,
-  `:fraction_of_transformer_rating`, `:fraction_of_downstream_load`) multiply a
-  network quantity by `s_fraction`; `:fixed_tiers` instead reads an **absolute
-  nameplate in VA** from the `fixed_tier_va` dict (per voltage-level family,
-  default `Dict(:LV => 30_000.0, :MV => 1_000_000.0)`). `s_to_p_ratio` then sets
-  `p_avail = s_to_p_ratio × s_max` (1.0 = unity-rated PV; below 1.0 leaves
-  reactive headroom at full irradiance).
+- **`prime_mover`**: the converter technology, default `:PV`; one of `:PV`,
+  `:BATTERY`, `:GENERIC`, `:STATCOM`, `:DSTATCOM`. Other values are an
+  `ArgumentError`. Sizing does not depend on it; the dispatch box that
+  [Pass 4](@ref pass-4-IBR-dispatch-bounds) derives does.
+- **`inverter_topology`**: `:infer` (`FOUR_LEG` when the host load has a
+  neutral terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG`,
+  `:THREE_LEG` or `:SINGLE_PHASE`.
+- **Sizing targets `s_max`**, not `p_max`. The `:fraction_of_*` bases multiply
+  a network quantity by `s_fraction`; `:fixed_tiers` reads an absolute
+  nameplate in VA from `fixed_tier_va`, per voltage-level family (default
+  `Dict(:LV => 30_000.0, :MV => 1_000_000.0)`). `s_to_p_ratio` then sets
+  `p_avail = s_to_p_ratio × s_max`: 1.0 is unity-rated PV, and a value below
+  1.0 leaves reactive headroom at full irradiance.
 
 Every field written is recorded as a `:synthetic` `TransformEntry` with rule
 `IBR_PLACEMENT/<strategy>`, and the run emits
@@ -489,56 +539,28 @@ Every field written is recorded as a `:synthetic` `TransformEntry` with rule
 manifest's `findings_after`.
 
 !!! tip "Sizing in absolute kVA, and placing at zero-load buses"
-    The default `:fraction_of_local_load` basis scales the fleet to a feeder,
-    but it has two awkward edges:
+    A `:fraction_of_local_load` size is zero at a bus without load, and
+    `min_local_load_va` skips a low-load bus entirely. To place a fixed
+    nameplate regardless of load, use `size_basis = :fixed_tiers`; for
+    example `IBRRecipe(size_basis = :fixed_tiers, fixed_tier_va = Dict(:LV => 50_000.0))`
+    places 50 kVA at every candidate LV bus. To choose candidates from the
+    graph rather than from where demand sits, combine it with
+    `strategy = :topology_targeted`.
 
-    - **You want to think in kVA, not "× local load."** Use
-      `size_basis = :fixed_tiers` and set the absolute nameplate directly:
-      `IBRRecipe(strategy = :load_following, size_basis = :fixed_tiers,
-      fixed_tier_va = Dict(:LV => 50_000.0))` places a 50 kVA unit on every LV
-      load bus regardless of that bus's load. (The generator analogue is
-      `GeneratorRecipe(size_basis = :fixed_tiers, fixed_tier_w = Dict(:LV => …))`,
-      in **W**.)
-    - **The bus has no local load but you still want a DER there.** A
-      `:fraction_of_local_load` size is *zero* at a zero-load bus, and
-      `min_local_load_va` will skip a low-load bus entirely. Size with
-      `:fixed_tiers` (absolute, so load-independent), and/or choose candidates by
-      *topology* rather than by load —
-      `strategy = :topology_targeted, topology_mode = :leaves` (feeder ends) or
-      `:near_source` — which place at buses selected from the graph, not from
-      where demand happens to sit.
+!!! note "Which object for which DER technology"
+    A PV system, a battery or any other converter-interfaced DER is an `ibr`
+    with the matching `prime_mover`; a synchronous or simple dispatchable
+    unit is a `generator`. An EV charger is demand, so it is a `load`,
+    optionally time-varying through a charging profile (see the
+    [time-series tutorial](tutorial_timeseries.md)). Model it as an `ibr`
+    with `prime_mover = "BATTERY"` only in a vehicle-to-grid study where it
+    injects; `EV` is not a `prime_mover` value.
 
-!!! note "Modeling PV, batteries, EVs, and other DER technologies"
-    Two fields are orthogonal and easy to conflate:
-
-    - **`strategy`** decides *where and how many* DERs are placed
-      (`:load_following` = one per load bus, `:topology_targeted`,
-      `:hosting_capacity`).
-    - **`prime_mover`** decides *what technology* the converter is (`:PV`,
-      `:BATTERY`, `:GENERIC`, `:STATCOM`).
-
-    Mapping technologies onto objects: **PV, battery, or any converter-interfaced
-    DER → an `ibr`** with the matching `prime_mover`; a **synchronous / simple
-    dispatchable unit → a `generator`**. An **EV charger is demand, so it is a
-    `load`** (optionally time-varying via a charging profile — see the
-    [time-series tutorial](tutorial_timeseries.md)); model it as an `ibr` with
-    `prime_mover = "BATTERY"` only for a vehicle-to-grid (V2G) study where it
-    *injects*. `EV` is therefore not a `prime_mover` value.
-
-    `add_ibrs` accepts only the data-model values (`:PV`, `:BATTERY`,
-    `:GENERIC`, `:STATCOM`, `:DSTATCOM`); anything else is an `ArgumentError`.
-    Sizing does not depend on `prime_mover`. When `p_min` is absent, the augment
-    pass writes `p_min = 0` for `PV` and `p_min = -p_max` for `BATTERY` (rule
-    `BATTERY_symmetric_charge`, `:heuristic`: the charge limit is assumed equal
-    to the discharge limit). `GENERIC` gets no `p_min`, so its active power is
-    bounded only by the apparent-power circle; set `p_min` explicitly for an
-    asymmetric converter or a state-of-charge window.
-
-!!! note "I/O converter support"
+!!! note "Export of placed IBRs"
     `solve_opf` dispatches placed IBRs once `augment_case` has filled their
-    P/Q box — the OPF engine fully models IBRs (apparent-power circle,
-    topology-dependent voltage reference, constant-PF coupling). PowerIO can
-    import IBR/control data where the source carries it. `to_pmd` and `to_dss`
+    P/Q box; the OPF models the apparent-power circle, the topology-dependent
+    voltage reference and constant-power-factor coupling. PowerIO can import
+    IBR and control data where the source carries it. `to_pmd` and `to_dss`
     do not export IBRs.
 
 ```@docs
@@ -553,10 +575,10 @@ default_ibr_recipe
 at a named bus as an IBR with `prime_mover = "STATCOM"`. Its dispatch box is left
 to `augment_case`, which fills it according to the `dc_link_coupled` flag:
 
-- **reactive-only** (default) — per-phase active power is clamped to zero
+- **Reactive only** (default): per-phase active power is clamped to zero
   (`p_min = p_max = 0`); the full per-phase rating becomes symmetric reactive
   capability (`q_max = s_max`, `q_min = -s_max`).
-- **active power circulation** (`dc_link_coupled = true`) — per-phase active power
+- **Active power circulation** (`dc_link_coupled = true`): per-phase active power
   is opened to `±s_max` and the net DC-side power is bounded by
   `p_dc_min … p_dc_max`, defaulted to `0 … 0` for a STATCOM. The OPF then enforces
   `∑ₖ Pₖ ∈ [p_dc_min, p_dc_max]`, letting the converter move active power between
@@ -584,24 +606,27 @@ placement, availability, control and reduction comparisons.
 ## [Scenario edits](@id scenario-edits-reference)
 
 [`apply_scenario`](@ref) and [`preview_scenario`](@ref) take one edit or a
-vector of edits; [`CaseScenario`](@ref) takes them as `edits`. The guide's
-[Scenario edits](@ref scenario-edits) section explains when to use each one.
+vector of edits; [`CaseScenario`](@ref) takes them as `edits`.
+[Scenario edits](@ref scenario-edits) explains when to use each one.
 The edits name components the way the placement recipes do (`bus_ids`,
 `line_ids`, and `phase_by_line` like `phase_by_bus`).
 
-| Edit | Selects with | Default | A named component that is not eligible | A rule-selected component that is not eligible | Main keywords |
-|---|---|---|---|---|---|
-| [`SourceVoltageEdit`](@ref) | `source_ids`, or the keys of a `v_magnitude` Dict | `:all` | error, listing every such id | skipped, `I.SCENARIO.EXCLUDED` | `mode` (`:scale`/`:target`), `factor`, `v_magnitude`, `compound` |
-| [`LoadLawEdit`](@ref) | `load_ids` | `:all` | error | skipped | `law` or `preset`, `alpha`, `beta`, `gamma_p`, `gamma_q`, `reference`, `v_ref`, `reanchor` |
-| [`DeltaLoadEdit`](@ref) | `load_ids` | required | error | skipped | `allocation` (`:sequence_match`/`:equal`/`:weights`), `sequence`, `law_policy` |
-| [`GroundingEdit`](@ref) | `bus_ids`, or `template` (`:load_buses`, `:leaf_buses`, `:transformer_secondaries`) with `every` | required | error | skipped (`thinned` when `every` skips it) | `impedance` (Ω or `:ideal`), `policy` (`:add`/`:replace`/`:skip_if_grounded`) |
-| [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | error | skipped | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`), `seed` |
+| Edit | Selects with | Default selection | Main keywords |
+|---|---|---|---|
+| [`SourceVoltageEdit`](@ref) | `source_ids`, or the keys of a `v_magnitude` Dict | `:all` | `mode` (`:scale`/`:target`), `factor`, `v_magnitude`, `compound` |
+| [`LoadLawEdit`](@ref) | `load_ids` | `:all` | `law` or `preset`, `alpha`, `beta`, `gamma_p`, `gamma_q`, `reference`, `v_ref`, `reanchor` |
+| [`DeltaLoadEdit`](@ref) | `load_ids` | required | `allocation` (`:sequence_match`/`:equal`/`:weights`), `sequence`, `law_policy` |
+| [`GroundingEdit`](@ref) | `bus_ids`, or `template` (`:load_buses`, `:leaf_buses`, `:transformer_secondaries`) with `every` | required | `impedance` (Ω or `:ideal`), `policy` (`:add`/`:replace`/`:skip_if_grounded`) |
+| [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`), `seed` |
 
-Edits that reconnect equipment or add earth paths have no default selection,
-so changing every component must be asked for (`:all` or a template). A rule
-that selects nothing raises `W.SCENARIO.EMPTY_SELECTION`. The reason codes of
-skipped and refused components, with remedies, are in the
-[Finding reference](@ref "SCENARIO — scenario edits").
+Every edit treats an ineligible component the same way. A component named
+explicitly is an error, and the message lists every such id. A component
+reached through a rule is skipped and reported as `I.SCENARIO.EXCLUDED`; a
+`GroundingEdit` reports a bus that `every` leaves out as `thinned`. Edits that
+reconnect equipment or add earth paths have no default selection, so changing
+every component must be asked for (`:all` or a template). A rule that selects
+nothing raises `W.SCENARIO.EMPTY_SELECTION`. The reason codes, with remedies,
+are in the [Finding reference](@ref "SCENARIO — scenario edits").
 
 The manifest of a scenario records each edit's parameters, its
 `edit_selections` (selected ids, the range of its rows in `entries`, how many
