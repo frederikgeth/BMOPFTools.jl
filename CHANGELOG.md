@@ -162,7 +162,12 @@ Initial General release candidate. Registration has not yet been requested.
   under model keys (`:ibr_volt_var_hinge`, `:ibr_q_volt_var_hinge`,
   `:ibr_p_volt_watt_hinge`, `:ibr_p_volt_watt_hinge_epigraph`,
   `:dc_converter_droop_hinge`). The tutorial "One curve, four encodings" gains
-  the exact encoding as a fifth panel.
+  the exact encoding as a fifth panel. DC converter droop under this encoding
+  is tested on POUNCE against the saturated droop line, at both knots, on the
+  slope and in both saturations. The solver guide reports the encoding's cost
+  from a 150-snapshot ENWL benchmark (about 25 times slower than softplus on
+  Ipopt, objective within 0.05 %) and notes that near a knot the law holds
+  only to about the square root of `tol`.
 - DC converter droop without a deadband no longer lists the set point as a
   breakpoint: the line through it is straight, and the extra knot left a
   rounding-sized hinge there.

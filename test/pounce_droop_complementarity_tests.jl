@@ -1,11 +1,13 @@
-# droop_encoding = :complementarity on POUNCE: the exact Volt-var / Volt-watt
-# law, solved through POUNCE's native MOI.Complements support.
+# droop_encoding = :complementarity on POUNCE: the exact Volt-var, Volt-watt
+# and DC droop laws, solved through POUNCE's native MOI.Complements support.
 #
 # Included from pounce_engine_tests.jl. Expected values are the AS/NZS 4777.2
-# curves evaluated here with exact kinks: a single inverter at a stiff source
-# sees exactly the source voltage, so its Q (or its Volt-watt cap) is the
-# kinked curve at that voltage. The smooth encodings differ from it near each
-# knot by more than the tolerance below, so these checks tell them apart.
+# curves and the saturated DC droop line, evaluated here with exact kinks. A
+# single inverter at a stiff source sees exactly the source voltage, so its Q
+# (or its Volt-watt cap) is the kinked curve at that voltage; a droop converter
+# on a DC bus held by another converter sees exactly that bus voltage. The
+# smooth encodings differ from these near each knot by more than the
+# tolerances below, so these checks tell them apart.
 
 # A stiff single-bus case: source at `voltage`, one 6 kVA PV unit behind it.
 function _pounce_droop_net(; voltage, topology="SINGLE_PHASE", vv=true, vw=true)
@@ -41,6 +43,37 @@ _pounce_vw(U) = 6000 * (1 - 0.8/7 * (_pounce_relu(U - 253) - _pounce_relu(U - 26
 # 1e-3 var keeps a margin of 20.
 const POUNCE_DROOP_ATOL_VA = 1e-3
 const POUNCE_DROOP_OPTIONS = ("tol" => 1e-10,)
+
+# DC converter droop. vM holds the DC bus at `v_master`; vD runs droop around
+# 800 V at 0.001 V/W from p_ref = 3 kW, saturating at ±8 kW (its s_max). Both
+# converters are lossless and hold Q at zero, so vD's power is the saturated
+# law at `v_master`: knots at 789 V (−8 kW) and 805 V (+8 kW).
+function _pounce_dc_droop_net(v_master)
+    parse_bmopf("""
+    {"bus":{
+        "f1":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"]},
+        "f2":{"terminal_names":["a","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{
+        "s1":{"bus":"f1","terminal_map":["a","n"],"v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0]},
+        "s2":{"bus":"f2","terminal_map":["a","n"],"v_magnitude":[230.0,0.0],"v_angle":[0.0,0.0]}},
+     "ibr":{
+        "vM":{"bus":"f1","terminal_map":["a","n"],"topology":"SINGLE_PHASE","prime_mover":"GENERIC",
+              "s_max":[20000.0],"q_min":[0.0],"q_max":[0.0],
+              "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"V","dc_v_set":$(v_master)},
+        "vD":{"bus":"f2","terminal_map":["a","n"],"topology":"SINGLE_PHASE","prime_mover":"GENERIC",
+              "s_max":[8000.0],"q_min":[0.0],"q_max":[0.0],
+              "dc_bus":"dcA","dc_terminal_map":["p","m"],"dc_control":"droop",
+              "dc_v_set":800.0,"dc_droop":0.001,"dc_p_ref":3000.0}},
+     "dc_bus":{"dcA":{"terminal_names":["p","m"],"pole":{"p":"POSITIVE","m":"METALLIC_RETURN"},
+                      "v_dc_min":[600.0,0.0],"v_dc_max":[1000.0,0.0]}},
+     "dc_grounding":{"g":{"dc_bus":"dcA","terminal":"m","r":0.0}}}
+    """; from_string=true)
+end
+_pounce_dc_law(U) = clamp(3000 + (U - 800) / 0.001, -8000.0, 8000.0)
+
+# The same 1e-9 complementarity in the knot scale (805 V) on a 1000 W/V slope
+# is 8e-4 W; 1e-2 W keeps a margin of 12.
+const POUNCE_DC_DROOP_ATOL_W = 1e-2
 
 @testset "POUNCE: exact droop via complementarity (PSK-000013)" begin
     @testset "Volt-var in the power flow lands on the kinked curve" begin
@@ -92,6 +125,28 @@ const POUNCE_DROOP_OPTIONS = ("tol" => 1e-10,)
             modeled = result["modeled_volt_watt"]["pv"]["1"]
             @test modeled["mode"] == "complementarity"
             @test BMOPFTools._modeled_volt_watt_cap(modeled, voltage) ≈ _pounce_vw(voltage) rtol=RTOL_IDENTITY
+        end
+    end
+
+    @testset "DC converter droop in the power flow lands on the saturated law" begin
+        # Saturated below the low knot, exactly at each knot (a biactive
+        # pair), on the slope, and saturated above the high knot.
+        for v_master in (780.0, 789.0, 795.0, 800.0, 802.0, 805.0, 810.0),
+            per_unit in (false, true)
+            result = solve_pf(_pounce_dc_droop_net(v_master); per_unit,
+                              droop_encoding=:complementarity,
+                              optimizer=Pounce.Optimizer, verbose=false,
+                              solver_options=POUNCE_DROOP_OPTIONS)
+            @test result["termination_status"] == "LOCALLY_SOLVED"
+            @test result["ibr"]["vD"]["a"]["pg"] ≈ _pounce_dc_law(v_master) atol=POUNCE_DC_DROOP_ATOL_W
+            row = result["droop_law_residual"]["vD"]["dc"]
+            @test row["port_voltage_V"] ≈ v_master rtol=RTOL_IDENTITY
+            @test row["law_p_W"] ≈ _pounce_dc_law(v_master) atol=POUNCE_DC_DROOP_ATOL_W
+            @test abs(row["deviation_W"]) <= POUNCE_DC_DROOP_ATOL_W
+            block = result["complementarity"]
+            @test block["n_pairs"] == 2
+            @test block["solver_certificate"]["certificate"] == "S"
+            @test block["n_biactive"] == (v_master in (789.0, 805.0) ? 1 : 0)
         end
     end
 

@@ -338,7 +338,10 @@ that would make them, so the engine refuses the encoding on them with an
 `volt_var_watt_eps` is ignored.
 
 The point a solver returns satisfies each law to the solver's complementarity
-tolerance, not to a smoothing error. `result["droop_law_residual"]` recomputes
+tolerance, not to a smoothing error. Near a knot that is looser than it sounds:
+a solver that accepts a pair when ``t\,(t - z) \le`` `tol` leaves each side
+of the pair accurate to about ``\sqrt{\texttt{tol}}`` (see
+[POUNCE: an Ipopt-compatible interior-point solver](@ref) for the measured effect and cost). `result["droop_law_residual"]` recomputes
 each law at the returned point, from the curve as declared, whatever status
 the solver reported: rows have the same fields as `droop_relaxation`
 (`deviation_var` for Volt-var, `excess_W` for a Volt-watt cap, `deviation_W`
