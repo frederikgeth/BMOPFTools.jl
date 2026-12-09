@@ -255,6 +255,7 @@ makedocs(
             "Developer guide" => [
                 "Contributing & workflow" => "dev/contributing.md",
                 "Style guide" => "dev/style_guide.md",
+                "Writing guide" => "dev/writing_guide.md",
                 "Versioning & the data model" => "dev/versioning.md",
                 "OPF engine: design & runtime contracts" => "dev/opf_engine.md",
                 "Profiling pipeline" => "dev/profiling.md",
