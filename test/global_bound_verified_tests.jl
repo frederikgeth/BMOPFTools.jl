@@ -54,8 +54,13 @@ _gbv(m; kw...) = (s = _GBV._qcqp_snapshot(m);
     _gbv_solve!(m)
     r = _gbv(m)
     @test _gbv_tight(r.lower_bound, 1.0)
-    # Zero multipliers: the unconstrained minimum of the objective, 0 (by hand).
-    @test _gbv_tight(_gbv(m; multipliers=:zero).lower_bound, 0.0)
+    # Zero multipliers: the Lagrangian part is the unconstrained minimum of
+    # the objective, 0 (by hand); the objective's minimum over the box
+    # [−10, 1], 1 at x = 1, is larger and is returned (exact here).
+    z = _gbv(m; multipliers=:zero)
+    @test _gbv_tight(z.terms["lagrangian_bound"], 0.0)
+    @test z.lower_bound == 1.0
+    @test z.diagnostics["bound_source"] == "objective_box"
 
     # Dependent equalities: x − y = 0, x + y = 1, 2x = 1; optimum of x + y is 1.
     m = Model()
@@ -73,6 +78,110 @@ end
 
 _gbv_at(m, x; kw...) = (s = _gb_snap_at(m, x);
     _GBV._qcqp_verified_lower_bound(s; box=_GBV._qcqp_box(s; exact=true), kw...))
+
+
+@testset "Global bound verified: exact semidefinite minimum with zero pivots" begin
+    # _exact_psd_min(A, g) = min_w gᵀw + ½wᵀAw = −½gᵀA⁺g when A ⪰ 0 and
+    # g ∈ range(A), else nothing. Closed forms: A = [2 −2; −2 2] = 4uuᵀ with
+    # u = (1, −1)/√2, so A⁺ = uuᵀ/4; g = (2, −2) gives −½·(g·u)²/4 = −1, and
+    # g = (0, 1) has a component on the null space (1, 1).
+    Q = Rational{BigInt}
+    qm(a) = Matrix{Q}(a)
+    qv(v) = Vector{Q}(v)
+    @test _GBV._exact_psd_min(qm([2 -2; -2 2]), qv([2, -2])) == Q(-1)
+    @test _GBV._exact_psd_min(qm([2 -2; -2 2]), qv([0, 1])) === nothing
+    # A zero pivot first, then a positive one: −½·4²/2 = −4.
+    @test _GBV._exact_psd_min(qm([0 0; 0 2]), qv([0, 4])) == Q(-4)
+    @test _GBV._exact_psd_min(qm([0 0; 0 2]), qv([1, 4])) === nothing
+    # The zero matrix with g = 0: the minimum 0.
+    @test _GBV._exact_psd_min(zeros(Q, 2, 2), zeros(Q, 2)) == Q(0)
+    # Indefinite: a negative pivot, and a zero pivot with a nonzero column.
+    @test _GBV._exact_psd_min(qm([1 0; 0 -1]), qv([0, 0])) === nothing
+    @test _GBV._exact_psd_min(qm([0 1; 1 0]), qv([0, 0])) === nothing
+    # Positive definite: the Newton step, −½gᵀA⁻¹g with A = [2 1; 1 2],
+    # g = (1, 1): A⁻¹g = (1, 1)/3, so −1/3.
+    @test _GBV._exact_psd_min(qm([2 1; 1 2]), qv([1, 1])) == Q(-1, 3)
+end
+
+@testset "Global bound verified: benign unboxed blocks" begin
+    # min x² over free x: the block [2] is positive definite; optimum 0.
+    m = Model()
+    @variable(m, x, start = 1.0)
+    @objective(m, Min, x^2)
+    _gbv_solve!(m)
+    r = _gbv(m)
+    @test r.status == :bounded
+    @test _gbv_tight(r.terms["lagrangian_bound"], 0.0)
+    @test _gbv_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["unboxed_blocks"] == 1
+    @test r.diagnostics["unboxed_nonbasic_accepted"] == ["x"]
+
+    # Singular and semidefinite, with g in the range: min (x − y)² over free
+    # x, y anchored at (1, 0). g = (2, −2), M = [2 −2; −2 2], so the bound is
+    # 1 − ½gᵀM⁺g = 1 − 1 = 0, the optimum (closed form). The cross term with
+    # free factors leaves no box bound. The estimate refuses this block.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @objective(m, Min, (x - y)^2)
+    r = _gbv_at(m, [1.0, 0.0]; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test _gbv_tight(r.lower_bound, 0.0)
+    # The same anchor with a term on the null space, min (x − y)² + x, which
+    # is unbounded below along x = y → −∞: g = (3, −2) is not in the range.
+    @objective(m, Min, (x - y)^2 + x)
+    r = _gbv_at(m, [1.0, 0.0]; multipliers=:zero)
+    @test r.status == :indeterminate
+    @test sort(r.diagnostics["unboxed_nonbasic"]) == ["x", "y"]
+
+    # Free coordinates in an affine row: x + y = 1, min x² + y², optimum ½ at
+    # (½, ½). Exact elimination leaves one free coordinate with curvature 4.
+    # The objective's box bound (each square at least 0) is 0 and loses.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x + y == 1)
+    @objective(m, Min, x^2 + y^2)
+    _gbv_solve!(m)
+    r = _gbv(m)
+    @test r.status == :bounded
+    @test r.terms["objective_box_bound"] == 0.0
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test _gbv_tight(r.lower_bound, 0.5)
+
+    # Mixed block (x free, −1 ≤ y ≤ 1): f = x² + 2xy + 2y² + x, optimum −½
+    # at (−1, ½) inside the box; the estimate agrees (global_bound_tests.jl).
+    m = Model()
+    @variable(m, x)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, x^2 + 2x * y + 2y^2 + x)
+    _gbv_solve!(m)
+    @test _gbv_tight(_gbv(m; multipliers=:zero).lower_bound, -0.5)
+
+    # Genuinely unbounded: min x (zero curvature, g ∉ range) and min −x².
+    for obj in (:linear, :concave)
+        m = Model()
+        @variable(m, x)
+        obj === :linear ? @objective(m, Min, x) : @objective(m, Min, -x^2)
+        r = _gbv_at(m, [0.0]; multipliers=:zero)
+        @test r.status == :indeterminate
+        @test r.diagnostics["unboxed_nonbasic"] == ["x"]
+    end
+    # The review's unbounded case: x + y = 0 and xy ≤ 0 leave min x
+    # unbounded below; the proof must fail.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x + y == 0)
+    @constraint(m, x * y <= 0)
+    @objective(m, Min, x)
+    set_start_value(x, 0.0); set_start_value(y, 0.0)
+    _gbv_solve!(m)
+    r = _gbv(m)
+    @test r.status == :indeterminate
+    @test !isempty(r.diagnostics["unboxed_nonbasic"])
+end
 
 @testset "Global bound verified: decoupled blocks keep their own radius" begin
     # The two-block model of test/global_bound_tests.jl (optimum −9). The
@@ -198,8 +307,11 @@ end
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, max_variables=1)
     @test b.status == :indeterminate
     @test "W.GLOBAL.VERIFIED_TOO_LARGE" in codes(b)
+    # No curvature proof: the Lagrangian bound refuses, the exact box bound is
+    # returned with the warning.
     b = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified, shift_attempts=0)
-    @test b.status == :indeterminate
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
     @test "W.GLOBAL.CURVATURE_UNVERIFIED" in codes(b)
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx; method=:exact)
 end
@@ -442,7 +554,8 @@ end
     @test Rational{BigInt}(r.lower_bound) <= Rational{BigInt}(2)^53 + 1
     # A non-finite candidate coordinate used to throw from the rational
     # conversion; it is an unusable candidate.
-    r = _gbv_at(m, [NaN])
+    s = _gb_snap_at(m, [NaN])
+    r = _GBV._qcqp_verified_lagrangian_bound(s; box=_GBV._qcqp_box(s; exact=true))
     @test r.status == :indeterminate
     @test r.diagnostics["nonfinite_candidate"] == 1
 end
@@ -470,7 +583,7 @@ end
     end
     # Beyond the row budget the verified path refuses before allocating.
     snap = rows_model(1024)
-    r = _GBV._qcqp_verified_lower_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
+    r = _GBV._qcqp_verified_lagrangian_bound(snap; box=_GBV._qcqp_box(snap; exact=true))
     @test r.status == :indeterminate && r.diagnostics["verified_too_large"]
 end
 

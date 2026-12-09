@@ -122,8 +122,12 @@ explains the distinction between the exact minimum and the number returned.
 
 ## 4. Where the radius comes from
 
-The bound needs a finite box for every coordinate the elimination leaves free,
-derived only from the stored constraints:
+The bound pays for negative curvature with a finite box on the coordinates
+the elimination leaves free. A coordinate without one is accepted only when
+its block of the reduced Hessian needs no radius (positive semidefinite, with
+the reduced gradient in its range; see the
+[tech note, Section 5](@ref global-bound-method)). The box is derived only
+from the stored constraints:
 
 ```@example gbound
 (coverage = b.diagnostics["box_coverage"], radius = b.diagnostics["radius"])
