@@ -153,6 +153,163 @@ first to bind, so choose it from the question the benchmark should probe:
 | Voltage rise, embedded-generation hosting capacity | `:topology_targeted` with `topology_mode = :leaves` | Voltage rise at feeder ends, far from the source |
 | Bulk reverse power flow, upstream thermal limits | `:topology_targeted` with `topology_mode = :near_source`, or `:hosting_capacity` | Transformer and head-of-feeder loading |
 
+The figure below runs each strategy on a small teaching feeder,
+`test/data/placement_feeder/feeder.json`: a 250 kVA, 10 kV / 400 V
+substation, a trunk of five sections (`t1` to `t5`) and four laterals. Nine
+buses carry a load. Buses `t4` and `c1` carry none, and no strategy places a
+unit there, because placement is restricted to load buses. The example
+asserts each placed bus set, so a change in placement breaks the docs build.
+
+```@setup placement
+# Draws the feeder as a schematic SVG: the voltage source on the left, the
+# longest branch on the top row, each lateral on a row of its own, and every
+# placed ibr as a circle whose area is proportional to its total s_max.
+struct PlacementFigure
+    svg::String
+end
+Base.show(io::IO, ::MIME"image/svg+xml", f::PlacementFigure) = print(io, f.svg)
+
+function feeder_tree(net)
+    edges = [(l["bus_from"], l["bus_to"], :line) for l in values(net["line"])]
+    for group in values(net["transformer"]), t in values(group)
+        push!(edges, (t["bus_from"], t["bus_to"], :transformer))
+    end
+    adjacent = Dict{String,Vector{String}}()
+    for (a, b, _) in edges
+        push!(get!(adjacent, a, String[]), b)
+        push!(get!(adjacent, b, String[]), a)
+    end
+    root = first(values(net["voltage_source"]))["bus"]
+    children = Dict{String,Vector{String}}()
+    seen = Set([root])
+    queue = [root]
+    while !isempty(queue)
+        b = popfirst!(queue)
+        children[b] = [c for c in sort(adjacent[b]) if !(c in seen)]
+        union!(seen, children[b])
+        append!(queue, children[b])
+    end
+    height(b) = 1 + maximum(height.(children[b]); init = 0)
+    # Depth-first: the deepest child continues its parent's row; every other
+    # subtree starts a new row below.
+    pos = Dict{String,Tuple{Int,Int}}()
+    row = Ref(0)
+    function place(b, depth)
+        pos[b] = (depth, row[])
+        kids = sort(children[b]; by = c -> (-height(c), c))
+        isempty(kids) && (row[] += 1)
+        foreach(c -> place(c, depth + 1), kids)
+    end
+    place(root, 0)
+    return edges, pos
+end
+
+function placement_figure(net, panels)
+    edges, pos = feeder_tree(net)
+    load_buses = Set(l["bus"] for l in values(net["load"]))
+    dx, dy, pw, ph = 46, 28, 350, 205
+    s_largest = maximum(sum(i["s_max"]) for (_, ibrs) in panels for i in values(ibrs))
+    radius(s) = 22 * sqrt(s / s_largest)
+    out = IOBuffer()
+    width, height = 2pw + 20, 2ph + 60
+    print(out, """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width $height" width="100%" style="max-width:$(width)px" font-family="sans-serif" role="img">
+    <title>Where each DER placement strategy puts ibr units on one feeder</title>
+    <desc>Four copies of the same radial feeder. Circles mark placed units; circle area is proportional to nameplate apparent power.</desc>
+    <rect width="$width" height="$height" fill="#ffffff"/>
+    """)
+    for (k, (label, ibrs)) in enumerate(panels)
+        ox, oy = 10 + ((k - 1) % 2) * pw, 10 + ((k - 1) ÷ 2) * ph
+        xy(b) = (ox + 22 + dx * pos[b][1], oy + 58 + dy * pos[b][2])
+        total = sum(sum(i["s_max"]) for i in values(ibrs)) / 1000
+        print(out, """<rect x="$(ox + 2)" y="$(oy + 2)" width="$(pw - 4)" height="$(ph - 4)" rx="6" fill="none" stroke="#d0d4da"/>
+        <text x="$(ox + 12)" y="$(oy + 20)" font-size="13" font-weight="bold" fill="#1f2328">$label</text>
+        <text x="$(ox + 12)" y="$(oy + 35)" font-size="11" fill="#57606a">$(length(ibrs)) units, $(round(total; digits = 1)) kVA in total</text>
+        """)
+        for (a, b, kind) in edges
+            (xa, ya), (xb, yb) = xy(a), xy(b)
+            print(out, """<polyline points="$xa,$ya $xa,$yb $xb,$yb" fill="none" stroke="#8c959f" stroke-width="1.5"/>""")
+            if kind == :transformer
+                xm = (xa + xb) / 2
+                print(out, """<circle cx="$(xm - 4)" cy="$ya" r="6" fill="#ffffff" stroke="#57606a"/><circle cx="$(xm + 4)" cy="$ya" r="6" fill="none" stroke="#57606a"/>""")
+            end
+        end
+        for i in values(ibrs)
+            x, y = xy(i["bus"])
+            print(out, """<circle cx="$x" cy="$y" r="$(round(radius(sum(i["s_max"])); digits = 2))" fill="#e8730c" fill-opacity="0.55" stroke="#b35400"/>""")
+        end
+        for (b, _) in pos
+            x, y = xy(b)
+            fill = b in load_buses ? "#1f2328" : "#ffffff"
+            print(out, """<circle cx="$x" cy="$y" r="1.8" fill="$fill" stroke="#1f2328"/>""")
+            print(out, """<text x="$(x + 4)" y="$(y - 5)" font-size="9" fill="#57606a" stroke="#ffffff" stroke-width="2.5" paint-order="stroke">$b</text>""")
+        end
+    end
+    ly = 2ph + 32
+    print(out, """<circle cx="24" cy="$ly" r="1.8" fill="#1f2328"/><text x="32" y="$(ly + 4)" font-size="11" fill="#1f2328">load bus</text>
+    <circle cx="104" cy="$ly" r="1.8" fill="#ffffff" stroke="#1f2328"/><text x="112" y="$(ly + 4)" font-size="11" fill="#1f2328">bus without load</text>
+    <text x="236" y="$(ly + 4)" font-size="11" fill="#1f2328">ibr nameplate:</text>""")
+    x = 330
+    for s in (2_000, 20_000, 80_000)
+        r = radius(s)
+        print(out, """<circle cx="$(x + r)" cy="$ly" r="$(round(r; digits = 2))" fill="#e8730c" fill-opacity="0.55" stroke="#b35400"/><text x="$(x + 2r + 5)" y="$(ly + 4)" font-size="11" fill="#1f2328">$(s ÷ 1000) kVA</text>""")
+        x += 2r + 60
+    end
+    print(out, "</svg>")
+    return PlacementFigure(String(take!(out)))
+end
+```
+
+```@example placement
+using BMOPFTools
+feeder = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data", "placement_feeder", "feeder.json"))
+strategies = [
+    (label = ":load_following", strategy = :load_following, kw = (;)),
+    (label = ":topology_targeted, :leaves", strategy = :topology_targeted,
+     kw = (; topology_mode = :leaves)),
+    (label = ":topology_targeted, :near_source", strategy = :topology_targeted,
+     kw = (; topology_mode = :near_source)),
+    (label = ":hosting_capacity", strategy = :hosting_capacity, kw = (;)),
+]
+panels = [s.label => add_ibrs(feeder; recipe = IBRRecipe(; strategy = s.strategy, s.kw...))[1]["ibr"]
+          for s in strategies]
+
+placed_buses(ibrs) = sort([i["bus"] for i in values(ibrs)])
+every_load_bus = ["a1", "a2", "b1", "c2", "d1", "t1", "t2", "t3", "t5"]
+expected = [every_load_bus, ["a2", "b1", "c2", "d1", "t5"], ["t1", "t2"], every_load_bus]
+@assert placed_buses.(last.(panels)) == expected
+# add_generators chooses the same buses for the same strategy.
+for (s, buses) in zip(strategies, expected)
+    gens = add_generators(feeder; recipe = GeneratorRecipe(; strategy = s.strategy, s.kw...))[1]["generator"]
+    @assert placed_buses(gens) == buses
+end
+# :hosting_capacity defaults to the transformer-rating basis, which shares
+# 0.8 × 250 kVA over the load buses.
+roundoff = 1e-9  # relative error of a sum of nine floating-point shares
+@assert isapprox(sum(sum(i["s_max"]) for i in values(last(panels[4]))), 0.8 * 250_000; rtol = roundoff)
+# Setting the local-load basis explicitly gives back the :load_following units.
+@assert add_ibrs(feeder; recipe = IBRRecipe(strategy = :hosting_capacity,
+                                            size_basis = :fraction_of_local_load))[1]["ibr"] ==
+        last(panels[1])
+placement_figure(feeder, panels)
+```
+
+*Figure.* The same feeder under four placement strategies. The source and
+the substation transformer are on the left; filled dots are load buses. Each
+orange circle is one placed `ibr`, its area proportional to the unit's total
+`s_max`, on one scale for all four panels.
+
+`:load_following` puts one unit at every load bus, sized to 0.8 times the
+local load. Topology mode `:leaves` keeps only the degree-one buses: the end
+of the trunk and the end of each lateral. Load buses along a branch, such as
+`a1` and `t3`, get nothing. Topology mode `:near_source` takes the first half
+of the longest source-to-leaf path, here `mv`, `lv0`, `t1` and `t2`, and
+places at its load buses, `t1` and `t2`. `:hosting_capacity` places at
+the same buses as `:load_following` but sizes from the transformer rather
+than the load: each unit gets 0.8 times the 250 kVA rating times its bus's
+share of the load, 200 kVA in total. With
+`size_basis = :fraction_of_local_load` set explicitly, it gives the same
+units as `:load_following`.
+
 Running several strategies on one base feeder gives a family of instances,
 each with a different active constraint. Such a family is more useful for
 comparing OPF formulations and solvers than one instance. The sizing bases
