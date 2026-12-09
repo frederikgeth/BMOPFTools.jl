@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "d5abfb1edc3fec66fec3caea205e8e3bbc0576a8896fefa87f0ba13285a71875"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "80c18b7e62b453de3df50fa8b7314b972e3818efd28998088118f8feb7b1ee95"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
