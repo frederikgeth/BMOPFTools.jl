@@ -190,38 +190,80 @@ manifest with the case, see
 
 ## [Scenario edits](@id scenario-edits)
 
-`augment_case` fills absent study bounds, and `fix_case` repairs structure.
-Neither changes the operating physics of the case on purpose. Scenario edits do:
-each [`ScenarioEdit`](@ref) is an explicit, opt-in change to the represented
-system, such as a source setpoint. [`apply_scenario`](@ref) applies a list of
-edits, in order, to an independent copy and returns a manifest of every changed
-field; [`preview_scenario`](@ref) returns the same plan without copying or
-changing anything.
+A benchmark case describes one network in one operating state. Many studies
+ask what happens when a physical assumption changes: a lower substation
+voltage, voltage-dependent loads instead of constant-power ones, a different
+earthing arrangement, a different allocation of customers to phases. Making
+such a change by hand is easy to get subtly wrong. A reference voltage is left
+in the wrong coordinate, a neutral is mistaken for a phase, or a "+5 %" is
+applied twice. `augment_case` and `fix_case` deliberately never change the
+operating physics. **Scenario edits** do, explicitly and with a record.
+
+Each [`ScenarioEdit`](@ref) describes one change.
+[`preview_scenario`](@ref) shows what a list of edits would do.
+[`apply_scenario`](@ref) applies them, in order, to an independent copy and
+returns a manifest of every change:
 
 ```julia
-edits = [SourceVoltageEdit(factor=1.05)]           # +5 % on every source's phase terminals
-preview_scenario(net, edits).entries               # what would change
-high_v, manifest = apply_scenario(net, edits; name="high_v")
-render_manifest(manifest)
+edits = [SourceVoltageEdit(factor = 0.95)]       # −5 % at every voltage source
+preview_scenario(net, edits)                     # prints a summary; changes nothing
+low_v, manifest = apply_scenario(net, edits; name = "low_v")
+render_manifest(manifest)                        # summary + field-by-field diff
 ```
 
-The edits follow one contract (issue #135):
+The summary for a case with one ordinary source and one source driven by a
+time series reads:
 
-- **Selection.** An edit takes explicit ids or a rule such as `:all`. An
-  explicitly selected component that the edit does not support is an
-  `ArgumentError`. A component reached through a rule is skipped instead, and
-  `I.SCENARIO.EXCLUDED` in the manifest's `edit_findings` records why.
-- **Repeat semantics.** A `:target` edit is idempotent. A `:scale` edit multiplies
-  the recorded **baseline**, not the current value, so applying "+5 %" twice gives
-  +5 %. The baseline is kept in `net′["extras"]["scenario_provenance"]` and survives
-  [`write_bmopf`](@ref)/[`parse_bmopf`](@ref); `compound=true` multiplies the
-  current value deliberately.
-- **No silent retuning.** An edit changes only its own fields. Bus voltage
-  declarations and bounds, transformer data, load reference voltages, other
-  sources and per-unit bases keep their values, even when the edited case
-  becomes infeasible.
-- **Sweeps.** [`CaseScenario`](@ref) takes an `edits` vector, so
-  [`run_case_sweep`](@ref) can combine setpoint and demand scenarios.
+```
+Scenario 'low_v' (preview): 1 edit(s), 2 change(s)
+  1. SourceVoltageEdit(compound=false, factor=0.95, mode=scale, source_ids=all)
+     selected 1, changes 2, excluded 1
+     excluded (time_varying_setpoint): grid2
+```
+
+The two changes are the new setpoint and its baseline record (see below).
+
+### What every edit guarantees
+
+These rules hold for every edit, so that scenarios stay reproducible and
+auditable:
+
+- **Selection is explicit, and skips are visible.** An edit takes explicit ids
+  or a rule such as `:all`. A component that is named explicitly but not
+  supported is an error, and the message lists every such id with a remedy. A
+  component reached through a rule is skipped instead. The skip is reported as
+  `I.SCENARIO.EXCLUDED` with a [reason code](@ref "SCENARIO — scenario edits"),
+  and a rule that selects nothing raises `W.SCENARIO.EMPTY_SELECTION`.
+- **Re-running a script does not compound.** A `:target` edit sets a value, so
+  applying it twice changes nothing. A `:scale` edit multiplies the recorded
+  **baseline**, not the current value. Suppose a script applies
+  `SourceVoltageEdit(factor = 0.95)` to a case it loaded from disk, and that
+  case was itself saved after a −5 % edit. The source still ends at 0.95 times
+  the original setpoint, not 0.9025. The baselines live in
+  `net′["extras"]["scenario_provenance"]` and survive
+  [`write_bmopf`](@ref)/[`parse_bmopf`](@ref). Pass `compound = true` to
+  multiply the current value on purpose. To adopt an edited case as a new
+  base, call [`clear_scenario_provenance`](@ref).
+- **Nothing else is retuned.** An edit changes only its own fields. Raise a
+  source by 5 % and the bus voltage bounds stay where they were, even if the
+  OPF becomes infeasible. That outcome is a finding of the study, not
+  something to repair silently.
+- **The manifest is the audit trail.** It records each edit's parameters,
+  which components it selected, the choices it made (for example a seeded
+  draw), every changed field with old and new values, and hashes of the input
+  and output cases with the package version.
+
+Scenario edits compose with operating-point sweeps: [`CaseScenario`](@ref)
+takes an `edits` vector, and [`run_case_sweep`](@ref) solves each scenario.
+
+A few terms recur below:
+
+- **Terminal role.** Whether a bus terminal is a phase, the neutral or earth.
+  Roles come from the case's terminal conventions, never from guessing at
+  labels (see the [terminals primer](terminals_primer.md)).
+- **AC island.** Buses joined by lines, closed switches or transformers.
+- **PSK-0000NN.** A stable identifier of a scientific claim that the package's
+  checks are tied to (see [Scientific contracts](scientific_contracts.md)).
 
 ### Source-voltage setpoints
 
@@ -230,10 +272,11 @@ The edits follow one contract (issue #135):
 `mode = :target` sets an explicit per-terminal vector in volts. Phase terminals are
 identified by their resolved role (the case's terminal conventions), so neutral and
 earth entries and every `v_angle` stay as they are. This is the substation-voltage
-knob of conservation-voltage-reduction and hosting-capacity studies
-([ref. 6](@ref augrefs)): for a constant-impedance load the power scales with the
-square of the factor, for a constant-current load linearly, and a constant-power
-load does not respond. Compare the results with your study's service-voltage
+knob of conservation-voltage-reduction (CVR) and hosting-capacity studies
+([ref. 6](@ref augrefs)). For a load on the source bus, a constant-impedance load's
+power scales with the square of the factor, a constant-current load's linearly,
+and a constant-power load does not respond; further down a feeder the load
+terminal voltage, not the factor, is what counts. Compare the results with your study's service-voltage
 range (for example ANSI C84.1 ranges A and B, or EN 50160's ±10 %); the edit
 does not check or move voltage bounds.
 
@@ -282,11 +325,20 @@ cvr, mf = apply_scenario(net, [
 ```
 
 Matching the power at one reference voltage does not make two laws
-equivalent elsewhere. If a load already has a voltage-dependent law and the
-reference moves, `reanchor = :preserve_reference_power` evaluates the old law
-at the new reference and stores the result as `p_nom`/`q_nom`; the default
-refuses. After the edit, [`check_load_voltage_base_consistency`](@ref) runs on
-the edited loads, and a mismatch is an error unless `allow_base_mismatch = true`.
+equivalent elsewhere. This matters when a load already has a
+voltage-dependent law and the reference moves, because its `p_nom` was stated
+at the old reference. Take a ZIP load with ``\alpha = (0.4, 0.3, 0.3)`` drawing
+1000 W at 230 V, re-anchored at 240 V. With ``r = 240/230 = 1.0435`` the old law
+gives ``1000 \cdot (0.4 r^2 + 0.3 r + 0.3) = 1048.6`` W at 240 V, and
+`reanchor = :preserve_reference_power` stores exactly that as the new `p_nom`.
+The default refuses instead, so that a moved anchor is never silent.
+
+After the edit, [`check_load_voltage_base_consistency`](@ref) checks that each
+edited WYE or DELTA load's reference lies in the right coordinate for its bus
+(phase-to-neutral or line-to-line, PSK-000004); a mismatch is an error unless
+`allow_base_mismatch = true`. Single-phase loads are outside that check's
+domain. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
+require explicit `load_ids`.
 
 To combine several load classes on one connection, [`mix_zip`](@ref) weights
 their ZIP triples by nominal power. ZIP is closed under this aggregation at
@@ -299,35 +351,59 @@ a zero cut-off voltage, and its exponential law to `model=4`.
 
 ### Delta-load scenarios
 
-[`DeltaLoadEdit`](@ref) reconnects selected three-phase WYE loads across their
-phase terminals as DELTA loads. This changes the load's connection, and no
-allocation of its power is an equivalence: a three-wire delta draws no
+Use [`DeltaLoadEdit`](@ref) to ask how much a result depends on loads being
+connected phase-to-neutral. Typical cases are MV or industrial loads whose
+connection is uncertain, or a check of how much of a solution's neutral current
+and unbalance comes from the load connection. The edit reconnects selected
+three-phase WYE loads across their three phase terminals:
+
+```julia
+dl, mf = apply_scenario(net, DeltaLoadEdit(load_ids = :all))   # every eligible load
+dl, mf = apply_scenario(net, DeltaLoadEdit(load_ids = ["mill"], allocation = :equal))
+```
+
+`load_ids` is required, because reconnecting loads is never a sensible default.
+
+**No allocation is an equivalence.** A three-wire delta cannot draw
 zero-sequence line current, so the neutral current of an unbalanced wye load
-disappears ([ref. 10](@ref augrefs)). What can be kept, at the balanced
-nominal reference ``V_a``, ``V_b = a^2 V_a``, ``V_c = a V_a`` with
-``a = e^{j2\pi/3}``, is the rest of the line current and the total power.
-The default `allocation = :sequence_match` removes the zero-sequence current
-``I_0 = (I_a + I_b + I_c)/3`` and takes the delta currents with no circulating
-component,
+always disappears ([ref. 10](@ref augrefs)). The allocation decides what is
+kept instead:
+
+| `allocation` | Keeps, at the balanced nominal voltages | Use when |
+|---|---|---|
+| `:sequence_match` (default) | the total complex power and the positive- and negative-sequence line currents | the wye load's unbalance should carry over as far as physics allows |
+| `:equal` | the total complex power, split in thirds | a balanced delta load is the intended scenario |
+| `:weights` | the total, split by three given weights | the pair split is known from elsewhere |
+
+How `:sequence_match` works: compute the wye load's currents ``I_k`` at the
+balanced nominal voltages ``V_a``, ``V_b = a^2 V_a``, ``V_c = a V_a``
+(``a = e^{j2\pi/3}``). Remove their common zero-sequence part
+``I_0 = (I_a + I_b + I_c)/3``. Then take the delta currents with no
+circulating component:
 
 ```math
 I'_k = I_k - I_0, \qquad I_{ab} = \tfrac{1}{3}\left(I'_a - I'_b\right) \;\text{(cyclic)},
-\qquad S_{ab} = V_{ab}\, \overline{I_{ab}},
+\qquad S_{ab} = V_{ab}\, \overline{I_{ab}} .
 ```
 
-so that ``I_{ab} - I_{ca} = I'_a``: the delta draws the same positive- and
-negative-sequence line currents. The total complex power is unchanged because
-``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0`` for balanced
-voltages. The pair powers do not depend on the voltage magnitude, only on the
-phase rotation, which `sequence` declares (`:positive` by default, in the
-order of the phase terminals). `:equal` and `:weights` keep only the total.
+Because ``I_{ab} - I_{ca} = I'_a``, the delta draws exactly the wye load's line
+currents minus their zero sequence. The total power is unchanged, since
+``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0`` when the voltages
+are balanced. The result depends only on the phase rotation, which `sequence`
+declares (`:positive` in the order of the load's phase terminals), not on the
+voltage magnitude. For a balanced load it reduces to `:equal`.
 
-A constant-power load's `v_nom` becomes ``\sqrt{3}`` times its phase value, the
-line-to-line coordinate of the balanced arrangement (PSK-000004). A
-voltage-dependent load is refused unless `law_policy = :carry_coefficients`,
-because the same coefficients then act on pair voltages, which is a different
-physical response. Under strong unbalance a pair can receive negative active
-power; `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` reports it.
+Two consequences to expect:
+
+- **Negative pair power.** Under strong unbalance a pair can get negative
+  active power. `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` reports it, and it is
+  not repaired.
+- **Reference voltage.** A constant-power load's `v_nom` becomes ``\sqrt{3}``
+  times its phase value, the line-to-line value of the balanced arrangement
+  (PSK-000004). A voltage-dependent load is refused unless
+  `law_policy = :carry_coefficients`, because its coefficients would then act
+  on pair voltages, which is a different physical response. Alternatively,
+  reconnect first and apply [`LoadLawEdit`](@ref) afterwards.
 
 ```@docs
 ScenarioEdit
@@ -338,6 +414,8 @@ mix_zip
 apply_scenario
 preview_scenario
 ScenarioPreview
+render_scenario
+clear_scenario_provenance
 ```
 
 ## Why augment? — rationale and literature
