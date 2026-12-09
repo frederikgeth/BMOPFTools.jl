@@ -15,6 +15,39 @@ Initial General release candidate. Registration has not yet been requested.
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
   when a `model` is passed: the default `optimizer` resolves to Ipopt only
   when a new model is created.
+- Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
+  three improvements from the review of the method note. (1) A lower bound
+  on the objective from the box alone (exact per-variable minima, corner
+  bounds on cross terms, in rational arithmetic; exact for an affine or
+  separable objective) is now an independent lower bound, and
+  both methods return the larger of it and the Lagrangian bound. Multipliers
+  from a genuine local optimum can be weaker than the box: on the two-solution
+  line example, the low-voltage point's multipliers give −1.5 and the box 0.
+  `diagnostics["bound_source"]` and `terms["lagrangian_bound"]` /
+  `terms["objective_box_bound"]` record both. (2) A free coordinate without a
+  finite box no longer makes the result `:indeterminate` by itself: its block
+  of the reduced Hessian is accepted when it needs no radius. The verified
+  method proves `M_b ⪰ 0` with the reduced gradient in its range by an exact
+  LDLᵀ that allows zero pivots, with contribution `−½ g_bᵀM_b⁺g_b`; the
+  estimate accepts a block that is positive definite after its allowance and
+  whose unboxed coordinates occur in no retained affine row, and otherwise
+  still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
+  gives 0 in both. Accepted coordinates are listed in
+  `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
+  estimate covers the boxed coordinates only. When the Lagrangian bound
+  refuses but the box bound is finite, the box bound is returned as
+  `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
+  infeasibility keeps precedence. Cross terms of the box bound use
+  sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
+  (3) The verified method also
+  tries the zero-pivot proof on fully boxed blocks and keeps the larger of
+  the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
+  singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min
+  (x − y)²` over `[−10⁸, 10⁸]²` gives 0 instead of about −40,000.
+  `diagnostics["boxed_block_treatment"]` records, per boxed block, which
+  treatment won (`"diagonal_shift"` or `"semidefinite_minimum"`), and
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter.
+
 - Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
   split now covers every terminal. It used to skip terminals below 10% of the
   largest voltage at their bus, so a consumption there that the inventory does
