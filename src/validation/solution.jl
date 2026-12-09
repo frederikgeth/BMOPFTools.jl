@@ -533,8 +533,11 @@ function _modeled_volt_watt_cap(row, voltage)
     row isa AbstractDict && get(row,"units",nothing)=="SI" || return nothing
     mode=get(row,"mode",nothing); eps=get(row,"epsilon_V",nothing)
     baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
-    mode in ("user_defined","builtin","swish","quadratic_spline") && eps isa Real &&
-        isfinite(eps) && eps>0 && baseline isa Real && isfinite(baseline) &&
+    # The exact (`complementarity`) encoding has no smoothing width.
+    exact = mode == "complementarity"
+    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline") &&
+               eps isa Real && isfinite(eps) && eps>0)) &&
+        baseline isa Real && isfinite(baseline) &&
         hinges isa AbstractVector || return nothing
     cap=Float64(baseline)
     for h in hinges
@@ -542,7 +545,9 @@ function _modeled_volt_watt_cap(row, voltage)
         a=get(h,"slope_W_per_V",nothing); x=get(h,"breakpoint_V",nothing)
         a isa Real && x isa Real && isfinite(a) && isfinite(x) || return nothing
         z=voltage-x
-        hinge = if mode=="swish"
+        hinge = if exact
+            max(z,0)
+        elseif mode=="swish"
             z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
         elseif mode=="quadratic_spline"
             # Transition half-width 4·ln2·ε (equal peak error with softplus).

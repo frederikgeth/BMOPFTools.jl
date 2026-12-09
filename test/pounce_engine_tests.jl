@@ -281,3 +281,6 @@ end
         end
     end
 end
+
+# Exact Volt-var / Volt-watt through MOI.Complements.
+include("pounce_droop_complementarity_tests.jl")

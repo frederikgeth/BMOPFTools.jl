@@ -1094,7 +1094,7 @@ threshold = "1e-3 var absolute"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve."
+note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve. Complementarity: the kinked curves themselves, solved by POUNCE, including a point exactly at a knot."
 
 [[row.evidence.check]]
 test = "test/droop_encoding_tests.jl"
@@ -1114,6 +1114,16 @@ testsets = [
   "Phase-to-phase input: the window comes from vpp",
 ]
 observable = "active power against the volt-watt ramp and reactive power against the hull envelopes, at the solved monitored voltage"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/pounce_droop_complementarity_tests.jl"
+testsets = [
+  "Volt-var in the power flow lands on the kinked curve",
+  "Volt-watt cap in the OPF is the kinked curve",
+]
+observable = "reactive power against the kinked volt-var curve (deadband, exactly at a knot, just past a knot, on the slope, beyond the last knot) and active power against the kinked volt-watt cap, with the exact complementarity encoding; runs only where POUNCE is installed, not in CI"
 unit = "var, W"
 threshold = "1e-3 var and 1e-3 W absolute"
 

@@ -329,6 +329,14 @@ POUNCE and Ipopt can be loaded in the same Julia session. Comparing them is a
 comparison of two implementations *and* of two linear solvers (FERAL against
 MUMPS) unless you set `linear_solver` explicitly.
 
+POUNCE also accepts complementarity pairs (`MOI.Complements`), which lets
+[`solve_opf`](@ref), [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref)
+write Volt-var/Volt-watt and DC droop laws exactly with
+`droop_encoding = :complementarity` (see
+[The exact law: complementarity pairs](@ref droop-complementarity)). Each such solve runs several
+lowered NLP solves inside POUNCE, so it costs more than a smooth encoding;
+POUNCE's `complementarity_*` options pass through `solver_options`.
+
 ## MadNLP: an alternative local NLP solver
 
 [MadNLP](https://madsuite.org/MadNLP.jl/) is another interior-point local NLP

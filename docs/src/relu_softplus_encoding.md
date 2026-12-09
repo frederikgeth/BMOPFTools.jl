@@ -301,6 +301,49 @@ the solver status is kept.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
 and are refused under it rather than silently smoothed.
 
+## [2.4. The exact law: complementarity pairs](@id droop-complementarity)
+
+`droop_encoding = :complementarity` keeps every kink. Each distinct knot
+$\bar x$ of a curve becomes a hinge variable $t \ge 0$ tied to its scaled
+argument $z = (U - \bar x)/s$ by a complementarity pair,
+
+```math
+t - z \;\ge\; 0, \qquad t \;\ge\; 0, \qquad t\,(t - z) \;=\; 0,
+```
+
+which holds exactly when $t = \max(0, z)$. The hinge term is $s\,t$. The scale
+$s = \max(1, |\bar x|)$, fixed when the model is built, makes the pair
+dimensionless, so a solver's absolute complementarity tolerance means the same
+in SI and per-unit models. Hinges that share a knot are merged first (§1), so a
+curve with $k$ knots needs at most $k$ pairs.
+
+A Volt-watt law is a cap, $P \le f(U)$, and needs fewer pairs. A knot where the
+slope falls (a concave kink, negative coefficient) is exact without a pair:
+$t \ge z$, $t \ge 0$. The cap only loosens as $t$ shrinks, so the projection of
+the feasible set onto $(P, U)$ is exactly $\{P \le f(U)\}$. Only knots where
+the slope rises (convex kinks) are paired. The AS/NZS Volt-watt curve, which
+falls at 253 V and flattens at 260 V, needs one pair and one epigraph row. A
+Volt-var law is an equality and pairs every knot.
+
+The pairs are written as `MOI.Complements` constraints, so the solver must
+accept them natively. POUNCE does: it picks the formulation itself (a Scholtes
+continuation, the exact product, or an ℓ₁ penalty) and certifies the answer as
+strongly or weakly stationary. Ipopt and MadNLP do not, and MOI has no bridge
+that would make them, so the engine refuses the encoding on them with an
+`ArgumentError` rather than smoothing silently. The smoothing width
+`volt_var_watt_eps` is ignored.
+
+The point a solver returns satisfies each law to the solver's complementarity
+tolerance, not to a smoothing error. `result["droop_law_residual"]` recomputes
+each law at the returned point, from the curve as declared, whatever status
+the solver reported: rows have the same fields as `droop_relaxation`
+(`deviation_var` for Volt-var, `excess_W` for a Volt-watt cap, `deviation_W`
+for DC droop). Where a monitored voltage sits exactly on a knot, the pair is
+biactive and its multipliers are not unique: duals and marginal prices there
+are one valid choice. Curves with live (parameterized) knots keep working,
+since each knot stays inside its pair's function, where a parameter is
+allowed.
+
 ## 3. Closed-form first and second derivatives
 
 Because the operator is a single-argument function, BMOPFTools registers it with
