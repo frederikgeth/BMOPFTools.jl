@@ -160,6 +160,7 @@ makedocs(
                 "Reading augmentation provenance" => "tutorial_nameplate.md",
                 "From test report to transformer model" => "tutorial_transformer_tests.md",
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
+                "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
                 "Augmentation reference" => "augmentation_reference.md",
             ],

@@ -4,6 +4,12 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Tutorial "Phase-allocation Monte Carlo" (#135): an executed sweep of 20
+  seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
+  single-phase services, with and without MEN earthing via `GroundingEdit`,
+  compared against `:balance_greedy` and `:round_robin`. Plots the spread of
+  the maximum neutral voltage, maximum VUF and losses with a dependency-free
+  SVG helper (`docs/strip_plot.jl`).
 - `ServicePhaseEdit` (#414): change the phase allocation of radial end
   services. `:rephase` moves a single-phase service to another parent phase;
   `:collapse` turns a multi-phase service into a single-phase one, keeping
