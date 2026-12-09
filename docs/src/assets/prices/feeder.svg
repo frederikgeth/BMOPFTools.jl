@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" width="760" height="330" role="img" aria-labelledby="title desc">
+  <title id="title">The test feeder</title>
+  <desc id="desc">An ideal 230 V three-phase source with an earthed neutral feeds one four-conductor line, resistance r on each phase and r_n on the neutral, to a load bus whose neutral floats. A load sits between phase a and neutral. Prices are read at four ports of the load bus: a-n, b-n, c-n and b-earth. Each case adds one thing: a neutral rating and a generator, mutual reactance with an earthed neutral, or a voltage limit with PV.</desc>
+  <rect x="0.5" y="0.5" width="759" height="329" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="30" y="44" width="80" height="112" rx="6" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="70" y="92" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">230 V</text>
+  <text x="70" y="110" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#b3261e" text-anchor="middle" font-weight="normal">0.30/kWh</text>
+  <line x1="110" y1="60" x2="150" y2="60" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="110" y1="100" x2="150" y2="100" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="110" y1="140" x2="150" y2="140" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="150" y1="44" x2="150" y2="196" stroke="#1f2328" stroke-width="3"/>
+  <text x="150" y="34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">src</text>
+  <line x1="150" y1="180" x2="110" y2="180" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="110" y1="180" x2="110" y2="214" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="99" y1="214" x2="121" y2="214" stroke="#1f2328" stroke-width="1.8"/>
+  <line x1="103" y1="218.5" x2="117" y2="218.5" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="107" y1="223" x2="113" y2="223" stroke="#1f2328" stroke-width="1.4"/>
+  <line x1="150" y1="60" x2="285" y2="60" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="335" y1="60" x2="470" y2="60" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="285" y="53" width="50" height="14" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="310" y="46" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">r</tspan></text>
+  <text x="162" y="55" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">a</text>
+  <line x1="150" y1="100" x2="285" y2="100" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="335" y1="100" x2="470" y2="100" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="285" y="93" width="50" height="14" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="310" y="86" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">r</tspan></text>
+  <text x="162" y="95" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">b</text>
+  <line x1="150" y1="140" x2="285" y2="140" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="335" y1="140" x2="470" y2="140" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="285" y="133" width="50" height="14" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="310" y="126" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">r</tspan></text>
+  <text x="162" y="135" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">c</text>
+  <line x1="150" y1="180" x2="285" y2="180" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="335" y1="180" x2="470" y2="180" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="285" y="173" width="50" height="14" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="310" y="166" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">r</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">n</tspan></text>
+  <text x="162" y="175" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">n</text>
+  <line x1="470" y1="44" x2="470" y2="196" stroke="#1f2328" stroke-width="3"/>
+  <text x="470" y="34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">b2</text>
+  <line x1="470" y1="180" x2="430" y2="180" stroke="#57606a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <line x1="430" y1="180" x2="430" y2="214" stroke="#57606a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <line x1="419" y1="214" x2="441" y2="214" stroke="#57606a" stroke-width="1.8"/>
+  <line x1="423" y1="218.5" x2="437" y2="218.5" stroke="#57606a" stroke-width="1.6"/>
+  <line x1="427" y1="223" x2="433" y2="223" stroke="#57606a" stroke-width="1.4"/>
+  <text x="430" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="middle" font-weight="normal">earthed in Case 3 only</text>
+  <polyline points="470,60 520,60 520,92" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <rect x="508" y="92" width="24" height="56" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="520" y="125" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">P</text>
+  <polyline points="520,148 520,180 470,180" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="538" y="124" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">load a-n</text>
+  <text x="650" y="64" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">prices read at</text>
+  <text x="660" y="86" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a47c8" text-anchor="start" font-weight="normal">a-n</text>
+  <text x="660" y="106" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a47c8" text-anchor="start" font-weight="normal">b-n</text>
+  <text x="660" y="126" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a47c8" text-anchor="start" font-weight="normal">c-n</text>
+  <text x="660" y="146" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a47c8" text-anchor="start" font-weight="normal">b-earth</text>
+  <text x="30" y="280" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">Baseline: P on every phase.  Case 1: P on phase a only.  Case 2: neutral rated 30 A, generator on a-n.</text>
+  <text x="30" y="302" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">Case 3: mutual reactance, earthed neutral, PV and a 245 V limit on b.  Case 4: PV and a 245 V limit on b-n.</text>
+</svg>

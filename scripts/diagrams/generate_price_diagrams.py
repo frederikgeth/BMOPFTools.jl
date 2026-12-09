@@ -222,7 +222,65 @@ def fig_cross_phase() -> Svg:
     return g
 
 
+def fig_feeder() -> Svg:
+    g = Svg(760, 330, "The test feeder",
+            "An ideal 230 V three-phase source with an earthed neutral feeds "
+            "one four-conductor line, resistance r on each phase and r_n on "
+            "the neutral, to a load bus whose neutral floats. A load sits "
+            "between phase a and neutral. Prices are read at four ports of "
+            "the load bus: a-n, b-n, c-n and b-earth. Each case adds one "
+            "thing: a neutral rating and a generator, mutual reactance with "
+            "an earthed neutral, or a voltage limit with PV.")
+    ys = {"a": 60, "b": 100, "c": 140, "n": 180}
+    xsrc, xbus = 150, 470
+    # source
+    g.rect(30, 44, 80, 112, fill=PANEL, stroke=INK, rx=6)
+    g.text(70, 92, "230 V", size=13, color=INK, anchor="middle")
+    g.text(70, 110, "0.30/kWh", size=12, color=PAR, anchor="middle")
+    for name, y in ys.items():
+        if name != "n":
+            g.line(110, y, xsrc, y)
+    g.line(xsrc, 44, xsrc, 196, width=3)
+    g.text(xsrc, 34, "src", size=12, color=INK, anchor="middle")
+    g.line(xsrc, ys["n"], xsrc - 40, ys["n"])
+    g.line(xsrc - 40, ys["n"], xsrc - 40, 214)
+    g.ground(xsrc - 40, 214)
+    # line
+    for name, y in ys.items():
+        g.zbox_h(xsrc, xbus, y, "r_{n}" if name == "n" else "r", w=50, h=14,
+                 color=PAR)
+        g.text(xsrc + 12, y - 5, name, size=11, color=MUTE)
+    g.line(xbus, 44, xbus, 196, width=3)
+    g.text(xbus, 34, "b2", size=12, color=INK, anchor="middle")
+    # floating neutral, earthed only in Case 3
+    g.line(xbus, ys["n"], xbus - 40, ys["n"], dash="4 3", color=MUTE)
+    g.line(xbus - 40, ys["n"], xbus - 40, 214, dash="4 3", color=MUTE)
+    g.ground(xbus - 40, 214, color=MUTE)
+    g.text(xbus - 40, 242, "earthed in Case 3 only", size=11,
+           anchor="middle")
+    # load a-n
+    xl = xbus + 50
+    g.wire((xbus, ys["a"]), (xl, ys["a"]), (xl, 92))
+    g.rect(xl - 12, 92, 24, 56, fill=PANEL, stroke=INK)
+    g.text(xl, 125, "P", size=13, color=INK, anchor="middle")
+    g.wire((xl, 148), (xl, ys["n"]), (xbus, ys["n"]))
+    g.text(xl + 18, 124, "load a-n", size=12, color=INK)
+    # probe ports
+    xp = 650
+    g.text(xp, 64, "prices read at", size=12, color=INK)
+    for k, s in enumerate(["a-n", "b-n", "c-n", "b-earth"]):
+        g.text(xp + 10, 86 + 20 * k, s, size=12, color=VAR)
+    # what each case adds
+    g.text(30, 280, "Baseline: P on every phase.  Case 1: P on phase a only.  "
+           "Case 2: neutral rated 30 A, generator on a-n.", size=12, color=INK)
+    g.text(30, 302, "Case 3: mutual reactance, earthed neutral, PV and a "
+           "245 V limit on b.  Case 4: PV and a 245 V limit on b-n.",
+           size=12, color=INK)
+    return g
+
+
 FIGURES = {
+    "feeder.svg": fig_feeder,
     "ports.svg": fig_ports,
     "decomposition.svg": fig_decomposition,
     "neutral_cancellation.svg": fig_neutral_cancellation,
