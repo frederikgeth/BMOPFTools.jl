@@ -318,7 +318,9 @@ point from that range without saying which.
 **Balancing kilowatts is not balancing the feeder.** `:balance_greedy` gives
 more even phase totals than `:round_robin` (10.3 / 10.2 / 10.1 kW against
 13.4 / 7.2 / 10.0 kW), yet `:round_robin` gives lower neutral displacement,
-VUF and line losses here. Greedy is not the most even split either: these
+VUF and line losses here (453 W against 502 W in the table above). A rule's
+objective, here an even kW split per phase, is not the electrical outcome:
+losses also depend on where each customer sits along the feeder. Greedy is not the most even split either: these
 twelve demands also admit 10.2 / 10.2 / 10.2 kW. The greedy rule balances the totals per galvanic
 island and ignores *where* along the feeder each customer is. Round-robin
 puts the three customers of every backbone bus on three different phases, so
