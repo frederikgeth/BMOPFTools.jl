@@ -10,26 +10,24 @@
 
 A nonlinear solver such as Ipopt returns a *local* optimum of the nonconvex
 multiconductor OPF, and AC OPF problems can have several local optima
-([ref. 36](references.md#refs)). `bound_opf_global_optimum` turns **one local
-solve** into a **lower bound**: a number that no feasible operating point can
-beat. It needs no relaxation and no global solver, only the solver's
-multipliers, a sparse factorization of the circuit equations and a small
-eigenvalue or factorization problem per decoupled block (see Performance). When the bound meets the candidate's
-objective, the candidate is globally optimal, provided it is feasible; when it
-does not, the bound still says how much better any feasible point could be.
+([ref. 36](references.md#refs)). `bound_opf_global_optimum` turns one local
+solve into a **lower bound**, a value that no feasible operating point can
+beat, without a relaxation or a global solver. When the bound meets the
+candidate's objective, the candidate is globally optimal provided it is
+feasible; otherwise the bound still says how much better any feasible point
+could be.
 
-**How it works, in one paragraph.** The multipliers define a Lagrangian that
-lies below the objective on the whole feasible set (weak duality). The
-affine circuit equations are kept exactly, and the Lagrangian is minimized
-over them and over a box that contains every feasible point. If the
-Lagrangian is convex along the circuit equations and the candidate is
-stationary, the minimum equals the candidate's objective, which is the
-classical sufficient condition for global optimality behind MATPOWER's
-`testGlobalOpt` ([ref. 30](references.md#refs)). Otherwise the box pays for
-the negative curvature and the residual gradient, and the result is a looser
-but still valid bound. The derivation, the literature and a worked example
-are in the tech note
-[Certifying global optimality from one local solve](global_bound_method.md).
+The solver's multipliers define a Lagrangian that lies below the objective on
+the whole feasible set. We keep the affine circuit equations exact and
+minimize the Lagrangian over them and over a box that contains every feasible
+point. If the Lagrangian is convex along the circuit equations and the
+candidate is stationary and complementary, that minimum equals the
+candidate's objective, which is the classical sufficient condition behind
+MATPOWER's `testGlobalOpt` ([ref. 30](references.md#refs)); otherwise the box
+pays for the negative curvature and the residual gradient, and the bound is
+looser but still valid. The tech note
+[Global lower bounds from local-solver multipliers](global_bound_method.md)
+derives this, works an example and reviews the literature.
 
 ## Estimate and verified bound
 
@@ -73,21 +71,18 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound, when the status is `:indeterminate`. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 
-**Why a bound is loose.** There are three causes, and they can be told apart
-in `terms` (see the gap decomposition in the
-[tech note, Section 4](@ref global-bound-method)):
-
-- **Complementarity:** loosely converged multipliers sit on inactive limits.
-  Tight solver tolerances remove it. On ENWL feeders at Ipopt `tol = 1e-6` it
-  dominates, with gaps of 0.1–7 %, against 1e-7 to 1e-5 at `tol = 1e-10`.
-- **Curvature:** genuine negative curvature for the solver's multipliers.
-  These multipliers then do not certify the point, and a relaxation or a
-  global solver is the right next tool.
-- **Radius:** a weakly bounded coordinate. Add the limits the equipment
-  really has. Two generators on one bus without reactive-power limits, or a
-  generator without a reactive limit in parallel with the voltage source, can
-  exchange unlimited reactive current at no cost; the result is then
-  `:indeterminate`.
+A loose bound has one of three causes, and `terms` tells them apart (see the
+gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
+Loosely converged multipliers left on inactive limits show up as
+complementarity, which tight solver tolerances remove: on ENWL feeders it
+dominates at Ipopt `tol = 1e-6`, with gaps of 0.1–7 %, against 1e-7 to 1e-5
+at `tol = 1e-10`. Genuine negative curvature means these multipliers cannot
+certify the point, so a relaxation or a global solver is the next tool. A
+large radius comes from a weakly bounded coordinate, and the fix is to add the
+limits the equipment really has. Two generators on one bus without
+reactive-power limits, or a generator without a reactive limit in parallel
+with the voltage source, can exchange unlimited reactive current at no cost,
+and the result is then `:indeterminate`.
 
 ## Performance
 

@@ -83,7 +83,7 @@ formal list.
 Certificates and bounds from a single local solution (Molzahn et al.'s
 sufficient condition, safe bounds from approximate multipliers) are surveyed
 in the tech note
-[Certifying global optimality from one local solve](../global_bound_method.md),
+[Global lower bounds from local-solver multipliers](../global_bound_method.md),
 with its sources in the main [bibliography](../references.md#refs).
 
 - D. K. Molzahn and I. A. Hiskens, "Moment-based relaxation of the optimal power flow

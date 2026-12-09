@@ -227,7 +227,7 @@ makedocs(
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
             "Global lower bounds" => "global_bounds.md",
-            "Tech note: certifying global optimality" => "global_bound_method.md",
+            "Tech note: lower bounds from multipliers" => "global_bound_method.md",
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.

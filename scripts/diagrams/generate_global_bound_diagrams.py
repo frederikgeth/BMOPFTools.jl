@@ -38,9 +38,9 @@ from generate_droop_encoding_diagrams import GREEN, ORANGE, Axes  # noqa: E402
 OUT = REPO / "docs" / "src" / "assets" / "global_bounds"
 
 # The worked example: V + rI = 1, VI = p, minimize I.
-R, P = 0.1, 0.9
-I_HV, I_LV = 1.0, 9.0                       # roots of r I^2 - I + p = 0
-I_BOX = (0.0, 10.0)                         # 0 <= I <= 10 (and V >= 0)
+R, P = 0.25, 0.75
+I_HV, I_LV = 1.0, 3.0                       # roots of r I^2 - I + p = 0
+I_BOX = (0.0, 4.0)                          # 0 <= I <= 4 (and V >= 0)
 
 
 def multiplier(i):
@@ -55,21 +55,21 @@ def lagrangian(i, y):
 
 def two_solutions() -> Svg:
     s = Svg(720, 430, "Two local solutions and their Lagrangians",
-            "The source current I from 0 to 10 on the horizontal axis. The "
+            "The source current I from 0 to 4 on the horizontal axis. The "
             "objective is the diagonal line. Only two points are feasible, I = 1 "
-            "and I = 9. At I = 1 the Lagrangian with the solver's multiplier is a "
+            "and I = 3. At I = 1 the Lagrangian with the solver's multiplier is a "
             "convex parabola that touches the objective there and never goes "
             "below 1, so 1 is a lower bound for every feasible point: the "
-            "solution is certified. At I = 9 the Lagrangian is a concave parabola "
-            "that touches the objective at 9 and falls to -1.125 at the edge of "
-            "the box, I = 0: a valid lower bound, but far below 9.")
-    ax = Axes(s, 92, 30, 450, 330, (-0.5, 10.5), (-2.0, 10.5))
+            "solution is certified. At I = 3 the Lagrangian is a concave parabola "
+            "that touches the objective at 3 and falls to -1.5 at the edge of "
+            "the box, I = 0: a valid lower bound, but far below 3.")
+    ax = Axes(s, 92, 30, 450, 330, (-0.25, 4.25), (-2.0, 4.5))
     lo, hi = I_BOX
     X1, Y1 = ax.px(lo, ax.yr[1])
     X2, Y2 = ax.px(hi, ax.yr[0])
     s.rect(X1, Y1, X2 - X1, Y2 - Y1, fill="#f6f8fa", stroke="#d0d7de", width=1.0,
            dash="4 3")
-    ax.frame([0, 2, 4, 6, 8, 10], [-2, 0, 2, 4, 6, 8, 10],
+    ax.frame([0, 1, 2, 3, 4], [-2, -1, 0, 1, 2, 3, 4],
              "source current I (pu)", "value")
     X0, Y0 = ax.px(ax.xr[0], 0.0)
     X3, _ = ax.px(ax.xr[1], 0.0)
@@ -84,14 +84,14 @@ def two_solutions() -> Svg:
     # The bound from the low-voltage point: the box minimum of its Lagrangian.
     X, Y = ax.px(lo, lagrangian(lo, y_lv))
     s.circle(X, Y, 4.0, fill=ORANGE)
-    s.text(X + 8, Y + 16, "−1.125", size=12, color=ORANGE)
+    s.text(X + 8, Y + 16, "−1.5", size=12, color=ORANGE)
     X, Y = ax.px(I_HV, I_HV)
-    s.text(X + 10, Y + 20, "I = 1, V = 0.9", size=12, color=INK)
+    s.text(X + 10, Y + 20, "I = 1, V = 3/4", size=12, color=INK)
     X, Y = ax.px(I_LV, I_LV)
-    s.text(X - 10, Y - 12, "I = 9, V = 0.1", size=12, color=INK, anchor="end")
+    s.text(X - 10, Y - 12, "I = 3, V = 1/4", size=12, color=INK, anchor="end")
     legend = [(INK, None, "objective I"),
-              (GREEN, None, "L at I = 1 (y = 1.25)"),
-              (ORANGE, "7 4", "L at I = 9 (y = −1.25)")]
+              (GREEN, None, "L at I = 1 (y = 2)"),
+              (ORANGE, "7 4", "L at I = 3 (y = −2)")]
     for k, (c, d, label) in enumerate(legend):
         y = 60 + 26 * k
         s.line(560, y, 594, y, color=c, width=2.0, dash=d)
@@ -99,9 +99,9 @@ def two_solutions() -> Svg:
     s.circle(577, 146, 5.0, fill=INK)
     s.text(602, 150, "feasible points", size=13, color=INK)
     s.rect(566, 166, 22, 14, fill="#f6f8fa", stroke="#d0d7de", width=1.0, dash="4 3")
-    s.text(602, 178, "box 0 ≤ I ≤ 10", size=13, color=INK)
+    s.text(602, 178, "box 0 ≤ I ≤ 4", size=13, color=INK)
     s.text(560, 214, "curvature along the line:", size=12)
-    s.text(560, 232, "2yr = +0.25 and −0.25", size=12)
+    s.text(560, 232, "2yr = +1 and −1", size=12)
     return s
 
 

@@ -117,7 +117,7 @@ A proved bound is not always this close. When the reduced Hessian is positive
 semidefinite but singular, the proof still needs a small shift, and its cost
 grows with the squared box radius: ``\min (x-y)^2`` over
 ``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. The
-tech note [Certifying global optimality from one local solve](global_bound_method.md)
+tech note [Global lower bounds from local-solver multipliers](global_bound_method.md)
 explains the distinction between the exact minimum and the number returned.
 
 ## 4. Where the radius comes from
@@ -204,12 +204,34 @@ bnv = BMOPFTools.bound_opf_global_optimum(cn; method=:verified)
 The reduced Hessian now has clearly negative curvature, and the bounds lie far
 below the candidate's objective. The local optimum may still be global: the
 bound only says that **these multipliers** cannot prove it. Two details are
-instructive:
+instructive.
 
-- Here the verified bound is **tighter** than the estimate. Its shift is chosen
-  from the dual of the trust-region subproblem ([ref. 40](references.md#refs)),
-  whereas the estimate pays ``\tfrac12 |\lambda_{\min}| R^2``.
-- The direction of negative curvature points at the coordinates responsible:
+First, the verified bound is **tighter** than the estimate here, and the
+reason is the choice of free coordinates, not the curvature treatment. The two
+paths eliminate the circuit equations with different bases, so they bound the
+same Lagrangian in different coordinates, with a different radius and a
+different reduced Hessian. Holding the model and the multipliers fixed, the
+eigenvalue penalty ``\tfrac12 |\lambda_{\min}| R^2`` can be evaluated in each
+path's own coordinates (the reduced gradient is negligible at this tolerance):
+
+```@example gbound
+penalty(x) = x.terms["lagrangian_at_anchor"] -
+             0.5 * abs(x.min_reduced_eigenvalue) * x.diagnostics["radius"]^2
+[(coordinates = "estimate basis", radius = bn.diagnostics["radius"],
+  min_curvature = bn.min_reduced_eigenvalue, eigenvalue_penalty = penalty(bn),
+  bound_returned = bn.lower_bound),
+ (coordinates = "verified basis", radius = bnv.diagnostics["radius"],
+  min_curvature = bnv.min_reduced_eigenvalue, eigenvalue_penalty = penalty(bnv),
+  bound_returned = bnv.lower_bound)]
+```
+
+In the verified path's coordinates the eigenvalue penalty already equals its
+proved bound: the diagonal shift gains nothing on this case. A shift gains
+when the radii differ within one coupled block; the
+[tech note](global_bound_method.md) has an example.
+
+Second, the direction of negative curvature points at the coordinates
+responsible:
 
 ```@example gbound
 first(bn.diagnostics["negative_curvature_direction"], 4)
@@ -251,6 +273,6 @@ ENWL feeders, gaps grow from 1e-7–1e-5 at `tol = 1e-10` to 0.1–7 % at
 
 The method's derivation from first principles, its relation to the
 literature, and the exact statement of what each result proves are in the
-tech note [Certifying global optimality from one local solve](global_bound_method.md);
+tech note [Global lower bounds from local-solver multipliers](global_bound_method.md);
 the result fields and Finding codes are on
 [Global lower bounds](global_bounds.md).
