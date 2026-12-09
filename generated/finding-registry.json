@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "a4ee8f21cf08fac844e75c3ec2c4607e260b5284c54d7c303087a216016ca82a"
+    "sha256": "c7d34fa90f5e94f967d52bf75e4c44f3601caeb097440f07f8b72e58a7ca751e"
   },
-  "finding_count": 424,
+  "finding_count": 426,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3129,6 +3129,26 @@
       "catalogue_section": "SCENARIO",
       "section_title": "scenario edits",
       "meaning": "A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SCENARIO.LOAD_REFERENCE_MISMATCH",
+      "severity": "ERROR",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.LOAD_REFERENCE_UNCHECKED",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`.",
       "contract_id": null,
       "knowledge_ids": []
     },
