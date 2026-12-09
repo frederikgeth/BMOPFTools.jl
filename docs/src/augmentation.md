@@ -311,7 +311,7 @@ the edit resolves it explicitly, per sub-load, and records the source:
 |---|---|
 | `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
 | `:existing` | the load's current `v_nom` |
-| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; ``\sqrt{3}`` times it for line-to-line coils, only on a bus with three phase terminals (balanced nominal arrangement) |
+| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
 
 Because `:connection_nominal` uses the baseline setpoints, a CVR study can
 combine a [`SourceVoltageEdit`](@ref) with a load law in either order and the
@@ -386,12 +386,31 @@ I'_k = I_k - I_0, \qquad I_{ab} = \tfrac{1}{3}\left(I'_a - I'_b\right) \;\text{(
 \qquad S_{ab} = V_{ab}\, \overline{I_{ab}} .
 ```
 
-Because ``I_{ab} - I_{ca} = I'_a``, the delta draws exactly the wye load's line
-currents minus their zero sequence. The total power is unchanged, since
-``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0`` when the voltages
-are balanced. The result depends only on the phase rotation, which `sequence`
-declares (`:positive` in the order of the load's phase terminals), not on the
-voltage magnitude. For a balanced load it reduces to `:equal`.
+Because ``I_{ab} - I_{ca} = I'_a``, at the balanced reference the delta draws
+exactly the wye load's line currents minus their zero sequence. The total
+power is unchanged, since ``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0``
+when the voltages are balanced. For a balanced load it reduces to `:equal`.
+
+Be precise about what carries over to a solved case. For a constant-power load,
+the specified total ``P + jQ`` of the pairs equals that of the wye load at every
+operating point, because the pair powers are fixed numbers. The line-current
+match holds only at the balanced reference: at the solved, unbalanced voltages
+the currents differ, and the power imported at the source can differ too,
+because losses change.
+
+**Phase rotation is read in each load's own terminal order.** The allocation
+depends on the rotation, not on the voltage magnitude, and `sequence` declares
+it in the order of the load's phase terminals:
+
+```julia
+# Both loads are positive sequence (a → b → c), listed in different orders.
+DeltaLoadEdit(load_ids = ["l_abc"])                         # terminal_map ["a","b","c","n"]
+DeltaLoadEdit(load_ids = ["l_acb"], sequence = :negative)   # terminal_map ["a","c","b","n"]
+```
+
+A single `sequence` over `load_ids = :all` assumes every selected load lists its
+phases in the same rotation. A case imported from several sources can mix
+orders. In that case, split the selection into one edit per order.
 
 Two consequences to expect:
 

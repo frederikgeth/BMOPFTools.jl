@@ -58,12 +58,11 @@ struct ScenarioPreview
 end
 
 # Recipe record stored in the manifest: the scenario name, each edit's type and
-# parameters in application order, what each edit selected and chose, and the
-# identity of the input and output cases.
+# parameters in application order, and the identity of the input and output
+# cases. What each edit selected and chose is in `manifest.edit_selections`.
 struct ScenarioEditRecord
     name            :: String
     edits           :: Vector{Dict{String,Any}}
-    selections      :: Vector{Dict{String,Any}}
     source_sha256   :: String
     case_sha256     :: String
     package_version :: String
@@ -270,10 +269,11 @@ Apply `edits` (a vector of [`ScenarioEdit`](@ref)s) in order to an independent
 deep copy of `net`, and return it with a [`TransformationManifest`](@ref).
 `net` is never mutated. Each edit sees the result of the edits before it.
 
-The manifest's `recipe` records the scenario name and every edit's parameters;
-its `entries` record each field change with old and new values; its
-`edit_findings` hold the edit Findings, including components a selection rule
-skipped (`I.SCENARIO.EXCLUDED`). `findings_before`/`findings_after` are the
+The manifest's `recipe` records the scenario name, every edit's parameters
+and the input and output case hashes; its `entries` record each field change
+with old and new values; its `edit_selections` record what each edit selected
+and chose; its `edit_findings` hold the edit Findings, including components a
+selection rule skipped (`I.SCENARIO.EXCLUDED`). `findings_before`/`findings_after` are the
 usual [`benchmark_readiness_check`](@ref) snapshots.
 
 A scenario edit changes the represented physics. It does not retune limits,
@@ -289,15 +289,15 @@ function apply_scenario(net::Dict{String,Any}, edits; name::AbstractString="scen
     before = Finding[]; after = Finding[]
     benchmark_readiness_check(net, before); benchmark_readiness_check(out, after)
     record = ScenarioEditRecord(plan.name, [_edit_to_dict(e) for e in _scenario_edit_list(edits)],
-        plan.selections, _case_hash(net), _case_hash(out), string(Base.pkgversion(BMOPFTools)))
+        _case_hash(net), _case_hash(out), string(Base.pkgversion(BMOPFTools)))
     out, TransformationManifest(string(Dates.now()), record, plan.entries, before, after,
-                                plan.findings)
+                                plan.findings, plan.selections)
 end
 
 _recipe_to_dict(r::ScenarioEditRecord) = Dict{String,Any}(
     "type" => "ScenarioEditRecord",
     "parameters" => Dict{String,Any}("name" => r.name, "edits" => r.edits,
-        "selections" => _jsonable(r.selections), "source_sha256" => r.source_sha256,
+        "source_sha256" => r.source_sha256,
         "case_sha256" => r.case_sha256, "package_version" => r.package_version))
 
 """
@@ -335,10 +335,14 @@ function render_scenario(x::Union{ScenarioPreview,TransformationManifest}; io::I
                          max_ids::Int=8)
     name, edits, sels, entries, findings = if x isa ScenarioPreview
         (x.name, x.edits, x.selections, x.entries, x.findings)
+    elseif x.recipe isa ScenarioEditRecord
+        (x.recipe.name, x.recipe.edits, x.edit_selections, x.entries, x.edit_findings)
+    elseif x.recipe isa CaseScenario && !isempty(x.recipe.edits)
+        (x.recipe.name, [_edit_to_dict(e) for e in x.recipe.edits], x.edit_selections,
+         x.entries, x.edit_findings)
     else
-        x.recipe isa ScenarioEditRecord || throw(ArgumentError(
-            "render_scenario needs a manifest from apply_scenario"))
-        (x.recipe.name, x.recipe.edits, x.recipe.selections, x.entries, x.edit_findings)
+        throw(ArgumentError("render_scenario needs a preview, or a manifest from " *
+                            "apply_scenario or from materialize_scenario with edits"))
     end
     kind = x isa ScenarioPreview ? "preview" : "applied"
     println(io, "Scenario '$name' ($kind): $(length(edits)) edit(s), $(length(entries)) change(s)")
@@ -404,9 +408,11 @@ Modes
   the current value if there is none, so a repeated scale does not compound.
   `compound = true` multiplies the current value instead.
 - `mode = :target` sets the magnitudes to `v_magnitude` [V], a vector with one
-  entry per `terminal_map` entry (applied to every selected source) or a
-  `Dict` from source id to such a vector (with `source_ids = :all`, a `Dict`
-  selects exactly the sources it names). The value is the terminal's potential
+  entry per entry of the source's own `v_magnitude` (applied to every selected
+  source; as in the OPF engine, trailing perfectly grounded terminals may be
+  omitted from both) or a
+  `Dict` from source id to such a vector, whose keys are then an explicit
+  selection (an unknown or ineligible key is an error). The value is the terminal's potential
   relative to the reference, exactly as the source's own `v_magnitude` is read.
   Entries at neutral and earth terminals must equal the current values.
 
@@ -506,20 +512,26 @@ end
 
 # Eligibility of one source: (phase positions, reason). `reason === nothing`
 # means eligible.
+# Eligibility of one source: (phase positions, reason). `reason === nothing`
+# means eligible. As in the OPF engine, `v_magnitude`/`v_angle` may omit
+# trailing terminals that are perfectly grounded (an exact zero reference).
 function _svedit_eligibility(net, sid, vs, roles)
     vs isa AbstractDict || return (Int[], "malformed_setpoint")
     tm = get(vs, "terminal_map", nothing)
     mags = get(vs, "v_magnitude", nothing)
     angs = get(vs, "v_angle", nothing)
     (tm isa AbstractVector && mags isa AbstractVector && angs isa AbstractVector &&
-     length(mags) == length(tm) && length(angs) == length(tm) &&
+     length(angs) == length(mags) && 1 <= length(mags) <= length(tm) &&
      all(x -> _svedit_real(x) && x >= 0, mags) && all(_svedit_real, angs)) ||
         return (Int[], "malformed_setpoint")
+    bus = get(get(net, "bus", Dict()), get(vs, "bus", ""), nothing)
+    grounded = bus isa AbstractDict ? String.(get(bus, "perfectly_grounded_terminals", String[])) : String[]
+    all(t -> String(t) in grounded, tm[length(mags)+1:end]) || return (Int[], "malformed_setpoint")
     ts = get(vs, "time_series", nothing)
     ts isa AbstractDict && haskey(ts, "v_magnitude") && return (Int[], "time_varying_setpoint")
     ctx = _device_index_context(net, "voltage_source", sid, vs; roles)
     ctx.evidence["reason"] === nothing || return (Int[], "unresolved_terminal_roles")
-    phases = findall(==("phase"), ctx.evidence["resolved_roles"])
+    phases = [k for k in findall(==("phase"), ctx.evidence["resolved_roles"]) if k <= length(mags)]
     isempty(phases) && return (Int[], "no_phase_terminal")
     (phases, nothing)
 end
@@ -556,26 +568,20 @@ function _plan_edit(net, e::SourceVoltageEdit, plan::_ScenarioPlan)
     _validate_edit(e)
     sources = get(net, "voltage_source", Dict())
     roles = _index_roles(net)
-    explicit = e.source_ids isa Vector
-    candidates = explicit ? copy(e.source_ids) : sort!(collect(keys(sources)))
+    # A per-source target names its sources: they are an explicit selection.
+    explicit = e.source_ids isa Vector || e.v_magnitude isa Dict
+    candidates = e.source_ids isa Vector ? copy(e.source_ids) :
+                 e.v_magnitude isa Dict ? sort!(collect(keys(e.v_magnitude))) :
+                 sort!(collect(keys(sources)))
     if explicit
         for sid in candidates
             haskey(sources, sid) || throw(ArgumentError("unknown voltage_source '$sid'"))
-        end
-    end
-    if e.v_magnitude isa Dict && !explicit
-        for sid in keys(e.v_magnitude)
-            haskey(sources, sid) || throw(ArgumentError("unknown voltage_source '$sid' in target v_magnitude"))
         end
     end
     writes = _FieldWrite[]
     selected = String[]
     for sid in candidates
         vs = sources[sid]
-        # A per-source target selects only the sources it names.
-        if e.v_magnitude isa Dict && !explicit && !haskey(e.v_magnitude, sid)
-            continue
-        end
         phases, reason = _svedit_eligibility(net, sid, vs, roles)
         if reason !== nothing
             _scenario_reject!(plan, e, explicit, "voltage_source", sid, reason)
@@ -602,7 +608,7 @@ function _plan_edit(net, e::SourceVoltageEdit, plan::_ScenarioPlan)
             target = e.v_magnitude isa Dict ? e.v_magnitude[sid] : e.v_magnitude
             length(target) == length(current) || throw(ArgumentError(
                 "target v_magnitude for '$sid' has length $(length(target)); " *
-                "the source has $(length(current)) terminals"))
+                "the source's v_magnitude has $(length(current)) entries"))
             for k in eachindex(target)
                 k in phases && continue
                 target[k] == current[k] || throw(ArgumentError(
