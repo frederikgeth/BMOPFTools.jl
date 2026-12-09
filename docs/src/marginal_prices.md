@@ -287,7 +287,7 @@ unaffected.
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
-| `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
+| `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. `status` is `complete` or `incomplete`; `omitted_ports` lists the device ports that carry power but have no price, with their power. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `decomposition` | Status of the optional decomposition, what was held and dropped, whether the energy split was made, the reference energy price, the rank and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
@@ -299,11 +299,18 @@ loss per kW delivered. A composed or regularized objective raises
 
 The settlement difference is reported, not asserted to be positive. Prices
 from a local solution of a nonconvex problem do not guarantee that payments
-cover revenues. A device port below `min_port_voltage` is `indeterminate` and
-is left out of the totals. If it carries power, the surplus is incomplete,
-and it can look negative for that reason alone. Check the
-`W.PRICE.PORT_VOLTAGE_TOO_SMALL` Findings before reading the surplus as an
-economic result.
+cover revenues.
+
+Check `settlement["status"]` before reading the surplus. A device port whose
+voltage is below the `min_port_voltage` cutoff has no price, so its payment or
+revenue cannot be in the totals. When such a port carries power the settlement
+is `incomplete`, `W.PRICE.SETTLEMENT_INCOMPLETE` is raised, and the port is
+listed in `omitted_ports`. A 120 W load across a 12 V port between terminals at
+230 V and 218 V, supplied losslessly at 0.30 per kWh, is an example: with the
+default cutoff its payment of 0.036 per hour is missing and the surplus reads
+−0.036 per hour; with `min_port_voltage = 0.01` the port is priced and the
+surplus is zero. A probe port carries no power and does not affect
+completeness. Completeness is separate from the status of the prices.
 
 ## When prices are not reported
 
@@ -318,6 +325,16 @@ solution may sit where the limit starts or stops binding, where a price can
 change with the direction of the change in demand. It can also accompany a
 perfectly well-defined price. The check is conservative and the report says
 what it detected; it does not establish that the multipliers are nonunique.
+
+The converse does not hold either: `assessed` means that the implemented checks
+passed, not that the price is a two-sided derivative. On one lossless bus, let
+a generator supply the first 1 kW at 0.10 per kWh and a voltage source that
+cannot absorb power supply the rest at 0.30 per kWh, and serve a 1 kW load.
+The cost falls at 0.10 per kWh with less load and rises at 0.30 per kWh with
+more. Both limits bind with nonzero multipliers, so no multiplier vanishes and
+the report is `assessed`; the price it returns is one supporting multiplier
+between 0.10 and 0.30. Whether every admissible multiplier gives the same port
+price is not checked.
 
 ## Evidence
 

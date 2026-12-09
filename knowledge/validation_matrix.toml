@@ -1573,6 +1573,20 @@ unit = "currency/kWh, currency/h per A, W/kW"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE)"
 
 [[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["settlement completeness"]
+observable = "settlement payments, revenues and surplus of a lossless 120 W load across a 12 V port against the closed-form 0.30 × 0.120 per hour, with the port priced and with it omitted; the omitted port and its power"
+unit = "currency/h, W"
+threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
+observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"
+unit = "currency/kWh"
+threshold = "1e-3 relative on the slopes (PRICE_RTOL_DIFFERENCE); 1e-6 relative on the bracket (PRICE_RTOL_SOLVE)"
+
+[[row.evidence.check]]
 test = "test/marginal_price_mechanism_tests.jl"
 testsets = [
   "balanced withdrawal sees the positive-sequence price",
