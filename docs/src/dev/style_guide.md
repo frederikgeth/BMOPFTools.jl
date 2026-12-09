@@ -190,6 +190,8 @@ already does this everywhere.
 
 ## See also
 
+- [Writing guide](writing_guide.md): page types, voice, claims, and the
+  prose patterns to avoid in documentation, docstrings, and Finding messages.
 - [Data model conventions](../conventions.md) — the authoritative reference for
   units, identifiers, and field shapes; the style guide does not duplicate it.
 - [Versioning & the data model](versioning.md) — what counts as a breaking

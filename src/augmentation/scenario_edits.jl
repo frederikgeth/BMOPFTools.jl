@@ -6,7 +6,7 @@
 # edit plans its changes against the case it receives, and `apply_scenario`
 # commits exactly the plan `preview_scenario` reports, so the two cannot differ.
 #
-# Shared contract (see docs/src/augmentation.md, "Scenario edits"):
+# Shared contract (see docs/src/scenario_edits.md):
 # - The input is never mutated; `apply_scenario` returns an independent copy.
 # - Explicitly selected objects must be eligible (otherwise `ArgumentError`).
 #   Objects reached through a selection rule (such as `:all`) that are not

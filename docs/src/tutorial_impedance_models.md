@@ -292,10 +292,11 @@ end
 
 The honest summary of step 3: high-fidelity asymmetry is best understood as a
 **free, physically meaningful regularizer** — it plays the role that a solver's
-`δ_w·I` and a modeller's symmetry-breaking constraints (Liberti 2012; Margot
-2010) play artificially. But those results are from adjacent domains (continuous
-KKT regularization; discrete branch-and-bound), so the transfer to AC-OPF is by
-analogy, not theorem. The nearest in-domain precedent, Lavaei & Low (2012),
+`δ_w·I` and a modeller's symmetry-breaking constraints (Liberti 2012;
+Margot 2010) play artificially. But those results are from adjacent domains
+(continuous KKT regularization; discrete branch-and-bound), so the transfer to
+AC-OPF is by analogy, not theorem. The nearest in-domain precedent, Lavaei &
+Low (2012),
 restores their zero-duality-gap *sufficient condition* by adding a tiny
 resistance to lossless transformers — but what that repairs is **connectivity of
 the resistive graph `Re{Y}`**, not a phase symmetry; cite it for the *idea* that

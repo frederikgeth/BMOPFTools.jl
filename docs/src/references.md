@@ -175,4 +175,44 @@ References cited by number across this documentation.
     Research and Education," *IEEE Transactions on Power Systems* 26 (1) (2011)
     12–19, doi:10.1109/TPWRS.2010.2051168; the `sdp_pf` Extras package by
     D. K. Molzahn provides `testGlobalOpt` (ref. 30) and `insolvablepf`
-    (ref. 31).
+    (ref. 31); source at <https://github.com/MATPOWER/mx-sdp_pf> (3-clause
+    BSD license).
+50. D. K. Molzahn, I. A. Hiskens, "A Survey of Relaxations and Approximations
+    of the Power Flow Equations," *Foundations and Trends in Electric Energy
+    Systems* 4 (1–2) (2019) 1–221, doi:10.1561/3100000012.
+51. D. K. Molzahn, I. A. Hiskens, "Moment-Based Relaxation of the Optimal
+    Power Flow Problem," in *Proc. Power Systems Computation Conference
+    (PSCC)*, 2014 (preprint arXiv:1312.1992).
+52. C. Coffrin, H. L. Hijazi, P. Van Hentenryck, "The QC Relaxation: A
+    Theoretical and Computational Study on Optimal Power Flow," *IEEE
+    Transactions on Power Systems* 31 (4) (2016) 3008–3018,
+    doi:10.1109/TPWRS.2015.2463111.
+53. D. T. Phan, "Lagrangian Duality and Branch-and-Bound Algorithms for
+    Optimal Power Flow," *Operations Research* 60 (2) (2012) 275–285,
+    doi:10.1287/opre.1110.1036.
+54. H. Nagarajan, M. Lu, S. Wang, R. Bent, K. Sundar, "An adaptive,
+    multivariate partitioning algorithm for global optimization of nonconvex
+    programs," *Journal of Global Optimization* 74 (2019) 639–675,
+    doi:10.1007/s10898-018-00734-1 (the Alpine.jl solver).
+55. S. Gopinath, H. L. Hijazi, T. Weisser, H. Nagarajan, M. Yetkin, K. Sundar,
+    R. W. Bent, "Proving global optimality of ACOPF solutions," *Electric
+    Power Systems Research* 189 (2020) 106688,
+    doi:10.1016/j.epsr.2020.106688.
+56. J. J. Moré, "Generalizations of the trust region problem," *Optimization
+    Methods and Software* 2 (3–4) (1993) 189–209,
+    doi:10.1080/10556789308805542.
+57. V. Jeyakumar, A. M. Rubinov, Z. Y. Wu, "Non-convex quadratic minimization
+    problems with quadratic constraints: global optimality conditions,"
+    *Mathematical Programming* 110 (3) (2007) 521–541,
+    doi:10.1007/s10107-006-0012-5.
+58. C. Jansson et al., *VSDP: Verified SemiDefinite-quadratic-linear
+    Programming*, a MATLAB/GNU Octave toolbox implementing the bounds of
+    ref. 39 (requires the INTLAB interval toolbox),
+    <https://vsdp.github.io>.
+59. W. Cook, T. Koch, D. E. Steffy, K. Wolter, "A hybrid branch-and-bound
+    approach for exact rational mixed-integer programming," *Mathematical
+    Programming Computation* 5 (2013) 305–344, doi:10.1007/s12532-013-0055-6.
+60. C. S. Adjiman, S. Dallwig, C. A. Floudas, A. Neumaier, "A global
+    optimization method, αBB, for general twice-differentiable constrained
+    NLPs — I. Theoretical advances," *Computers & Chemical Engineering*
+    22 (9) (1998) 1137–1158.
