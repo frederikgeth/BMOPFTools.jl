@@ -249,24 +249,27 @@ low, manifest = apply_scenario(base, [SourceVoltageEdit(factor = 0.95), law]; na
 ```
 
 **Apply and verify** across a range of setpoints. Check the solver's
-termination and primal status before reading any number; an unsolved case is
-not a data point:
+termination and primal status before reading any number: an unsolved case is
+not a data point, and the loop reports it instead of reading from it.
 
 ```@example scenario_cvr
 function cvr_point(net)
     res = solve_pf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes"))
+    status = "$(res["termination_status"]) / $(res["primal_status"])"
     ok = res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") &&
          res["primal_status"] == "FEASIBLE_POINT"
+    ok || return (ok, status, NaN, NaN)          # no usable point: read nothing from it
     p = sum(r["pd"] for l in values(res["load"]) for r in values(l))
     v(b, t) = complex(res["bus"][b][t]["vr"], res["bus"][b][t]["vi"])
     vmin = minimum(abs(v(b, t) - v(b, "n")) for b in keys(net["bus"]) for t in ("1", "2", "3"))
-    ok, p, vmin
+    ok, status, p, vmin
 end
-println(rpad("factor", 8), rpad("solved", 8), rpad("load [kW]", 11), "lowest V_pn [V]")
+println(rpad("factor", 8), rpad("load [kW]", 11), "lowest V_pn [V]")
 for f in (0.94, 0.97, 1.00, 1.03)
-    net, _ = apply_scenario(base, [SourceVoltageEdit(factor = f), law])
-    ok, p, vmin = cvr_point(net)
-    println(rpad(f, 8), rpad(ok, 8), rpad(round(p / 1e3; digits = 3), 11), round(vmin; digits = 1))
+    net, _ = apply_scenario(base, [SourceVoltageEdit(factor = f), law]; name = "cvr_$f")
+    ok, status, p, vmin = cvr_point(net)
+    ok || (println(rpad(f, 8), "no usable solution: ", status); continue)
+    println(rpad(f, 8), rpad(round(p / 1e3; digits = 3), 11), round(vmin; digits = 1))
 end
 ```
 
@@ -401,11 +404,12 @@ gives ``1000 \cdot (0.4 r^2 + 0.3 r + 0.3) = 1048.6`` W at 240 V, and
 `reanchor = :preserve_reference_power` stores exactly that as the new `p_nom`.
 The default refuses instead, so that a moved anchor is never silent.
 
-After the edit, [`check_load_voltage_base_consistency`](@ref) checks that each
-edited WYE or DELTA load's reference lies in the right coordinate for its bus
-(phase-to-neutral or line-to-line, PSK-000004); a mismatch is an error unless
-`allow_base_mismatch = true`. Single-phase loads are outside that check's
-domain. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
+After the edit, each edited load's reference is checked against its
+connection voltage (PSK-000004), with the same geometry the
+`:connection_nominal` reference uses, so a derived reference is never rejected
+by a different assumption. A ratio outside 0.8–1.25 is an error unless
+`allow_base_mismatch = true`; a load whose connection voltage cannot be
+determined is reported as unchecked. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
 require explicit `load_ids`.
 
 To combine several load classes on one connection, [`mix_zip`](@ref) weights
@@ -518,7 +522,8 @@ men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 1
 ```
 
 - **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
-  customer point), `:leaf_buses` (feeder ends, never a source bus) or
+  customer point), `:leaf_buses` (feeder ends: one incident branch, never a
+  source bus) or
   `:transformer_secondaries`. `every = n` keeps every n-th eligible bus in
   breadth-first order from the sources, and keeps the same buses when the
   edit is applied again. The grounded terminal is the bus's
@@ -529,9 +534,10 @@ men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 1
   `impedance = :ideal` adds the neutral to `perfectly_grounded_terminals`
   instead. A small impedance is never turned into an ideal ground, and
   `:ideal` is never turned into a large admittance.
-- **Existing paths.** An earth path is a shunt at the neutral that carries
-  net current to earth, or transformer-internal grounding; a phase-to-neutral
-  device that merely touches the neutral is not one. `:add` keeps existing
+- **Existing paths.** An earth path is a shunt through which the neutral's
+  voltage drives current to earth, or transformer-internal grounding. A
+  phase-to-neutral device, or a phase-to-earth shunt with no neutral entries,
+  is not one. `:add` keeps existing
   paths, and reports the parallel path.
   `:replace` first removes single-terminal neutral-to-earth shunts at the
   point. `:skip_if_grounded` leaves grounded points alone. Grounding inside a

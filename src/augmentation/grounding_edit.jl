@@ -18,7 +18,7 @@ Where
 - `template` — a placement template:
   `:load_buses` (every bus that hosts a load: a multiple-earthed-neutral,
   MEN / TN-C-S, study template), `:leaf_buses` (feeder ends: buses with one
-  branch), or `:transformer_secondaries` (the non-source side of every
+  incident branch, so two parallel feeds are not a leaf), or `:transformer_secondaries` (the non-source side of every
   two-bus transformer: a TT-style study template).
 - `every = n` keeps every n-th **eligible** template candidate, in
   breadth-first order from the voltage sources (ties broken by bus id); the
@@ -49,10 +49,11 @@ Existing earth paths (`policy`)
   first (issue #263).
 - `:skip_if_grounded` — leave a point that already has an earth path alone.
 
-An existing earth path is a shunt at the neutral whose admittance carries net
-current to earth (a column of its G or B matrix that does not sum to zero),
-or transformer-internal neutral grounding. A shunt that only connects the
-neutral to another terminal, such as a phase-to-neutral load, is not one.
+An existing earth path is a shunt through which the neutral's voltage drives
+current to earth (the neutral's column of the shunt's assembled G or B matrix
+does not sum to zero), or transformer-internal neutral grounding. A shunt that
+only connects the neutral to another terminal, such as a phase-to-neutral
+load, is not one, nor is a phase-to-earth shunt with no neutral entries.
 
 A perfectly grounded neutral is never edited. Shunts this edit created are
 recorded in `extras.scenario_provenance`, so applying the edit again updates
@@ -172,8 +173,10 @@ function _grounding_candidates(net, e, order, adj)
     elseif rule === :leaf_buses
         sources = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
                       if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
+        # One incident branch (line, closed switch or transformer), not one
+        # neighbor: a bus fed by two parallel branches has two supply paths.
         Set(b for b in keys(get(net, "bus", Dict()))
-            if length(unique(get(adj, b, String[]))) == 1 && !(b in sources))
+            if length(get(adj, b, String[])) == 1 && !(b in sources))
     else
         sources = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
                       if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
@@ -210,16 +213,27 @@ function _grounding_owned(net, bid, t)
     sort!(ids)
 end
 
-# Whether a shunt connects its terminals to earth. Its net current to earth is
-# 1ᵀ(G + jB)V, which vanishes for every V only when every column of G and B
-# sums to zero (for example a phase-to-neutral admittance g·[1 -1; -1 1]).
-# A shunt that merely touches the neutral without an earth path is not one.
-function _shunt_earth_path(sh)
-    n = length(get(sh, "terminal_map", []))
-    n == 0 && return false
-    for prefix in ("G_", "B_"), j in 1:n
-        col = [get(sh, "$(prefix)$(i)_$(j)", 0.0) for i in 1:n]
-        all(x -> x isa Real, col) || return true          # malformed: assume a path
+# Whether a shunt gives terminal `t` (the neutral) a path to earth. The
+# matrix is assembled as the OPF assembles it (`_pattern_keys_to_matrix`,
+# which also fills the upper-triangle shorthand). The shunt's net current to
+# earth is 1ᵀ(G + jB)V, and the neutral's share of it is the sum of the
+# neutral's column. Zero for a phase-to-neutral device g[1 -1; -1 1], and zero
+# for a phase-to-earth shunt whose neutral row and column are empty: neither
+# earths the neutral.
+function _shunt_neutral_earth_path(sh, t)
+    tm = String.(get(sh, "terminal_map", String[]))
+    k = findfirst(==(t), tm)
+    k === nothing && return false
+    n = length(tm)
+    for prefix in ("G_", "B_")
+        m = try
+            _pattern_keys_to_matrix(sh, prefix)
+        catch
+            return true                                   # malformed: assume a path
+        end
+        m === nothing && continue
+        size(m, 1) <= n || return true
+        col = [i <= size(m, 1) && k <= size(m, 2) ? m[i, k] : 0.0 for i in 1:n]
         scale = maximum(abs, col; init=0.0)
         abs(sum(col)) > 8 * eps(max(scale, 1.0)) * n && return true
     end
@@ -296,7 +310,7 @@ function _plan_edit(net, e::GroundingEdit, plan::_ScenarioPlan)
             sid in owned && continue
             tm = String.(get(sh, "terminal_map", String[]))
             n in tm || continue
-            _shunt_earth_path(sh) || continue     # touches the neutral, carries no earth current
+            _shunt_neutral_earth_path(sh, n) || continue   # touches the neutral without earthing it
             length(tm) == 1 ? push!(single, sid) : push!(multi, sid)
         end
         sort!(single); sort!(multi)

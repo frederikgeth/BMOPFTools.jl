@@ -252,4 +252,31 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         @test_throws ArgumentError GroundingEdit(bus_ids=["far"], template=:load_buses, impedance=10.0)
         @test_throws ArgumentError GroundingEdit(bus_ids=:load_buses, impedance=10.0)
     end
+
+    @testset "review 3: native shunt assembly, neutral earth paths, parallel feeds" begin
+        g = 0.02
+        skip = GroundingEdit(bus_ids=["far"], impedance=10.0, policy=:skip_if_grounded)
+        # Phase-to-neutral shunt in the supported upper-triangle form: g[1 -1; -1 1].
+        ut = _gr_net()
+        ut["shunt"] = Dict{String,Any}("pn" => Dict{String,Any}("bus" => "far", "terminal_map" => ["1", "n"],
+            "G_1_1" => g, "G_1_2" => -g, "G_2_2" => g, "B_1_1" => 0.0))
+        o1, m1 = apply_scenario(ut, skip)
+        @test haskey(o1["shunt"], "gnd_far_n") && isempty(m1.edit_findings)
+        # Phase-to-earth shunt whose neutral row and column are zero.
+        pe = _gr_net()
+        pe["shunt"] = Dict{String,Any}("pe" => Dict{String,Any}("bus" => "far", "terminal_map" => ["1", "n"],
+            "G_1_1" => g, "B_1_1" => 0.0))
+        o2, _ = apply_scenario(pe, skip)
+        @test haskey(o2["shunt"], "gnd_far_n")
+        # A genuine neutral-to-earth shunt is an earth path.
+        ne = _gr_net()
+        ne["shunt"] = Dict{String,Any}("ne" => Dict{String,Any}("bus" => "far", "terminal_map" => ["n"],
+            "G_1_1" => g, "B_1_1" => 0.0))
+        @test_throws ArgumentError apply_scenario(ne, skip)
+        # Two parallel lines to the same parent: not a feeder end.
+        par = _gr_net()
+        par["line"]["l3b"] = deepcopy(par["line"]["l3"])
+        p = preview_scenario(par, GroundingEdit(template=:leaf_buses, impedance=10.0))
+        @test isempty(only(p.selections)["selected"])
+    end
 end

@@ -67,10 +67,13 @@ Other rules
 - Coefficient fields that the new law does not use are deleted, with an audit
   entry each. `p_nom`/`q_nom` change only when re-anchoring.
 - Loads with a `time_series` entry are not supported yet.
-- After the edit, [`check_load_voltage_base_consistency`](@ref) (PSK-000004) runs
-  on the edited voltage-dependent WYE and DELTA loads (its domain; `SINGLE_PHASE`
-  loads are not assessed by it). A mismatch is an `ArgumentError` unless
-  `allow_base_mismatch = true`, in which case its Findings are reported.
+- After the edit, each edited voltage-dependent load's reference is checked
+  against its connection voltage (PSK-000004), with the same geometry as
+  `:connection_nominal`: a ratio outside 0.8–1.25 is an `ArgumentError` unless
+  `allow_base_mismatch = true` (then `E.SCENARIO.LOAD_REFERENCE_MISMATCH`), and
+  a load whose connection voltage cannot be determined is reported as
+  `W.SCENARIO.LOAD_REFERENCE_UNCHECKED`. Network quantities are computed once
+  per edit.
 - Selection follows the scenario-edit contract: explicit ids must be eligible;
   under `:all` an ineligible load is reported as `I.SCENARIO.EXCLUDED` with
   `reason` one of `unresolved_terminal_roles`, `malformed_load`,
@@ -262,34 +265,20 @@ function _lle_coil_coordinates(load, ctx)
     nothing
 end
 
-# Pair-voltage factor of sub-load k's coil (a phase-to-phase pair), from the
-# bus's declared or recognized phase arrangement, shared with the voltage-bound
-# pass (`_pair_voltage_factors`). `nothing` when the arrangement is unknown.
-function _lle_pair_factor(net, load, k, bases_ref)
-    bus = net["bus"][load["bus"]]
-    nt = _neutral_terminal(bus)
-    earth = _earth_labels(net)
-    phases = [String(t) for t in get(bus, "terminal_names", String[])
-              if String(t) != nt && !(String(t) in earth)]
-    tm = String.(load["terminal_map"])
-    pair = if string(get(load, "configuration", "WYE")) == "DELTA"
-        n = length(tm) == 2 ? 1 : 3
-        n == 1 ? (tm[1], tm[2]) : (tm[k], tm[mod1(k + 1, 3)])
-    else
-        (tm[1], tm[2])
-    end
-    i = findfirst(==(pair[1]), phases); j = findfirst(==(pair[2]), phases)
-    (i === nothing || j === nothing) && return nothing
-    factors = _pair_voltage_factors(bus, length(phases), load["bus"] in _lle_split_cache(net))
-    factors === nothing && return nothing
-    a, b = minmax(i, j); n = length(phases)
-    factors[(a - 1) * n - (a * (a - 1)) ÷ 2 + (b - a)]
+# Network quantities a LoadLawEdit needs, computed once per edit (not per
+# load): bus phase-to-neutral nominal voltages propagated from the sources'
+# baseline setpoints, the error if that propagation failed, and the split-phase
+# buses for the pair geometry.
+mutable struct _LLECache
+    bases :: Union{Dict{String,Float64},Nothing}
+    cause :: Union{String,Nothing}
+    split :: Union{Set{String},Nothing}
+    earth :: Union{Set{String},Nothing}
 end
-_lle_split_cache(net) = _memoized(() -> _split_phase_buses(net), :split_phase_buses, net)
+_LLECache() = _LLECache(nothing, nothing, nothing, nothing)
 
-# Bus phase-to-neutral nominal voltages propagated from the sources' baseline
-# setpoints, computed once per plan.
-function _lle_bus_bases(net)
+function _lle_bases!(net, cache::_LLECache)
+    cache.bases === nothing || return cache.bases
     srcs = get(net, "voltage_source", Dict())
     restored = Dict{String,Any}()
     for (sid, vs) in srcs
@@ -302,15 +291,74 @@ function _lle_bus_bases(net)
     end
     shallow = copy(net)
     shallow["voltage_source"] = restored
-    try
-        (_assign_nominal_voltages(shallow), nothing)
+    cache.bases = try
+        Dict{String,Float64}(_assign_nominal_voltages(shallow))
     catch err
         err isa InterruptException && rethrow()
-        (Dict{String,Float64}(), sprint(showerror, err))
+        cache.cause = sprint(showerror, err)
+        Dict{String,Float64}()
     end
 end
+_lle_split!(net, cache::_LLECache) =
+    cache.split === nothing ? (cache.split = _split_phase_buses(net)) : cache.split
+_lle_earth!(net, cache::_LLECache) =
+    cache.earth === nothing ? (cache.earth = Set{String}(_earth_labels(net))) : cache.earth
 
-function _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
+# A pair voltage below this fraction of the phase-to-neutral base means the two
+# terminals are declared (nearly) in phase: there is no usable coil reference.
+const _LLE_MIN_PAIR_FACTOR = 1e-6
+
+# Pair-voltage factor of sub-load k's coil (a phase-to-phase pair), from the
+# bus's declared or recognized phase arrangement, shared with the voltage-bound
+# pass (`_pair_voltage_factors`). `nothing` when the arrangement is unknown or
+# the pair is declared in phase.
+function _lle_pair_factor(net, load, k, cache::_LLECache)
+    bus = net["bus"][load["bus"]]
+    nt = _neutral_terminal(bus)
+    earth = _lle_earth!(net, cache)
+    phases = [String(t) for t in get(bus, "terminal_names", String[])
+              if String(t) != nt && !(String(t) in earth)]
+    tm = String.(load["terminal_map"])
+    pair = if string(get(load, "configuration", "WYE")) == "DELTA"
+        length(tm) == 2 ? (tm[1], tm[2]) : (tm[k], tm[mod1(k + 1, 3)])
+    else
+        (tm[1], tm[2])
+    end
+    i = findfirst(==(pair[1]), phases); j = findfirst(==(pair[2]), phases)
+    (i === nothing || j === nothing || i == j) && return nothing
+    factors = _pair_voltage_factors(bus, length(phases), String(load["bus"]) in _lle_split!(net, cache))
+    factors === nothing && return nothing
+    a, b = minmax(i, j); n = length(phases)
+    f = factors[(a - 1) * n - (a * (a - 1)) ÷ 2 + (b - a)]
+    f > _LLE_MIN_PAIR_FACTOR ? f : nothing
+end
+
+# Expected coil references from the connection geometry: the propagated
+# phase-to-neutral base for phase-to-neutral coils, and the declared pair
+# voltage for phase-to-phase coils. Used both by `reference =
+# :connection_nominal` and by the post-edit check, so the two never disagree.
+# Returns (values, tags) or (nothing, why).
+function _lle_expected_refs(net, load, ctx, cache::_LLECache)
+    coords = _lle_coil_coordinates(load, ctx)
+    coords === nothing && return (nothing, "coil terminals are neither phase-to-neutral nor phase-to-phase")
+    base = get(_lle_bases!(net, cache), String(get(load, "bus", "")), nothing)
+    base isa Real && isfinite(base) && base > 0 ||
+        return (nothing, cache.cause === nothing ? "no nominal voltage propagated to the bus" :
+                         "nominal-voltage propagation failed: $(cache.cause)")
+    vals = Float64[]; tags = String[]
+    for (k, c) in enumerate(coords)
+        if c === :pn
+            push!(vals, Float64(base)); push!(tags, "connection_nominal_phase_to_neutral")
+        else
+            f = _lle_pair_factor(net, load, k, cache)
+            f === nothing && return (nothing, "the bus's phase arrangement does not determine the pair voltage")
+            push!(vals, f * Float64(base)); push!(tags, "connection_nominal_pair_from_arrangement")
+        end
+    end
+    (vals, tags)
+end
+
+function _lle_resolve_reference(net, lid, load, ctx, e, cache::_LLECache)
     n = ctx.n
     if e.reference === :explicit
         c = _lle_count(e.v_ref)
@@ -325,21 +373,9 @@ function _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
             return (nothing, "unresolved_reference", nothing)
         return (vals, nothing, fill("existing", n))
     end
-    coords = _lle_coil_coordinates(load, ctx)
-    coords === nothing && return (nothing, "unresolved_reference", nothing)
-    bases_ref[] === nothing && (bases_ref[] = _lle_bus_bases(net))
-    base = get(bases_ref[][1], String(get(load, "bus", "")), nothing)
-    base isa Real && isfinite(base) && base > 0 || return (nothing, "unresolved_reference", nothing)
-    vals = Float64[]; tags = String[]
-    for (k, c) in enumerate(coords)
-        if c === :pn
-            push!(vals, Float64(base)); push!(tags, "connection_nominal_phase_to_neutral")
-        else
-            f = _lle_pair_factor(net, load, k, bases_ref)
-            f === nothing && return (nothing, "unresolved_reference", nothing)
-            push!(vals, f * Float64(base)); push!(tags, "connection_nominal_pair_from_arrangement")
-        end
-    end
+    vals, tags = _lle_expected_refs(net, load, ctx, cache)
+    vals === nothing && return (nothing, "unresolved_reference", nothing)
+    all(v -> isfinite(v) && v > 0, vals) || return (nothing, "unresolved_reference", nothing)
     (vals, nothing, tags)
 end
 
@@ -354,7 +390,8 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
         end
     end
     roles = _index_roles(net)
-    bases_ref = Ref{Any}(nothing)
+    cache = _LLECache()
+    planned_ref = Dict{String,Vector{Float64}}()
     writes = _FieldWrite[]
     selected = String[]
     edited_dependent = String[]
@@ -382,7 +419,7 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
         if any(c -> c != n, counts)
             reject(lid, "coefficient_count"); continue
         end
-        vref, reason, sources = _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
+        vref, reason, sources = _lle_resolve_reference(net, lid, load, ctx, e, cache)
         if reason !== nothing
             reject(lid, reason); continue
         end
@@ -454,11 +491,11 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
                     "(power preserved at the reference voltage only)"))
             end
         end
-        e.law === :constant_power || push!(edited_dependent, lid)
+        e.law === :constant_power || (push!(edited_dependent, lid); planned_ref[lid] = vref)
     end
     push!(plan.selections, Dict{String,Any}("edit" => "LoadLawEdit", "selected" => selected,
                                             "explicit" => explicit))
-    cause = bases_ref[] === nothing ? nothing : bases_ref[][2]
+    cause = cache.cause
     if cause !== nothing
         for f in plan.findings
             f.code == "I.SCENARIO.EXCLUDED" && f.detail !== nothing &&
@@ -467,44 +504,57 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
         end
     end
     if !isempty(edited_dependent)
-        _lle_base_check!(net, e, plan, writes, edited_dependent)
+        _lle_base_check!(net, e, plan, edited_dependent, planned_ref, cache)
     end
     writes
 end
 
-# Run the PSK-000004 voltage-base contract on the planned result of this edit.
-function _lle_base_check!(net, e, plan, writes, ids)
-    trial = Dict{String,Any}(k => v for (k, v) in net)
-    trial["load"] = Dict{String,Any}(k => (k in ids ? copy(v) : v) for (k, v) in net["load"])
-    for w in writes
-        w.path[1] == "load" || continue
-        d = trial["load"][w.path[2]]
-        w.value === _DELETE_FIELD ? delete!(d, w.path[3]) : (d[w.path[3]] = w.value)
+# Band of v_nom / expected coil reference accepted as the right coordinate:
+# the default band of `check_load_voltage_base_consistency`.
+const _LLE_BASE_RATIO = (0.8, 1.25)
+
+# Post-edit voltage-base check (PSK-000004), one load at a time, with the
+# same connection geometry the reference resolution uses (a declared `va_nom`,
+# split phase, or balanced three-phase). The package contract
+# `check_load_voltage_base_consistency` assumes the balanced arrangement for
+# DELTA loads; this check follows the declared one instead, so a reference that
+# `:connection_nominal` derived is never rejected by a different geometry.
+function _lle_base_check!(net, e, plan, ids, planned_ref, cache)
+    roles = _index_roles(net)
+    mismatched = Tuple{String,Vector{Float64},Vector{Float64}}[]
+    for lid in sort(ids)
+        load = net["load"][lid]
+        ctx = _lle_load_context(net, lid, load, roles)
+        expected, why = ctx === nothing ? (nothing, "terminal roles unresolved") :
+                        _lle_expected_refs(net, load, ctx, cache)
+        vref = planned_ref[lid]
+        if expected === nothing
+            push!(plan.findings, Finding(WARNING, "W.SCENARIO.LOAD_REFERENCE_UNCHECKED", :scenario,
+                :load, lid, "LoadLawEdit could not check the reference voltage of load '$lid' " *
+                "against its connection: $why.",
+                Dict{String,Any}("edit" => "LoadLawEdit", "edit_index" => plan.edit_index,
+                                 "v_nom" => vref, "reason" => why, "knowledge_ids" => ["PSK-000004"])))
+            continue
+        end
+        ratios = vref ./ expected
+        all(r -> _LLE_BASE_RATIO[1] <= r <= _LLE_BASE_RATIO[2], ratios) ||
+            push!(mismatched, (lid, vref, expected))
     end
-    # The contract propagates bases from the sources' current setpoints; use
-    # the baselines, as the reference resolution does.
-    restored = Dict{String,Any}()
-    for (sid, vs) in get(net, "voltage_source", Dict())
-        rec = _scenario_baseline(net, "voltage_source", sid, "v_magnitude")
-        restored[sid] = rec === nothing || !(vs isa AbstractDict) ? vs :
-            merge(vs, Dict{String,Any}("v_magnitude" => copy(rec)))
+    isempty(mismatched) && return nothing
+    if !e.allow_base_mismatch
+        throw(ArgumentError("LoadLawEdit leaves load(s) " *
+            join(["'$(m[1])' (v_nom $(round.(m[2]; digits=1)) V, connection $(round.(m[3]; digits=1)) V)"
+                  for m in mismatched], ", ") *
+            " outside the band $(_LLE_BASE_RATIO) of the connection voltage (PSK-000004); check " *
+            "the reference, or pass allow_base_mismatch = true"))
     end
-    trial["voltage_source"] = restored
-    # The contract's domain is WYE and DELTA loads; it does not assess the rest.
-    ids = [i for i in ids if string(get(trial["load"][i], "configuration", "WYE")) in ("WYE", "DELTA")]
-    isempty(ids) && return nothing
-    # One load at a time: the contract returns a single status for its whole
-    # selection, so an indeterminate load would otherwise mask a known mismatch.
-    mismatched = String[]
-    for id in sort(ids)
-        result = check_load_voltage_base_consistency(trial; load_ids=[id])
-        result.status === :failed && push!(mismatched, id)
-        result.status === :passed || append!(plan.findings, result.findings)
-    end
-    if !isempty(mismatched) && !e.allow_base_mismatch
-        throw(ArgumentError("LoadLawEdit leaves loads $(join(mismatched, ", ")) with v_nom " *
-            "outside the connection voltage-base band (PSK-000004); check the reference, " *
-            "or pass allow_base_mismatch = true"))
+    for (lid, vref, expected) in mismatched
+        push!(plan.findings, Finding(ERROR, "E.SCENARIO.LOAD_REFERENCE_MISMATCH", :scenario,
+            :load, lid, "Load '$lid' has v_nom $(round.(vref; digits=1)) V for a connection " *
+            "voltage of $(round.(expected; digits=1)) V (allowed by allow_base_mismatch = true).",
+            Dict{String,Any}("edit" => "LoadLawEdit", "edit_index" => plan.edit_index,
+                             "v_nom" => vref, "expected" => expected, "ratio_band" => collect(_LLE_BASE_RATIO),
+                             "knowledge_ids" => ["PSK-000004"])))
     end
     nothing
 end
