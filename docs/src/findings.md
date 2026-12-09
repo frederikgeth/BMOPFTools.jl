@@ -1,9 +1,12 @@
 # Finding-code reference
 
-The complete catalog of finding codes, grouped by family. Codes are
-**stable identifiers** — filter on `f.code`, never on message text. Severity
-prefix: `E.` error, `W.` warning, `I.` info (see
-[Analysis & reports](analysis.md) for the severity semantics).
+This page lists every Finding code that BMOPFTools raises, grouped by
+family, with its severity, trigger, and rationale. Look a code up here when a
+report shows it. Codes are stable identifiers: filter on `f.code`, never on
+message text. The prefix gives the severity: `E.` error, `W.` warning, `I.`
+info (see [Analysis & reports](analysis.md) for what each severity means).
+To go from a Finding to the guide that resolves it, use the routes in
+[Inspect & prepare](inspect_prepare.md).
 
 For deterministic offline lookup, use `explain_finding(code)` or
 `bin/bmopf explain-finding CODE --pretty`. The checked machine-readable export
