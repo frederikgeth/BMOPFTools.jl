@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "9c2bd74894f5133c93fa9c5e156b4d141f1b08810fbe2b99f71538a78131e2e2"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "d5abfb1edc3fec66fec3caea205e8e3bbc0576a8896fefa87f0ba13285a71875"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3303,7 +3303,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
+        meaning="A coordinate left free by the affine elimination has no finite bound valid for every feasible point, and its block of the reduced Hessian could not be accepted without one, so the Lagrangian bound refuses (see above for the result). The verified method accepts such a block when it proves it positive semidefinite with the reduced gradient in its range; the estimate accepts it only when it is positive definite after its rounding allowance and the coordinate occurs in no retained affine row. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3321,7 +3321,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms.",
+        meaning="A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; no meaningless Lagrangian value is reported. The detail lists the terms.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3330,7 +3330,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable.",
+        meaning="The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; no box is built, so the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3339,7 +3339,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof.",
+        meaning="On some block of the reduced Lagrangian Hessian, the verified path proved neither a positive-definite shift (exact LDLᵀ with positive pivots) nor positive semidefiniteness with the reduced gradient in its range (exact LDLᵀ with zero pivots). A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the shift but not the semidefinite proof.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -3348,7 +3348,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them); the result is `indeterminate`.",
+        meaning="The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them).",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

@@ -883,6 +883,53 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "global-bound-box-and-unboxed"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: the objective's box bound beats weak multipliers",
+  "Global bound: objective box bound, closed forms",
+  "Global bound: benign unboxed blocks (estimate)",
+  "Global bound: review regressions for the box bound and unboxed coordinates",
+]
+observable = "the objective's box bound against its hand-derived minimum over the box (affine, convex and concave univariate terms, cross terms, one-sided and unbounded boxes); on the tech note's two-solution example, the Lagrangian part against its closed form (−1.5 from I = 3, 1 from I = 1) and the returned bound against the larger of the two (estimate and verified); lower bound against the closed-form optimum for unboxed blocks that are positive definite (min x² over free x, also from an anchor away from the optimum; a mixed block with optimum −½); refusal (W.GLOBAL.UNBOXED_COORDINATE) for an unboxed coordinate in an affine row, a semidefinite block, and objectives unbounded below; the box bound returned when the Lagrangian bound refuses (min x over x ≥ 0 gives 0 in both paths; a proved infeasibility keeps precedence); refusal when an unboxed coordinate couples to the elimination error through a product that underflows; a radius that overflows between two finite sides, for one coordinate or for a block's norm, reported as a non-finite term, not as an unboxed coordinate; cross terms with infinite sides (min xy over x, y ≥ 0 gives 0 through both paths, as a Float64, and the exact corner prevfloat(1) is not rounded up at 24-bit BigFloat precision)"
+unit = "objective units"
+threshold = "box bound exact (rational arithmetic); Lagrangian part within 1e-9 relative (floor 1) of its closed form, a hundred times the solver tolerance; otherwise never above the optimum and at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-verified-unboxed"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: exact semidefinite minimum with zero pivots",
+  "Global bound verified: benign unboxed blocks",
+]
+observable = "exact minimum of gᵀw + ½wᵀAw against −½gᵀA⁺g by hand (singular and definite A, zero pivots) and refusal for indefinite A or g off the range; verified lower bound against the closed-form optimum for unboxed blocks (min x² over free x, the singular block of (x − y)² with g in its range, x + y = 1 with free coordinates, a mixed block); refusal for objectives unbounded below, including g off the range of a singular block and the review's x + y = 0, xy ≤ 0 case"
+unit = "objective units"
+threshold = "exact on the semidefinite minimum; never above the optimum and at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-verified-boxed-semidefinite"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: a singular convex Hessian is tight on a box (review)",
+  "Global bound verified: boxed blocks fall back to the proved shift",
+  "Global bound verified: semidefinite boxed blocks at the boundary",
+  "Global bound verified: the shift wins when both proofs succeed (review)",
+  "Global bound verified: shift_attempts = 0 keeps the semidefinite proof",
+]
+observable = "verified lower bound on fully boxed blocks against the closed-form optimum: (x − y)² over [−1e8, 1e8]² (optimum 0, from the optimum and from (3, 0)), where the zero-pivot semidefinite minimum wins; (x − y)² + x and x·y over [−1, 1]² (optimum −1), where it refuses and the proved shift decides (valid side); a zero block with g = 0 (exact 0) next to a definite block on which the proved shift S = 0 ties; a linear objective (g off the range of M = 0, shift only, box bound −1 exact); (x − y − 3)² over [−1, 1]² (optimum 1, unconstrained minimum 0), where both proofs succeed and the shift wins; with shift_attempts = 0, boxed (x − y)² still 0, and for x·y the Lagrangian path refuses while the public result is the exact box bound −1; which treatment won, per block, in the diagnostics"
+unit = "objective units"
+threshold = "never above the optimum; at most 1e-10 relative (floor 1) below it where tight; the box bound exact"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
