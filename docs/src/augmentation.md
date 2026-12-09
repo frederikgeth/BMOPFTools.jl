@@ -350,10 +350,86 @@ models switch to constant impedance below `Vminpu` (0.95 by default), and
 BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
 a zero cut-off voltage, and its exponential law to `model=4`.
 
+### Delta-load scenarios
+
+Use [`DeltaLoadEdit`](@ref) to ask how much a result depends on loads being
+connected phase-to-neutral. Typical cases are MV or industrial loads whose
+connection is uncertain, or a check of how much of a solution's neutral current
+and unbalance comes from the load connection. The edit reconnects selected
+three-phase WYE loads across their three phase terminals:
+
+```julia
+dl, mf = apply_scenario(net, DeltaLoadEdit(load_ids = :all))   # every eligible load
+dl, mf = apply_scenario(net, DeltaLoadEdit(load_ids = ["mill"], allocation = :equal))
+```
+
+`load_ids` is required, because reconnecting loads is never a sensible default.
+
+**No allocation is an equivalence.** A three-wire delta cannot draw
+zero-sequence line current, so the neutral current of an unbalanced wye load
+always disappears ([ref. 10](@ref augrefs)). The allocation decides what is
+kept instead:
+
+| `allocation` | Keeps, at the balanced nominal voltages | Use when |
+|---|---|---|
+| `:sequence_match` (default) | the total complex power and the positive- and negative-sequence line currents | the wye load's unbalance should carry over as far as physics allows |
+| `:equal` | the total complex power, split in thirds | a balanced delta load is the intended scenario |
+| `:weights` | the total, split by three given weights | the pair split is known from elsewhere |
+
+How `:sequence_match` works: compute the wye load's currents ``I_k`` at the
+balanced nominal voltages ``V_a``, ``V_b = a^2 V_a``, ``V_c = a V_a``
+(``a = e^{j2\pi/3}``). Remove their common zero-sequence part
+``I_0 = (I_a + I_b + I_c)/3``. Then take the delta currents with no
+circulating component:
+
+```math
+I'_k = I_k - I_0, \qquad I_{ab} = \tfrac{1}{3}\left(I'_a - I'_b\right) \;\text{(cyclic)},
+\qquad S_{ab} = V_{ab}\, \overline{I_{ab}} .
+```
+
+Because ``I_{ab} - I_{ca} = I'_a``, at the balanced reference the delta draws
+exactly the wye load's line currents minus their zero sequence. The total
+power is unchanged, since ``\sum_k V_k \overline{I_0} = \overline{I_0} \sum_k V_k = 0``
+when the voltages are balanced. For a balanced load it reduces to `:equal`.
+
+Be precise about what carries over to a solved case. For a constant-power load,
+the specified total ``P + jQ`` of the pairs equals that of the wye load at every
+operating point, because the pair powers are fixed numbers. The line-current
+match holds only at the balanced reference: at the solved, unbalanced voltages
+the currents differ, and the power imported at the source can differ too,
+because losses change.
+
+**Phase rotation is read in each load's own terminal order.** The allocation
+depends on the rotation, not on the voltage magnitude, and `sequence` declares
+it in the order of the load's phase terminals:
+
+```julia
+# Both loads are positive sequence (a → b → c), listed in different orders.
+DeltaLoadEdit(load_ids = ["l_abc"])                         # terminal_map ["a","b","c","n"]
+DeltaLoadEdit(load_ids = ["l_acb"], sequence = :negative)   # terminal_map ["a","c","b","n"]
+```
+
+A single `sequence` over `load_ids = :all` assumes every selected load lists its
+phases in the same rotation. A case imported from several sources can mix
+orders. In that case, split the selection into one edit per order.
+
+Two consequences to expect:
+
+- **Negative pair power.** Under strong unbalance a pair can get negative
+  active power. `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` reports it, and it is
+  not repaired.
+- **Reference voltage.** A constant-power load's `v_nom` becomes ``\sqrt{3}``
+  times its phase value, the line-to-line value of the balanced arrangement
+  (PSK-000004). A voltage-dependent load is refused unless
+  `law_policy = :carry_coefficients`, because its coefficients would then act
+  on pair voltages, which is a different physical response. Alternatively,
+  reconnect first and apply [`LoadLawEdit`](@ref) afterwards.
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
+DeltaLoadEdit
 mix_zip
 apply_scenario
 preview_scenario
@@ -455,3 +531,5 @@ are cited at their point of use in the
 9. A. Bokhari et al., "Experimental determination of
    the ZIP coefficients for modern residential, commercial, and industrial
    loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
+10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
+    Press, 2017 (wye and delta load models, sequence components).

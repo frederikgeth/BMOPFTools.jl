@@ -521,9 +521,7 @@ It becomes the "fix" that PR E's `:replace` rejection points to.
 ## 10. Cross-cutting decisions for the user
 
 1. *(Resolved: `extras.scenario_provenance`, no schema change.)*
-2. Should `:sequence_match` be the default for #415 rather than `:equal`? The
-   recommendation is yes: it is the only option with a provable preservation
-   property beyond the total.
+2. *(Resolved in PR C: `:sequence_match` is the default.)*
 3. Should PR D (#263) be in this series or left for a separate transformer-track
    session?
 

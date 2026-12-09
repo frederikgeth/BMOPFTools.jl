@@ -4092,7 +4092,7 @@ export add_statcom!
 export TransformationManifest, TransformEntry, manifest_to_dict, render_manifest
 export CaseScenario, materialize_scenario, run_case_sweep, write_case_log
 export ScenarioEdit, ScenarioPreview, SourceVoltageEdit, apply_scenario, preview_scenario
-export LoadLawEdit, mix_zip
+export LoadLawEdit, mix_zip, DeltaLoadEdit
 export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines

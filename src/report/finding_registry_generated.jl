@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "3c70c30a005b7f7700a0f95970d0df181ea003895c449d7de0ad247691c70776"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "0361ad64cfb965bd665ef249d2171ce2569aba344e9b7215a3a0240e1a8125b2"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2809,6 +2809,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SCENARIO",
         section_title="scenario edits",
         meaning="A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

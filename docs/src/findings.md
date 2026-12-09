@@ -592,6 +592,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
 | `E.SCENARIO.LOAD_REFERENCE_MISMATCH` | E | A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`. |
 | `W.SCENARIO.LOAD_REFERENCE_UNCHECKED` | W | A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`. |
+| `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` | W | A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -608,6 +609,13 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `reference_count` | A per-sub-load `v_ref` vector does not match the load's sub-load count. |
 | | `unresolved_reference` | No reference voltage could be resolved: no `v_nom` for `reference = :existing`, no propagated bus voltage (see the evidence `cause`), or a line-to-line coil on a bus without three phases. Pass `reference = :explicit` with `v_ref`. |
 | | `reanchor_required` | The load already has a voltage-dependent law anchored at another voltage; pass `reanchor = :preserve_reference_power` or keep `reference = :existing`. |
+| [`DeltaLoadEdit`](@ref) | `not_three_phase_wye` | Only WYE loads with exactly three phase terminals (and optionally a neutral) can be reconnected in delta. |
+| | `unresolved_terminal_roles` | The load's terminals do not resolve to roles; declare `terminal_conventions`. |
+| | `malformed_load` | `p_nom`/`q_nom` are missing, non-finite or not three entries long. |
+| | `time_varying_load` | The load has a time series; resolve a snapshot first. |
+| | `voltage_dependent_law` | The load has a voltage-dependent law; pass `law_policy = :carry_coefficients`, or reconnect first and apply [`LoadLawEdit`](@ref) afterwards. |
+| | `unequal_coefficients` | The law's coefficients differ between phases, so there is no single pair law to carry. |
+| | `unequal_reference` | `v_nom` differs between phases, so there is no single line-to-line anchor. |
 
 ## BENCH — benchmark readiness
 
