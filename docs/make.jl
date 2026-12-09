@@ -162,6 +162,7 @@ makedocs(
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
+                "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
             ],
             # Decision guide, exact simplification, then Opti-KRON from the
