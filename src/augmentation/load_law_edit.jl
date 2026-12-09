@@ -44,13 +44,15 @@ Reference voltage (`reference`), resolved per sub-load and recorded
 ---------------------------------------------------------------------
 - `:explicit` — `v_ref` [V], a number or one per sub-load, in the sub-load's own
   coil coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and
-  phase-to-phase SINGLE_PHASE coils).
+  phase-to-phase `SINGLE_PHASE` coils).
 - `:existing` — the load's current finite positive `v_nom`.
 - `:connection_nominal` — the nominal bus voltage propagated from the sources'
   **baseline** setpoints (a [`SourceVoltageEdit`](@ref) does not move it) through
-  transformer ratios. Phase-to-neutral coils use it directly; line-to-line coils
-  use √3 times it, which assumes a balanced three-phase nominal arrangement and
-  is allowed only on a bus with exactly three phase-role terminals.
+  transformer ratios. Phase-to-neutral coils use it directly. A phase-to-phase
+  coil uses the pair voltage of the bus's nominal phase arrangement, computed
+  as the voltage-bound pass does: from a declared `va_nom`, else 2× on a
+  recognized split-phase bus or √3× on a three-phase bus. Two undeclared
+  terminals are ambiguous (120° or 180° apart), so such a load is not eligible.
 
 Re-anchoring
 ------------
@@ -260,6 +262,31 @@ function _lle_coil_coordinates(load, ctx)
     nothing
 end
 
+# Pair-voltage factor of sub-load k's coil (a phase-to-phase pair), from the
+# bus's declared or recognized phase arrangement, shared with the voltage-bound
+# pass (`_pair_voltage_factors`). `nothing` when the arrangement is unknown.
+function _lle_pair_factor(net, load, k, bases_ref)
+    bus = net["bus"][load["bus"]]
+    nt = _neutral_terminal(bus)
+    earth = _earth_labels(net)
+    phases = [String(t) for t in get(bus, "terminal_names", String[])
+              if String(t) != nt && !(String(t) in earth)]
+    tm = String.(load["terminal_map"])
+    pair = if string(get(load, "configuration", "WYE")) == "DELTA"
+        n = length(tm) == 2 ? 1 : 3
+        n == 1 ? (tm[1], tm[2]) : (tm[k], tm[mod1(k + 1, 3)])
+    else
+        (tm[1], tm[2])
+    end
+    i = findfirst(==(pair[1]), phases); j = findfirst(==(pair[2]), phases)
+    (i === nothing || j === nothing) && return nothing
+    factors = _pair_voltage_factors(bus, length(phases), load["bus"] in _lle_split_cache(net))
+    factors === nothing && return nothing
+    a, b = minmax(i, j); n = length(phases)
+    factors[(a - 1) * n - (a * (a - 1)) ÷ 2 + (b - a)]
+end
+_lle_split_cache(net) = _memoized(() -> _split_phase_buses(net), :split_phase_buses, net)
+
 # Bus phase-to-neutral nominal voltages propagated from the sources' baseline
 # setpoints, computed once per plan.
 function _lle_bus_bases(net)
@@ -303,14 +330,17 @@ function _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
     bases_ref[] === nothing && (bases_ref[] = _lle_bus_bases(net))
     base = get(bases_ref[][1], String(get(load, "bus", "")), nothing)
     base isa Real && isfinite(base) && base > 0 || return (nothing, "unresolved_reference", nothing)
-    if :pp in coords
-        bus = net["bus"][load["bus"]]
-        nphase = count(t -> t in _index_roles(net).phase, get(bus, "terminal_names", String[]))
-        nphase == 3 || return (nothing, "unresolved_reference", nothing)
+    vals = Float64[]; tags = String[]
+    for (k, c) in enumerate(coords)
+        if c === :pn
+            push!(vals, Float64(base)); push!(tags, "connection_nominal_phase_to_neutral")
+        else
+            f = _lle_pair_factor(net, load, k, bases_ref)
+            f === nothing && return (nothing, "unresolved_reference", nothing)
+            push!(vals, f * Float64(base)); push!(tags, "connection_nominal_pair_from_arrangement")
+        end
     end
-    vals = [c === :pn ? Float64(base) : sqrt(3) * Float64(base) for c in coords]
-    (vals, nothing, [c === :pn ? "connection_nominal_phase_to_neutral" :
-                     "connection_nominal_line_to_line_balanced" for c in coords])
+    (vals, nothing, tags)
 end
 
 function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
@@ -463,14 +493,19 @@ function _lle_base_check!(net, e, plan, writes, ids)
     # The contract's domain is WYE and DELTA loads; it does not assess the rest.
     ids = [i for i in ids if string(get(trial["load"][i], "configuration", "WYE")) in ("WYE", "DELTA")]
     isempty(ids) && return nothing
-    result = check_load_voltage_base_consistency(trial; load_ids=ids)
-    if result.status === :failed
-        e.allow_base_mismatch || throw(ArgumentError(
-            "LoadLawEdit leaves loads $(join(get(result.evidence, "mismatched_load_ids", ids), ", ")) " *
-            "with v_nom outside the connection voltage-base band (PSK-000004); check the " *
-            "reference, or pass allow_base_mismatch = true"))
+    # One load at a time: the contract returns a single status for its whole
+    # selection, so an indeterminate load would otherwise mask a known mismatch.
+    mismatched = String[]
+    for id in sort(ids)
+        result = check_load_voltage_base_consistency(trial; load_ids=[id])
+        result.status === :failed && push!(mismatched, id)
+        result.status === :passed || append!(plan.findings, result.findings)
     end
-    result.status === :passed || append!(plan.findings, result.findings)
+    if !isempty(mismatched) && !e.allow_base_mismatch
+        throw(ArgumentError("LoadLawEdit leaves loads $(join(mismatched, ", ")) with v_nom " *
+            "outside the connection voltage-base band (PSK-000004); check the reference, " *
+            "or pass allow_base_mismatch = true"))
+    end
     nothing
 end
 

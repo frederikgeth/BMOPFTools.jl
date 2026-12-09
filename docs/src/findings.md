@@ -618,9 +618,9 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | [`GroundingEdit`](@ref) | `no_neutral` | The bus has no terminal with the neutral role; nothing to ground. |
 | | `no_source_connection` | The bus is not connected to a voltage source. |
 | | `perfectly_grounded` | The neutral is already ideally grounded; it is never edited. |
-| | `already_grounded` | The neutral already has an earth path and `policy = :skip_if_grounded`. |
+| | `already_grounded` | The neutral already has an earth path (a shunt carrying net current to earth, or transformer-internal grounding) and `policy = :skip_if_grounded`. |
 | | `internal_transformer_grounding` | The neutral is grounded inside a transformer (`r/x_neutral_*`), which `policy = :replace` cannot remove; use `:add`, or extract it first (issue #263). |
-| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals; `policy = :replace` cannot remove only its earth path. |
+| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals and also to earth; `policy = :replace` cannot remove only its earth path. |
 | | `thinned` | The bus was eligible but skipped by `every = n`. |
 
 ## BENCH — benchmark readiness

@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "275682736b3c921734460ead5a8df4812ce895087153f89fe37e82cbb0bfbc5e",
+  "corpus_sha256": "3d1bb591b1f164b6e08703cc7ac8038c18fe631674ec1ebe932b2ebce26bf19a",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "b41af058fb05183065e32d929cd651154c32186f32f46e99cfb934406a901f80"
+      "sha256": "cf89342a29c33a0bd2637315c144c9c6bf97aabbe20bb6d111462ec88fff33fc"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "9405264e69b7e6d614557e750202d02947b9f69ea8a8ffd26581047ec6bd9be2"
+      "sha256": "d761db6f7a496d2def01a44f80b71159bc88f39d7ea42bb00c9eb00a585b34aa"
     },
     {
       "path": "knowledge/executable.toml",
@@ -578,7 +578,7 @@
     },
     {
       "path": "src/augmentation/manifest.jl",
-      "sha256": "124dc402884397ad590cbdecdde94642ddd3b932af8374ad5705c6a1b643e7e9"
+      "sha256": "b75f1198819fe014e79ee846de677bd78bf35cc8568762234161f577ae3bfdae"
     },
     {
       "path": "src/augmentation/recipe.jl",
@@ -586,7 +586,7 @@
     },
     {
       "path": "src/augmentation/scenarios.jl",
-      "sha256": "82cc1c1817578229ea1b3c7f607ae6d81d83487316172825f975e13e478d045d"
+      "sha256": "d98c6480c25bca7120164f1d013fe7b65b70f3052a9f9fa140f4295659d6a567"
     },
     {
       "path": "src/augmentation/thermal.jl",
@@ -594,7 +594,7 @@
     },
     {
       "path": "src/augmentation/voltage_bounds.jl",
-      "sha256": "67b052da634adeef3591c528f2d734f1e5d6e5240f1cda3c126cba8344bdb42c"
+      "sha256": "63a1a81070830ddd1fa252d6f9f60780c0e2f43ff0b81e0843f4257f4013ebae"
     },
     {
       "path": "src/execution/interface.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "71bcd373b347818478002fdb3233a34cb385c3e5c968b65cd6d2ece2373645d8"
+      "sha256": "20da01e1395fddf0da9240b3be093c3d77903da0983ac7fc147c445da713a782"
     },
     {
       "path": "src/report/formatting.jl",

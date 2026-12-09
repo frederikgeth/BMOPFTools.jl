@@ -10,7 +10,7 @@
 const ATOL_GROUNDING_SHIFT_V = 0.1
 
 @testset "GroundingEdit against OpenDSS neutral earthing" begin
-    net, mf = apply_scenario(_net_3ph_line(), [GroundingEdit(buses=["lb"], impedance=5 + 1im)])
+    net, mf = apply_scenario(_net_3ph_line(), [GroundingEdit(bus_ids=["lb"], impedance=5 + 1im)])
     @test count(e -> e.component_type == :shunt, mf.entries) == 1 && isempty(mf.edit_findings)
     V_bm, slack_A = _bmopf_volts(net)
     @test slack_A < 1e-3

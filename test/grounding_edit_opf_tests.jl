@@ -21,8 +21,8 @@ _gr_v(res, bus, t) = complex(res["bus"][bus][t]["vr"], res["bus"][bus][t]["vi"])
     base = _gr_feeder()
     vn_far = Float64[]
     for (label, edits) in (("none", ScenarioEdit[]),
-                           ("MEN 10 Ω", [GroundingEdit(buses=:load_buses, impedance=10.0)]),
-                           ("MEN 1 Ω", [GroundingEdit(buses=:load_buses, impedance=1.0)]))
+                           ("MEN 10 Ω", [GroundingEdit(template=:load_buses, impedance=10.0)]),
+                           ("MEN 1 Ω", [GroundingEdit(template=:load_buses, impedance=1.0)]))
         for per_unit in (true, false)
             @testset "$label, per_unit=$per_unit" begin
                 net, _ = apply_scenario(base, edits)
