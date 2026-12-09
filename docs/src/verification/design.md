@@ -1,8 +1,9 @@
 # Verification design
 
-This page explains how the verification suite is built: which questions it
-asks of the engine, where expected values come from, and the rules a fixture
-follows so that a passing test means something. The evidence itself is on
+This page is for readers who want to judge what a passing test in this
+suite means, and for anyone designing tests of their own. It explains which
+questions the suite asks of the engine, where expected values come from, and
+the rules a fixture follows so that a passing test means something. The evidence itself is on
 [Circuit equations and external comparisons](circuit_equations.md) and
 [Operating limits and dispatch](limits_dispatch.md); what is missing is on
 [Coverage, discrepancies and reproduction](coverage.md).
@@ -96,7 +97,7 @@ the test is meant to establish:
 Several fixtures were written for a defect of the last kind found in a review
 of the engine, and are held against OpenDSS for that reason (the daggered decks
 in the [fixture table](circuit_equations.md#What-the-cases-isolate)). Fixes with
-no OpenDSS counterpart at snapshot level (the DC network, inverter control
+no OpenDSS counterpart at snapshot level (the DC network, `ibr` control
 laws, the feasibility-slack metric) rest on closed-form and power-balance
 oracles in `test/opf_review_regression_tests.jl`.
 
@@ -113,19 +114,26 @@ A fixture earns its place by giving two plausible interpretations of an
 engineering quantity different answers. A generic feeder solve can converge,
 balance its power, and still hide such an error. Each fixture therefore
 isolates one modeling concern, so that a failure points at the responsible
-component, and is loaded hard enough that the concern matters: the line and
-load decks sag 5–11 % under load, and the transformer decks' magnitudes fall a
-further 2–3.5 % beyond the turns ratio. A network that sits at 1 pu has nothing
-for a model error to perturb.
+component, and is loaded hard enough that the concern matters. A network that
+sits at 1 pu has nothing for a model error to perturb. In OpenDSS's solution
+of the committed decks, the lowest phase voltage of the line and load decks
+is 5–11 % below the source voltage. After the turns ratio, it is 2–5 % below
+nominal on the single-phase and Dy transformer decks, and about 1–2 % on the
+split-phase decks. The multi-winding transformer decks are loaded lightly,
+under 1 %, so their voltage comparison constrains the winding impedances
+less than a primitive-admittance comparison does.
 
 Where the fixture's purpose is to tell two readings apart, the suite runs the
 wrong reading as a control and asserts that it lands elsewhere. The [evidence
-records](@ref evidence-records) give three examples. One of them shows why the
+records](@ref evidence-records) give examples. One of them shows why the
 control is needed: on the unequal-kVA three-winding transformer the importer's
-reading agrees with OpenDSS within 0.7 mV, the other reading within 0.14 V,
-and the voltage comparison, with its 2 V tolerance, accepts both. The voltages
-could tell the readings apart; the tolerance does not. The
-primitive-admittance comparison does.
+reading agrees with OpenDSS within 0.7 mV and the other reading within
+0.14 V. At the 2 V tolerance this comparison carried until December 2026,
+both passed; the voltages could tell the readings apart, but the tolerance
+did not. The control is what showed it. At the current tolerance the voltage
+comparison rejects the other reading too, and the primitive-admittance
+comparison misses it by more than 1e-3 relative, against 1e-6 for the
+importer's reading.
 
 ### Recompute by another route
 
@@ -177,9 +185,9 @@ belong to the same terminal.
 
 ## What the evidence establishes
 
-Agreement with OpenDSS establishes cross-implementation consistency for
-deliberately aligned equations. Closed-form fixtures establish correctness on
-those restricted cases. Neither is empirical validation against field
+Agreement with OpenDSS shows that two implementations of deliberately aligned
+equations agree. Closed-form fixtures show correctness on those restricted
+cases. Neither is empirical validation against field
 measurements, nor proof that a chosen load, source or grounding model suits a
 particular real feeder; for transformer modeling assumptions see Dugan
 (2003). A successful local solve of a nonconvex problem is
