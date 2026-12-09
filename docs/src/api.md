@@ -19,6 +19,7 @@ adds conversion and preparation with an external dataset.
 | Explain one stable Finding code offline | [`explain_finding`](@ref), [`execute_finding_explanation`](@ref) | [Findings](findings.md), [JSON execution interface and recipes](execution_interface.md) |
 | Repair structure | [`fix_case`](@ref) ([`FixRecipe`](@ref)) | [Case augmentation](augmentation.md) |
 | Develop operating scenarios | [`CaseScenario`](@ref), [`materialize_scenario`](@ref), [`run_case_sweep`](@ref) | [Case development](tutorial_case_development.md) |
+| Edit the physics of a scenario | [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref), [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref) | [Scenario edits](@ref scenario-edits) |
 | Save an optional author log | [`write_case_log`](@ref) | [Case development](tutorial_case_development.md) |
 | Place DERs | [`add_generators`](@ref), [`add_ibrs`](@ref) | [DER placement](tutorial_ders.md) |
 | Fill bounds, limits, costs | [`augment_case`](@ref) ([`AugmentationRecipe`](@ref)) | [Case augmentation](augmentation.md) |
@@ -487,3 +488,6 @@ These exported names have their docstrings next to the guide that explains them:
 - **Case preparation** ([Augmentation reference](augmentation_reference.md)): the
   names above, plus [`GeneratorRecipe`](@ref), [`IBRRecipe`](@ref),
   [`default_generator_recipe`](@ref), [`default_ibr_recipe`](@ref).
+- **Scenario edits** ([Augmentation](@ref scenario-edits)): [`ScenarioEdit`](@ref),
+  [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref), [`mix_zip`](@ref), [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref),
+  [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`ScenarioPreview`](@ref).

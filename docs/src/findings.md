@@ -581,6 +581,50 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 | `I.IBR.PLACED` | I | IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio. |
 | `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied. |
 
+## SCENARIO — scenario edits
+
+Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in the manifest's `edit_findings`. A scenario edit deliberately changes the represented physics; these Findings report its selection and side effects, not the feasibility of the result.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component. |
+| `W.SCENARIO.EMPTY_SELECTION` | W | An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`. |
+| `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
+| `E.SCENARIO.LOAD_REFERENCE_MISMATCH` | E | A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`. |
+| `W.SCENARIO.LOAD_REFERENCE_UNCHECKED` | W | A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`. |
+| `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` | W | A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`. |
+| `I.SCENARIO.GROUNDING_PARALLEL_PATH` | I | A [`GroundingEdit`](@ref) with `policy = :add` placed a neutral-to-earth shunt where an earth path already exists (an authored shunt touching the neutral, or transformer-internal neutral grounding). Both are kept: parallel earth paths are legitimate, and equal impedances do not make them duplicates. Evidence: the new `shunt`, `existing_shunts`, and `transformer_internal_grounding`. |
+
+Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
+
+| Edit | Reason | Meaning and remedy |
+|---|---|---|
+| [`SourceVoltageEdit`](@ref) | `unresolved_terminal_roles` | The source's terminals do not resolve to phase/neutral/earth roles; declare `terminal_conventions`. |
+| | `malformed_setpoint` | `v_magnitude`/`v_angle` do not have one finite entry per terminal. |
+| | `no_phase_terminal` | The source has no phase-role terminal to change. |
+| | `time_varying_setpoint` | A time series scales `v_magnitude`; resolve a snapshot first (`materialize_scenario` with `t_index`). |
+| [`LoadLawEdit`](@ref) | `unresolved_terminal_roles` | The load's terminals do not resolve to roles; declare `terminal_conventions`. |
+| | `malformed_load` | `p_nom`/`q_nom` are missing, non-finite or do not match the sub-load count. |
+| | `time_varying_load` | The load has a time series; resolve a snapshot first. |
+| | `coefficient_count` | A per-sub-load coefficient vector does not match the load's sub-load count. |
+| | `reference_count` | A per-sub-load `v_ref` vector does not match the load's sub-load count. |
+| | `unresolved_reference` | No reference voltage could be resolved: no `v_nom` for `reference = :existing`, no propagated bus voltage (see the evidence `cause`), or a line-to-line coil on a bus without three phases. Pass `reference = :explicit` with `v_ref`. |
+| | `reanchor_required` | The load already has a voltage-dependent law anchored at another voltage; pass `reanchor = :preserve_reference_power` or keep `reference = :existing`. |
+| [`DeltaLoadEdit`](@ref) | `not_three_phase_wye` | Only WYE loads with exactly three phase terminals (and optionally a neutral) can be reconnected in delta. |
+| | `unresolved_terminal_roles` | The load's terminals do not resolve to roles; declare `terminal_conventions`. |
+| | `malformed_load` | `p_nom`/`q_nom` are missing, non-finite or not three entries long. |
+| | `time_varying_load` | The load has a time series; resolve a snapshot first. |
+| | `voltage_dependent_law` | The load has a voltage-dependent law; pass `law_policy = :carry_coefficients`, or reconnect first and apply [`LoadLawEdit`](@ref) afterwards. |
+| | `unequal_coefficients` | The law's coefficients differ between phases, so there is no single pair law to carry. |
+| | `unequal_reference` | `v_nom` differs between phases, so there is no single line-to-line anchor. |
+| [`GroundingEdit`](@ref) | `no_neutral` | The bus has no terminal with the neutral role; nothing to ground. |
+| | `no_source_connection` | The bus is not connected to a voltage source. |
+| | `perfectly_grounded` | The neutral is already ideally grounded; it is never edited. |
+| | `already_grounded` | The neutral already has an earth path (a shunt through which the neutral's voltage drives current to earth, or transformer-internal grounding) and `policy = :skip_if_grounded`. |
+| | `internal_transformer_grounding` | The neutral is grounded inside a transformer (`r/x_neutral_*`), which `policy = :replace` cannot remove; use `:add`, or extract it first (issue #263). |
+| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals and also to earth; `policy = :replace` cannot remove only its earth path. |
+| | `thinned` | The bus was eligible but skipped by `every = n`. |
+
 ## BENCH — benchmark readiness
 
 | Code | Sev | Trigger & rationale |
