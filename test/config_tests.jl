@@ -55,6 +55,11 @@ end
         @test haskey(cfg["augment"]["smart_ibr"]["regions"], "Utility_X")
         @test haskey(cfg["augment"]["smart_ibr"]["regions"], "Aus_A")
 
+        # An integer-valued float where the default is an integer is stored as
+        # an integer (JSON Schema's "integer" accepts it too).
+        cfg = load_config(_write_config("[report]\nrollup_threshold = 25.0\n"))
+        @test cfg["report"]["rollup_threshold"] === 25
+
         # Integer volts in a float array are stored as floats.
         cfg = load_config(_write_config("[augment.voltage_snap]\nlevels = [230, 6350.85]\n"))
         @test cfg["augment"]["voltage_snap"]["levels"] == [230.0, 6350.85]
@@ -158,9 +163,27 @@ end
         @test rec["overrides"] == Dict{String,Any}("domain_rules.pf_min" => 0.85)
         @test rec["sha256"] != rec["defaults_sha256"]
 
+        # Same setting typed as 1 or 1.0 in code: same overrides, same hash.
+        c_int, c_float = load_config(), load_config()
+        c_int["domain_rules"]["pf_min"] = 1
+        c_float["domain_rules"]["pf_min"] = 1.0
+        r_int = BMOPFTools._config_record(c_int)
+        @test r_int["sha256"] == BMOPFTools._config_record(c_float)["sha256"]
+        @test r_int["overrides"] == Dict{String,Any}("domain_rules.pf_min" => 1)
+
         # Same settings, different file layout: same hash.
         path2 = _write_config("[domain_rules]\npf_min = 0.85\n")
         @test analyze(net; config=load_config(path2)).results[:config]["sha256"] == rec["sha256"]
+    end
+
+    @testset "non-finite values" begin
+        # TOML allows inf and nan; JSON cannot hold them, so the record
+        # carries them as strings and the report still serializes.
+        path = _write_config("[operational.feeder_length.LV]\nreach_long_m = inf\n")
+        rec = analyze(net; config=load_config(path)).results[:config]
+        @test rec["overrides"] == Dict{String,Any}("operational.feeder_length.LV.reach_long_m" => "Inf")
+        @test JSON3.read(JSON3.write(rec), Dict{String,Any})["sha256"] == rec["sha256"]
+        @test sprint(BMOPFTools._config_canonical, Dict("x" => [NaN, -Inf])) == """{"x":["NaN","-Inf"]}"""
     end
 
     @testset "serialization through the execution interface" begin

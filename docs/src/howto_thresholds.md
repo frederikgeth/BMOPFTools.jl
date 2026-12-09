@@ -72,7 +72,7 @@ end
 ```
 
 An integer is accepted where the default is a float, so `reach_long_m = 600`
-is fine.
+is fine, and `rollup_threshold = 25.0` is read as the integer 25.
 
 ## See which thresholds a report used
 

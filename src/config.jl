@@ -87,8 +87,20 @@ end
 
 _config_article(kind::Symbol) = kind in (:integer, :array, :other) ? "an $(kind)" : "a $(kind)"
 
-_config_kind_ok(expected::Symbol, got::Symbol) =
-    expected == got || (expected == :float && got == :integer)
+# Whether a value fits a default of kind `expected`. An integer is accepted
+# where the default is a float, and an integer-valued float (`25.0`) where it is
+# an integer, as JSON Schema's "integer" type does; `_config_normalize` stores
+# both in the default's kind.
+function _config_value_ok(expected::Symbol, v)
+    got = _config_kind(v)
+    expected == got && return true
+    expected == :float && got == :integer && return true
+    expected == :integer && got == :float && _config_integral_float(v) && return true
+    false
+end
+
+_config_integral_float(v) =
+    v isa AbstractFloat && isfinite(v) && isinteger(v) && typemin(Int) <= v <= typemax(Int)
 
 # Levenshtein distance, used only to suggest a close key name.
 function _config_edit_distance(a::AbstractString, b::AbstractString)
@@ -151,7 +163,7 @@ function _config_walk!(problems, retired, cfg::AbstractDict, template::AbstractD
             continue
         end
         ek, gk = _config_kind(expected), _config_kind(v)
-        if !_config_kind_ok(ek, gk)
+        if !_config_value_ok(ek, v)
             push!(problems, "`$path` must be $(_config_article(ek)), got $(_config_article(gk)) ($(repr(v)))")
         elseif ek == :table
             path in _CONFIG_OPEN_TABLES && continue
@@ -172,7 +184,7 @@ function _config_check_array!(problems, v::AbstractVector, expected::AbstractVec
     ek = isempty(expected) ? :float : _config_kind(first(expected))
     for (i, x) in enumerate(v)
         gk = _config_kind(x)
-        _config_kind_ok(ek, gk) && continue
+        _config_value_ok(ek, x) && continue
         push!(problems, "`$path[$i]` must be $(_config_article(ek)), got $(_config_article(gk)) ($(repr(x)))")
         return
     end
@@ -210,8 +222,10 @@ function _config_strip_retired(cfg::AbstractDict, parent::String="")
     out
 end
 
-# Integers written where the default is a float become floats, so the merged
-# configuration (and its fingerprint) does not depend on how a number was typed.
+# Integers written where the default is a float become floats, and
+# integer-valued floats written where the default is an integer become
+# integers, so the merged configuration (and its fingerprint) does not depend
+# on how a number was typed.
 function _config_normalize(cfg::AbstractDict, template::AbstractDict)
     out = Dict{String,Any}()
     for (k, v) in cfg
@@ -221,6 +235,8 @@ function _config_normalize(cfg::AbstractDict, template::AbstractDict)
             _config_normalize(v, t)
         elseif v isa Integer && !(v isa Bool) && t isa AbstractFloat
             Float64(v)
+        elseif t isa Integer && !(t isa Bool) && _config_integral_float(v)
+            Int(v)
         elseif v isa AbstractVector && t isa AbstractVector && (isempty(t) || first(t) isa AbstractFloat)
             Any[x isa Integer && !(x isa Bool) ? Float64(x) : x for x in v]
         else
@@ -242,7 +258,9 @@ the file need only specify the keys it wants to change.
 The packaged defaults are also the schema. A key the defaults do not declare,
 or a value of a different kind (bool, integer, float, string, array, table),
 throws an `ArgumentError` that names every offending key by its dotted path.
-An integer is accepted where the default is a float. Keys that earlier releases
+An integer is accepted where the default is a float, and an integer-valued
+float such as `25.0` where it is an integer; each is stored in the default's
+kind. Keys that earlier releases
 read and this one ignores are dropped with a warning.
 
 The returned dict is sectioned exactly like `config/default.toml`
@@ -292,7 +310,9 @@ end
 # Recording the configuration a report used
 # ---------------------------------------------------------------------------
 
-# Deterministic JSON text: keys sorted at every level, numbers as JSON3 writes them.
+# Deterministic JSON text: keys sorted at every level, numbers as JSON3 writes
+# them. TOML allows `inf` and `nan`, which JSON cannot hold; they are written
+# as the strings "Inf", "-Inf" and "NaN" (see `_config_jsonable`).
 function _config_canonical(io::IO, v)
     if v isa AbstractDict
         print(io, '{')
@@ -310,12 +330,20 @@ function _config_canonical(io::IO, v)
         end
         print(io, ']')
     else
-        JSON3.write(io, v)
+        JSON3.write(io, _config_jsonable(v))
     end
 end
 
+# A JSON-ready copy: non-finite floats become "Inf", "-Inf" or "NaN".
+_config_jsonable(v::AbstractFloat) = isfinite(v) ? v : string(v)
+_config_jsonable(v::AbstractDict) = Dict{String,Any}(string(k) => _config_jsonable(x) for (k, x) in v)
+_config_jsonable(v::AbstractVector) = Any[_config_jsonable(x) for x in v]
+_config_jsonable(v) = v
+
+# Hash of the configuration in its normalized kinds, so `1` and `1.0` written
+# for a float default (in a file or in code) give the same fingerprint.
 _config_sha256(cfg::AbstractDict) =
-    bytes2hex(SHA.sha256(sprint(_config_canonical, cfg)))
+    bytes2hex(SHA.sha256(sprint(_config_canonical, _config_normalize(cfg, _PACKAGED_DEFAULTS))))
 
 # Dotted path => value for every leaf of `cfg` that differs from `ref` or that
 # `ref` lacks. Open tables are compared as whole values.
@@ -326,7 +354,7 @@ function _config_overrides!(out::Dict{String,Any}, cfg::AbstractDict, ref, paren
         if v isa AbstractDict && r isa AbstractDict && !(path in _CONFIG_OPEN_TABLES)
             _config_overrides!(out, v, r, path)
         elseif r === missing || !isequal(_config_normalize_leaf(v), _config_normalize_leaf(r))
-            out[path] = v
+            out[path] = _config_jsonable(v)
         end
     end
     out
@@ -341,7 +369,8 @@ _config_normalize_leaf(v) = v isa Integer && !(v isa Bool) ? Float64(v) :
 The record of a configuration stored in `report.results[:config]`:
 
 - `"overrides"`: dotted key path => value for every setting that differs from
-  the packaged defaults (empty when the defaults were used);
+  the packaged defaults (empty when the defaults were used); a non-finite
+  number appears as the string `"Inf"`, `"-Inf"` or `"NaN"`;
 - `"sha256"`: SHA-256 of the canonical JSON of the full configuration;
 - `"defaults_sha256"`: the same for the packaged defaults, so two reports can
   be compared without the files.
