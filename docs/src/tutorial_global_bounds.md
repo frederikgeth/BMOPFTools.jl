@@ -224,41 +224,56 @@ below the candidate's objective. The local optimum may still be global: the
 bound only says that these multipliers cannot prove it. Two details are
 instructive.
 
-First, the verified bound is tighter than the estimate here, and the
-reason is the choice of free coordinates, not the curvature treatment. The two
-paths eliminate the circuit equations with different bases, so they bound the
-same Lagrangian in different coordinates, with a different radius and a
-different reduced Hessian. Holding the model and the multipliers fixed, the
-eigenvalue penalty ``\tfrac12 |\lambda_{\min}| R^2`` can be evaluated in each
-path's own coordinates (the reduced gradient is negligible at this tolerance):
+First, the verified bound is tighter than the estimate here. Two things set
+it. The verified path eliminates the circuit equations exactly and takes its
+pivots in the order of the model's variables, so it can leave different free
+coordinates from the estimate path, with a different radius ``R`` and reduced
+Hessian. It also proves a diagonal curvature shift instead of the uniform
+eigenvalue penalty ``\tfrac12 |\lambda_{\min}| R^2``. The variable order
+follows the iteration order of the network's dictionaries, which can change
+between Julia versions, so which of the two effects dominates on this case
+depends on the Julia version that built this page. The table separates them by
+evaluating the eigenvalue penalty in each path's own coordinates, holding the
+model and the multipliers fixed (the reduced gradient is negligible at this
+tolerance):
 
 ```@example gbound
 penalty(x) = x.terms["lagrangian_at_anchor"] -
              0.5 * abs(x.min_reduced_eigenvalue) * x.diagnostics["radius"]^2
+# The shift is proposed in Float64 slightly above |λ_min| so that the exact # hide
+# LDLᵀ succeeds; that margin, not a modeling error, sets this tolerance.   # hide
+const SHIFT_PROPOSAL_RTOL = 1e-8 # hide
+@assert bnv.lower_bound >= penalty(bnv) - SHIFT_PROPOSAL_RTOL * abs(penalty(bnv)) # hide
 [(coordinates = "estimate basis", radius = bn.diagnostics["radius"],
   min_curvature = bn.min_reduced_eigenvalue, eigenvalue_penalty = penalty(bn),
   bound_returned = bn.lower_bound),
  (coordinates = "verified basis", radius = bnv.diagnostics["radius"],
   min_curvature = bnv.min_reduced_eigenvalue, eigenvalue_penalty = penalty(bnv),
   bound_returned = bnv.lower_bound)]
-@assert isapprox(penalty(bnv), bnv.lower_bound; rtol=1e-9) # hide
 ```
 
-In the verified path's coordinates the eigenvalue penalty already equals its
-proved bound: the diagonal shift gains nothing on this case. A shift gains
-when the radii differ within one coupled block; the
-[tech note](global_bound_method.md) has an example.
+Compare the rows. A smaller radius or a less negative curvature in the
+verified row means that the choice of coordinates tightened the bound. A
+verified bound above the verified row's own eigenvalue penalty means that the
+diagonal shift tightened it further. The verified bound is never below that
+penalty, apart from a rounding margin, because a uniform shift is one of the
+shifts the verified path tries. A diagonal shift gains most when the radii
+differ within one coupled block; the [tech note](global_bound_method.md) has
+an example.
 
 Second, the direction of negative curvature points at the coordinates
 responsible:
 
 ```@example gbound
-first(bn.diagnostics["negative_curvature_direction"], 4)
+dir = first(bn.diagnostics["negative_curvature_direction"], 4)
+@assert any(d -> occursin("l23", d["variable"]), dir) # hide
+dir
 ```
 
-Here these are the imaginary parts of a load current, a line current and two
-earth currents. For such a case, the next
-tools are a convex relaxation or a global solver
+Here these are current components of the loads, of line `l23` at the far end
+of the feeder, and of the earth connections. The sign of the direction, and
+whether real or imaginary parts appear, can differ between builds. For such a
+case, the next tools are a convex relaxation or a global solver
 (`scripts/global_optimality/certify_global_optimality.jl` runs Gurobi's
 nonconvex branch-and-bound on cases in its supported domain).
 
