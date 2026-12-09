@@ -67,9 +67,9 @@ def fig_ports() -> Svg:
     g = Svg(640, 340, "Ports at one bus",
             "Terminals a, b, c and n of one bus above earth. A device or probe "
             "draws power across a terminal pair: a-n, a-b, a-earth. The price "
-            "of a port is the conjugate of the difference of the KCL duals "
-            "divided by the port voltage; the n-earth port has almost no "
-            "voltage and no usable price.")
+            "of a port, per kWh, is 1000 times the conjugate of the difference "
+            "of the KCL duals divided by the port voltage. The n-earth port "
+            "usually has too small a voltage for an assessed price.")
     xs = {"a": 120, "b": 220, "c": 320, "n": 420}
     ybus = 70
     for name, x in xs.items():
@@ -92,12 +92,12 @@ def fig_ports() -> Svg:
     g.wire((xs["n"], 205), (xs["n"] + 30, 205), (xs["n"] + 30, 250),
            color=OPT, width=2.0, dash="5 4")
     g.circle(xs["n"], 205, 3, fill=OPT)
-    g.text(xs["n"] + 38, 232, "n-earth: a few volts, indeterminate",
+    g.text(xs["n"] + 38, 232, "n-earth: small voltage",
            size=12, color=MUTE)
-    g.math(40, 300, "π_{P} + jπ_{Q} = ((μ_{x} − μ_{y}) / (U_{x} − U_{y}))^{*}",
+    g.math(40, 300, "π_{P} + jπ_{Q} = 1000 × ((μ_{x} − μ_{y}) / (U_{x} − U_{y}))^{*}",
            color=VAR, size=16)
-    g.text(40, 324, "one formula for every port x-y; earth has μ = 0 and U = 0",
-           size=12)
+    g.text(40, 324, "μ in currency/h per A, U in V, π per kWh; one formula for "
+           "every port x-y; earth has μ = 0 and U = 0", size=12)
     return g
 
 

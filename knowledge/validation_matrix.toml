@@ -1550,7 +1550,7 @@ component = "Marginal prices of power from the KCL duals"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch. Mechanisms of the technical note on multiconductor prices, on a four-wire resistive feeder with one constant-power load on a-n: the exact derivative of the losses for a withdrawal on the unloaded phase b-n (negative without reverse flow), the exact derivative of the optimal cost when a neutral current rating binds (a negative price on b-n), the tariff on a b-earth port that leaves the neutral current unchanged, and the load-flow voltages raised on another phase by mutual reactance and by a shift of the floating neutral."
+note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch. Mechanisms of the technical note on multiconductor prices, on a four-wire resistive feeder with one constant-power load on a-n: the exact derivative of the losses for a withdrawal on the unloaded phase b-n (negative without reverse flow, and a negative price near the loadability limit), the exact derivative of the optimal cost when a neutral current rating binds (a negative price on b-n) and its zero crossing, the tariff on a b-earth port that leaves the neutral current unchanged, and the load-flow voltages raised on another phase by mutual reactance and by a shift of the floating neutral."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
@@ -1570,9 +1570,9 @@ testsets = [
   "D1: negative marginal loss on the light phase",
   "D2: a binding neutral rating makes the light-phase price negative",
 ]
-observable = "active price and its loss and energy parts at b-n, a-n and b-earth probe ports"
+observable = "active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
 unit = "currency/kWh"
-threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port (MECH_PRICE_ATOL)"
+threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port and on the zero price at the crossover (MECH_PRICE_ATOL)"
 
 [[row.evidence.check]]
 test = "test/marginal_price_mechanism_tests.jl"

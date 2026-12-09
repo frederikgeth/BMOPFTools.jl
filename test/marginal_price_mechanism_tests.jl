@@ -6,9 +6,11 @@
 #
 # - D1: on a four-wire feeder, load added on an unloaded phase cancels part of
 #   the neutral current, so its marginal loss is negative although no power
-#   flows backwards. Exact derivative of the losses (closed form).
+#   flows backwards. Exact derivative of the losses (closed form), away from
+#   and near the loadability limit, where it alone makes the price negative.
 # - D2: a neutral current rating that binds makes the price on that phase
-#   negative. Exact derivative of the optimal cost (closed form).
+#   negative. Exact derivative of the optimal cost and its zero crossing
+#   (closed form).
 # - D3: mutual reactance raises the voltage of another phase. The no-limit
 #   voltages are a closed form; the prices under a binding overvoltage are
 #   the duals of explicit power rows in an independent JuMP model.
@@ -198,6 +200,20 @@ end
         # neutral current does not change, so the price is the tariff.
         @test _mech_probe(report, "b2:b-earth").active_price ≈
               _MECH_COST atol=MECH_PRICE_ATOL
+
+        # Near the loadability limit the factor 1/(1 − κ) amplifies a small
+        # neutral drop: a negative price from the loss part alone. Pick κ on
+        # the high-voltage branch, where V = U (1 + κ).
+        r, rn, κ = 0.1, 0.001, 0.999
+        u = _MECH_V / (1 + κ)
+        i = κ * u / (r + rn)
+        u_bn = _MECH_V * _MECH_A2 - rn * i
+        price_bn = _MECH_COST * (1 + 2i * rn * real(1 / u_bn) / (1 - κ))
+        @test rn * i < 2.0          # the neutral rises by about a volt
+        @test price_bn < 0
+        report = _mech_solve(_mech_feeder(; r, rn, p=u * i))
+        @test _mech_device(report, :load, "an").voltage ≈ u atol=MECH_VOLTAGE_ATOL_V
+        @test _mech_probe(report, "b2:b-n").active_price ≈ price_bn rtol=MECH_PRICE_RTOL
     end
 
     @testset "D2: a binding neutral rating makes the light-phase price negative" begin
@@ -231,17 +247,27 @@ end
         # A withdrawal to earth leaves the neutral current unchanged.
         @test _mech_probe(report, "b2:b-earth").active_price ≈
               _MECH_COST atol=MECH_PRICE_ATOL
+
+        # The exact crossover: at this generator cost the b-n price is zero.
+        # The small-drop reading 1.5c − c_g/2 would put it at c_g = 3c.
+        cg_zero = _MECH_COST * (-_MECH_V * β + real(_MECH_V * _MECH_A2 / u_bn)) /
+                  (-(u - r * i_max) * β)
+        @test 3.0 < cg_zero / _MECH_COST < 3.1
+        report = _mech_solve(_mech_feeder(; r, rn, p, neutral_rating=i_max,
+            generator=_mech_generator(["a", "n"], cg_zero)))
+        @test _mech_probe(report, "b2:b-n").active_price ≈ 0.0 atol=MECH_PRICE_ATOL
     end
 
     @testset "D3: mutual reactance couples a limit on one phase to the others" begin
         r, xs, xm, p = 0.1, 0.3, 0.15, 20_000.0
         zs, zm = r + xs * im, xm * im
         # Closed form without a limit: only phase a carries current, so the
-        # other phases see −zm I_a. U_a = V − zs conj(p/U_a) by fixed point.
-        u_a = complex(_MECH_V)
-        for _ in 1:200
-            u_a = _MECH_V - zs * conj(p / u_a)
-        end
+        # other phases see −zm I_a. With U_a = V − zs conj(p/U_a) and p real,
+        # V conj(U_a) = |U_a|² + zs p, so |U_a|² is the high-voltage root of
+        # |U|⁴ − (V² − 2 r p)|U|² + |zs|² p² = 0 and U_a = (|U_a|² + conj(zs) p)/V.
+        b = _MECH_V^2 - 2r * p
+        u_a_sq = (b + sqrt(b^2 - 4abs2(zs) * p^2)) / 2
+        u_a = (u_a_sq + conj(zs) * p) / _MECH_V
         i_a = conj(p / u_a)
         u_b = _MECH_V * _MECH_A2 - zm * i_a
         u_c = _MECH_V * conj(_MECH_A2) - zm * i_a

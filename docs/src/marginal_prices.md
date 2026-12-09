@@ -43,11 +43,16 @@ the current returning to ``b``. Collecting the factors of ``dP`` and ``dQ``
 gives the price of active and reactive power across the port,
 
 ```math
-\pi_P + j\,\pi_Q = \left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
+\pi_P + j\,\pi_Q = 1000\,\frac{\text{W}}{\text{kW}} \times
+\left(\frac{\mu_a - \mu_b}{U_a - U_b}\right)^{*}
 ```
 
 The difference of duals is the two terminals, the conjugate is the one in
-``dI``, and the sign is that of a withdrawal. Earth has ``\mu = 0`` and
+``dI``, and the sign is that of a withdrawal. With ``\mu`` in objective units
+per hour per ampere (`node_duals`) and ``U`` in volts, the ratio is in
+objective units per watt-hour. The factor 1000 gives the per-kWh and per-kvarh
+prices the report prints. Without it, a price recomputed from the exported
+duals comes out 1000 times too small. Earth has ``\mu = 0`` and
 ``U = 0``, so a port to earth is the per-phase nodal price of a three-wire
 model. A phase-to-neutral port, a phase-to-phase port and each coil of a delta
 device are the same expression with different terminals.

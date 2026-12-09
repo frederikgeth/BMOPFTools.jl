@@ -20,12 +20,15 @@ you carry intuition about LMPs over from transmission.
 
 ## The short version
 
-A price is the derivative of the optimal cost with respect to a withdrawal. The
-KCL duals behave like the node voltages of a second, *adjoint* circuit, driven
-by sources at the voltage source, at the devices and at every binding limit. Baker and Gangammanavar (2024)
-draw this circuit for DC-OPF prices. In transmission, it is a single-phase,
-almost lossless network with no voltage limits, so prices are easy to read.
-Distribution adds three things that make the circuit harder to read:
+A price is the derivative of the optimal cost with respect to a withdrawal.
+For DC-OPF, Baker and Gangammanavar (2024) show that prices obey circuit laws:
+prices act as node voltages, and binding line limits act as sources. This note
+uses an AC analogue of that picture as its own interpretation, not as their
+result. The stationarity conditions of the current-voltage OPF make the KCL
+duals solve a linear *adjoint* network, driven by the voltage sources, the
+devices and every binding limit. In a single-phase transmission model that
+network has one conductor per bus, and in DC-OPF no voltage limits either.
+Distribution adds three things that make it harder to read:
 
 1. **Several conductors per bus**, coupled by mutual impedance and sharing a
    neutral. A withdrawal on one phase changes the currents and voltages of the
@@ -80,12 +83,18 @@ without asserting its sign.
 
 The OPF writes Kirchhoff's current law in current. The dual ``\mu_k`` of the
 law at terminal ``k`` is therefore a price of current, in currency per hour per
-ampere. A price of power needs a pair of terminals and the voltage between
-them. For a withdrawal across the port from ``x`` to ``y``,
+ampere (the unit of `node_duals` in the report). A price of power needs a pair
+of terminals and the voltage between them, in volts. For a withdrawal across
+the port from ``x`` to ``y``, the price in currency per kWh and per kvarh is
 
 ```math
-\pi_P + j\,\pi_Q = \left(\frac{\mu_x - \mu_y}{U_x - U_y}\right)^{*}.
+\pi_P + j\,\pi_Q = 1000\,\frac{\text{W}}{\text{kW}} \times
+\left(\frac{\mu_x - \mu_y}{U_x - U_y}\right)^{*}.
 ```
+
+The ratio itself is in currency per watt-hour; the factor 1000 converts it to
+the per-kWh prices the report prints. Applied to the exported duals without
+it, the formula gives prices 1000 times too small.
 
 ![Ports at one bus](assets/prices/ports.svg)
 
@@ -93,8 +102,11 @@ So "the price at bus 7" has no meaning in a four-wire network until you say
 what the device is connected to. Phase a to neutral, phase a to earth and phase
 a to phase b are three different numbers. Port prices are not additive: the
 price of a-b is not the price of a-n minus that of b-n, because each divides by
-its own voltage. A neutral-to-earth port sits at a few volts, so its "price"
-is noise, and the report marks it indeterminate.
+its own voltage. A port whose voltage is small divides a small difference of
+duals by a small voltage. The report marks a port `indeterminate` when its
+voltage is below `min_port_voltage` times the bus's reference voltage. A
+neutral-to-earth port usually falls below that threshold, but one with a
+large enough neutral voltage is assessed like any other port.
 
 ### 3. Reactive power has its own price
 
@@ -106,9 +118,10 @@ the two prices are of comparable size.
 ### 4. Losses are quadratic
 
 Losses grow with the square of the current. The marginal loss of an extra
-kilowatt is therefore about twice the average loss per kilowatt. Payments at
-marginal prices exceed what the sources are paid; that difference is the
-`settlement` surplus of the report.
+kilowatt is therefore about twice the average loss per kilowatt. In a
+lossy network, payments at marginal prices therefore usually exceed what the
+sources are paid. The difference is the `settlement` surplus of the report,
+which can still be negative (idea 1).
 
 ### [5. A decomposition answers a narrower question than the price](@id dlmp-decomposition)
 
@@ -156,10 +169,24 @@ partly cancels the neutral current, and the loss falls:
 
 ![Neutral current cancellation](assets/prices/neutral_cancellation.svg)
 
-Kron-reducing the neutral into a three-wire model turns the neutral resistance
-into mutual resistance between the phases. The neutral loss and the negative
-mutual cross terms are therefore the same fact seen in different
-coordinates.
+Which three-wire model reproduces this depends on the transformation, and the
+usual Kron reduction does not. Kron reduction assumes the neutral voltage is
+zero at both ends of each branch. It gives
+``\mathbf{Z}_{pp} - \mathbf{Z}_{pn}\mathbf{Z}_{nn}^{-1}\mathbf{Z}_{np}``,
+which for the diagonal line of D1 below is ``r\,\mathbf{I}_3``: the neutral
+resistance ``r_n`` disappears.
+
+The transformation that keeps it substitutes ``I_n = -\sum_\phi I_\phi`` and
+expresses the voltages relative to the neutral. That holds when no device
+current goes to earth. The phase impedance becomes
+``\mathbf{T}\mathbf{Z}\mathbf{T}^\top`` with
+``\mathbf{T} = [\mathbf{I}_3 \mid -\mathbf{1}]``, which for D1 is
+``r\,\mathbf{I}_3 + r_n \mathbf{1}\mathbf{1}^\top``. Its off-diagonal
+entries ``r_n`` are the cross terms that make D1's marginal loss negative.
+Geth, Heidari and Koirala (2022) derive this transformation in §2.3 and
+contrast it with Kron reduction in §2.6. The b-earth probe of D1 sends its
+current to earth, which breaks the substitution. That is why its price differs
+from the b-n price.
 
 ### Voltages: mutual reactance and the neutral move the other phases
 
@@ -174,15 +201,20 @@ voltage and lengthens the b-n and c-n voltages:
 ![How one phase moves another](assets/prices/cross_phase.svg)
 
 Wang and Yu (2016) attribute the differences between phase prices in a
-three-phase DC-OPF to this mutual coupling. In a positive-sequence radial
-model, extra load lowers every voltage. In a
-multiconductor model it raises some and lowers others, so the voltage part of
-a price can have either sign on any phase.
+three-phase DC-OPF to this mutual coupling.
+
+A single-phase model can also see extra load raise a voltage. On a lossless
+two-bus feeder at zero reactive power, the receiving voltage depends on the
+square of the transferred power. At a bus that exports, an extra withdrawal
+reduces the transfer and raises the voltage towards the source. What a
+single-phase model cannot represent is two phases at the same bus with
+opposite sensitivities to the same limit. In D3, load on phase a worsens a
+binding overvoltage on phase b, while load on phase c relieves it.
 
 ### The sequence view
 
-For a transposed line with self impedance ``Z_s`` and mutual impedance ``Z_m``
-between the phases (after Kron reduction), the sequence impedances are
+Take a three-wire phase impedance matrix with equal self entries ``Z_s`` and
+equal mutual entries ``Z_m``. Its sequence impedances are
 ``Z_1 = Z_s - Z_m`` and ``Z_0 = Z_s + 2Z_m``. A balanced withdrawal sees
 ``Z_1``. A withdrawal on one phase drives its own phase through ``Z_s``, and
 
@@ -190,11 +222,16 @@ between the phases (after Kron reduction), the sequence impedances are
 Z_s = \frac{2 Z_1 + Z_0}{3} = Z_1 + \frac{Z_0 - Z_1}{3}.
 ```
 
-The difference is ``(Z_0 - Z_1)/3 = Z_m``. Kron-reducing a neutral or earth
-return adds to ``Z_m``, so there a single-phase withdrawal sees a larger
-impedance than a balanced one. Its marginal loss and voltage drop are then larger than a positive-sequence
-model predicts. Lines that are not transposed couple the sequences, so even a
-balanced load produces some negative-sequence voltage.
+The difference is ``(Z_0 - Z_1)/3 = Z_m``. Which matrix you start from matters.
+For phase-to-neutral withdrawals, the phase-to-neutral transformation above
+adds ``z_{nn}`` (less the phase-neutral couplings) to every entry. For D1 it
+gives ``Z_s = r + r_n`` and ``Z_m = r_n``, so ``Z_1 = r`` and
+``Z_0 = r + 3r_n``. A single-phase withdrawal then sees the larger impedance
+``r + r_n``, and its marginal loss and voltage drop exceed what a
+positive-sequence model predicts. A Kron-reduced matrix gives ``Z_m = 0``
+for the same line, and would miss this. Lines that are not transposed couple
+the sequences, so even a balanced load produces some negative-sequence
+voltage.
 
 ## Four worked cases
 
@@ -291,9 +328,15 @@ The same bus and phase give two prices that differ only in the return path.
 The marginal loss of b-n is exact in closed form,
 ``2 r_n I\,\mathrm{Re}(1/U_{bn})/(1-\kappa)`` watts per watt, with ``\kappa``
 the loop voltage drop over the load voltage; the loss part is the tariff times
-it. Its size is about ``r_n I/U``. On its own it lowers
-the price; it cannot make the price negative unless the neutral drops a voltage
-comparable to the phase voltage.
+it. Away from the loadability limit, ``\kappa`` is well below 1 and the marginal loss
+is about ``-r_n I/U``. It lowers the price but cannot make it negative unless
+the neutral drops a voltage comparable to the phase voltage.
+
+Near the loadability limit, ``\kappa \to 1`` and the factor
+``1/(1-\kappa)`` amplifies a small neutral drop. Take the same source with
+``r = 0.1`` Ω, ``r_n = 0.001`` Ω and ``\kappa = 0.999``, on the high-voltage
+branch. The neutral rises by only 1.14 V, yet the b-n price is −1.19 per kWh
+at the 0.30 tariff. The small-drop reading holds only away from the nose.
 
 ### D2: a binding neutral rating makes a price negative
 
@@ -314,9 +357,10 @@ nothing # hide
   conductor that a positive-sequence model does not contain.
 - The b-earth price is again the tariff.
 
-The derivative of the optimal cost is again exact in closed form. Its
-first-order reading is ``\pi_{bn} \approx 1.5\,c - c_g/2``: negative whenever
-the generator costs more than three times the tariff. This is the
+The derivative of the optimal cost is again exact in closed form. When the
+voltage drops are small it reduces to ``\pi_{bn} \approx 1.5\,c - c_g/2``,
+negative when the generator costs more than three times the tariff. The
+exact crossover for this feeder is ``c_g/c \approx 3.08``. This is the
 multiconductor version of T1. The "loop" is the neutral, which every phase
 shares.
 
@@ -344,10 +388,14 @@ nothing # hide
 
 - The a-n price is far above the tariff, with a large positive voltage part.
   More load on phase a *worsens* the overvoltage on phase b, so it costs PV
-  output. In a positive-sequence model, load always relieves an overvoltage.
+  output.
 - The c-n price is **negative**. Phase c has no limit, no generator and no
   reverse flow. A load on phase c pulls phase b's voltage down through the
   mutual reactance, which lets more free PV in.
+
+Two phases at one bus have opposite sensitivities to the same binding limit:
+withdrawal on a worsens it and withdrawal on c relieves it. That pair of
+phase-specific signs is what a positive-sequence model cannot represent.
 
 ### D4: the neutral shift does the same without mutual reactance
 
@@ -383,8 +431,9 @@ following:
 
 **A part is not a price.** A mechanism makes one part negative. The price goes
 negative only when that part outweighs the energy part, which in practice
-takes a binding limit with a large multiplier (D2, D3). A negative loss part
-alone (D1) lowers a price but rarely reverses it. That is one reading of why
+takes a binding limit with a large multiplier (D2, D3). Away from the
+loadability limit, a negative loss part alone (D1) lowers a price but does
+not reverse it; near that limit it can (see D1). That is one reading of why
 published studies disagree: Zabihi, Badesa and Hernández report negative
 prices on the least-loaded phase with an unbalance penalty in the objective,
 while a three-phase study of unbalanced renewables
@@ -401,19 +450,23 @@ limits of the network suffice.
 - **Load can make an overvoltage worse.** Through mutual impedance (D3) or the
   neutral (D4), load on one phase raises the voltage of another.
 - **Port prices are not additive.** The price of a-b is not a-n minus b-n.
-- **A neutral-to-earth price is noise.** Its voltage is a few volts; the report
-  marks it indeterminate.
+- **A small port voltage makes a price uncertain.** The report marks a port
+  `indeterminate` when its voltage is below `min_port_voltage` times the bus
+  reference. Neutral-to-earth ports usually are; one with a large neutral
+  voltage is assessed.
 - **The settlement surplus can be negative.** Nothing in a nonconvex model
   guarantees it.
-- **A price at the onset of a limit is one-sided.** Where a limit starts or
-  stops binding, the price depends on the direction of the change. The report
-  warns about vanishing multipliers.
+- **A vanishing multiplier on an active limit is a warning, not a verdict.**
+  Where a limit starts or stops binding, a price can depend on the direction
+  of the change. A vanishing multiplier can also accompany a well-defined
+  price, and the report says what it detected
+  ([When prices are not reported](marginal_prices.md#When-prices-are-not-reported)).
 - **Another local optimum, other prices.** See
   [Is the local optimum global?](tutorial_global_bounds.md).
 - **The parts move with what is held.** An inverter on a volt-var curve, for
   example, keeps following the voltage.
 - **The unit follows the objective.** Under a loss objective, the "prices" are
-  marginal loss factors in watts per watt.
+  marginal loss factors in watts of loss per kilowatt delivered.
 
 ## What this note does not show
 
@@ -436,6 +489,9 @@ limits of the network suffice.
 - E. Litvinov, T. Zheng, G. Rosenwald and P. Shamsollahi, "Marginal loss
   modeling in LMP calculation", *IEEE Transactions on Power Systems* 19(2),
   2004.
+- F. Geth, R. Heidari and A. Koirala, "Computational analysis of impedance
+  transformations for four-wire power networks with sparse neutral grounding",
+  *ACM e-Energy* 2022, arXiv:2206.07274.
 - M. Ndrio, A. Winnicki and S. Bose, "Pricing economic dispatch with AC power
   flow via local multipliers and conic relaxation", *IEEE Transactions on
   Control of Network Systems* 11(3), 2024.
