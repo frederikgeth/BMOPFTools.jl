@@ -95,7 +95,8 @@ will promise.
 [`solve_opf`](@ref), [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref)
 live in a package extension: code that loads automatically once JuMP, the
 optimization modeling package, is loaded in the same session. To solve, you
-also need a solver. The tutorials use Ipopt:
+also need a solver. Ipopt and MadNLP both solve every model the engine
+builds; the tutorials use Ipopt:
 
 ```julia
 Pkg.add(["JuMP", "Ipopt"])
@@ -103,8 +104,11 @@ using BMOPFTools, JuMP, Ipopt
 ```
 
 If you call a solve function before loading JuMP, the `MethodError` you get
-includes a hint naming the missing extension. MadNLP, Gurobi and an ExaModels path are also
-supported, and POUNCE works from a source checkout until it is released.
+includes a hint naming the missing extension. Without an explicit
+`optimizer`, the engine takes the first loaded of Ipopt, MadNLP and POUNCE.
+Gurobi, CCOpt and an ExaModels path are also supported, and POUNCE works from
+a source checkout until it is released; the [solver guide](@ref solvers-choosing)
+compares them.
 Gurobi needs a commercial or academic license. The
 [solver guide](solvers.md) covers installing and configuring each one.
 

@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "8538b8acda7b932eae6e5502a63701825631782b5decc85e7dc3d110bd6ebc7b",
+  "corpus_sha256": "3ae316fb6c6d62ca7b1c23567d937d29bd8d6d3d50fb35d898cec82f4b8025ef",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -106,7 +106,7 @@
     },
     {
       "path": "docs/src/conventions.md",
-      "sha256": "cd43527acdba177981a5eac42ddafee3a8b10387b24b84d7108d49a1b097d426"
+      "sha256": "df796f6ec1000f153acc2976f8928544d0a46525ee1e92c77dfc1a0d51aba495"
     },
     {
       "path": "docs/src/conversion.md",
@@ -114,7 +114,7 @@
     },
     {
       "path": "docs/src/dev/opf_engine.md",
-      "sha256": "67bd9bf4a5b43d8c1ad3692c1c48f5ec986f0cae4b94dc14e5521fc6a0b24558"
+      "sha256": "b2dfd10c635e68b88cdd697448a461dfbb9f8402e057cb353488691719d2c3fe"
     },
     {
       "path": "docs/src/dev/versioning.md",
@@ -138,7 +138,7 @@
     },
     {
       "path": "docs/src/first_case.md",
-      "sha256": "1336b6117422d9273888f47256735784674fbfda2c0732b5264e061ffbc91b27"
+      "sha256": "46e41e821c8b7a513d5bf6a2cc03138838f846fc31cd096c52d03441e98070e2"
     },
     {
       "path": "docs/src/formulation_substitutions.md",
@@ -154,7 +154,7 @@
     },
     {
       "path": "docs/src/opf.md",
-      "sha256": "f63e24d1d2956a4fcbbdb21624819a1ccc528aa86ae3f2a5aaef4988ca9f027c"
+      "sha256": "e5f37727f1692ee191653d0bdf4df79f9f5a51fdd223cee7f0386d6be8942d89"
     },
     {
       "path": "docs/src/opf_transformers.md",
@@ -162,7 +162,7 @@
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
-      "sha256": "69e621f375519809f43ad4745f69e17a06a7abf2930744f92fb270f58acfef6a"
+      "sha256": "9b8130e1103b87de2d054e819a2f1b46494a8eeb3b83cd0e488e7239f7fee38a"
     },
     {
       "path": "docs/src/repeated_solves.md",
@@ -178,7 +178,7 @@
     },
     {
       "path": "docs/src/solvers.md",
-      "sha256": "ba1730f1a6c8812b690055d90de9314ece8c2966e4c1871552024483c8170fd0"
+      "sha256": "7cdd7c4a803bc563649b9beefe12549fce4786c285261967a0fe3a625f7f7db9"
     },
     {
       "path": "docs/src/spatial_diagnostics.md",
@@ -274,7 +274,7 @@
     },
     {
       "path": "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
-      "sha256": "0be0d30915f358a309df22ddcd64e16530cbd529cd7001bb1455a906ed3026fb"
+      "sha256": "f91f9486f8cbcb18b7e3bb4c8ec457589818004222488eed7023778a928da49c"
     },
     {
       "path": "ext/BMOPFOpfExt/branch.jl",
@@ -466,7 +466,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "8a1381a3a4f787e009a7c73ca27c3ce68a863948e476c2c17f294c165e6d822b"
+      "sha256": "cb91092a6d7fabe6663ca3d9116e3296ea6a70465ebfebae5c383185d869cb52"
     },
     {
       "path": "src/analysis/connectivity.jl",
