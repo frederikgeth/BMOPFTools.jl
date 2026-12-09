@@ -1,11 +1,12 @@
 # Verification methods & evidence
 
-BMOPFTools ships a reference nonlinear four-wire rectangular current–voltage
-OPF ([`solve_opf`](opf.md)) used to check cases and profile solutions. A
-reference solver is only as useful as the evidence that it computes what it
-claims, so this section documents **how the engine is tested**: so that you can
-judge its results, and so that you can **reuse the fixtures and methods for
-your own tool**.
+This section is for readers who want to know how far to trust a BMOPFTools
+result, and for developers who want to reuse its test fixtures for another
+tool. BMOPFTools ships a nonlinear four-wire OPF in rectangular current and
+voltage variables ([`solve_opf`](opf.md)), and uses it to check cases and
+profile solutions. A solver used that way is only as useful as the evidence
+that it computes what it claims. The pages of this section say how the engine
+is tested, what each test can show, and what is not covered.
 
 The aim is consistency with generally accepted circuit-modeling practice,
 including nonlinear elements such as constant-power loads. OpenDSS serves as
@@ -14,32 +15,33 @@ that two implementations of deliberately aligned equations agree, and cannot
 decide which modeling assumptions suit a real network.
 
 !!! warning "What this evidence does and does not establish"
-    Agreement with OpenDSS establishes **cross-implementation consistency for
-    deliberately aligned equations**. Closed-form fixtures establish
-    correctness on those restricted cases. Neither is empirical validation
-    against field measurements, nor proof that a chosen load, source or
-    grounding model suits a particular real feeder; no component here has
-    evidence of that kind. A successful local solve is not a certificate of
-    global optimality. Read the results as implementation evidence within the
-    documented model scope.
+    Agreement with OpenDSS shows that two implementations of deliberately
+    aligned equations agree. Closed-form fixtures show correctness on those
+    restricted cases. Neither is empirical validation against field
+    measurements, nor proof that a chosen load, source or grounding model
+    suits a particular real feeder; no component here has evidence of that
+    kind. A successful local solve is not a certificate of global optimality.
+    [Verification design](verification/design.md#What-the-evidence-establishes)
+    sets out what each kind of evidence can and cannot show.
 
+```@raw html
 <!-- Fragment targets of this page's sections from before the split into the
 verification pages. Old deep links land here, at the list of pages that now
 hold that content. Keep them: they are published anchors. -->
-```@raw html
 <span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
 ```
 
-The section has six pages:
+The section has seven pages:
 
 | Page | What it holds |
 |---|---|
 | This page | two worked examples and the evidence matrix |
-| [Evidence records](@ref evidence-records-page) | the full record of each pilot check, with its question, alternative and control |
+| [Evidence records](@ref evidence-records-page) | the full record of each check that carries one: its question, the alternative it is built against, and the control |
 | [Verification design](verification/design.md) | the questions the suite asks, the kinds of evidence and what each can show, and the rules a fixture follows |
 | [Circuit equations and external comparisons](verification/circuit_equations.md) | node voltages and admittance matrices against OpenDSS, fixture by fixture, with tolerances |
 | [Operating limits and dispatch](verification/limits_dispatch.md) | dispatch targets, and the evidence that each limit encodes the quantity it is named for |
 | [Coverage, discrepancies and reproduction](verification/coverage.md) | gaps, open questions, known discrepancies, reuse, and how to run the suite |
+| [Fault-detection study](verification/fault_study.md) | twelve modeling errors seeded into the engine, and which tests noticed each |
 
 How to check one solved case of your own is a different question, answered
 under *Verify & diagnose results*: [Trust but verify](tutorial_trust_but_verify.md)
@@ -101,6 +103,40 @@ the neutral at every bus, as many test cases do, what could it no longer show?
     explicit-neutral formulation, which agrees to the stated digits; the full
     record is [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit).
 
+The three solves of the table run when this page is built, on the fixture the
+test suite uses (`test/data/pmd_bounds/G1_vpn_max.json`). Each row gives
+`der_e`'s output in kW and the magnitudes at `buse` in V:
+
+```@example g1_control
+using BMOPFTools, JuMP, Ipopt
+optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes")
+fixture = joinpath(pkgdir(BMOPFTools), "test", "data", "pmd_bounds", "G1_vpn_max.json")
+
+function solve_g1(edit!)
+    net = parse_bmopf(fixture)
+    edit!(net["bus"]["buse"])
+    res = solve_opf(net; optimizer)
+    @assert res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") # hide
+    bus = res["bus"]["buse"]
+    v(t) = bus[t]["vr"] + im * bus[t]["vi"]
+    return (der_e = res["generator"]["der_e"]["1"]["pg"] / 1000,
+            v_an = abs(v("1") - v("n")), v_a = abs(v("1")), v_n = abs(v("n")))
+end
+
+g1 = solve_g1(bus -> nothing)
+no_limit = solve_g1(bus -> delete!(bus, "vpn_max"))
+to_earth = solve_g1(bus -> (delete!(bus, "vpn_max"); bus["v_max"] = fill(240.0, 3)))
+@assert isapprox(g1.v_an, 240.0; atol = 0.01) && isapprox(g1.der_e, 3.39; atol = 0.005) # hide
+@assert isapprox(g1.v_a, 229.77; atol = 0.005) && isapprox(g1.v_n, 19.53; atol = 0.005) # hide
+@assert isapprox(5.0 - g1.der_e, 1.6; atol = 0.05) # hide
+@assert isapprox(no_limit.der_e, 15.5; atol = 0.05) && isapprox(no_limit.v_an, 303; atol = 0.5) # hide
+@assert isapprox(no_limit.v_a, 260.0; atol = 0.05) # hide
+@assert isapprox(to_earth.der_e, 6.8; atol = 0.05) && isapprox(to_earth.v_an, 260.7; atol = 0.05) # hide
+@assert isapprox(to_earth.v_a, 240.0; atol = 0.05) # hide
+[name => map(x -> round(x; digits = 2), row) for (name, row) in
+    (("vpn_max = 240 V", g1), ("vpn_max removed", no_limit), ("240 V cap to earth", to_earth))]
+```
+
 ## A second example: a comparison too loose to tell
 
 A three-winding transformer with ratings of 20, 20 and 5 MVA gives each
@@ -112,17 +148,24 @@ resistance.
 The suite compares the imported transformer with OpenDSS in two ways. Its
 primitive admittance matrix agrees with OpenDSS's to 1e-6 relative, and the
 other reading misses it by more than 1e-3. Its node voltages agree within
-0.7 mV, under a comparison tolerance of 2 V; run against the same OpenDSS
-voltages, the other reading also passes that tolerance, with a worst error of
-0.14 V. The voltages do differ between the readings, but by far less than the
-tolerance allows, so the voltage comparison accepts both. A tolerance set from
-the observed agreement would reject the wrong reading; one set loose, as this
-one is, lets a voltage match on a loaded feeder coexist with the wrong model of
-a device. That is why the transformer gates compare the primitive matrices term
-by term. The record is
-[`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base); the right
-tolerance for this comparison, and which reading a nameplate from another
-source means, are listed as open questions.
+0.7 mV. Against the same OpenDSS voltages, the other reading misses by 0.14 V
+on the low-voltage phase nodes, 6.2e-4 relative, which is three times the
+relative tolerance of 2e-4 that every OpenDSS voltage comparison now uses. So
+both comparisons reject the other reading.
+
+Until December 2026 this voltage comparison carried a tolerance of its own,
+2 V, and at that tolerance the other reading passed. The voltages differed
+between the readings all along, but by less than the tolerance allowed. A
+tolerance set loose lets a voltage match on a loaded feeder coexist with the
+wrong model of a device; one set from the observed agreement, as the current
+one is ([Tolerances and their
+rationale](verification/circuit_equations.md#Tolerances-and-their-rationale)),
+does not. Even so, a voltage comparison only rejects a wrong model whose
+effect on the voltages exceeds the tolerance, which is why the transformer
+gates also compare the primitive matrices term by term. The record is
+[`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base); which
+reading a nameplate from another source means is listed as an open
+question.
 
 ## [Evidence matrix](@id validation-matrix)
 
@@ -176,7 +219,17 @@ labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
 kinds = matrix["kinds"]
 short(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
 source(check) = haskey(check, "script") ? short(check["script"]) * " *(manual)*" : short(check["test"])
-plain(text) = replace(text, "\$" => "\\\$")     # a dollar sign would open math
+# A dollar sign would open math, and an underscore outside a code span would
+# open emphasis (`vpos_min ... s_max` swallows the text between them).
+function plain(text)
+    parts = String.(split(replace(text, "\$" => "\\\$"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
+# Generated Markdown is not cross-referenced, so links are written as URLs
+# relative to this page, for the layout docs/make.jl builds (pretty URLs on CI).
+pretty = get(ENV, "CI", nothing) == "true"
+page(path, anchor) = (pretty ? "../" * path * "/" : path * ".html") * "#" * anchor
 io = IOBuffer()
 println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
 println(io, "|---|", repeat("---|", length(kinds)))
@@ -194,7 +247,7 @@ for row in matrix["row"]
             push!(cells, "·")
         end
     end
-    println(io, "| ", row["component"], " | ", join(cells, " | "), " |")
+    println(io, "| ", plain(row["component"]), " | ", join(cells, " | "), " |")
 end
 println(io)
 println(io, "*Empirical.* ", plain(matrix["empirical_note"]))
@@ -202,7 +255,7 @@ println(io)
 println(io, "Test sets, observables, and thresholds per component:")
 println(io)
 for row in matrix["row"]
-    println(io, "- **", row["component"], "**")
+    println(io, "- **", plain(row["component"]), "**")
     for cell in get(row, "evidence", [])
         println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
         for check in cell["check"]
@@ -214,14 +267,16 @@ for row in matrix["row"]
             fixtures = get(check, "fixtures", String[])
             isempty(fixtures) || push!(parts, "Fixtures: " *
                 join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
-            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](@ref record-" * check["id"] * ").")
+            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](" *
+                page("verification/evidence_records", "record-" * check["id"]) * ").")
             println(io, "    - ", join(parts, " "))
         end
     end
 end
 println(io)
 println(io, "The reasons for each gap and each inapplicable kind are listed on ",
-        "[Coverage, discrepancies and reproduction](verification/coverage.md#Gaps,-open-questions-and-manual-comparisons).")
+        "[Coverage, discrepancies and reproduction](",
+        page("verification/coverage", "Gaps,-open-questions-and-manual-comparisons"), ").")
 Markdown.parse(String(take!(io)))
 ```
 
@@ -232,12 +287,13 @@ defined, with what sets each of them, in `test/tolerances.jl`; see
 
 ### [Evidence records](@id evidence-records)
 
-A few checks carry a full record: the question they answer, where the expected
+Some checks carry a full record: the question they answer, where the expected
 value comes from, the plausible wrong interpretation the fixture is built
 against, whether the cited assertions reject it, and the control that runs it.
 The records, each with its own anchor and with its test sets and fixtures
 linked at the documented revision, are on the [Evidence records](@ref
-evidence-records-page) page. The three pilots are:
+evidence-records-page) page. The three records written first, as pilots of the
+format, are:
 
 - [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit): a
   binding limit on a four-wire feeder, the example above;
@@ -246,7 +302,7 @@ evidence-records-page) page. The three pilots are:
 - [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base): two
   readings of the same transformer nameplate, the second example above.
 
-## [Validating a solution end-to-end — projecting the OPF onto a power flow](@id opf-projection)
+## [Checking one solved case: projecting the OPF onto a power flow](@id opf-projection)
 
 The practical workflow lives in
 [Solution projection and power-flow comparison](solution_projection.md), under

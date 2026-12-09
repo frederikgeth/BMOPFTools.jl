@@ -8,13 +8,13 @@ discrepancy means.
 
 The throughline: two well-known generic optimization tools become your two
 domain-specific diagnostics. *Bound everything and see what binds* is the unboundedness
-test of [§1](index.md); evaluating a
+test of [§1](@ref "1. Without bounds, the problem is not well posed"); evaluating a
 relaxed solution against the AC equations is the exactness test of
-[§5](index.md).
+[§5](@ref "5. The objective changes what the optimization prefers").
 
 !!! tip "BMOPFTools-native shortcuts"
-    The JuMP recipes below apply to *your* model. Two of these diagnostics already exist
-    inside this package, and you should reach for them first:
+    The JuMP recipes below apply to your own model. Three related checks exist
+    inside this package; reach for them first:
 
     - **AC-feasibility of a candidate point** (Symptom 3) can be tested by first
       pinning its decisions with [`project_solution`](@ref), then
@@ -24,6 +24,12 @@ relaxed solution against the AC equations is the exactness test of
       (generator/IBR setpoints and free taps), with voltages re-solved; a point from
       your own formulation must first be written into a BMOPFTools result
       dictionary.
+    - **A lower bound on the global optimum** of a solved BMOPFTools model comes
+      from the experimental `BMOPFTools.bound_opf_global_optimum`
+      ([Is the local optimum global?](../tutorial_global_bounds.md)). It is the
+      lower half of the bracket that Symptom 3 and the
+      [trust checklist](@ref "7. A trust checklist") ask for, not a certificate
+      on its own.
     - **Ill-posedness *before* you solve** — flat objectives, free injections, and
       cost degeneracy — is screened for structurally by the benchmark-readiness flags
       (`W.BENCH.GEN_ZERO_COST`, `W.BENCH.GEN_DEGENERATE_COST`, `W.BENCH.GEN_NO_DOF`;
@@ -85,7 +91,7 @@ letting them be violated at a cost:
 ```julia
 penalties = relax_with_penalty!(model)   # adds slacks + penalty to the objective
 optimize!(model)
-for (con, slack) in map
+for (con, slack) in penalties
     value(slack) > 1e-6 && @info "violated" con value(slack)
 end
 ```
@@ -94,7 +100,7 @@ end
     `relax_with_penalty!` does **not** relax variable bounds or integrality. More
     important here: in a constant-power model an infeasibility may be *physical* — you
     are past the loadability / collapse boundary
-    ([§4](index.md)), not
+    ([§4](@ref "4. The feasibility boundary is the collapse manifold")), not
     mis-modeled. If the IIS centers on the power-balance and voltage-bound constraints
     of a heavily loaded sub-network, suspect collapse, and confirm with a continuation
     sweep rather than editing constraints.
@@ -188,27 +194,27 @@ loss-rewarding objective or a poor start. Checks:
   relaxation too. If a relaxation is exact, it supplies an AC-feasible global
   optimum, not necessarily a unique or upper-sheet optimum. Check the recovered
   state independently and compare only models with identical objective, bounds,
-  angle conventions, and branch-rating semantics ([§2](index.md)).
+  angle conventions, and branch-rating semantics ([§2](@ref "2. A single reference pins the system — but not the branch")).
 
 ## Symptom 5 — the solve is slow, churns in restoration, or the duals look wrong
 
 A *correct* model can still misbehave numerically. The triage is to decide which of three
 causes you are looking at — physical, degeneracy, or non-smoothness — before touching the
-formulation ([Trusting the solver §4–§6](solver_trust.md)):
+formulation ([Trusting the solver §4–§6](@ref "4. Residual trap A — degeneracy of the added models")):
 
 - **Physical (collapse).** A heavily loaded sub-network past the nose
-  ([§4](index.md)). The IIS / penalty relaxation from Symptom 2 centers on the
+  ([§4](@ref "4. The feasibility boundary is the collapse manifold")). The IIS / penalty relaxation from Symptom 2 centers on the
   power-balance and voltage-bound constraints there. Confirm with a continuation sweep, not
   by editing constraints.
 - **Degeneracy (CQ failure).** Slow convergence with a *stable primal but unstable duals*
-  is the signature ([Trusting the solver §4](solver_trust.md)). Look for pinned or
+  is the signature ([Trusting the solver §4](@ref "4. Residual trap A — degeneracy of the added models")). Look for pinned or
   linearly dependent active constraints — most often the
   `W.BENCH.GEN_*` structures ([Methodology](../methodology.md)). Independently
   verify the primal state; treat local-optimality, price, and sensitivity claims
   as unsupported until the CQ failure is resolved.
 - **Non-smoothness / zero voltage.** Restoration churn with exploding Hessian entries and
   vanishing steps points at a fractional ZIP exponent or a zero-voltage bilinear
-  bifurcation ([Trusting the solver §5–§6](solver_trust.md)). Check that a strictly
+  bifurcation ([Trusting the solver §5–§6](@ref "5. Residual trap B — smoothness loss and the zero-voltage bifurcation")). Check that a strictly
   positive voltage floor and the load-model floor are in place.
 
 Two cheap cross-checks separate "the solver struggled" from "the answer is wrong":

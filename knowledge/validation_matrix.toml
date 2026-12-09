@@ -306,7 +306,7 @@ component = "Load: constant power, ZIP, exponential; wye and delta"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "Constant power, constant impedance and constant current on a resistive feeder. The exponential model with a non-integer exponent and the delta connection have no closed-form case; the OpenDSS comparison carries those."
+note = "Constant power, constant impedance and constant current on a resistive feeder. ZIP and exponential laws, including a non-integer exponent, on WYE, DELTA, phase-to-phase and phase-to-neutral loads on a stiff source bus, where every coil voltage is set by the source phasors and each law has a closed form."
 
 [[row.evidence.check]]
 test = "test/two_bus_feasibility_tests.jl"
@@ -336,6 +336,16 @@ testsets = [
 observable = "load-bus voltage magnitude and delivered power"
 unit = "V, W"
 threshold = "0.01 V absolute; 1e-4 relative on power"
+
+[[row.evidence.check]]
+test = "test/load_law_edit_opf_tests.jl"
+testsets = ["LoadLawEdit solved load response"]
+observable = "active and reactive power of every sub-load against p_nom·law(|V_coil|/v_nom), with coil voltages computed from the source phasors (factors 0.9, 1.0, 1.1 and an unbalanced target; ZIP and exponential with γ = 1.4, 2.6)"
+unit = "W, var"
+threshold = "1e-8 relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
 
 [[row.evidence]]
 kind = "opendss"
@@ -840,6 +850,8 @@ id = "global-bound-closed-form"
 test = "test/global_bound_tests.jl"
 testsets = [
   "Global bound: min x s.t. x² = 1 from the wrong local optimum",
+  "Global bound: one line, one load, two solutions (tech note)",
+  "Global bound: unequal radii in one coupled block (tech note)",
   "Global bound: convex QP is tight; zero multipliers are valid",
   "Global bound: adverse multipliers stay valid",
   "Global bound: cancelling multipliers in assembly",
@@ -867,6 +879,53 @@ testsets = [
 observable = "verified lower bound against closed-form optima (x² = 1 from the wrong local optimum, a convex QP with solver and zero multipliers, dependent equalities, a two-block model with one concave block, the exact Gershgorin shift on an indefinite block), the exact objective of points feasible by construction on random nonconvex models (valid side), the review's underflow counterexample (exact optimum 0, valid side only) and inconsistent equalities (status infeasible, no bound)"
 unit = "objective units"
 threshold = "never above the optimum; at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-box-and-unboxed"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: the objective's box bound beats weak multipliers",
+  "Global bound: objective box bound, closed forms",
+  "Global bound: benign unboxed blocks (estimate)",
+  "Global bound: review regressions for the box bound and unboxed coordinates",
+]
+observable = "the objective's box bound against its hand-derived minimum over the box (affine, convex and concave univariate terms, cross terms, one-sided and unbounded boxes); on the tech note's two-solution example, the Lagrangian part against its closed form (−1.5 from I = 3, 1 from I = 1) and the returned bound against the larger of the two (estimate and verified); lower bound against the closed-form optimum for unboxed blocks that are positive definite (min x² over free x, also from an anchor away from the optimum; a mixed block with optimum −½); refusal (W.GLOBAL.UNBOXED_COORDINATE) for an unboxed coordinate in an affine row, a semidefinite block, and objectives unbounded below; the box bound returned when the Lagrangian bound refuses (min x over x ≥ 0 gives 0 in both paths; a proved infeasibility keeps precedence); refusal when an unboxed coordinate couples to the elimination error through a product that underflows; a radius that overflows between two finite sides, for one coordinate or for a block's norm, reported as a non-finite term, not as an unboxed coordinate; cross terms with infinite sides (min xy over x, y ≥ 0 gives 0 through both paths, as a Float64, and the exact corner prevfloat(1) is not rounded up at 24-bit BigFloat precision)"
+unit = "objective units"
+threshold = "box bound exact (rational arithmetic); Lagrangian part within 1e-9 relative (floor 1) of its closed form, a hundred times the solver tolerance; otherwise never above the optimum and at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-verified-unboxed"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: exact semidefinite minimum with zero pivots",
+  "Global bound verified: benign unboxed blocks",
+]
+observable = "exact minimum of gᵀw + ½wᵀAw against −½gᵀA⁺g by hand (singular and definite A, zero pivots) and refusal for indefinite A or g off the range; verified lower bound against the closed-form optimum for unboxed blocks (min x² over free x, the singular block of (x − y)² with g in its range, x + y = 1 with free coordinates, a mixed block); refusal for objectives unbounded below, including g off the range of a singular block and the review's x + y = 0, xy ≤ 0 case"
+unit = "objective units"
+threshold = "exact on the semidefinite minimum; never above the optimum and at most 1e-10 relative (floor 1) below it where tight"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "global-bound-verified-boxed-semidefinite"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: a singular convex Hessian is tight on a box (review)",
+  "Global bound verified: boxed blocks fall back to the proved shift",
+  "Global bound verified: semidefinite boxed blocks at the boundary",
+  "Global bound verified: the shift wins when both proofs succeed (review)",
+  "Global bound verified: shift_attempts = 0 keeps the semidefinite proof",
+]
+observable = "verified lower bound on fully boxed blocks against the closed-form optimum: (x − y)² over [−1e8, 1e8]² (optimum 0, from the optimum and from (3, 0)), where the zero-pivot semidefinite minimum wins; (x − y)² + x and x·y over [−1, 1]² (optimum −1), where it refuses and the proved shift decides (valid side); a zero block with g = 0 (exact 0) next to a definite block on which the proved shift S = 0 ties; a linear objective (g off the range of M = 0, shift only, box bound −1 exact); (x − y − 3)² over [−1, 1]² (optimum 1, unconstrained minimum 0), where both proofs succeed and the shift wins; with shift_attempts = 0, boxed (x − y)² still 0, and for x·y the Lagrangian path refuses while the public result is the exact box bound −1; which treatment won, per block, in the diagnostics"
+unit = "objective units"
+threshold = "never above the optimum; at most 1e-10 relative (floor 1) below it where tight; the box bound exact"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
@@ -1115,6 +1174,31 @@ unit = "var"
 threshold = "1e-3 var absolute"
 
 [[row.evidence]]
+kind = "closed_form"
+note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve."
+
+[[row.evidence.check]]
+test = "test/droop_encoding_tests.jl"
+testsets = [
+  "Volt-var in the power flow, against the closed form",
+  "Volt-watt cap in the OPF is exact outside the bands",
+]
+observable = "reactive power against the spline volt-var curve; active power against the kinked volt-watt cap"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/droop_encoding_tests.jl"
+testsets = [
+  "Volt-watt: the hull is exact on the window (concave curve)",
+  "Volt-var: both envelopes, probed from each side",
+  "Phase-to-phase input: the window comes from vpp",
+]
+observable = "active power against the volt-watt ramp and reactive power against the hull envelopes, at the solved monitored voltage"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence]]
 kind = "opendss"
 note = "Against OpenDSS InvControl. The single-phase volt-var and volt-watt cases assert the deadband, the slope and saturation separately; the combined and three-phase cases cover the slope and one saturated phase. Node voltages are held to the default threshold of a plain power flow; the power threshold is wider. The OpenDSS control loop is required to settle before its iteration limit."
 
@@ -1175,7 +1259,7 @@ threshold = "1e-3 relative"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "An operating point fixed by a hand-derived balance."
+note = "An operating point fixed by a hand-derived balance, and the convex hull of a converter's V–P droop characteristic: with the DC bus pinned by a voltage master, maximizing and minimizing the droop converter's AC power reach the hand-derived upper and lower envelopes."
 
 [[row.evidence.check]]
 test = "test/dc_spec_equations_tests.jl"
@@ -1183,6 +1267,13 @@ testsets = ["an operating point without a regulating converter"]
 observable = "DC current and terminal voltages"
 unit = "A, V"
 threshold = "1e-6 relative"
+
+[[row.evidence.check]]
+test = "test/droop_encoding_tests.jl"
+testsets = ["DC converter droop: hull of the V–P characteristic"]
+observable = "converter AC active power against the hull envelopes at the pinned port voltage"
+unit = "W"
+threshold = "1e-3 W absolute"
 
 [[row.evidence]]
 kind = "invariance"
@@ -1527,6 +1618,13 @@ observable = "circulating current, losses, bus voltages, per unit against SI"
 unit = "A, W, V"
 threshold = "1e-5 relative"
 
+[[row.evidence.check]]
+test = "test/activity_invariance_tests.jl"
+testsets = ["weak-activity screens are scale-invariant"]
+observable = "active and weakly active counts, strict-complementarity flag and multiplier elasticities of opt_profile, and the weakly active rows of opf_differentiability_report, SI against per unit on a feeder whose binding voltage cap has raw duals six orders of magnitude apart"
+unit = "dimensionless"
+threshold = "1e-5 relative on elasticities (ACTIVITY_RTOL_MODE); exact on counts and classifications"
+
 [row.gaps]
 opendss = "Per-unit and SI solves share any error in the model itself, so agreement between them supplements an external reference and never replaces it."
 
@@ -1541,7 +1639,7 @@ component = "Marginal prices of power from the KCL duals"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch."
+note = "A resistive two-bus feeder, where the price at the load is the source cost times Vs/(2V − Vs); the same feeder under a loss objective; a constant-impedance load, whose nominal-demand price is the source cost times (V/Vn)²; and a DC load fed through a converter and a resistive DC branch. Mechanisms of the technical note on multiconductor prices, on a four-wire resistive feeder: balanced phase-to-neutral loads, which see the two-bus price with the phase resistance alone; and one constant-power load on a-n, with the exact derivative of the losses for a withdrawal on the unloaded phase b-n (negative without reverse flow, and a negative price near the loadability limit), the exact derivative of the optimal cost when a neutral current rating binds (a negative price on b-n) and its zero crossing, the tariff on a b-earth port that leaves the neutral current unchanged, and the load-flow voltages raised on another phase by mutual reactance and by a shift of the floating neutral."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
@@ -1555,9 +1653,44 @@ observable = "price of active power at an AC and at a DC load; nominal-demand pr
 unit = "currency/kWh, currency/h per A, W/kW"
 threshold = "1e-6 relative (PRICE_RTOL_SOLVE)"
 
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["settlement completeness"]
+observable = "settlement payments, revenues and surplus of a lossless 120 W load across a 12 V port against the closed-form 0.30 × 0.120 per hour, with the port priced and with it omitted; the omitted port and its power"
+unit = "currency/h, W"
+threshold = "1e-6 relative (PRICE_RTOL_SOLVE); surplus within 1e-6 of the payments when complete"
+
+[[row.evidence.check]]
+test = "test/marginal_price_tests.jl"
+testsets = ["a kink in the marginal cost: the price is a supporting multiplier"]
+observable = "one-sided slopes of the optimal cost at a kink between a 0.10 and a 0.30 per kWh supplier, from dispatch arithmetic, against 1 W re-solves; the reported price lies between them"
+unit = "currency/kWh"
+threshold = "1e-3 relative on the slopes (PRICE_RTOL_DIFFERENCE); 1e-6 relative on the bracket (PRICE_RTOL_SOLVE)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "balanced withdrawal sees the positive-sequence price",
+  "Case 1: negative marginal loss on the light phase",
+  "Case 2: a binding neutral rating makes the light-phase price negative",
+]
+observable = "phase-to-neutral prices and voltages under a balanced load (two-bus closed form with the phase resistance only); active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the average of the three port prices (a balanced increment) against its closed form and against the balanced closed form at a third of the load; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
+unit = "currency/kWh"
+threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-4 relative on the b-n price near the loadability limit (MECH_NOSE_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port and on the zero price at the crossover (MECH_PRICE_ATOL); 1e-6 V absolute on the balanced voltages (MECH_VOLTAGE_ATOL_V)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "Case 3: mutual reactance couples a limit on one phase to the others",
+  "Case 4: neutral shift couples the light phase to the heavy one",
+]
+observable = "magnitude of the b-n and c-n port voltages with load on phase a only"
+unit = "V"
+threshold = "1e-6 V absolute (MECH_VOLTAGE_ATOL_V)"
+
 [[row.evidence]]
 kind = "equation"
-note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite."
+note = "The port price recomputed by a route that does not read the KCL duals: the dual of an explicit power row in an independently written JuMP model of a four-wire feeder with a floating neutral. The comparison with the engine's own load power rows is a consistency check and is not cited as independent. The optional DiffOpt environment (test/diffopt/runtests.jl) also checks that the forward and reverse sensitivities of the optimal cost equal the port price; and that the sensitivity to the nominal demand of a ZIP load equals its nominal-demand price; it lies outside the files this matrix can cite. Prices under a binding overvoltage on phase b, which a free generator on b is curtailed to respect, recomputed as the duals of explicit power rows in an independently written JuMP model: with mutual reactance and an earthed neutral, and with a floating neutral and a phase-to-neutral limit."
 
 [[row.evidence.check]]
 test = "test/marginal_price_tests.jl"
@@ -1574,9 +1707,19 @@ testsets = [
   "decomposition: the energy split needs a closed inventory",
   "decomposition: DC network, held DC source, free tap, control law",
 ]
-observable = "energy and loss parts of the port prices against the prices of a second solve with the generator fixed at the dispatch found and the voltage limit removed; the loss and demand parts against the closed-form marginal loss of a feeder with a constant-impedance load; the loss part at a DC load; the sum of the parts against the price"
+observable = "energy and loss parts of the port prices against the prices of a second solve with the generator fixed at the dispatch found and the voltage limit removed; the loss and demand parts against the closed-form marginal loss of a feeder with a constant-impedance load; the loss part at a DC load; the loss and demand parts of a port that ends at a terminal held at 10 V by a shunt, against the closed-form response of that shunt, and the objective part left whole when the same conductance enters through add_terminal_injection!; the sum of the parts against the price"
 unit = "currency/kWh, currency/kvarh"
 threshold = "1e-5 relative (PRICE_RTOL_UNIT_MODE); 1e-7 absolute on the sum (PRICE_ATOL)"
+
+[[row.evidence.check]]
+test = "test/marginal_price_mechanism_tests.jl"
+testsets = [
+  "Case 3: mutual reactance couples a limit on one phase to the others",
+  "Case 4: neutral shift couples the light phase to the heavy one",
+]
+observable = "active price of the a-n load and of a c-n probe port"
+unit = "currency/kWh"
+threshold = "1e-6 relative (MECH_REFERENCE_RTOL)"
 
 [[row.evidence]]
 kind = "invariance"
@@ -1623,6 +1766,70 @@ empirical = "A marginal price is a property of the optimization model, not a mea
 
 [row.gaps]
 cross_tool = "No stored duals of another multiconductor OPF tool are compared. The published three-phase prices found (Hanif et al., 2018, IEEE 13-bus) come from a linearized model that prices reactive power and does not state its line and voltage limits, so they are not reproducible as a reference."
+
+# ---------------------------------------------------------------------------
+
+[[row]]
+id = "physical_duals"
+component = "Constraint duals in physical units (opf_physical_dual)"
+
+[[row.evidence]]
+kind = "equation"
+note = "The envelope theorem: the dual equals the derivative of the optimal objective with respect to the row's right-hand side. Each check perturbs that right-hand side in SI in the input data, re-solves in SI, and compares a central difference of the objective with the dual from a per-unit solve. The route reads no dual."
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = [
+  "central differences of the SI objective",
+  "voltage-magnitude bound: V² row and limit sensitivity",
+  "DC rows",
+  "rating sensitivity sums every row and bound the rating sets",
+  "rating sensitivity of a binding transformer limit",
+]
+observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap, to a binding transformer rating (SI, classic and zone-local), and to a binding line current rating as the cone's row contribution plus its current-component box bounds (SI and per unit)"
+unit = "objective per W, objective per V, objective per VA, objective per A"
+threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE); 1e-5 relative on the line rating (PDUAL_RTOL_RATING)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence]]
+kind = "invariance"
+note = "The same physical dual from SI, classic per-unit, custom (half voltage bases, 200 kVA) and zone-local (power base changing across each isolating transformer) solves of a Dy feeder and of cases built on every other transformer subtype, whose raw duals differ by up to six orders of magnitude; and minimizing the cost against maximizing its negative, whose sensitivities must differ only in sign."
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = [
+  "same physical dual in every scaling mode",
+  "DC rows",
+  "transformer rows of every subtype",
+  "native coverage: current boxes and voltage-dependent loads",
+  "zero-radius cap: a vector dual in amperes",
+  "result export",
+]
+observable = "every supported row's physical dual, compared after multiplying by the row's classic per-unit base"
+unit = "objective per unit of the classic base"
+threshold = "1e-4 relative (PDUAL_RTOL_MODE) with an absolute floor of 1e-5 of the objective (PDUAL_ATOL_OBJECTIVE_FRACTION)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+test = "test/physical_dual_tests.jl"
+testsets = ["maximizing −f flips the sensitivity"]
+observable = "duals of a generator cap and a load demand row, minimization against maximization of the negated objective"
+unit = "objective per W"
+threshold = "1e-4 relative (PDUAL_RTOL_MODE)"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[row.gaps]
+closed_form = "Not derived by hand; the central differences cover sign and unit, and the KCL duals already have a closed-form case under marginal_prices."
+
+[row.not_applicable]
+opendss = "OpenDSS solves a power flow and returns no multipliers."
+empirical = "A dual is a property of the optimization model, not a measured quantity."
 
 # ---------------------------------------------------------------------------
 # Limit inventory: every nontrivial limit of the engine (ext/BMOPFOpfExt/),

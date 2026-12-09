@@ -22,7 +22,7 @@ for ordinary network data.
 
 `capacitance_model` selects the electrostatic kernel. `"thin_wire"` (default,
 OpenDSS LineConstants parity) treats each conductor as a line charge at its
-center; it is accurate while (r_i + r_j)/d stays small, reaching about 5 %
+center; it is accurate while ``(r_i + r_j)/d`` stays small, reaching about 5 %
 error in the mutual capacitance at 0.5, and for touching insulated cores (about
 0.7 and above) it gives a small *positive* mutual between diagonally opposite
 cores. `"charge_simulation"` resolves the charge distribution around each

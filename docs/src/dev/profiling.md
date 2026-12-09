@@ -1,15 +1,16 @@
 # Profiling pipeline: structure and priorities
 
-The profiling pipeline is the analysis side of BMOPFTools: [`analyze`](../analysis.md)
-turns a network into a `SummaryReport` of [`Finding`](../findings.md)s, and
-`profile_solution` ([result reference](../results.md)) turns a solved case into a `SolutionReport`.
-This page sets the priorities for contributions to that pipeline — what makes a
-good new finding, and what is currently out of scope.
+This page is for contributors who add a check to the analysis side of
+BMOPFTools. [`analyze`](@ref) turns a network into a [`SummaryReport`](@ref)
+of Findings, and [`profile_solution`](@ref) turns a solved case into a
+[`SolutionReport`](@ref). The page says which pass owns which subject, the
+rules a new check follows, what makes a good new Finding, and what is out of
+scope.
 
 ## What runs, in order
 
-[`analyze`](../analysis.md) calls the passes below in this order, each
-appending to one finding log and returning one result dict. A new check
+`analyze` calls the passes below in this order. Each appends to one Finding
+log and returns one result dict, stored under its `results` key. A new check
 belongs in the pass that owns its subject; a new pass is rarely the right
 answer.
 
@@ -17,7 +18,7 @@ answer.
 |---|---|---|---|
 | 1 | `:inventory` | `analysis/inventory.jl` | component counts, transformer phase labels |
 | 2 | `:voltage_levels` | `analysis/voltage_levels.jl` | level propagation, ratio consistency; high-leg units come from `analysis/transformer_banks.jl` |
-| 3 | `:connectivity` | `analysis/connectivity.jl` | graph, banks (`analysis/transformer_banks.jl`), DC links, zone classification, supply-phase consistency, switch scenarios, and the whole **spatial** pass (`analysis/spatial*.jl`) |
+| 3 | `:connectivity` | `analysis/connectivity.jl` | graph, banks (`analysis/transformer_banks.jl`), DC links, zone classification, supply-phase consistency, switch scenarios, and the whole spatial pass (`analysis/spatial*.jl`) |
 | 4 | `:diversity` | `analysis/diversity.jl` | load and line parameter spread |
 | 5 | `:operational` | `analysis/operational.jl` | loading, limit coverage, feeder reach (`analysis/feeder_reach.jl`) |
 | 6 | `:load_models` | `analysis/load_models.jl` | load-law inventory |
@@ -47,10 +48,9 @@ Rules that follow from this structure:
 - **Keep the report quiet on a clean case.** The regional fixtures must stay
   free of errors and warnings; `test/profiler_regional_tests.jl` enforces
   it.
-
 - **Do not re-derive what the solver stamps.** A check that depends on how a
-  device is modeled reads the same rules the builder does. For inverters that
-  is `src/validation/ibr_rules.jl`; `test/ibr_rules_tests.jl` holds the
+  device is modeled reads the same rules the builder does. For `ibr` devices
+  that is `src/validation/ibr_rules.jl`; `test/ibr_rules_tests.jl` holds the
   profiler's conclusions against an independent LP. A single solve that
   returns zero current shows zero is feasible, not that it is forced.
 - **Follow conductors, not labels or bus names.** `_conductor_groups`
@@ -62,41 +62,39 @@ Rules that follow from this structure:
 
 ## Semantics and data quality come first
 
-The value of this pipeline is **faithful semantics and high data quality**, not
-the raw number of checks. Ingestion is a *semantic projection* onto the canonical
-model (see the [conversion philosophy](../conversion.md)), and the analysis layer
-exists to make a case's meaning, assumptions, and data-quality issues explicit —
-the modeling-convention statement, the provenance checks, the benchmark-readiness
-assessment.
+The value of this pipeline is faithful semantics and data quality, not the
+number of checks. Ingestion is a semantic projection onto the canonical model
+(see the [conversion philosophy](../conversion.md)). The analysis layer makes
+a case's meaning, assumptions, and data-quality issues explicit: the
+modeling-convention statement, the provenance checks, and the
+benchmark-readiness assessment.
 
 So the bar for a contribution is: does it improve how faithfully the pipeline
-*understands* a case, or how clearly it *surfaces* a real problem? A check that
+understands a case, or how clearly it reports a real problem? A check that
 adds noise, or that fires on a distinction without a difference, is a regression
 even if it is technically correct.
 
 ## [Prioritize high-impact, high-likelihood findings](@id Prioritise-high-impact,-high-likelihood-findings)
 
-New findings should be triaged on two axes:
+Triage a new Finding on two axes:
 
-- **Impact** — how much does this finding change a downstream user's decision? A
-  finding that flags an unsolvable or physically wrong case is high-impact; a
-  cosmetic note is low-impact.
-- **Likelihood** — how often does the condition actually occur in real
-  converted data?
+- **Impact:** how much does it change a downstream user's decision? A Finding
+  that flags an unsolvable or physically wrong case has high impact; a
+  cosmetic note has low impact.
+- **Likelihood:** how often does the condition occur in real converted data?
 
-Prioritize findings that are **high on both**. The
+Prioritize Findings that are high on both. The
 [Task Force feedback document](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/docs/taskforce_feedback.md)
-is ordered roughly by impact for exactly this reason; new findings should aim for
+is ordered roughly by impact for this reason; new Findings should aim for
 the top of that ordering, not the long tail. Every new code still needs a row in
 the [finding-code reference](../findings.md) with its trigger and rationale, and
 must respect the stable-code contract in the [style guide](style_guide.md).
 
 ## Currently out of scope (but open to it)
 
-Some modeling capabilities are **not in scope right now**. This is a deliberate
-boundary, not a rejection — proposals are welcome, but they should go through the
-Task Force and the migration path (see [Versioning](versioning.md)) rather than
-being bolted on:
+Some modeling capabilities are out of scope for now. Proposals are welcome,
+but they go through the Task Force and the migration path (see
+[Versioning](versioning.md)) rather than being added here directly:
 
 - **Earth as a conductor.** The earth is the ideal 0 V reference. Dedicated
   earth/PE wires can be declared as terminals (see
@@ -109,18 +107,17 @@ being bolted on:
   harmonic-related findings are out of scope.
 
 !!! note "n-wire is not n-winding"
-    Be precise: the out-of-scope item is n-*wire* polyphase **buses and lines**.
-    n-*winding* **transformers** are a different thing and *are* supported (see
-    the `nwinding` handling in `src/io/` and the OPF extension). Do not conflate
-    the two when scoping a contribution.
+    The out-of-scope item is n-wire polyphase buses and lines. n-winding
+    transformers are a different thing and are supported: see
+    [`BMOPFTools.nwinding_yprim`](@ref) and the `n_winding` builder in
+    `ext/BMOPFOpfExt/nwinding.jl`.
 
-If you have a concrete need for any of these out-of-scope capabilities, open a
-discussion — the boundary can move, but it moves through the spec, with a
-migration for existing cases.
+If you need one of these capabilities, open a discussion. The boundary can
+move, but it moves through the spec, with a migration for existing cases.
 
 ## See also
 
-- [Analysis & reports](../analysis.md) — what each pass computes.
-- [Finding-code reference](../findings.md) — the complete catalog.
-- [Methodology notes](../methodology.md) — the physics and linear algebra behind
+- [Analysis & reports](../analysis.md): what each pass computes.
+- [Finding-code reference](../findings.md): the complete catalog.
+- [Methodology notes](../methodology.md): the physics and linear algebra behind
   the provenance checks.

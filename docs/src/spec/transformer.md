@@ -323,10 +323,10 @@ stamped in rectangular form ([`transformer.jl`](https://github.com/frederikgeth/
 | Subtype | Code location |
 |---------|---------------|
 | Dispatch | `transformer.jl:_add_transformer_constraints!` |
-| single_phase (Γ) | `_add_yy_transformer!` |
-| center_tap (Yprim / T-model) | `_add_center_tap_transformer!` |
-| wye_delta / delta_wye | `_add_yd_transformer!` |
-| n_winding (ZB leakage) | `nwinding.jl:_add_nwinding_constraints!` |
+| `single_phase` (Γ) | `_add_yy_transformer!` |
+| `center_tap` (Yprim / T-model) | `_add_center_tap_transformer!` |
+| `wye_delta` / `delta_wye` | `_add_yd_transformer!` |
+| `n_winding` (ZB leakage) | `nwinding.jl:_add_nwinding_constraints!` |
 
 ### Reconciliation notes
 

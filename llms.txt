@@ -9,6 +9,8 @@ claims, evidence status, misconceptions, and stable PSK identities.
 
 - Documentation index and learning map: docs/src/index.md
 - Bundled first-case walkthrough: docs/src/first_case.md
+- Pages by goal and network type: docs/src/choose_tutorial.md
+- Design principles (plain-dictionary network, coded Findings): docs/src/design.md
 - Visualizing BMOPF cases with Tellegen: docs/src/visualization.md
 - Data-model conventions: docs/src/conventions.md
 - Advanced formulation and numerical routes: docs/src/advanced.md

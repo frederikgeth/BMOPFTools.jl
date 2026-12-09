@@ -538,13 +538,104 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                   "s_max for the saturation limits).")
         end
         xs, ys = bp
+        Ũ = polarity == 1.0 ? Uport : -Uport
+        if softplus === :hull
+            _dc_droop_hull!(constraint_context, model, vars, inv_id, inv, b, tm, Ũ,
+                            p_ac_expr, v_set, k, p_ref, db, smax, p_min, p_max, polarity)
+            return
+        end
         base, triples = breakpoints_to_triples(xs, ys)
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
+        _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr ==
-                curve_expr(op, polarity == 1.0 ? Uport : -Uport, base, triples)))
+            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples)))
     end
+end
+
+# Exact breakpoints of the saturated droop as DECLARED (SI volts and watts,
+# the same law as `_droop_breakpoints`), mapped into working units by the exact
+# quotients U/v_base and P/p_base. Built from the SI data, not from the scaled
+# fields, so the law is the same whatever the scaling. Only exactly coincident
+# knots merge: a tolerance would drop a distinct saturation knot, and the hull
+# would then exclude points that satisfy the declared law.
+function _droop_breakpoints_exact(inv, v_set, k, p_ref, deadband, smax, p_min, p_max)
+    Rq = Rational{BigInt}
+    si = get(inv, "_dc_droop_si", nothing)
+    if si === nothing      # SI build: the fields are the declared data
+        si = Dict{String,Any}("dc_v_set" => v_set, "dc_droop" => k, "dc_p_ref" => p_ref,
+            "dc_deadband" => deadband, "s_max" => smax, "p_min" => p_min,
+            "p_max" => p_max, "v_base" => 1.0, "p_base" => 1.0)
+    end
+    rsum(f) = sum(Rq.(Float64.(get(si, f, Float64[]))); init=Rq(0))
+    nonempty(f) = !isempty(get(si, f, Float64[]))
+    hi = nonempty("p_max") ? rsum("p_max") : rsum("s_max")
+    lo = nonempty("p_min") ? rsum("p_min") : -rsum("s_max")
+    v = abs(Rq(Float64(si["dc_v_set"])))
+    kk = Rq(Float64(si["dc_droop"]))
+    pr = clamp(Rq(Float64(get(si, "dc_p_ref", 0.0))), lo, hi)
+    db = max(Rq(Float64(get(si, "dc_deadband", 0.0))), Rq(0))
+    U_lo = (v - db) - kk * (pr - lo)
+    U_hi = (v + db) + kk * (hi - pr)
+    xs = db > 0 ? [U_lo, v - db, v + db, U_hi] : [U_lo, v, U_hi]
+    ys = db > 0 ? [lo, pr, pr, hi] : [lo, pr, hi]
+    xk = [xs[1]]; yk = [ys[1]]
+    for i in 2:length(xs)
+        xs[i] > xk[end] && (push!(xk, xs[i]); push!(yk, ys[i]))
+    end
+    vb, pb = Rq(Float64(si["v_base"])), Rq(Float64(si["p_base"]))
+    return xk ./ vb, yk ./ pb
+end
+
+# Window of the oriented port voltage Ũ = σ(v_a − v_b) (or σ·v_a) from the DC
+# terminal voltages' stamped bounds and fixings, by exact interval arithmetic,
+# rounded outward; nothing when a side is unbounded.
+function _dc_port_window(vars, b, tm, polarity)
+    v_dc = vars[:v_dc]
+    Rq = Rational{BigInt}
+    function box(v)
+        JuMP.is_fixed(v) && return (Rq(JuMP.fix_value(v)), Rq(JuMP.fix_value(v)))
+        (JuMP.has_lower_bound(v) && JuMP.has_upper_bound(v)) || return nothing
+        return (Rq(JuMP.lower_bound(v)), Rq(JuMP.upper_bound(v)))
+    end
+    a = box(v_dc[(b, tm[1])])
+    a === nothing && return nothing
+    lo, hi = a
+    if length(tm) >= 2
+        c = box(v_dc[(b, tm[2])])
+        c === nothing && return nothing
+        lo, hi = lo - c[2], hi - c[1]
+    end
+    polarity < 0 && ((lo, hi) = (-hi, -lo))
+    return (BMOPFTools._round_outward(lo, :lower), BMOPFTools._round_outward(hi, :upper))
+end
+
+# The convex hull of the droop law P_ac = f(Ũ) over the port's voltage window:
+# rows P_ac − α·Ũ ≤ β and ≥ β, built exactly (see the IBR hull encoding). A
+# window inside one affine segment gives the same line on both sides: that is
+# one equality row, not two dependent inequalities.
+function _dc_droop_hull!(ctx, model, vars, inv_id, inv, b, tm, Ũ, p_ac_expr,
+                         v_set, k, p_ref, db, smax, p_min, p_max, polarity)
+    xs, ys = _droop_breakpoints_exact(inv, v_set, k, p_ref, db, smax, p_min, p_max)
+    window = _dc_port_window(vars, b, tm, polarity)
+    rows = _hull_rows_exact(xs, ys, window, nothing, inv_id, :dc_droop)
+    register(family, j, cref) = BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.OpfModelKey(:constraint, family, (String(inv_id), j)), cref)
+    if _hull_rows_coincide(rows)
+        α, β = only(rows.upper)
+        register(:dc_converter_droop_hull_equality, 1,
+                 @constraint(model, p_ac_expr - α * Ũ == β))
+    else
+        for (j, (α, β)) in enumerate(rows.upper)
+            register(:dc_converter_droop_hull_upper, j, @constraint(model, p_ac_expr - α * Ũ <= β))
+        end
+        for (j, (α, β)) in enumerate(rows.lower)
+            register(:dc_converter_droop_hull_lower, j, @constraint(model, p_ac_expr - α * Ũ >= β))
+        end
+    end
+    _record_hull_evidence!(ctx, inv_id, 0, :dc_droop, Float64.(xs), Float64.(ys), 1.0,
+                           Ũ, p_ac_expr, window; dc_bus=b)
+    return nothing
 end
 
 """

@@ -40,7 +40,7 @@ Shunt susceptance: overhead conductors get the Maxwell potential-coefficient
 capacitance (perfect-earth images, electrostatic radius); cables their
 coaxial phase-to-shield capacitance (diagonal). The geometry's
 `capacitance_model` selects the overhead kernel: `"thin_wire"` (default,
-OpenDSS parity; warned when (r_i + r_j)/d > 0.5 for some pair, see
+OpenDSS parity; warned when ``(r_i + r_j)/d > 0.5`` for some pair, see
 `W.DOM.GEOM_THIN_WIRE`) or `"charge_simulation"` (accurate for tightly bundled
 conductors). See [`overhead_line_constants`](@ref). Bare conductors at or below
 ground level contribute zero shunt (warned).

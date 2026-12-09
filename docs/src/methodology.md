@@ -49,7 +49,7 @@ data physically unrealizable without creating an active-power source.
 ## Sequence-derived matrices and Z₁/Z₀ recovery
 
 A line parameterized from sequence values and transformed back to phase
-coordinates (TF spec [1], Appendix A.2 / Eq. 148) is **perfectly balanced**:
+coordinates (TF spec [1], Appendix A.2 / Eq. 148) is perfectly balanced:
 
 ```
 Z = Zₛ·I + Zₘ·(J − I),   Zₛ = (Z₀ + 2Z₁)/3,   Zₘ = (Z₀ − Z₁)/3
@@ -139,7 +139,7 @@ induction), nonnegative row sums (capacitance to ground), symmetric PSD —
 in fact a Stieltjes matrix [5]. OpenDSS `Cmatrix` is exactly this form;
 `B = ωC` inherits it.
 
-The classic data error is entering the *pairwise* capacitance c_ij = −C_ij
+The classic data error is entering the *pairwise* capacitance ``c_{ij} = -C_{ij}``
 with the wrong sign. Severity calibration:
 
 - **PSD / nonnegative diagonals** are invariant, so violations are
@@ -154,7 +154,9 @@ with the wrong sign. Severity calibration:
   matrices are Stieltjes [11]. A check on 400 randomly placed conductor
   groups, computed with an accurate (charge-simulation) solver and put
   through about a thousand random grounding, floating, bundling and
-  transposition steps, found no off-diagonal above zero.
+  transposition steps, found no off-diagonal above zero. That check is not
+  part of the test suite; the test suite checks the sign pattern of the
+  accurate solver on the bundled-cable geometry shown below.
 - A **positive mutual with PSD intact** (`I.PROV.B_OFFDIAG`, informational)
   therefore comes from how the matrix was computed or entered, not from a
   reduction. The common cause is the thin-wire potential-coefficient formula
@@ -163,8 +165,8 @@ with the wrong sign. Severity calibration:
   conductor's surface. For four touching insulated cores (an aerial bundled
   cable or a four-core underground cable) it puts a small *positive* mutual
   between diagonally opposite cores, where an accurate solution gives a
-  small negative one (about +2.5 pF/m against −3.4 pF/m for 95 mm² aerial
-  bundled cores). LineConstants-style tools use this formula, and so does
+  small negative one (see the example after this list). LineConstants-style
+  tools use this formula, and so does
   [`overhead_line_constants`](@ref) by default, so matrices for tightly
   bundled conductors carry the finding by construction; the error is in the
   opposite-core mutual, and the matrix stays passive. The geometry option
@@ -172,6 +174,26 @@ with the wrong sign. Severity calibration:
   (`W.DOM.GEOM_THIN_WIRE` flags geometries where the default is out of range).
   Sequence data with C₀ > C₁ (the mutual is (C₀ − C₁)/3) and a sign-convention
   mix-up give the same pattern.
+
+The example computes the capacitance matrix of four touching 95 mm² cores
+(5.5 mm radius, centers 14 mm apart on a square, 6 m above ground) with both
+models and prints the mutual between diagonally opposite cores, in pF/m. The
+test suite pins the charge-simulation value against a converged reference
+(`test/lineconstants_tests.jl`).
+
+```@example maxwell
+using BMOPFTools
+
+r, s = 5.5e-3, 7e-3                         # core radius and half-spacing (m)
+C(model) = overhead_line_constants(fill(0.32e-3, 4), fill(0.78r, 4), fill(r, 4),
+    [-s, s, s, -s], 6 .+ [-s, -s, s, s]; frequency = 50,
+    capacitance_model = model).C
+thin, accurate = C("thin_wire"), C("charge_simulation")
+println("thin wire:         ", round(1e12 * thin[1, 3]; digits = 2), " pF/m")
+println("charge simulation: ", round(1e12 * accurate[1, 3]; digits = 2), " pF/m")
+@assert thin[1, 3] > 0 && accurate[1, 3] < 0 # hide
+nothing # hide
+```
 
 ## Kron reduction, grounding and earthing zones
 
@@ -202,8 +224,8 @@ the explicit 4-wire model essential [6, 7]. The checks formalize this:
   neutral electrodes can only exist in multi-earthed systems
   (TN-C-S/PME/MEN); a source-earthed-only 4-wire zone is genuinely
   ambiguous between TN-S and TT, because the protective-earth side of
-  installations is **not representable** in a power-flow data model — the
-  tag states the ambiguity rather than guessing. MV zones use MV vocabulary
+  installations is not representable in a power-flow data model. The tag
+  states the ambiguity rather than guessing. MV zones use MV vocabulary
   (solidly/impedance-earthed/isolated).
 
 ## Voltage reference per galvanic island
@@ -246,23 +268,23 @@ fingerprinted downstream.
 OpenDSS has no first-class regulator branch; modelers encode them either as
 a near-1:1 wye transformer plus a RegControl (which does not convert), or —
 per the EPRI autotransformer guidance [9] — as two windings on the *same
-bus* (common + ~10 % series winding), kVA rated at the **series winding**,
+bus* (common + ~10 % series winding), kVA rated at the series winding,
 with a negligible-impedance jumper. Both freeze a control device into a
 fixed branch; the second bundles three benchmark pitfalls of [2] in one
 pattern (self-loop topology, deliberate tiny impedance, a rating that reads
 as 10× overload). Detection (`W.PROV.REGULATOR_PATTERN`): the self-loop is
 near-conclusive on its own; the 1:1 form requires corroboration
-(same-voltage-level endpoints, x_pu < 0.5 %, or a non-unity tap), a
+(same-voltage-level endpoints, `x_pu` < 0.5 %, or a non-unity tap), a
 winding-voltage ratio `v_nom_to / v_nom_from` between 0.85 and 1.176, and the
 `single_phase` subtype. The delta-coupled `wye_delta` and `delta_wye` subtypes
 are never matched, since regulators are never delta-coupled, which keeps
 genuine 1:1 phase-shifting interconnectors silent.
 
 This heuristic concerns *imported* data where a regulator was hacked into a
-transformer + shunt. The data model itself has **dedicated** regulator objects —
+transformer + shunt. The data model itself has dedicated regulator objects:
 `single_phase_autotransformer` (a fixed-tap step voltage regulator with the
 autotransformer shared-neutral coupling) and `open_delta_regulator` (monolithic
-open-delta with the galvanic straight-through of the shared phase) — so a
+open-delta with the galvanic straight-through of the shared phase). A
 regulator authored natively needs no such pattern-matching. See the
 [OPF reference](opf.md) for their constraints and the
 [conventions](conventions.md) for the field set. The `from_dss` converter does
@@ -276,8 +298,7 @@ ship without costed generation (degenerate objective), without voltage
 bounds, sometimes without thermal limits [2, 3, 14]. The transmission
 community closed the analogous gap with curated, well-posed benchmark
 libraries such as PGLib-OPF [13]; the readiness check exists to bring the
-same discipline to distribution cases. The readiness check
-encodes the augmentation recipe of the PSCC study [3] — explicit slack
+same discipline to distribution cases. It encodes the augmentation recipe of the PSCC study [3] — explicit slack
 generation (loss-minimization objective), dispatchable DERs with diverse
 costs (`I.INT.UNIFORM_GEN_COST` screens uniform costs without establishing degeneracy),
 voltage envelopes including the sequence/phase-to-neutral bounds whose
