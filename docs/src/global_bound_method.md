@@ -95,8 +95,9 @@ lower it. ∎
 
 The lemma needs nothing from the multipliers except their signs. A
 multiplier with the wrong sign for its side, or one on an infinite side, can
-be replaced by zero, so any multipliers at all give a valid ``L``; the
-solver's multipliers merely make it tight. Since ``L`` is quadratic and
+be replaced by zero, so any multipliers at all give a valid ``L``. Good
+multipliers can make it tight, but the multipliers of a local optimum need
+not, as the low-voltage point of the worked example shows (Section 4). Since ``L`` is quadratic and
 carries no constraints of its own, the lemma turns into the bound
 
 ```math
@@ -155,9 +156,12 @@ however. Every feasible point lies in the affine set ``\mathcal{A} = \{x : A
 x = b\}``, so it is enough for ``L``, now built from the remaining rows only,
 to be convex along ``\mathcal{A}``.
 
-We assume the rows of ``A x = b`` are consistent and linearly independent:
-dependent rows are dropped first, and inconsistent ones prove the model
-infeasible (Section 6). To parametrize ``\mathcal{A}``, choose a set ``J`` of
+We assume the rows of ``A x = b`` are consistent and linearly independent.
+Mathematically, inconsistent rows mean the model is infeasible. The verified
+path establishes this by exact elimination, which also removes dependent
+rows; the estimate instead keeps an independent subset of rows chosen by a
+sparse QR and relaxes the others, which can only enlarge ``\mathcal{A}`` and
+so keeps the bound valid (Section 6). To parametrize ``\mathcal{A}``, choose a set ``J`` of
 basic variables whose columns form an invertible square block
 ``B = A_{:,J}``, and let ``K`` hold the remaining, nonbasic variables. A point
 of ``\mathcal{A}`` is then fixed by its nonbasic part. We pick an **anchor**
@@ -428,9 +432,18 @@ thus bound the objective less well than elementary reasoning, so any
 independently proved bound on the objective is worth combining with the
 Lagrangian bound by taking the larger of the two. For an affine objective,
 its minimum over the box is such a bound and costs almost nothing; the
-package does not use it yet (Section 10). Real limits help in both ways: a
-voltage floor ``V \ge 1/2`` would shrink the box to ``I \le 2``, which
-tightens the bound and removes the low-voltage point altogether.
+package does not use it yet (Section 10).
+
+A tighter box improves this bound only when it cuts off the side where ``L``
+decreases. Here ``L(I) = 3 - \tfrac12 (I - 3)^2`` reaches −1.5 at ``I = 0``,
+so a box that used ``I \ge 3/4`` would give ``\rho = \max(3 - 3/4,\, 4 - 3)
+= 9/4`` and the bound ``3 - \tfrac12 (9/4)^2 = 15/32``, with the same
+multipliers. (The box rules of Section 5 do not derive this limit from the
+bilinear load row.) A voltage floor ``V \ge 1/2`` acts differently: it caps
+``I`` at 2 and so removes the low-voltage solution altogether, but a box
+``0 \le I \le 2`` still contains ``I = 0``, and the Lagrangian from that
+point would give −1.5 as before. One limit improves the bound, the other
+excludes a solution.
 
 Finally, write ``\hat x`` for the solver's candidate, which need not be
 optimal or even exactly feasible. The gap between its objective
@@ -713,7 +726,9 @@ formulation and in output. In the power-injection form the network equations
 are quadratic in the voltages and enter ``\mathbf{A}``, whereas in the
 current-voltage form they are affine and can be eliminated exactly, which
 weakens the curvature requirement (Section 3); and where `testGlobalOpt`
-returns pass or fail, our method returns a bound either way (Section 4).
+returns pass or fail, our method returns a bound whenever every free
+coordinate is boxed and, for `:verified`, a shift is proved, and
+`:indeterminate` otherwise (Sections 4 and 5).
 Whether the method is new beyond this combination, and how it ranks against
 relaxations, are scientific claims for the multi-graph book.
 
@@ -756,8 +771,13 @@ Several improvements are within reach:
 Two larger steps remain open. A verified feasible point near the candidate
 would supply the upper bound (Section 7). When the multipliers cannot
 certify, splitting the box makes the same bound a node bound of a spatial
-branch and bound, and pruning the pieces that cannot contain the optimum
-without visiting all of them is the open question.
+branch and bound. Given verified node bounds and a verified feasible
+incumbent, the pruning rule itself is standard; the open question is whether
+the bound tightens enough under subdivision. Section 4 symmetrizes each
+interval about the anchor, so a narrow child box far from the original
+candidate keeps a large radius even as its width tends to zero. That points
+to node-specific anchors, updated multipliers, or underestimators that use
+the child's actual intervals.
 
 !!! note "Reading route and scope"
     For usage, the result fields and the Finding codes, see
