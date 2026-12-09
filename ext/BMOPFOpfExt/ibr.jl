@@ -146,9 +146,9 @@ struct DroopCurve{B,T,K}
 end
 
 # Build a fixed-structure ReLU representation from working-unit points. When
-# every point is numeric, retain the historical sparse representation exactly.
-# Parameterized curves retain all segment pairs because a zero nominal slope may
-# become nonzero after an update. The smoothing width and ordering tolerance stay
+# every point is numeric, use the sparse representation, with one hinge per
+# distinct knot. Parameterized curves retain all segment pairs, unmerged, because
+# a zero nominal slope or slope change may become nonzero after an update. The smoothing width and ordering tolerance stay
 # tied to the nominal points, so parameter updates do not alter model structure.
 function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
                             relu_eps::Float64, ref::Symbol,
