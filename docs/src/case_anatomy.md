@@ -20,6 +20,7 @@ path = joinpath(pkgdir(BMOPFTools), "test", "data", "profiler_systems",
                 "eu_tn_four_wire.json")
 net = parse_bmopf(path)
 show_block(x) = JSON3.pretty(stdout, x)   # print a block as JSON
+@assert length(net["bus"]) == 4 && length(net["line"]) == 2 && length(net["load"]) == 4 # hide
 sort([k => length(v) for (k, v) in net if v isa AbstractDict && !startswith(k, "_")]; by = first)
 ```
 
@@ -57,10 +58,11 @@ under unbalanced load.
 ## The source
 
 ```@example anatomy
+@assert all(v -> isapprox(v, 10e3 / sqrt(3); rtol = 1e-6), net["voltage_source"]["grid"]["v_magnitude"]) # hide
 show_block(net["voltage_source"]["grid"])
 ```
 
-`v_magnitude` is the voltage of each terminal **to ground**: 5773.5 V is
+`v_magnitude` is the voltage of each terminal to ground: 5773.5 V is
 10 kV/√3. The angles are in radians. The source fixes these phasors and
 supplies whatever current the network draws, so it is both the voltage
 reference and the slack.
@@ -70,6 +72,7 @@ reference and the slack.
 Transformers are grouped by subtype; this one is a `delta_wye`.
 
 ```@example anatomy
+@assert net["transformer"]["delta_wye"]["sub"]["s_rating"] == 400e3 # hide
 show_block(net["transformer"]["delta_wye"]["sub"])
 ```
 
@@ -124,6 +127,7 @@ load with three entries:
 
 ```@example anatomy
 report = analyze(net)
+@assert !any(f -> startswith(String(f.code), "E."), report.findings) # hide
 [(f.code, f.component_id) for f in report.findings if startswith(String(f.code), "E.")]
 ```
 
@@ -135,6 +139,8 @@ optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
 result = solve_pf(net; optimizer = optimizer)
 
 far = result["bus"]["lv2"]
+@assert length(unique(round(far[t]["vm"]; digits = 1) for t in ("a", "b", "c"))) == 3 # hide
+@assert far["n"]["vm"] > 0.1 # hide
 [t => round(far[t]["vm"], digits = 2) for t in ["a", "b", "c", "n"]]
 ```
 

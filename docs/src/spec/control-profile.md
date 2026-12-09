@@ -10,13 +10,15 @@ each law induces are on the [IBR page](ibr.md#Reactive-power-control-law). This 
 A `control_profile` is a named entry of the top-level `control_profile` object. Each of
 its sub-objects is optional; the presence of a sub-object activates that law. An IBR
 references a profile by id via its `control_profile` field. A profile normally carries
-**one** law; when both `power_factor` and a droop are present, `power_factor` wins and
-both droop curves are dropped (with a warning). `volt_var` and `volt_watt` may be
-combined.
+**one** law. A profile with both `power_factor` and a droop is invalid: validation
+reports `E.INT.CONTROL_PROFILE_CONFLICT`. If such a profile reaches the OPF builder
+anyway, `power_factor` is used, both droop curves are dropped, and a warning is
+logged. `volt_var` and `volt_watt` may be combined.
 
 The schema accepts every enumerated value below, but the OPF builder applies a droop
-law only in the supported forms marked in the tables; any other form is skipped with a
-warning and the IBR keeps its P/Q box bounds.
+law only in the supported forms marked in the tables. Validation reports any other
+form as `E.INT.DROOP_UNSUPPORTED`; if it reaches the OPF builder anyway, the law is
+skipped with a warning and the IBR keeps its P/Q box bounds.
 
 !!! note "Staged specification draft"
     A draft of this page for the Task Force specification, in current–voltage
@@ -99,7 +101,8 @@ top of the IBR's `p_max` availability bound (the tighter binds).
 
 Phase-to-phase uses the next phase cyclically. A `PN` reference on an IBR without a
 neutral terminal, or a `PP` reference with fewer than two phases, falls back to
-phase-to-ground with a warning; an unknown value is read as `PN_PER_PHASE`. For a
+phase-to-ground with a warning; validation reports an unknown value as
+`E.INT.DROOP_UNSUPPORTED`. For a
 `SINGLE_PHASE` IBR, `PN` and `PP` both monitor the voltage across its two terminals and
 aggregation has no effect.
 
