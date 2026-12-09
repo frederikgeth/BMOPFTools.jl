@@ -179,4 +179,17 @@ end
         err = try apply_scenario(uv, DeltaLoadEdit(load_ids=["far", "near"])); nothing catch ex; ex end
         @test err isa ArgumentError && occursin("unequal_reference", err.msg) && occursin("→", err.msg)
     end
+
+    @testset "review 3: the manifest note says what is preserved" begin
+        net = _dl_net()
+        _, mf = apply_scenario(net, DeltaLoadEdit(load_ids=["far"]))
+        note = first(e for e in mf.entries if e.field == "configuration").note
+        @test occursin("kept at every operating point", note) && occursin("balanced reference only", note)
+        _, mfe = apply_scenario(net, DeltaLoadEdit(load_ids=["far"], allocation=:equal))
+        @test occursin("line currents are not matched", first(e for e in mfe.entries if e.field == "configuration").note)
+        zipped, _ = apply_scenario(net, LoadLawEdit(load_ids=["far"], law=:zip, alpha=(0.4, 0.3, 0.3),
+                                                    beta=(0.6, 0.2, 0.2)))
+        _, mfz = apply_scenario(zipped, DeltaLoadEdit(load_ids=["far"], law_policy=:carry_coefficients))
+        @test occursin("reference voltage only", first(e for e in mfz.entries if e.field == "configuration").note)
+    end
 end

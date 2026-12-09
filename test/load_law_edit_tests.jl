@@ -176,7 +176,7 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         out, mf = apply_scenario(net, [LoadLawEdit(law=:constant_impedance, reference=:explicit,
             v_ref=400.0, allow_base_mismatch=true)])
         @test out["load"]["near"]["v_nom"] == fill(400.0, 3)
-        @test "E.CONTRACT.LOAD_VOLTAGE_BASE_MISMATCH" in [f.code for f in mf.edit_findings]
+        @test "E.SCENARIO.LOAD_REFERENCE_MISMATCH" in [f.code for f in mf.edit_findings]
     end
 
     @testset "malformed edits and ineligible loads" begin
@@ -298,7 +298,7 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         @test out["load"]["pp"]["v_nom"][1] ≈ 460.0 rtol=RTOL_IDENTITY
         # Delta coils follow the same declared arrangement, pair by pair.
         od, _ = apply_scenario(net, LoadLawEdit(load_ids=["delta"], law=:constant_impedance,
-                                                reference=:connection_nominal, allow_base_mismatch=true))
+                                                reference=:connection_nominal))   # default keywords
         @test od["load"]["delta"]["v_nom"] ≈ [460.0, 230 * abs(cis(pi) - cis(2pi / 3)),
                                               230 * abs(cis(2pi / 3) - 1)] rtol=RTOL_IDENTITY
         # A load whose base cannot be resolved does not hide a known mismatch.
@@ -312,7 +312,59 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         ok, mfo = apply_scenario(two, LoadLawEdit(load_ids=["near", "isl"], law=:constant_impedance,
                                                   reference=:explicit, v_ref=400.0, allow_base_mismatch=true))
         codes = [f.code for f in mfo.edit_findings]
-        @test "E.CONTRACT.LOAD_VOLTAGE_BASE_MISMATCH" in codes
-        @test "W.CONTRACT.LOAD_VOLTAGE_BASE_INDETERMINATE" in codes
+        @test "E.SCENARIO.LOAD_REFERENCE_MISMATCH" in codes
+        @test "W.SCENARIO.LOAD_REFERENCE_UNCHECKED" in codes
+    end
+
+    @testset "review 3: declared geometry end to end, positive references" begin
+        # On 230 V phases declared at [0, π, 2π/3] the 2-3 coil is 230 V; the
+        # derived reference passes the post-edit check with default keywords.
+        net = _ll_net_mixed()
+        net["bus"]["far"]["va_nom"] = [0.0, pi, 2pi / 3]
+        out, mf = apply_scenario(net, LoadLawEdit(load_ids=["delta", "pp"], law=:constant_impedance,
+                                                  reference=:connection_nominal))
+        @test out["load"]["delta"]["v_nom"][2] ≈ 230 * abs(cis(pi) - cis(2pi / 3)) rtol=RTOL_IDENTITY
+        @test !any(f -> startswith(f.code, "E."), mf.edit_findings)
+        # An explicit balanced-√3 reference disagrees with the declared 230 V of
+        # the delta's 2-3 coil (ratio 1.73), so it is refused.
+        @test_throws ArgumentError apply_scenario(net, LoadLawEdit(load_ids=["delta"], law=:constant_impedance,
+                                                                   reference=:explicit, v_ref=sqrt(3) * 230))
+        # Two phases declared in phase: no zero reference, the load is not eligible.
+        co = _ll_net_mixed()
+        co["bus"]["far"]["va_nom"] = [0.0, 0.0, 2pi / 3]
+        @test_throws ArgumentError apply_scenario(co, LoadLawEdit(load_ids=["pp"], law=:constant_impedance,
+                                                                  reference=:connection_nominal))
+        _, mfc = apply_scenario(co, LoadLawEdit(law=:constant_impedance, reference=:connection_nominal))
+        @test any(f -> f.component_id == "pp" && f.detail["reason"] == "unresolved_reference",
+                  filter(f -> f.code == "I.SCENARIO.EXCLUDED", mfc.edit_findings))
+        # A SINGLE_PHASE load is checked too.
+        sp = _ll_net_mixed()
+        @test_throws ArgumentError apply_scenario(sp, LoadLawEdit(load_ids=["pn"], law=:constant_impedance,
+                                                                  reference=:explicit, v_ref=400.0))
+    end
+
+    @testset "review 3: preview cost grows linearly with the number of loads" begin
+        function radial(n)
+            net = _ll_net(); prev = "far"
+            for k in 1:n
+                b = "c$k"
+                net["bus"][b] = Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"])
+                net["line"]["x$k"] = Dict{String,Any}("bus_from" => prev, "bus_to" => b,
+                    "terminal_map_from" => ["1", "2", "3", "n"], "terminal_map_to" => ["1", "2", "3", "n"],
+                    "linecode" => "cable", "length" => 10.0)
+                net["load"]["d$k"] = Dict{String,Any}("bus" => b, "terminal_map" => ["1", "2", "3"],
+                    "configuration" => "DELTA", "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
+                prev = b
+            end
+            net
+        end
+        e = LoadLawEdit(law=:constant_impedance, reference=:connection_nominal)
+        preview_scenario(radial(10), e)                   # compile
+        small, large = radial(100), radial(400)
+        a100 = @allocated preview_scenario(small, e)
+        a400 = @allocated preview_scenario(large, e)
+        # Four times the loads: about 4x allocation when network quantities are
+        # computed once per edit, 16x when they are recomputed per load.
+        @test a400 < 8 * a100
     end
 end
