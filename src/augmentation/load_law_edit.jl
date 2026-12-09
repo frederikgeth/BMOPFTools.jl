@@ -66,7 +66,7 @@ Other rules
   entry each. `p_nom`/`q_nom` change only when re-anchoring.
 - Loads with a `time_series` entry are not supported yet.
 - After the edit, [`check_load_voltage_base_consistency`](@ref) (PSK-000004) runs
-  on the edited voltage-dependent WYE and DELTA loads (its domain; SINGLE_PHASE
+  on the edited voltage-dependent WYE and DELTA loads (its domain; `SINGLE_PHASE`
   loads are not assessed by it). A mismatch is an `ArgumentError` unless
   `allow_base_mismatch = true`, in which case its Findings are reported.
 - Selection follows the scenario-edit contract: explicit ids must be eligible;
