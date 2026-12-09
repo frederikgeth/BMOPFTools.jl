@@ -37,7 +37,7 @@ A 2-tuple `(net′, manifest)` where:
 1. **Voltage bounds** — `v_min`/`v_max`, `vpn_min`/`vpn_max`,
    `vpp_min`/`vpp_max`, `vuf_max` on supported buses (instantaneous study policies)
 2. **Thermal limits** — opt-in synthetic `i_max` estimates from R₁₁; no verified ampacity claim
-3. **Generation** — slack generator at source buses; `q_min`/`q_max` on
+3. **Generation** — slack cost on voltage sources; `q_min`/`q_max` on
    existing generators with `p_max` (cos φ capability, EN 50549-1 default)
 4. **IBR bounds** — missing P and Q bounds on IBRs (`apply_ibr`)
 5. **Smart-IBR controls** — Volt-var / Volt-watt defaults (AS/NZS 4777.2;
