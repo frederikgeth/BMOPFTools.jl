@@ -1,9 +1,11 @@
 # Visualizing a case with Tellegen
 
-**Drag and drop a BMOPF JSON file onto [Tellegen](https://tellegen.dev/) to
-explore the distribution network in your browser.** Tellegen provides the
-interactive viewer; BMOPFTools prepares, writes, and checks the case.
-You do not need to install Tellegen or run a Julia solver to inspect a file.
+This page shows how to look at a BMOPF case in
+[Tellegen](https://tellegen.dev/), a browser-based network viewer: write the
+case, drop it onto the page, and follow a flagged asset from its ID to its
+terminals and calculated results. Tellegen provides the interactive viewer;
+BMOPFTools prepares, writes, and checks the case. You do not need to install
+Tellegen or run a Julia solver to inspect a file.
 
 [![Norwood at network scale in Tellegen's geographic single-line diagram: blue 11 kV lines, gray 400 V networks, source and transformer landmarks.](assets/tellegen-norwood-overview.jpg)](assets/tellegen-norwood-overview.jpg)
 
@@ -42,8 +44,8 @@ map resources still require network access.
 
 ## Latitude and longitude
 
-For geographic rendering, Tellegen's PowerIO reader accepts **`latitude` and
-`longitude` subfields on each bus**. For example, a bus entry can contain:
+For geographic rendering, Tellegen's PowerIO reader accepts `latitude` and
+`longitude` subfields on each bus. For example, a bus entry can contain:
 
 ```json
 {
@@ -54,7 +56,7 @@ For geographic rendering, Tellegen's PowerIO reader accepts **`latitude` and
 ```
 
 Use geographic coordinates in decimal degrees from your source data.
-[`write_bmopf`](@ref) **preserves these fields by default**, so existing bus
+[`write_bmopf`](@ref) preserves these fields by default, so existing bus
 positions travel with the file you drop onto Tellegen. Coordinates are optional:
 without them, the viewer can generate a topology layout for manual placement.
 That layout is a drawing aid, not evidence of the network's geographic location.
@@ -63,7 +65,11 @@ That layout is a drawing aid, not evidence of the network's geographic location.
 `bus_id,x,y` CSV. It copies `x` to `longitude` and `y` to `latitude` without
 checking or transforming the coordinate system. Use it for geographic placement
 only when you know the source values are longitude/latitude; projected or
-arbitrary drawing coordinates must not be relabeled as geography.
+arbitrary drawing coordinates must not be relabeled as geography. For a
+projected grid or a drawing in known length units, pass
+`frame=:cartesian, units="m"` (or `"ft"`, …): the values are stored as `x` and
+`y` with a Cartesian frame declaration that the package's spatial analysis
+reads (see [Coordinate frames](spatial_diagnostics.md#Coordinate-frames)).
 PowerIO-written cases keep their geometry in `extras.geojson`;
 [`sideload_geolayer!`](@ref) applies a geographic WGS84 layer to these bus fields
 and to line route geometry (see [PowerIO GeoLayer geometry](@ref)).
