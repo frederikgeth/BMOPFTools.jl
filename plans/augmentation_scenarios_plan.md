@@ -248,10 +248,11 @@ LoadLawEdit(; load_ids, law, alpha=nothing, beta=nothing, gamma_p=nothing,
 
 ### 5.3 Presets and aggregation (most of the value to modelers)
 
-*(PR B status: `mix_zip` landed. The literature presets are **deferred**: the
-PNNL-19596 PDF at pnnl.gov returned 404 on 2026-12-09, and Bokhari et al. is
-paywalled. Add `load_law_preset` in a follow-up once primary copies are
-available to transcribe from.)*
+*(Status: `mix_zip` landed in PR B. Presets landed in a follow-up PR from the
+primary PDF of Bokhari et al. (Tables VI and VII), cross-checked against
+Table V. PNNL-19596 is still unavailable (404). The IEEE Task Force paper has
+no static coefficient tables, and Arif et al.'s Table I is a secondary copy,
+so neither was used for values.)*
 
 - `load_law_preset(name) -> (law, coefficients, citation)`, backed by a data file
   `data/load_law_presets.toml`.
@@ -491,6 +492,8 @@ to chains of degree-2 buses.
 - **Round trip and equivalence.** JSON round trip; SI/per-unit.
 - **Tutorial:** "Phase-allocation Monte Carlo". `run_case_sweep` over 20 seeds,
   plotting the neutral-current and voltage-unbalance distributions.
+  *(PR F: a sweep example is in the docs section; the executed tutorial with
+  plots is a follow-up.)*
 
 PSK links: PSK-000008 (why this is not Kron), PSK-000012, PSK-000007.
 Merging this PR closes #135 once A to F are in.
