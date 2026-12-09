@@ -15,6 +15,15 @@ Initial General release candidate. Registration has not yet been requested.
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
   when a `model` is passed: the default `optimizer` resolves to Ipopt only
   when a new model is created.
+- Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
+  split now covers every terminal. It used to skip terminals below 10% of the
+  largest voltage at their bus, so a consumption there that the inventory does
+  not list (for example a current added with `add_terminal_injection!`) was
+  reported as `:energy` with `energy_split = true`. The identity is now
+  checked before dividing by the terminal voltage, and
+  `decomposition["inventory_mismatch"]` is that residual divided by the
+  largest voltage at the bus.
+
 - Tutorial "Phase-allocation Monte Carlo" (#135): an executed sweep of 20
   seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
   single-phase services, with and without MEN earthing via `GroundingEdit`,

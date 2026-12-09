@@ -416,13 +416,11 @@ Three consequences:
   into energy, loss and demand only when the solved objective is the
   generation cost itself, every voltage source has a common tariff in
   physical units, and the inventory closes. Closing means that at each
-  checked node the objective part equals the tariff plus the loss and demand
-  shares. Otherwise the part is reported whole as `:objective`. The check
-  skips terminals whose voltage to earth is below 10 % of the largest at
-  their bus. Such a terminal can still enter an assessed port, a 220 V port
-  between a 230 V and a 10 V terminal for example. A consumption missing from
-  the inventory there then ends up in `:energy` while the split is reported
-  as made. The total price is unaffected.
+  node, a terminal near earth included, the objective part equals the tariff
+  plus the loss and demand shares. Otherwise the part is reported whole as
+  `:objective`. A consumption the inventory does not list, such as a current
+  added with `add_terminal_injection!`, therefore keeps the split from being
+  made instead of ending up in `:energy`.
   [Decomposing a price](marginal_prices.md#Decomposing-a-price) lists the
   held quantities and the parts.
 

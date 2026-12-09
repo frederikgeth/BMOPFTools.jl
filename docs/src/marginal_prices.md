@@ -190,20 +190,29 @@ justified, and otherwise the three are given together as `:objective`:
 
 - the solved objective must be the generation cost itself;
 - the voltage sources must share one tariff in physical units;
-- the inventory must close: at every checked node the objective part must
-  equal the tariff plus the loss and demand shares. Terminals whose voltage
-  to earth is below 10 % of the largest at their bus are not checked. Such a
-  terminal can still belong to an assessed port, and a consumption missing
-  from the inventory there is then reported as `:energy`. The total price is
-  unaffected.
+- the inventory must close: at every node the objective part must equal the
+  tariff plus the loss and demand shares.
 
 The third condition fails when a priced power moves under the holds. A
 converter with a cost on its active power that controls its DC voltage is the
 example: its cost enters the price of a DC withdrawal, and no loss exists to
 call that difference. It also fails if something draws power that the
-inventory does not list. `report.decomposition["energy_split"]` says whether
+inventory does not list, such as a current added with
+`add_terminal_injection!`. `report.decomposition["energy_split"]` says whether
 the split was made, and `"inventory_mismatch"` by how much the inventory
 missed.
+
+The check is made at every terminal, a terminal near earth included. It
+compares the objective part less the loss and demand shares with the tariff
+times the terminal voltage, before dividing by that voltage, and
+`"inventory_mismatch"` is the largest difference divided by the largest voltage
+at the bus, in currency per kWh. A port's energy part is the difference of two
+such terminal residuals divided by the port voltage. A port that carries a
+price has a voltage of at least `min_port_voltage` times that largest voltage,
+so its energy part is within `2 * inventory_mismatch / min_port_voltage` of the
+tariff. Without this, a consumption at a low-voltage terminal that the
+inventory does not list would be reported as energy on every port that ends at
+that terminal.
 
 Every key in the table is present when the decomposition is assessed, with
 `:objective` in place of `:energy`, `:loss` and `:demand` when the split is
