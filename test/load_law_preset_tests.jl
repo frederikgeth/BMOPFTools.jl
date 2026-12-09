@@ -59,8 +59,11 @@ const _TABLE_V = Dict(
                 # The paper states no fitted range for the class aggregates.
                 @test p.fit_min_V === nothing && p.fit_max_V === nothing && p.season == "summer"
             elseif p.fit_family == "actual_cutoff"
-                # Lower end: the actual cut-off; upper end not stated.
-                @test p.fit_min_V == p.v_cut_V && p.fit_max_V === nothing
+                # Lower end: the actual cut-off. Upper end 130 V only for the
+                # 120 V devices of Fig. 3 (p. 1377); otherwise not stated.
+                fig3 = n in ("bokhari2014_device_lcd_television", "bokhari2014_device_projector",
+                             "bokhari2014_device_refrigerator")
+                @test p.fit_min_V == p.v_cut_V && p.fit_max_V === (fig3 ? 130.0 : nothing)
             else
                 # 100 V cut-off on 120 V equipment, data to 130 V (Section V);
                 # 174 V on 208 V equipment, upper end not stated.
@@ -115,7 +118,7 @@ const _TABLE_V = Dict(
         @test (l["beta_z"][1], l["beta_i"][1], l["beta_p"][1]) == p.beta
         e = first(e for e in mf.entries if e.field == "model")
         @test occursin("bokhari2014_device_refrigerator", e.note) && occursin("p. 1376", e.note) &&
-              occursin("actual_cutoff", e.note) && occursin("fitted over 60.0–? V", e.note)
+              occursin("actual_cutoff", e.note) && occursin("fitted over 60.0–130.0 V", e.note)
         d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
         @test only(d["recipe"]["parameters"]["edits"])["parameters"]["preset"] == "bokhari2014_device_refrigerator"
         # Same result as passing the normalized coefficients by hand.

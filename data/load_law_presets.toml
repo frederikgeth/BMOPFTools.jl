@@ -15,7 +15,10 @@
 #                    208 V equipment), to the data between 100 V and 130 V
 #                    (Section V) - the fits the paper uses for CVR assessment.
 #   actual_cutoff    Table VII, second half: fits with each device's actual
-#                    cut-off voltage.
+#                    cut-off voltage. The paper states the interval (cut-off to
+#                    130 V) for the devices it shows in Fig. 3; the 120 V ones
+#                    (LCD television, projector, refrigerator) record it, the
+#                    others leave the upper end unknown.
 #   class_aggregation  Table VI: customer-class coefficients aggregated from the
 #                    actual-cut-off device fits with the equipment weights
 #                    (eqs. 5-8); the paper states a class cut-off of 100 V
@@ -835,7 +838,7 @@ name = "bokhari2014_device_lcd_television"
 source = "bokhari2014"
 kind = "device"
 fit_family = "actual_cutoff"
-fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
 description = "LCD Television (laboratory test, actual cut-off voltage fit)"
 printed_name = "LCD Television"
 table = "VII (second half: actual cut-off voltage)"
@@ -846,6 +849,7 @@ v0_V = 120.0
 p0_W = 208.03
 q0_var = -20.58
 fit_min_V = 73.0
+fit_max_V = 130.0
 alpha = [0.33, -0.57, 1.24]
 beta = [19.0, -33.22, 15.22]
 
@@ -1186,7 +1190,7 @@ name = "bokhari2014_device_projector"
 source = "bokhari2014"
 kind = "device"
 fit_family = "actual_cutoff"
-fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
 description = "Projector (laboratory test, actual cut-off voltage fit)"
 printed_name = "Projector"
 table = "VII (second half: actual cut-off voltage)"
@@ -1197,6 +1201,7 @@ v0_V = 120.0
 p0_W = 253.0
 q0_var = 44.0
 fit_min_V = 66.0
+fit_max_V = 130.0
 alpha = [0.19, -0.45, 1.26]
 beta = [10.18, -18.01, 8.83]
 
@@ -1225,7 +1230,7 @@ name = "bokhari2014_device_refrigerator"
 source = "bokhari2014"
 kind = "device"
 fit_family = "actual_cutoff"
-fit_basis = "Fit with the device's actual cut-off voltage; the upper end of the fitted data is not stated"
+fit_basis = "Fit between the actual cut-off voltage and 130 V (p. 1377, Section V-A, for the devices shown in Fig. 3)"
 description = "Refrigerator (laboratory test, actual cut-off voltage fit)"
 printed_name = "Refrigerator"
 table = "VII (second half: actual cut-off voltage)"
@@ -1236,6 +1241,7 @@ v0_V = 120.0
 p0_W = 119.55
 q0_var = 52.47
 fit_min_V = 60.0
+fit_max_V = 130.0
 alpha = [5.03, -8.48, 4.45]
 beta = [17.44, -28.62, 12.18]
 

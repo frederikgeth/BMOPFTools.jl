@@ -420,7 +420,7 @@ every voltage; the exponential law is not.
 | Names | What they are | Fitted data |
 |---|---|---|
 | `bokhari2014_cvr_*` | 29 devices fitted with a 100 V cut-off (Table VII, first half), the fits the paper uses for CVR | 100–130 V on 120 V equipment; from 174 V on 208 V equipment, upper end not stated |
-| `bokhari2014_device_*` | the same 29 devices fitted with their actual cut-off voltage (Table VII, second half) | from the cut-off voltage; upper end not stated |
+| `bokhari2014_device_*` | the same 29 devices fitted with their actual cut-off voltage (Table VII, second half) | from the cut-off voltage to 130 V for the 120 V devices shown in Fig. 3 (television, projector, refrigerator); upper end not stated for the others |
 | `bokhari2014_class_*` | 13 customer classes (Table VI, summer), aggregated from the `device` fits with the paper's equipment weights | no fitted range stated |
 
 [`load_law_preset`](@ref) returns the coefficients with their provenance:
@@ -461,7 +461,10 @@ LoadLawEdit(load_ids = ["house_17"], law = :zip, alpha = mix.alpha, beta = mix.b
 
 Three cautions come with every preset:
 
-- **Fitted range.** A ZIP fit only holds over the data it was fitted to. The
+- **Fitted range, not dropout.** A ZIP fit only holds over the data it was
+  fitted to. The fitted interval is not a model of the equipment: below its
+  cut-off voltage a real device stops or misbehaves, while the ZIP law keeps
+  drawing power at any voltage. The
   reactive coefficients are large and of opposite sign, for example
   ``\beta = (10.1, -16.75, 7.65)`` for residential stratum C, so the
   polynomial can go far astray outside that range.
