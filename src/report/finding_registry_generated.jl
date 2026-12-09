@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "0361ad64cfb965bd665ef249d2171ce2569aba344e9b7215a3a0240e1a8125b2"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "a3c661a5274af9f266775f2edfc22234ff56c1caa41f1f67778bec41ecdb192d"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2818,6 +2818,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SCENARIO",
         section_title="scenario edits",
         meaning="A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.SCENARIO.GROUNDING_PARALLEL_PATH" => (
+        severity="INFO",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`GroundingEdit`](@ref) with `policy = :add` placed a neutral-to-earth shunt where an earth path already exists (an authored shunt touching the neutral, or transformer-internal neutral grounding). Both are kept: parallel earth paths are legitimate, and equal impedances do not make them duplicates. Evidence: the new `shunt`, `existing_shunts`, and `transformer_internal_grounding`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

@@ -593,6 +593,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 | `E.SCENARIO.LOAD_REFERENCE_MISMATCH` | E | A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`. |
 | `W.SCENARIO.LOAD_REFERENCE_UNCHECKED` | W | A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`. |
 | `W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER` | W | A [`DeltaLoadEdit`](@ref) allocation gave a delta pair negative nominal active power: under strong unbalance the sequence-matched (or weighted) pair powers can have either sign, and the pair then supplies active power at the reference while the load as a whole still absorbs its total. The allocation is reported, not repaired. Evidence: `allocation`, `pairs` (1-based) and the resulting `p_nom`. |
+| `I.SCENARIO.GROUNDING_PARALLEL_PATH` | I | A [`GroundingEdit`](@ref) with `policy = :add` placed a neutral-to-earth shunt where an earth path already exists (an authored shunt touching the neutral, or transformer-internal neutral grounding). Both are kept: parallel earth paths are legitimate, and equal impedances do not make them duplicates. Evidence: the new `shunt`, `existing_shunts`, and `transformer_internal_grounding`. |
 
 Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
 
@@ -616,6 +617,13 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `voltage_dependent_law` | The load has a voltage-dependent law; pass `law_policy = :carry_coefficients`, or reconnect first and apply [`LoadLawEdit`](@ref) afterwards. |
 | | `unequal_coefficients` | The law's coefficients differ between phases, so there is no single pair law to carry. |
 | | `unequal_reference` | `v_nom` differs between phases, so there is no single line-to-line anchor. |
+| [`GroundingEdit`](@ref) | `no_neutral` | The bus has no terminal with the neutral role; nothing to ground. |
+| | `no_source_connection` | The bus is not connected to a voltage source. |
+| | `perfectly_grounded` | The neutral is already ideally grounded; it is never edited. |
+| | `already_grounded` | The neutral already has an earth path (a shunt through which the neutral's voltage drives current to earth, or transformer-internal grounding) and `policy = :skip_if_grounded`. |
+| | `internal_transformer_grounding` | The neutral is grounded inside a transformer (`r/x_neutral_*`), which `policy = :replace` cannot remove; use `:add`, or extract it first (issue #263). |
+| | `multi_terminal_shunt` | A shunt connects the neutral to other terminals and also to earth; `policy = :replace` cannot remove only its earth path. |
+| | `thinned` | The bus was eligible but skipped by `every = n`. |
 
 ## BENCH — benchmark readiness
 

@@ -425,11 +425,67 @@ Two consequences to expect:
   on pair voltages, which is a different physical response. Alternatively,
   reconnect first and apply [`LoadLawEdit`](@ref) afterwards.
 
+### Neutral-grounding scenarios
+
+In four-wire networks the earthing arrangement shapes neutral voltages,
+neutral and earth currents, losses and therefore OPF results
+([refs. 11–12](@ref augrefs)). Many feeders' earthing is only partly known, so
+comparing arrangements is a common study. Three arrangements recur (IEC
+60364-1 defines the system types):
+
+- **TT.** Only the supply transformer's neutral is earthed. Customers have
+  their own earth electrodes, which are not connected to the neutral.
+- **TN-C-S / PME.** The neutral is also earthed at customer installations.
+  Australia and New Zealand call this the *multiple earthed neutral* (MEN)
+  system (AS/NZS 3000). The many earth paths hold the neutral close to earth
+  potential.
+- **Isolated.** No earth path at all. This is outside what an edit can add.
+
+[`GroundingEdit`](@ref) adds earth connections to bus neutrals so that such
+arrangements can be compared on the same feeder:
+
+```julia
+tt,  _ = apply_scenario(net, GroundingEdit(template = :transformer_secondaries, impedance = 5.0))
+men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 10.0,
+    assumptions = ["MEN earthing at every customer point, 10 Ω electrode"]))
+```
+
+- **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
+  customer point), `:leaf_buses` (feeder ends: one incident branch, never a
+  source bus) or
+  `:transformer_secondaries`. `every = n` keeps every n-th eligible bus in
+  breadth-first order from the sources, and keeps the same buses when the
+  edit is applied again. The grounded terminal is the bus's
+  neutral by declared role (PSK-000002). Buses without one, or not connected
+  to a source, are skipped and reported.
+- **What.** A finite impedance ``Z`` becomes a scalar shunt ``Y = 1/Z`` on the
+  neutral; for example ``Z = 10 + 5j`` Ω gives ``Y = 0.08 - 0.04j`` S.
+  `impedance = :ideal` adds the neutral to `perfectly_grounded_terminals`
+  instead. A small impedance is never turned into an ideal ground, and
+  `:ideal` is never turned into a large admittance.
+- **Existing paths.** An earth path is a shunt through which the neutral's
+  voltage drives current to earth, or transformer-internal grounding. A
+  phase-to-neutral device, or a phase-to-earth shunt with no neutral entries,
+  is not one. `:add` keeps existing
+  paths, and reports the parallel path.
+  `:replace` first removes single-terminal neutral-to-earth shunts at the
+  point. `:skip_if_grounded` leaves grounded points alone. Grounding inside a
+  transformer (`r/x_neutral_*`) blocks `:replace`. Re-applying an edit updates
+  the shunts it created, recorded in `extras.scenario_provenance`, instead of
+  adding parallel copies.
+
+The templates are study assumptions, not a statement of what any standard or
+installation requires; record the assumption with `assumptions`. Electrode,
+soil, touch-voltage and protection behavior are outside the model. Adding
+grounding also does not by itself establish the grounding precondition of a
+Kron reduction (PSK-000008).
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
 LoadLawEdit
 DeltaLoadEdit
+GroundingEdit
 mix_zip
 apply_scenario
 preview_scenario
@@ -533,3 +589,9 @@ are cited at their point of use in the
    loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.
 10. W. H. Kersting, *Distribution System Modeling and Analysis*, 4th ed., CRC
     Press, 2017 (wye and delta load models, sequence components).
+11. R. M. Ciric, A. P. Feltrin, L. F. Ochoa, "Power flow in four-wire
+    distribution networks—general approach," *IEEE Transactions on Power
+    Systems* 18(4) (2003) 1283–1290.
+12. S. Claeys, F. Geth, G. Deconinck, "Optimal power flow in four-wire
+    distribution networks: Formulation and benchmarking," *Electric Power
+    Systems Research* 213 (2022) 108522.

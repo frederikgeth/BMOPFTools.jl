@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "dd4e298a65927a48f4aeda80aa65c38ae09be1c58eba9f0ed33f8fc04de65056",
+  "corpus_sha256": "6c5a5a9c95693374dd9dd68e951bf5b0930ec8ed1f11bc0b975b00b5becfe07f",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -82,7 +82,7 @@
     },
     {
       "path": "docs/src/api.md",
-      "sha256": "f8b6fa309c564507ebdfdcae2e67096efb38e388c64c3268a113cd7a7ad38bf1"
+      "sha256": "63d5ae8112349e6d6a72a653450612ebf2ab084585b903177ffab0b74b2669f1"
     },
     {
       "path": "docs/src/assets/spatial/direct-series.svg",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "0361ad64cfb965bd665ef249d2171ce2569aba344e9b7215a3a0240e1a8125b2"
+      "sha256": "a3c661a5274af9f266775f2edfc22234ff56c1caa41f1f67778bec41ecdb192d"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,11 +338,11 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "adf9e44549d8f45851072f933054fda1222071f161fccc89e20a802d657dc847"
+      "sha256": "119ea4ed5cd509428d7a8d12f68eb61b996f03a15976f08316a57c66a28f086b"
     },
     {
       "path": "knowledge/executable.toml",
-      "sha256": "460a46d4480e58613a339bff6245dcabe6b0392cb152b793eec56a6e45b38ccf"
+      "sha256": "76919503be1f9c16afc98aca20406154753b5c4f1a2544f63ef82afc61500747"
     },
     {
       "path": "recipes/README.md",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "7b0c06d014ac9746d5e78a00a2a7283acd2e9b1864b2e93369382fac30deb500"
+      "sha256": "533070a09c77282e81ed3c1aa395340f69becae692a5bb6f7e3116793c2960c2"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "9f29fe56dea267a6cc8cb15294b2b4e572641a83924004778c854ade19e77f58"
+      "sha256": "e93a40c274c939b3e24627cffc3e21e08bd62ddb9e4cf5b2d5394c2fece2370a"
     },
     {
       "path": "src/report/formatting.jl",
