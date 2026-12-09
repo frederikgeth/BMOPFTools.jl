@@ -345,7 +345,7 @@ discrepancy_enabled = true
 max_topology_pairs = 100000
 max_series_hops = 8
 # Also the gap above which a route endpoint is counted in
-# routes.n_endpoint_gaps_over_5m (the key name keeps the default).
+# routes.n_endpoint_gaps_over_tolerance.
 route_endpoint_tolerance_m = 5.0
 long_span_threshold_m = 10000.0
 

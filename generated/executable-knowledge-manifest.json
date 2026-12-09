@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "f6a43ac13992f1eea9bf8a8f33b6253a7d38bdc5255869fdc57cd123e4afce39",
+  "corpus_sha256": "4acc02e9dd08837bbd7103e97c4bf28e94c51c97054665a9352a3d34eccacf06",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -74,7 +74,7 @@
     },
     {
       "path": "config/default.toml",
-      "sha256": "1d9382847609edfbb44a621cd1a63d9567ecb4c695e5f78ed398a7bdd9aa871a"
+      "sha256": "518025fff1be2c9876cce958c53de19c24b4385c53f40cd06aa35f589f5c7b57"
     },
     {
       "path": "docs/src/analysis.md",
@@ -514,7 +514,7 @@
     },
     {
       "path": "src/analysis/spatial.jl",
-      "sha256": "6e1a25afcd03c5b4bc4d51cc7e9dd64c90175cf3ea991484c99522285628321a"
+      "sha256": "18934910e8d920d8ac18a8c2273f05461b9977298ecf68cdb9ab7666f4a11e4c"
     },
     {
       "path": "src/analysis/spatial_proximity.jl",
@@ -538,7 +538,7 @@
     },
     {
       "path": "src/analysis/spatial_topology.jl",
-      "sha256": "a31b4b26e8a9e4f5c9fb166808cf6a974fa35e7fe0059ea9b5fab62574e0d089"
+      "sha256": "7df7c3f30971e03162b12eceadf9d5901e8390e18ae3918ce4f5664ce3c2dbd2"
     },
     {
       "path": "src/analysis/switch_scenarios.jl",
@@ -702,7 +702,7 @@
     },
     {
       "path": "src/report/render_markdown.jl",
-      "sha256": "40bc7a6142e99fd1115ea4a387279880354650edc471c2ba98da936ad9bde033"
+      "sha256": "82cbcf797e4702bebd2864357946e20bddb50f3b1f907238a516922a43bb86db"
     },
     {
       "path": "src/report/render_solution_markdown.jl",

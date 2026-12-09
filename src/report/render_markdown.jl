@@ -435,7 +435,7 @@ function _md_spatial(spatial, io::IO)
             "$(something(lines["n_shorter_than_chord_beyond_tolerance"], "unassessed")) declared lengths below their " *
             "endpoint chord by more than max($(_spatial_number(get(lines, "length_tolerance_floor_m", _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_floor_m))) m, " *
             "$(_spatial_percent(get(lines, "length_tolerance_fraction", _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction)))% of chord). " *
-            "Route endpoint gaps over $(_spatial_number(something(get(routes, "endpoint_gap_tolerance_m", nothing), _PACKAGED_DEFAULTS["spatial"]["route_endpoint_tolerance_m"]))) m: " *
+            "Route endpoint gaps over 5 m: " *
             "$(something(routes["n_endpoint_gaps_over_5m"], "unassessed")) " *
             "of $(routes["n_endpoint_comparisons"]) compared; " *
             "route/declaration length mismatches: " *

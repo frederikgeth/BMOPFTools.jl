@@ -22,7 +22,7 @@ keys keep their defaults (from `config/default.toml`).
 | `discrepancy_enabled` | `true` | Boolean | The `S.*` candidate checks (`discrepancy_candidates`). |
 | `max_topology_pairs` | `100000` | integer ≥ 1 | Budget for nearby-pair expansion, series-path steps, branch-span pairs, route-segment processing and route-endpoint bus queries. |
 | `max_series_hops` | `8` | integer 2–64 | Longest line-only series path (edges) compared with a direct line. |
-| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule and the gap counted in `routes.n_endpoint_gaps_over_5m`. |
+| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule and the gap counted in `routes.n_endpoint_gaps_over_tolerance`. |
 | `long_span_threshold_m` | `10000.0` | finite, > 0 | Absolute span above which a branch or route segment becomes a candidate. |
 | `review_enabled` | `true` | Boolean | Capture of the `cleanup_review` queue. |
 | `max_review_candidates` | `5000` | integer 1–100000 | Capture cap per check, then for the combined queue. |
@@ -66,7 +66,7 @@ tolerance of 10⁻⁵ degrees and the long-line rank is the default of a
 | Route endpoint gap (descriptive counter) | gap > 5 m | WGS84 | `routes.n_endpoint_gaps_over_5m` |
 | Route endpoint gap (Finding) | gap > `max(20 m, 0.1 × chord)` | declared geographic only | `W.GEO.ROUTE_ENDPOINT_GAP` |
 | Route endpoint candidate | an endpoint farther than `route_endpoint_tolerance_m` from its bus, better of forward/reversed assignment; alternatives searched within the same radius | WGS84 | `S.ROUTE_ENDPOINT_DISAGREEMENT` |
-| Direct alongside series path | series chord sum ≤ direct chord + `max(route_endpoint_tolerance_m, 0.1 × direct chord)` | geographic, Cartesian | `S.DIRECT_ALONGSIDE_SERIES_PATH` |
+| Direct alongside series path | series chord sum ≤ direct chord + `max(route_endpoint_tolerance_m, length_tolerance_fraction × direct chord)` | geographic, Cartesian | `S.DIRECT_ALONGSIDE_SERIES_PATH` |
 | Long span | all-port span of a line, switch or transformer, or one route segment, > `long_span_threshold_m` | span: both; segment: WGS84 | `S.LONG_BRANCH_SPAN`, `S.ROUTE_SEGMENT_DEFECT` |
 | Proximity | separation ≤ `proximity_radius_m` | geographic, Cartesian | `proximity`; `S.NEARBY_WITHOUT_DIRECT_BRANCH` |
 | Length scale | ≥ 10 lines with chord ≥ 10 m; median comparison-length/chord ratio within 5 % of a unit factor, and ≥ 60 % of lines within 20 % of it | geographic, Cartesian | `W.GEO.LENGTH_SCALE_SUSPECT`; `length_scale` |
@@ -119,7 +119,7 @@ unless `extras.geojson` holds a GeoLayer.
 | `coordinate_reference` | `status`, `declared_crs`, `caution`, `n_matching_wgs84_routes`, `n_metric_eligible_buses`, `distance_scope` (`declared_network_frame`, `matched_route_endpoints_only`, `unavailable`), `metric_distances_applicable`, `geodesic_distances_applicable`. |
 | `coordinate_semantics` | Resolved `frame`, `datum`, `units`, `axis_order`, `unit_scale_to_m`, `distance_basis`, `issues`, `declarations`; provenance/accuracy coverage and bounded bus issue witnesses. |
 | `coordinate_coverage` | `n_buses`, `n_with_any_coordinate`, `n_complete_lonlat`, `n_with_xy_fields`, `n_partial`, `n_invalid`, `n_outside_wgs84_range`. |
-| `routes` | `n_lines`, `n_with_route`, `basis_counts`, `n_endpoint_comparisons`, `n_length_comparisons`, `n_endpoint_gaps_over_5m`, `n_length_mismatches` (`null` when nothing was compared), `endpoint_gap_witnesses` (≤ 10). |
+| `routes` | `n_lines`, `n_with_route`, `basis_counts`, `n_endpoint_comparisons`, `n_length_comparisons`, `n_endpoint_gaps_over_5m`, `n_endpoint_gaps_over_tolerance` (over `route_endpoint_tolerance_m`), `endpoint_gap_tolerance_m`, `n_length_mismatches` (`null` when nothing was compared), `endpoint_gap_witnesses` (≤ 10). |
 | `lines` | `length_by_tier_m` (`n`, `p50`, `p95`, `p99`, `max`), `n_with_chord_comparison`, `n_shorter_than_chord_beyond_tolerance`, `longest_witnesses`, `relative_length_witnesses`, `shorter_than_chord_witnesses` (≤ 10 each). |
 | `length_context` | `n_lines`, `comparison_status_counts` per comparison, `context_counts` per tag, `witnesses` (≤ 5 per tag), `tolerance`, `caution`. |
 | `length_scale` | `status` (`passed`, `suspect`, `indeterminate`), `reason`, `median_length_to_chord`, `factor`, `reading`, `fraction_agreeing`, `n_lines`. |

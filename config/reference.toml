@@ -502,7 +502,7 @@ findings = []
 used_by = ["analyze"]
 
 ["spatial.route_endpoint_tolerance_m"]
-effect = "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_5m` (the key name keeps the default)."
+effect = "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m)."
 unit = "m"
 findings = []
 used_by = ["analyze"]

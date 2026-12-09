@@ -545,9 +545,10 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "caution" => "Spatial thresholds must be finite non-negative numbers (counts: integers of at least 1); " *
                 "invalid: $(join(invalid_thresholds, ", ")). No geographic checks were run.")
     end
-    # Route endpoint gaps are counted beyond the route-endpoint tolerance; an
-    # invalid tolerance leaves the counter unassessed (the discrepancy checks
-    # report it as invalid_configuration).
+    # `n_endpoint_gaps_over_5m` keeps its fixed 5 m meaning;
+    # `n_endpoint_gaps_over_tolerance` counts gaps beyond the configured
+    # route-endpoint tolerance, and an invalid tolerance leaves it unassessed
+    # (the discrepancy checks report it as invalid_configuration).
     gap_tolerance = _spatial_length(get(options, "route_endpoint_tolerance_m",
         _PACKAGED_DEFAULTS["spatial"]["route_endpoint_tolerance_m"]))
     gap_tolerance = gap_tolerance !== nothing && gap_tolerance > 0 ? gap_tolerance : nothing
@@ -657,6 +658,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
     chord_rows = NamedTuple[]
     scale_rows = NamedTuple[]
     route_gap_rows = NamedTuple[]
+    n_gaps_over_tolerance = 0
     context_rows = Dict{String,Any}[]
     n_route_length_mismatch = 0
     n_route_endpoint_comparisons = 0; n_route_length_comparisons = 0
@@ -735,8 +737,8 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
                     n_route_endpoint_comparisons += 1
                     gap = min(max(_spatial_haversine(a, p), _spatial_haversine(b, q)),
                               max(_spatial_haversine(a, q), _spatial_haversine(b, p)))
-                    gap_tolerance !== nothing && gap > gap_tolerance &&
-                        push!(route_gap_rows, (id=string(id), gap=gap))
+                    gap > 5 && push!(route_gap_rows, (id=string(id), gap=gap))
+                    gap_tolerance !== nothing && gap > gap_tolerance && (n_gaps_over_tolerance += 1)
                     threshold = max(th.route_gap_floor_m, th.route_gap_chord_fraction * chord)
                     if crs_status == "declared_wgs84" && gap > threshold
                         push!(findings, Finding(WARNING, "W.GEO.ROUTE_ENDPOINT_GAP",
@@ -826,8 +828,10 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "basis_counts" => route_basis,
             "n_endpoint_comparisons" => n_route_endpoint_comparisons,
             "n_length_comparisons" => n_route_length_comparisons,
-            "n_endpoint_gaps_over_5m" => n_route_endpoint_comparisons > 0 && gap_tolerance !== nothing ?
+            "n_endpoint_gaps_over_5m" => n_route_endpoint_comparisons > 0 ?
                 length(route_gap_rows) : nothing,
+            "n_endpoint_gaps_over_tolerance" => n_route_endpoint_comparisons > 0 && gap_tolerance !== nothing ?
+                n_gaps_over_tolerance : nothing,
             "endpoint_gap_tolerance_m" => gap_tolerance,
             "n_length_mismatches" => n_route_length_comparisons > 0 ?
                 n_route_length_mismatch : nothing,

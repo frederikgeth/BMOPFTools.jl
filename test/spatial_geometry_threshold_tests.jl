@@ -128,9 +128,12 @@ using Test, BMOPFTools
         # Fraction 0.3 of a chord above 98 m is above 29 m.
         @test !("W.GEO.ROUTE_ENDPOINT_GAP" in codes(run(net,
             with("route_gap_floor_m" => 0.0, "route_gap_chord_fraction" => 0.3)).findings))
-        # The descriptive counter follows route_endpoint_tolerance_m.
+        # The tolerance counter follows route_endpoint_tolerance_m; the 5 m
+        # counter keeps its fixed meaning (the gap is ~25 m).
+        @test spatial(r)["routes"]["n_endpoint_gaps_over_tolerance"] == 1
         routes = spatial(run(net, with("route_endpoint_tolerance_m" => 30.0)))["routes"]
-        @test routes["n_endpoint_gaps_over_5m"] == 0
+        @test routes["n_endpoint_gaps_over_tolerance"] == 0
+        @test routes["n_endpoint_gaps_over_5m"] == 1
         @test routes["endpoint_gap_tolerance_m"] == 30.0
     end
 

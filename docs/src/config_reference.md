@@ -174,7 +174,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `spatial.discrepancy_enabled` | `true` | bool | — | `false` turns off the geometry–topology discrepancy checks. | — | `analyze` |
 | `spatial.max_topology_pairs` | `100000` | integer | — | Search budget of the discrepancy checks; exceeding it makes them indeterminate. | — | `analyze` |
 | `spatial.max_series_hops` | `8` | integer | — | Longest line-only series path, in edges (2–64), compared with a direct line. | — | `analyze` |
-| `spatial.route_endpoint_tolerance_m` | `5` | float | m | Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_5m` (the key name keeps the default). | — | `analyze` |
+| `spatial.route_endpoint_tolerance_m` | `5` | float | m | Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m). | — | `analyze` |
 | `spatial.long_span_threshold_m` | `10000` | float | m | Review candidate `S.LONG_BRANCH_SPAN` above this span. | — | `analyze` |
 | `spatial.review_enabled` | `true` | bool | — | `false` turns off the capture of review candidates. | — | `analyze` |
 | `spatial.max_review_candidates` | `5000` | integer | — | Review candidates kept. | — | `analyze` |
@@ -605,7 +605,7 @@ discrepancy_enabled = true
 max_topology_pairs = 100000
 max_series_hops = 8
 # Also the gap above which a route endpoint is counted in
-# routes.n_endpoint_gaps_over_5m (the key name keeps the default).
+# routes.n_endpoint_gaps_over_tolerance.
 route_endpoint_tolerance_m = 5.0
 long_span_threshold_m = 10000.0
 
