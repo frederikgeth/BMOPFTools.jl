@@ -12,7 +12,7 @@ advanced routes are optional branches from that basic workflow.
 | Which network matrix should I assemble? | [Nodal admittance builders](spec/nodal-admittance.md) | [Transformer primitive admittance](spec/transformer-admittance.md) for device stamps and conventions. |
 | Can a variable or equation be eliminated? | [Exact substitutions and formulation boundaries](formulation_substitutions.md) | The linked device equations in the [OPF reference](opf.md). |
 | How do objective and limit encodings affect the solve? | [Objective norms and smoothing](objectives.md#Which-norm?) | [Objective pitfalls](objectives.md#objective-pitfalls) and [formulation-helper rationale](@ref opf-formulation-helpers). Private helpers remain contributor interfaces. |
-| How are inverter control curves encoded? | [Smooth droop encoding](relu_softplus_encoding.md) | [PV control study](tutorial_vvwo.md) for the engineering application. |
+| How are inverter control curves encoded? | [Droop curve encodings](relu_softplus_encoding.md) | [PV control study](tutorial_vvwo.md) for the engineering application. |
 
 The package's reference OPF uses nonconvex rectangular current–voltage equations.
 The [bounds and feasibility discussion](bounds/index.md) also discusses other

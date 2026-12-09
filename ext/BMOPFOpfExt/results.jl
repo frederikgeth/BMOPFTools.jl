@@ -600,10 +600,39 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
         curve = item.curve
         rows = get!(modeled_vw, id, Dict{String,Any}())
-        rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(item.mode),
+        mode = item.mode in (:spline, :spline_builtin) ? :quadratic_spline : item.mode
+        rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(mode),
             "epsilon_V"=>curve.eps*vb, "baseline_W"=>val(item.base*curve.baseline)*sb,
             "hinges"=>[Dict("slope_W_per_V"=>val(item.base*a)*sb/vb,
                             "breakpoint_V"=>val(x)*vb) for (a,x) in curve.triples])
+    end
+
+    # Convex-hull droop encoding: how far each relaxed law is from the exact
+    # piecewise-linear curve at the solution (SI). Zero deviation everywhere
+    # means the relaxation's point also satisfies the exact laws.
+    droop_relaxation = Dict{String,Any}()
+    for ((id, idx, controller), item) in get(vars, :droop_hull_evidence, Dict())
+        bus = net["ibr"][id]["bus"]
+        vb = bases === nothing ? 1.0 : bases.v_base[bus]
+        sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        U = val(item.U)
+        law = val(item.base) * BMOPFTools.piecewise_linear_value(U, item.xs, item.ys)
+        y = val(item.expr)
+        row = Dict{String,Any}("units" => "SI", "monitored_voltage_V" => U * vb,
+            "voltage_window_V" => item.window === nothing ? nothing :
+                [item.window[1] * vb, item.window[2] * vb])
+        if controller === :volt_var
+            row["q_var"] = y * sb
+            row["law_q_var"] = law * sb
+            row["deviation_var"] = (y - law) * sb
+        else
+            row["p_W"] = y * sb
+            row["cap_W"] = law * sb
+            row["excess_W"] = max(0.0, y - law) * sb
+        end
+        rows = get!(get!(droop_relaxation, id, Dict{String,Any}()), string(idx),
+                    Dict{String,Any}())
+        rows[String(controller)] = row
     end
 
     # ── Transformer currents (positional: "fr"/"to" => "1","2",...) ──────────
@@ -908,6 +937,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         "generator"          => gen_res,
         "ibr"           => inv_res,
         "modeled_volt_watt" => modeled_vw,
+        "droop_relaxation" => droop_relaxation,
         "transformer"        => xfmr_res,
         "capacitor"          => cap_res,
         "voltage_source"     => src_res,
