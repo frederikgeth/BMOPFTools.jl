@@ -3,7 +3,9 @@
 !!! note "Technical explanation: reading route"
     This note explains the numerical encoding and its derivatives. For practical
     use, start with the [PV volt-var / volt-watt study](tutorial_vvwo.md) or
-    [Power-flow inverter controls](opf.md#Power-flow-inverter-controls).
+    [Power-flow inverter controls](opf.md#Power-flow-inverter-controls). The
+    tutorial [One curve, four encodings](tutorial_droop_encodings.md) compares
+    the encodings on one curve and one feeder, with live code.
     Familiarity with piecewise-linear curves and nonlinear optimization helps;
     running the external-data study is not a prerequisite for reading this note.
 

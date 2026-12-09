@@ -23,6 +23,10 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- Tutorial "One curve, four encodings": the AS/NZS volt-var law under
+  softplus, quadratic spline, swish and convex hull, on one curve and on a
+  four-bus feeder, and what the global lower bound can prove under each.
+  Figures from `scripts/diagrams/generate_droop_encoding_diagrams.py`.
 - `droop_encoding = :convex_hull` (OPF only): each Volt-var / Volt-watt law is
   relaxed to the convex hull of its curve over the voltage window that the
   bus's own limit rows impose on the monitored voltage (`vpn_min`/`vpn_max`,
