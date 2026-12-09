@@ -391,6 +391,27 @@ end
 
 const _CONFIG_DEFAULTS_SHA256 = _config_sha256(_PACKAGED_DEFAULTS)
 
+"""
+    _config_section(cfg, path...) -> Dict{String,Any}
+
+The table at `path` of `cfg`, merged over the same table of the packaged
+defaults. A pass reads its thresholds through this, so a partial dict (a
+`thresholds=` argument naming only the keys a caller changes, or a config that
+predates a section) still finds every key, and each default is written once,
+in `config/default.toml`.
+"""
+function _config_section(cfg::AbstractDict, path::AbstractString...)
+    base = _PACKAGED_DEFAULTS
+    for p in path
+        base = base[p]
+    end
+    given = cfg
+    for p in path
+        given = given isa AbstractDict ? get(given, p, nothing) : nothing
+    end
+    given isa AbstractDict ? _deep_merge(base, given) : _deep_merge(base, Dict{String,Any}())
+end
+
 # Convenience section accessors — used as default keyword values so each pass
 # stays decoupled from the file layout.
 _domain_thresholds(cfg=_DEFAULT_CONFIG) = cfg["domain_rules"]
