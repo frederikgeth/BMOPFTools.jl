@@ -432,12 +432,15 @@ model states directly: the box alone gives ``I \ge 0``, and ``VI = 3/4`` with
 ``V \le 1`` forces ``I \ge 3/4``. Multipliers from a genuine local optimum can
 thus bound the objective less well than elementary reasoning, so any
 independently proved bound on the objective is worth combining with the
-Lagrangian bound by taking the larger of the two. The minimum of the
-objective over the box is such a bound and costs almost nothing, and both
-paths use it: each variable's own terms ``q x_k^2 + a x_k`` are minimized
+Lagrangian bound by taking the larger of the two. A lower bound on the
+objective over the box alone is such a bound and costs almost nothing, and
+both paths use it: each variable's own terms ``q x_k^2 + a x_k`` are minimized
 exactly over its interval and each cross term ``c\, x_i x_j`` is bounded by
-its smallest corner product, in exact rational arithmetic on the box. This is
-valid for any quadratic objective and exact for an affine or separable one.
+its extreme corner product (infinite sides allowed, with ``0 \cdot \infty =
+0``), in exact rational arithmetic on the box. This is valid for any quadratic
+objective and exact for an affine or separable one. With cross terms it can
+lie below the objective's true minimum over the box, because each term is
+bounded on its own: for ``(x - y)^2`` on ``[-1, 1]^2`` it gives −2, not 0.
 Here it gives ``I \ge 0``, so the method returns 0 rather than −1.5, and
 reports `diagnostics["bound_source"] = "objective_box"` with both values
 under `terms`.

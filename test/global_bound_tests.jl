@@ -313,6 +313,13 @@ end
     @test ebb(box(x * y), [0.0, 0.0], [Inf, Inf]) == Q(0)
     @test ebb(box(x * y), [-1.0, 1.0], [Inf, 2.0]) == Q(-2)
     @test ebb(box(-x * y), [0.0, 0.0], [Inf, Inf]) === nothing
+    # The result is an exact rational, never a BigFloat (a minimum over mixed
+    # Rational and Float64 corners promoted to BigFloat, whose rounding
+    # depends on the ambient precision).
+    @test ebb(box(x * y), [0.0, 0.0], [Inf, Inf]) isa Q
+    # Cross terms are bounded on their own: (x − y)² on [−1, 1]² gives
+    # 1 + 1 − 2 = −2 (by hand), below its true minimum 0 over the box.
+    @test ebb(box((x - y)^2), [-1.0, -1.0], [1.0, 1.0]) == Q(-2)
 end
 
 @testset "Global bound: review regressions for the box bound and unboxed coordinates" begin
@@ -359,6 +366,35 @@ end
         @test occursin("elimination error", r.reason)
     end
 
+    # 4. A cross term with infinite sides through both public paths (review):
+    # min xy over x, y ≥ 0 has the exact box minimum 0, and both paths
+    # return it as a Float64. With x ≥ prevfloat(1), 1 ≤ y ≤ 2 the exact
+    # minimum is prevfloat(1) (corner prevfloat(1)·1), which must not be
+    # rounded up to 1 at any BigFloat precision.
+    m = Model()
+    @variable(m, x >= 0)
+    @variable(m, y >= 0)
+    @objective(m, Min, x * y)
+    snap = _gb_snap_at(m, [1.0, 1.0])
+    for res in (_GBL._qcqp_lower_bound(snap; multipliers=:zero),
+                _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                                multipliers=:zero))
+        @test res.status == :bounded
+        @test res.lower_bound isa Float64 && res.lower_bound == 0.0
+        @test res.diagnostics["bound_source"] == "objective_box"
+    end
+    m = Model()
+    @variable(m, x >= prevfloat(1.0))
+    @variable(m, 1 <= y <= 2)
+    @objective(m, Min, x * y)
+    snap = _gb_snap_at(m, [1.0, 1.0])
+    setprecision(BigFloat, 24) do
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                            multipliers=:zero)
+        @test v.status == :bounded
+        @test v.lower_bound == prevfloat(1.0)
+    end
+
     # 3. Overflow of a radius between two finite sides is not an unboxed
     # coordinate. min x on [−1e308, 1e308] anchored at 1e308: the distance to
     # the lower side overflows. The Lagrangian bound reports a non-finite
@@ -373,6 +409,21 @@ end
     @test r.diagnostics["bound_source"] == "objective_box"
     @test r.diagnostics["radius_overflow"] == ["x"]
     @test r.diagnostics["nonfinite_bound"]
+    @test !haskey(r.diagnostics, "unboxed_nonbasic")
+    # The same for a block whose coordinate radii are finite but whose
+    # Euclidean norm overflows: x, y ∈ [−1.4e308, 1.4e308] anchored at 0,
+    # f = a·xy with a = 2⁻¹⁰⁴⁰ (one coupled block, indefinite). The box bound
+    # is −a·1.4e308² (corner, by hand), rounded down once.
+    a = 2.0^-1040
+    m = Model()
+    @variable(m, -1.4e308 <= x <= 1.4e308)
+    @variable(m, -1.4e308 <= y <= 1.4e308)
+    @objective(m, Min, a * x * y)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0, 0.0]); multipliers=:zero)
+    exact = -Rational{BigInt}(a) * Rational{BigInt}(1.4e308)^2
+    @test r.status == :bounded
+    @test Rational{BigInt}(r.lower_bound) <= exact < Rational{BigInt}(nextfloat(r.lower_bound))
+    @test sort(r.diagnostics["radius_overflow"]) == ["x", "y"]
     @test !haskey(r.diagnostics, "unboxed_nonbasic")
 end
 

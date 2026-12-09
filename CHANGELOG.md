@@ -5,9 +5,10 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
-  three improvements from the review of the method note. (1) The minimum of the
-  objective over the box alone (exact per-variable minima, corner bounds on
-  cross terms, in rational arithmetic) is now an independent lower bound, and
+  three improvements from the review of the method note. (1) A lower bound
+  on the objective from the box alone (exact per-variable minima, corner
+  bounds on cross terms, in rational arithmetic; exact for an affine or
+  separable objective) is now an independent lower bound, and
   both methods return the larger of it and the Lagrangian bound. Multipliers
   from a genuine local optimum can be weaker than the box: on the two-solution
   line example, the low-voltage point's multipliers give −1.5 and the box 0.

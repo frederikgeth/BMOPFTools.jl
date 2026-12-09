@@ -32,7 +32,7 @@
 #    an exact LDLᵀ (zero pivots allowed only with a zero column) proves
 #    M_b ⪰ 0 and g_b ∈ range(M_b), and contributes −½ g_bᵀM_b⁺g_b
 #    (`_exact_psd_min`); otherwise the result is indeterminate.
-# 5. The objective's minimum over the box (`_objective_box_bound`, exact) is
+# 5. A lower bound on the objective over the box alone (`_objective_box_bound`, exact) is
 #    an independent lower bound; the larger of the two is kept.
 # 6. The rational result is rounded down to Float64 once. A sum below the Float64
 #    range has no finite representation and is not reported as a bound.
