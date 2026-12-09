@@ -625,6 +625,65 @@ end
             @test real(parts[:demand]) ≈ -_PRICE_SOURCE_COST * marginal_loss rtol=PRICE_RTOL_SOLVE
         end
 
+        # A consumption at a terminal near earth. Independent 230 V and 12 V
+        # source terminals at one tariff feed a two-wire line of 0.2 Ω per
+        # wire; a 1 S conductance from the second receiving terminal to earth
+        # holds it at 12/(1 + 0.2) = 10 V. A current I withdrawn through the
+        # 220 V port between the receiving terminals raises the second terminal
+        # by I/6, so per ampere the 12 V source supplies 10 W less, the second
+        # wire loses 2·0.2·10·5/6 = 10/3 W less and the conductance draws 10/3 W
+        # more, out of 220 W delivered.
+        loss_share = -_PRICE_SOURCE_COST * (10 / 3) / 220
+        function low_terminal_net(native)
+            net = parse_bmopf("""
+            {"bus":{
+              "src":{"terminal_names":["1","2","n"],"perfectly_grounded_terminals":["n"]},
+              "b":{"terminal_names":["1","2","n"],"perfectly_grounded_terminals":["n"]}},
+             "voltage_source":{"vs":{"bus":"src","terminal_map":["1","2"],
+                 "v_magnitude":[230.0,12.0],"v_angle":[0.0,0.0],
+                 "cost":[$_PRICE_SOURCE_COST,$_PRICE_SOURCE_COST]}},
+             "linecode":{"lc":{"R_series_1_1":0.2,"R_series_2_2":0.2}},
+             "line":{"l":{"bus_from":"src","bus_to":"b","terminal_map_from":["1","2"],
+                 "terminal_map_to":["1","2"],"linecode":"lc","length":1.0}}}
+            """; from_string=true)
+            native && (net["shunt"] = Dict{String,Any}("sh" => Dict{String,Any}(
+                "bus" => "b", "terminal_map" => ["2"], "G_1_1" => 1.0,
+                "B_1_1" => 0.0)))
+            return net
+        end
+        # As a native shunt the inventory lists the consumption: the split is
+        # made, with the terminal at 10 V checked like any other.
+        for per_unit in (false, true)
+            report = opf_marginal_prices(_price_solve(low_terminal_net(true); per_unit);
+                decompose=true, ports=[("b", "1", "2")])
+            @test report.decomposition["energy_split"]
+            port = _price_port(report, :probe, "b:1-2")
+            @test port.voltage ≈ 220.0 rtol=PRICE_RTOL_SOLVE
+            @test port.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:energy]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:loss]) ≈ loss_share rtol=PRICE_RTOL_SOLVE
+            @test real(port.components[:demand]) ≈ -loss_share rtol=PRICE_RTOL_SOLVE
+        end
+        # The same conductance through `add_terminal_injection!`, in SI units so
+        # that 1 S is 1 in working units. The inventory does not list it, so the
+        # objective part is left whole instead of passing it off as energy.
+        ctx = build_opf_model(low_terminal_net(false); per_unit=false)
+        vr = opf_object(ctx, OpfModelKey(:variable, :vr, ("b", "2")))
+        vi = opf_object(ctx, OpfModelKey(:variable, :vi, ("b", "2")))
+        add_terminal_injection!(ctx, "b", "2", -1.0 * vr, -1.0 * vi)
+        JuMP.set_silent(BMOPFTools.opf_model(ctx))
+        JuMP.set_attribute(BMOPFTools.opf_model(ctx), "tol", 1e-10)
+        optimize_opf!(ctx)
+        report = opf_marginal_prices(ctx; decompose=true, ports=[("b", "1", "2")])
+        @test report.decomposition["status"] == "assessed"
+        @test !report.decomposition["energy_split"]
+        @test report.decomposition["reference_energy_price"] === nothing
+        port = _price_port(report, :probe, "b:1-2")
+        @test port.active_price ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+        @test real(port.components[:objective]) ≈ _PRICE_SOURCE_COST rtol=PRICE_RTOL_SOLVE
+        @test !haskey(port.components, :energy)
+        @test !haskey(port.components, :loss)
+
         # A lossless DC feeder whose voltage-controlling converter has a cost.
         # Its active power is fixed by the DC voltage control, not held, so it
         # moves with a DC withdrawal and its cost enters the price. No loss
