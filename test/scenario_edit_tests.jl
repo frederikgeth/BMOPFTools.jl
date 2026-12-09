@@ -249,7 +249,7 @@ end
         @test params["source_sha256"] == BMOPFTools._case_hash(net)
         @test params["case_sha256"] == BMOPFTools._case_hash(out)
         @test params["package_version"] == string(Base.pkgversion(BMOPFTools))
-        @test only(params["selections"])["selected"] == ["grid"]
+        @test only(d["edit_selections"])["selected"] == ["grid"]
         @test haskey(d, "edit_findings")
         io = IOBuffer(); render_manifest(mf; io)
         @test occursin("VOLTAGE_SOURCE", String(take!(io)))
@@ -315,5 +315,41 @@ end
         @test !haskey(rebased, "extras") && haskey(out, "extras")
         again, _ = apply_scenario(rebased, [SourceVoltageEdit(factor=1.05)])
         @test _sv_mag(again)[1:3] == fill(230.0 * 1.05 * 1.05, 3)
+    end
+
+    @testset "review: grounded trailing neutral, Dict keys, sweep records" begin
+        # A four-wire source with three phasors and a perfectly grounded trailing
+        # neutral is valid for the solver, so the edit must change it.
+        net = _sv_net(neutral_entry=false)
+        vs = net["voltage_source"]["grid"]
+        vs["terminal_map"] = ["1", "2", "3", "n"]          # bus "source" grounds "n"
+        out, mf = apply_scenario(net, SourceVoltageEdit(factor=0.95))
+        @test _sv_mag(out) == fill(230.0 * 0.95, 3)
+        @test isempty(mf.edit_findings)
+        t, _ = apply_scenario(net, SourceVoltageEdit(mode=:target, v_magnitude=[231, 232, 233]))
+        @test _sv_mag(t) == [231.0, 232.0, 233.0]
+        # Omitting a terminal that is not grounded is still malformed.
+        ungrounded = deepcopy(net); ungrounded["bus"]["source"]["perfectly_grounded_terminals"] = String[]
+        @test_throws ArgumentError apply_scenario(ungrounded, SourceVoltageEdit(source_ids="grid", factor=0.95))
+        # Dict keys are an explicit selection: an ineligible key is an error.
+        tv = _sv_net()
+        tv["voltage_source"]["grid"]["time_series"] = Dict{String,Any}("v_magnitude" => "p")
+        @test_throws ArgumentError apply_scenario(tv, SourceVoltageEdit(mode=:target,
+            v_magnitude=Dict("grid" => [240.0, 240.0, 240.0, 0.0])))
+        @test_throws ArgumentError apply_scenario(_sv_net(), SourceVoltageEdit(mode=:target,
+            v_magnitude=Dict("nope" => [240.0, 240.0, 240.0, 0.0])))
+        # materialize_scenario keeps the selection records, with entry ranges
+        # shifted past the demand-scaling entries.
+        base = _sv_net()
+        c, mfc = materialize_scenario(base, CaseScenario(name="s", demand_scale=0.9,
+                                                          edits=[SourceVoltageEdit(factor=1.02)]))
+        sel = only(mfc.edit_selections)
+        @test sel["selected"] == ["grid"]
+        r = sel["entries"]
+        @test all(e -> e.component_type in (:voltage_source, :extras), mfc.entries[r[1]:r[2]])
+        @test all(e -> e.component_type == :load, mfc.entries[1:r[1]-1])
+        @test only(manifest_to_dict(mfc)["edit_selections"])["selected"] == ["grid"]
+        io = IOBuffer(); render_scenario(mfc; io)
+        @test occursin("Scenario 's' (applied)", String(take!(io)))
     end
 end

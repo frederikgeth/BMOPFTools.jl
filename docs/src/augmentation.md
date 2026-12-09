@@ -311,7 +311,7 @@ the edit resolves it explicitly, per sub-load, and records the source:
 |---|---|
 | `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
 | `:existing` | the load's current `v_nom` |
-| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; ``\sqrt{3}`` times it for line-to-line coils, only on a bus with three phase terminals (balanced nominal arrangement) |
+| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; for a phase-to-phase coil, the pair voltage of the bus's nominal arrangement, computed as for voltage bounds: from a declared `va_nom`, else 2× on a recognized split-phase bus or ``\sqrt{3}``× on a three-phase bus (two undeclared terminals are ambiguous and the load is skipped) |
 
 Because `:connection_nominal` uses the baseline setpoints, a CVR study can
 combine a [`SourceVoltageEdit`](@ref) with a load law in either order and the

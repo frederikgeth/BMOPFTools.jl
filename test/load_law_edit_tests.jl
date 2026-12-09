@@ -98,7 +98,7 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         @test out["load"]["delta"]["v_nom"] == fill(sqrt(3) * 230.0, 3)  # line to line, balanced
         @test out["load"]["pp"]["v_nom"] == [sqrt(3) * 230.0]
         @test out["load"]["pn"]["v_nom"] == [230.0]
-        @test any(e -> occursin("connection_nominal_line_to_line_balanced", e.note), mf.entries)
+        @test any(e -> occursin("connection_nominal_pair_from_arrangement", e.note), mf.entries)
         # A one-terminal SINGLE_PHASE load is phase to reference, like WYE.
         one = deepcopy(net)
         one["load"]["p1"] = Dict{String,Any}("bus" => "far", "terminal_map" => ["2"],
@@ -286,5 +286,33 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         moved, mfm = apply_scenario(z, [LoadLawEdit(load_ids=["near"], law=:zip,
             alpha=(0.4, 0.3, 0.3), beta=(0.6, 0.2, 0.2), reference=:connection_nominal)])
         @test !any(e -> e.rule == "scenario_load_law_reanchor", mfm.entries)
+    end
+
+    @testset "review: declared pair arrangement, per-load base check" begin
+        # Two 230 V terminals declared 180° apart on a three-phase bus: the pair
+        # nominal is |230∠0 − 230∠180°| = 460 V, not √3·230 V.
+        net = _ll_net_mixed()
+        net["bus"]["far"]["va_nom"] = [0.0, pi, 2pi / 3]
+        out, _ = apply_scenario(net, LoadLawEdit(load_ids=["pp"], law=:constant_impedance,
+                                                 reference=:connection_nominal))
+        @test out["load"]["pp"]["v_nom"][1] ≈ 460.0 rtol=RTOL_IDENTITY
+        # Delta coils follow the same declared arrangement, pair by pair.
+        od, _ = apply_scenario(net, LoadLawEdit(load_ids=["delta"], law=:constant_impedance,
+                                                reference=:connection_nominal, allow_base_mismatch=true))
+        @test od["load"]["delta"]["v_nom"] ≈ [460.0, 230 * abs(cis(pi) - cis(2pi / 3)),
+                                              230 * abs(cis(2pi / 3) - 1)] rtol=RTOL_IDENTITY
+        # A load whose base cannot be resolved does not hide a known mismatch.
+        two = _ll_net()
+        two["bus"]["isl"] = Dict{String,Any}("terminal_names" => ["1", "n"])
+        two["load"]["isl"] = Dict{String,Any}("bus" => "isl", "terminal_map" => ["1", "n"],
+            "configuration" => "WYE", "model" => "constant_power", "p_nom" => [1.0], "q_nom" => [0.0],
+            "v_nom" => [230.0])
+        bad = LoadLawEdit(load_ids=["near", "isl"], law=:constant_impedance, reference=:explicit, v_ref=400.0)
+        @test_throws ArgumentError apply_scenario(two, bad)
+        ok, mfo = apply_scenario(two, LoadLawEdit(load_ids=["near", "isl"], law=:constant_impedance,
+                                                  reference=:explicit, v_ref=400.0, allow_base_mismatch=true))
+        codes = [f.code for f in mfo.edit_findings]
+        @test "E.CONTRACT.LOAD_VOLTAGE_BASE_MISMATCH" in codes
+        @test "W.CONTRACT.LOAD_VOLTAGE_BASE_INDETERMINATE" in codes
     end
 end
