@@ -8,9 +8,9 @@ Initial General release candidate. Registration has not yet been requested.
   services. `:rephase` moves a single-phase service to another parent phase;
   `:collapse` turns a multi-phase service into a single-phase one, keeping
   the principal submatrix of the retained conductors (not Kron) in a cloned
-  linecode and summing leaf load phase powers. Phases are explicit or chosen
-  by round-robin, greedy balancing, or a version-stable seeded draw, all
-  recorded; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
+  linecode and summing leaf load phase powers. Phases are explicit
+  (`phase = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
+  balancing, or a version-stable seeded draw), recorded as structured choices; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
 - `GroundingEdit` (#417): earth bus neutrals through a finite impedance
   (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
   points, feeder ends, transformer secondaries). `:add`, `:replace` and
@@ -39,7 +39,10 @@ Initial General release candidate. Registration has not yet been requested.
   `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
   terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
   sources are edited in part). `CaseScenario` gains `edits`, and
-  `TransformationManifest` gains `edit_findings`.
+  `TransformationManifest` gains `edit_findings`. The manifest records each
+  edit's selections and choices and the input/output case hashes;
+  `render_scenario` prints a summary (also the REPL display of a preview),
+  and `clear_scenario_provenance` adopts an edited case as a new base.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the

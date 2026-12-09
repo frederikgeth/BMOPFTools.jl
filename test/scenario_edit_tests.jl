@@ -21,6 +21,8 @@ end
 
 _sv_mag(net, id="grid") = Float64.(net["voltage_source"][id]["v_magnitude"])
 _sv_codes(fs) = [f.code for f in fs]
+# Field changes, without the provenance records that accompany them.
+_sv_changes(mf) = [e for e in mf.entries if e.component_type != :extras]
 
 # Every field except the edited setpoint and the provenance record.
 function _sv_strip(net)
@@ -59,8 +61,10 @@ end
         # The input is not mutated.
         @test BMOPFTools._case_hash(net) == hash0
         @test _sv_mag(net) == [230.0, 230.0, 230.0, 0.0]
-        @test length(mf.entries) == 1
-        e = only(mf.entries)
+        @test length(_sv_changes(mf)) == 1
+        e = only(_sv_changes(mf))
+        prov = only(e for e in mf.entries if e.component_type == :extras)
+        @test prov.field == "voltage_source/grid/v_magnitude" && prov.rule == "scenario_provenance_record"
         @test (e.component_type, e.component_id, e.field) == (:voltage_source, "grid", "v_magnitude")
         @test e.old_value == [230.0, 230.0, 230.0, 0.0]
         @test e.rule == "scenario_source_voltage_scale"
@@ -75,7 +79,8 @@ end
         once, _ = apply_scenario(net, [SourceVoltageEdit(factor=1.05)])
         twice, mf2 = apply_scenario(once, [SourceVoltageEdit(factor=1.05)])
         @test _sv_mag(twice) == _sv_mag(once)            # baseline × 1.05, not × 1.05²
-        @test only(mf2.entries).old_value == _sv_mag(once)
+        @test only(_sv_changes(mf2)).old_value == _sv_mag(once)
+        @test !any(e -> e.component_type == :extras, mf2.entries)   # baseline already recorded
         compound, _ = apply_scenario(once, [SourceVoltageEdit(factor=1.05, compound=true)])
         @test _sv_mag(compound)[1:3] == fill(230.0 * 1.05 * 1.05, 3)
         # A later scale refers to the first recorded baseline, here 230 V.
@@ -86,7 +91,7 @@ end
         both, mfb = apply_scenario(net, [SourceVoltageEdit(factor=1.05),
                                          SourceVoltageEdit(factor=1.02)])
         @test _sv_mag(both)[1:3] == fill(230.0 * 1.02, 3)
-        @test length(mfb.entries) == 2
+        @test length(_sv_changes(mfb)) == 2
         # A target is idempotent and records the baseline for later scales.
         tgt = SourceVoltageEdit(mode=:target, v_magnitude=[240.0, 225.0, 235.0, 0.0])
         t1, _ = apply_scenario(net, [tgt]); t2, _ = apply_scenario(t1, [tgt])
@@ -100,7 +105,7 @@ end
         out, mf = apply_scenario(net, [SourceVoltageEdit(mode=:target,
             v_magnitude=[240.0, 225.0, 235.0, 0.0])])
         @test _sv_mag(out) == [240.0, 225.0, 235.0, 0.0]
-        @test only(mf.entries).rule == "scenario_source_voltage_target"
+        @test only(_sv_changes(mf)).rule == "scenario_source_voltage_target"
         by_id, _ = apply_scenario(net, [SourceVoltageEdit(source_ids=["grid"], mode=:target,
             v_magnitude=Dict("grid" => [231.0, 232.0, 233.0, 0.0]))])
         @test _sv_mag(by_id) == [231.0, 232.0, 233.0, 0.0]
@@ -213,7 +218,9 @@ end
         _, mf = apply_scenario(net, edits; name="p")
         strip_entry(e) = (e.component_type, e.component_id, e.field, e.old_value, e.new_value, e.rule)
         @test strip_entry.(p.entries) == strip_entry.(mf.entries)
-        @test p.selections == [Dict{String,Any}("edit" => "SourceVoltageEdit", "selected" => ["grid"])]
+        sel = only(p.selections)
+        @test sel["edit"] == "SourceVoltageEdit" && sel["selected"] == ["grid"]
+        @test sel["edit_index"] == 1 && sel["entries"] == [1, 2] && sel["excluded"] == 0
         multi = [SourceVoltageEdit(factor=1.05), SourceVoltageEdit(mode=:target,
             v_magnitude=[240.0, 240.0, 240.0, 0.0])]
         p2 = preview_scenario(net, multi)
@@ -238,6 +245,11 @@ end
         @test edit["type"] == "SourceVoltageEdit"
         @test edit["parameters"]["factor"] == 1.05 && edit["parameters"]["mode"] == "scale"
         @test d["entries"][1]["new_value"][1:3] == fill(230.0 * 1.05, 3)
+        params = d["recipe"]["parameters"]
+        @test params["source_sha256"] == BMOPFTools._case_hash(net)
+        @test params["case_sha256"] == BMOPFTools._case_hash(out)
+        @test params["package_version"] == string(Base.pkgversion(BMOPFTools))
+        @test only(params["selections"])["selected"] == ["grid"]
         @test haskey(d, "edit_findings")
         io = IOBuffer(); render_manifest(mf; io)
         @test occursin("VOLTAGE_SOURCE", String(take!(io)))
@@ -257,5 +269,51 @@ end
         _, mf0 = materialize_scenario(net, CaseScenario(name="base"))
         @test isempty(mf0.edit_findings)
         @test !any(e -> e.component_type == :voltage_source, mf0.entries)
+    end
+
+    @testset "usability: inputs, errors, feedback" begin
+        net = _sv_net()
+        # Natural literals: integer vectors, a single id, symbols, tuples, a bare edit.
+        a, _ = apply_scenario(net, SourceVoltageEdit(source_ids="grid", mode=:target,
+                                                     v_magnitude=[240, 225, 235, 0]))
+        @test _sv_mag(a) == [240.0, 225.0, 235.0, 0.0]
+        b, _ = apply_scenario(net, (SourceVoltageEdit(source_ids=(:grid,), factor=1),))
+        @test _sv_mag(b) == _sv_mag(net)
+        @test_throws ArgumentError SourceVoltageEdit(source_ids=1, factor=1.0)
+        @test_throws ArgumentError SourceVoltageEdit(factor="1.05")
+        @test_throws ArgumentError apply_scenario(net, "not an edit")
+        # Every ineligible explicit id is reported at once, with a remedy.
+        two = _sv_two_sources(joined=false)
+        two["voltage_source"]["grid"]["time_series"] = Dict{String,Any}("v_magnitude" => "p")
+        two["voltage_source"]["grid2"]["time_series"] = Dict{String,Any}("v_magnitude" => "p")
+        err = try
+            apply_scenario(two, [SourceVoltageEdit(source_ids=["grid", "grid2"], factor=1.05)]); nothing
+        catch ex
+            ex
+        end
+        @test err isa ArgumentError
+        @test occursin("'grid'", err.msg) && occursin("'grid2'", err.msg)
+        @test occursin("time_varying_setpoint", err.msg) && occursin("→", err.msg)
+        # A rule that selects nothing says so.
+        _, mf = apply_scenario(two, [SourceVoltageEdit(factor=1.05)])
+        @test "W.SCENARIO.EMPTY_SELECTION" in _sv_codes(mf.edit_findings)
+        @test all(f -> f.detail["edit_index"] == 1, mf.edit_findings)
+        # Readable summaries.
+        p = preview_scenario(two, [SourceVoltageEdit(factor=1.05)]; name="lo")
+        txt = sprint(show, MIME"text/plain"(), p)
+        @test occursin("Scenario 'lo' (preview)", txt)
+        @test occursin("excluded (time_varying_setpoint): grid, grid2", txt)
+        out, mf = apply_scenario(net, [SourceVoltageEdit(factor=1.05)]; name="hi")
+        io = IOBuffer(); render_scenario(mf; io)
+        @test occursin("1. SourceVoltageEdit(", String(take!(io)))
+        io = IOBuffer(); render_manifest(mf; io)
+        @test occursin("Scenario 'hi' (applied)", String(take!(io)))
+        @test_throws ArgumentError render_scenario(TransformationManifest("t", nothing,
+            TransformEntry[], Finding[], Finding[]))
+        # Adopting an edited case as the new base.
+        rebased = clear_scenario_provenance(out)
+        @test !haskey(rebased, "extras") && haskey(out, "extras")
+        again, _ = apply_scenario(rebased, [SourceVoltageEdit(factor=1.05)])
+        @test _sv_mag(again)[1:3] == fill(230.0 * 1.05 * 1.05, 3)
     end
 end

@@ -56,8 +56,8 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         l = out["load"]["near"]
         @test l["alpha_z"] == [1.0, 0.2, -0.3] && l["beta_i"] == [0.0, 0.5, -0.4]
         @test out["load"]["far"] == net["load"]["far"]           # unselected load untouched
-        ex, _ = apply_scenario(net, [LoadLawEdit(law=:exponential, gamma_p=[0.7, 1.3, 1.8],
-                                                 gamma_q=2.5)])
+        ex, _ = apply_scenario(net, [LoadLawEdit(load_ids=["near", "far"], law=:exponential,
+                                                 gamma_p=[0.7, 1.3, 1.8], gamma_q=2.5)])
         @test ex["load"]["far"]["gamma_p"] == [0.7, 1.3, 1.8]
         @test ex["load"]["far"]["gamma_q"] == [2.5, 2.5, 2.5]
         @test ex["load"]["far"]["model"] == "exponential"
@@ -149,7 +149,9 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         @test_throws ArgumentError apply_scenario(zipped, [moved])
         _, mfr = apply_scenario(zipped, [LoadLawEdit(load_ids=:all, law=:exponential,
             gamma_p=0.8, gamma_q=2.5, reference=:explicit, v_ref=240.0)])
-        @test all(f -> f.detail["reason"] == "reanchor_required", mfr.edit_findings)
+        @test all(f -> f.detail["reason"] == "reanchor_required",
+                  filter(f -> f.code == "I.SCENARIO.EXCLUDED", mfr.edit_findings))
+        @test "W.SCENARIO.EMPTY_SELECTION" in [f.code for f in mfr.edit_findings]
         out, mf = apply_scenario(zipped, [LoadLawEdit(law=:exponential, gamma_p=0.8,
             gamma_q=2.5, reference=:explicit, v_ref=240.0, reanchor=:preserve_reference_power)])
         r = 240.0 / 230.0
@@ -206,10 +208,11 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         @test only(mf.edit_findings).detail["reason"] == "time_varying_load"
         @test_throws ArgumentError apply_scenario(ts, [LoadLawEdit(load_ids=["far"],
             law=:constant_impedance)])
-        # A per-sub-load vector of the wrong length excludes under :all.
-        _, mf = apply_scenario(net, [LoadLawEdit(law=:exponential, gamma_p=[1.0, 1.0],
-                                                 gamma_q=2.0)])
-        @test all(f -> f.detail["reason"] == "coefficient_count", mf.edit_findings)
+        # Per-sub-load vectors need explicit ids; a wrong length is then an error.
+        @test_throws ArgumentError LoadLawEdit(law=:exponential, gamma_p=[1.0, 1.0], gamma_q=2.0) |>
+            e -> apply_scenario(net, [e])
+        @test_throws ArgumentError apply_scenario(net, [LoadLawEdit(load_ids=["near"],
+            law=:exponential, gamma_p=[1.0, 1.0], gamma_q=2.0)])
     end
 
     @testset "preview, round trip, CaseScenario" begin
@@ -251,5 +254,37 @@ _zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
         @test_throws ArgumentError mix_zip([(alpha=(1.0, 0.0, 0.0), beta=(1.0, 0.0, 0.0), p=1.0, q=1.0),
                                             (alpha=(1.0, 0.0, 0.0), beta=(1.0, 0.0, 0.0), p=1.0, q=-1.0)])
         @test_throws ArgumentError mix_zip([(alpha=(1.0, 0.0, 0.0), p=1.0, q=1.0)])
+    end
+
+    @testset "usability: inputs, errors, reference tolerance" begin
+        net = _ll_net_mixed()
+        # Vectors for triples, integers, a single id.
+        a, _ = apply_scenario(net, LoadLawEdit(load_ids="near", law=:zip, alpha=[1, 0, 0],
+                                               beta=(0, 0, 1)))
+        @test a["load"]["near"]["alpha_z"] == [1.0, 1.0, 1.0]
+        @test_throws ArgumentError LoadLawEdit(law=:zip, alpha=[0.5, 0.5], beta=(1, 0, 0))
+        @test_throws ArgumentError LoadLawEdit(law=:exponential, gamma_p="1.4", gamma_q=2)
+        # All ineligible explicit loads in one error, with remedies.
+        err = try
+            apply_scenario(net, [LoadLawEdit(load_ids=["delta", "pp", "near"],
+                                             law=:constant_impedance)]); nothing
+        catch ex
+            ex
+        end
+        @test err isa ArgumentError
+        @test occursin("'delta'", err.msg) && occursin("'pp'", err.msg) && !occursin("'near'", err.msg)
+        @test occursin("reference = :explicit", err.msg)
+        # A rule that reaches nothing eligible says so.
+        _, mf = apply_scenario(net, [LoadLawEdit(law=:constant_impedance, reference=:existing)])
+        @test !("W.SCENARIO.EMPTY_SELECTION" in [f.code for f in mf.edit_findings])  # near/far qualify
+        bare = deepcopy(net); delete!(bare["load"], "near"); delete!(bare["load"], "far")
+        _, mf = apply_scenario(bare, [LoadLawEdit(law=:constant_impedance)])
+        @test "W.SCENARIO.EMPTY_SELECTION" in [f.code for f in mf.edit_findings]
+        # A rounding-level difference between v_nom and the derived reference is the same anchor.
+        z, _ = apply_scenario(_ll_net(), [LoadLawEdit(law=:constant_impedance)])
+        z["load"]["near"]["v_nom"] = fill(230.0 * (1 + 1e-12), 3)
+        moved, mfm = apply_scenario(z, [LoadLawEdit(load_ids=["near"], law=:zip,
+            alpha=(0.4, 0.3, 0.3), beta=(0.6, 0.2, 0.2), reference=:connection_nominal)])
+        @test !any(e -> e.rule == "scenario_load_law_reanchor", mfm.entries)
     end
 end

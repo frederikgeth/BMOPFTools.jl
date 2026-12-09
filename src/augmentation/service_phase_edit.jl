@@ -13,15 +13,17 @@ const _LINE_MATRIX_PREFIXES = ("R_series_", "X_series_", "G_from_", "G_to_", "B_
 const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "vzero_max")
 
 """
-    ServicePhaseEdit(; services, operation, phase=nothing, rule=nothing, seed=nothing)
+    ServicePhaseEdit(; services, operation, phase=nothing, assign=nothing, seed=nothing)
 
 Single-phase service scenarios on radial end services. A [`ScenarioEdit`](@ref)
 for [`apply_scenario`](@ref) (issue #414).
 
 A **service** is a line whose leaf end is a bus with no other branch (line,
-closed switch or transformer) and no voltage source. `services` lists line ids,
-or `:all` selects every such line that the operation supports, in
-breadth-first order from the sources.
+closed switch or transformer) and no voltage source. `services` is required: a
+line id, a vector of ids, or `:all` for every such line that the operation
+supports (changing phase allocation is never a default). With
+`phase = Dict(...)`, `services` may be omitted: the Dict's keys are the
+selection, and an unknown or unsupported key is an error.
 
 Operations
 ----------
@@ -43,15 +45,18 @@ Operations
 Phase choice
 ------------
 - `phase` — a `Dict` from line id to the parent-bus phase terminal; or
-- `rule` with the services in breadth-first order from the sources:
+- `assign`, a rule applied to the services in breadth-first order from the
+  sources:
   `:round_robin` (cycle through the parent bus's phase terminals),
   `:balance_greedy` (largest leaf demand first, each to the phase with the
   least assigned demand so far in its galvanic island: the longest-processing-
-  time heuristic, a baseline to phase-balancing optimization), or
+  time heuristic, a baseline to phase-balancing optimization; it balances only
+  the demand of the selected services, not the existing loading), or
   `:seeded_uniform` (a uniform draw per service from SHA-256 of
   `seed`, the edit and the line id: identical on every Julia version and
-  platform). Every choice is recorded with its candidate order, running
-  totals or draw.
+  platform). Every choice, including a service left on its phase, is recorded
+  in the selection's `"choices"` (line, phase, rule, and the order, draw or
+  running totals), in the preview and in the manifest.
 
 Supported domain
 ----------------
@@ -60,43 +65,61 @@ named): `not_leaf_service`, `no_neutral_conductor`, `not_single_phase` /
 `not_multi_phase` (wrong service shape for the operation),
 `multi_phase_equipment` (a DELTA or phase-to-phase load, or any generator,
 IBR, capacitor or multi-terminal shunt on a removed terminal),
-`unequal_load_law`, `geometry_linecode` (a linecode compiled from a line
-geometry), `time_varying` (a time series on the line, leaf bus or a changed
-load), and `unresolved_terminal_roles`.
+`leaf_has_other_phases`, `unsupported_load_terminal`, `malformed_load`,
+`unequal_load_law`, `missing_linecode`, `geometry_linecode` (a linecode compiled
+from a line geometry), `time_varying` (a time series on the line, leaf bus or a
+changed load), and `unresolved_terminal_roles`.
 """
 struct ServicePhaseEdit <: ScenarioEdit
     services  :: Union{Vector{String},Symbol}
     operation :: Symbol
     phase     :: Union{Dict{String,String},Nothing}
-    rule      :: Union{Symbol,Nothing}
+    assign    :: Union{Symbol,Nothing}
     seed      :: Union{Int,Nothing}
 end
-ServicePhaseEdit(; services=:all, operation, phase=nothing, rule=nothing, seed=nothing) =
-    ServicePhaseEdit(services isa Symbol ? services : String.(services), operation,
-                     phase === nothing ? nothing : Dict{String,String}(string(k) => string(v) for (k, v) in phase),
-                     rule, seed === nothing ? nothing : Int(seed))
+function ServicePhaseEdit(; services=nothing, operation::Symbol, phase=nothing,
+                          assign=nothing, seed=nothing)
+    ph = phase === nothing ? nothing : phase isa AbstractDict ?
+         Dict{String,String}(string(k) => string(v) for (k, v) in phase) :
+         throw(ArgumentError("phase must be a Dict from line id to parent phase terminal"))
+    sv = services === nothing ? (ph === nothing ? throw(ArgumentError(
+            "services is required: line ids, or :all (or give phase = Dict(line => phase), " *
+            "whose keys are then the selection)")) : sort!(collect(keys(ph)))) :
+         _edit_ids(services, "services")
+    seed isa Union{Nothing,Integer} || throw(ArgumentError("seed must be an integer"))
+    ServicePhaseEdit(sv, operation, ph, assign, seed === nothing ? nothing : Int(seed))
+end
+
+_reason_hint(::ServicePhaseEdit, r::AbstractString) =
+    r == "not_leaf_service" ? "only radial end services (a leaf bus with no other branch or source) are supported" :
+    r == "not_single_phase" ? "use operation = :collapse for a multi-phase service" :
+    r == "not_multi_phase" ? "use operation = :rephase for a single-phase service" :
+    r == "multi_phase_equipment" ? "remove or reconnect the multi-phase equipment at the leaf bus first" :
+    r == "unequal_load_law" ? "make the leaf load's law identical on every phase first (LoadLawEdit)" :
+    r == "geometry_linecode" ? "compile the geometry to a plain linecode first" :
+    r == "no_neutral_conductor" ? "the service needs a neutral conductor joining both buses' neutrals" : ""
 
 function _validate_edit(e::ServicePhaseEdit)
     e.operation in (:rephase, :collapse) ||
         throw(ArgumentError("ServicePhaseEdit operation must be :rephase or :collapse"))
     if e.services isa Symbol
-        e.services === :all || throw(ArgumentError("services must be :all or a vector of line ids"))
+        e.services === :all || throw(ArgumentError("services must be :all or line ids"))
     else
         isempty(e.services) && throw(ArgumentError("services must not be empty"))
         length(unique(e.services)) == length(e.services) ||
             throw(ArgumentError("services contains duplicates"))
     end
-    (e.phase === nothing) == (e.rule === nothing) && throw(ArgumentError(
-        "give exactly one of phase (a Dict from line id to phase) and rule"))
-    if e.rule !== nothing
-        e.rule in _SERVICE_RULES ||
-            throw(ArgumentError("rule must be one of $(_SERVICE_RULES), got :$(e.rule)"))
-        (e.rule === :seeded_uniform) == (e.seed !== nothing) || throw(ArgumentError(
-            "seed is required by, and only used with, rule = :seeded_uniform"))
+    (e.phase === nothing) == (e.assign === nothing) && throw(ArgumentError(
+        "give exactly one of phase (a Dict from line id to phase) and assign (a rule)"))
+    if e.assign !== nothing
+        e.assign in _SERVICE_RULES ||
+            throw(ArgumentError("assign must be one of $(_SERVICE_RULES), got :$(e.assign)"))
+        (e.assign === :seeded_uniform) == (e.seed !== nothing) || throw(ArgumentError(
+            "seed is required by, and only used with, assign = :seeded_uniform"))
     else
-        e.seed === nothing || throw(ArgumentError("seed is used only with rule = :seeded_uniform"))
-        e.services isa Vector && Set(keys(e.phase)) != Set(e.services) && throw(ArgumentError(
-            "phase must name exactly the selected services"))
+        e.seed === nothing || throw(ArgumentError("seed is used only with assign = :seeded_uniform"))
+        e.services isa Vector && Set(keys(e.phase)) == Set(e.services) || throw(ArgumentError(
+            "with phase = Dict(...), the selection is its keys: pass no services, or exactly those lines"))
     end
     nothing
 end
@@ -172,9 +195,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
                        if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
     order = _grounding_bfs(net, tadj)
     rank = Dict(b => i for (i, b) in enumerate(order))
-    reject(lid, reason) = explicit ? throw(ArgumentError(
-        "line '$lid' is not eligible for ServicePhaseEdit: $reason")) :
-        _scenario_exclude!(plan, e, "line", lid, reason)
+    reject(lid, reason) = _scenario_reject!(plan, e, explicit, "line", lid, reason)
 
     # Eligible services, in breadth-first order of their leaf bus.
     cands = explicit ? copy(e.services) : sort!(collect(keys(lines)))
@@ -203,7 +224,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     end
     choice = Dict{String,String}()
     record = Dict{String,Any}()
-    if e.rule === :balance_greedy
+    if e.assign === :balance_greedy
         totals = Dict{Tuple{Int,String},Float64}()
         demand = Dict(lid => _service_leaf_demand(net, shapes[lid].leaf) for lid in ordered)
         greedy = sort(ordered; by = lid -> (-demand[lid], get(rank, shapes[lid].leaf, typemax(Int)), lid))
@@ -223,7 +244,7 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
             if e.phase !== nothing
                 haskey(e.phase, lid) || continue
                 choice[lid] = e.phase[lid]
-            elseif e.rule === :round_robin
+            elseif e.assign === :round_robin
                 choice[lid] = phs[mod1(i, length(phs))]
                 record[lid] = Dict{String,Any}("order" => i)
             else
@@ -246,8 +267,8 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
         if get(line, "time_series", nothing) isa AbstractDict && !isempty(line["time_series"])
             reject(lid, "time_varying"); continue
         end
-        how = e.rule === nothing ? "explicit" : String(e.rule)
-        extra = haskey(record, lid) ? " $(record[lid])" : ""
+        how = e.assign === nothing ? "explicit" : String(e.assign)
+        extra = ""
         if e.operation === :rephase
             k = only(sh.kph)
             old = sh.tmp[k]
@@ -264,7 +285,15 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
                                "$(plan.name): collapsed to parent phase '$ph' and neutral ($how)$extra")
         r === nothing ? push!(selected, lid) : reject(lid, r)
     end
-    push!(plan.selections, Dict{String,Any}("edit" => "ServicePhaseEdit", "selected" => selected))
+    choices = Dict{String,Any}[]
+    for lid in selected
+        c = Dict{String,Any}("line" => lid, "phase" => choice[lid],
+                             "assign" => e.assign === nothing ? "explicit" : String(e.assign))
+        haskey(record, lid) && merge!(c, record[lid])
+        push!(choices, c)
+    end
+    push!(plan.selections, Dict{String,Any}("edit" => "ServicePhaseEdit", "selected" => selected,
+                                            "explicit" => explicit, "choices" => choices))
     writes
 end
 
@@ -284,7 +313,7 @@ function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
     # they are only if nothing uses them; keep the rule simple: the leaf bus
     # must have no phase terminal outside the line.
     leaf_phases = [x for x in String.(bus["terminal_names"]) if x in roles.phase]
-    all(x -> x == lφ || x in removed, leaf_phases) || return "unresolved_terminal_roles"
+    all(x -> x == lφ || x in removed, leaf_phases) || return "leaf_has_other_phases"
     # Equipment at the leaf bus.
     W = _FieldWrite[]; E = TransformEntry[]
     for kind in ("generator", "ibr", "capacitor", "shunt")
@@ -303,11 +332,11 @@ function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
         if cfg == "DELTA" || length(phases) > 1 && cfg == "SINGLE_PHASE"
             return "multi_phase_equipment"
         end
-        any(x -> !(x in roles.phase) && x != ln, tm) && return "unresolved_terminal_roles"
+        any(x -> !(x in roles.phase) && x != ln, tm) && return "unsupported_load_terminal"
         length(phases) == 1 && phases[1] == lφ && continue          # already on the kept phase
         n = length(phases)
         p = Float64.(l["p_nom"]); q = Float64.(l["q_nom"])
-        length(p) == length(q) == n || return "unresolved_terminal_roles"
+        length(p) == length(q) == n || return "malformed_load"
         for k in ("model", "v_nom", _LOAD_LAW_FIELDS...)
             v = get(l, k, nothing)
             v isa AbstractVector && length(v) > 1 && !allequal(v) && return "unequal_load_law"
@@ -366,7 +395,7 @@ function _service_collapse!(net, lid, line, sh, ph, roles, clones, writes, plan,
     lc_id = get(line, "linecode", nothing)
     if lc_id isa AbstractString
         lc = get(get(net, "linecode", Dict()), lc_id, nothing)
-        lc isa AbstractDict || return "unresolved_terminal_roles"
+        lc isa AbstractDict || return "missing_linecode"
         haskey(lc, "line_geometry") && return "geometry_linecode"
         new_lc = slice(lc)
         haskey(lc, "source") && (new_lc["source"] = lc["source"])
