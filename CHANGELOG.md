@@ -8,7 +8,8 @@ Initial General release candidate. Registration has not yet been requested.
   seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
   single-phase services, with and without MEN earthing via `GroundingEdit`,
   compared against `:balance_greedy` and `:round_robin`. Plots the spread of
-  the maximum neutral voltage, maximum VUF and losses with a dependency-free
+  the maximum neutral voltage, maximum VUF and line losses (each solve is
+  required to terminate with a feasible point) with a dependency-free
   SVG helper (`docs/strip_plot.jl`).
 - `ServicePhaseEdit` (#414): change the phase allocation of radial end
   services. `:rephase` moves a single-phase service to another parent phase;

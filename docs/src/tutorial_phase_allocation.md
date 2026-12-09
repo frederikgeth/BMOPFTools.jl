@@ -4,9 +4,13 @@
 
 Which phase each single-phase customer is connected to drives voltage
 unbalance, neutral current and losses on a low-voltage (LV) feeder. Utility
-records often do not say. A common response is a Monte Carlo study: draw many
-plausible allocations, solve each, and report the spread of the outcomes
-rather than a single number ([1](@ref refs-phase-mc)).
+records often do not say. Probabilistic LV impact studies already use Monte
+Carlo sampling, for example over which houses adopt low-carbon technologies
+and over their demand and generation profiles, and report the spread of the
+outcomes rather than a single number ([1](@ref refs-phase-mc)); that study
+kept each house's phase connection fixed. This tutorial applies the same idea
+to the phase connection itself: it draws many allocations, solves each, and
+reports the spread.
 
 This tutorial runs such a study with [`ServicePhaseEdit`](@ref) and
 [`run_case_sweep`](@ref). It draws 20 seeded allocations, adds two
@@ -17,7 +21,8 @@ not pasted.
 
 !!! warning "A seeded allocation is a study assumption"
     `:seeded_uniform` draws each customer's phase independently and uniformly.
-    That is a modeling assumption chosen for this study, not a model of how
+    That is this tutorial's modeling assumption, not a practice taken from the
+    cited literature, and not a model of how
     customers are actually phased on any network. Real allocations follow
     installation practice, history and local constraints, and are often far
     from uniform. The spread below answers *"how sensitive is this feeder to
@@ -114,9 +119,25 @@ Three outcomes per solved allocation, each read from the solved result:
   voltage. Subtracting the neutral voltage from all three phases changes
   only the zero sequence, so phase-to-neutral and phase-to-earth voltages give
   the same VUF.
-- **active losses** of the feeder, from the sweep's standard metrics.
+- **line active losses**, the sweep's standard `p_loss` metric: the sum of
+  the active losses in the backbone and service lines. It does not include
+  power dissipated in earth electrodes; section 4 reports that separately for
+  the earthed cases.
+
+Before computing any outcome, every result must have terminated successfully
+with a feasible primal point. A failed or infeasible solve can still return
+voltages and losses (for example zeros at an iteration limit), which would
+look like an excellent allocation. For this fixed example the build fails and
+names the scenario instead of dropping the draw.
 
 ```@example phasemc
+function require_solved(name, r)
+    t = r["termination_status"]; p = r["primal_status"]
+    t in ("LOCALLY_SOLVED", "OPTIMAL") && p == "FEASIBLE_POINT" ||
+        error("scenario '$name' did not solve: termination $t, primal $p")
+    r
+end
+
 vbus(r, b, t) = complex(r["bus"][b][t]["vr"], r["bus"][b][t]["vi"])
 
 max_neutral_v(r) = maximum(abs(vbus(r, b, "n")) for b in keys(r["bus"])
@@ -133,14 +154,13 @@ nothing # hide
 ```
 
 As a first reference, solve the placeholder allocation, with all 12 customers
-on phase 1. It is the worst case for unbalance and not a plausible
-allocation.
+on phase 1. It is an extreme allocation, not a plausible one.
 
 ```@example phasemc
-r_all1 = solve_pf(net; optimizer = OPT)
+r_all1 = require_solved("all on phase 1", solve_pf(net; optimizer = OPT))
 println(r_all1["termination_status"], ": max |Vn| = ", round(max_neutral_v(r_all1), digits = 1),
         " V, max VUF = ", round(100 * max_vuf(r_all1), digits = 2),
-        " %, losses = ", round(r_all1["losses"]["p_loss"]), " W")
+        " %, line losses = ", round(r_all1["losses"]["p_loss"]), " W")
 ```
 
 ## 3. One seeded allocation
@@ -183,8 +203,7 @@ points:
 - `:round_robin` cycles through phases 1, 2, 3 in breadth-first order from
   the source, so each backbone bus gets one customer per phase;
 - `:balance_greedy` places the largest demand first, each on the phase with
-  the least demand so far: the usual greedy baseline for phase balancing
-  ([3](@ref refs-phase-mc)).
+  the least demand so far, a simple greedy heuristic for phase balancing.
 
 The sweep runs twice: once as built (customer neutrals not earthed) and once
 with every customer neutral earthed through a 10 Ω electrode, a multiple
@@ -192,7 +211,8 @@ earthed neutral (MEN) arrangement. The 10 Ω value is an assumption for this
 study, recorded in the manifest, not a design value.
 
 ```@example phasemc
-men = GroundingEdit(buses = :load_buses, impedance = 10.0,
+const Z_MEN = 10.0     # Ω, per customer electrode
+men = GroundingEdit(buses = :load_buses, impedance = Z_MEN,
     assumptions = ["MEN earthing at every customer point, 10 Ω electrode (study assumption)"])
 
 function specs(prefix, extra)
@@ -204,27 +224,46 @@ end
 
 rows = run_case_sweep(net, [specs("", ScenarioEdit[]); specs("men_", ScenarioEdit[men])];
                       solve = n -> solve_pf(n; optimizer = OPT), keep_results = true)
-println(count(r -> r["status"] == "completed", rows), " of ", length(rows), " scenarios completed; ",
-        "termination statuses: ", unique(r["termination_status"] for r in rows))
+for row in rows
+    row["status"] == "completed" || error("scenario '$(row["name"])' failed: $(row["error"])")
+    require_solved(row["name"], row["result"])
+end
+println(length(rows), " scenarios solved; termination statuses ",
+        unique(r["termination_status"] for r in rows), ", primal statuses ",
+        unique(r["result"]["primal_status"] for r in rows))
 ```
 
-`completed` means that the solve ran, not that a result is valid; the
-termination status is checked separately above. Each row keeps the hash of the
+`completed` means only that the solve ran, which is why the loop above also
+checks the termination and primal status of every row. Each row keeps the hash of the
 materialized case, the full manifest of edits and the solution profile, so
 any point in the figures can be traced back to its allocation.
 
 ```@example phasemc
+# Power in the MEN electrodes: |V_n|² / Z at each earthed customer neutral.
+electrode_w(row) = startswith(row["name"], "men_") ?
+    sum(abs2(vbus(row["result"], b, "n")) / Z_MEN for b in keys(net["load"])) : 0.0
 outcomes(row) = (vn = max_neutral_v(row["result"]), vuf = 100 * max_vuf(row["result"]),
-                 loss = row["metrics"]["p_loss"],
+                 loss = row["metrics"]["p_loss"], electrode = electrode_w(row),
                  kw = phase_kw(allocation(row["manifest"]["entries"])))
 out = Dict(row["name"] => outcomes(row) for row in rows)
 
 println(rpad("allocation", 20), rpad("kW on phases 1/2/3", 22), rpad("max |Vn| [V]", 14),
-        rpad("max VUF [%]", 13), "losses [W]")
+        rpad("max VUF [%]", 13), "line losses [W]")
 for name in ("seed_1", "seed_2", "seed_3", "balance_greedy", "round_robin")
     o = out[name]
     println(rpad(name, 20), rpad(join(round.(o.kw, digits = 1), " / "), 22),
             rpad(round(o.vn, digits = 2), 14), rpad(round(o.vuf, digits = 2), 13), round(o.loss))
+end
+```
+
+In the earthed cases, the electrodes dissipate power that `p_loss` does not
+count. It is small next to the line losses here:
+
+```@example phasemc
+for name in ("seed_3", "balance_greedy", "round_robin")
+    o = out["men_" * name]
+    println(rpad("men_" * name, 22), "line ", round(o.loss, digits = 1), " W + electrodes ",
+            round(o.electrode, digits = 1), " W = ", round(o.loss + o.electrode, digits = 1), " W")
 end
 ```
 
@@ -244,7 +283,7 @@ panel(title, unit, f) = (title = title, unit = unit, data = Dict(
     for (label, prefix) in strips))
 strip_plot([panel("Maximum neutral-voltage magnitude", "V", o -> o.vn),
             panel("Maximum voltage-unbalance factor", "%", o -> o.vuf),
-            panel("Feeder active losses", "W", o -> o.loss)];
+            panel("Line active losses", "W", o -> o.loss)];
            rows = first.(strips))
 ```
 
@@ -254,9 +293,9 @@ A summary of the seeded spread, as the range and the median:
 median(x) = (y = sort(x); n = length(y); (y[(n + 1) ÷ 2] + y[n ÷ 2 + 1]) / 2)
 for (label, prefix) in strips, (name, f) in (("max |Vn| [V]", o -> o.vn),
                                              ("max VUF [%]", o -> o.vuf),
-                                             ("losses [W]", o -> o.loss))
+                                             ("line losses [W]", o -> o.loss))
     x = [f(out[prefix * s]) for s in seeds]
-    println(rpad(label, 24), rpad(name, 14), "min ", rpad(round(minimum(x), sigdigits = 3), 7),
+    println(rpad(label, 24), rpad(name, 17), "min ", rpad(round(minimum(x), sigdigits = 3), 7),
             "median ", rpad(round(median(x), sigdigits = 3), 7), "max ", round(maximum(x), sigdigits = 3))
 end
 ```
@@ -266,19 +305,21 @@ end
 **The allocation matters more than any one number suggests.** Across 20 draws
 on the same feeder with the same demand, the maximum neutral voltage varies
 by a factor of about five from the best to the worst draw, the maximum VUF by
-more than six, and the losses roughly double. A study that solved one assumed allocation would report one
+more than six, and the line losses roughly double. A study that solved one assumed allocation would report one
 point from that range without saying which.
 
 **Balancing kilowatts is not balancing the feeder.** `:balance_greedy` gives
-the most even split of demand across the phases, yet `:round_robin` beats it
-on all three outcomes here. The greedy rule balances the totals per galvanic
+more even phase totals than `:round_robin` (10.3 / 10.2 / 10.1 kW against
+13.4 / 7.2 / 10.0 kW), yet `:round_robin` gives lower neutral displacement,
+VUF and line losses here. Greedy is not the most even split either: these
+twelve demands also admit 10.2 / 10.2 / 10.2 kW. The greedy rule balances the totals per galvanic
 island and ignores *where* along the feeder each customer is. Round-robin
 puts the three customers of every backbone bus on three different phases, so
 their unbalanced currents partly cancel bus by bus along the backbone instead
 of only in total at the source. On another feeder, or with other demands, the order can change.
 Two of the twenty random draws beat both rules on every outcome. Neither rule is
-an optimal phasing; phase balancing as an optimization problem is a separate
-study ([3](@ref refs-phase-mc)).
+an optimal phasing; phase balancing as an optimization problem, choosing
+phase swaps to minimize unbalance, is a separate study ([2](@ref refs-phase-mc)).
 
 **MEN electrodes at 10 Ω barely move the neutral.** The earthed lower strips
 shift only slightly, and the VUF hardly at all: earth current flows in the
@@ -299,8 +340,9 @@ no soil, touch-voltage or protection behavior.
 - It does not estimate the real allocation of any network, nor the
   probability of any outcome on a real network. With 12 customers and three
   phases there are 3¹² = 531 441 allocations; 20 draws show the spread, not
-  its tails. Practical studies combine many allocations with many demand and
-  generation profiles ([1](@ref refs-phase-mc), [2](@ref refs-phase-mc)).
+  its tails. Probabilistic impact studies also sample demand and generation
+  profiles and where low-carbon technologies are installed
+  ([1](@ref refs-phase-mc)); this page fixes all of those.
 - The two rules are reference points, not recommendations.
 
 To scale the study up, raise the seed count, add demand scenarios through
@@ -314,8 +356,5 @@ the stated assumptions.
 1. A. Navarro-Espinosa, L. F. Ochoa, "Probabilistic impact assessment of low
    carbon technologies in LV distribution systems," *IEEE Transactions on
    Power Systems* 31(3) (2016) 2192–2203.
-2. V. Rigoni, L. F. Ochoa, G. Chicco, A. Navarro-Espinosa, T. Gruber,
-   "Representative residential LV feeders: A case study for the North West of
-   England," *IEEE Transactions on Power Systems* 31(1) (2016) 348–360.
-3. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer linear
+2. J. Zhu, M.-Y. Chow, F. Zhang, "Phase balancing using mixed-integer
    programming," *IEEE Transactions on Power Systems* 13(4) (1998) 1487–1492.
