@@ -245,9 +245,51 @@ total_objective = opf_objective_value(ctx)
 
 `opf_constraint_slack` returns signed slack for scalar inequalities: positive is
 feasible, zero is active, and negative is violated. It returns `nothing` for
-equalities and non-scalar sets. `opf_dual` deliberately preserves JuMP/MOI's
-dual sign and shape; BMOPFTools does not reinterpret it as an economic price.
-All functions accept `result=...` for solvers that provide multiple results.
+equalities and non-scalar sets. All functions accept `result=...` for solvers
+that provide multiple results.
+
+### Duals in physical units
+
+`opf_dual` returns, by default, the quantity that does not depend on the
+scaling mode: the sensitivity of the optimal objective to the row's
+right-hand side in SI units, with a positive value meaning that raising the
+right-hand side raises the objective. [`opf_physical_dual`](@ref) returns the
+same value with its unit and owning bus.
+
+```julia
+cap = OpfModelKey(:constraint, :generator_p_upper, ("der1", 1))
+opf_dual(ctx, cap)        # objective change per watt of extra cap, e.g. -1.5e-4 currency/h per W
+d = opf_physical_dual(ctx, cap)
+d.unit                    # "objective_per_W"
+opf_dual(ctx, cap; units = :model)   # the solver's raw dual, in working units
+```
+
+The raw dual (`units = :model`) keeps JuMP/MOI's sign convention and shape and
+is in the model's working coordinates, so it differs between an SI and a
+per-unit solve by the row's base: by a factor of about a million for a
+generator power cap at the default 1 MVA base. Use it for rows without a
+physical conversion, or to pair duals with the model's own rows.
+
+The conversion divides the dual by the base of the bus that owns the row and
+corrects for the objective sense. It assumes the objective is in the same
+physical units in every scaling mode, which holds for the native objectives
+and the `opf_*_term` constructors. For a squared voltage-magnitude bound
+``|V|^2 \le v_{max}^2`` the result also carries `row_limit_sensitivity`, this
+row's contribution to the change per volt of ``v_{max}``. A normalized
+magnitude cone ``(a/\text{lim})^2 + (b/\text{lim})^2 \le 1`` is
+dimensionless, so its dual is already the same in every mode; its
+`row_limit_sensitivity` is its contribution per ampere or volt-ampere of the
+limit. A device rating usually also sets other rows and bounds — the other end
+of a line, the box bounds ``\pm i_{max}`` on the rectangular current
+components — and when several are active together the solver may split the
+multiplier among them arbitrarily. Sum the contributions of every row and
+bound the rating sets for the sensitivity to the rating itself; the docstring
+says how. Transformer and n-winding rows are
+converted by the base of the side each row is written in. Rows a hook
+registers under its own family have no declared unit: `opf_dual` raises an
+`ArgumentError` for them unless you ask for `units = :model`; the docstring
+lists the supported families. The [marginal prices](marginal_prices.md) build on the same
+conversion of the KCL duals.
 
 Objective contributions can be registered without changing the model objective:
 
