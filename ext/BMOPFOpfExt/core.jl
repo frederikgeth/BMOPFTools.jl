@@ -1733,6 +1733,10 @@ function BMOPFTools.opf_differentiability_report(
     any(op -> op isa BuiltinSwish, values(ctx.relu_ops)) &&
         push!(qualifications,
             "Smooth droop uses the native logistic/Swish encoding; it is solver-specific and does not preserve the softplus surrogate's monotonicity, convexity, or one-sided error.")
+    ctx.droop_encoding === :convex_hull &&
+        haskey(ctx.vars, :droop_hull_evidence) &&
+        push!(qualifications,
+            "Volt-var/Volt-watt laws are relaxed to the convex hull of each curve over its voltage window: the solution may lie off the curves (see `droop_relaxation` in the result), and sensitivities are those of the relaxation.")
     ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
         push!(qualifications,
             "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")
@@ -2046,7 +2050,7 @@ function BMOPFTools.opf_research_provenance(
             "volt_var_watt_relative_epsilon" => ctx.relu_eps,
             "softplus_mode" => string(ctx.softplus in (:spline, :spline_builtin) ?
                 (ctx.softplus === :spline_builtin ? :builtin : :user_defined) :
-                ctx.softplus),
+                ctx.softplus === :hull ? :not_used : ctx.softplus),
             "droop_encoding" => string(ctx.droop_encoding),
             "registered_softplus_operators" => length(ctx.relu_ops),
             "uses_builtin_softplus" =>

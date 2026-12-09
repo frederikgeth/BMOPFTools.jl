@@ -159,9 +159,10 @@ is accepted as the legacy spelling of `droop_encoding = :swish`.
 function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(
         "softplus must be :user_defined, :builtin, or :swish, got :$softplus"))
-    droop_encoding in (:softplus, :swish, :quadratic_spline) || throw(ArgumentError(
-        "droop_encoding must be :softplus, :swish or :quadratic_spline, " *
-        "got :$droop_encoding"))
+    droop_encoding in (:softplus, :swish, :quadratic_spline, :convex_hull) ||
+        throw(ArgumentError(
+            "droop_encoding must be :softplus, :swish, :quadratic_spline or " *
+            ":convex_hull, got :$droop_encoding"))
     if softplus === :swish
         droop_encoding in (:softplus, :swish) || throw(ArgumentError(
             "softplus=:swish is the legacy spelling of droop_encoding=:swish " *
@@ -169,6 +170,7 @@ function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
         return (:swish, :swish)
     end
     droop_encoding === :swish && return (:swish, :swish)
+    droop_encoding === :convex_hull && return (:hull, :convex_hull)
     droop_encoding === :quadratic_spline &&
         return (softplus === :builtin ? :spline_builtin : :spline, :quadratic_spline)
     return (softplus, :softplus)
@@ -200,6 +202,11 @@ while keeping each registration unique.
 """
 function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
                             mode::Symbol=:user_defined)
+    mode === :hull && throw(ArgumentError(
+        "droop_encoding=:convex_hull relaxes IBR Volt-var/Volt-watt curves by " *
+        "linear rows; this curve (a DC converter droop or a custom " *
+        "opf_piecewise_linear_expression) has no hull encoding: use " *
+        ":softplus or :quadratic_spline"))
     mode in _HINGE_MODES || throw(ArgumentError(
         "hinge mode must be one of $(join(repr.(_HINGE_MODES), ", ")), got :$mode"))
     haskey(cache, ε) && return cache[ε]

@@ -106,7 +106,7 @@ explicitly:
    not cure that degeneracy; voltage-dependent loads need the domain treatment
    below. Droop and saturation curves
    are encoded with a smooth ReLU/softplus rather than a hard `max`/`min` (see
-   [Smooth droop encoding](relu_softplus_encoding.md)).
+   [Droop curve encodings](relu_softplus_encoding.md)).
 9. **Use low-degree lifts where they help the formulation.** An auxiliary
    variable and its defining equation can replace quartic or rational
    expressions with quadratic rows. This changes sparsity and model size; it
@@ -1278,10 +1278,12 @@ evaluated with the numerically stable `log1pexp`/`logistic` from
 JuMP nonlinear operator (analytic derivatives) so Ipopt differentiates it
 exactly. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
 the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
-[Smooth droop encoding](relu_softplus_encoding.md) tech note derives the
+[Droop curve encodings](relu_softplus_encoding.md) tech note derives the
 closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically
 stable `log1pexp`/`logistic` evaluation in full. The `droop_encoding` keyword
-selects the surrogate: `:softplus` (default), `:quadratic_spline`, or `:swish`.
+selects the surrogate: `:softplus` (default), `:quadratic_spline`, or `:swish`;
+`:convex_hull` instead relaxes each law to the convex hull of its curve over the
+bus's voltage window (linear rows, a lower bound on the exact laws; OPF only).
 The quadratic spline is identical to the kinked curve outside a band of
 half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
 error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
@@ -1299,7 +1301,7 @@ Breakpoint voltages are SI volts of the **monitored quantity** the curve's
 phase-to-phase) and are scaled into model units at build time, so the droop is
 identical in SI and per-unit mode. The smoothing width is
 $\varepsilon = \texttt{volt\_var\_watt\_eps} \times$ the mean breakpoint
-voltage (see [Smooth droop encoding](relu_softplus_encoding.md)). Droop is
+voltage (see [Droop curve encodings](relu_softplus_encoding.md)). Droop is
 applied for `SINGLE_PHASE` and `FOUR_LEG` only; a `THREE_LEG` (delta) IBR
 has too few degrees of freedom for a per-phase droop, so a profile on it is
 ignored (box bounds retained) with a warning. Regional default characteristics
