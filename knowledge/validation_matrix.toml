@@ -1111,6 +1111,7 @@ test = "test/droop_encoding_tests.jl"
 testsets = [
   "Volt-watt: the hull is exact on the window (concave curve)",
   "Volt-var: both envelopes, probed from each side",
+  "Phase-to-phase input: the window comes from vpp",
 ]
 observable = "active power against the volt-watt ramp and reactive power against the hull envelopes, at the solved monitored voltage"
 unit = "var, W"
@@ -1177,7 +1178,7 @@ threshold = "1e-3 relative"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "An operating point fixed by a hand-derived balance."
+note = "An operating point fixed by a hand-derived balance, and the convex hull of a converter's V–P droop characteristic: with the DC bus pinned by a voltage master, maximizing and minimizing the droop converter's AC power reach the hand-derived upper and lower envelopes."
 
 [[row.evidence.check]]
 test = "test/dc_spec_equations_tests.jl"
@@ -1185,6 +1186,13 @@ testsets = ["an operating point without a regulating converter"]
 observable = "DC current and terminal voltages"
 unit = "A, V"
 threshold = "1e-6 relative"
+
+[[row.evidence.check]]
+test = "test/droop_encoding_tests.jl"
+testsets = ["DC converter droop: hull of the V–P characteristic"]
+observable = "converter AC active power against the hull envelopes at the pinned port voltage"
+unit = "W"
+threshold = "1e-3 W absolute"
 
 [[row.evidence]]
 kind = "invariance"
