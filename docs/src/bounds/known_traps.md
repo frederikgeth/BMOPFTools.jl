@@ -13,7 +13,7 @@ non-coercive objective over a non-compact set has no optimum.
 
 **Construction:** any feeder, remove voltage magnitude bounds and generator limits, set
 a *linear* objective (e.g. minimize a single weighted injection, or maximize
-$\sum |V_i|$).
+``\sum |V_i|``).
 
 **Expected behavior:**
 
@@ -24,7 +24,7 @@ $\sum |V_i|$).
 | Nonconvex AC | unbounded or solver failure (`NORM_LIMIT`-class) |
 
 **Look for:** after the bound-everything recipe ([Diagnostics §1](diagnostics.md)),
-voltage magnitudes pinned at the artificial bound. *Adding $\underline v,\overline v$
+voltage magnitudes pinned at the artificial bound. *Adding ``\underline v,\overline v``
 alone makes it finite.*
 
 *In BMOPFTools:* start from an augmented feeder and strip its voltage/generator bounds —
@@ -35,15 +35,15 @@ the inverse of the [case augmentation](../augmentation.md) step.
 **Shows:** [§2](index.md) —
 "square" is not "unique."
 
-**Construction:** the two-bus system of §2 — source $E = 1.0\angle 0$, lossless
-reactance $X$, constant-power load $P + jQ$ chosen so the radicand
-$\tfrac{E^4}{4} - X^2P^2 - XE^2Q$ is positive. A light load gives widely separated
+**Construction:** the two-bus system of §2 — source ``E = 1.0\angle 0``, lossless
+reactance ``X``, constant-power load ``P + jQ`` chosen so the radicand
+``\tfrac{E^4}{4} - X^2P^2 - XE^2Q`` is positive. A light load gives widely separated
 roots; as the load approaches the nose the radicand shrinks and the two roots
 converge.
 
-**Expected behavior:** for a light load, two real AC solutions $V_+ \approx 1$ p.u.
-and $V_- \ll 1$ p.u.; an exact relaxation and a high-voltage-started nonconvex solve both
-return $V_+$; a flat-but-low or adversarially started Newton solve can land on $V_-$.
+**Expected behavior:** for a light load, two real AC solutions ``V_+ \approx 1`` p.u.
+and ``V_- \ll 1`` p.u.; an exact relaxation and a high-voltage-started nonconvex solve both
+return ``V_+``; a flat-but-low or adversarially started Newton solve can land on ``V_-``.
 
 **Look for:** different solutions from different starts ⇒ multiplicity. The low-voltage
 cluster is the tell ([Diagnostics §4](diagnostics.md)).
@@ -62,7 +62,7 @@ a loading the network cannot serve.
 
 **Construction:** the two-bus, one-generator characterization of
 [Kocuk, Dey & Sun (2016)](https://doi.org/10.1109/TPWRS.2015.2402640). Pick a
-load just beyond the nose (radicand $< 0$).
+load just beyond the nose (radicand ``< 0``).
 
 **Expected behavior:**
 
@@ -83,14 +83,14 @@ analytically predicted collapse, not by itself a global infeasibility certificat
 
 **Shows:** [§5](index.md) and the
 [loss-maximization list](@ref loss-maximization) — an objective that rewards current makes
-the relaxed $\ell_{ij}$ slack.
+the relaxed ``\ell_{ij}`` slack.
 
 **Construction:** a small radial feeder with DER; objective = **maximize PV injection**
 (or maximize export), full bounds, SOC-BFM.
 
 **Expected behavior:** the SOC solution reports inflated currents; the cone gap
-$\ell_{ij} - |S_{ij}|^2/v_i$ is strictly positive on loaded branches;
-`primal_feasibility_report` against the AC model is non-empty. Switching the objective to
+``\ell_{ij} - |S_{ij}|^2/v_i`` is strictly positive on loaded branches;
+JuMP's `primal_feasibility_report` against the AC model is non-empty. Switching the objective to
 *maximize injection net of losses* restores exactness.
 
 **Look for:** positive cone gaps concentrated where upper voltage bounds bind
@@ -108,16 +108,16 @@ the relaxation inexact, exact, or feasible-while-AC-infeasible
 ([Kocuk, Dey & Sun, 2016](https://doi.org/10.1109/TPWRS.2015.2402640)).
 
 **Construction:** the same two-bus, one-generator system with a binding
-$\underline{P}^g > 0$; sweep the lower bound to move between the three outcomes.
+``\underline{P}^g > 0``; sweep the lower bound to move between the three outcomes.
 
 **Expected behavior:** a single small instance reproduces all three approximation
 outcomes as the lower bound varies — a compact regression test for any relaxation
 implementation.
 
 **Look for:** the outcome flipping as a single parameter sweeps; tabulate cone gap vs
-$\underline{P}^g$.
+``\underline{P}^g``.
 
-*In BMOPFTools:* as Trap 3, sweeping the binding $\underline{P}^g > 0$.
+*In BMOPFTools:* as Trap 3, sweeping the binding ``\underline{P}^g > 0``.
 
 Traps 1–5 are *formulation / physics* traps. Traps 6–9 are *numerical* traps — failure
 modes of a correct model on a local solver, the subject of
@@ -129,7 +129,7 @@ modes of a correct model on a local solver, the subject of
 failure leaves the multipliers non-unique without corrupting the primal point.
 
 **Construction:** any feeder; add a generator pinned to a single operating point
-($\underline P^g = \overline P^g$) at a bus whose voltage is fixed by a hard equality
+(``\underline P^g = \overline P^g``) at a bus whose voltage is fixed by a hard equality
 (a source-like / regulated bus). Equivalently, give two same-bus generators identical cost
 coefficients, or a single generator a zero cost vector.
 
@@ -153,13 +153,13 @@ starts.
 
 **Shows:** [Trusting the solver §5–§6](solver_trust.md) — at zero voltage the bilinear
 power map's Jacobian rank drops and an all-zero voltage profile becomes feasible
-($S = 0$ for *any* current).
+(``S = 0`` for *any* current).
 
 **Construction:** an ungrounded or islanded sub-network; remove the strictly positive
-voltage floor (allow $|V| \ge 0$). The constant-power equation $p = v_r c_r + v_i c_i$
-then admits $v_r = v_i = 0$ with the current free.
+voltage floor (allow ``|V| \ge 0``). The constant-power equation ``p = v_r c_r + v_i c_i``
+then admits ``v_r = v_i = 0`` with the current free.
 
-**Expected behavior:** a sub-network collapses toward $\sim 0$ V with indeterminate
+**Expected behavior:** a sub-network collapses toward ``\sim 0`` V with indeterminate
 currents; Ipopt churns in restoration or returns a physically meaningless point.
 
 **Look for:** a cluster of terminals at near-zero voltage with large or arbitrary currents;
@@ -168,7 +168,8 @@ restoration thrash that clears the moment a positive floor is restored.
 *In BMOPFTools:* strip the positive voltage floor to reproduce. The feasibility OPF
 keeps whatever voltage bounds the case declares and relaxes only nodal current
 balance, so it excludes the low-voltage branch only when the case declares a positive
-floor; with no `v_min` there is none (see the
+floor; with no `v_min` there is none, unless you pass the optional study floor
+`v_floor_pu`, which adds a floor and changes the feasible set (see the
 [infeasibility diagnosis tutorial](../tutorial_infeasibility.md)).
 
 ## Trap 8 — Non-smooth ZIP exponent near zero voltage
@@ -176,22 +177,22 @@ floor; with no `v_min` there is none (see the
 **Shows:** [Trusting the solver §5](solver_trust.md) — a fractional-exponent load model is
 genuinely non-smooth as voltage → 0, with an unbounded Hessian.
 
-**Construction:** a load with an exponential model $P \propto (W/V_{\text{nom}}^2)^{\gamma/2}$,
-$\gamma < 2$ (or a ZIP constant-current term $s = \sqrt{W}$), and $W = v_r^2 + v_i^2$
+**Construction:** a load with an exponential model ``P \propto (W/V_{\text{nom}}^2)^{\gamma/2}``,
+``\gamma < 2`` (or a ZIP constant-current term ``s = \sqrt{W}``), and ``W = v_r^2 + v_i^2``
 allowed to approach zero.
 
 **Expected behavior:** exploding Lagrangian-Hessian entries, vanishing step sizes, and
 Ipopt churning in its `Restoration` phase as the argument nears zero.
 
 **Look for:** tiny steps and growing curvature reported in the Ipopt log on a feeder that
-should be easy; the symptom disappears when $W$ is floored away from zero.
+should be easy; the symptom disappears when ``W`` is floored away from zero.
 
 *In BMOPFTools:* a voltage-dependent load never evaluates a fractional power near
-zero voltage. When a positive lower voltage bound is stamped on the coil, $W$ (and
-$s$) get the lower bound $W \ge (v_{\min}/2)^2$; without one, the load is written in
-the log-voltage variable $\ell = \log(|\Delta V|/V_{\text{nom}})$, which has no
+zero voltage. When a positive lower voltage bound is stamped on the coil, ``W`` (and
+``s``) get the lower bound ``W \ge (v_{\min}/2)^2``; without one, the load is written in
+the log-voltage variable ``\ell = \log(|\Delta V|/V_{\text{nom}})``, which has no
 zero-voltage point at all (see [Loads](../opf.md#Loads)). The trap therefore
-reproduces only in your own formulation, written directly in $W$ without a floor.
+reproduces only in your own formulation, written directly in ``W`` without a floor.
 
 ## Trap 9 — Redundant constraint breaks LICQ everywhere
 
@@ -200,7 +201,7 @@ others adds no information but makes the active-constraint gradients linearly de
 *every* feasible point, not just on a measure-zero set.
 
 **Construction:** any feeder solving cleanly; add an explicit system-wide power-balance
-constraint $\sum_g S^g = \sum_d S^d + \text{losses}$ on top of full per-terminal KCL.
+constraint ``\sum_g S^g = \sum_d S^d + \text{losses}`` on top of full per-terminal KCL.
 Because summing the nodal balances already yields this identity, the added row is a linear
 combination of the KCL rows.
 
@@ -232,7 +233,7 @@ For a formulation under validation, the minimal coverage is one instance per tra
 | 5 | Exactness escape hatches | three outcomes reproduced across a bound sweep |
 | 6 | Constraint qualification | primal stable across starts; duals non-unique under pinning |
 | 7 | Zero-voltage degeneracy | spurious all-zero / indeterminate-current point with no floor |
-| 8 | Load-model smoothness | restoration churn without a $W$ floor; clean solve with one |
+| 8 | Load-model smoothness | restoration churn without a ``W`` floor; clean solve with one |
 | 9 | No redundant constraints | adding a KCL-implied equality breaks the solve; removing it restores it |
 
 ---
