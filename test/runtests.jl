@@ -63,6 +63,8 @@ include("pmd_perturbation_check_tests.jl")
 include("piecewise_linear_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")
+include("scenario_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("scenario_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
 _HAS_JUMP_IPOPT && include("benchmark_baseline_tests.jl")
 

@@ -581,6 +581,25 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 | `I.IBR.PLACED` | I | IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio. |
 | `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied. |
 
+## SCENARIO — scenario edits
+
+Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in the manifest's `edit_findings`. A scenario edit deliberately changes the represented physics; these Findings report its selection and side effects, not the feasibility of the result.
+
+| Code | Sev | Trigger & rationale |
+|---|---|---|
+| `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component. |
+| `W.SCENARIO.EMPTY_SELECTION` | W | An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`. |
+| `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
+
+Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit selections):
+
+| Edit | Reason | Meaning and remedy |
+|---|---|---|
+| [`SourceVoltageEdit`](@ref) | `unresolved_terminal_roles` | The source's terminals do not resolve to phase/neutral/earth roles; declare `terminal_conventions`. |
+| | `malformed_setpoint` | `v_magnitude`/`v_angle` do not have one finite entry per terminal. |
+| | `no_phase_terminal` | The source has no phase-role terminal to change. |
+| | `time_varying_setpoint` | A time series scales `v_magnitude`; resolve a snapshot first (`materialize_scenario` with `t_index`). |
+
 ## BENCH — benchmark readiness
 
 | Code | Sev | Trigger & rationale |

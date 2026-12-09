@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "f7e8a26b07d3c5404bed5d429a88e878bcad512f0341beb6ef2bd4dcfce4fd58"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "7eb9cdfc0131cc5fe0d0602fbacd3ca8a22306f3734b954f3dd0101cd9465241"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2764,6 +2764,33 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="IBR",
         section_title="inverter-based-resource augmentation",
         meaning="Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.SCENARIO.EXCLUDED" => (
+        severity="INFO",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.EMPTY_SELECTION" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.SOURCE_REFERENCE_CHANGED" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
