@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "a377b3076ac4411f000c20956e4ae27a43dbb1309fee1e113f6c695b1f3ae950"
+    "sha256": "5ba2b002a1ca43791f1fb0358999c0a4cc4fa33a3b7dbeeafa624d4f88c0baed"
   },
   "finding_count": 429,
   "findings": [
@@ -3708,7 +3708,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof.",
+      "meaning": "On some block of the reduced Lagrangian Hessian, the verified path proved neither a positive-definite shift (exact LDLᵀ with positive pivots) nor positive semidefiniteness with the reduced gradient in its range (exact LDLᵀ with zero pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the shift but not the semidefinite proof.",
       "contract_id": null,
       "knowledge_ids": []
     },

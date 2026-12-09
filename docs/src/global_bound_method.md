@@ -632,13 +632,19 @@ coupled block, as in the two-variable example of Section 4.
     outward-rounded enclosure. Reviews found two underflow counterexamples,
     both fixed and kept as regressions; allowances are not a proof that none
     remain, which is why the estimate keeps its name. The verified shift
-    proof requires strictly positive pivots. When ``M_b`` is positive
-    semidefinite with ``g_b`` in its range, the zero-pivot proof replaces it
-    and needs no shift: for ``\min (x - y)^2`` over ``[-10^8, 10^8]^2`` with
-    zero multipliers the verified bound is 0, the optimum (a shift alone gave
-    about −40,000). A singular block whose gradient leaves its range, or a
-    block with negative curvature, still pays the small offset above on its
-    squared radius. Tight limits keep this margin small.
+    proof requires strictly positive pivots, so on a singular block it pays a
+    shift on the squared radius. Both proofs are therefore tried on every
+    boxed block and the larger bound is kept; neither dominates. The
+    zero-pivot proof ignores the box: for ``\min (x - y)^2`` over ``[-10^8,
+    10^8]^2`` with zero multipliers it gives 0, the optimum, where a shift
+    alone gave about −40,000. The shift uses the box and can win even when
+    the zero-pivot proof succeeds: for ``\min (x - y - 3)^2`` over ``[-1,
+    1]^2``, anchored at the origin, ``M`` is singular, ``g`` lies in its
+    range and the unconstrained minimum is 0, but ``x - y \le 2`` on the box,
+    so the box minimum is 1, which the proved shift reaches to within its
+    offset. A singular block whose gradient leaves its range, or a block with
+    negative curvature, has only the shift. Tight limits keep the offset
+    small.
 
 ## 7. What a lower bound proves
 

@@ -590,6 +590,47 @@ end
     @test r.lower_bound == -1.0
 end
 
+@testset "Global bound verified: the shift wins when both proofs succeed (review)" begin
+    # min (x − y − 3)² over [−1, 1]², anchored at the origin, zero
+    # multipliers. M = [2 −2; −2 2] is singular, g = (−6, 6) lies in its
+    # range, and the unconstrained minimum is 0 (x − y = 3). On the box
+    # x − y ≤ 2, so the optimum is 1, at (1, −1). Both proofs succeed; the
+    # shift uses the box and wins.
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, (x - y - 3)^2)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.diagnostics["boxed_block_treatment"] == ["diagonal_shift"]
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test _gbv_tight(r.lower_bound, 1.0)
+    # The zero-pivot candidate alone: f(0) = 9, and −½gᵀM⁺g = −9 by hand,
+    # so the unconstrained minimum 0.
+    Q = Rational{BigInt}
+    @test _GBV._exact_psd_min(Matrix{Q}([2 -2; -2 2]), Vector{Q}([-6, 6])) == Q(-9)
+end
+
+@testset "Global bound verified: shift_attempts = 0 keeps the semidefinite proof" begin
+    # Boxed (x − y)² (optimum 0): with the shift disabled, the zero-pivot
+    # proof still gives a verified 0. min x·y (indefinite) has no proof left.
+    m = Model()
+    @variable(m, -1e8 <= x <= 1e8)
+    @variable(m, -1e8 <= y <= 1e8)
+    @objective(m, Min, (x - y)^2)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero, shift_attempts=0)
+    @test r.status == :bounded
+    @test _gbv_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["boxed_block_treatment"] == ["semidefinite_minimum"]
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, x * y)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero, shift_attempts=0)
+    @test r.status == :indeterminate
+    @test r.diagnostics["curvature_unverified"] == true
+end
+
 @testset "Global bound verified: terms and an unusable candidate (review)" begin
     # min z s.t. z = 0, candidate z = 1, zero multipliers: f(x) − L(x) = 0
     # exactly, and the anchor's projection onto z = 0 accounts for the 1.
