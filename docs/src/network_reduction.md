@@ -1,10 +1,14 @@
 # [Network reduction: which tool, and what it preserves](@id network-reduction)
 
-BMOPFTools offers three reductions. They remove different things, they are
-exact under different conditions, and they lose different information. This
-page explains what each one does, when it is exact, and how they combine. The
-numbers come from AC power flows on three feeders (the reproduction script is
-named at the end).
+This page is for you if a case is too large or too detailed for a study and
+you need to choose how to reduce it. BMOPFTools offers three reductions. They
+remove different things, they are exact under different conditions, and they
+lose different information. After reading this page you can pick the
+reduction, or the sequence of reductions, that keeps what your study needs.
+The comparison numbers come from AC power flows on three feeders, computed by
+`scripts/reduction_comparison.jl` when Opti-KRON was added (pull request
+#491, November 2026); they are not recomputed when the documentation is built
+(see [Reproduction](#Reproduction)).
 
 ## Two meanings of "Kron reduction"
 
@@ -39,8 +43,8 @@ conductor version.
 |---|---|---|---|
 | Removes | topology artifacts: closed switches, stubs, unloaded pass-through buses (series merging) | neutral conductors | buses, including loaded ones |
 | Exact when | no shunt-bearing line is merged (or `series_merge_policy=:exact`, default `:allow_approximate`), no stub with a shunt is pruned, no rated switch is collapsed (check `_simplification_log`) | neutrals are *perfectly* earthed | never exactly: devices move to a nearby bus |
-| Guarantee instead | — | — | voltage error ≤ Ē at **every** original bus, for every injection in an uncertainty set, under a linear model |
-| Loses | voltages of merged buses; ratings of collapsed switches | neutral voltages and currents; finite earthing (forced to ideal) | current limits of eliminated lines; per-bus voltages (recoverable with [`lift_solution`](@ref)) |
+| Guarantee instead | — | — | voltage error ≤ Ē at every original bus, for every injection in an uncertainty set, under a linear model |
+| Loses | voltages of merged buses; ratings of collapsed switches | neutral voltages and currents; finite earthing (forced to ideal) | current limits of eliminated lines; per-bus voltages (estimated afterward by [`lift_solution`](@ref)) |
 | Records | `_simplification_log` | `_meta.kron_reduction` | `_kron_reduction` |
 
 All three return a new BMOPF case and leave the original unchanged. The
@@ -49,13 +53,15 @@ record.
 
 ## How they compare on real feeders
 
-AC power flow on the reduced case versus the original case on test
-loadings, at Ē = 0.001 p.u. "Coverage" is the share of original bus-phases that
+The table compares an AC power flow on the reduced case with one on the
+original case, on test loadings, at Ē = 0.001 p.u. and hop limit H = 5. "Coverage" is the share of original bus-phases that
 still have a voltage estimate. The error is the largest phase-to-neutral
 voltage-magnitude error over all covered bus-phases (kept and eliminated) and
 test loadings, relative to Ē. Opti-KRON uses the convex hull of the training
 samples. On the European LV feeder the 48 test loadings are the half-hour
-points of the 1,440 training minutes (minutes 15, 45, …); the
+points of the 1,440 training minutes (minutes 15, 45, …). The SAPN feeders
+have no measured profiles in the script: it draws 29 training and 12 test
+loadings as random multipliers of the nominal loads. The
 [Opti-KRON validation](@ref opti-kron-replication) measures eliminated buses only on a
 different sample set, so its numbers differ.
 
@@ -101,7 +107,7 @@ What the table adds to the comparison above:
 1. Run [`kron_reduce_neutrals`](@ref) only if every neutral is perfectly earthed
    in the model; check its `_meta.kron_reduction` provenance for
    `"classification" => "exact"`. The scientific contract
-   [`check_kron_boundary_recovery`](@ref) checks the same grounding
+   [`check_kron_boundary_recovery`](@ref) (`PSK-000008`) checks the same grounding
    precondition for a single source/target line pair with a declared
    recovery map; it is not a whole-network precheck.
 2. Run [`simplify_network`](@ref) if the voltages of unloaded pass-through
@@ -122,8 +128,14 @@ walks through this pipeline on a generated feeder; and
 
 ## Reproduction
 
-The comparison table comes from `scripts/reduction_comparison.jl` (Gurobi for
-the reduction MILP, Ipopt for the power flows). The European LV data are the
-IEEE European Low Voltage Test Feeder (55 one-minute load profiles); the SAPN
-feeder rows use a non-public data set and cannot be reproduced from public
-data.
+The comparison table comes from `scripts/reduction_comparison.jl`, run with
+Gurobi for the reduction MILP and Ipopt for the power flows. The script
+reads the IEEE European Low Voltage Test Feeder (55 one-minute load profiles)
+from a local checkout of `DistributionTestCases.jl`; the SAPN feeder rows use
+a non-public network data set and cannot be reproduced from public data. The
+numbers were recorded when the reduction code was added (pull request #491,
+November 2026). The Opti-KRON and reduction source files have not changed
+since, but the table is not part of the documentation build or the test
+suite, so a later change to them would not update it. By contrast, the
+test suite checks the six-bus tutorial against its script, and the
+documentation build recomputes the four-wire tutorial's power-flow results.

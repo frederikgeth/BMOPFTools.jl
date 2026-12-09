@@ -1,14 +1,19 @@
 # [Simplifying a network before optimization](@id tutorial-simplify)
 
+This tutorial is for you if a feeder imported from GIS data carries buses and
+branches that exist only for geometric reasons, and you want a smaller case
+to optimize. It runs the four passes of [`simplify_network`](@ref) one at a
+time on a real feeder, then all at once, and shows how to read the log and
+how to check what the reduction cost.
+
 !!! note "External dataset"
     This tutorial uses CC BY-NC-SA data kept in BMOPFDraftData. Set
     `ENV["BMOPF_RESTRICTED_DATA"] = "/path/to/BMOPFDraftData/test/data"`
     before running it. The dataset retains its upstream license and is not
-    bundled with BMOPFTools. These dataset examples are shown as code and
-    are not executed by the package documentation build.
-
-*Remove the buses and branches that exist only for geometric reasons, and
-check what that cost.*
+    bundled with BMOPFTools. The code blocks are shown as code and are not
+    executed by the documentation build, so no output appears below them.
+    The counts in the prose were checked by running the blocks against the
+    dataset in December 2026.
 
 !!! warning "Approximate, one-way, and lossy: keep the source case"
     Several passes approximate by default: series merging redistributes the
@@ -37,8 +42,7 @@ check what that cost.*
 GIS-derived models often contain degree-2 junction buses, explicit switches,
 and unloaded stubs. Some can be eliminated exactly; others carry grounding,
 shunts, limits, or future modeling meaning. Every pass records its reductions
-and refusals in `_simplification_log`. This page runs the passes one at a time
-on a feeder, then all at once, and compares a solved operating point.
+and refusals in `_simplification_log`.
 
 *Prerequisites: a Julia environment with `BMOPFTools`, `JuMP` and `Ipopt`
 installed (see [Installation](installation.md)), and the external dataset
@@ -75,7 +79,7 @@ shows how to read the warning).
 loads: more than half of the buses exist for purely geometric reasons. The ten
 OpenDSS switches arrive as ordinary `line` elements (`switch_329_closed`, …)
 with their 1 m linecode impedance, so the import has no `switch` elements.
-Each pass below returns a **deep copy**, leaving the input network unchanged,
+Each pass below returns a deep copy, leaving the input network unchanged,
 and appends its outcomes to `net["_simplification_log"]`.
 
 ## [2. The four passes, one at a time](@id simplify-passes)
@@ -100,11 +104,12 @@ isempty(log1) ? println("no closed switch elements collapsed") :
 ```
 
 !!! warning "A rated switch loses its flow limit when collapsed"
-    A *closed* switch is flow-limited in the OPF exactly like a line when it
-    carries an `i_max`. Collapsing it fuses its two buses into one node, so the
-    cut its rating constrained no longer exists — unlike a series line merge,
-    there is **no surviving branch to project the limit onto**, and it is simply
-    dropped (`SWITCH_LIMIT_DROPPED`, warning). If that rating could bind, the
+    A closed switch is flow-limited in the OPF like a line when it carries an
+    `i_max`. Collapsing it fuses its two buses into one node, so the cut its
+    rating constrained no longer exists. A merged series line keeps the
+    tighter rating of its segments, but a collapsed switch leaves no branch at
+    all, so its limit is dropped and the `SWITCH_LIMIT_DROPPED` warning is
+    raised. If that rating could bind, the
     reduction relaxes the feasible set. Keep `closed_switches = false` to retain
     a rated switch as an explicit zero-impedance branch, and also when
     switching is a decision in your study. (Most `from_dss` switches arrive
@@ -122,8 +127,8 @@ inventory(n2)
 ```
 
 !!! warning "Open-switch status may be lost at import"
-    `from_dss` does not apply OpenDSS `open` *commands*: a switch opened that
-    way arrives as **closed**, and `collapse_closed_switches` would then fuse
+    `from_dss` does not apply OpenDSS `open` commands: a switch opened that
+    way arrives as closed, and `collapse_closed_switches` would then fuse
     buses that are actually electrically separate. If your source model opens
     switches by command, set `open_switch = true` on those switch dicts before
     simplifying.
@@ -143,18 +148,19 @@ this dataset snapshot. Every one of the 58 carries shunt admittance, so each
 removal also logs `SHUNT_DROPPED` (see the warning below).
 
 !!! warning "A stub with shunt admittance is *not* electrically nothing"
-    "Serves nothing" means no device at the leaf; it does **not** mean the
+    "Serves nothing" means no device at the leaf; it does not mean the
     line is electrically inert. A line with nonzero shunt admittance (line
     charging, `G_*`/`B_*` on the line or its linecode) is a shunt to earth: its
     near-end half-π injects current into the surviving bus whatever sits at
     the far end. Removing it drops that injection from the nodal balance, so
-    **the feasible set can move**: negligibly on LV overhead lines, materially
-    on a cable with real charging. `remove_dangling_lines` still prunes such a
+    the feasible set can move: little on LV overhead lines, whose charging is
+    small, and more on a cable with significant charging. The change has not
+    been quantified for this feeder. `remove_dangling_lines` still prunes such a
     stub but emits `SHUNT_DROPPED` (warning) naming the surviving bus. If
     preserving the shunt matters for your study, keep `dangling_lines = false`.
 
 **[`merge_series_lines`](@ref)** fuses two lines meeting at a pass-through bus
-(exactly two line connections, nothing else) **when their linecodes match**
+(exactly two line connections, nothing else) when their linecodes match
 and the chain has no intermediate voltage, segment apparent-power, or segment
 angle limits (intermediate bus bounds can be explicitly dropped). The merged
 line gets the summed length and the tighter effective current rating:
@@ -200,11 +206,11 @@ case.
 
 !!! note "Current-rating projection for a series-only chain"
     One current flows through both segments of a series corridor, so the binding
-    thermal limit is the **tighter** of the two. The OPF reads a line's limit
+    thermal limit is the tighter of the two. The OPF reads a line's limit
     from its own `i_max` if present, otherwise from its linecode
     ([precedence: line override → linecode → unconstrained](opf.md#Current-vs-apparent-power-limits)).
-    The merge therefore compares each segment's *effective* limit (override
-    **or** linecode) and keeps the element-wise minimum, not merely the
+    The merge therefore compares each segment's effective limit (override
+    or linecode) and keeps the element-wise minimum, not merely the
     minimum of the line-level overrides. If one segment relied on the linecode
     (say 100 A) while the other carried a *looser* override (150 A), taking the
     smaller override would pin 150 A on the merged line, beat the linecode, and
@@ -228,7 +234,7 @@ inventory(simp)
 The inventory above reports the reductions actually supported for this import:
 162 buses and 160 lines, the same as the four passes run one at a time.
 
-## 4. Verify, don't trust
+## 4. Compare a solved operating point
 
 An exact reduction would leave the power flow unchanged, up to solver
 tolerance, at every bus that survives in both networks. This one approximates
@@ -256,7 +262,18 @@ println("losses      : ", round(r_orig["losses"]["p_loss"] / 1e3, digits = 3),
 
 Compare the two solutions only when both terminations report a solved point,
 and read the differences together with the `SHUNT_DROPPED` and
-`SERIES_MERGE_APPROXIMATE` entries in the log. Then time the two solves:
+`SERIES_MERGE_APPROXIMATE` entries in the log.
+
+!!! warning "This comparison does not currently hold for this feeder"
+    When this page was checked (December 2026), `from_dss` imported the
+    voltage source of `LV10_223bus` with `v_magnitude = [0, 0, 0]`, and both
+    power flows above ended with `LOCALLY_INFEASIBLE`. The printed voltage
+    difference and losses then describe no operating point. Check
+    `net["voltage_source"]` after import; until the import is fixed, run this
+    section on a case whose power flow solves, such as the bundled
+    [first case](first_case.md).
+
+Then time the two solves:
 
 ```julia
 t_orig = @elapsed solve_pf(net;  optimizer = OPT, per_unit = true)
