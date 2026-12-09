@@ -4,9 +4,11 @@ Bus coordinates and route geometry describe a network a second time,
 independently of its electrical declarations. Where the two descriptions
 disagree — a line shorter than the distance between its buses, a route that ends
 away from its bus, two lines drawn on the same segment — something deserves a
-look. Spatial analysis finds those disagreements and tells you **what to inspect
-and which source records to consult**. It cannot tell you which declaration is
-wrong; that is a decision for a reviewer with access to the sources.
+look. This page is for reviewers of a case with coordinates who want to know
+what spatial analysis infers and how far to trust it. Spatial analysis finds
+those disagreements and tells you what to inspect and which source records to
+consult. It cannot tell you which declaration is wrong; that is a decision for
+a reviewer with access to the sources.
 
 !!! warning "What spatial analysis never does"
     It does not merge buses, snap or transform coordinates, rewire circuits,
@@ -67,13 +69,13 @@ conflicting declarations are ambiguous and suppress them. Without any
 declaration, distances are indeterminate while length statistics and exact
 coincidence remain available.
 
-### [Which declaration do I write?](@id spatial-crs-declaration)
+### [Choosing a frame declaration](@id spatial-crs-declaration)
 
 | Your coordinates | Declare | Result |
 |---|---|---|
 | Longitude/latitude in WGS84 | `"crs": "EPSG:4326"` | great-circle distances |
 | Longitude/latitude in a national datum: GDA94/GDA2020 (Australia), JGD2000/JGD2011 (Japan), NAD83 (North America), ETRS89 (Europe), NZGD2000 | its EPSG code or name, e.g. `"crs": "EPSG:7844"` | great-circle distances; `datum` records the frame |
-| Easting/northing on a projected grid (MGA, Japan plane rectangular, State Plane, British National Grid, UTM) | either the EPSG code, which is recorded but not interpreted (`declared_other`, metric checks inapplicable), **or** a local Cartesian frame with the grid's length unit if you accept the plane as locally Euclidean | Cartesian: Euclidean distances |
+| Easting/northing on a projected grid (MGA, Japan plane rectangular, State Plane, British National Grid, UTM) | either the EPSG code, which is recorded but not interpreted (`declared_other`, metric checks inapplicable), or a local Cartesian frame with the grid's length unit if you accept the plane as locally Euclidean | Cartesian: Euclidean distances |
 | OpenDSS `Buscoords` in feet or meters | `sideload_coordinates!(net, csv; frame=:cartesian, units="ft")` | Euclidean distances |
 | A schematic drawing | nothing, or `coordinate_provenance = "schematic"` | no metric checks |
 

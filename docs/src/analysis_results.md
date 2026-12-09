@@ -19,7 +19,7 @@ only when the stated condition holds.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `bus` | Dict | `total` and `by_n_phases` (phase terminals per bus, neutral excluded) |
+| `bus` | Dict | `total` and `by_n_phases` (bus count by number of terminals other than the neutral) |
 | `line` | Dict | `total` and `with_linecode` |
 | `load` | Dict | `total`, `total_p_w`, `total_q_var` (sums of `p_nom`/`q_nom`) and `by_configuration` |
 | `generator` | Dict | `total` and `total_p_cap_w` (sum of `p_max`) |
@@ -136,7 +136,7 @@ clock zero. Use `transformer_phase_relation` for a directed winding pair or pass
 | `dc_links`, `dc_link_islands` | Vector | AC buses coupled through one DC island |
 | `structure` | Dict | Cycle-rank decomposition and parallel-line evidence ([Topology structure](#Topology-structure)) |
 | `switch_scenarios` | Dict | Declared, fixed-backbone and all-closed switch views ([below](#Switch-state-bus-graph-scenarios)) |
-| `spatial` | Dict | Conditional on bus coordinates: the geospatial analysis ([Geographic evidence](#Geographic-evidence)) |
+| `spatial` | Dict | Conditional on bus coordinates, a disabled or misconfigured `[spatial]` section, or an unapplied GeoLayer: the geospatial analysis ([Geographic evidence](#Geographic-evidence)) |
 
 ### Topology structure
 
@@ -174,6 +174,15 @@ Cycles and parallel lines are descriptive evidence, not automatic data-quality
 Findings.
 
 ### Switch-state bus graph scenarios
+
+| Key | Contents |
+|---|---|
+| `status` | `assessed`, `inapplicable` (no switches) or `indeterminate` (invalid switch records) |
+| `switch_counts` | `n_records`, `n_valid`, `n_invalid`, `n_assessed`, `n_declared_open`, `n_declared_closed` |
+| `assessment` | `scope`, `reason`, `invalid_switch_ids`, `skipped_branch_ids`, `conductor_status`, `conductor_reason` |
+| `declared`, `fixed_backbone`, `all_closed_envelope` | Conditional on `assessed`: graph counts of each view |
+| `transition_counts`, `witnesses`, `witnesses_per_class_limit` | Conditional on `assessed`: per-switch classification counts and bounded witnesses |
+| `conductor` | The mapped-conductor layer, with its own `status` |
 
 `results[:connectivity]["switch_scenarios"]` compares the supplied
 switch-state snapshot with a fixed backbone (all switch edges removed) and an
@@ -287,7 +296,8 @@ behind a single-phase transformer, is `single_phase`. `n_swer_zones` and
 ### Geographic evidence
 
 `results[:connectivity]["spatial"]` is present when buses carry coordinate
-fields. It describes coordinate quality, shared infrastructure,
+fields, when the `[spatial]` section disables the pass or is invalid, or when
+`extras.geojson` holds a GeoLayer that has not been applied. It describes coordinate quality, shared infrastructure,
 geometry/topology candidates and an evidence-bound cleanup queue; coincidence
 alone is not an error. Its keys and settings are in
 [Spatial analysis settings & result keys](spatial_reference.md); the reasoning
@@ -384,20 +394,16 @@ declared line length) the farthest bus is from the nearest *supply boundary*: a
 voltage source, or a transformer port with a source beyond it. For a chain of
 four 100 m lines fed from both ends this is 200 m (`boundary_reach_m`), while
 `reach_m` / `anchor_extent_m` measures 400 m from one end.
-`I.OPS.FEEDER_LONG` and `I.OPS.FEEDER_SHORT` compare it with per-band
-thresholds. Review genuine feeder size, unit conversions and the OpenDSS default
-`length=1`: copying 1 km as 1 m makes a line 1000 times too short; interpreting
-1000 m as 1000 km upstream makes it 1000 times too long.
+`I.OPS.FEEDER_LONG` and `I.OPS.FEEDER_SHORT` compare `boundary_reach_m` with
+per-band thresholds ([thresholds](howto_thresholds.md); likely causes are in the
+[finding-code reference](findings.md)).
 
 `observations.impedance_basis_counts` separates per-length `length_scaled`
 linecodes, inline `absolute_section` matrices and `unresolved` declarations.
 As in the model, inline matrices win when a line also names a linecode;
 `inline_overrides_linecode` counts those lines.
-Length errors scale linecode impedances, while inline matrices are absolute
-section totals and stay unchanged when length changes. The guide uses that
-context; for an all-inline zone it explains the distance error separately from
-electrical parameters. Per-km versus per-m impedance units deserve their own
-check even when declared lengths are correct.
+Length errors scale linecode impedances; inline matrices are absolute section
+totals and do not change with length.
 
 Each transformer port records a `port_role`: `source_beyond_port` (a possible
 supply into the zone), `no_source_beyond_port` (load side) or `unresolved`. Two
@@ -410,14 +416,9 @@ guess. The metric is graph distance; it does not compute voltage drop, flow or
 energization. Missing or invalid lengths leave it indeterminate; regularized
 electrical lengths suppress the threshold comparison.
 
-Zones with several supply boundaries need their own threshold policy, since a
-short distance to one of many ports does not make the zone a service drop:
-
-```toml
-[operational.feeder_length.LV.multi_boundary]
-reach_short_m = 0.0
-reach_long_m = 1500.0
-```
+A zone with more than one qualified supply-boundary bus is compared only
+against the band's `multi_boundary` thresholds, which are absent by default
+([configuration](howto_thresholds.md)).
 
 ## Load models
 
@@ -440,7 +441,7 @@ modeling conventions it encodes. The physics is in
 |---|---|---|
 | `convention` | String | The convention statement repeated in the report header: wires per level, grounding, length normalization, line-model mix |
 | `linecodes` | Dict | `by_linecode` (per-linecode matrix classification, including the balance tier) and `verdict_counts` |
-| `impedance_transform` | Dict | Phase-to-neutral, modified phase-to-neutral and Kron classification per linecode: `by_linecode`, `by_type`, `evidence_by_linecode` |
+| `impedance_transform` | Dict | Phase-to-neutral, modified phase-to-neutral and Kron classification per linecode: `by_linecode`, `by_type`, `evidence_by_linecode`, `classification_version`, `legacy_projection` ([interpretation fields](#Provenance-interpretation-fields)) |
 | `inline_line_matrices` | Dict | Invariant checks on lines that carry their own matrices: `checked`, `n_checked` |
 | `line_models` | Dict | Line model per element (series, symmetric π, asymmetric π, Γ): `counts`, `by_element`, and the `asymmetric_pi`, `gamma` and `shunt_conductance` lists |
 | `geometry_crosscheck` | Dict | Linecodes compared with their compiled conductor geometry: `checked`, `mismatched`, `n_checked` |
@@ -491,11 +492,12 @@ flagged; the report counts them. The interpretation fields are described in
 
 | Key | Type | Meaning |
 |---|---|---|
-| `generation_adequacy` | Dict | `total_load_w`, `total_gen_cap_w`, `total_ibr_cap_w`, `adequacy_ratio`, `import_dependent` |
+| `generation_adequacy` | Dict | `total_load_w`, `total_gen_cap_w`, `total_ibr_cap_w`, `adequacy_ratio` (local active capacity over load, as a fraction; `nothing` without load) and `import_dependent` (ratio below 0.5, or no load). This threshold differs from the 5 % of `results[:operational]["import_dependent"]` |
 | `voltage_bound_tightness` | Dict | Bound coverage: `n_buses`, `n_with_lower_bound`, `n_with_upper_bound`, `n_with_bounds_by_kind`, `n_without_bounds`, `buses_without_bounds` |
 | `constraint_conflicts` | Dict | `n_conflicts` and `conflicts`: lower bounds above upper bounds (v/vpn/vpp/vpos, p, q) |
 | `source_setpoints` | Dict | `n_source_oob` and `violations`: source magnitudes outside their bus bounds |
 | `source_bus_generators` | Dict | Generators on a source bus, counted as bounded and unbounded, with `generators` |
+| `generator_reactive_bounds` | Dict | `status`, `n_generators_without_q_bound` and `generators`: generators with a phase that has no `s_max` entry and lacks `q_min`, `q_max` or both (`W.PRE.GENERATOR_Q_BOUND_MISSING`); `status = "not_assessed"` when terminal roles cannot be resolved |
 | `topological_risk` | Dict | `n_voltage_sources`, `single_point_of_failure` and switch counts. The reports show the source count. `single_point_of_failure` is a legacy count predicate, true when at most one source is modeled (including none); it is the normal case, raises no Finding, and says nothing about physical redundancy, since one modeled source often stands for an upstream equivalent |
 | `transformer_coil_headroom` | Dict | Nominal per-coil headroom of a single-phase bank ([below](#Qualified-nominal-transformer-coil-headroom)) |
 | `tpia_status` | String | Always `not_run`; reserved |
@@ -503,7 +505,7 @@ flagged; the report counts them. The interpretation fields are described in
 ### Qualified nominal transformer coil headroom
 
 `results[:preflight]["transformer_coil_headroom"]` exposes a
-**nominal-demand estimate**, separate from the supplied-result
+nominal-demand estimate, separate from the supplied-result
 `profile_solution(net, result).results[:transformer_loading]` report.
 The same block is carried by `execute_analysis`, JSON analysis reports and the
 `analyze_case` recipe. Markdown includes the coil table and unassessed
@@ -554,9 +556,9 @@ missing or invalid data.
 `W.OPS.XFMR_OVERLOADED` is the separate aggregate nominal-load warning above
 90 %.
 
-Positive headroom **does not prove feasibility** and negative headroom **does
-not prove infeasibility**. The result records both limitations, its assumptions
-and `solver_run = false`. It neither retries a solve nor edits the network.
+Positive headroom does not prove feasibility and negative headroom does not
+prove infeasibility. The result records both limitations (`proves_feasibility`,
+`proves_infeasibility`), its `assumptions` and `solver_run = false`. It neither retries a solve nor edits the network.
 This is a nominal-demand screen. Assessing a solved network also requires
 checking its equations, operating limits and recovered quantities.
 
@@ -681,7 +683,7 @@ cannot express.
 | `comprehensive_validation` | Bool | Always `false`: coverage is not a validation score |
 
 Each check record has `check`, `entity_unit`, `n_entities`, `status`,
-`status_counts`, `reason_counts` and `reason`. A status is one of `assessed`,
+`status_counts`, `reason_counts`, `reason` and `outcome`. A status is one of `assessed`,
 `skipped`, `inapplicable`, `indeterminate` or `unknown`; it is separate from
 severity. Reports show a one-line summary plus the checks you can act on.
 Passes without a complete coverage ledger appear only in JSON, as
@@ -719,16 +721,17 @@ interpretation was recorded. The string-code lookup and its CLI/MCP envelope
 return the catalog entry only.
 
 Interpretation lists (`possible_explanations`, `implications`, `alternatives`,
-`suggested_checks`) are ordered arrays of `{"id", "text"}` records. Linecodes marked as source (Thevenin)
-equivalents keep their classification but carry `finding_suppressed` instead of
-producing provenance Findings. Feeder-length transformer ports add `port_role`
-and zones add `n_ports_by_role`.
+`suggested_checks`) are ordered arrays of `{"id", "text"}` records, and
+`learn_more` holds documentation links. Linecodes marked as source (Thevenin)
+equivalents keep their classification but carry
+`finding_suppressed = "source_thevenin_equivalent"` instead of producing
+provenance Findings. The feeder-length hints (`I.OPS.FEEDER_LONG`,
+`I.OPS.FEEDER_SHORT`) also carry an interpretation.
 
-Interpretation implications can depend on the instance: balance signatures record
-retained conductors and phase-block scope; feeder hints record the declared
-impedance-source counts. Match the returned guidance IDs rather than assuming
-every instance of a code has the same implication list. Cap observations retain
-explicit unbounded declarations separately from absent fields.
+Implications depend on the instance: balance signatures record retained
+conductors and phase-block scope; feeder hints record the declared
+impedance-source counts. Match the returned guidance IDs; two instances of one
+code can carry different implication lists.
 
 Three-wire matrices with negligible phase coupling use the per-phase
 simplification hint and retain an unknown transformation candidate. Evidence
@@ -737,10 +740,6 @@ correction can cancel original mutuals, so this is no proof against Kron history
 `I.PROV.DECOUPLED_PHASES` also covers unequal self terms; `phase_self_uniform`
 scopes the sequence implications.
 
-Linecode-use context adds positive MV/HV, LV-with-neutral and unassessed counts
-and bounded line IDs, alongside the aggregate counts. `known_mv_hv_context`,
-`unused_linecode_context` and `unassessed_use_context` distinguish these cases;
-missing voltage/map evidence does not select MV/HV-only guidance.
-Interpretations carry `learn_more` documentation links, and the declaration
-basis counts include `inline_overrides_linecode` for inline matrices that take
-precedence over a linecode reference.
+The linecode-use counts and implication IDs are listed under
+[Impedance hint evidence](#Impedance-hint-evidence); missing voltage or map
+evidence does not select MV/HV-only guidance.

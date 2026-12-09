@@ -132,9 +132,9 @@ makedocs(
             "Profile a case" => [
                 "Tutorials" => [
                     "Profile your first messy case" => "tutorial_profile_messy_case.md",
-                    "System types & regional practice" => "tutorial_system_types.md",
                     "Porting an OpenDSS feeder" => "tutorial_opendss_port.md",
                     "Spatial cleanup" => "tutorial_spatial_cleanup.md",
+                    "System types & regional practice" => "tutorial_system_types.md",
                     "Case study: findings triage at scale" => "tutorial_triage.md",
                 ],
                 "How-to" => [
@@ -153,11 +153,11 @@ makedocs(
                     "Spatial analysis settings & result keys" => "spatial_reference.md",
                 ],
             ],
-            # Overview first, then focused tutorials, then guide and reference.
+            # Whole pipeline first, then focused tutorials, then guide and reference.
             "Prepare a case" => [
                 "From OpenDSS to a solved OPF benchmark" => "tutorial_end_to_end.md",
-                "Developing OPF case families" => "tutorial_case_development.md",
                 "Reading augmentation provenance" => "tutorial_nameplate.md",
+                "Developing OPF case families" => "tutorial_case_development.md",
                 "From test report to transformer model" => "tutorial_transformer_tests.md",
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",

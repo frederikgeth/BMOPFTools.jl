@@ -1,12 +1,14 @@
 # [Profile your first messy case](@id profile-messy-case)
 
-*Run the profiler on a small feeder with six planted defects, read what it
-says, decide what each finding means, repair what is wrong, and check again.*
+This tutorial is for anyone about to profile their first network case. You
+run the profiler on a small feeder with six planted defects, read what it
+says, decide what each finding means, repair what is wrong, and check again.
+Afterward you can apply that loop (run, read, understand, decide, recheck) to
+your own case.
 
-This is the loop every case goes through: **run → read → understand → decide →
-recheck**. The feeder is small enough that you can see the whole of it, and
-every block on this page is executed when the documentation is built, so the
-output you see is what the code produces.
+The feeder is small enough that you can see the whole of it, and every block
+on this page is executed when the documentation is built, so the output you
+see is what the code produces.
 
 !!! note "Prerequisites"
     Only `BMOPFTools`. No solver is needed.
@@ -27,6 +29,9 @@ clean = parse_bmopf(fixture)
 report = analyze(clean)
 println(length(errors(report)), " errors, ", length(warnings(report)), " warnings, ",
         length(infos(report)), " infos")
+@assert isempty(errors(report)) && isempty(warnings(report)) # hide
+clean_codes = Set(f.code for f in report.findings) # hide
+nothing # hide
 ```
 
 No errors and no warnings. The infos are worth a glance even on a clean case,
@@ -80,6 +85,11 @@ nothing # hide
 report = analyze(net)
 println(length(errors(report)), " errors, ", length(warnings(report)), " warnings, ",
         length(infos(report)), " infos")
+@assert Set(f.code for f in errors(report)) == Set(["E.PROV.FLOATING_NEUTRAL", "E.INT.UNKNOWN_TERMINAL"]) # hide
+@assert Set(f.code for f in warnings(report)) == Set(["W.CONN.DANGLING", "W.PROV.I_MAX_ABSENT", "W.DOM.LOAD_PF_LOW", "W.INT.DEVICE_INDEXING_UNASSESSED", "W.INT.WYE_WITHOUT_NEUTRAL", "W.INT.FLOATING_LOAD_TERMINAL"]) # hide
+@assert length(errors(report)) + length(warnings(report)) == 8 # hide
+@assert !any(f.code == "E.INT.NO_VOLTAGE_REFERENCE" for f in report.findings) # hide
+nothing # hide
 ```
 
 Read the errors first. An ERROR means the case cannot give a trustworthy
@@ -122,7 +132,7 @@ floating = only(f for f in report.findings if f.code == "E.PROV.FLOATING_NEUTRAL
 println(floating.detail["buses"])
 ```
 
-Why does a floating neutral matter? The neutral conductor connects the four LV
+The neutral conductor connects the four LV
 buses to each other, but nothing connects it to earth, and the delta-wye
 transformer gives the LV side no galvanic path to the earthed source. The load
 return currents then have no defined path to earth: the zero-sequence path is
@@ -148,22 +158,23 @@ finding, with a case where it is right and a case where it is harmless, is in
 
 ## 5. Decide
 
-Sort every warning and error into one of three piles: **fix**, **decide**,
-**disclose**.
+Sort every warning and error into one of three piles: fix, decide, or
+disclose.
 
 | Finding | Pile | Why |
 |---|---|---|
-| `E.PROV.FLOATING_NEUTRAL` | **fix** | one defect: the lost star-point earth |
-| `E.INT.UNKNOWN_TERMINAL`, `W.INT.FLOATING_LOAD_TERMINAL`, `W.INT.DEVICE_INDEXING_UNASSESSED` on `shop` | **fix** | one defect: the terminal typo |
-| `W.DOM.LOAD_PF_LOW` on `h3` | **fix** | a power factor of 0.4 on a household is a unit error |
-| `W.PROV.I_MAX_ABSENT` | **fix**, or **disclose** | ratings are missing; restore them from the source, or state that thermal limits are not enforced |
-| `W.CONN.DANGLING` | **decide** | the spur carries nothing; remove it, or keep it and say so |
+| `E.PROV.FLOATING_NEUTRAL` | fix | one defect: the lost star-point earth |
+| `E.INT.UNKNOWN_TERMINAL`, `W.INT.FLOATING_LOAD_TERMINAL`, `W.INT.WYE_WITHOUT_NEUTRAL`, `W.INT.DEVICE_INDEXING_UNASSESSED` on `shop` | fix | one defect: the terminal typo |
+| `W.DOM.LOAD_PF_LOW` on `h3` | fix | a power factor of 0.4 on a household is a unit error |
+| `W.PROV.I_MAX_ABSENT` | fix, or disclose | ratings are missing; restore them from the source, or state that thermal limits are not enforced |
+| `W.CONN.DANGLING` | decide | the spur carries nothing; remove it, or keep it and say so |
 
-Seven warnings and errors, four defects to repair and one judgment call. Several
-findings share a cause, which is why you sort by cause before touching the data.
+Eight warnings and errors come down to four defects to repair and one judgment
+call. Four of the eight come from the terminal typo alone, which is why you
+sort by cause before touching the data.
 
-One defect produced **no warning at all**: the line length typed in
-kilometers. It is in the infos:
+One defect produced no warning at all: the line length typed in kilometers.
+It is in the infos:
 
 ```@example messy
 for f in report.findings
@@ -192,6 +203,8 @@ delete!(fixed["line"], "spur"); delete!(fixed["bus"], "stub")     # decision: re
 
 after = analyze(fixed)
 println(length(errors(after)), " errors, ", length(warnings(after)), " warnings")
+@assert isempty(errors(after)) && isempty(warnings(after)) # hide
+nothing # hide
 ```
 
 Recheck by comparing codes, not by counting. A repair can remove findings and
@@ -202,11 +215,15 @@ before_codes = Set(f.code for f in report.findings)
 after_codes = Set(f.code for f in after.findings)
 println("cleared   : ", sort(collect(setdiff(before_codes, after_codes))))
 println("introduced: ", sort(collect(setdiff(after_codes, before_codes))))
+@assert isempty(setdiff(after_codes, before_codes)) # hide
+@assert after_codes == clean_codes # hide
+@assert "I.TMAP.PERMUTED_ORDER" in setdiff(before_codes, after_codes) # hide
+nothing # hide
 ```
 
 Nothing was introduced, and every code that came from a planted defect is
 gone, including `I.TMAP.PERMUTED_ORDER`, which the terminal typo on `shop`
-produced. The repaired case is the clean case again.
+produced. The repaired case reports the same codes as the clean case.
 
 ## 7. Keep the report
 
@@ -217,16 +234,11 @@ render(after, "messy-case-after.md")
 println(first(readlines("messy-case-after.md"), 6) |> x -> join(x, "\n"))
 ```
 
-## What to take away
+## Next steps
 
-- **Errors first, then warnings, then read the infos.** The most informative
-  line can be an INFO.
-- **Sort by root cause.** Several findings usually share one.
-- **Three piles: fix, decide, disclose.** A finding you decide to live with is
-  recorded, not hidden: see [Accept and track findings](howto_accept_findings.md).
-- **Recheck by diffing codes.** A clean count can hide a new finding.
-
-Next: [System types and regional practice](tutorial_system_types.md) shows what
+A finding you decide to live with is recorded, not hidden:
+[Accept and track findings](howto_accept_findings.md) shows how.
+[System types and regional practice](tutorial_system_types.md) shows what
 the profiler reports for split-phase, high-leg delta, SWER and other systems;
 [Findings triage at scale](tutorial_triage.md) applies the same loop to a
 meshed MV/LV import with several thousand buses.

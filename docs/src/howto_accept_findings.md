@@ -1,10 +1,12 @@
 # [Accept and track findings](@id howto-accept-findings)
 
 Not every finding is a defect. A dangling bus can be a deliberate spare way; a
-uniform load allocation can be the study design. This page shows how to live
-with such a finding without losing track of it.
+uniform load allocation can be the study design. This page is for anyone who
+runs [`analyze`](@ref) on the same case more than once, by hand or in CI. It
+shows how to record that you accepted a finding, how to notice when the
+evidence behind that decision changes, and how to gate a script on what is new.
 
-BMOPFTools has **no switch that silences a code**;
+BMOPFTools has no switch that silences a code;
 [report consolidation](analysis.md#Report-consolidation) only merges findings
 that state the same fact. A finding you accept is still raised on the next
 run. That is intentional: a silenced finding is invisible to the
@@ -26,6 +28,8 @@ report = analyze(net)
 for f in warnings(report)
     println(f.code, "  ", f.message)
 end
+@assert [f.code for f in warnings(report)] == ["W.CONN.DANGLING"] # hide
+nothing # hide
 ```
 
 ## Filter by code
@@ -56,12 +60,24 @@ accepted(f) = any(d -> d.code == f.code && d.component == f.component_id, ledger
 
 open_items = [f for f in report.findings if f.severity != INFO && !accepted(f)]
 println(length(open_items), " open warning(s) or error(s)")
+@assert isempty(open_items) # hide
+nothing # hide
 ```
 
 The finding is still in the report. The ledger says it has been looked at.
 
-A decision is about evidence, so record what you saw. If the list of dangling
-buses changes, the old decision no longer covers it:
+A decision is about evidence, so record what you saw. Here that is the list of
+dangling buses, which matches the decision on the report it was made from:
+
+```@example accept
+decided_buses = ["spare"]
+evidence_holds(r) = sort(r.results[:connectivity]["dangling_buses"]) == decided_buses
+println(evidence_holds(report) ? "decision still applies" : "evidence changed")
+@assert evidence_holds(report) # hide
+nothing # hide
+```
+
+If the list of dangling buses changes, the old decision no longer covers it:
 
 ```@example accept
 net["bus"]["orphan"] = Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"])
@@ -72,14 +88,15 @@ later = analyze(net)
 println(later.results[:connectivity]["dangling_buses"])
 ```
 
-The code is the same, and the ledger would call it accepted. Guard against that
-by recording the evidence the decision was about, and comparing it:
+The code is the same, and the ledger would call it accepted. The evidence
+check catches the change:
 
 ```@example accept
-decided_buses = ["spare"]
-current_buses = sort(later.results[:connectivity]["dangling_buses"])
-println(current_buses == decided_buses ? "decision still applies" :
-        "evidence changed: review again (now $(current_buses))")
+println(evidence_holds(later) ? "decision still applies" :
+        "evidence changed: review again (now $(sort(later.results[:connectivity]["dangling_buses"])))")
+@assert accepted(only(warnings(later)))  # hide
+@assert !evidence_holds(later)           # hide
+nothing # hide
 ```
 
 ## Gate on what is new
@@ -97,15 +114,26 @@ end
 
 println(gate(report, ledger))
 println(gate(report, []))
+@assert gate(report, ledger) == "PASS"           # hide
+@assert startswith(gate(report, []), "REVIEW")   # hide
+nothing # hide
 ```
 
-A second useful gate is a diff against the last accepted report: the set of
+The same report passes with the ledger and asks for review without it.
+
+A second gate is a diff against the last accepted report: the set of
 codes should not grow without a reason.
 
 ```@example accept
 baseline = Set(f.code for f in report.findings)
 println("new codes: ", sort(collect(setdiff(Set(f.code for f in later.findings), baseline))))
+@assert issubset(Set(f.code for f in later.findings), baseline) # hide
+nothing # hide
 ```
+
+This diff is empty for `later`: the second dangling bus raises the same code
+as the first. A code-level diff misses new components under an old code, which
+is why the evidence check above compares the components themselves.
 
 ## Roll-ups and per-component decisions
 
