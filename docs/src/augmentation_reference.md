@@ -580,3 +580,48 @@ existing sizing weights. Explicit selections that fail filters raise errors.
 Phase overrides support a single declared phase with an explicit neutral only.
 See [Developing OPF case families](tutorial_case_development.md) for worked
 placement, availability, control and reduction comparisons.
+
+## [Scenario edits](@id scenario-edits-reference)
+
+[`apply_scenario`](@ref) and [`preview_scenario`](@ref) take one edit or a
+vector of edits; [`CaseScenario`](@ref) takes them as `edits`. The guide's
+[Scenario edits](@ref scenario-edits) section explains when to use each one.
+The edits name components the way the placement recipes do (`bus_ids`,
+`line_ids`, and `phase_by_line` like `phase_by_bus`).
+
+| Edit | Selects with | Default | A named component that is not eligible | A rule-selected component that is not eligible | Main keywords |
+|---|---|---|---|---|---|
+| [`SourceVoltageEdit`](@ref) | `source_ids`, or the keys of a `v_magnitude` Dict | `:all` | error, listing every such id | skipped, `I.SCENARIO.EXCLUDED` | `mode` (`:scale`/`:target`), `factor`, `v_magnitude`, `compound` |
+| [`LoadLawEdit`](@ref) | `load_ids` | `:all` | error | skipped | `law` or `preset`, `alpha`, `beta`, `gamma_p`, `gamma_q`, `reference`, `v_ref`, `reanchor` |
+| [`DeltaLoadEdit`](@ref) | `load_ids` | required | error | skipped | `allocation` (`:sequence_match`/`:equal`/`:weights`), `sequence`, `law_policy` |
+| [`GroundingEdit`](@ref) | `bus_ids`, or `template` (`:load_buses`, `:leaf_buses`, `:transformer_secondaries`) with `every` | required | error | skipped (`thinned` when `every` skips it) | `impedance` (Ω or `:ideal`), `policy` (`:add`/`:replace`/`:skip_if_grounded`) |
+| [`ServicePhaseEdit`](@ref) | `line_ids`, or the keys of `phase_by_line` | required | error | skipped | `operation` (`:rephase`/`:collapse`), `phase_by_line` or `assign` (`:round_robin`/`:balance_greedy`/`:seeded_uniform`), `seed` |
+
+Edits that reconnect equipment or add earth paths have no default selection,
+so changing every component must be asked for (`:all` or a template). A rule
+that selects nothing raises `W.SCENARIO.EMPTY_SELECTION`. The reason codes of
+skipped and refused components, with remedies, are in the
+[Finding reference](@ref "SCENARIO — scenario edits").
+
+The manifest of a scenario records each edit's parameters, its
+`edit_selections` (selected ids, the range of its rows in `entries`, how many
+components it skipped, and per-component `choices`), every changed field, and
+hashes of the input and output cases. [`render_scenario`](@ref) prints a
+summary; [`render_manifest`](@ref) adds the field-by-field diff.
+
+```@docs
+ScenarioEdit
+SourceVoltageEdit
+LoadLawEdit
+mix_zip
+load_law_presets
+load_law_preset
+DeltaLoadEdit
+GroundingEdit
+ServicePhaseEdit
+apply_scenario
+preview_scenario
+ScenarioPreview
+render_scenario
+clear_scenario_provenance
+```
