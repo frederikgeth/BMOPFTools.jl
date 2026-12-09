@@ -10,10 +10,10 @@ withdrawals, so the same pricing principle gives them different prices.
 
 A **port** names the two terminals across which power is withdrawn: two
 terminals of one bus, or a terminal and earth. The ports in this note's
-tables are **probes**. No customer is connected there; a probe asks what an
-infinitesimal withdrawal would cost at the solved operating point. That is
-why b-earth can appear in a price table although nothing on the feeder is
-connected between phase b and earth.
+tables are **probes**. A probe asks for the marginal cost of an additional
+withdrawal across a terminal pair. It adds no base demand and can be placed
+across an existing load, such as a-n here, or across an unused port, such as
+b-earth, where nothing on the feeder is connected.
 
 We work on a two-bus feeder small enough to solve by hand. A balanced load,
 where the multiconductor model and its single-phase equivalent agree, comes
@@ -50,10 +50,11 @@ power rows for Cases 3 and 4.
 ### The perturbation
 
 Take a locally optimal OPF solution with optimal cost ``J^\star`` (currency
-per hour). Pick a port, ordered from the terminal power leaves to the one it
-returns to. Add a small withdrawal of delivered power across that
-port, ``dP`` in kW and ``dQ`` in kvar, and solve again without leaving the
-local solution. The port's active and reactive prices ``\pi_P`` and
+per hour). Pick a port from terminal ``x`` to terminal ``y``; a positive
+probe current leaves the network at ``x`` and returns at ``y``, and the
+probe absorbs power across the pair. Add a small withdrawal of delivered
+power across that port, ``dP`` in kW and ``dQ`` in kvar, and solve again
+without leaving the local solution. The port's active and reactive prices ``\pi_P`` and
 ``\pi_Q`` are the coefficients in
 
 ```math
@@ -291,11 +292,16 @@ loadability limit ``\kappa`` is well below 1, the marginal loss is about
 ``-r_n I/U``, and the price stays positive unless the neutral drops a voltage
 comparable to the phase voltage.
 
-Close to the limit, ``\kappa \to 1`` and the factor ``1/(1-\kappa)`` makes a
-small neutral drop matter a great deal. With ``r = 0.1`` Ω,
-``r_n = 0.001`` Ω and ``\kappa = 0.999`` on the high-voltage branch, the
-neutral rises by only 1.14 V, yet the b-n price is −1.19 per kWh at the 0.30
-tariff.
+The factor ``1/(1-\kappa)`` comes from the load on phase a, which draws
+constant power. When a withdrawal on b-n moves the neutral, the a-n voltage
+changes, the a-n load changes its current to keep its power, and that current
+moves the neutral again. Near the loadability limit, ``\kappa \to 1`` and
+this feedback makes a small neutral drop matter a great deal. With
+``r = 0.1`` Ω, ``r_n = 0.001`` Ω and ``\kappa = 0.999``, the a-n load draws
+about 131 kW, only 0.033 W below the most this loop can deliver. We take the
+upper of the two power-flow solutions, but even that is far from nominal:
+the load sees 115.06 V on a 230 V source. The neutral rises by only 1.14 V,
+yet the b-n price is −1.19 per kWh at the 0.30 tariff.
 
 A positive-sequence model would not see any of this. It spreads the 10 kW
 evenly over the three phases, which is the baseline at a third of the load,
@@ -463,8 +469,6 @@ Markdown.parse(join(rows, "\n")) # hide
 
 ## Where mutual impedance and the neutral enter
 
-This section places the cases' mechanisms in a general line model.
-
 ### Losses
 
 For the series currents ``\mathbf{I}`` of a line with impedance matrix
@@ -518,16 +522,15 @@ exact and local for the solved nonlinear multiconductor model. What a
 single-phase model lacks is the degree of freedom the cases turn on: with
 one price per bus it cannot distinguish b-n from b-earth, or a-n from c-n.
 
-Published studies disagree on how often multiphase prices go negative.
-Zabihi, Badesa and
-Hernández (2025) report negative prices on the least-loaded phase when a
-voltage-unbalance penalty is part of the objective, while a three-phase study
-of unbalanced renewables
-([TechRxiv 11419221](https://doi.org/10.36227/techrxiv.11419221.v1)) finds
-that active-power prices do not go strongly negative. In Cases 2 and 3 a
-binding network limit makes a price negative with no penalty in the
-objective; in Case 1 the loss part alone does so only near the loadability
-limit.
+Published studies report different outcomes for negative prices, under
+different models. Zabihi, Badesa and Hernández (2026) study an objective
+with a voltage-unbalance penalty and report negative prices on the
+least-loaded phase. Edmonds et al. (2020) report that in their case studies
+active-power prices did not become highly negative, while reactive-power
+prices did. Neither establishes how often negative active prices occur across
+feeders. Cases 2 and 3 show negative active prices under a binding physical
+limit with no unbalance penalty in the objective; in Case 1 the loss part
+alone does so only near the loadability limit.
 
 ## Reading a report
 
@@ -689,6 +692,10 @@ marginal loss is negative because of phase a's existing neutral current.
   laws", arXiv:2403.19032, 2024.
 - X. Cheng and T. J. Overbye, "An energy reference bus independent LMP
   decomposition algorithm", *IEEE Transactions on Power Systems* 21(3), 2006.
+- L. Edmonds, M. N. Faqiry, H. Wu and A. Palani, "Three-phase distribution
+  locational marginal pricing to manage unbalanced variable renewable
+  energy", TechRxiv preprint, 2020,
+  [doi:10.36227/techrxiv.11419221.v1](https://doi.org/10.36227/techrxiv.11419221.v1).
 - F. Geth, R. Heidari and A. Koirala, "Computational analysis of impedance
   transformations for four-wire power networks with sparse neutral grounding",
   *ACM e-Energy* 2022, arXiv:2206.07274.
@@ -707,4 +714,6 @@ marginal loss is negative because of phase a's existing neutral current.
 - W. Wang and N. Yu, "LMP decomposition with three-phase DCOPF for distribution
   system", *IEEE ISGT Asia*, 2016.
 - A. Zabihi, L. Badesa and A. Hernández, "On the impact of voltage unbalance on
-  distribution locational marginal prices", arXiv:2511.13971, 2025.
+  distribution locational marginal prices", *International Journal of
+  Electrical Power & Energy Systems* 177, article 111808, 2026,
+  [doi:10.1016/j.ijepes.2026.111808](https://doi.org/10.1016/j.ijepes.2026.111808).
