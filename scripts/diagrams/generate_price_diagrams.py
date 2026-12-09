@@ -113,21 +113,21 @@ def fig_decomposition() -> Svg:
     g.rect(20, 20, 300, 360, fill="#f6f8fa", stroke="#d0d7de", rx=8)
     g.text(170, 46, "The price", size=15, color=INK, anchor="middle",
            weight="bold")
-    _box(g, 45, 66, 250, 44, ["add dS at one port"])
+    _box(g, 45, 66, 250, 44, ["add dP + j dQ at one port"])
     _varrow(g, 170, 110, 136)
     _box(g, 45, 136, 250, 64, ["solve the OPF again:", "dispatch, voltages, flows",
                                "all move"])
     _varrow(g, 170, 200, 226)
     _box(g, 45, 226, 250, 44, ["read the change of the optimal cost"])
     _varrow(g, 170, 270, 296)
-    _box(g, 45, 296, 250, 44, ["price = df* / dS"], stroke=VAR, color=VAR)
+    _box(g, 45, 296, 250, 44, ["dJ* = π_P dP + π_Q dQ"], stroke=VAR, color=VAR)
     g.text(170, 374, "a property of the optimum; no convention",
            size=11, anchor="middle")
     # right panel
     g.rect(340, 20, 400, 360, fill="#f6f8fa", stroke="#d0d7de", rx=8)
     g.text(540, 46, "The parts", size=15, color=INK, anchor="middle",
            weight="bold")
-    _box(g, 365, 66, 350, 44, ["add dS; hold generators, IBRs, taps"])
+    _box(g, 365, 66, 350, 44, ["add dP + j dQ; hold generators, IBRs, taps"])
     _varrow(g, 540, 110, 130)
     _box(g, 365, 130, 350, 44, ["power-flow response: dU, dI, d(losses)"])
     rows = [

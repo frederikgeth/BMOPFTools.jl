@@ -4,6 +4,8 @@
 # Each pins a claim of that note against evidence that does not read the
 # engine's duals:
 #
+# - Balanced: equal phase-to-neutral loads leave the neutral without current,
+#   so each phase has the single-phase two-bus price (closed form).
 # - D1: on a four-wire feeder, load added on an unloaded phase cancels part of
 #   the neutral current, so its marginal loss is negative although no power
 #   flows backwards. Exact derivative of the losses (closed form), away from
@@ -45,10 +47,12 @@ const MECH_VOLTAGE_ATOL_V = 1e-6
 
 # Four-conductor line: phase resistance `r`, neutral resistance `rn`, phase
 # self reactance `xs`, and mutual reactance `xm` between phases only. The
-# load bus carries a constant-power load `p` on a-n.
+# load bus carries a constant-power load `p` on a-n, and on b-n and c-n too
+# when `balanced`.
 function _mech_feeder(; r=0.1, rn=0.1, xs=0.0, xm=0.0, p=10_000.0,
                       generator=nothing, neutral_rating=nothing,
-                      earthed_neutral=false, load_bus=Dict{String,Any}())
+                      earthed_neutral=false, load_bus=Dict{String,Any}(),
+                      balanced=false)
     lc = Dict{String,Any}()
     for i in 1:4, j in 1:4
         lc["R_series_$(i)_$(j)"] = i == j ? (i == 4 ? rn : r) : 0.0
@@ -83,6 +87,14 @@ function _mech_feeder(; r=0.1, rn=0.1, xs=0.0, xm=0.0, p=10_000.0,
             "p_nom" => [p], "q_nom" => [0.0])))
     generator === nothing ||
         (net["generator"] = Dict{String,Any}("g" => generator))
+    if balanced
+        for phase in ("b", "c")
+            net["load"]["$(phase)n"] = Dict{String,Any}(
+                "bus" => "b2", "terminal_map" => [phase, "n"],
+                "configuration" => "SINGLE_PHASE",
+                "p_nom" => [p], "q_nom" => [0.0])
+        end
+    end
     return net
 end
 
@@ -173,6 +185,19 @@ function _mech_reference(Z; ports, generator, limit, earthed_neutral)
 end
 
 @testset "Marginal price mechanisms" begin
+
+    @testset "balanced withdrawal sees the positive-sequence price" begin
+        # Equal loads on a-n, b-n and c-n: the neutral carries no current, so
+        # each phase is the two-bus closed form with loop resistance r alone.
+        r, rn, p = 0.1, 0.1, 10_000.0
+        u = (_MECH_V + sqrt(_MECH_V^2 - 4r * p)) / 2
+        report = _mech_solve(_mech_feeder(; r, rn, p, balanced=true))
+        for id in ("b2:a-n", "b2:b-n", "b2:c-n")
+            port = _mech_probe(report, id)
+            @test port.voltage ≈ u atol=MECH_VOLTAGE_ATOL_V
+            @test port.active_price ≈ _MECH_COST * _MECH_V / (2u - _MECH_V) rtol=MECH_PRICE_RTOL
+        end
+    end
 
     @testset "D1: negative marginal loss on the light phase" begin
         r, rn, p = 0.1, 0.1, 10_000.0

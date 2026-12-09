@@ -12,7 +12,7 @@ The multiconductor OPF writes Kirchhoff's current law in current, and its
 devices draw power between two terminals of a bus. Both are handled by pricing
 power on a terminal pair, called a port here. Why these prices behave so
 differently from transmission LMPs, with worked cases, is explained in
-[Why distribution prices are different](dlmp_explained.md). This page is the
+[Marginal prices at electrical ports](dlmp_explained.md). This page is the
 reference: the formula, the API, the report and its rules.
 
 **Prerequisites:** [Optimal power flow](opf.md) and
@@ -125,7 +125,8 @@ negative, and above nominal voltage for one whose exponent is positive.
 ## DC network ports
 
 Every load, source and converter port of the DC network is priced the same
-way, from the duals of the DC KCL rows: ``\pi = (\mu_a - \mu_b)/(U_a - U_b)``,
+way, from the duals of the DC KCL rows: ``\pi = 1000\,(\mu_a - \mu_b)/(U_a - U_b)``
+per kWh,
 with real quantities. These ports appear with `component_type` `:dc_load`,
 `:dc_source` or `:dc_converter`, `bus` is then a `dc_bus`, and
 `reactive_price` is `nothing`. A converter is listed twice: its AC coils as
@@ -282,7 +283,7 @@ unaffected.
 | `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
-| `settlement` | Per hour: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
+| `settlement` | Per hour, over assessed device ports: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |
 | `self_checks` | Largest mismatch against device power rows, largest dual on a grounded terminal, and the number of weakly active constraints. |
 | `decomposition` | Status of the optional decomposition, what was held and dropped, whether the energy split was made, the reference energy price, the rank and the residuals. |
 | `findings` | [`PRICE` Finding codes](findings.md). |
@@ -294,7 +295,11 @@ loss per kW delivered. A composed or regularized objective raises
 
 The settlement difference is reported, not asserted to be positive. Prices
 from a local solution of a nonconvex problem do not guarantee that payments
-cover revenues.
+cover revenues. A device port below `min_port_voltage` is `indeterminate` and
+is left out of the totals. If it carries power, the surplus is incomplete,
+and it can look negative for that reason alone. Check the
+`W.PRICE.PORT_VOLTAGE_TOO_SMALL` Findings before reading the surplus as an
+economic result.
 
 ## When prices are not reported
 

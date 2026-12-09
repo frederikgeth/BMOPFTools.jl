@@ -182,7 +182,7 @@ makedocs(
                 "Choosing an objective" => "objectives.md",
             ],
             "Prices" => [
-                "Why distribution prices are different" => "dlmp_explained.md",
+                "Marginal prices at electrical ports" => "dlmp_explained.md",
                 "Marginal prices reference" => "marginal_prices.md",
             ],
             "Studies" => [

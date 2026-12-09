@@ -3018,7 +3018,10 @@ Result of [`opf_marginal_prices`](@ref).
   network in the same unit.
 - `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
   probe port.
-- `settlement` — in objective units per hour over assessed device ports:
+- `settlement` — in objective units per hour over assessed device ports (a
+  device port that is `:indeterminate` for its small voltage is left out, so
+  check its `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding before reading the
+  surplus):
   `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
   their difference `"surplus"`. A converter on the DC network has a port on
   each side, both inside the network; their net is `"converter_net"` and is in
@@ -3060,19 +3063,25 @@ read from the duals of the Kirchhoff current law rows. No extra solve is made.
 The price of power withdrawn across a port between terminals `a` and `b` of one
 bus is
 
-    π_P + j π_Q = conj((μ_a − μ_b) / (U_a − U_b))
+    π_P + j π_Q = 1000 · conj((μ_a − μ_b) / (U_a − U_b))
 
-with `μ` the complex KCL dual and `U` the terminal voltage. Earth has `μ = 0`
+in objective units per kWh and per kvarh, with `μ` the complex KCL dual in
+objective units per hour per ampere (`node_duals`) and `U` the terminal
+voltage in volts; the factor 1000 converts per Wh to per kWh. Earth has `μ = 0`
 and `U = 0`. The same expression covers phase-to-neutral, phase-to-phase,
-delta, and phase-to-earth connections.
+delta, and phase-to-earth connections. A DC port uses the real form
+`π = 1000 · (μ_a − μ_b) / (U_a − U_b)`.
 
 # Keywords
 - `ports` — `:devices` prices every load, generator, IBR, and voltage-source
   coil, and every load, source, and converter port of the DC network. A vector of `(bus, terminal_a, terminal_b)` tuples adds probe ports;
   `terminal_b = nothing` is earth.
 - `min_port_voltage` — a port whose voltage magnitude is below this fraction of
-  the largest terminal voltage at its bus is `:indeterminate`. A price divides
-  by the port voltage, so a neutral-to-earth port has no usable price.
+  the largest terminal voltage at its bus is `:indeterminate`. The threshold
+  applies to every port. A price divides by the port voltage, so a
+  neutral-to-earth port usually falls below it; one with a large enough
+  neutral voltage is assessed. A device port below the threshold is not
+  counted in `settlement`.
 - `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
   [`opf_differentiability_report`](@ref).
 - `self_check_tolerance` — relative tolerance on the device-row cross-check.
@@ -3124,7 +3133,10 @@ point, has no duals, has no objective, or has discrete variables. It is
 `:indeterminate` when the status is only almost-optimal, an active inequality
 has a vanishing multiplier, a blocking differentiability annotation is
 declared, or a self-check fails. Prices describe the selected local solution
-of a nonconvex problem.
+of a nonconvex problem. `:assessed` means these checks passed; it does not
+prove that a price is a two-sided derivative. Where a limit starts or stops
+binding, the returned multiplier can lie strictly between the left and right
+slopes of the optimal cost.
 
 Call after `enforce_kcl!` and a solve. `solve_opf(...; marginal_prices=true)`
 writes the same content to `result["marginal_prices"]`.
