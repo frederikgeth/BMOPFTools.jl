@@ -1,89 +1,77 @@
 # Positioning & ecosystem
 
-BMOPFTools is **infrastructure for distribution-system optimization research**:
-it constructs, validates, converts, and benchmarks conductor-level network
-models. It is not positioned as another distribution OPF *solver* — although it
-ships a reference four-wire rectangular current–voltage OPF ([`solve_opf`](opf.md)) used to validate
-cases and profile solutions, the product is the model and the tooling around it,
-not the optimizer.
-
-The reference engine is nevertheless a reusable research substrate: downstream
-packages can stage the JuMP build, replace selected device formulations, bind
-semantic parameters and coefficients, and place the model behind DiffOpt. This
-does not reposition BMOPFTools as a differentiable-optimization service;
-outer-level semantics, sensitivity execution, and bespoke study logic remain in
-the downstream package. See
-[Extending the OPF model](differentiable_extensions.md).
-
-## The transmission/distribution maturity gap
-
-Power-system software is often discussed as one ecosystem, but transmission and
-distribution have matured very differently.
-
-**Transmission** optimization has decades of shared conventions and benchmarks —
-MATPOWER, PowerModels.jl, and PGLib-OPF among them — which let researchers
-compare algorithms on common test systems with well-understood problem
-definitions, and reproduce each other's results.
-
-**Distribution** optimization remains fragmented. Tools such as
-PowerModelsDistribution.jl, ppOPF, Open-DSOPF, and various OpenDSS- and
-GridLAB-D-based workflows solve overlapping problems — Volt/VAr optimization, DER
-coordination, network reconfiguration, hosting-capacity analysis, distribution
-OPF — but rely on different data models, feeder representations, assumptions,
-formulations, and conversion pipelines. As a result, reproducing results and
-fairly comparing methods is hard.
+This page is for readers who want to know where BMOPFTools fits among
+distribution-network tools: what the package does, what it leaves to other
+software, and which tools it exchanges data with. The argument for why
+distribution optimization needs shared benchmarks has its own page,
+[Why benchmarks matter](benchmarking_gap.md).
 
 ## What BMOPFTools is
 
-Rather than competing with optimization frameworks, BMOPFTools strengthens the
-ecosystem around them. It focuses on:
+BMOPFTools builds, checks, converts and prepares conductor-level models of
+distribution networks. Its network format is the BMOPF data model, which the
+IEEE PES Task Force specifies; the [data model specification](spec/index.md)
+page links to it and records where BMOPFTools extends it. The package covers:
 
-- **Network representation** — a faithful, conductor-level (up-to-four-wire)
-  data model ([conventions](conventions.md));
-- **Data interoperability** — OpenDSS ingestion via `from_dss` and export to
-  PowerModelsDistribution via `to_pmd`, treated as a *semantic projection* onto a
-  canonical model rather than a byte-faithful transcode
-  ([conversion guide](@ref ingest-philosophy));
-- **Analytical model construction & validation** — provenance, data-quality, and
-  spec-conformance analysis ([analysis & reports](analysis.md));
-- **Benchmark generation** — structural repair and standards-grounded gap-filling
-  that turn raw utility feeders into well-posed cases ([case augmentation](augmentation.md));
-- **Reproducible workflows** — a stable, code-addressable diagnostic vocabulary
-  ([finding-code reference](findings.md)).
+- **Network representation:** each terminal's phases, neutral and grounding are
+  stated in the case rather than implied by a phase count
+  ([data model conventions](conventions.md)).
+- **Import and export:** [`from_dss`](@ref) reads OpenDSS decks through PowerIO
+  and maps them onto the data model ([conversion guide](conversion.md));
+  [`to_pmd`](@ref) writes a PowerModelsDistribution ENGINEERING model for the
+  elements and terminal-name conventions it supports.
+- **Case checks:** [`analyze`](@ref) reports provenance, data-quality and
+  specification-conformance problems as coded Findings
+  ([analysis & reports](analysis.md), [finding-code reference](findings.md)).
+- **Case preparation:** [`augment_case`](@ref) fills in the bounds, costs and
+  capability limits an OPF needs, and tags each value as taken from a published
+  standard, estimated, or chosen by design ([case augmentation](augmentation.md)).
+- **Solution checks:** solver results are compared with the network model they
+  were computed for ([verification](validation.md)).
+
+BMOPFTools also ships one optimizer, a nonconvex four-wire rectangular
+current–voltage OPF ([`solve_opf`](opf.md)), which it uses to check cases and
+profile solutions. It is not a general OPF framework: the product is the model
+and the tooling around it, not the solver, and the
+[OPF engine design notes](dev/opf_engine.md) set out what the engine is for.
+Downstream packages can still build on it. They can stage the JuMP model,
+replace supported device formulations, bind parameters and compute local
+sensitivities with DiffOpt, while their own study logic stays in their own
+code ([Extending the OPF model](differentiable_extensions.md)).
 
 ## How it relates to existing tools
 
-BMOPFTools sits *between* the simulation tools that produce network data and the
-optimization frameworks that consume it — supplying the shared representation and
-benchmark cases that let those frameworks be compared. It is complementary to all
-of the below, not a replacement for any.
+BMOPFTools sits between the tools that produce distribution network data and
+the optimization frameworks that consume it. The table lists the tools it
+exchanges data with or draws on. None of them is replaced by it.
 
 | Project / tool | Focus | Relationship to BMOPFTools |
 |---|---|---|
-| [Tellegen](https://tellegen.dev/) | Browser-based network visualization and supported power-flow studies | Drag and drop BMOPF JSON to explore a case; see [Visualizing a case](visualization.md) |
-| MATPOWER | Transmission OPF conventions & benchmarks | Inspiration — BMOPFTools aims to bring comparable reproducibility to *distribution* |
-| PowerModels.jl | Optimization formulations (transmission) | Complementary formulation layer; BMOPFTools supplies the network model |
-| PowerModelsDistribution.jl | Distribution OPF formulations & solution methods | Complementary and interoperable (`to_pmd` export); BMOPFTools supplies benchmark cases |
-| ppOPF, Open-DSOPF | Distribution OPF implementations | Complementary; BMOPFTools provides shared representations & benchmark feeders for comparison |
-| [PowerIO](https://powerio.dev/) | Grid-data parsing and conversion in [Rust](https://github.com/eigenergy/powerio), with a [Julia wrapper](https://github.com/eigenergy/PowerIO.jl) | Supplies the OpenDSS reader behind `from_dss`; additional distribution readers and their limits are described in the [conversion guide](@ref powerio-readers) |
-| OpenDSS | Distribution simulation | Direct intake through `from_dss`, with normalization and conversion diagnostics |
-| GridLAB-D, Power Grid Model, PowerFactory, PSS®SINCAL, CYME, Synergi Electric | Simulation & engineering analysis | Potential data sources through supported exchange formats; native reader coverage and conversion fidelity vary. See the [PowerIO reader overview](@ref powerio-readers) for the separate SINCAL profiles and current limits |
+| [OpenDSS](https://www.epri.com/pages/sa/opendss) | Distribution system simulation | Decks are imported with `from_dss`, which reports normalization and conversion Findings. OpenDSS is also the external reference in the [verification](validation.md) cross-checks |
+| [PowerIO](https://powerio.dev/) | Grid-data parsing and conversion in [Rust](https://github.com/eigenergy/powerio), with a [Julia wrapper](https://github.com/eigenergy/PowerIO.jl) | Supplies the OpenDSS reader behind `from_dss`; its other distribution readers and their limits are listed in the [conversion guide](@ref powerio-readers) |
+| [PowerModelsDistribution.jl](https://github.com/lanl-ansi/PowerModelsDistribution.jl) | Unbalanced distribution OPF and power-flow formulations | `to_pmd` exports a case to it. Its explicit-neutral IVR formulation inspired the reference OPF ([formulation principles](opf.md#Formulation-principles)), and some verification targets are ported from it |
+| PP-OPF, Open-DSOPF | Three-phase distribution OPF implementations in Python, built on pandapower ([PP-OPF](https://arxiv.org/abs/2211.11032)) and on OpenDSS models ([Open-DSOPF](https://github.com/MingzhiZhang/Open-DSOPF)) | No data exchange today. Shared benchmark cases are what would let their results be compared with other formulations |
+| [Tellegen](https://tellegen.dev/) | Browser-based network visualization and power-flow studies | Opens a BMOPF JSON file by drag and drop; see [Visualizing a case](visualization.md) |
+| [MATPOWER](https://matpower.org/), [PowerModels.jl](https://github.com/lanl-ansi/PowerModels.jl), [PGLib-OPF](https://github.com/power-grid-lib/pglib-opf) | Balanced (positive-sequence) power flow and OPF, and the shared transmission benchmark library | No data exchange. Their common case format and benchmark library are the model for what BMOPF aims to provide for distribution |
+| GridLAB-D, Power Grid Model, PowerFactory, PSS®SINCAL, CYME, Synergi Electric | Simulation and engineering analysis | Possible data sources through supported exchange formats; reader coverage and conversion fidelity vary. See the [PowerIO reader overview](@ref powerio-readers) |
 
-## The benchmarking gap, and the opportunity
+## The transmission/distribution maturity gap
 
-The throughline above is a missing layer of **shared benchmark infrastructure**
-for distribution optimization: feeder conversion is lossy, assumptions are
-inconsistent, data models are incompatible, and reproducibility is limited, so
-published methods are difficult to compare fairly.
+```@raw html
+<!-- Fragment target of a section that was merged into this one. Keep it: it
+is a published anchor. -->
+<span id="The-benchmarking-gap,-and-the-opportunity"></span>
+```
 
-Transmission optimization matured rapidly once the community converged on common
-benchmark systems and data formats. Distribution likely needs the same shift.
-BMOPFTools is intended to help create the conditions for it — reusable benchmark
-feeders, common network representations, transparent model transformations, and
-cross-framework interoperability — so the broader distribution-optimization
-ecosystem can mature, without replacing the optimization frameworks at its core.
+Transmission optimization has shared conventions and benchmarks: the MATPOWER
+case format and PGLib-OPF let researchers compare algorithms on the same test
+systems with the same problem definitions. Distribution optimization has no
+equivalent. Tools that solve overlapping problems, such as Volt/VAr
+optimization, DER coordination and hosting-capacity analysis, each use their
+own data model, feeder representation and conversion pipeline, so reproducing
+a result or comparing two methods is hard.
 
-For the full argument — why the missing benchmarks mislead algorithmic
-research, why utilities are right to reject methods that work for "80% of the
-networks, 80% of the time", and the literature supporting that view — see
-[Why benchmarks matter: the 80% problem](benchmarking_gap.md).
+BMOPFTools works on that missing layer: reusable benchmark cases, one network
+representation, and model transformations that leave a record. The
+[Why benchmarks matter](benchmarking_gap.md) page sets out the argument and
+the literature behind it.
