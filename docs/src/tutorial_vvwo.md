@@ -1,156 +1,84 @@
 # PV volt-var / volt-watt droop inside the OPF
 
-!!! note "External dataset"
-    This tutorial uses CC BY-NC-SA data kept in BMOPFDraftData. Set
+This tutorial is for readers who model rooftop PV inverters with AS/NZS 4777.2
+[[6]](@ref refs-vvwo) volt-var and volt-watt droop and want the OPF, rather
+than an outer power-flow loop, to find the inverter set-points. Afterward you
+can attach droop curves to the `ibr` components of a case, solve them together
+with the four-wire network, and add hard voltage, neutral, and thermal limits
+on top of the droop.
+
+!!! note "External dataset, not executed"
+    The main study uses CC BY-NC-SA data kept in BMOPFDraftData. Set
     `ENV["BMOPF_RESTRICTED_DATA"] = "/path/to/BMOPFDraftData/test/data"`
-    before running it. The dataset retains its upstream license and is not
-    bundled with BMOPFTools. These dataset examples are shown as code and
-    are not executed by the package documentation build.
-
-For setup, see [Installation](installation.md); this study needs BMOPFTools,
-JuMP, Ipopt, and the external data noted above. For a bundled first solve, use
-[First case](first_case.md). The optional [smooth-droop technical note](relu_softplus_encoding.md)
-explains the solver's curve encoding and derivatives; it is not needed to follow
-the study below.
-
-A fleet of rooftop PV inverters is, whether we model it that way or not, a
-**distributed control system**. Each IBR is a self-interested local agent:
-it wants to export as much of its own active power as possible, and it reacts to
-**only one signal it can measure locally** — the voltage at its own terminals —
-through an AS/NZS 4777.2 [[6]](@ref refs-vvwo) Volt-var / Volt-watt droop curve.
-No IBR sees the others; they are coupled *only* through the grid, because one unit's export lifts
-the voltage that its neighbors then sense and respond to. "Everyone maximizes
-their own output, reacting to their own voltage" is therefore not a heuristic —
-it is a genuine distributed optimization problem.
-
-The remarkable result this tutorial is built around (Farivar–Chen–Low
-[[1]](@ref refs-vvwo); Zhou–Farivar–Low [[2]](@ref refs-vvwo)) is that for a
-**balanced** network this distributed problem is *equivalent to a centralized
-one*: the equilibrium the local controllers settle into is the optimum of a
-single, well-defined network-wide optimization. That equivalence is what makes
-local droop trustworthy — and it is also what an OPF lets us exploit and, where
-the equivalence breaks, replace.
-
-Most introductions to VV/VW droop instead present it as a **power-flow** feature:
-a simulator such as OpenDSS iterates an outer control loop until the IBR
-set-points and the network voltages agree. That is *incremental* control — the
-distributed algorithm run to convergence. This tutorial shows the other half of
-the picture: the very same droop can be written as **constraints inside an
-optimal power flow (OPF)** and solved *simultaneously* with the four-wire network
-equations — *non-incremental* control that lands directly on the equilibrium. Two
-things then become possible that a simulation-only tool cannot do:
-
-1. the IBR set-points and voltages are found in **one consistent solve**, with
-   no outer iteration to converge (or oscillate) — in the balanced case this is the
-   centralized optimum the distributed controllers are implicitly seeking; and
-2. you can add **hard limits** — a voltage ceiling, a neutral-rise cap, thermal
-   ratings, an export envelope — that *reshape the optimal dispatch*, in the
-   unbalanced four-wire regime where no local-droop equilibrium can guarantee them.
-
-The four-wire VVO framing follows Mhanna, Geth, Quiertant & Mancarella
-[[5]](@ref refs-vvwo). BMOPFTools encodes the piecewise-linear droop with that
-paper's **softplus** (smooth-ReLU) surrogate so that Ipopt differentiates it
-exactly — see [Optimal power flow](opf.md) for the encoding details.
+    before running it. The dataset keeps its upstream license and is not
+    bundled with BMOPFTools, so the docs build shows the study code without
+    running it and this page quotes no results from it. The appendix runs on
+    an inline feeder and is executed.
 
 !!! note "Prerequisites"
     A Julia session with BMOPFTools plus **JuMP** and **Ipopt**
-    (`using Pkg; Pkg.add(["JuMP", "Ipopt"])`), or `julia --project=docs` from a
-    clone of the repository. If the pipeline (parse → augment → solve) is new to
-    you, start with the [end-to-end tutorial](tutorial_end_to_end.md). One
-    naming note: this feeder ships as native BMOPF JSON with numbered terminals
-    `"1"`/`"2"`/`"3"`, whereas networks imported via `from_dss` use `"a"`/`"b"`/`"c"` —
-    see the [terminals primer](terminals_primer.md).
+    (`using Pkg; Pkg.add(["JuMP", "Ipopt"])`), or `julia --project=test` from a
+    clone of the repository. If the pipeline (parse → augment → solve) is new
+    to you, start with the [end-to-end tutorial](tutorial_end_to_end.md). The
+    study runs four Ipopt OPF solves on a 14-bus feeder, and the appendix three
+    on a two-bus feeder. This feeder ships as native BMOPF JSON with numbered
+    terminals `"1"`/`"2"`/`"3"`, whereas networks imported with `from_dss` use
+    `"a"`/`"b"`/`"c"`; see the [terminals primer](terminals_primer.md).
 
-The code blocks need the restricted dataset (see the note above) and are not
-run by the docs build; the voltages and dispatches quoted below were produced by
-running them. The complete, runnable script is
-[`examples/vvwo_tutorial.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/vvwo_tutorial.jl):
+The complete script is
+[`examples/vvwo_tutorial.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/vvwo_tutorial.jl).
+Run it from the repository root:
 
-```
+```bash
 julia --project=test examples/vvwo_tutorial.jl
 ```
 
 ## [PV inverters as distributed control](@id vvwo-distributed-control)
 
-Why does a fleet of *locally* controlled IBRs have anything to do with a
-*centralized* OPF? In this study PV is priced at zero while grid import is priced
-positively, so the optimizer pushes **every** IBR's active power toward its
-nameplate — each unit maximizes its *own* export — and the only things that hold
-it back are its **local** droop response and any **hard limit**. The droop reads a
-single local quantity, the IBR's own terminal voltage magnitude
-$U_{n,k} = |\Delta v_k|$: Volt-var sets reactive power $q = -f^{VV}(U)$ and
-Volt-watt caps active power $p \le f^{VW}(U)$ (see
-[Optimal power flow](opf.md) for the encoding). There is no peer-to-peer
-messaging and no central set-point.
+Each inverter's droop reads one local quantity, its own terminal voltage
+magnitude $U_{n,k} = |\Delta v_k|$: volt-var sets reactive power
+$q = -f^{VV}(U)$ and volt-watt caps active power $p \le f^{VW}(U)$. The
+inverters are coupled only through the network, because one unit's export
+raises the voltage its neighbors measure. A power-flow tool such as OpenDSS
+closes this loop by iterating the controls until set-points and voltages agree.
+BMOPFTools writes the droop as constraints of the OPF and solves them together
+with the four-wire network equations, so there is no outer loop. The smooth
+encoding of the piecewise-linear curves (softplus by default, one of four
+encodings) is explained in [One curve, four encodings](tutorial_droop_encodings.md)
+and derived in [Droop curve encodings](relu_softplus_encoding.md). The four-wire
+formulation follows Mhanna, Geth, Quiertant & Mancarella [[5]](@ref refs-vvwo).
 
-What turns $N$ selfish local controllers into one *problem* is the network:
-injections move voltages (to first order
-$\mathbf v \approx \mathbf R\,\mathbf p + \mathbf X\,\mathbf q + \text{const}$),
-so one IBR's export raises the voltage that another IBR then measures and reacts
-to. The fleet is a closed feedback loop — *control law → injections → voltages →
-control law* — and a power-flow simulator closes it by **iteration**, which is
-precisely a distributed (Jacobi / gradient-type) algorithm running over the IBRs.
-The deep result [[1]](@ref refs-vvwo), [[2]](@ref refs-vvwo) is that on a
-**balanced, radial** feeder this loop has a unique equilibrium, and that
-equilibrium is the **minimizer of a single convex network-wide objective** — the
-selfish local rules collectively descend one global potential function, so an OPF
-that encodes the droop can compute their fixed point **in one shot** instead of
-iterating to it.
-
-!!! details "The potential-game result in more detail"
-    Farivar, Chen & Low [[1]](@ref refs-vvwo) showed that on a balanced, radial
-    feeder under the linearized **LinDistFlow** model [[3]](@ref refs-vvwo), with
-    a monotone droop, the local-control dynamics has a **unique equilibrium**,
-    and that equilibrium is the minimizer of a single convex network-wide
-    objective. In other words the selfish local rules behave as one *potential
-    game*: there is a global potential function that every local controller is
-    implicitly, collectively descending, and its minimum is the fixed point they
-    converge to. Zhou, Farivar, Liu, Chen & Low [[2]](@ref refs-vvwo) generalized
-    this into **reverse engineering** (read off the global problem any given
-    local law is solving) and **forward engineering** (design the local law so
-    its equilibrium solves a *chosen* global problem). The practical upshot:
-    under those assumptions, "everyone maximizes their own output, reacting only
-    to their own voltage" provably lands at the optimum of a centralized
-    optimization — no coordinator required.
-    ([[4]](@ref refs-vvwo) surveys the broader distributed-optimization
-    landscape.)
-
-**Where the equivalence breaks — and the OPF takes over.** The guarantee rests on
-two assumptions that real LV feeders violate: the **balanced single-phase**
-LinDistFlow approximation, and a **monotone, reactive-only** droop. On an
-**unbalanced four-wire** network — explicit neutral, per-phase droop, and
-*active-power* curtailment that itself moves voltages through $\mathbf R$ — the
-clean "distributed equilibrium = centralized optimum" equivalence no longer holds,
-and a deadband droop cannot *guarantee* any particular voltage. That is exactly
-the regime BMOPFTools targets: it solves the centralized **nonlinear** four-wire
-OPF [[5]](@ref refs-vvwo) directly, so it returns the true co-optimum and can
-enforce hard limits the distributed law only approximates. The three scenarios
-below walk this arc — from no droop at all, to the distributed equilibrium, to
-the constrained centralized optimum.
+Farivar, Chen & Low [[1]](@ref refs-vvwo) and Zhou et al. [[2]](@ref refs-vvwo)
+showed that on a balanced radial feeder under the LinDistFlow model
+[[3]](@ref refs-vvwo), with a monotone droop, the local controllers reach a
+unique equilibrium that minimizes one convex network-wide objective. That
+result does not cover an unbalanced four-wire feeder with per-phase droop and
+active-power curtailment, which is the case studied here; [[4]](@ref refs-vvwo)
+surveys distributed optimization and control more broadly. In this study PV is
+priced at zero and grid import is priced positively, so the OPF pushes each
+unit toward its nameplate until the droop or a hard limit stops it.
 
 ## The setup
 
-We use the real `LV1_14bus` feeder (11 kV / 433 V, two single-phase customers on
-phases 1 and 2), stored externally as `BMOPFDraftData/test/data/LV/lv1_14bus.json`. To create
-the over-voltage that VV/VW exists to solve, we put a PV cluster at each customer
-connection and operate the feeder the way real LV networks are run at the edge of
-hosting capacity:
+The study uses the `LV1_14bus` feeder (11 kV / 433 V, two single-phase
+customers on phases 1 and 2), stored externally as
+`BMOPFDraftData/test/data/LV/lv1_14bus.json`. To create the overvoltage that
+volt-var and volt-watt control respond to, `base_net()` puts a PV cluster at
+each customer connection and operates the feeder near its hosting capacity:
 
-- the **feeder head is tapped to 1.05 pu** (utilities run the LV head high to
-  cover downstream voltage drop — which is precisely when midday PV export
-  over-voltages the far end);
-- the **service drops are modeled at 30 m** (the raw dataset ships ~6 m drops,
-  too short to develop a realistic rise); and
-- each PV cluster is **45 kVA**, free to run to nameplate (≈ eight
-  5.25 kVA rooftop inverters behind one pole-top).
+- the feeder head is tapped to 1.05 pu, as utilities do to cover downstream
+  voltage drop, which is when midday PV export raises the far end;
+- the two service drops are set to 30 m, longer than in the raw dataset, so
+  the export develops a voltage rise; and
+- each PV cluster is 45 kVA and free to run to nameplate (about eight 5.25 kVA
+  rooftop inverters behind one pole-top transformer).
 
-Because the loads — and therefore the PV — sit on different phases, the export is
-itself unbalanced, which is where four-wire modeling (explicit neutral, no Kron
-reduction) earns its keep. The objective minimizes **priced grid import**, so with
-PV priced at zero the OPF maximizes export until a constraint stops it.
-
-`base_net()` builds this network fresh for each scenario — parse the JSON, retap
-the head, lengthen the two service drops, and place the two PV clusters:
+The loads, and therefore the PV units, sit on different phases, so the export
+is unbalanced and the explicit neutral matters. The objective minimizes priced
+grid import, so with PV priced at zero the OPF maximizes export until a
+constraint stops it. `base_net()` builds the network fresh for each scenario:
+it parses the JSON, retaps the head, lengthens the two service drops, and
+places the two PV clusters:
 
 ```julia
 using BMOPFTools
@@ -185,11 +113,11 @@ function base_net()
 end
 ```
 
-A few helpers: the set of LV buses (the limits and the reported maximum must not
-touch the 11 kV source bus), the phase-to-neutral magnitude in pu, an
-[`AugmentationRecipe`](@ref) that disables every automatic bound pass (each
-scenario adds exactly the limits it wants), and a one-line reporter for a solved
-OPF:
+The helpers below collect the LV buses (limits and the reported maximum must
+not touch the 11 kV source bus), compute the phase-to-neutral magnitude in pu,
+build an [`AugmentationRecipe`](@ref) that disables every automatic bound pass
+(each scenario adds the limits it wants), and print a one-line report of a
+solved OPF:
 
 ```julia
 using Printf
@@ -226,16 +154,13 @@ end
 
 ## Three scenarios
 
-The three scenarios are the arc from the previous section made concrete: **A** is
-the fleet with *no droop modeled at all*, **B** is the distributed equilibrium
-*solved in one shot*, and **C** is the *constrained centralized optimum* that
-lives beyond the local-droop equivalence.
+Scenario A has no droop, B adds the droop to the constraints, and C adds hard
+network limits on top of the droop.
 
 ### A — unity power factor, no limits (no droop)
 
-PV runs at unity power factor and no network limits are imposed. There is no
-droop in this scenario — nothing reads the voltage the export creates — so each
-IBR simply runs to nameplate. This is the uncoordinated selfish maximum:
+PV runs at unity power factor and no network limits are imposed. Nothing reads
+the voltage the export creates, so each unit runs to its nameplate:
 
 ```julia
 netA = base_net()
@@ -246,17 +171,15 @@ augA, _ = augment_case(netA; recipe=manual_recipe())
 A = solve_and_report(augA)
 ```
 
-The worst phase-to-neutral voltage is **1.114 pu**, well over the 1.10 pu limit.
-A power-flow tool would report this over-voltage faithfully — and stop there.
+On this feeder the worst phase-to-neutral voltage exceeds the 1.10 pu limit. A
+power-flow tool reports this overvoltage; it has no way to change the dispatch.
 
 ### B — AS/NZS 4777.2 droop in the constraints (the distributed equilibrium)
 
-Now add the droop: attach a (blank) Volt-var / Volt-watt control profile to each
-IBR and let [`augment_case`](@ref) fill the blank curves from the AS/NZS 4777.2
-"Australia A" preset in the config. Encoding the droop *inside* the OPF lands
-directly on the fixed point that the local controllers would otherwise iterate
-to — and, in the balanced case, that fixed point is the centralized optimum of
-[[1]](@ref refs-vvwo), [[2]](@ref refs-vvwo), reached here with no outer loop:
+Now attach a blank volt-var / volt-watt control profile to each unit and let
+[`augment_case`](@ref) fill the curves from the AS/NZS 4777.2 "Australia A"
+preset in the configuration. The OPF solves the droop and the network in one
+step:
 
 ```julia
 function attach_droop!(net)
@@ -278,10 +201,9 @@ println("volt_watt : ", augB["control_profile"]["vvw"]["volt_watt"])
 B = solve_and_report(augB)
 ```
 
-The IBRs now **absorb reactive power** (Volt-var) and **curtail active
-power** (Volt-watt), pulling the voltage down — solved in *one shot* with the
-network, no outer iteration. To see *which segment* of the Aus A curves the
-equilibrium sits on, look at each IBR's own monitored voltage:
+Compared with A, the units absorb reactive power and export less active power,
+and the worst voltage falls. To see which segment of the curves each unit sits
+on, print its own monitored voltage and dispatch:
 
 ```julia
 resB = solve_opf(augB; optimizer=OPT, per_unit=true)
@@ -296,26 +218,17 @@ for id in sort(collect(keys(augB["ibr"])))
 end
 ```
 
-Both units sit on the **upper Volt-var absorption ramp**, which runs from 0 at
-240 V to −0.6 × s\_max at 258 V: at 254.0 V `pv_a` absorbs
-(254.0 − 240)/18 × 0.6 ≈ 0.47 of its 45 kVA rating ≈ 21 kvar, and at 252.0 V
-`pv_b` absorbs ≈ 0.40 × 45 ≈ 18 kvar — exactly the dispatched values. They also
-straddle the **253 V Volt-watt knee** (the cap ramps from 1.0 at 253 V down to
-0.2 at 260 V), which trims the fleet from 90 kW to 81 kW — a **10 % curtailment**
-(the softplus surrogate rounds the knee, so `pv_b`, sitting just below 253 V, is
-already slightly curtailed too).
+Compare each printed voltage with the curve breakpoints printed above:
+volt-var absorbs reactive power on the ramp from 240 V to 258 V, and volt-watt
+caps active power on the ramp from 253 V to 260 V. The droop is a deadband law
+with no voltage target, so nothing in B holds the voltage below a given
+limit; on an unbalanced four-wire feeder it can still end above 1.10 pu.
 
-Note the worst voltage still sits at **1.104 pu**: the 4777.2 curve is a deadband
-droop, not a hard guarantee, and this is an unbalanced four-wire feeder, so we are
-already outside the regime where the local-droop equilibrium would coincide with a
-constraint-respecting centralized optimum. That is exactly why the next step
-matters.
+### [C — hard limits enforced by the OPF](@id C-—-hard-limits-only-an-optimiser-can-enforce-(beyond-the-equivalence))
 
-### [C — hard limits only an optimizer can enforce (beyond the equivalence)](@id C-—-hard-limits-only-an-optimiser-can-enforce-(beyond-the-equivalence))
-
-Keep the droop, and add the constraints that the distributed law provably cannot
-guarantee here: a 1.10 pu phase-to-neutral ceiling, a neutral-to-ground cap, and
-(via the recipe's thermal pass) current ratings on the LV lines:
+Keep the droop and add the limits that the local law does not enforce: a
+1.10 pu phase-to-neutral ceiling, a cap on the neutral-to-ground voltage, and
+current ratings on the LV lines from the recipe's thermal pass:
 
 ```julia
 netC = attach_droop!(base_net())
@@ -328,13 +241,15 @@ augC, _ = augment_case(netC; config=cfg, recipe=manual_recipe(thermal=true))
 C = solve_and_report(augC)
 ```
 
-The OPF **co-optimizes the droop and the network limits**: the voltage is held at
-*exactly* 1.10 pu by curtailing a little more PV. This binding constraint —
-enforced directly as a hard limit here, rather than approached by trial-and-error
-setpoints or outer iteration in a fixed-setpoint simulation — is the whole point
-of an OPF.
+If B ends above the ceiling, C curtails more PV until the worst voltage sits
+at the ceiling, within the solver tolerance: the OPF enforces the limit as a
+constraint instead of tuning set-points by trial and error. If the droop
+alone already keeps the voltage below 1.10 pu, the limits are inactive and C
+returns B's dispatch. Compare the two rows in the next table to see which case
+your run is in; raising the head tap in `base_net()` pushes B above the ceiling
+and makes the limit bind.
 
-### Summary
+### Comparing the scenarios
 
 ```julia
 @printf("%-22s %10s %13s %15s %12s\n",
@@ -344,27 +259,20 @@ for (label, o) in (("A — unity PF", A), ("B — droop", B), ("C — droop + li
 end
 ```
 
-The droop (B) trades export for voltage support relative to the naive maximum
-(A); the hard limit (C) trades a little more to *guarantee* the ceiling. Each
-added binding constraint weakly increases the minimized objective (priced grid
-import); since this feeder is a net exporter, that shows up as **less export
-revenue** — the price of respecting the network physics and the operating
-envelope at once. Read through the lens of the previous section: A is the fleet
-with no droop, B is the distributed equilibrium computed directly, and C is the
-constrained centralized optimum — the dispatch a fleet of purely local
-controllers cannot reach on its own, because the balanced-network equivalence
-that would license it no longer holds on a four-wire feeder under active
-curtailment.
+Each added constraint can only raise the minimized objective (priced grid
+import) or leave it unchanged, provided Ipopt finds the global optimum of each
+scenario; it returns local optima, so check the table rather than assume it.
+On this net-exporting feeder a higher objective appears as less export.
 
 !!! note "What VV/VW control costs in this model"
-    There is **no explicit price on reactive support or on curtailment** here.
+    There is no explicit price on reactive support or on curtailment here.
     The only term in the objective is priced grid import; PV active power is
     priced at zero, and reactive power is not priced at all. So the economic cost
-    of the droop is entirely *implicit* — it shows up as **foregone export
-    revenue** (Volt-watt curtailment lowers the exported active power, and the
+    of the droop is entirely *implicit* — it shows up as foregone export
+    revenue (Volt-watt curtailment lowers the exported active power, and the
     reactive absorption of Volt-var consumes VA headroom that would otherwise
-    carry active export), which is exactly the objective increase from A→B→C in
-    the table. Note the native `cost` field prices **active power only**
+    carry active export). It appears as the objective increase from A to B to C
+    in the comparison table. The native `cost` field prices active power only
     (`cost[k]·P_k/1000`, a \$/h rate with `P_k` in W); there is no built-in reactive-power price or curtailment
     penalty. To model an *explicit* ancillary-service payment for reactive
     support — or a compensation for curtailed active power — extend the objective
@@ -374,27 +282,48 @@ curtailment.
 
 ## Appendix: the monitored voltage — quantity and aggregation
 
-The voltage a droop law reacts to has two independent degrees of freedom, both
-set through the curve's `voltage_reference` (one of the six
+The voltage a droop law reacts to has two independent choices, both set
+through the curve's `voltage_reference` (one of the six
 `voltage_reference_type` values; see [the OPF model](@ref IBRs)).
 
-**Quantity — what the magnitude is taken between.** `PN_*` uses phase-to-neutral
-$\lvert v_\varphi - v_n\rvert$ (the default), `PG_*` phase-to-ground
-$\lvert v_\varphi\rvert$, and `PP_*` phase-to-phase. The phase-to-ground vs
-phase-to-neutral choice matters because on a four-wire feeder the neutral is displaced from ground, so the two
-references make the IBRs see different voltages and dispatch differently.
+- **Quantity:** `PN_*` uses the phase-to-neutral magnitude
+  $\lvert v_\varphi - v_n\rvert$ (the default), `PG_*` the phase-to-ground
+  magnitude $\lvert v_\varphi\rvert$, and `PP_*` the phase-to-phase magnitude.
+  On a four-wire feeder the neutral is displaced from ground, so the
+  phase-to-ground and phase-to-neutral references make the units see different
+  voltages and dispatch differently.
+- **Aggregation:** a three-phase (`FOUR_LEG`) unit can respond to each phase's
+  own magnitude (the `_PER_PHASE` suffix, the default) or to the mean of the
+  three (the `_AVERAGED` suffix, like a single three-phase unit that regulates
+  on its average terminal voltage).
 
-**Aggregation — how phases combine.** A three-phase (`FOUR_LEG`) IBR can respond
-to **each phase's own** magnitude (the `_PER_PHASE` suffix, the default) or to the
-**mean** of the three (the `_AVERAGED` suffix, like a single three-phase unit that
-regulates on its average terminal voltage).
+To see both effects, use a deliberately unbalanced minimal feeder: a stiff
+source, one four-wire line, 8 kW on phase 1 and 2 kW on phase 3, and a
+3 × 10 kVA `FOUR_LEG` PV unit. The load-bus neutral is not grounded, so it
+rises under unbalance and phase-to-neutral differs from phase-to-ground. This
+block runs in the docs build, with the helpers from the setup above:
 
-To see both effects we use a deliberately unbalanced minimal feeder — a stiff
-source, one four-wire line, 8 kW on phase 1 and 2 kW on phase 3, and a 3 × 10 kVA
-`FOUR_LEG` PV — whose load-bus neutral is *not* grounded, so it lifts under
-unbalance and phase-to-neutral genuinely differs from phase-to-ground:
+```@setup vvwo
+using BMOPFTools, JuMP, Ipopt, Printf
+const OPT = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0,
+                                      "max_iter" => 500)
+const LV_LN_V = 230.0
+function vpn_pu(res, b, t)
+    ph = res["bus"][b]
+    (haskey(ph, t) && haskey(get(ph, "n", Dict()), "vr")) || return 0.0
+    n = ph["n"]
+    return abs((ph[t]["vr"] - n["vr"]) + im * (ph[t]["vi"] - n["vi"])) / LV_LN_V
+end
+manual_recipe(; thermal=false) = AugmentationRecipe(
+    apply_v_bounds=false, apply_vpn_bounds=false, apply_vpp_bounds=false,
+    apply_vneg_bounds=false, apply_thermal=thermal, apply_q_bounds=false,
+    apply_slack_generator=false, apply_ibr=false)
+cfg = deepcopy(BMOPFTools.load_config())
+cfg["augment"]["smart_ibr"]["enabled"] = true
+cfg["augment"]["smart_ibr"]["region"]  = "Aus_A"
+```
 
-```julia
+```@example vvwo
 function aside_net(vref)
     net = parse_bmopf("""
     {"bus":{
@@ -420,39 +349,45 @@ function aside_net(vref)
     return net
 end
 
+qs = Dict{String,Vector{Float64}}()
+vs = Dict{String,Vector{Float64}}()
 for vref in ("PN_PER_PHASE", "PN_AVERAGED", "PG_PER_PHASE")
     aug, _ = augment_case(aside_net(vref); config=cfg, recipe=manual_recipe())
     res = solve_opf(aug; optimizer=OPT, per_unit=true)
-    qs  = [res["ibr"]["pv"][ph]["qg"] / 1000 for ph in ("1", "2", "3")]
-    vs  = [vpn_pu(res, "lb", ph) for ph in ("1", "2", "3")]
+    @assert res["termination_status"] == "LOCALLY_SOLVED" # hide
+    qs[vref] = [res["ibr"]["pv"][ph]["qg"] / 1000 for ph in ("1", "2", "3")]
+    vs[vref] = [vpn_pu(res, "lb", ph) for ph in ("1", "2", "3")]
     @printf("%-13s V(φ-n) = [%.3f %.3f %.3f] pu   Q = [%+.2f %+.2f %+.2f] kvar   ΣQ = %+.2f\n",
-            vref, vs..., qs..., sum(qs))
+            vref, vs[vref]..., qs[vref]..., sum(qs[vref]))
 end
+const QTOL = 1e-3  # kvar; equal by construction under one averaged voltage, up to Ipopt tol  # hide
+spread(x) = maximum(x) - minimum(x) # hide
+@assert spread(qs["PN_AVERAGED"]) < QTOL                                    # hide
+@assert argmin(qs["PN_PER_PHASE"]) == 2 && argmax(qs["PN_PER_PHASE"]) == 1  # hide
+@assert spread(vs["PN_AVERAGED"]) > spread(vs["PN_PER_PHASE"])             # hide
+@assert spread(qs["PG_PER_PHASE"]) < spread(qs["PN_PER_PHASE"])            # hide
+@assert sum(qs["PG_PER_PHASE"]) < sum(qs["PN_PER_PHASE"])                  # hide
+nothing # hide
 ```
 
 Reading the three rows:
 
-- **`PN_PER_PHASE` vs `PN_AVERAGED` (aggregation).** With per-phase, each phase
-  reacts to its own voltage, so the high-voltage phase 2 absorbs most and the
-  heavily loaded phase 1 least. With averaged, every phase reacts to the common
-  mean, giving identical reactive injection on all three — and letting the
-  individual phase voltages spread further apart.
-- **`PN_PER_PHASE` vs `PG_PER_PHASE` (quantity).** The lifted neutral *widens*
-  the phase-to-neutral spread relative to the phase-to-ground one, so the
-  phase-to-neutral law concentrates its absorption on the neutral-shifted high
-  phase, while the phase-to-ground law — blind to the neutral — dispatches more
-  evenly across the phases (and, here, ends up absorbing slightly *more* in
-  total). Which law is "right" is a standards question; that they differ at all
-  is a four-wire phenomenon.
+- `PN_PER_PHASE` against `PN_AVERAGED` shows aggregation. Per phase, each
+  phase reacts to its own voltage, so the high-voltage phase 2 absorbs the
+  most and the heavily loaded phase 1 the least. Averaged, every phase reacts
+  to the common mean and gets the same reactive power, and the individual
+  phase voltages spread further apart.
+- `PN_PER_PHASE` against `PG_PER_PHASE` shows the quantity. The
+  phase-to-neutral law concentrates its absorption on the high phase, while
+  the phase-to-ground law, which does not see the neutral rise, spreads its
+  absorption more evenly across the phases and here absorbs slightly more in
+  total. Which law is appropriate is a question for the standard; that they
+  differ at all is a four-wire effect.
 
-This appendix is also a concrete face of the caveat from
-[PV inverters as distributed control](@ref vvwo-distributed-control): the
-laws give materially different dispatches *because the bus is unbalanced*. The
-balanced-network equivalence of [[1]](@ref refs-vvwo), [[2]](@ref refs-vvwo) is
-silent on which one is "optimal" — on a single-phase equivalent there is only one
-voltage and the distinction collapses. It is precisely the per-phase, four-wire
-detail that the centralized OPF resolves and a single-phase distributed analysis
-cannot.
+The laws give different dispatches because the bus is unbalanced. The
+balanced-network result of [[1]](@ref refs-vvwo) and [[2]](@ref refs-vvwo)
+does not distinguish them: in a single-phase equivalent there is only one
+voltage. The four-wire OPF resolves the per-phase detail.
 
 ## [References](@id refs-vvwo)
 
