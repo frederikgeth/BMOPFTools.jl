@@ -42,6 +42,60 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
         @test_throws ArgumentError _OPFEXT.breakpoints_to_triples([260.0, 253.0], [1.0, 0.2])
     end
 
+    # ─────────────────────────────────────────────────────────────────────────
+    # Encoding: hinges that share a knot are merged into one carrying the slope
+    # change. Expected triples are derived by hand from the breakpoints; the
+    # reference curve is plain clamped linear interpolation written here.
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "encoding — shared knots merge" begin
+        function clamped_interp(xs, ys, u)
+            u <= xs[1] && return ys[1]
+            u >= xs[end] && return ys[end]
+            i = findlast(x -> x <= u, xs)
+            return ys[i] + (ys[i+1] - ys[i]) * (u - xs[i]) / (xs[i+1] - xs[i])
+        end
+
+        # Volt-var without a deadband: slopes −0.44/20 and −0.60/18 meet at 240 V.
+        xs, ys = [220.0, 240.0, 258.0], [0.44, 0.0, -0.60]
+        s1, s2 = -0.44 / 20, -0.60 / 18
+        base, tr = _OPFEXT.breakpoints_to_triples(xs, ys)
+        @test base == 0.44
+        @test length(tr) == 3                       # not 4: one triple per knot
+        @test [x for (_, x) in tr] == xs
+        @test tr[1][1] ≈ s1        rtol=RTOL_IDENTITY
+        @test tr[2][1] ≈ s2 - s1   rtol=RTOL_IDENTITY
+        @test tr[3][1] ≈ -s2       rtol=RTOL_IDENTITY
+        for u in range(200.0, 270.0; length=141)
+            @test _OPFEXT.curve_value_exact(base, tr, u) ≈ clamped_interp(xs, ys, u) atol=RTOL_IDENTITY
+        end
+
+        # The merge leaves every smooth surrogate unchanged: compare with the
+        # unmerged two-terms-per-segment form, written out by hand.
+        unmerged = [(s1, 220.0), (-s1, 240.0), (s2, 240.0), (-s2, 258.0)]
+        for enc in (:softplus, :swish, :quadratic_spline), u in (225.0, 239.5, 240.0, 241.0, 255.0)
+            @test _OPFEXT.curve_value_smooth(base, tr, u, 0.5; encoding=enc) ≈
+                  _OPFEXT.curve_value_smooth(base, unmerged, u, 0.5; encoding=enc) atol=RTOL_IDENTITY
+        end
+
+        # Collinear neighbors: the slope change at the middle knot is exactly
+        # zero, so that hinge is dropped and the line is two hinges.
+        base, tr = _OPFEXT.breakpoints_to_triples([0.0, 1.0, 2.0], [0.0, 1.0, 2.0])
+        @test tr == [(1.0, 0.0), (-1.0, 2.0)]
+        @test _OPFEXT.curve_value_exact(base, tr, 1.5) == 1.5
+        @test _OPFEXT.curve_value_exact(base, tr, 3.0) == 2.0
+
+        # Boundary: a deadband separates the sloped segments, so nothing merges
+        # and the four knots keep one triple each.
+        base, tr = _OPFEXT.breakpoints_to_triples([207.0, 220.0, 240.0, 258.0],
+                                                  [0.44, 0.0, 0.0, -0.60])
+        @test [x for (_, x) in tr] == [207.0, 220.0, 240.0, 258.0]
+
+        # The public evaluator uses the same merged hinges.
+        for u in (215.0, 230.0, 249.0, 260.0)
+            @test BMOPFTools.piecewise_linear_value(u, xs, ys) ≈ clamped_interp(xs, ys, u) atol=RTOL_IDENTITY
+        end
+    end
+
     @testset "encoding — smooth → exact as ε → 0" begin
         base, tr = _OPFEXT.breakpoints_to_triples([207.0, 220.0, 240.0, 258.0],
                                                   [0.44, 0.0, 0.0, -0.60])
