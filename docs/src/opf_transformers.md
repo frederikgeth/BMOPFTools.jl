@@ -14,8 +14,10 @@ audit a result against another solver, or to extend the formulation.
 
 A transformer is modeled as an **ideal ratio** between coil voltages, a
 **series leakage impedance** carried by the winding currents, and a **no-load
-(core) admittance** across one winding. Everything is written as voltage and
-current equalities, which are **linear at a fixed tap**.
+(core) admittance** across one winding. The coupling and leakage rows are
+voltage and current equalities, linear at a fixed tap. The nameplate
+`s_rating` and the winding `i_max` limits add quadratic inequalities (see
+[Current ratings per subtype](#opf-transformer-current-ratings)).
 
 *Notation used throughout this section.*
 
@@ -116,9 +118,12 @@ the from-winding leakage of an OLTC scales with the winding turns ($\propto
 ($R' = r_\text{to} + r_\text{fr}/N_0^2$, $X' = x_\text{to} + x_\text{fr}/N_0^2$) and
 the drop is $v_\text{fr} - N v_\text{to} = -N\,(R'\,I_\text{to} \mp X'\,I_\text{to})$,
 matching OpenDSS's turns-scaled `Yprim`; at `tap = 1` it is identical to the
-fixed-tap stamping. (The `delta_wye`/`wye_delta` coupled delta-arm carries the same
-exact ``\texttt{tap}^2`` referral — the short-circuit impedance referred to the
-tapped side scales as ``\texttt{tap}^2``, the non-tapped side is held at nominal.) The
+fixed-tap stamping. The `delta_wye`/`wye_delta` coupled delta arm uses the same
+``\texttt{tap}^2`` referral: the short-circuit impedance referred to the tapped
+side scales as ``\texttt{tap}^2``, and the non-tapped side is held at nominal.
+Both referrals are compared with OpenDSS's turns-scaled `Yprim` across the
+schema's tap band (see
+[Circuit equations & external comparisons](verification/circuit_equations.md)). The
 solved tap is reported in the [result dictionary](results.md) as `tap`/`tap_ratio`
 with a `tap_binding` flag. See the
 [tap-optimization tutorial](@ref tap-optimisation).
@@ -133,7 +138,7 @@ $v_\text{fr} = N v_\text{to}$ (and, for `n_winding`, $V_1^r = V_{i+1}^r$ with
 $\sum_k N_k I_k = 0$) with no inversion and no singularity. This holds for *all*
 subtypes.
 (The separate `transformer_yprim`/`nwinding_yprim` **admittance export** is the
-one place that genuinely inverts $Z$. An ideal coupling has no admittance form,
+one place that inverts $Z$. An ideal coupling has no admittance form,
 so that export throws for leakage at or below its cutoff; use `ybus_augmented`
 for the bordered representation, or `shunt_only=true` to inspect the no-load
 part alone.)
@@ -196,7 +201,7 @@ $V^\text{nom}_\text{to}$ is the **per-leg** voltage (e.g. 120 V for a
 120-0-120 V unit), so $N = V^\text{nom}_\text{fr}/V^\text{nom}_\text{to} = 60$
 for a 7.2 kV / 120 V unit.
 
-The split-phase unit is a genuine 3-winding transformer whose two LV
+The split-phase unit is a 3-winding transformer whose two LV
 half-windings are tightly coupled on the shared core. Modeling each leg with an
 *independent* secondary impedance drop omits that mutual coupling and spreads the
 two legs apart under load. The OPF therefore imposes the OpenDSS-consistent 5×5
@@ -421,8 +426,11 @@ $j$ spanning from-phase pair $(p, q)$ and the matching to-phase pair:
 ```math
 \bigl(v_{b^\text{fr},t_p} - v_{b^\text{fr},t_q}\bigr)
 - n_{\text{eff},j}\bigl(v_{b^\text{to},t_p} - v_{b^\text{to},t_q}\bigr)
-= Z_1\,c^{x}_{x,\text{fr},j} - n_{\text{eff},j}\,Z_2\,c^{x}_{x,\text{to},j}
+= (Z_1 + Z_2)\,c^{x}_{x,\text{fr},j}
 ```
+
+The series impedance is the same tap-independent, source-referred
+$Z_1 + Z_2$ as for the single-phase regulator above.
 
 ```math
 n_{\text{eff},j}\,c^{r,x}_{x,\text{fr},j} + c^{r,x}_{x,\text{to},j} = 0

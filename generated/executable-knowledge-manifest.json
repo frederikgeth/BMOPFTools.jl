@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "2f1376c721e946dc46a3340a3e08ab1114ada08d70445c03db4ec3c89ca94d57",
+  "corpus_sha256": "54db160008be14193f2411b2ff1622d1dc4c059472aeca8d6a67cbc795872901",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -114,7 +114,7 @@
     },
     {
       "path": "docs/src/dev/opf_engine.md",
-      "sha256": "5d0c3b1e4d16f83d4afeacb62d055f42e2a781965615fb3604004f7fbabc0222"
+      "sha256": "67bd9bf4a5b43d8c1ad3692c1c48f5ec986f0cae4b94dc14e5521fc6a0b24558"
     },
     {
       "path": "docs/src/dev/versioning.md",
@@ -150,15 +150,15 @@
     },
     {
       "path": "docs/src/objectives.md",
-      "sha256": "6d05d0941f10f863ef4ddc4990afa47cfa672da1c51dfb0bfb1cbc0502844ed7"
+      "sha256": "aaac9d550c3f7094e965a00f3cf0008f49a21176d30cc06884c35032832e6da9"
     },
     {
       "path": "docs/src/opf.md",
-      "sha256": "81f0374c7ce4ecf0e4809504e91483a574b355262039b55e08c8c3aa5667a4da"
+      "sha256": "f63e24d1d2956a4fcbbdb21624819a1ccc528aa86ae3f2a5aaef4988ca9f027c"
     },
     {
       "path": "docs/src/opf_transformers.md",
-      "sha256": "913ea5f86ed8a81f5e0fa588c4736c49de67a81f24ca826a8e4207708704e7b3"
+      "sha256": "abd09d5123e96bff45d7eedcf8f874c1da2aacefda9fee027bdcfbbb40c80ea2"
     },
     {
       "path": "docs/src/relu_softplus_encoding.md",
@@ -178,7 +178,7 @@
     },
     {
       "path": "docs/src/solvers.md",
-      "sha256": "a6a1e08862aec5ce1bb3cdb62573b543bafeeff9a72e86aff165f43f5175f828"
+      "sha256": "d33c9456c15c6f4c028940afe2b0371f24c9d37ea1cf89ad42f257f1276e66c5"
     },
     {
       "path": "docs/src/spatial_diagnostics.md",
@@ -210,7 +210,7 @@
     },
     {
       "path": "docs/src/tutorial_custom_formulations.md",
-      "sha256": "8bffbef8678f4c3e2226b8c7e717bfaaf03f55c9a249cd093a4b8a98eeba9b6a"
+      "sha256": "d796642a4736ab0a24faf394d2113de6948da34468147034616010bf17c1f241"
     },
     {
       "path": "docs/src/tutorial_nameplate.md",
@@ -218,7 +218,7 @@
     },
     {
       "path": "docs/src/tutorial_objectives.md",
-      "sha256": "464c1b0afb5b0e553840a6392ff9e549a4692ef942ba197599ad8dbb467a0689"
+      "sha256": "c46050563f0bab0b0817f365bfeea416f55c3e1a45ce5d4c2b06c18657067f3f"
     },
     {
       "path": "docs/src/tutorial_simplify.md",
