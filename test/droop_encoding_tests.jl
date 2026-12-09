@@ -120,8 +120,28 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
         @test smoothing["softplus_mode"] == "user_defined"
         ctx = build_opf_model(net; kcl_guard=false)
         @test opf_research_provenance(ctx)["smoothing"]["droop_encoding"] == "softplus"
-        ctx = build_opf_model(net; softplus=:swish, kcl_guard=false)
+        ctx = build_opf_model(net; softplus=:swish, kcl_guard=false, optimizer=nothing)
         @test opf_research_provenance(ctx)["smoothing"]["droop_encoding"] == "swish"
+    end
+
+    @testset "Swish is refused up front without a native logistic" begin
+        # Ipopt lists its nonlinear operators, and `:logistic` is not among
+        # them: the build is refused, not left to fail in MOI's parser.
+        net = droop_net(; voltage=250.0, vw=false)
+        @test !(:logistic in JuMP.MOI.get(JuMP.Model(Ipopt.Optimizer),
+                                          JuMP.MOI.ListOfSupportedNonlinearOperators()))
+        for encoding_kw in ((droop_encoding=:swish,), (softplus=:swish,))
+            @test_throws ArgumentError solve_pf(net; encoding_kw...)
+            @test_throws ArgumentError solve_opf(net; encoding_kw...)
+            @test_throws ArgumentError build_opf_model(net; kcl_guard=false, encoding_kw...)
+        end
+        # With no optimizer attached the backend is unknown, so the build is
+        # allowed (the expression keeps its `logistic` node).
+        ctx = build_opf_model(net; droop_encoding=:swish, kcl_guard=false, optimizer=nothing)
+        @test opf_research_provenance(ctx)["smoothing"]["uses_native_logistic"]
+        # Curves without a smooth hinge are unaffected.
+        @test solve_opf(droop_net(; voltage=250.0, vw=false, vv=false);
+                        droop_encoding=:swish)["termination_status"] in SOLVED_STATUSES
     end
 
     @testset "Invalid encodings and overlapping bands are refused" begin
