@@ -37,6 +37,15 @@ Initial General release candidate. Registration has not yet been requested.
   `wire_data`, `line_geometry` and inline-impedance checks. An invalid spatial
   threshold makes the spatial pass `indeterminate` with reason
   `invalid_configuration`.
+- Augmentation thresholds: `add_generators` and `add_ibrs` take
+  `config=_DEFAULT_CONFIG`, and the `W.DER.OVERSUPPLY` / `W.IBR.OVERSUPPLY`
+  threshold is the new key `augment.placement.oversupply_ratio` (default 1.5,
+  unchanged). `FixRecipe`'s `low_impedance_threshold_ohm` and
+  `snap_transformer_z_min_pu` now default to the packaged
+  `domain_rules.z_line_min_ohm` and `domain_rules.xfmr_z_min_pu` (same values),
+  and stay overridable per recipe. The `fix_case` low-impedance conversion now
+  cites the absolute rule `W.DOM.LINE_LOW_IMPEDANCE` in its manifest entry
+  instead of the relative `W.INT.LOW_IMPEDANCE_LINE`.
 - Admittance cutoffs: `ybus_passive`, `ybus_augmented`, `ybus_linearized`,
   `transformer_yprim`, `nwinding_yprim`, `kron_reduce_buses`, `lift_solution`,
   `opti_kron_model`, `opti_kron_noload` and `extract_downstream_network` take

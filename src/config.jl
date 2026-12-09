@@ -457,3 +457,5 @@ _voltage_snap_cfg(cfg=_DEFAULT_CONFIG)  =
     get(get(cfg, "augment", Dict{String,Any}()), "voltage_snap", Dict{String,Any}())
 _smart_ibr_cfg(cfg=_DEFAULT_CONFIG) =
     get(get(cfg, "augment", Dict{String,Any}()), "smart_ibr", Dict{String,Any}())
+# Merged over the packaged defaults, so a partial config still finds every key.
+_placement_cfg(cfg=_DEFAULT_CONFIG) = _config_section(cfg, "augment", "placement")

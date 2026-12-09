@@ -44,13 +44,13 @@ idealization and grounding changes are opt-in approximations.
 | 1 | Largest connected component | `apply_largest_component` | `true` | Drops buses, lines, loads, generators, and shunts that have no path to a voltage source. |
 | 2 | Simplify network | `apply_simplify_network` | `true` | Merges consecutive same-linecode series lines; removes dangling stub lines (wraps [`simplify_network`](@ref)). |
 | 3 | Remove zero loads | `apply_remove_zero_loads` | `true` | Deletes loads with `p_nom = q_nom = 0` on all phases, which are electrically inert. |
-| 4 | Low-impedance lines → switches | `apply_low_impedance_to_switch` | `false` | Idealizes lines below 10⁻⁴ Ω as switches. Retains current ratings; skips shunted lines and unsupported extra branch limits. Small finite impedance is still an approximation to zero. |
+| 4 | Low-impedance lines → switches | `apply_low_impedance_to_switch` | `false` | Idealizes lines below `low_impedance_threshold_ohm` (default `domain_rules.z_line_min_ohm` = 10⁻⁴ Ω, the threshold of `W.DOM.LINE_LOW_IMPEDANCE`) as switches. Retains current ratings; skips shunted lines and unsupported extra branch limits. Small finite impedance is still an approximation to zero. |
 | 5 | Source bus bounds | `apply_source_bus_bounds` | `true` | Removes satisfied `v_*`, `vpn_*`, and `vpp_*` magnitude bounds only when the required terminal voltages are explicitly fixed. Retains inconsistent, unknown, sequence and angle bounds; preserves `va_nom`. |
 | 6 | Adjacent current bounds | `apply_adjacent_current_bounds` | `false` | Infers `i_max` for lines/switches that lack it from directly adjacent elements (one hop). Transformers contribute `s_rating / (√3 × V_ref)`; lines and switches propagate their own `i_max`. Takes the minimum over all adjacent bounds. |
 | 7 | Perfect grounding | `apply_perfect_grounding` | `false` | Promotes grounding shunts whose `1/\|Y₁₁\| < threshold` (default 0.1 Ω) to `perfectly_grounded_terminals` and removes the shunt. **Changes OPF physics** (forces `V_n = 0`). |
 | 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
-| 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default 0.1 % on the rating base). |
+| 10 | Snap placeholder transformer leakage | `apply_snap_transformer_impedance` | `false` | Zeroes a two-winding transformer's tiny non-zero series impedance (`\|Z\| < snap_transformer_z_min_pu`, default `domain_rules.xfmr_z_min_pu` = 0.1 % on the rating base). |
 | 11 | Generator apparent-power rating | `apply_generator_s_max` | `false` | Writes `s_max` for generators with a phase that has no reactive-power bound; see below. Can remove dispatches that were feasible. Also available alone as [`bound_generator_reactive_power`](@ref). |
 
 **Pass 8 — earthed ideal conductors.** An ideal conductor is a closed switch
@@ -497,7 +497,9 @@ Placement is controlled by a [`GeneratorRecipe`](@ref):
 Every generator field written is recorded as a `TransformEntry` with rule
 `DER_PLACEMENT/<strategy>` and confidence `:synthetic` (a design choice, not a
 standard), and the run emits `I.DER.PLACED` / `W.DER.NO_CANDIDATES` /
-`W.DER.OVERSUPPLY` findings into the manifest's `findings_after`.
+`W.DER.OVERSUPPLY` findings into the manifest's `findings_after`. The
+oversupply warning threshold is `augment.placement.oversupply_ratio` in the
+`config` keyword (see the [configuration reference](@ref config-reference)).
 
 ```@docs
 add_generators
@@ -542,7 +544,8 @@ IBR-specific additions:
 Every field written is recorded as a `:synthetic` `TransformEntry` with rule
 `IBR_PLACEMENT/<strategy>`, and the run emits
 `I.IBR.PLACED` / `W.IBR.NO_CANDIDATES` / `W.IBR.OVERSUPPLY` findings into the
-manifest's `findings_after`.
+manifest's `findings_after`; the oversupply threshold is
+`augment.placement.oversupply_ratio`, as for DERs.
 
 !!! tip "Sizing in absolute kVA, and placing at zero-load buses"
     A `:fraction_of_local_load` size is zero at a bus without load, and

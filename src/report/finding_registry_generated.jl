@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "ca2c5d06c2c61505213d79a9cf085169cf8e14ed8f9052936433ffad066419ff"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "615830ec6b98a50654030c8c5536f113f94128ef234b8abfab6dd6afa28046fc"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2736,7 +2736,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="DER",
         catalogue_section="DER",
         section_title="distributed-energy-resource augmentation",
-        meaning="Added DER active-power capacity exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+        meaning="Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
@@ -2763,7 +2763,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="IBR",
         catalogue_section="IBR",
         section_title="inverter-based-resource augmentation",
-        meaning="Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+        meaning="Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

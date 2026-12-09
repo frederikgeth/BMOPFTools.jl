@@ -3,7 +3,7 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "ca2c5d06c2c61505213d79a9cf085169cf8e14ed8f9052936433ffad066419ff"
+    "sha256": "615830ec6b98a50654030c8c5536f113f94128ef234b8abfab6dd6afa28046fc"
   },
   "finding_count": 429,
   "findings": [
@@ -3068,7 +3068,7 @@
       "namespace": "DER",
       "catalogue_section": "DER",
       "section_title": "distributed-energy-resource augmentation",
-      "meaning": "Added DER active-power capacity exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3098,7 +3098,7 @@
       "namespace": "IBR",
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
-      "meaning": "Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },

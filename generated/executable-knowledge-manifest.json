@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "4acc02e9dd08837bbd7103e97c4bf28e94c51c97054665a9352a3d34eccacf06",
+  "corpus_sha256": "754276cc6fbd9ccc085c6bbd5969c9c93b7a3c48729cf3607239625a292f664d",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -74,7 +74,7 @@
     },
     {
       "path": "config/default.toml",
-      "sha256": "518025fff1be2c9876cce958c53de19c24b4385c53f40cd06aa35f589f5c7b57"
+      "sha256": "28529dd96a6f68180dc6ed7db6dabe2dff9f7f482136acd2b10f8542e639671a"
     },
     {
       "path": "docs/src/analysis.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "ca2c5d06c2c61505213d79a9cf085169cf8e14ed8f9052936433ffad066419ff"
+      "sha256": "615830ec6b98a50654030c8c5536f113f94128ef234b8abfab6dd6afa28046fc"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "f117382b77b99470f6946f139233ea14b3fd6528d03ec52000af0ce9a2da9b8d"
+      "sha256": "aa25340bd50f74176acaab6f57f39f47a549fc0166e9ad1270bfe3a2733fe387"
     },
     {
       "path": "knowledge/executable.toml",
@@ -566,15 +566,15 @@
     },
     {
       "path": "src/augmentation/der_placement.jl",
-      "sha256": "4e70b71a6b9f6edf5998f0d59b17bbd5cdb237b4e2042a1b14360ab2a75f135d"
+      "sha256": "f705acaf8a6214fb88e23eaa24de180fce803736356997704f5141786690c6c0"
     },
     {
       "path": "src/augmentation/fix.jl",
-      "sha256": "344ffee7a16d161378abcf3866cfdce057940ad66e98e0f8f1e9b13ef8debdf7"
+      "sha256": "bae827832545d0850f2374c0d62bf936670542b50d0f3bf3e797976c471ce068"
     },
     {
       "path": "src/augmentation/ibr_placement.jl",
-      "sha256": "863c88e8c52237b5f764d617eadb6412d3a93700b59cb4970f65694c48b8f89f"
+      "sha256": "fbd1133e2b439fc14eb79dab53a56ab96d26d94e8730439f8b56fa4920f1da89"
     },
     {
       "path": "src/augmentation/manifest.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "ff300bfa13f119802f6e729e828566afd5a3ba9f474f617fbf7b76af4aadf3a4"
+      "sha256": "408d035d1952a915494a8b4400759480ef59f1f5dfe8320e48bb9fac8eb7d06b"
     },
     {
       "path": "src/report/formatting.jl",
