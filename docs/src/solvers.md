@@ -331,7 +331,8 @@ result = solve_opf(net; optimizer = exa_optimizer)
 ```
 
 The optional engine test exercises a nonlinear constant-power IVR-EN case
-through this path at ExaModels 0.12.0 and NLPModelsIpopt 0.11.3, checking the
+through this path, with ExaModels 0.12 and NLPModelsIpopt 0.11 (the compat
+bounds in `test/examodels/Project.toml`). It checks the
 termination status and a known bus-voltage solution. It also exercises the
 staged `build_opf_model` path. This is a focused compatibility check, not a
 claim that every BMOPFTools device, control curve, or ExaModels backend has
@@ -351,43 +352,48 @@ power/current/impedance models and other features that leave the generated
 JuMP model affine or quadratic. Voltage-dependent exponential laws should
 remain on Ipopt or MadNLP unless you have separately verified that your exact
 formulation is supported by your Gurobi version. Smooth piecewise-linear
-control curves (IBR Volt-var / Volt-watt) *are* supported, but only under the
-encoding described next.
+control curves (IBR Volt-var and Volt-watt) need the encoding described next,
+and an engine solve with a control profile on Gurobi has not been tested.
 
-!!! warning "Volt-var / Volt-watt on Gurobi requires `softplus=:swish`"
-    The engine smooths each control-curve kink with a smooth-ReLU surrogate,
-    and Gurobi's nonlinear interface accepts only a fixed opcode set. Of the
-    three available encodings, exactly one lands inside it:
+!!! warning "Volt-var and Volt-watt on Gurobi need `droop_encoding = :swish`"
+    The engine smooths each control-curve kink with a hinge surrogate, and
+    Gurobi's nonlinear interface accepts only a fixed set of operators. The
+    `droop_encoding` keyword selects the surrogate (`:softplus`, the default,
+    `:swish`, `:quadratic_spline` or `:convex_hull`), and `softplus` selects
+    how the softplus surrogate is emitted. `test/gurobi_engine_tests.jl`
+    checks the three smooth forms on a one-variable model:
 
-    | `softplus` | Emits | On Gurobi |
+    | Selection | Emits | On Gurobi |
     |:--|:--|:--|
-    | `:user_defined` (default) | `MOI.UserDefinedFunction` | rejected — `MOI.UnsupportedAttribute` |
-    | `:builtin` | `log1p(exp(⋅))` | rejected — `:log1p` is not a Gurobi opcode |
-    | `:swish` | `z · logistic(z / ε)` | accepted — maps to `GRB_OPCODE_LOGISTIC` |
+    | default (`softplus = :user_defined`) | `MOI.UserDefinedFunction` | rejected: `MOI.UnsupportedAttribute` |
+    | `softplus = :builtin` | `log1p(exp(⋅))` | rejected: `:log1p` is not a Gurobi operator |
+    | `droop_encoding = :swish` | `z · logistic(z / ε)` | accepted: maps to `GRB_OPCODE_LOGISTIC` |
 
-    So a case carrying a Volt-var or Volt-watt profile must select the
-    encoding explicitly, or the solve fails at `optimize!`:
+    That test builds the operator alone; it does not solve a network with a
+    control profile. A case with a Volt-var or Volt-watt profile must select
+    the encoding explicitly, or the solve fails at `optimize!`:
 
     ```julia
     result = solve_opf(net;
         optimizer = Gurobi.Optimizer,
-        softplus = :swish,
+        droop_encoding = :swish,
         solver_options = ["NonConvex" => 2, "OutputFlag" => 0],
     )
     ```
 
-    Gurobi's nonlinear support needs **Gurobi 12.0 or newer**; older libraries
-    expose no nonlinear opcodes at all. Swish is a genuinely different
-    surrogate, not a re-implementation of softplus — it is non-monotone and
-    non-convex near each hinge, so validate the resulting droop curve against
-    the exact characteristic. See
-    [ReLU/softplus encoding](relu_softplus_encoding.md) for the error analysis.
+    `softplus = :swish` is accepted as the older spelling of the same choice.
+    Gurobi's nonlinear operators need Gurobi 12.0 or newer. Swish is a
+    different surrogate from softplus: it is not monotone or convex near each
+    hinge, so check the resulting droop curve against the piecewise-linear
+    characteristic. See [Droop curve encodings](relu_softplus_encoding.md) for
+    the error analysis. `:quadratic_spline` emits `ifelse` nodes, and whether
+    Gurobi accepts them has not been tested.
 
-    Cases with no control profile are unaffected: `softplus` only matters once
-    a curve is actually smoothed. `droop_encoding = :convex_hull` emits no
-    nonlinear operator at all (linear rows in the monitored voltage), so it
-    runs on Gurobi as a nonconvex QCQP without the logistic opcode; it relaxes
-    the laws rather than enforcing them.
+    Cases with no control profile are unaffected: the encoding matters only
+    once a curve is smoothed. `droop_encoding = :convex_hull` emits no
+    nonlinear operator (linear rows in the monitored voltage), so it runs on
+    Gurobi as a nonconvex QCQP; it relaxes the control laws rather than
+    enforcing them.
 
 The engine's quadratic OPF constraints are generally nonconvex. Set Gurobi's
 `NonConvex` parameter explicitly:
@@ -502,19 +508,24 @@ Two facts make this matter in practice:
   `s_base = 1 MVA`, a residual of `1e-4` in a power row is **100 W**, and in a
   KCL row on a 230 V bus (`I_base ≈ 4.3 kA`) it is about **0.4 A**.
 
-In per unit, [`solve_pf`](@ref) therefore sets `constr_viol_tol = 1e-8` by
-default: `1e-8` equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base. On
-the OpenDSS comparison decks it changes no iteration count, and a load as
-little as 1 W beyond voltage collapse is reported `LOCALLY_INFEASIBLE` instead
-of solved with that power missing (issue #561). A `"constr_viol_tol"` in
+With Ipopt in per unit, [`solve_pf`](@ref) therefore sets
+`constr_viol_tol = 1e-8` by default: `1e-8` equals Ipopt's default `tol` and is
+0.01 W at a 1 MVA base. The measurement behind this choice is recorded with
+the constant `_PF_PER_UNIT_CONSTR_VIOL_TOL` in `ext/BMOPFOpfExt/pf.jl`: on the
+OpenDSS comparison decks it changed no iteration count, and a load as little
+as 1 W beyond voltage collapse was reported `LOCALLY_INFEASIBLE` instead of
+solved with that power missing (issue #561). A `"constr_viol_tol"` in
 `solver_options` overrides the default, and SI solves keep Ipopt's `1e-4`,
-which is then in watts and amperes. The default is in per-unit coordinates,
-so its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
-1 GVA, where a load 5 W beyond collapse is still reported `LOCALLY_SOLVED`.
-It narrows the gap; it is not a physical-residual check, which issue #561
-still tracks. [`solve_opf`](@ref) and
-[`solve_feasibility_opf`](@ref) keep Ipopt's default in per unit: an OPF with
-every decision pinned is square too, and the same residual applies to it.
+which is then in watts and amperes. The setting is Ipopt-specific: with any
+other optimizer, including the ExaModels path, `solve_pf` warns and leaves the
+solver's own tolerance in place. The default is in per-unit coordinates, so
+its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
+1 GVA. It narrows the gap; it is not a physical-residual check, which issue
+#561 still tracks. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
+keep Ipopt's default in per unit: an OPF with every decision pinned is square
+too, and the same residual applies to it. (`solve_feasibility_opf` does
+switch off Ipopt's early "acceptable" termination; with another optimizer it
+warns instead.)
 
 For most studies 100 W is negligible. It is not negligible when the result is
 compared against a reference power-flow solver, when small quantities are of

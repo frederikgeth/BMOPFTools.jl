@@ -343,7 +343,7 @@ runnable: every snapshot is built into the same `model` with
 for every snapshot and solves the shared model once; and each `ctx` extracts
 its own SI result afterwards. Real storage studies replace the one budget
 constraint with a state-of-charge recursion; the
-[OPF reference](@ref staged-api) shows that pattern.
+[staged API](@ref staged-api) shows that pattern.
 
 ## 6. Hook hygiene
 
@@ -380,7 +380,7 @@ public API.
 !!! tip "Where to go next"
     The [OPF reference](opf.md) documents the full `ctx` surface, the
     `solution_hook!` contract, and the state-of-charge staged pattern;
-    [beyond OPF](opf.md#beyond-opf) sketches estimation-type problems on the
+    [beyond OPF](@ref beyond-opf) sketches estimation-type problems on the
     same seam. The [load-models tutorial](tutorial_load_models.md) explains
     why the CVR result of §2 hinges on the load model, and the
     [tap tutorial](tutorial_tap.md) covers the free-tap mechanics it used.

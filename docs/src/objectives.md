@@ -70,7 +70,7 @@ Anything not on this list you can build yourself from
 [`opf_reduce_norm`](@ref) and [`smooth_norm`](@ref), wrapped in an
 [`OpfObjectiveTerm`](@ref).
 
-### Voltage unbalance or current unbalance?
+### [Voltage unbalance and current unbalance](@id Voltage-unbalance-or-current-unbalance?)
 
 They are different objectives and they do not have the same optimum.
 
@@ -102,7 +102,7 @@ against a conductor rating.
 A rough rule: if you are answering to a limit, penalize voltage; if you are
 answering to a thermal or loss question, penalize current.
 
-## Weights carry units — and that is deliberate
+## [Weights carry units](@id Weights-carry-units-—-and-that-is-deliberate)
 
 A weight is declared **per physical unit**: per W for losses, per V² for a
 squared voltage penalty, per V for a magnitude one. Term expressions are
@@ -135,7 +135,7 @@ units and purpose, so what you combined is recoverable afterwards from
 [`opf_research_hashes`](@ref). A weighted objective whose weights are not
 recorded is not a reproducible experiment.
 
-## Which norm?
+## [Choosing the norm](@id Which-norm?)
 
 Every penalty on a complex quantity has to reduce a phasor to a scalar. The
 three reductions give **different answers**, and choosing between them is a
@@ -161,7 +161,7 @@ modeling decision:
     [`smooth_norm`](@ref) rather than summing absolute values of real and
     imaginary parts.
 
-## Losses are not cost, and cost is not losses
+## [Losses and cost are different objectives](@id Losses-are-not-cost,-and-cost-is-not-losses)
 
 With heterogeneous generation prices these two objectives actively disagree.
 Least-loss dispatch will happily source from an expensive nearby unit rather
@@ -170,7 +170,7 @@ the network to reach a cheap generator and pay for it in `I²R`. Combining them
 is a deliberate act with a weight that states your exchange rate — not a
 formality.
 
-## What needs a square root, and what does not
+## [Terms that need a square root](@id What-needs-a-square-root,-and-what-does-not)
 
 A recurring mistake is reaching for a magnitude when a squared quantity would
 do. Squared quantities avoid square-root evaluation and are smooth at zero.
@@ -198,7 +198,7 @@ guarantees good NLP conditioning.
     quantities. The [formulation helper guide](@ref opf-formulation-helpers)
     distinguishes these roles.
 
-## [Sizing ε — two regimes with opposite guidance](@id Sizing-ε)
+## [Sizing ε in two regimes](@id Sizing-ε)
 
 [`smooth_norm`](@ref) approximates `‖·‖₂` by `√(x² + y² + ε²) − ε`, which
 underestimates the exact norm by at most `ε` and is C^∞ everywhere including the
@@ -253,8 +253,8 @@ on a 230 V base.
 **Regime 2 — the norm is a coefficient** in a term whose optimum is *away* from
 zero, such as a conduction loss `a·|I|`. The solver never enters the smoothed
 region, ε is invisible to conditioning, and it can be as small as your accuracy
-target wants. Upstream measurements in that regime report iteration counts
-identical from ε_rel = 1e-2 down to 1e-18.
+target wants. How the iteration count depends on ε in this regime has not
+been measured in this repository.
 
 !!! warning "Do not carry an ε policy across that boundary"
     Anchoring ε just under the solver tolerance is correct in regime 2 and
@@ -268,7 +268,7 @@ identical from ε_rel = 1e-2 down to 1e-18.
     term, so ε *does* move the answer. Treat it as part of the model there, and
     report it alongside λ.
 
-## Why not an exact cone?
+## [Smoothed norm instead of a second-order cone](@id Why-not-an-exact-cone?)
 
 The textbook exact form of a minimized magnitude is the epigraph
 `min t s.t. x² + y² ≤ t²`. It is not used here, and the reason is measured
@@ -343,9 +343,10 @@ not, so its absolute magnitude differs between modes by `v_base²` — about
 tolerance, so at the default setting the same bound is satisfied to roughly
 `2×10⁻³` relative in per-unit and `1×10⁻⁷` relative in SI.
 
-This is solver tolerance, not a scaling defect: tightening `constr_viol_tol`
-drives the per-unit overshoot monotonically to zero (measured `2.2×10⁻³` at the
-default, `2.0×10⁻⁵` at `1e-10`, `2.2×10⁻⁷` at `1e-12`). If you need a
+The gap comes from the solver tolerance, and tightening `constr_viol_tol`
+closes it: `test/objective_tests.jl` records the per-unit overshoot falling
+from about `2×10⁻³` at the default to `2×10⁻⁵` at `1e-10` and `2×10⁻⁷` at
+`1e-12`, and asserts that it is below `1e-4` relative at `1e-10`. If you need a
 dimensionless bound honored to tight relative precision in per-unit, tighten
 `constr_viol_tol` rather than padding the bound.
 
@@ -405,9 +406,10 @@ reference. Always a bug. Use [`smooth_norm`](@ref).
 
 The engine's physics agrees between `per_unit=true` and `per_unit=false` to
 ~1e-8 on voltages. But losses, `|V₂|` and VUF are all **small differences of
-large numbers** — a 61 W loss out of 7.5 kW of terminal power, a 0.6 V `V₂` out
-of 230 V phase voltages — so that agreement is amplified by two to three orders
-in any of them. This is inherent to the quantity, not a defect. Writing a `1e-8`
+large numbers**, such as a loss of tens of watts out of kilowatts of terminal
+power, or a `V₂` of under a volt out of 230 V phase voltages, so the relative
+disagreement grows by the same ratio in any of them. This follows from the
+quantity, not from the engine. Writing a `1e-8`
 tolerance against one of these asserts something arithmetic cannot deliver.
 
 ### `smooth_norm` is not exactly zero at zero, and its bound is not exact in Float64
@@ -425,8 +427,9 @@ Two floating-point consequences worth knowing before you assert on them:
 ### Two objectives that sound alike and are not
 
 - **Cost and losses.** With heterogeneous prices these actively disagree — see
-  above, and the [tutorial](@ref tutorial-objectives) where least-loss dispatch
-  costs 28% more and least-cost dispatch loses 3.6× more.
+  above, and the [tutorial](@ref tutorial-objectives), where least-loss
+  dispatch costs more and least-cost dispatch loses more; the tutorial prints
+  both ratios.
 - **Voltage unbalance and current unbalance.** Minimizing neutral current can
   make `|V₂|` *worse than doing nothing about unbalance at all*. If someone says
   "we minimize unbalance", ask which one.
