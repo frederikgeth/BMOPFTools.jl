@@ -39,7 +39,7 @@ Law and coefficients
 - Per-sub-load vectors (of triples, exponents or `v_ref`) require explicit
   `load_ids`, since loads with another sub-load count could not use them.
 - The constant laws take no coefficients. Nothing is defaulted.
-- `preset = "bokhari2014_residential_c"` (see [`load_law_presets`](@ref)) uses a
+- `preset = "bokhari2014_class_residential_c"` (see [`load_law_presets`](@ref)) uses a
   ZIP law transcribed from the literature instead of `law`/`alpha`/`beta`; the
   manifest records the source, table, page and printed values.
 
@@ -138,19 +138,29 @@ function _preset_table()
             source = src["citation"], doi = src["doi"], region = src["region"],
             table = p["table"], page = p["page"], printed_name = p["printed_name"],
             season = get(p, "season", nothing), v0_V = p["v0_V"],
-            fit_range_V = Tuple(Float64.(src["fit_range_V"])),
+            fit_family = p["fit_family"], fit_basis = p["fit_basis"],
+            fit_min_V = get(p, "fit_min_V", nothing), fit_max_V = get(p, "fit_max_V", nothing),
             v_cut_V = get(p, "v_cut_V", nothing), p0_W = get(p, "p0_W", nothing),
             q0_var = get(p, "q0_var", nothing))
     end
     _PRESETS[] = table
 end
 
+_preset_range_text(pr) = pr.fit_min_V === nothing && pr.fit_max_V === nothing ?
+    "fitted range not stated" :
+    "fitted over $(something(pr.fit_min_V, "?"))–$(something(pr.fit_max_V, "?")) V"
+
 """
     load_law_presets() -> Vector{String}
 
 Names of the literature ZIP presets available to [`load_law_preset`](@ref) and
-`LoadLawEdit(preset = ...)`, sorted. Each name starts with its source
-(currently `bokhari2014_`: 13 customer classes and 29 devices).
+`LoadLawEdit(preset = ...)`, sorted. Each name starts with its source and fit
+family. From Bokhari et al. (2014) there are three families:
+`bokhari2014_class_*` (13 customer classes, Table VI), `bokhari2014_device_*`
+(29 devices fitted with their actual cut-off voltage, Table VII second half;
+the fits the classes are built from) and `bokhari2014_cvr_*` (the same 29
+devices fitted with a 100 V cut-off, Table VII first half; the fits the paper
+uses for CVR assessment).
 """
 load_law_presets() = sort!(collect(keys(_preset_table())))
 
@@ -164,30 +174,35 @@ A ZIP load law transcribed from the literature, with its provenance. Fields:
   reference voltage; `alpha_published`, `beta_published` are the values as
   printed (two decimals, summing to 1 only within rounding);
 - `source`, `doi`, `table`, `page`, `printed_name` — where the values come from;
-- `region`, `season`, `v0_V` (the test's nominal voltage), `fit_range_V` (the
-  voltage range the fit was made over), and for devices `v_cut_V`, `p0_W`,
-  `q0_var` (the tested unit's cut-off voltage and nominal powers);
+- `region`, `season`, `v0_V` (the test's nominal voltage), and for devices
+  `v_cut_V`, `p0_W`, `q0_var` (the cut-off voltage of the fit and the tested
+  unit's nominal powers);
+- `fit_family` (`"cutoff_100V"`, `"actual_cutoff"` or `"class_aggregation"`),
+  `fit_basis` (what the paper says about the fit) and `fit_min_V`/`fit_max_V`,
+  each `nothing` where the paper does not establish it;
 - `kind` — `"customer_class"` or `"device"`; `description`.
 
-A ZIP fit is valid only over the voltages it was fitted to. The Bokhari et
-al. (2014) fits used measurements between 100 V and 130 V on 120 V equipment,
-about 0.83–1.08 per unit, and their large, opposite-signed reactive
-coefficients extrapolate poorly outside that range. They were measured on US
+A ZIP fit is valid only over the voltages it was fitted to. The 100 V-cut-off
+device fits used the data between 100 V and 130 V on 120 V equipment, about
+0.83–1.08 per unit; for the actual-cut-off fits and the class aggregates the
+paper states no upper end. Their large, opposite-signed reactive coefficients
+extrapolate poorly outside the fitted data. They were measured on US
 120 V / 60 Hz appliances; applying them to other supply systems treats the
 per-unit response as transferable, which is a study assumption.
 
 # Example
 ```julia
-p = load_law_preset("bokhari2014_residential_c")
-p.alpha, p.table, p.page
-LoadLawEdit(preset = "bokhari2014_residential_c", reference = :connection_nominal)
+p = load_law_preset("bokhari2014_class_residential_c")
+p.alpha, p.table, p.page, p.fit_family
+LoadLawEdit(preset = "bokhari2014_class_residential_c", reference = :connection_nominal)
 ```
 """
 function load_law_preset(name::Union{AbstractString,Symbol})
     t = _preset_table()
     key = String(name)
     haskey(t, key) && return t[key]
-    tokens = filter(w -> length(w) >= 3, split(lowercase(replace(key, "bokhari2014_" => "")), r"[_\s-]+"))
+    tokens = filter(w -> length(w) >= 3 && !(w in ("class", "device", "cvr")),
+                    split(lowercase(replace(key, "bokhari2014_" => "")), r"[_\s-]+"))
     close = [k for k in keys(t) if any(w -> occursin(w, k), tokens)]
     throw(ArgumentError("unknown load-law preset '$key'" *
         (isempty(close) ? "; see load_law_presets()" : "; did you mean $(join(sort!(close), ", "))?")))
@@ -489,8 +504,8 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
                (e.preset === nothing ? "" : (pr = load_law_preset(e.preset);
                     "; preset $(e.preset) ($(pr.table), p. $(pr.page)): published " *
                     "alpha=$(pr.alpha_published), beta=$(pr.beta_published), normalized by " *
-                    "their sums; fitted over $(pr.fit_range_V[1])–$(pr.fit_range_V[2]) V on " *
-                    "$(pr.v0_V) V equipment")) *
+                    "their sums; $(pr.fit_family) fit, " * _preset_range_text(pr) *
+                    " on $(pr.v0_V) V equipment")) *
                (e.normalize && e.law === :zip ? "; coefficients normalized by their sum " *
                     "(given: alpha=$(e.alpha), beta=$(e.beta))" : "")
         for key in ("model", "v_nom", _LOAD_LAW_FIELDS...)

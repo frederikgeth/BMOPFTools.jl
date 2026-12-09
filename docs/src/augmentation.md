@@ -407,38 +407,45 @@ every voltage; the exponential law is not.
 #### Literature presets
 
 [`load_law_presets`](@ref) lists ZIP laws transcribed from Bokhari et al.
-(2014) ([ref. 9](@ref augrefs)). There are two kinds:
+(2014) ([ref. 9](@ref augrefs)), in three fit families:
 
-- 13 **customer classes**, from Table VI (summer): six residential strata,
-  four small and two large commercial customers, and one industrial customer.
-- 29 **devices**, from Table VII, the coefficients fitted with each device's
-  actual cut-off voltage.
+| Names | What they are | Fitted data |
+|---|---|---|
+| `bokhari2014_cvr_*` | 29 devices fitted with a 100 V cut-off (Table VII, first half), the fits the paper uses for CVR | 100–130 V on 120 V equipment; from 174 V on 208 V equipment, upper end not stated |
+| `bokhari2014_device_*` | the same 29 devices fitted with their actual cut-off voltage (Table VII, second half) | from the cut-off voltage; upper end not stated |
+| `bokhari2014_class_*` | 13 customer classes (Table VI, summer), aggregated from the `device` fits with the paper's equipment weights | no fitted range stated |
 
-[`load_law_preset`](@ref) returns the coefficients with their provenance, and
-`LoadLawEdit(preset = …)` applies them:
+[`load_law_preset`](@ref) returns the coefficients with their provenance:
+table, page, printed values, fit family and the fitted endpoints the paper
+establishes (`nothing` for the rest). `LoadLawEdit(preset = …)` applies one:
 
 ```julia
-p = load_law_preset("bokhari2014_residential_c")
-p.alpha_published, p.table, p.page        # ((1.56, -2.49, 1.93), "VI", 1375)
-apply_scenario(net, LoadLawEdit(preset = "bokhari2014_residential_c",
+p = load_law_preset("bokhari2014_class_residential_c")
+p.alpha_published, p.table, p.fit_family    # ((1.56, -2.49, 1.93), "VI", "class_aggregation")
+apply_scenario(net, LoadLawEdit(preset = "bokhari2014_class_residential_c",
                                 reference = :connection_nominal))
 ```
 
 The coefficients are stored as printed, with two decimals, so a triple sums
-to 1 only within rounding. The preset divides each triple by its sum and the
-manifest records the printed values. The transcription has been checked
-against the paper itself. The paper builds each residential class's
-coefficients from the device coefficients, weighted by the equipment shares of
-its Table V, and [`mix_zip`](@ref) applied to the device presets with those
-shares reproduces Table VI's active coefficients within 0.012. The industrial
-class cannot be reproduced this way, so it was evidently built from more than
-the tested devices.
+to 1 only within rounding. The preset divides each triple by its sum, and the
+manifest records the printed values. The transcription is checked against
+the paper itself:
 
-Building your own class from devices works the same way. Weight each device by
-its share of the class's nominal active and reactive power:
+- **Class aggregation.** [`mix_zip`](@ref) applied to the `device` presets with
+  the Table V equipment shares reproduces each residential class's active
+  coefficients in Table VI within 0.012. The industrial class cannot be
+  reproduced this way, so it was evidently built from more than the tested
+  devices.
+- **Worked example.** The `cvr` row of the LCD television equals the worked
+  example the paper prints in its eqs. (9)–(10).
+
+For a CVR study, prefer the `cvr` device fits, which were made over the
+voltage range CVR uses. To build your own customer class from devices, weight
+each device by its share of the class's nominal active and reactive power:
 
 ```julia
-fridge, tv = load_law_preset("bokhari2014_refrigerator"), load_law_preset("bokhari2014_lcd_television")
+fridge = load_law_preset("bokhari2014_cvr_refrigerator")
+tv     = load_law_preset("bokhari2014_cvr_lcd_television")
 mix = mix_zip([(alpha = fridge.alpha, beta = fridge.beta, p = 120.0, q = 52.0),
                (alpha = tv.alpha,     beta = tv.beta,     p = 210.0, q = -21.0)])
 LoadLawEdit(load_ids = ["house_17"], law = :zip, alpha = mix.alpha, beta = mix.beta)
@@ -446,9 +453,8 @@ LoadLawEdit(load_ids = ["house_17"], law = :zip, alpha = mix.alpha, beta = mix.b
 
 Three cautions come with every preset:
 
-- **Fitted range.** The fits used measurements between 100 V and 130 V on
-  120 V equipment, about 0.83–1.08 per unit. The reactive coefficients are
-  large and of opposite sign, for example
+- **Fitted range.** A ZIP fit only holds over the data it was fitted to. The
+  reactive coefficients are large and of opposite sign, for example
   ``\beta = (10.1, -16.75, 7.65)`` for residential stratum C, so the
   polynomial can go far astray outside that range.
 - **Different equipment.** They describe US 120 V / 60 Hz appliances measured
@@ -460,8 +466,9 @@ Three cautions come with every preset:
 
 The review by Arif et al. ([ref. 8](@ref augrefs)) collects appliance ZIP
 coefficients from several studies in its Table I. Its first block repeats
-Bokhari et al.'s Table VII with further rounding, and some of its other rows
-do not sum to one, which is why the presets come from the primary source.
+Bokhari et al.'s actual-cut-off fits with further rounding, and some of its
+other rows do not sum to one, which is why the presets come from the primary
+source.
 
 When cross-checking against OpenDSS, set `Vminpu=0` on the loads: OpenDSS load
 models switch to constant impedance below `Vminpu` (0.95 by default), and

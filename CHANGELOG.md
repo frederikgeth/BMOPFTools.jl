@@ -5,11 +5,13 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - Literature load-law presets: `load_law_presets()` / `load_law_preset(name)`
-  provide 13 customer-class and 29 device ZIP laws transcribed from Bokhari
-  et al. (2014, Tables VI and VII) with source, table, page, printed values
-  and fitted voltage range; `LoadLawEdit(preset = ...)` applies them. The
-  transcription is checked against the paper's own redundancy (triples sum to
-  one; residential classes are reproduced from devices and Table V weights).
+  provide ZIP laws transcribed from Bokhari et al. (2014) in three fit
+  families: 29 devices with the 100 V cut-off used for CVR (`bokhari2014_cvr_*`),
+  the same devices with their actual cut-off (`bokhari2014_device_*`), and 13
+  customer-class aggregates (`bokhari2014_class_*`), each with table, page,
+  printed values and only the fitted endpoints the paper establishes.
+  `LoadLawEdit(preset = ...)` applies them. The transcription is checked
+  against the paper's own redundancy.
 - `ServicePhaseEdit` (#414): change the phase allocation of radial end
   services. `:rephase` moves a single-phase service to another parent phase;
   `:collapse` turns a multi-phase service into a single-phase one, keeping
