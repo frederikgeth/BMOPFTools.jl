@@ -1,120 +1,117 @@
 # Installation & first steps
 
-This page takes you from a bare machine to a Julia session where the
-[bundled first-case walkthrough](first_case.md) runs without external data.
-If you already use Julia day-to-day, the
-[Installing BMOPFTools](@ref installing-bmopftools) section is all you need.
+This page takes you from a machine without Julia to a Julia session in which
+the [first-case walkthrough](first_case.md) runs. If you already use Julia,
+go straight to [Installing BMOPFTools](@ref installing-bmopftools).
 
-## Prerequisites: installing Julia
+## Install Julia
 
-BMOPFTools is a [Julia](https://julialang.org) package and requires
-**Julia ≥ 1.10**. The recommended way to install Julia on every platform is
-[**juliaup**](https://github.com/JuliaLang/juliaup), the official version
-manager — it installs the current release and keeps it updated:
+BMOPFTools is a [Julia](https://julialang.org) package and needs Julia 1.10 or
+later. Install Julia with [juliaup](https://github.com/JuliaLang/juliaup), the
+official version manager, which installs the current release and keeps it up
+to date.
 
-- **Windows** — install from the
-  [Microsoft Store](https://apps.microsoft.com/detail/9NJNWW8PVKMN), or from a
-  terminal (Command Prompt or PowerShell):
+On Windows, install juliaup from the
+[Microsoft Store](https://apps.microsoft.com/detail/9NJNWW8PVKMN), or run this
+in Command Prompt or PowerShell:
 
-  ```sh
-  winget install julia -s msstore
-  ```
+```sh
+winget install julia -s msstore
+```
 
-- **macOS / Linux** — in a terminal:
+On macOS or Linux, run this in a terminal:
 
-  ```sh
-  curl -fsSL https://install.julialang.org | sh
-  ```
+```sh
+curl -fsSL https://install.julialang.org | sh
+```
 
-Standalone installers are also available from the
-[official downloads page](https://julialang.org/downloads/). Either route puts
-a `julia` command on your PATH; open a *new* terminal window afterwards so the
-PATH change takes effect.
+Installers are also available from the
+[Julia downloads page](https://julialang.org/downloads/). Either route puts a
+`julia` command on your `PATH`. Open a new terminal window afterward so that the
+change takes effect.
 
-If Julia itself is new to you, the official
+If Julia is new to you, the
 [Getting Started](https://docs.julialang.org/en/v1/manual/getting-started/)
-manual page and the community
-[“Get started with Julia”](https://julialang.org/learning/) learning hub
-(free tutorials and courses) cover the basics in an hour or two. The
+chapter of the Julia manual and the
+[Julia learning page](https://julialang.org/learning/) cover the basics. The
 [Pkg documentation](https://pkgdocs.julialang.org/v1/getting-started/)
 explains the package manager used below.
 
-## The Julia REPL — where the commands go
+## Where Julia code runs
 
-Typing `julia` in your terminal (or launching Julia from the Start menu)
-opens the **REPL**, Julia's interactive prompt:
+Typing `julia` in a terminal, or starting Julia from the Start menu, opens the
+REPL, Julia's interactive prompt:
 
 ```
 julia>
 ```
 
-This is where Julia code runs — **not** the Windows Command Prompt,
-PowerShell, or a Unix shell. Throughout this documentation:
+Julia code runs at this prompt, not in Command Prompt, PowerShell or a Unix
+shell. The documentation says before each code block where it runs. Most
+blocks are Julia code: type or paste them at the `julia>` prompt, or put them
+in a `.jl` script. A few, such as the installer commands above and the `git`
+commands below, are terminal commands that you run outside Julia.
 
-- Code blocks marked `julia` (and the executed example blocks in the
-  tutorials) are **Julia code**: type or paste them at the `julia>` prompt,
-  or put them in a `.jl` script.
-- Code blocks marked `sh` are **system terminal commands**: run them in
-  Command Prompt / PowerShell / bash, *not* inside Julia.
-
-One more prompt you will meet: pressing `]` at the `julia>` prompt switches
-the REPL into **package mode** (`pkg>`), Julia's built-in package manager.
-Press backspace to return to `julia>`. Everything package mode does is also
-available as ordinary function calls via `using Pkg` — this documentation
-uses the function form (`Pkg.add(...)`) because it works identically in
-scripts, but `pkg> add ...` and `Pkg.add("...")` are interchangeable.
+Pressing `]` at the `julia>` prompt switches the REPL to package mode, shown as
+`pkg>`. Press backspace to return to `julia>`. This documentation calls the
+package manager as functions instead (`using Pkg; Pkg.add(...)`), because that
+form also works in scripts. `pkg> add Foo` and `Pkg.add("Foo")` do the same
+thing.
 
 ## [Installing BMOPFTools](@id installing-bmopftools)
 
-BMOPFTools is not yet in Julia's **General registry** (the default catalog
-`Pkg.add("SomePackage")` searches), so install it from its Git URL. At the
-`julia>` prompt:
+BMOPFTools is not yet in Julia's General registry, the catalog that
+`Pkg.add("Foo")` searches, so you install it from its Git URL. At the `julia>`
+prompt:
 
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/frederikgeth/BMOPFTools.jl")
 ```
 
-The first install resolves and compiles the dependency tree, which takes a
-few minutes; later sessions start fast. Then check it loads:
+The first install downloads and compiles the dependencies, which takes a few
+minutes. Later sessions start faster. Check that the package loads:
 
 ```julia
 using BMOPFTools
 ```
 
-Parsing, validation, analysis, reporting, and OpenDSS ingestion
-([`from_dss`](@ref)) now work out of the box.
+Reading and writing cases, validation, analysis, reports and OpenDSS import
+with [`from_dss`](@ref) now work.
 
-### Optional: the OPF / power-flow solvers
-
-`solve_opf`, `solve_pf` and `solve_feasibility_opf` live in a **package
-extension**: optional functionality that activates automatically once its
-extra dependencies are installed. The tutorials that solve an OPF need
-**JuMP** (the optimization modeling layer) and one of the supported solvers
-such as **Ipopt**, **MadNLP**, or **Gurobi**. The optional **ExaModels** path
-uses its JuMP optimizer with an NLPModels-compatible solver such as
-**NLPModelsIpopt**:
+Development on `main` can include breaking changes that are not yet released.
+When you need a reproducible environment, pin a commit and keep the
+environment's `Manifest.toml` with your study:
 
 ```julia
-Pkg.add(["JuMP", "Ipopt"])       # or MadNLP, or Gurobi
-using BMOPFTools, JuMP, Ipopt     # extension activates on load
+Pkg.add(url = "https://github.com/frederikgeth/BMOPFTools.jl", rev = "<commit-sha>")
 ```
 
-See the [solver guide](solvers.md) for solver-specific installation details,
-examples, and settings, including the ExaModels optimizer factory. Gurobi
-additionally requires a valid commercial license.
+The [versioning policy](dev/versioning.md) describes what registered releases
+will promise.
 
-!!! note "Tracking a moving target"
-    The package is under rapid development, with breaking changes landing
-    directly on `main`. Pin a specific revision when you need reproducibility:
-    `Pkg.add(url = "https://github.com/frederikgeth/BMOPFTools.jl", rev = "<commit-sha>")`.
+## Add a solver for power flow and OPF
 
-## Running the tutorials from a clone
+[`solve_opf`](@ref), [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref)
+live in a package extension: code that loads automatically once JuMP, the
+optimization modeling package, is loaded in the same session. To solve, you
+also need a solver. The tutorials use Ipopt:
 
-Every tutorial can be followed by copy-pasting its code blocks into your own
-REPL after the install above. If you would rather run against the bundled
-test networks and the exact dependency versions the documentation is built
-with, work from a clone of the repository:
+```julia
+Pkg.add(["JuMP", "Ipopt"])
+using BMOPFTools, JuMP, Ipopt
+```
+
+If you call a solve function before loading JuMP, the `MethodError` you get
+includes a hint naming the missing extension. MadNLP, Gurobi and an ExaModels path are also
+supported. Gurobi needs a commercial or academic license. The
+[solver guide](solvers.md) covers installing and configuring each one.
+
+## Run the examples from a clone
+
+You can follow every tutorial by pasting its code blocks into your own session.
+To run against the bundled test networks with the same package versions the
+documentation is built with, clone the repository instead. In a terminal:
 
 ```sh
 git clone https://github.com/frederikgeth/BMOPFTools.jl
@@ -122,26 +119,22 @@ cd BMOPFTools.jl
 julia --project=docs
 ```
 
-`--project=docs` starts Julia with the `docs/` folder's **environment** — the
-`Project.toml` file there pins the package set (BMOPFTools, JuMP, Ipopt, …).
-The first time, materialize that environment from inside the REPL:
+The `--project=docs` flag starts Julia in the environment defined by
+`docs/Project.toml`, which lists BMOPFTools, JuMP, Ipopt and the other packages
+the documentation uses. The first time, set up that environment at the
+`julia>` prompt:
 
 ```julia
 using Pkg
 Pkg.develop(path = ".")   # use the cloned BMOPFTools source
-Pkg.instantiate()         # download and install the pinned dependencies
+Pkg.instantiate()         # install the other packages
 ```
 
-After that, `julia --project=docs` from the repository folder provides the
-environment for the bundled examples. Tutorials marked **External dataset**
-still require the separate data setup described on their pages.
+After that, `julia --project=docs` from the repository folder is all you need.
+Some tutorials use utility datasets that are not bundled. Each of those pages
+says so at the top and explains how to get the data.
 
-## Where to next
+## Next step
 
-- Start with [First case: inspect, solve and verify](first_case.md), using the
-  bundled synthetic feeder.
-- The [utility-data end-to-end tutorial](tutorial_end_to_end.md) adds OpenDSS
-  conversion and preparation on a real feeder. It requires the external dataset
-  described on that page; it is not required for the first walkthrough.
-- [Choose your tutorial](choose_tutorial.md) maps the rest of the tutorial
-  library to what you want to do.
+Continue with [First case: inspect, solve & verify](first_case.md), which uses
+a bundled feeder and needs no external data.
