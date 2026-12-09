@@ -31,7 +31,7 @@ makedocs(
         "Getting started" => [
             "Installation & first steps" => "installation.md",
             "First case: inspect, solve & verify" => "first_case.md",
-            "Choose your tutorial" => "choose_tutorial.md",
+            "Choose your starting point" => "choose_tutorial.md",
         ],
         "Network models & data" => [
             # Ordered concept -> component guide -> reference -> conversion.
@@ -248,6 +248,7 @@ makedocs(
         ],
         # Background and motivation, not prerequisites for any workflow.
         "About BMOPFTools" => [
+            "Design principles" => "design.md",
             "Positioning & ecosystem" => "positioning.md",
             "Why benchmarks matter" => "benchmarking_gap.md",
         ],
