@@ -50,8 +50,8 @@ end
     opt = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...)
     @testset "collapse onto phase $ph" for (k, ph) in ((1, "1"), (3, "3"))
         base = _sp_service_case(["1", "2", "3", "n"], [1000.0, 1000.0, 1000.0], [200.0, 200.0, 200.0])
-        net, _ = apply_scenario(base, [ServicePhaseEdit(services=["svc"], operation=:collapse,
-                                                        phase=Dict("svc" => ph))])
+        net, _ = apply_scenario(base, [ServicePhaseEdit(line_ids=["svc"], operation=:collapse,
+                                                        phase_by_line=Dict("svc" => ph))])
         lc = base["linecode"]["lc"]; L = base["line"]["svc"]["length"]
         zloop = L * (_sp_z(lc, k, k) - 2 * _sp_z(lc, k, 4) + _sp_z(lc, 4, 4))
         Y = conj(3000.0 + 600.0im) / 230.0^2
@@ -67,8 +67,8 @@ end
     end
     @testset "rephase moves the current to the new source phase" begin
         base = _sp_service_case(["1", "n"], [2000.0], [400.0]; model="constant_power")
-        net, _ = apply_scenario(base, [ServicePhaseEdit(services=["svc"], operation=:rephase,
-                                                        phase=Dict("svc" => "2"))])
+        net, _ = apply_scenario(base, [ServicePhaseEdit(line_ids=["svc"], operation=:rephase,
+                                                        phase_by_line=Dict("svc" => "2"))])
         src(res, t) = complex(res["voltage_source"]["grid"][t]["cr"], res["voltage_source"]["grid"][t]["ci"])
         r0 = solve_pf(base; optimizer=opt); r1 = solve_pf(net; optimizer=opt)
         @test r0["termination_status"] in SOLVED_STATUSES && r1["termination_status"] in SOLVED_STATUSES

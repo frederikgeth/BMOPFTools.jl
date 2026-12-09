@@ -486,6 +486,6 @@ These exported names have their docstrings next to the guide that explains them:
 - **Case preparation** ([Augmentation reference](augmentation_reference.md)): the
   names above, plus [`GeneratorRecipe`](@ref), [`IBRRecipe`](@ref),
   [`default_generator_recipe`](@ref), [`default_ibr_recipe`](@ref).
-- **Scenario edits** ([Augmentation](@ref scenario-edits)): [`ScenarioEdit`](@ref),
+- **Scenario edits** ([Augmentation reference](@ref scenario-edits-reference)): [`ScenarioEdit`](@ref),
   [`SourceVoltageEdit`](@ref), [`LoadLawEdit`](@ref), [`mix_zip`](@ref), [`DeltaLoadEdit`](@ref), [`GroundingEdit`](@ref), [`ServicePhaseEdit`](@ref),
   [`apply_scenario`](@ref), [`preview_scenario`](@ref), [`ScenarioPreview`](@ref).

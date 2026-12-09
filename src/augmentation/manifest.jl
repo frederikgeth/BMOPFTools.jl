@@ -45,6 +45,12 @@ Fields
 - `edit_findings`   — Findings raised by the transformation itself, such as
                       components a scenario-edit selection rule skipped
                       (`I.SCENARIO.EXCLUDED`); empty for the other passes
+- `edit_selections` — one record per scenario edit: what it selected, the
+                      1-based range of its rows in `entries`, how many
+                      components it skipped, and its per-component `"choices"`
+                      (for example a seeded phase draw); filled by
+                      [`apply_scenario`](@ref) and by
+                      [`materialize_scenario`](@ref) for `CaseScenario.edits`
 """
 struct TransformationManifest
     created_at      :: String
@@ -53,11 +59,16 @@ struct TransformationManifest
     findings_before :: Vector{Finding}
     findings_after  :: Vector{Finding}
     edit_findings   :: Vector{Finding}
+    edit_selections :: Vector{Dict{String,Any}}
 end
 
 TransformationManifest(created_at, recipe, entries, findings_before, findings_after) =
     TransformationManifest(created_at, recipe, entries, findings_before, findings_after,
-                           Finding[])
+                           Finding[], Dict{String,Any}[])
+TransformationManifest(created_at, recipe, entries, findings_before, findings_after,
+                       edit_findings) =
+    TransformationManifest(created_at, recipe, entries, findings_before, findings_after,
+                           edit_findings, Dict{String,Any}[])
 
 # ── Serialization helpers ────────────────────────────────────────────────────
 
@@ -95,6 +106,7 @@ function manifest_to_dict(m::TransformationManifest)::Dict{String,Any}
         "findings_before" => _finding_to_dict.(m.findings_before),
         "findings_after"  => _finding_to_dict.(m.findings_after),
         "edit_findings"   => _finding_to_dict.(m.edit_findings),
+        "edit_selections" => _jsonable(m.edit_selections),
     )
 end
 
@@ -107,7 +119,7 @@ Print a human-readable diff of all changes recorded in the manifest, grouped
 by component type.
 """
 function render_manifest(m::TransformationManifest; io::IO = stdout)
-    if m.recipe isa ScenarioEditRecord
+    if m.recipe isa ScenarioEditRecord || !isempty(m.edit_selections)
         render_scenario(m; io)
         println(io, "  readiness findings before: $(length(m.findings_before))  " *
                     "after: $(length(m.findings_after))  |  created $(m.created_at)")
