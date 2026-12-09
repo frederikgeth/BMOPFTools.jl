@@ -1,9 +1,12 @@
 # Trusting the Solver
 
-When you have worked through the formulation traps of the previous pages and the
-[benchmark-readiness flags](../methodology.md), the remaining trap is *numerical*, not
-physical. This page is about the last question a validator asks: **how much should I trust
-what Ipopt just told me?**
+This page explains how far a status from Ipopt, the local solver BMOPFTools
+uses, can be trusted, and what further evidence each stronger claim needs. It
+is for anyone who validates OPF results or formulations. It assumes you have
+worked through the formulation traps of
+[Bounds, Branches, and Feasibility](index.md) and cleared the
+[benchmark-readiness flags](../methodology.md); the traps that remain are
+numerical rather than physical.
 
 !!! note "How to read this page"
     Same split as the [main note](index.md): two audiences share this page.
@@ -24,7 +27,7 @@ what Ipopt just told me?**
 !!! tip "The two claims, up front"
     After the physics traps are excluded:
 
-    - **`INFEASIBLE` means this solver trajectory did not reach feasibility.**
+    - **`LOCALLY_INFEASIBLE` means this solver trajectory did not reach feasibility.**
       Ipopt entered restoration, minimized constraint violation locally, and
       could not drive it to zero. Repeated starts and a consistent slack-current
       pattern strengthen the diagnosis but do not prove the feasible set is empty.
@@ -93,7 +96,7 @@ violation. The two terminal messages map onto this machinery directly:
     constructed; stock Ipopt does not hand you one.
 
     The practical upshot is the whole reason this page exists: you cannot lift
-    `INFEASIBLE` to a proof for free, but you can accumulate reproducible evidence
+    `LOCALLY_INFEASIBLE` to a proof for free, but you can accumulate reproducible evidence
     by excluding alternative explanations — which is Sections 2 through 6.
 
 ## 2. Building evidence for physical infeasibility
@@ -101,14 +104,14 @@ violation. The two terminal messages map onto this machinery directly:
 !!! tip "Takeaway"
     Full operational bounds and a positive voltage floor can make the search
     region bounded and remove common collapse/zero-voltage pathologies
-    ([§3](index.md) and [§4](index.md)). They do not make the problem convex or
+    ([§3](@ref "3. Bounds turn power flow into OPF — even as a feasibility problem") and [§4](@ref "4. The feasibility boundary is the collapse manifold")). They do not make the problem convex or
     make restoration exhaustive. Treat agreement across starts, formulations,
     and residual diagnostics as evidence, not as a binary proof.
 
-The main note's [§4](index.md) makes the physical case sharp: with constant-power loads,
+The main note's [§4](@ref "4. The feasibility boundary is the collapse manifold") makes the physical case sharp: with constant-power loads,
 the edge of the AC feasible region *is* the loadability boundary, and beyond the nose the
-equations have **no real solution** — genuine infeasibility, not a modeling slip. So an
-`INFEASIBLE` on a heavily loaded sub-network is frequently the model telling you the truth.
+equations have **no real solution** — genuine infeasibility, not a modeling slip. So a
+`LOCALLY_INFEASIBLE` status on a heavily loaded sub-network is frequently the model telling you the truth.
 
 !!! warning "Without a voltage window, the feasibility OPF depends on its start"
     On a two-bus feeder loaded 4 % past its nose, the closed-form least slack
@@ -149,8 +152,8 @@ the signal toward certainty:
 - **Multi-start.** Re-solve from several materially different starts (flat,
   high-voltage, a linear-model warm start). If every start lands in restoration
   with a comparable residual, confidence in the diagnosis increases; one
-  independently verified feasible point disproves infeasibility — see [Symptom
-  5](diagnostics.md).
+  independently verified feasible point disproves infeasibility; see
+  [Symptom 5](@ref "Symptom 5 — the solve is slow, churns in restoration, or the duals look wrong").
 - **The slack-current measure.** [`solve_feasibility_opf`](@ref) adds an elastic
   slack current at every ungrounded terminal (source-bus phases included) and
   minimizes the sum of squared slacks in amperes, in either unit mode. For
@@ -167,12 +170,12 @@ the signal toward certainty:
     objective here. They do not establish uniqueness or global optimality for the
     meshed, multiphase, unbalanced OPFs this engine also targets.
 
-This is the optimistic mirror of [§2](index.md) and [§5](index.md). On a radial network
+This is the optimistic mirror of [§2](@ref "2. A single reference pins the system — but not the branch") and [§5](@ref "5. The objective changes what the optimization prefers"). On a radial network
 the high-voltage solution is the last one to vanish as the system loads toward its limit,
 and the standard computational routes return exactly it when one exists
 ([Dvijotham, Mallada & Simpson-Porco, 2017](https://arxiv.org/abs/1706.05290), a radial,
 single-phase result). A loss-minimizing objective can favor that branch
-([§5](index.md)). For a four-wire unbalanced feeder this is a useful
+([§5](@ref "5. The objective changes what the optimization prefers")). For a four-wire unbalanced feeder this is a useful
 initialization heuristic and modeling analogy, not a probability statement or
 a theorem that carries over ([Bernstein et al.,
 2018](https://doi.org/10.1109/TPWRS.2018.2823277)). Globality remains an open
@@ -194,7 +197,7 @@ claim until a valid lower bound closes the optimality gap.
     instance. A genuine certificate comes from one of two places:
 
     - **An exact convex relaxation.** Solve the SOC/SDP relaxation, then confirm
-      exactness ([Diagnostics Symptom 3](diagnostics.md)). Exactness means that a
+      exactness ([Diagnostics Symptom 3](@ref "Symptom 3 — is my relaxation exact? (the central validation check)")). Exactness means that a
       relaxation optimum can be recovered as an AC-feasible global optimum; it
       does **not** imply that the global minimizer is unique. If a valid
       relaxation lower bound matches the objective of your independently
@@ -227,7 +230,7 @@ claim until a valid lower bound closes the optimality gap.
     limits](../opf.md#Current-vs-apparent-power-limits).
 
 !!! warning "Why there is no cheap certificate: AC OPF is NP-hard"
-    The absence of a free globality certificate is **fundamental, not a tooling gap**.
+    No tool can be expected to supply a globality certificate for free.
     AC OPF is a nonconvex, NP-hard optimization problem, and the hardness does not come
     from the objective or from network size alone: even deciding **AC *feasibility*** — is
     there *any* operating point at all — is **NP-hard even on radial / tree networks**
@@ -242,11 +245,20 @@ claim until a valid lower bound closes the optimality gap.
     global solve.
 
 !!! note "If you do need a certificate: global OPF in practice"
-    When the deliverable is a *proof* of the global optimum — certifying a benchmark
-    reference value rather than trusting it — the tools live outside BMOPFTools (which
-    ships only the local nonconvex engine) and form a small, well-characterized toolbox.
-    All of them **bracket** the optimum between a feasible upper bound (any AC-feasible
-    point, e.g. your Ipopt solution) and a relaxation lower bound, then close the gap:
+    BMOPFTools ships one experimental piece of a certificate:
+    `BMOPFTools.bound_opf_global_optimum` computes a lower bound on every
+    feasible objective from the local solver's multipliers, as a fast estimate
+    or, on small models, proved in exact arithmetic
+    ([Is the local optimum global?](../tutorial_global_bounds.md)). It does not
+    yet supply the matching upper bound, an exactly feasible point, so it
+    certifies nothing on its own, and its bound is loose when the Lagrangian
+    has negative curvature.
+
+    When the deliverable is a proof of the global optimum, for example a
+    certified benchmark reference value, the tools live outside BMOPFTools.
+    All of them bracket the optimum between a feasible upper bound (any
+    AC-feasible point, such as your Ipopt solution) and a relaxation lower
+    bound, then close the gap:
 
     - **Moment / Lasserre SDP hierarchies.** Cast ACOPF as polynomial optimization and
       climb a hierarchy of SDP relaxations that converges to the global optimum; the
@@ -271,9 +283,9 @@ claim until a valid lower bound closes the optimality gap.
     The state of the art combines all four: [Gopinath et al.
     (2020)](https://doi.org/10.1016/j.epsr.2020.106688) close the optimality gap on the
     standard ACOPF benchmark libraries (PGLib) by pairing SDP-based bound tightening with
-    valid cuts. These methods *can* certify globality,
+    valid cuts. These methods can certify globality,
     but they are NP-hard in the worst case (above), do not yet scale to large feeders, and
-    are **not** what this package ships. Reach for them — your own, or the ecosystem's via
+    are not what this package ships. Reach for them — your own, or the ecosystem's via
     [`to_pmd`](../conversion.md) — only when a proof is the actual deliverable; for
     everything else, the [trust checklist](@ref "7. A trust checklist") is the right tool.
 
@@ -369,7 +381,7 @@ The trust message: clear the `W.BENCH.GEN_*` flags, keep redundant equations out
 formulation, and you remove common avoidable sources of degeneracy. Where it
 remains, read it as a warning about local-optimality claims, prices, and
 sensitivities; independently verify primal feasibility and compare materially
-different starts ([Symptom 5](diagnostics.md)).
+different starts ([Symptom 5](@ref "Symptom 5 — the solve is slow, churns in restoration, or the duals look wrong")).
 
 ## 5. Residual trap B — smoothness loss and the zero-voltage bifurcation
 
@@ -433,7 +445,7 @@ become ill-conditioned ([Molzahn, Lesieutre & DeMarco,
 2013](https://molzahn.github.io/pubs/molzahn_lesieutre_demarco-pfcondition.pdf)).
 
 !!! warning "Reconciling with the collapse-study advice"
-    [§4](index.md) of the main note tells you to *drop the voltage lower bound* to study
+    [§4](@ref "4. The feasibility boundary is the collapse manifold") of the main note tells you to *drop the voltage lower bound* to study
     loadability — and that is right, but it means dropping the **operational** bound
     (e.g. $0.9$ p.u.), not setting it to zero. The low-voltage branch you want to expose
     lives well above zero; the all-zero solution of this section is a different, spurious
@@ -455,7 +467,7 @@ Work top to bottom; each step removes one alternative explanation for the solver
        ([§4](@ref "4. Residual trap A — degeneracy of the added models")).
     3. **Bounds sane and collapse excluded?** Full operational box, a strictly positive
        voltage floor ([§6](@ref "6. Residual trap C — zero voltage in power–voltage formulations")),
-       and you are not deliberately on the loadability boundary ([§4](index.md)).
+       and you are not deliberately on the loadability boundary ([§4](@ref "4. The feasibility boundary is the collapse manifold")).
     4. **Objective off the loss-max list?** Loss/cost-minimizing, non-decreasing in
        generation ([loss-maximization list](@ref loss-maximization)).
     5. **Load models away from their singular point?** Voltage floor in place so fractional
@@ -465,10 +477,10 @@ Work top to bottom; each step removes one alternative explanation for the solver
        formulation agreement or disagreement.
     7. **Multi-start agrees?** Same verdict, comparable objective, no distinct
        physical cluster
-       across several starts ([Symptom 4–5](diagnostics.md)).
+       across several starts ([Symptoms 4 and 5](@ref "Symptom 4 — I think I am on the wrong (low-voltage) branch")).
 
 !!! note "Then read the verdict this way"
-    - **`INFEASIBLE`** after steps 1–7 ⇒ report a strengthened but still local
+    - **`LOCALLY_INFEASIBLE`** after steps 1–7 ⇒ report a strengthened but still local
       infeasibility diagnosis; show the multi-start outcomes and localize the
       residual with `solve_feasibility_opf`.
     - **`LOCALLY_SOLVED`** after steps 1–7 ⇒ treat it as a candidate operating
@@ -476,9 +488,10 @@ Work top to bottom; each step removes one alternative explanation for the solver
       minimum* claim, add a CQ/critical-cone curvature audit. For an
       *upper-sheet* claim, add a declared continuation test. For a *global*
       claim, require a matching valid lower bound
-      ([Symptom 3](diagnostics.md)).
+      ([Is the local optimum global?](../tutorial_global_bounds.md),
+      [Symptom 3](@ref "Symptom 3 — is my relaxation exact? (the central validation check)")).
     - **Slow / churning / suspicious duals** ⇒ you are in Section 4, 5, or a collapse
-      regime; localize with [Symptom 5](diagnostics.md) before trusting *any* number.
+      regime; localize with [Symptom 5](@ref "Symptom 5 — the solve is slow, churns in restoration, or the duals look wrong") before trusting *any* number.
 
 ---
 

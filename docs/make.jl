@@ -31,7 +31,7 @@ makedocs(
         "Getting started" => [
             "Installation & first steps" => "installation.md",
             "First case: inspect, solve & verify" => "first_case.md",
-            "Choose your tutorial" => "choose_tutorial.md",
+            "Choose your starting point" => "choose_tutorial.md",
         ],
         "Network models & data" => [
             # Ordered concept -> component guide -> reference -> conversion.
@@ -178,10 +178,11 @@ makedocs(
         "Power flow & OPF studies" => [
             # Guides and reference first, then worked studies.
             "Guide & reference" => [
-                "OPF guide & model" => "opf.md",
-                "Transformer equations in the OPF" => "opf_transformers.md",
+                "Run, control and extend a solve" => "howto_opf.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
+                "OPF model" => "opf.md",
+                "Transformer equations in the OPF" => "opf_transformers.md",
             ],
             "Prices" => [
                 "Marginal prices at electrical ports" => "dlmp_explained.md",
@@ -198,14 +199,16 @@ makedocs(
                 "MVDC/LVDC converter stations" => "tutorial_mvdc.md",
             ],
         ],
+        # Tutorials first, then the how-to, the explanations, and the
+        # result-dictionary reference last.
         "Verify & diagnose results" => [
             "Trust but verify: one solved case" => "tutorial_trust_but_verify.md",
+            "Diagnosing infeasibility" => "tutorial_infeasibility.md",
             "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
-            "OPF result dictionary" => "results.md",
-            "Infeasibility diagnosis tutorial" => "tutorial_infeasibility.md",
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
+            "OPF result dictionary" => "results.md",
         ],
         # How the engine itself is tested: methods, evidence and gaps. The
         # landing page keeps the published URL /validation/ and its anchors.
@@ -220,17 +223,20 @@ makedocs(
         ],
         "Advanced formulations & numerics" => [
             "Choose an advanced route" => "advanced.md",
-            "Nodal admittance builders" => "spec/nodal-admittance.md",
-            "Transformer primitive admittance" => "spec/transformer-admittance.md",
-            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
-            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Build a different study: tutorial first, then the references.
             "Custom formulations: CVR, envelopes & hooks" => "tutorial_custom_formulations.md",
             "Extending the OPF model" => "differentiable_extensions.md",
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
+            # How the equations are encoded.
+            "Nodal admittance builders" => "spec/nodal-admittance.md",
+            "Transformer primitive admittance" => "spec/transformer-admittance.md",
+            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
+            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Numerical behavior and bounds.
+            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
-            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.
             "Bounds & feasibility" => [
@@ -246,6 +252,7 @@ makedocs(
         ],
         # Background and motivation, not prerequisites for any workflow.
         "About BMOPFTools" => [
+            "Design principles" => "design.md",
             "Positioning & ecosystem" => "positioning.md",
             "Why benchmarks matter" => "benchmarking_gap.md",
         ],

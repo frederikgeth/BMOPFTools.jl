@@ -2,8 +2,8 @@
 
 !!! warning "Experimental, not exported"
     These functions are held out of the public API while the method is under
-    review (issue #590). The default lower bound is a numerical **estimate**
-    (`rigor = :estimate`). `method = :verified` gives a lower bound **proved**
+    review (issue #590). The default lower bound is a numerical estimate
+    (`rigor = :estimate`). `method = :verified` gives a lower bound proved
     in exact arithmetic for small models (`rigor = :verified`). Reach the
     functions as `BMOPFTools.name`. A worked example is in the tutorial
     [Is the local optimum global?](tutorial_global_bounds.md).
@@ -36,7 +36,7 @@ derives this, works an example and reviews the literature.
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
 | affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
 
@@ -79,8 +79,9 @@ A loose bound has one of three causes, and `terms` tells them apart (see the
 gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
 Loosely converged multipliers left on inactive limits show up as
 complementarity, which tight solver tolerances remove: on ENWL feeders it
-dominates at Ipopt `tol = 1e-6`, with gaps of 0.1–7 %, against 1e-7 to 1e-5
-at `tol = 1e-10`. Genuine negative curvature means these multipliers cannot
+dominates at Ipopt `tol = 1e-6`, with relative gaps of 0.1–7 %, against
+1e-7 to 1e-5 at `tol = 1e-10` (measured with
+`scripts/global_bound/benchmark_enwl.jl --ipopt-tol`). Genuine negative curvature means these multipliers cannot
 certify the point, so a relaxation or a global solver is the next tool. A
 large radius comes from a weakly bounded coordinate, and the fix is to add the
 limits the equipment really has. Two generators on one bus without

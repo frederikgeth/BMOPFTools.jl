@@ -22,10 +22,11 @@ Transformers are covered by four pages, each with one job:
     `wye_delta`. A single-phase pole-top unit is `single_phase`, or
     `center_tap` for a 120/240 V split-phase service. A step voltage regulator
     is `single_phase_autotransformer` (one phase) or `open_delta_regulator`.
-    A three-phase wye-wye unit is `single_phase` with three-phase terminal
-    maps (one YY winding pair per phase; this raises the conformance
-    warning `W.SPEC.XFMR_TMAP_ARITY`) or a two-winding `n_winding`. Use
-    `n_winding` for three or more windings.
+    A three-phase wye-wye unit is three `single_phase` units, one per phase
+    (the form `from_dss` produces), or a two-winding `n_winding`. One
+    `single_phase` entry with three-phase terminal maps also solves, but
+    raises the conformance warning `W.SPEC.XFMR_TMAP_ARITY`. Use `n_winding`
+    for three or more windings.
 
 ## Supported subtypes
 

@@ -1,8 +1,8 @@
 # Use BMOPFTools with AI coding assistants
 
-AI coding assistants can help inspect BMOPF cases, explain diagnostics, write Julia workflows, and contribute package changes. They are most reliable when they operate against a pinned BMOPFTools checkout and must show the package outputs and checks supporting their answer.
+This guide is for engineers and researchers who use an AI coding assistant to inspect BMOPF cases, explain diagnostics, write Julia workflows, or contribute package changes. It shows how to connect an assistant to the package, what to ask it for, and how to check what it reports. The working rule throughout: run the assistant against a pinned BMOPFTools checkout, and require it to show the package outputs and checks behind each answer.
 
-This page applies equally to ChatGPT, Codex, Claude, and other assistants. It describes safe use of the package; it does not add an LLM retrieval service to BMOPFTools.
+The guide applies equally to ChatGPT, Codex, Claude, and other assistants. BMOPFTools does not include an LLM retrieval service.
 
 For machine discovery, start with the concise published
 [`llms.txt`](https://frederikgeth.github.io/BMOPFTools.jl/dev/llms.txt) index.
@@ -34,8 +34,10 @@ these structured outputs rather than scrape documentation or diagnostic prose.
 The repository ships a read-only local MCP stdio server, `bin/bmopf-mcp`. Any MCP
 client (Claude Code, Claude Desktop, Codex, ChatGPT desktop, or others) registers
 it as a stdio command; the [MCP adapter section](execution_interface.md#MCP-stdio-adapter)
-gives the command, example registrations, and the `BMOPFTOOLS_MCP_ALLOWED_ROOTS`
-allowlist for case files outside the checkout.
+gives the command, example registrations, the tool arguments, and the
+`BMOPFTOOLS_MCP_ALLOWED_ROOTS` allowlist for case files outside the checkout.
+Give the tools absolute paths: the server resolves a relative path against the
+directory the client started it in, not against the repository.
 
 The server exposes package execution, not scientific retrieval. Keep the
 book's `multi-graph-book` MCP server connected when the task also requires
@@ -58,7 +60,7 @@ using BMOPFTools
 Base.pkgversion(BMOPFTools)
 ```
 
-For a development checkout, record the Git commit as well. Version `0.1.0` at two different commits need not have identical behavior while the package is evolving rapidly.
+For a development checkout, record the Git commit as well. The version number does not change with every commit, so two checkouts that report the same version can behave differently.
 
 ## Prompt templates
 
@@ -126,9 +128,9 @@ bin/bmopf verify-solution --case case.json --result result.json --pretty
 ```
 
 The `recipes/verify_solution` example deliberately profiles a
-`LOCALLY_SOLVED` result that emits `E.SOL.VOLT_VIOLATION`. Report all three
-facts separately: solver termination, `completed` verification transport, and
-the ERROR Finding.
+`LOCALLY_SOLVED` result that emits `E.SOL.VOLT_VIOLATION`. Report three facts
+separately: the solver termination in `result.result_meta.termination_status`,
+the `completed` operation status, and the ERROR Findings.
 
 ### Explain a Finding code
 
@@ -146,29 +148,50 @@ do not infer a PSK link from topical similarity. If the code belongs to an
 external PowerIO namespace such as `EMIT.*`, use PowerIO's catalog rather
 than inventing a BMOPFTools explanation.
 
-For a Julia `Finding` instance from `report.findings`, `explain_finding(finding)`
-returns the catalog entry plus any recorded `interpretation`: observations, ordered possible
-explanations, implications, alternatives, suggested checks and `learn_more`
-documentation links to cite when explaining the hint to the user. Provenance,
-feeder-length and n-winding cap hints carry one. An INFO or WARNING can be useful
-without a verified cause; its severity is not permission to change the model.
-Follow `automation_guidance`: investigate the hypothesis, tell the user what it
-would mean for their study, and obtain evidence before proposing an edit. The
+Some Findings carry a recorded `interpretation`: `observations`,
+`possible_explanations`, `implications`, `alternatives`, `suggested_checks`,
+`supporting_context`, `learn_more` documentation links to cite when explaining
+the hint, and `automation_guidance`. The codes that carry one are the
+line-impedance provenance hints (`I.PROV.SEQ_DERIVED`,
+`I.PROV.DECOUPLED_PHASES`, `I.PROV.KRON_LIKELY` and the three
+`I.PROV.IMPEDANCE_TRANSFORM_*` codes), the feeder-length hints
+`I.OPS.FEEDER_LONG` and `I.OPS.FEEDER_SHORT`, and the uncapped n-winding
+transformer warning `W.OPS.XFMR_UNCONSTRAINED`. The
 [profiler guide](analysis.md#Evidence-qualified-profiler-results) documents the
-fields. Code-only CLI/MCP lookup remains a catalog operation.
+fields.
 
-For a serialized entry from the `findings` array of an `analyze_case` JSON
-response, read its recorded interpretation directly:
+An INFO or WARNING can be useful without a verified cause; its severity is not
+permission to change the model. Follow `automation_guidance`, whose
+`disposition` is `review`: investigate the hypothesis, tell the user what it
+would mean for their study, and obtain evidence before proposing an edit.
 
-```julia
-guide = json_finding["detail"]["interpretation"]  # for a Finding that carries guidance
+For a Julia `Finding` from `report.findings`, `explain_finding(finding)`
+returns the catalog entry plus the recorded `interpretation`. An
+`analyze_case` response already has the interpretation in each Finding's
+`detail`, so read it there and use the code-only lookup for the catalog entry.
+The analysis recipe's small network raises two such hints:
+
+```@example assistants
+using BMOPFTools
+
+case = joinpath(pkgdir(BMOPFTools), "recipes", "analyze_case", "input.json")
+response = execute_analysis(parse_bmopf(case))
+findings = response["result"]["findings"]
+
+# `detail` can be `nothing`, and most Findings carry no interpretation.
+hinted = [f for f in findings
+          if f["detail"] isa AbstractDict && haskey(f["detail"], "interpretation")]
+json_finding = only(filter(f -> f["code"] == "I.OPS.FEEDER_SHORT", hinted))
+guide = json_finding["detail"]["interpretation"]
 catalog = explain_finding(json_finding["code"])
+@assert Set(f["code"] for f in hinted) == Set(["I.OPS.FEEDER_SHORT", "I.PROV.KRON_LIKELY"]) # hide
+@assert guide["automation_guidance"]["disposition"] == "review" # hide
+@assert catalog["severity"] == "INFO" # hide
+guide["automation_guidance"]
 ```
 
-Check for missing/null `detail` and `interpretation` when iterating over the
-whole array. JSON dictionaries are not Julia `Finding` instances; the instance
-overload does not accept them. The recorded context is already present in the
-JSON report, while the code-only lookup supplies the catalog explanation.
+A Julia `Finding` method does not accept these JSON dictionaries. Code-only
+CLI and MCP lookups stay catalog operations.
 
 ### Evaluate a scientific contract
 
@@ -273,4 +296,5 @@ Treat these as warning signs:
 | Why is the shortcut scientifically dangerous, and under what scope? | The book's PSK record, claims, misconception registry, and evidence artifacts |
 | Does the current scalar witness generalize to another model class? | Unsupported until the book records the broader result and BMOPFTools implements an applicable contract |
 
-This division keeps assistants useful without turning fluent explanations into unverified engineering evidence.
+For the commands, statuses and error codes behind these questions, see the
+[JSON execution interface](execution_interface.md).

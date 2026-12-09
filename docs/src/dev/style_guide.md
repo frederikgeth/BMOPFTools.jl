@@ -139,7 +139,8 @@ These describe how the code is actually written. New code should match them.
 
 - **No wrapper types over the network.** The network is a plain
   `Dict{String,Any}` that mirrors the BMOPF JSON exactly (see
-  [the design rationale](../index.md#Design)). Data flows to and from JSON, and
+  [the design principles](../design.md#The-network-is-a-plain-dictionary)).
+  Data flows to and from JSON, and
   out to PowerModelsDistribution via [`to_pmd`](../conversion.md), with no
   conversion layer. Structs are used for outputs (`Finding`, `SummaryReport`,
   `SolutionReport`), keyword-constructed options (the `*Recipe` types,
