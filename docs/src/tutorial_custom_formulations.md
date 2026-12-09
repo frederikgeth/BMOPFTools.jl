@@ -17,7 +17,7 @@ reduction (CVR), dynamic operating envelopes, unbalance mitigation, and
 multi-period coupling all *change the optimization problem*. The engine's
 answer is a ladder of extension points, documented in the
 [OPF reference](opf.md) — the `model_hook!` seam and the
-[staged API](opf.md#staged-api). This tutorial climbs that ladder with worked
+[staged API](@ref staged-api). This tutorial climbs that ladder with worked
 studies, one rung at a time, and starts with the rung people skip: checking
 whether the study you want is *already expressible* without touching the
 formulation at all. The blocks need the restricted dataset (see the note above),
@@ -275,7 +275,7 @@ no longer a pure cost rate.
 ## 5. Rung 3 — two snapshots, one model: an energy budget
 
 `solve_opf` fuses build–solve–extract for a single snapshot, so it cannot
-couple time steps. The [staged API](opf.md#staged-api) unbundles it. Here is
+couple time steps. The [staged API](@ref staged-api) unbundles it. Here is
 the smallest genuinely multi-period study: two hours (normal load, then light
 load), one PV plant allowed at most **5 kWh across both** — a battery-like
 energy budget that forces the optimizer to *allocate* energy where it is
@@ -318,7 +318,7 @@ objective duration-weights each snapshot's [`generation_cost`](@ref) (a
 model once; and each `ctx` extracts
 its own SI result afterwards. Real storage studies replace the one budget
 constraint with a state-of-charge recursion — the
-[OPF reference](opf.md#staged-api) shows that pattern.
+[staged API](@ref staged-api) shows that pattern.
 
 ## 6. Hook hygiene
 
@@ -353,7 +353,7 @@ Hard-won rules, in checklist form:
 !!! tip "Where to go next"
     The [OPF reference](opf.md) documents the full `ctx` surface, the
     `solution_hook!` contract, and the state-of-charge staged pattern;
-    [beyond OPF](opf.md#beyond-opf) sketches estimation-type problems on the
+    [beyond OPF](@ref beyond-opf) sketches estimation-type problems on the
     same seam. The [load-models tutorial](tutorial_load_models.md) explains
     why §2's CVR result hinges on the load model, and the
     [tap tutorial](tutorial_tap.md) covers the free-tap mechanics it used.

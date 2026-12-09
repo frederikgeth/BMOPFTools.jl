@@ -448,7 +448,7 @@ objective, couple time steps, or pose an entirely different problem — reusing 
 the device physics, per-unit handling, and result extraction — without a new
 constraint landing in `ext/BMOPFOpfExt/`. Three seams, in increasing order of
 reach (full detail under
-[extending the formulation](../opf.md#extending-the-formulation)):
+[extending the formulation](@ref extending-the-formulation)):
 
 - **`model_hook!(ctx)` / `solution_hook!(ctx, result)`** — add custom variables,
   constraints, or objective terms to a single solve, then read their solved
@@ -462,13 +462,13 @@ reach (full detail under
   unfuses build/solve/extract so several snapshots share one JuMP model. This is
   what makes **inter-temporal** coupling (battery state of charge across a
   horizon) expressible, which the single-shot [`solve_opf`](@ref) cannot do; see
-  [the staged API](../opf.md#staged-api).
+  [the staged API](@ref staged-api).
 - **A different problem specification entirely.** Because `build_opf_model` adds
   operational limits only where the net *declares* them, a bounds-free net yields
   a pure physics model with free voltages; with `add_objective=false` and a
   `model_hook!` objective this hosts **state estimation**, parameter estimation,
   and other model-fitting problems that are not dispatch optimization. See
-  [Beyond OPF](../opf.md#beyond-opf).
+  [Beyond OPF](@ref beyond-opf).
 
 Internally the same seam is the `build!` *recipe* (`build_opf!`, `build_pf!`,
 `build_feasibility!`): a fourth problem type is a fourth recipe over the
