@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "099a491c733e850569df8f0ae2bf28c53963a58dee9ac8c1f59c4b5f02a9b639",
+  "corpus_sha256": "19efb31e784269db6c25a5244e5d2d7e0d98a195f084daec136183d0c79d57ba",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "2633a1fb76356bd59ba5dd338db5b67db1ef7acd96e060bdd4e829ae8a1dc414"
+      "sha256": "54ed47c14a983794423587a1f86dfa183a5a101e00a455c06af86cdc97cac7a4"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "b265541d92c1b99e8142e22ebbb05c23c907ad96cd2dfca9b3be82aea4158708"
+      "sha256": "e4ed2da900fa9f0fcd32eed7e20043e0c764b6199fb8594a387934c6823d7af9"
     },
     {
       "path": "knowledge/executable.toml",
@@ -462,7 +462,7 @@
     },
     {
       "path": "src/BMOPFTools.jl",
-      "sha256": "01d4f507e0d7f44094e231777b86181280084b76df013e76745df203e974b982"
+      "sha256": "980e4c13755dfea6dc028ff5d62ede33a05c24e32418ce3ecc814eed291ab276"
     },
     {
       "path": "src/analysis/connectivity.jl",
@@ -482,7 +482,7 @@
     },
     {
       "path": "src/analysis/finding_interpretation.jl",
-      "sha256": "83f1b3d030e042103556e420ffe452da3eb2f41f7f2b031e22ec5d58ca8aba28"
+      "sha256": "1864b947b4e60bbfd2ea889625d8a5b66d2e017fedea97f3182927e64e349b7a"
     },
     {
       "path": "src/analysis/inventory.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "1c59cf80be20810c0c6ddcd08e9026ed70b3ca6e138643ff009692e7e630f058"
+      "sha256": "87b617a670a5c1196e32f1dce29499ddf4220734393ebc1b2c8bb294a99f5c8b"
     },
     {
       "path": "src/report/formatting.jl",
@@ -1658,7 +1658,7 @@
     },
     {
       "path": "test/profiler_physics_guidance_tests.jl",
-      "sha256": "54c5df5d6ddb4562cc3326a82165e26399852a96496d89befcd68c793df2b033"
+      "sha256": "36761b7b2813ccfbcce923445cd0d2f2788c889a30987ec8522ac72a6b6f238e"
     },
     {
       "path": "test/profiler_review_tests.jl",
