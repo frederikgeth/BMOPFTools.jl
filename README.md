@@ -224,7 +224,7 @@ retain the returned manifests, and analyze the resulting case again.
 | Extend the model or automate checks | [Extending the OPF model](https://frederikgeth.github.io/BMOPFTools.jl/dev/differentiable_extensions/), [JSON execution & recipes](https://frederikgeth.github.io/BMOPFTools.jl/dev/execution_interface/), [AI-assistant guide](https://frederikgeth.github.io/BMOPFTools.jl/dev/ai_assistants/) |
 | Explore the technical rationale | [Methodology and references](https://frederikgeth.github.io/BMOPFTools.jl/dev/methodology/), [Positioning & ecosystem](https://frederikgeth.github.io/BMOPFTools.jl/dev/positioning/) |
 
-[Choose your tutorial](https://frederikgeth.github.io/BMOPFTools.jl/dev/choose_tutorial/) provides the wider learning
+[Choose your starting point](https://frederikgeth.github.io/BMOPFTools.jl/dev/choose_tutorial/) provides the wider learning
 map, and the [API reference](https://frederikgeth.github.io/BMOPFTools.jl/dev/api/) documents individual functions.
 The [14-bus LV walkthrough](examples/lv1_14bus_walkthrough.jl) demonstrates each
 analysis on a real feeder; it requires the [external dataset setup](#testing-with-external-datasets).
