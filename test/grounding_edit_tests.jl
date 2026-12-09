@@ -3,6 +3,7 @@
 using Test, BMOPFTools, JSON3
 
 _gr_net() = parse_bmopf(joinpath(@__DIR__, "data", "case_development", "feeder.json"))
+_gr_changes(mf) = [e for e in mf.entries if e.component_type != :extras]
 _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if s["bus"] == bus])
 
 @testset "Scenario edits: neutral grounding" begin
@@ -22,8 +23,9 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         Y = complex(sh["G_1_1"], sh["B_1_1"])
         @test Y * Vn ≈ Vn / (10 + 5im) rtol=RTOL_IDENTITY
         @test Vn * conj(Y * Vn) ≈ abs2(Vn) / conj(10 + 5im) rtol=RTOL_IDENTITY
-        e = only(mf.entries)
+        e = only(_gr_changes(mf))
         @test (e.component_type, e.component_id, e.field, e.old_value) == (:shunt, "gnd_far_n", "*", nothing)
+        @test only(x for x in mf.entries if x.component_type == :extras).field == "shunt/gnd_far_n/owner"
         @test occursin("MEN at the customer point", e.note)
         rec = out["extras"]["scenario_provenance"]["shunt/gnd_far_n/owner"]
         @test rec["bus"] == "far" && rec["terminal"] == "n"
@@ -43,7 +45,7 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         changed, mfc = apply_scenario(once, [GroundingEdit(buses=:load_buses, impedance=2.0)])
         @test sort!(collect(keys(changed["shunt"]))) == ["gnd_far_n", "gnd_near_n"]
         @test changed["shunt"]["gnd_far_n"]["G_1_1"] == 0.5
-        @test all(e -> e.rule == "scenario_grounding_update", mfc.entries)
+        @test all(e -> e.rule == "scenario_grounding_update", _gr_changes(mfc))
         # Survives a JSON round trip: the owner record travels in extras.
         path = tempname() * ".json"
         write_bmopf(once, path)
@@ -73,7 +75,7 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         @test length(_gr_shunts_at(same, "far")) == 2
         repl, mfr = apply_scenario(net, [GroundingEdit(buses=["far"], impedance=10.0, policy=:replace)])
         @test _gr_shunts_at(repl, "far") == ["gnd_far_n"]
-        removed = only(e for e in mfr.entries if e.rule == "scenario_grounding_replace")
+        removed = only(e for e in _gr_changes(mfr) if e.rule == "scenario_grounding_replace")
         @test removed.component_id == "authored" && removed.new_value === nothing
         skip, mfs = apply_scenario(net, [GroundingEdit(buses=:load_buses, impedance=10.0,
                                                        policy=:skip_if_grounded)])
@@ -108,6 +110,7 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         @test only(p.selections)["selected"] == ["near"]
         _, mf = apply_scenario(net, [GroundingEdit(buses=:transformer_secondaries, impedance=10.0)])
         @test isempty(mf.entries)          # the fixture has no transformer
+        @test "W.SCENARIO.EMPTY_SELECTION" in [f.code for f in mf.edit_findings]
     end
 
     @testset "eligibility" begin
@@ -122,7 +125,8 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         net["load"]["tw"] = Dict{String,Any}("bus" => "threewire", "terminal_map" => ["1", "2", "3"],
             "configuration" => "DELTA", "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
         _, mf = apply_scenario(net, [GroundingEdit(buses=:load_buses, impedance=10.0)])
-        reasons = Dict(f.component_id => f.detail["reason"] for f in mf.edit_findings)
+        reasons = Dict(f.component_id => f.detail["reason"] for f in mf.edit_findings
+                       if f.code == "I.SCENARIO.EXCLUDED")
         @test reasons == Dict("island" => "no_source_connection", "threewire" => "no_neutral")
         @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["island"], impedance=10.0)])
         @test_throws ArgumentError apply_scenario(net, [GroundingEdit(buses=["threewire"], impedance=10.0)])
@@ -173,7 +177,7 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
     @testset "preview and manifest serialization" begin
         net = _gr_net()
         edits = [GroundingEdit(buses=:load_buses, impedance=10 + 5im)]
-        p = preview_scenario(net, edits)
+        p = preview_scenario(net, edits; name="men")
         out, mf = apply_scenario(net, edits; name="men")
         key(e) = (e.component_id, e.field, e.old_value, e.new_value)
         @test key.(p.entries) == key.(mf.entries)
@@ -182,5 +186,32 @@ _gr_shunts_at(net, bus) = sort!([id for (id, s) in get(net, "shunt", Dict()) if 
         edit = only(d["recipe"]["parameters"]["edits"])
         @test edit["type"] == "GroundingEdit" && edit["parameters"]["buses"] == "load_buses"
         @test d["entries"][1]["new_value"]["terminal_map"] == ["n"]
+    end
+
+    @testset "usability: leaves, thinning, errors" begin
+        net = _gr_net()
+        # A radial source bus is not a feeder end, even when its neutral is not grounded.
+        open_src = _gr_net(); delete!(open_src["bus"]["source"], "perfectly_grounded_terminals")
+        p = preview_scenario(open_src, GroundingEdit(buses=:leaf_buses, impedance=10.0))
+        @test only(p.selections)["selected"] == ["far"]
+        # `every` counts eligible buses only: an ineligible bus does not use a slot.
+        thin = _gr_net()
+        thin["bus"]["three"] = Dict{String,Any}("terminal_names" => ["1", "2", "3"])
+        thin["line"]["l0"] = Dict{String,Any}("bus_from" => "source", "bus_to" => "three",
+            "terminal_map_from" => ["1", "2", "3"], "terminal_map_to" => ["1", "2", "3"],
+            "linecode" => "cable", "length" => 5.0)
+        thin["load"]["t"] = Dict{String,Any}("bus" => "three", "terminal_map" => ["1", "2", "3"],
+            "configuration" => "DELTA", "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
+        pt = preview_scenario(thin, GroundingEdit(buses=:load_buses, impedance=10.0, every=2))
+        @test only(pt.selections)["selected"] == ["near"]
+        reasons = Dict(f.component_id => f.detail["reason"] for f in pt.findings)
+        @test reasons == Dict("three" => "no_neutral", "far" => "thinned")
+        # A single id, and all explicit failures at once.
+        one, _ = apply_scenario(net, GroundingEdit(buses="far", impedance=10))
+        @test haskey(one["shunt"], "gnd_far_n")
+        err = try apply_scenario(thin, GroundingEdit(buses=["three", "source", "far"], impedance=1.0)); nothing
+        catch ex; ex end
+        @test err isa ArgumentError && occursin("'three'", err.msg) && occursin("'source'", err.msg)
+        @test !occursin("'far'", err.msg)
     end
 end

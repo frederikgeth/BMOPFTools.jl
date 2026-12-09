@@ -107,15 +107,20 @@ Print a human-readable diff of all changes recorded in the manifest, grouped
 by component type.
 """
 function render_manifest(m::TransformationManifest; io::IO = stdout)
-    println(io, "Augmentation manifest — $(m.created_at)")
-    println(io, "  $(length(m.entries)) change(s)  |  " *
-                "findings before: $(length(m.findings_before))  " *
-                "after: $(length(m.findings_after))")
-    println(io)
-    for f in m.edit_findings
-        println(io, "  [$(f.code)] $(f.message)")
+    if m.recipe isa ScenarioEditRecord
+        render_scenario(m; io)
+        println(io, "  readiness findings before: $(length(m.findings_before))  " *
+                    "after: $(length(m.findings_after))  |  created $(m.created_at)")
+    else
+        println(io, "Augmentation manifest — $(m.created_at)")
+        println(io, "  $(length(m.entries)) change(s)  |  " *
+                    "findings before: $(length(m.findings_before))  " *
+                    "after: $(length(m.findings_after))")
+        for f in m.edit_findings
+            println(io, "  [$(f.code)] $(f.message)")
+        end
     end
-    isempty(m.edit_findings) || println(io)
+    println(io)
 
     # Group by component_type
     groups = Dict{Symbol,Vector{TransformEntry}}()

@@ -36,6 +36,8 @@ Law and coefficients
   are. `normalize = true` divides each triple by its sum instead (for published
   coefficients that sum to 1 only after rounding) and records the original values.
 - `:exponential` needs `gamma_p` and `gamma_q`, a number or one per sub-load.
+- Per-sub-load vectors (of triples, exponents or `v_ref`) require explicit
+  `load_ids`, since loads with another sub-load count could not use them.
 - The constant laws take no coefficients. Nothing is defaulted.
 
 Reference voltage (`reference`), resolved per sub-load and recorded
@@ -64,13 +66,14 @@ Other rules
   entry each. `p_nom`/`q_nom` change only when re-anchoring.
 - Loads with a `time_series` entry are not supported yet.
 - After the edit, [`check_load_voltage_base_consistency`](@ref) (PSK-000004) runs
-  on the edited voltage-dependent loads. A mismatch is an `ArgumentError` unless
+  on the edited voltage-dependent WYE and DELTA loads (its domain; `SINGLE_PHASE`
+  loads are not assessed by it). A mismatch is an `ArgumentError` unless
   `allow_base_mismatch = true`, in which case its Findings are reported.
 - Selection follows the scenario-edit contract: explicit ids must be eligible;
   under `:all` an ineligible load is reported as `I.SCENARIO.EXCLUDED` with
   `reason` one of `unresolved_terminal_roles`, `malformed_load`,
-  `time_varying_load`, `coefficient_count`, `unresolved_reference` or
-  `reanchor_required`.
+  `time_varying_load`, `coefficient_count`, `reference_count`,
+  `unresolved_reference` or `reanchor_required`.
 
 # Example
 ```julia
@@ -78,19 +81,54 @@ cvr, mf = apply_scenario(net, [LoadLawEdit(law=:zip,
     alpha=(0.4, 0.3, 0.3), beta=(0.6, 0.2, 0.2), reference=:connection_nominal)])
 ```
 """
-Base.@kwdef struct LoadLawEdit <: ScenarioEdit
-    load_ids            :: Union{Vector{String},Symbol} = :all
+struct LoadLawEdit <: ScenarioEdit
+    load_ids            :: Union{Vector{String},Symbol}
     law                 :: Symbol
-    alpha               :: Union{NTuple{3,Float64},Vector{NTuple{3,Float64}},Nothing} = nothing
-    beta                :: Union{NTuple{3,Float64},Vector{NTuple{3,Float64}},Nothing} = nothing
-    gamma_p             :: Union{Float64,Vector{Float64},Nothing} = nothing
-    gamma_q             :: Union{Float64,Vector{Float64},Nothing} = nothing
-    normalize           :: Bool = false
-    reference           :: Symbol = :existing
-    v_ref               :: Union{Float64,Vector{Float64},Nothing} = nothing
-    reanchor            :: Symbol = :reject
-    allow_base_mismatch :: Bool = false
+    alpha               :: Union{NTuple{3,Float64},Vector{NTuple{3,Float64}},Nothing}
+    beta                :: Union{NTuple{3,Float64},Vector{NTuple{3,Float64}},Nothing}
+    gamma_p             :: Union{Float64,Vector{Float64},Nothing}
+    gamma_q             :: Union{Float64,Vector{Float64},Nothing}
+    normalize           :: Bool
+    reference           :: Symbol
+    v_ref               :: Union{Float64,Vector{Float64},Nothing}
+    reanchor            :: Symbol
+    allow_base_mismatch :: Bool
 end
+function LoadLawEdit(; load_ids=:all, law::Symbol, alpha=nothing, beta=nothing,
+                     gamma_p=nothing, gamma_q=nothing, normalize::Bool=false,
+                     reference::Symbol=:existing, v_ref=nothing, reanchor::Symbol=:reject,
+                     allow_base_mismatch::Bool=false)
+    LoadLawEdit(_edit_ids(load_ids, "load_ids"), law, _lle_triples(alpha, "alpha"),
+                _lle_triples(beta, "beta"), _lle_scalar_or_vec(gamma_p, "gamma_p"),
+                _lle_scalar_or_vec(gamma_q, "gamma_q"), normalize, reference,
+                _lle_scalar_or_vec(v_ref, "v_ref"), reanchor, allow_base_mismatch)
+end
+
+# A triple is three numbers (tuple or vector); a vector of triples is per sub-load.
+function _lle_triples(x, name)
+    x === nothing && return nothing
+    is3(t) = t isa Union{Tuple,AbstractVector} && length(t) == 3 &&
+             all(v -> v isa Real && !(v isa Bool), t)
+    is3(x) && return (Float64(x[1]), Float64(x[2]), Float64(x[3]))
+    x isa Union{Tuple,AbstractVector} && !isempty(x) && all(is3, x) &&
+        return [(Float64(t[1]), Float64(t[2]), Float64(t[3])) for t in x]
+    throw(ArgumentError("$name must be three numbers (Z, I, P) or a vector of such triples, " *
+                        "one per sub-load; got $(repr(x))"))
+end
+_lle_scalar_or_vec(x, name) = x === nothing ? nothing :
+    x isa Real && !(x isa Bool) ? Float64(x) : _edit_floats(x, name)
+
+_reason_hint(::LoadLawEdit, r::AbstractString) =
+    r == "unresolved_reference" ? "pass reference = :explicit with v_ref, or reference = :connection_nominal" :
+    r == "reanchor_required" ? "pass reanchor = :preserve_reference_power, or keep reference = :existing" :
+    r == "coefficient_count" ? "give one coefficient triple or exponent per sub-load, or a single one for all" :
+    r == "reference_count" ? "give one v_ref per sub-load, or a single value" :
+    r == "time_varying_load" ? "resolve the time series first (materialize_scenario with t_index)" :
+    r == "unresolved_terminal_roles" ? "declare terminal_conventions" : ""
+
+# Relative difference below which an existing anchor counts as the same
+# reference voltage (floating-point rounding of √3 and propagated bases).
+const _REANCHOR_RTOL = 1e-9
 
 _lle_count(x) = x isa AbstractVector ? length(x) : nothing
 _lle_at(x, k) = x isa AbstractVector ? x[k] : x
@@ -143,10 +181,19 @@ function _validate_edit(e::LoadLawEdit)
         end
     else
         zip_given || exp_given || e.normalize ||
-            return _validate_reference_args(e)
+            return (_validate_reference_args(e); _validate_vector_scope(e))
         throw(ArgumentError("law = :$(e.law) takes no coefficients"))
     end
     _validate_reference_args(e)
+    _validate_vector_scope(e)
+end
+
+function _validate_vector_scope(e::LoadLawEdit)
+    vec = any(x -> x isa AbstractVector, (e.alpha, e.beta, e.gamma_p, e.gamma_q, e.v_ref))
+    vec && e.load_ids === :all && throw(ArgumentError(
+        "per-sub-load vectors (alpha, beta, gamma_p, gamma_q, v_ref) need explicit load_ids; " *
+        "with load_ids = :all every load with a different sub-load count would be skipped"))
+    nothing
 end
 
 function _validate_reference_args(e::LoadLawEdit)
@@ -229,9 +276,10 @@ function _lle_bus_bases(net)
     shallow = copy(net)
     shallow["voltage_source"] = restored
     try
-        _assign_nominal_voltages(shallow)
-    catch
-        Dict{String,Float64}()
+        (_assign_nominal_voltages(shallow), nothing)
+    catch err
+        err isa InterruptException && rethrow()
+        (Dict{String,Float64}(), sprint(showerror, err))
     end
 end
 
@@ -239,7 +287,7 @@ function _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
     n = ctx.n
     if e.reference === :explicit
         c = _lle_count(e.v_ref)
-        c === nothing || c == n || return (nothing, "coefficient_count", nothing)
+        c === nothing || c == n || return (nothing, "reference_count", nothing)
         return ([Float64(_lle_at(e.v_ref, k)) for k in 1:n], nothing, fill("explicit", n))
     elseif e.reference === :existing
         v = get(load, "v_nom", nothing)
@@ -253,7 +301,7 @@ function _lle_resolve_reference(net, lid, load, ctx, e, bases_ref)
     coords = _lle_coil_coordinates(load, ctx)
     coords === nothing && return (nothing, "unresolved_reference", nothing)
     bases_ref[] === nothing && (bases_ref[] = _lle_bus_bases(net))
-    base = get(bases_ref[], String(get(load, "bus", "")), nothing)
+    base = get(bases_ref[][1], String(get(load, "bus", "")), nothing)
     base isa Real && isfinite(base) && base > 0 || return (nothing, "unresolved_reference", nothing)
     if :pp in coords
         bus = net["bus"][load["bus"]]
@@ -280,9 +328,7 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
     writes = _FieldWrite[]
     selected = String[]
     edited_dependent = String[]
-    reject(lid, reason) = explicit ? throw(ArgumentError(
-        "load '$lid' is not eligible for LoadLawEdit: $reason")) :
-        _scenario_exclude!(plan, e, "load", lid, reason)
+    reject(lid, reason) = _scenario_reject!(plan, e, explicit, "load", lid, reason)
     for lid in candidates
         load = loads[lid]
         if !(load isa AbstractDict)
@@ -317,7 +363,8 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
                    Float64.(length(old_v) == 1 ? fill(old_v[1], n) : old_v) :
                    _svedit_real(old_v) && old_v > 0 ? fill(Float64(old_v), n) : nothing
         moves = old_model != "constant_power" &&
-                (old_vals === nothing || any(k -> vref[k] != old_vals[k], 1:n))
+                (old_vals === nothing ||
+                 any(k -> !isapprox(vref[k], old_vals[k]; rtol=_REANCHOR_RTOL), 1:n))
         if moves && old_vals === nothing
             reject(lid, "reanchor_required"); continue   # old law has no anchor to evaluate
         end
@@ -379,7 +426,16 @@ function _plan_edit(net, e::LoadLawEdit, plan::_ScenarioPlan)
         end
         e.law === :constant_power || push!(edited_dependent, lid)
     end
-    push!(plan.selections, Dict{String,Any}("edit" => "LoadLawEdit", "selected" => selected))
+    push!(plan.selections, Dict{String,Any}("edit" => "LoadLawEdit", "selected" => selected,
+                                            "explicit" => explicit))
+    cause = bases_ref[] === nothing ? nothing : bases_ref[][2]
+    if cause !== nothing
+        for f in plan.findings
+            f.code == "I.SCENARIO.EXCLUDED" && f.detail !== nothing &&
+                get(f.detail, "edit_index", 0) == plan.edit_index &&
+                f.detail["reason"] == "unresolved_reference" && (f.detail["cause"] = cause)
+        end
+    end
     if !isempty(edited_dependent)
         _lle_base_check!(net, e, plan, writes, edited_dependent)
     end

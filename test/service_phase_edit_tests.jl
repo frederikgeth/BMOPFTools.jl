@@ -94,23 +94,24 @@ end
     @testset "assignment rules" begin
         net = _sp_net()
         # Round robin over the two single-phase services in breadth-first order (c1, c2).
-        rr, _ = apply_scenario(net, [ServicePhaseEdit(operation=:rephase, rule=:round_robin)])
+        rr, _ = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:rephase, assign=:round_robin)])
         @test rr["line"]["l1"]["terminal_map_from"][1] == "1"
         @test rr["line"]["l2"]["terminal_map_from"][1] == "2"
         # Greedy: 900 VA first to phase 1 (tie broken by terminal order), 300 VA to phase 2.
-        g, mfg = apply_scenario(net, [ServicePhaseEdit(operation=:rephase, rule=:balance_greedy)])
+        g, mfg = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:rephase, assign=:balance_greedy)])
         @test g["line"]["l2"]["terminal_map_from"][1] == "1"
         @test g["line"]["l1"]["terminal_map_from"][1] == "2"
         # Seeded: reproducible, recorded, and drawn from [0, 1).
-        a, mfa = apply_scenario(net, [ServicePhaseEdit(operation=:collapse, rule=:seeded_uniform, seed=1)])
-        b, mfb = apply_scenario(net, [ServicePhaseEdit(operation=:collapse, rule=:seeded_uniform, seed=1)])
+        a, mfa = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
+        b, mfb = apply_scenario(net, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform, seed=1)])
         @test a["line"] == b["line"] && a["load"] == b["load"]
         @test [e.note for e in mfa.entries] == [e.note for e in mfb.entries]
-        draws = [parse(Float64, m.captures[1]) for e in mfa.entries
-                 for m in eachmatch(r"\"draw\" => ([0-9.e-]+)", e.note)]
-        @test !isempty(draws) && all(u -> 0 <= u < 1, draws)
-        chosen(seed) = [apply_scenario(net, [ServicePhaseEdit(; operation=:collapse,
-            rule=:seeded_uniform, seed)])[1]["line"][id]["terminal_map_from"][1] for id in ("l3", "l4")]
+        choices = only(mfa.recipe.selections)["choices"]
+        @test [c["line"] for c in choices] == ["l3", "l4"]
+        @test all(c -> 0 <= c["draw"] < 1 && c["assign"] == "seeded_uniform", choices)
+        @test choices == only(mfb.recipe.selections)["choices"]
+        chosen(seed) = [apply_scenario(net, [ServicePhaseEdit(; services=:all, operation=:collapse,
+            assign=:seeded_uniform, seed)])[1]["line"][id]["terminal_map_from"][1] for id in ("l3", "l4")]
         @test length(unique(chosen.(1:6))) > 1        # the seed matters
     end
 
@@ -159,31 +160,31 @@ end
             bad = _sp_net(); mutate!(bad)
             @test_throws ArgumentError apply_scenario(bad, [ServicePhaseEdit(services=["l3"],
                 operation=:collapse, phase=Dict("l3" => "1"))])
-            _, mf = apply_scenario(bad, [ServicePhaseEdit(operation=:collapse, rule=:round_robin)])
+            _, mf = apply_scenario(bad, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin)])
             @test any(f -> f.component_id == "l3" && f.code == "I.SCENARIO.EXCLUDED", mf.edit_findings)
         end
         # A rejected service leaves no partial change.
         bad = _sp_net(); bad["load"]["dd"] = Dict{String,Any}("bus" => "c3",
             "terminal_map" => ["1", "2", "3"], "configuration" => "DELTA",
             "p_nom" => [1.0, 1.0, 1.0], "q_nom" => [0.0, 0.0, 0.0])
-        out, mf = apply_scenario(bad, [ServicePhaseEdit(operation=:collapse, rule=:round_robin)])
+        out, mf = apply_scenario(bad, [ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin)])
         @test out["line"]["l3"] == bad["line"]["l3"] && out["bus"]["c3"] == bad["bus"]["c3"]
         @test !any(e -> e.component_id in ("l3", "c3", "d3"), mf.entries)
     end
 
     @testset "malformed edits" begin
         net = _sp_net()
-        for e in (ServicePhaseEdit(operation=:split, rule=:round_robin),
-                  ServicePhaseEdit(operation=:collapse),
-                  ServicePhaseEdit(operation=:collapse, rule=:round_robin, phase=Dict("l3" => "1")),
-                  ServicePhaseEdit(operation=:collapse, rule=:random),
-                  ServicePhaseEdit(operation=:collapse, rule=:seeded_uniform),
-                  ServicePhaseEdit(operation=:collapse, rule=:round_robin, seed=3),
-                  ServicePhaseEdit(services=String[], operation=:collapse, rule=:round_robin),
-                  ServicePhaseEdit(services=["l3", "l3"], operation=:collapse, rule=:round_robin),
-                  ServicePhaseEdit(services=["nope"], operation=:collapse, rule=:round_robin),
+        for e in (ServicePhaseEdit(services=:all, operation=:split, assign=:round_robin),
+                  ServicePhaseEdit(services=:all, operation=:collapse),
+                  ServicePhaseEdit(operation=:collapse, assign=:round_robin, phase=Dict("l3" => "1")),
+                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:random),
+                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:seeded_uniform),
+                  ServicePhaseEdit(services=:all, operation=:collapse, assign=:round_robin, seed=3),
+                  ServicePhaseEdit(services=String[], operation=:collapse, assign=:round_robin),
+                  ServicePhaseEdit(services=["l3", "l3"], operation=:collapse, assign=:round_robin),
+                  ServicePhaseEdit(services=["nope"], operation=:collapse, assign=:round_robin),
                   ServicePhaseEdit(services=["l3"], operation=:collapse, phase=Dict("l4" => "1")),
-                  ServicePhaseEdit(services=:some, operation=:collapse, rule=:round_robin))
+                  ServicePhaseEdit(services=:some, operation=:collapse, assign=:round_robin))
             @test_throws ArgumentError apply_scenario(net, [e])
         end
     end
@@ -192,7 +193,7 @@ end
         net = _sp_net()
         edits = [GroundingEdit(buses=["c3"], impedance=10.0),
                  ServicePhaseEdit(services=["l3"], operation=:collapse, phase=Dict("l3" => "2"))]
-        p = preview_scenario(net, edits)
+        p = preview_scenario(net, edits; name="svc")
         out, mf = apply_scenario(net, edits; name="svc")
         key(e) = (e.component_id, e.field, e.old_value, e.new_value)
         @test key.(p.entries) == key.(mf.entries)
@@ -205,5 +206,35 @@ end
         rm(path)
         d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
         @test d["recipe"]["parameters"]["edits"][2]["type"] == "ServicePhaseEdit"
+    end
+
+    @testset "usability: selection, phase keys, structured choices" begin
+        net = _sp_net()
+        @test_throws ArgumentError ServicePhaseEdit(operation=:collapse, assign=:round_robin)  # no default selection
+        # The phase Dict's keys are the selection; a typo is an error, not a silent skip.
+        out, mf = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase=Dict("l1" => "3")))
+        @test out["line"]["l1"]["terminal_map_from"] == ["3", "n"]
+        @test out["line"]["l2"] == net["line"]["l2"]
+        @test_throws ArgumentError apply_scenario(net, ServicePhaseEdit(operation=:rephase,
+                                                                        phase=Dict("l9" => "3")))
+        @test_throws ArgumentError apply_scenario(net, ServicePhaseEdit(operation=:rephase,
+                                                                        phase=Dict("l3" => "3")))
+        # A service left on its phase is still recorded as a choice.
+        _, mfs = apply_scenario(net, ServicePhaseEdit(operation=:rephase, phase=Dict("l1" => "1")))
+        @test isempty(mfs.entries)
+        c = only(only(mfs.recipe.selections)["choices"])
+        @test c == Dict{String,Any}("line" => "l1", "phase" => "1", "assign" => "explicit")
+        # Greedy records its running totals.
+        _, mfg = apply_scenario(net, ServicePhaseEdit(services=:all, operation=:rephase,
+                                                      assign=:balance_greedy))
+        g = only(mfg.recipe.selections)["choices"]
+        @test Dict(x["line"] => x["demand_VA"] for x in g) == Dict("l1" => 300.0, "l2" => 900.0)
+        # Distinct reasons, all reported at once.
+        bad = _sp_net(); bad["line"]["l3"]["linecode"] = "nope"
+        bad["load"]["d4"]["p_nom"] = [1.0, 2.0]
+        err = try apply_scenario(bad, ServicePhaseEdit(services=["l3", "l4"], operation=:collapse,
+                                                       assign=:round_robin)); nothing
+        catch ex; ex end
+        @test err isa ArgumentError && occursin("missing_linecode", err.msg) && occursin("malformed_load", err.msg)
     end
 end

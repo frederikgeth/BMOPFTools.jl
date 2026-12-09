@@ -35,8 +35,8 @@ _dl_src_power(res) = sum(complex(res["voltage_source"]["grid"][t]["ps"],
     wye = _dl_bus_case()
     rw = solve_pf(wye; optimizer=opt)
     @test rw["termination_status"] in SOLVED_STATUSES
-    for (label, edit) in (("sequence_match", DeltaLoadEdit()),
-                          ("equal", DeltaLoadEdit(allocation=:equal)))
+    for (label, edit) in (("sequence_match", DeltaLoadEdit(load_ids=:all)),
+                          ("equal", DeltaLoadEdit(load_ids=:all, allocation=:equal)))
         @testset "$label" begin
             delta, _ = apply_scenario(wye, [edit])
             rd = solve_pf(delta; optimizer=opt)
