@@ -160,6 +160,9 @@
 # terminal roles and permutation follow PSK-000002/PSK-000012; no new contract.
 # GroundingEdit (#417) adds neutral-to-earth paths on role-resolved neutrals
 # (PSK-000002); it claims no Kron precondition (PSK-000008); no new contract.
+# ServicePhaseEdit (#414) keeps the principal submatrix of retained service
+# conductors, which is not Kron reduction (PSK-000008); terminal relabeling is an
+# explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 schema_version = "0.6.0"
 
 [[contract]]

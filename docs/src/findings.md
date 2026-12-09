@@ -624,6 +624,20 @@ Reason codes of `I.SCENARIO.EXCLUDED` (and of the `ArgumentError` for explicit s
 | | `internal_transformer_grounding` | The neutral is grounded inside a transformer (`r/x_neutral_*`), which `policy = :replace` cannot remove; use `:add`, or extract it first (issue #263). |
 | | `multi_terminal_shunt` | A shunt connects the neutral to other terminals and also to earth; `policy = :replace` cannot remove only its earth path. |
 | | `thinned` | The bus was eligible but skipped by `every = n`. |
+| [`ServicePhaseEdit`](@ref) | `not_leaf_service` | The line's far bus has another branch or a source; only radial end services are supported. |
+| | `no_neutral_conductor` | The line has no conductor joining the neutral of both buses. |
+| | `not_single_phase` | `:rephase` needs a service with one phase conductor and a neutral. |
+| | `not_multi_phase` | `:collapse` needs a service with at least two phase conductors. |
+| | `unresolved_terminal_roles` | A line conductor does not join two phase-role (or neutral) terminals; declare `terminal_conventions`. |
+| | `leaf_has_other_phases` | The leaf bus has phase terminals that the service line does not feed. |
+| | `multi_phase_equipment` | A DELTA or phase-to-phase load, or a generator, IBR, capacitor or multi-terminal shunt, uses a phase that the collapse removes. |
+| | `unsupported_load_terminal` | A load at the leaf uses a terminal that is neither a phase nor the neutral. |
+| | `malformed_load` | A load's `p_nom`/`q_nom` do not match its phase count. |
+| | `unequal_load_law` | A load's law or `v_nom` differs between phases, so its phases cannot be merged into one. |
+| | `missing_linecode` | The line refers to a linecode that does not exist. |
+| | `terminal_referenced` | Another component at the leaf bus (for example an open tie switch, or a transformer) still refers to a terminal the collapse would remove. |
+| | `geometry_linecode` | The linecode is compiled from a line geometry; slicing it would be undone by recompilation. |
+| | `time_varying` | The line, leaf bus or a changed load has a time series. |
 
 ## BENCH — benchmark readiness
 

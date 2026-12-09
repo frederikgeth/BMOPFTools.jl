@@ -491,6 +491,8 @@ to chains of degree-2 buses.
 - **Round trip and equivalence.** JSON round trip; SI/per-unit.
 - **Tutorial:** "Phase-allocation Monte Carlo". `run_case_sweep` over 20 seeds,
   plotting the neutral-current and voltage-unbalance distributions.
+  *(PR F: a sweep example is in the docs section; the executed tutorial with
+  plots is a follow-up.)*
 
 PSK links: PSK-000008 (why this is not Kron), PSK-000012, PSK-000007.
 Merging this PR closes #135 once A to F are in.

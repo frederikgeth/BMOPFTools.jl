@@ -71,6 +71,8 @@ include("delta_load_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("delta_load_edit_opf_tests.jl")
 include("grounding_edit_tests.jl")
 _HAS_JUMP_IPOPT && include("grounding_edit_opf_tests.jl")
+include("service_phase_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("service_phase_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
 _HAS_JUMP_IPOPT && include("benchmark_baseline_tests.jl")
 
