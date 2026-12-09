@@ -574,11 +574,30 @@ end
     @test b.status == :bounded
 
     # Without the caps no finite magnitude follows from the stored rows, so the
-    # magnitudes stay unboxed and the bound refuses to guess a radius.
+    # magnitudes stay unboxed. Each occurs in no affine row, only in its
+    # definition u² = |V|², so its block of the reduced Hessian is the 1×1
+    # curvature −2y of that row's multiplier y. The solver's y is roundoff
+    # (about 1e-17, either sign), so the outcome is fixed here by supplying
+    # the multipliers: the solver's, with y on the two definitions replaced.
+    # y = 0: zero curvature, not positive definite, so the bound refuses
+    # rather than guess a radius. y = −1/1000: curvature 1/500 > 0, a benign
+    # unboxed block, accepted; weak duality holds for any multiplier, so the
+    # bound stays below the candidate's objective.
     ctx = solve_tight(pv_case(caps=false))
-    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    snap = _GBX._qcqp_snapshot(ctx)
+    defs = findall(r -> occursin("ibr_voltage_magnitude_definition", r.id), snap.rows)
+    @test length(defs) == 2
+    ys0 = [r.dual === nothing || !isfinite(r.dual) ? 0.0 : r.dual for r in snap.rows]
+    with_def(y) = (ys = copy(ys0); ys[defs] .= y; ys)
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=with_def(0.0))
     @test b.status == :indeterminate
-    @test any(f -> f.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings)
+    f = only(x for x in b.findings if x.code == "W.GLOBAL.UNBOXED_COORDINATE")
+    @test !isempty(f.detail["variables"])          # the first refused block
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=with_def(-1e-3))
+    @test b.status == :bounded
+    @test length(b.diagnostics["unboxed_nonbasic_accepted"]) == 2
+    @test b.lower_bound <= b.candidate_objective
+    @test !any(x -> x.code == "W.GLOBAL.UNBOXED_COORDINATE", b.findings)
 end
 
 @testset "Global bound snapshot: memory scales with row terms" begin
