@@ -153,6 +153,9 @@
 # terminal roles follow the resolved conventions (PSK-000002) and reference
 # entries are never edited. SCENARIO Findings are defined in docs/src/findings.md.
 # No PSK preservation claim, contract or JSON adapter.
+# LoadLawEdit (#416) resolves each sub-load's reference voltage explicitly and
+# runs the existing load_voltage_base_consistency contract (PSK-000004) on the
+# edited loads; it adds no contract of its own. mix_zip is exact ZIP aggregation.
 schema_version = "0.6.0"
 
 [[contract]]

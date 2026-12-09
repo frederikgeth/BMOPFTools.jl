@@ -4,6 +4,13 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `LoadLawEdit` (#416): assign a constant-power/current/impedance, ZIP or
+  exponential law to selected loads at an explicitly resolved reference
+  voltage (`:explicit`, `:existing`, or `:connection_nominal` from the
+  sources' baseline setpoints), keeping `p_nom`/`q_nom` as the power at that
+  reference. Re-anchoring an existing law is opt-in; the PSK-000004
+  voltage-base contract runs on the edited loads. `mix_zip` aggregates ZIP
+  classes exactly. Checked against OpenDSS ZIPV and exponential loads.
 - Scenario edits (#135, #418): `apply_scenario(net, edits)` applies opt-in,
   previewable physical changes to an independent copy of a case and records
   them in a manifest; `preview_scenario` reports the same plan without

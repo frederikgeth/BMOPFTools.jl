@@ -1,0 +1,255 @@
+# LoadLawEdit (#416) and mix_zip. Expected values follow from the law's
+# definition (ZIP polynomial / power law at r = V/V₀), never from the code under test.
+using Test, BMOPFTools, JSON3
+
+const _LL_FIXTURE = joinpath(@__DIR__, "data", "case_development", "feeder.json")
+_ll_net() = parse_bmopf(_LL_FIXTURE)
+
+# Extra loads on the feeder: a delta bank and phase-to-phase / phase-to-neutral
+# single-phase loads on the 3-phase-plus-neutral bus "far".
+function _ll_net_mixed()
+    net = _ll_net()
+    net["load"]["delta"] = Dict{String,Any}("bus" => "far", "terminal_map" => ["1", "2", "3"],
+        "configuration" => "DELTA", "model" => "constant_power",
+        "p_nom" => [500.0, 600.0, 700.0], "q_nom" => [50.0, 60.0, 70.0])
+    net["load"]["pp"] = Dict{String,Any}("bus" => "far", "terminal_map" => ["1", "2"],
+        "configuration" => "SINGLE_PHASE", "model" => "constant_power",
+        "p_nom" => [300.0], "q_nom" => [30.0])
+    net["load"]["pn"] = Dict{String,Any}("bus" => "far", "terminal_map" => ["3", "n"],
+        "configuration" => "SINGLE_PHASE", "model" => "constant_power",
+        "p_nom" => [200.0], "q_nom" => [20.0])
+    net
+end
+
+_zip_factor(t, r) = t[1] * r^2 + t[2] * r + t[3]
+
+@testset "Scenario edits: load laws" begin
+    @testset "ZIP assignment at the existing reference" begin
+        net = _ll_net()
+        hash0 = BMOPFTools._case_hash(net)
+        out, mf = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
+                                                   beta=(0.6, 0.2, 0.2))])
+        @test BMOPFTools._case_hash(net) == hash0
+        for lid in ("near", "far")
+            l = out["load"][lid]
+            @test l["model"] == "zip"
+            @test l["alpha_z"] == [0.4, 0.4, 0.4] && l["alpha_i"] == [0.3, 0.3, 0.3]
+            @test l["alpha_p"] == [0.3, 0.3, 0.3]
+            @test l["beta_z"] == [0.6, 0.6, 0.6] && l["beta_p"] == [0.2, 0.2, 0.2]
+            @test l["p_nom"] == net["load"][lid]["p_nom"]     # power at the reference is kept
+            @test l["v_nom"] == net["load"][lid]["v_nom"]
+        end
+        @test all(e -> e.rule == "scenario_load_law", mf.entries)
+        @test isempty(mf.edit_findings)       # the PSK-000004 contract passes
+        # Idempotent.
+        again, mf2 = apply_scenario(out, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
+                                                      beta=(0.6, 0.2, 0.2))])
+        @test again["load"] == out["load"]
+        @test isempty(mf2.entries)
+    end
+
+    @testset "per-sub-load coefficients and exponents" begin
+        net = _ll_net()
+        alpha = [(1.0, 0.0, 0.0), (0.2, 0.5, 0.3), (-0.3, 0.9, 0.4)]   # negative entries allowed
+        beta = [(0.0, 0.0, 1.0), (0.5, 0.5, 0.0), (1.2, -0.4, 0.2)]
+        out, _ = apply_scenario(net, [LoadLawEdit(; load_ids=["near"], law=:zip, alpha, beta)])
+        l = out["load"]["near"]
+        @test l["alpha_z"] == [1.0, 0.2, -0.3] && l["beta_i"] == [0.0, 0.5, -0.4]
+        @test out["load"]["far"] == net["load"]["far"]           # unselected load untouched
+        ex, _ = apply_scenario(net, [LoadLawEdit(law=:exponential, gamma_p=[0.7, 1.3, 1.8],
+                                                 gamma_q=2.5)])
+        @test ex["load"]["far"]["gamma_p"] == [0.7, 1.3, 1.8]
+        @test ex["load"]["far"]["gamma_q"] == [2.5, 2.5, 2.5]
+        @test ex["load"]["far"]["model"] == "exponential"
+    end
+
+    @testset "obsolete fields are removed with an audit entry" begin
+        net = _ll_net()
+        zipped, _ = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
+                                                     beta=(0.6, 0.2, 0.2))])
+        ex, mf = apply_scenario(zipped, [LoadLawEdit(law=:exponential, gamma_p=1.0, gamma_q=2.0)])
+        l = ex["load"]["near"]
+        @test !any(k -> haskey(l, k), ("alpha_z", "alpha_i", "alpha_p", "beta_z", "beta_i", "beta_p"))
+        removed = [e for e in mf.entries if e.rule == "scenario_load_law_obsolete_field"]
+        @test length(removed) == 2 * 6
+        @test all(e -> e.new_value === nothing, removed)
+        cp, _ = apply_scenario(ex, [LoadLawEdit(law=:constant_power)])
+        @test !haskey(cp["load"]["near"], "gamma_p")
+        @test cp["load"]["near"]["model"] == "constant_power"
+    end
+
+    @testset "normalization of rounded coefficients" begin
+        net = _ll_net()
+        @test_throws ArgumentError apply_scenario(net, [LoadLawEdit(law=:zip,
+            alpha=(0.33, 0.33, 0.33), beta=(0.6, 0.2, 0.2))])
+        out, mf = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.33, 0.33, 0.33),
+            beta=(0.6, 0.2, 0.2), normalize=true)])
+        l = out["load"]["near"]
+        @test l["alpha_z"][1] + l["alpha_i"][1] + l["alpha_p"][1] ≈ 1 rtol=RTOL_IDENTITY
+        @test l["alpha_z"][1] == 0.33 / 0.99
+        @test any(e -> occursin("normalized", e.note), mf.entries)
+    end
+
+    @testset "reference resolution" begin
+        net = _ll_net_mixed()
+        out, mf = apply_scenario(net, [LoadLawEdit(law=:constant_impedance,
+                                                   reference=:connection_nominal)])
+        @test out["load"]["near"]["v_nom"] == fill(230.0, 3)            # phase to neutral
+        @test out["load"]["delta"]["v_nom"] == fill(sqrt(3) * 230.0, 3)  # line to line, balanced
+        @test out["load"]["pp"]["v_nom"] == [sqrt(3) * 230.0]
+        @test out["load"]["pn"]["v_nom"] == [230.0]
+        @test any(e -> occursin("connection_nominal_line_to_line_balanced", e.note), mf.entries)
+        # A one-terminal SINGLE_PHASE load is phase to reference, like WYE.
+        one = deepcopy(net)
+        one["load"]["p1"] = Dict{String,Any}("bus" => "far", "terminal_map" => ["2"],
+            "configuration" => "SINGLE_PHASE", "model" => "constant_power",
+            "p_nom" => [100.0], "q_nom" => [10.0])
+        o1, _ = apply_scenario(one, [LoadLawEdit(load_ids=["p1"], law=:constant_current,
+                                                 reference=:connection_nominal)])
+        @test o1["load"]["p1"]["v_nom"] == [230.0] && o1["load"]["p1"]["model"] == "constant_current"
+        # The derived reference is the nominal, not an edited operating setpoint.
+        both, _ = apply_scenario(net, [SourceVoltageEdit(factor=1.1),
+            LoadLawEdit(law=:constant_impedance, reference=:connection_nominal)])
+        @test both["load"]["near"]["v_nom"] == fill(230.0, 3)
+        @test both["load"]["delta"]["v_nom"] == fill(sqrt(3) * 230.0, 3)
+        # Explicit reference, per sub-load.
+        ex, _ = apply_scenario(net, [LoadLawEdit(load_ids=["near"], law=:constant_current,
+            reference=:explicit, v_ref=[231.0, 232.0, 233.0])])
+        @test ex["load"]["near"]["v_nom"] == [231.0, 232.0, 233.0]
+        # :existing needs a v_nom: the extra loads have none.
+        @test_throws ArgumentError apply_scenario(net, [LoadLawEdit(load_ids=["delta"],
+            law=:constant_impedance)])
+        _, mfx = apply_scenario(net, [LoadLawEdit(law=:constant_impedance)])
+        excluded = Dict(f.component_id => f.detail["reason"] for f in mfx.edit_findings
+                        if f.code == "I.SCENARIO.EXCLUDED")
+        @test excluded == Dict("delta" => "unresolved_reference", "pp" => "unresolved_reference",
+                               "pn" => "unresolved_reference")
+    end
+
+    @testset "line-to-line derived reference needs three phases" begin
+        net = _ll_net()
+        # A split, two-phase bus: no balanced three-phase arrangement to rely on.
+        net["bus"]["two"] = Dict{String,Any}("terminal_names" => ["1", "2", "n"])
+        net["line"]["l4"] = Dict{String,Any}("bus_from" => "far", "bus_to" => "two",
+            "terminal_map_from" => ["1", "2", "n"], "terminal_map_to" => ["1", "2", "n"],
+            "linecode" => "cable", "length" => 10.0)
+        net["load"]["pp2"] = Dict{String,Any}("bus" => "two", "terminal_map" => ["1", "2"],
+            "configuration" => "SINGLE_PHASE", "model" => "constant_power",
+            "p_nom" => [300.0], "q_nom" => [30.0])
+        @test_throws ArgumentError apply_scenario(net, [LoadLawEdit(load_ids=["pp2"],
+            law=:constant_impedance, reference=:connection_nominal)])
+    end
+
+    @testset "re-anchoring an existing voltage-dependent law" begin
+        net = _ll_net()
+        zipped, _ = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
+                                                     beta=(0.6, 0.2, 0.2))])
+        moved = LoadLawEdit(load_ids=["near"], law=:exponential, gamma_p=0.8, gamma_q=2.5,
+                            reference=:explicit, v_ref=240.0)
+        @test_throws ArgumentError apply_scenario(zipped, [moved])
+        _, mfr = apply_scenario(zipped, [LoadLawEdit(load_ids=:all, law=:exponential,
+            gamma_p=0.8, gamma_q=2.5, reference=:explicit, v_ref=240.0)])
+        @test all(f -> f.detail["reason"] == "reanchor_required", mfr.edit_findings)
+        out, mf = apply_scenario(zipped, [LoadLawEdit(law=:exponential, gamma_p=0.8,
+            gamma_q=2.5, reference=:explicit, v_ref=240.0, reanchor=:preserve_reference_power)])
+        r = 240.0 / 230.0
+        p0 = Float64.(net["load"]["near"]["p_nom"]); q0 = Float64.(net["load"]["near"]["q_nom"])
+        @test out["load"]["near"]["p_nom"] ≈ p0 .* _zip_factor((0.4, 0.3, 0.3), r) rtol=RTOL_IDENTITY
+        @test out["load"]["near"]["q_nom"] ≈ q0 .* _zip_factor((0.6, 0.2, 0.2), r) rtol=RTOL_IDENTITY
+        @test count(e -> e.rule == "scenario_load_law_reanchor", mf.entries) == 4
+        # A constant-power load has no anchor to move: no re-anchoring needed.
+        cp, mfc = apply_scenario(net, [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3),
+            beta=(0.6, 0.2, 0.2), reference=:explicit, v_ref=240.0)])
+        @test cp["load"]["near"]["p_nom"] == net["load"]["near"]["p_nom"]
+        @test !any(e -> e.rule == "scenario_load_law_reanchor", mfc.entries)
+        # Same reference, different law: the reference power is already right.
+        same, mfs = apply_scenario(zipped, [LoadLawEdit(law=:constant_current)])
+        @test same["load"]["near"]["p_nom"] == net["load"]["near"]["p_nom"]
+    end
+
+    @testset "voltage-base contract (PSK-000004)" begin
+        net = _ll_net()
+        bad = LoadLawEdit(law=:constant_impedance, reference=:explicit, v_ref=400.0)
+        @test_throws ArgumentError apply_scenario(net, [bad])
+        out, mf = apply_scenario(net, [LoadLawEdit(law=:constant_impedance, reference=:explicit,
+            v_ref=400.0, allow_base_mismatch=true)])
+        @test out["load"]["near"]["v_nom"] == fill(400.0, 3)
+        @test "E.CONTRACT.LOAD_VOLTAGE_BASE_MISMATCH" in [f.code for f in mf.edit_findings]
+    end
+
+    @testset "malformed edits and ineligible loads" begin
+        net = _ll_net()
+        for e in (LoadLawEdit(law=:quadratic), LoadLawEdit(law=:zip),
+                  LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3)),
+                  LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3), beta=(NaN, 0.5, 0.5)),
+                  LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3), beta=(0.6, 0.2, 0.2), gamma_p=1.0),
+                  LoadLawEdit(law=:exponential, gamma_p=1.0),
+                  LoadLawEdit(law=:exponential, gamma_p=Inf, gamma_q=1.0),
+                  LoadLawEdit(law=:exponential, gamma_p=1.0, gamma_q=1.0, alpha=(1.0, 0.0, 0.0)),
+                  LoadLawEdit(law=:constant_impedance, alpha=(1.0, 0.0, 0.0)),
+                  LoadLawEdit(law=:constant_impedance, normalize=true),
+                  LoadLawEdit(law=:constant_impedance, reference=:explicit),
+                  LoadLawEdit(law=:constant_impedance, reference=:explicit, v_ref=-1.0),
+                  LoadLawEdit(law=:constant_impedance, v_ref=230.0),
+                  LoadLawEdit(law=:constant_impedance, reference=:declared),
+                  LoadLawEdit(law=:constant_impedance, reanchor=:always),
+                  LoadLawEdit(law=:constant_impedance, load_ids=String[]),
+                  LoadLawEdit(law=:constant_impedance, load_ids=["near", "near"]),
+                  LoadLawEdit(law=:constant_impedance, load_ids=["nope"]),
+                  LoadLawEdit(law=:zip, alpha=[(1.0, 0.0, 0.0)], beta=(1.0, 0.0, 0.0), load_ids=["near"]),
+                  LoadLawEdit(law=:zip, alpha=(0.0, 0.0, 0.0), beta=(1.0, 0.0, 0.0), normalize=true))
+            @test_throws ArgumentError apply_scenario(net, [e])
+        end
+        ts = deepcopy(net)
+        ts["load"]["far"]["time_series"] = Dict{String,Any}("p_nom" => "profile")
+        _, mf = apply_scenario(ts, [LoadLawEdit(law=:constant_impedance)])
+        @test only(mf.edit_findings).detail["reason"] == "time_varying_load"
+        @test_throws ArgumentError apply_scenario(ts, [LoadLawEdit(load_ids=["far"],
+            law=:constant_impedance)])
+        # A per-sub-load vector of the wrong length excludes under :all.
+        _, mf = apply_scenario(net, [LoadLawEdit(law=:exponential, gamma_p=[1.0, 1.0],
+                                                 gamma_q=2.0)])
+        @test all(f -> f.detail["reason"] == "coefficient_count", mf.edit_findings)
+    end
+
+    @testset "preview, round trip, CaseScenario" begin
+        net = _ll_net()
+        edits = [LoadLawEdit(law=:zip, alpha=(0.4, 0.3, 0.3), beta=(0.6, 0.2, 0.2))]
+        p = preview_scenario(net, edits)
+        out, mf = apply_scenario(net, edits; name="zip")
+        key(e) = (e.component_id, e.field, e.old_value, e.new_value)
+        @test key.(p.entries) == key.(mf.entries)
+        path = tempname() * ".json"
+        write_bmopf(out, path)
+        back = parse_bmopf(path)
+        @test back["load"]["near"]["alpha_z"] == out["load"]["near"]["alpha_z"]
+        @test back["load"]["near"]["model"] == "zip"
+        rm(path)
+        d = JSON3.read(JSON3.write(manifest_to_dict(mf)))
+        edit = only(d["recipe"]["parameters"]["edits"])
+        @test edit["type"] == "LoadLawEdit" && edit["parameters"]["law"] == "zip"
+        @test edit["parameters"]["alpha"] == [0.4, 0.3, 0.3]
+        c, _ = materialize_scenario(net, CaseScenario(name="cvr", edits=edits))
+        @test c["load"]["far"]["model"] == "zip"
+    end
+
+    @testset "mix_zip" begin
+        # Closure: the aggregate law equals the sum of class laws at every voltage.
+        classes = [(alpha=(1.0, 0.0, 0.0), beta=(0.2, 0.3, 0.5), p=600.0, q=100.0),
+                   (alpha=(0.0, 0.0, 1.0), beta=(0.0, 1.0, 0.0), p=400.0, q=300.0),
+                   (alpha=(-0.2, 0.8, 0.4), beta=(1.5, -0.7, 0.2), p=250.0, q=-50.0)]
+        mix = mix_zip(classes)
+        P = sum(c.p for c in classes); Q = sum(c.q for c in classes)
+        for r in (0.85, 1.0, 1.12)
+            @test P * _zip_factor(mix.alpha, r) ≈ sum(c.p * _zip_factor(c.alpha, r) for c in classes) rtol=RTOL_IDENTITY
+            @test Q * _zip_factor(mix.beta, r) ≈ sum(c.q * _zip_factor(c.beta, r) for c in classes) rtol=RTOL_IDENTITY
+        end
+        @test sum(mix.alpha) ≈ 1 rtol=RTOL_IDENTITY
+        @test sum(mix.beta) ≈ 1 rtol=RTOL_IDENTITY
+        @test_throws ArgumentError mix_zip([])
+        @test_throws ArgumentError mix_zip([(alpha=(0.5, 0.0, 0.0), beta=(1.0, 0.0, 0.0), p=1.0, q=1.0)])
+        @test_throws ArgumentError mix_zip([(alpha=(1.0, 0.0, 0.0), beta=(1.0, 0.0, 0.0), p=1.0, q=1.0),
+                                            (alpha=(1.0, 0.0, 0.0), beta=(1.0, 0.0, 0.0), p=1.0, q=-1.0)])
+        @test_throws ArgumentError mix_zip([(alpha=(1.0, 0.0, 0.0), p=1.0, q=1.0)])
+    end
+end

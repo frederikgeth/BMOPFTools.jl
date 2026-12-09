@@ -243,9 +243,65 @@ one source in an AC island that has other sources raises
 `W.SCENARIO.SOURCE_REFERENCE_CHANGED`; the other sources are not adjusted. A
 source whose `time_series` scales `v_magnitude` is not supported yet.
 
+### Voltage-dependent load laws
+
+[`LoadLawEdit`](@ref) assigns one of the engine's load laws to selected loads:
+constant power, current or impedance, ZIP, or exponential
+([refs. 7–8](@ref augrefs)). For sub-load ``k`` with coil voltage magnitude
+``V`` and reference ``V_0 =`` `v_nom[k]`,
+
+```math
+P = p_\text{nom}\left(\alpha_Z \Big(\frac{V}{V_0}\Big)^2 + \alpha_I \frac{V}{V_0} + \alpha_P\right),
+\qquad
+P = p_\text{nom}\Big(\frac{V}{V_0}\Big)^{\gamma_P},
+```
+
+and likewise for ``Q`` with ``\beta`` or ``\gamma_Q``. The edit keeps `p_nom`
+and `q_nom` as the power **at the reference voltage**, so each ZIP triple must
+sum to one; individual coefficients may be negative, as measured fits often
+are ([ref. 9](@ref augrefs)).
+
+The reference voltage is where most load-model mistakes hide (PSK-000004), so
+the edit resolves it explicitly, per sub-load, and records the source:
+
+| `reference` | ``V_0`` |
+|---|---|
+| `:explicit` | `v_ref`, in the coil's own coordinate (phase-to-neutral for WYE coils, line-to-line for DELTA and phase-to-phase coils) |
+| `:existing` | the load's current `v_nom` |
+| `:connection_nominal` | the nominal bus voltage propagated from the sources' **baseline** setpoints; ``\sqrt{3}`` times it for line-to-line coils, only on a bus with three phase terminals (balanced nominal arrangement) |
+
+Because `:connection_nominal` uses the baseline setpoints, a CVR study can
+combine a [`SourceVoltageEdit`](@ref) with a load law in either order and the
+law stays anchored at the nominal voltage:
+
+```julia
+cvr, mf = apply_scenario(net, [
+    SourceVoltageEdit(factor = 0.97),
+    LoadLawEdit(law = :zip, alpha = (0.4, 0.3, 0.3), beta = (0.6, 0.2, 0.2),
+                reference = :connection_nominal)])
+```
+
+Matching the power at one reference voltage does not make two laws
+equivalent elsewhere. If a load already has a voltage-dependent law and the
+reference moves, `reanchor = :preserve_reference_power` evaluates the old law
+at the new reference and stores the result as `p_nom`/`q_nom`; the default
+refuses. After the edit, [`check_load_voltage_base_consistency`](@ref) runs on
+the edited loads, and a mismatch is an error unless `allow_base_mismatch = true`.
+
+To combine several load classes on one connection, [`mix_zip`](@ref) weights
+their ZIP triples by nominal power. ZIP is closed under this aggregation at
+every voltage; the exponential law is not.
+
+When cross-checking against OpenDSS, set `Vminpu=0` on the loads: OpenDSS load
+models switch to constant impedance below `Vminpu` (0.95 by default), and
+BMOPF's laws do not. BMOPF's ZIP corresponds to OpenDSS `model=8` (ZIPV) with
+a zero cut-off voltage, and its exponential law to `model=4`.
+
 ```@docs
 ScenarioEdit
 SourceVoltageEdit
+LoadLawEdit
+mix_zip
 apply_scenario
 preview_scenario
 ScenarioPreview
@@ -337,3 +393,10 @@ are cited at their point of use in the
 6. Z. Wang, J. Wang, "Review on implementation and assessment of conservation
    voltage reduction," *IEEE Transactions on Power Systems* 29(3) (2014)
    1306–1315.
+7. IEEE Task Force on Load Representation for Dynamic Performance, "Standard
+   load models for power flow and dynamic performance simulation," *IEEE
+   Transactions on Power Systems* 10(3) (1995) 1302–1313.
+8. A. Arif, Z. Wang, J. Wang, et al., "Load modeling—A review," *IEEE Transactions on Smart Grid* 9(6) (2018) 5986–5999.
+9. A. Bokhari et al., "Experimental determination of
+   the ZIP coefficients for modern residential, commercial, and industrial
+   loads," *IEEE Transactions on Power Delivery* 29(3) (2014) 1372–1381.

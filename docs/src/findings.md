@@ -587,7 +587,7 @@ Raised by [`apply_scenario`](@ref) and [`preview_scenario`](@ref) and stored in 
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`). An explicitly selected ineligible component is an `ArgumentError` instead. |
+| `I.SCENARIO.EXCLUDED` | I | A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`). An explicitly selected ineligible component is an `ArgumentError` instead. |
 | `W.SCENARIO.SOURCE_REFERENCE_CHANGED` | W | A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids. |
 
 ## BENCH — benchmark readiness
