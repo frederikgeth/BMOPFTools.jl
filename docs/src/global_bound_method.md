@@ -14,15 +14,19 @@ complementary, ``L`` equals the objective there; if ``L`` is moreover convex
 along the directions the circuit laws allow and the candidate is stationary
 for it, the candidate minimizes ``L``, and so no feasible operating point can
 be cheaper. This is a classical sufficient condition for global optimality.
-In power systems it is known through the test of Molzahn, Lesieutre and
-DeMarco ([ref. 30](references.md#refs)), implemented as `testGlobalOpt` in
-MATPOWER ([ref. 49](references.md#refs)).
+In power systems, Phan ([ref. 53](references.md#refs)) evaluated the
+Lagrangian dual function at a local solver's multipliers, and the condition
+is known through the test of Molzahn, Lesieutre and DeMarco
+([ref. 30](references.md#refs)), implemented as `testGlobalOpt` in MATPOWER
+([ref. 49](references.md#refs)).
 
 We develop that condition into a lower bound for the explicit-neutral
 current-voltage OPF. Ohm's and Kirchhoff's laws are affine in this
 formulation, so we can eliminate them exactly and ask for convexity only along
-them, which certifies points that a test of the full Hessian rejects
-(Section 3). The argument applies to any quadratic program with affine
+them, which certifies points that a test of the full current-voltage Hessian
+rejects (Section 3). Elimination substitutes the currents and so recovers the
+curvature of the power-injection form, which `testGlobalOpt` already tests.
+The argument applies to any quadratic program with affine
 equalities, and rectangular feeder models happen to be a very good fit. When
 the condition fails, we bound the Lagrangian over a box that contains every
 feasible point, so a failed test still yields a valid, if looser, bound
@@ -203,10 +207,21 @@ every feasible ``x``, all of which lie in ``\mathcal{A}``. ∎
 
 The requirement ``M \succeq 0`` is weaker than ``\nabla^2 L \succeq 0``
 because it concerns a subspace only, and the multipliers of the affine rows
-drop out of it. On real feeders this is what makes the difference: the
-bilinear power rows have indefinite Hessians in the full space, but the
-network ties voltages and currents together, and along those ties the
-curvature can be positive.
+drop out of it. In the current-voltage model this is what makes the
+difference: the bilinear power rows have indefinite Hessians in the full
+space, but the network ties voltages and currents together, and along those
+ties the curvature can be positive.
+
+The gain is relative to a full-space test of the current-voltage model only.
+Eliminating Ohm's and Kirchhoff's laws amounts to the substitution
+``I = Y V``, which turns each bilinear power row into the quadratic form of the
+power-injection model. When the free coordinates are the voltages, ``M`` is
+therefore the Hessian of the power-injection Lagrangian with the same
+multipliers. When the voltages determine the point of ``\mathcal{A}``, other
+free coordinates differ from them by an invertible linear change of
+variables, and the two matrices have the same inertia. A
+power-injection test such as `testGlobalOpt` (Section 8) already works with
+this curvature.
 
 ### A worked example: one line, one load
 
@@ -265,6 +280,17 @@ high-voltage solution as the global optimum. Along the line the Lagrangian is
 is ``L = -\tfrac12 (I - 3)^2 + 3``. The low-voltage solution is not
 certified, which is correct, since ``I = 3`` costs more than ``I = 1``.
 
+The power-injection form of the same model reaches the same verdicts.
+Substituting ``I = (1 - V)/r`` leaves ``V`` as the only variable, with
+objective ``(1 - V)/r`` and load row ``(V - V^2)/r = p``. Stationarity of
+``(1 - V)/r - y\,\bigl((V - V^2)/r - p\bigr)`` gives
+``y = 1/(2V - 1)``, the same multiplier as before, and the Hessian is
+``2y/r``. At ``V = 3/4`` this is ``y = 2`` and a Hessian of 16; at
+``V = 1/4`` it is ``y = -2`` and −16. Since ``dV = -r\, dI``, the Hessian in
+``V`` is ``M / r^2``, so the two tests agree in sign at both points. The
+reduced test certifies what a power-injection test certifies; the full
+current-voltage Hessian is the one that misses.
+
 ![The objective line and the two feasible points at I = 1 and I = 3, with the Lagrangian of each local solution restricted to Ohm's law: a convex parabola with zero slope at I = 1 and minimum 1, and a concave parabola with zero slope at I = 3 that falls to −1.5 at the edge of the box.](assets/global_bounds/two_solutions.svg)
 
 *Figure 2.* The objective ``I`` and the Lagrangian of each local solution,
@@ -272,7 +298,7 @@ restricted to Ohm's law. Both Lagrangians equal the objective at both
 feasible points, because the load row holds there; each has zero slope at
 its own generating point. The one from ``I = 1`` is convex with minimum 1,
 which certifies that point. The one from ``I = 3`` is concave and reaches
-−1.5 at the edge of the box, the bound of Section 4.
+−1.5 at the edge of the box, the Lagrangian bound of Section 4.
 
 The computation is short enough to repeat with any QCQP solver. With JuMP and
 Ipopt, from two starting points:
@@ -294,7 +320,29 @@ function local_solution(I0)
     y = dual(load)
     return (I = value(I), V = value(V), y = y, reduced_curvature = 2 * y * r)
 end
-[local_solution(0.5), local_solution(3.5)]
+sols = [local_solution(0.5), local_solution(3.5)]
+```
+
+The power-injection form, solved on its own, returns the same multipliers,
+and its Hessian ``2y/r`` has the sign of ``M`` at both points:
+
+```@example gbnote
+function injection_solution(V0)
+    m = Model(Ipopt.Optimizer)
+    set_silent(m)
+    set_attribute(m, "tol", 1e-12)
+    @variable(m, 0 <= V <= 1.1, start = V0)
+    load = @constraint(m, (V - V^2) / r == p)
+    @objective(m, Min, (1 - V) / r)
+    optimize!(m)
+    y = dual(load)
+    return (V = value(V), y = y, injection_curvature = 2 * y / r)
+end
+inj = [injection_solution(0.8), injection_solution(0.2)]
+@assert all(isapprox(a.y, b.y; rtol = 1e-6) for (a, b) in zip(sols, inj))
+@assert all(sign(a.reduced_curvature) == sign(b.injection_curvature)
+            for (a, b) in zip(sols, inj))
+inj
 ```
 
 The reduced test is a real gain over the plain full-space test, but the full
@@ -418,8 +466,10 @@ eigenvalue penalty gives ``-\tfrac12 \sqrt2 \cdot 101 \approx -71.4``. A
 diagonal shift needs ``(S_1 - 1)(1 + S_2) > 1`` and costs ``\tfrac12 (S_1 +
 100\,S_2)``, and letting ``S_2 \to 0`` and ``S_1 \to 2`` drives the bound to
 the true −1. The model has no affine rows, so both paths work in the same
-coordinates: the estimate returns −71.4, and the verified path, whose two
-shift proposals are not the optimal diagonal shift, proves −2.52.
+coordinates: the estimate's eigenvalue penalty gives −71.4, and the verified
+path, whose two shift proposals are not the optimal diagonal shift, proves
+−2.52. (The objective's own box bound, −½ + 0 − 10 = −10.5, is larger than
+the first and is what the estimate returns; see below.)
 
 Back at the low-voltage point of the worked example, ``c = 3`` because the
 load row holds exactly, ``g = 0`` and ``M = -1``. The box ``0 \le I \le 4``
@@ -430,9 +480,18 @@ model states directly: the box alone gives ``I \ge 0``, and ``VI = 3/4`` with
 ``V \le 1`` forces ``I \ge 3/4``. Multipliers from a genuine local optimum can
 thus bound the objective less well than elementary reasoning, so any
 independently proved bound on the objective is worth combining with the
-Lagrangian bound by taking the larger of the two. For an affine objective,
-its minimum over the box is such a bound and costs almost nothing; the
-package does not use it yet (Section 10).
+Lagrangian bound by taking the larger of the two. A lower bound on the
+objective over the box alone is such a bound and costs almost nothing, and
+both paths use it: each variable's own terms ``q x_k^2 + a x_k`` are minimized
+exactly over its interval and each cross term ``c\, x_i x_j`` is bounded by
+its extreme corner product (infinite sides allowed, with ``0 \cdot \infty =
+0``), in exact rational arithmetic on the box. This is valid for any quadratic
+objective and exact for an affine or separable one. With cross terms it can
+lie below the objective's true minimum over the box, because each term is
+bounded on its own: for ``(x - y)^2`` on ``[-1, 1]^2`` it gives −2, not 0.
+Here it gives ``I \ge 0``, so the method returns 0 rather than −1.5, and
+reports `diagnostics["bound_source"] = "objective_box"` with both values
+under `terms`.
 
 A tighter box improves this bound only when it cuts off the side where ``L``
 decreases. Here ``L(I) = 3 - \tfrac12 (I - 3)^2`` reaches −1.5 at ``I = 0``,
@@ -447,8 +506,8 @@ excludes a solution.
 
 Finally, write ``\hat x`` for the solver's candidate, which need not be
 optimal or even exactly feasible. The gap between its objective
-``f(\hat x)`` and the bound ``\mathrm{LB}`` splits into parts that each have
-their own cause:
+``f(\hat x)`` and the Lagrangian bound ``\mathrm{LB}`` (`terms["lagrangian_bound"]`)
+splits into parts that each have their own cause:
 
 ```math
 f(\hat x) - \mathrm{LB} \;=\;
@@ -469,6 +528,92 @@ negative curvature costs ``\tfrac12 |\lambda| R^2``. That last case means
 these multipliers cannot certify the point, and a relaxation or a global
 solver is the next tool. The result reports these parts under `terms`
 (Section 6).
+
+The reported `candidate_gap` is measured against the returned bound, the
+larger of ``\mathrm{LB}`` and the objective's box bound. When the box bound
+wins, subtract its improvement over ``\mathrm{LB}`` from the sum above to
+recover the reported gap. At the low-voltage point of the worked example the
+candidate's objective is 3: the gap to the Lagrangian bound is
+``3 - (-1.5) = 4.5``, the box bound improves it by 1.5, and the reported gap
+is ``3 - 0 = 3``. When the Lagrangian bound refuses altogether, the box bound
+alone is returned (`diagnostics["lagrangian_refusal"]` keeps the reason) and
+the decomposition does not apply.
+
+### The ceiling of the Lagrangian bound
+
+Better multipliers and a better shift can raise the Lagrangian bound, but
+only up to a limit set by a convex relaxation of the same model. Write the
+reduced problem as the QCQP in ``w`` obtained by substituting
+``x = x_0 + Z w`` into the dualized rows and adding the redundant constraints
+``w_k^2 \le \rho_k^2``, which every feasible point satisfies. Its **Shor
+relaxation** replaces ``w w^\top`` by a matrix variable ``W \succeq w
+w^\top``, which turns every row into a linear constraint on ``(w, W)``; we
+write ``z_{\mathrm{Shor}}(\rho)`` for its optimal value. With ``c``, ``g`` and
+``M`` built from multipliers ``y``, write
+``\beta(y, S) = c - \tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_k S_k
+\rho_k^2`` for the shifted bound.
+
+**Proposition 1 (Shor ceiling).** For every sign-valid ``y`` and every
+diagonal ``S \succeq 0`` with ``M + S \succ 0``,
+``\beta(y, S) \le z_{\mathrm{Shor}}(\rho)``. Hence
+``\sup_{y, S} \beta(y, S) \le z_{\mathrm{Shor}}(\rho)``.
+
+*Proof.* Dualize every row of the reduced QCQP, with ``y`` on the original
+rows and ``S_k / 2 \ge 0`` on ``w_k^2 \le \rho_k^2``. The dual of the Shor
+relaxation then asks for the largest ``\tau`` such that
+
+```math
+\begin{pmatrix} c' - \tau & \tfrac12 g^\top \\ \tfrac12 g & \tfrac12 (M + S)
+\end{pmatrix} \succeq 0,
+\qquad c' = c - \tfrac12 \sum_k S_k \rho_k^2 ,
+```
+
+because the left-hand matrix holds the coefficients of the Lagrangian plus
+the box terms, minus ``\tau``, in the variables ``(1, w)``, and pairing it
+with ``\begin{pmatrix} 1 & w^\top \\ w & W \end{pmatrix} \succeq 0`` gives
+the Lagrangian of the relaxation. When ``M + S \succ 0``, the Schur
+complement shows that the matrix is semidefinite exactly when
+``c' - \tau - \tfrac12 g^\top (M+S)^{-1} g \ge 0``. The choice
+``\tau = \beta(y, S)`` is therefore dual feasible, and weak conic duality
+gives ``\beta(y, S) \le z_{\mathrm{Shor}}(\rho)``. ∎
+
+The same argument covers the other forms of the bound. The zero-pivot proof
+of Section 5 is the case ``S = 0`` with ``M \succeq 0`` and ``g`` in its
+range, where the generalized Schur complement with the pseudoinverse applies.
+A uniform shift ``S = \sigma I`` dualizes the single ball constraint
+``\|w\|^2 \le R^2`` instead of the box, which is the setting of Phan's
+trust-region dual (Section 8). The ball relaxation contains the box
+relaxation, so its Shor value is no larger, and the eigenvalue penalty lies
+below the ball's value. The ceiling applies to the Lagrangian bound only: the
+objective's box bound uses the actual intervals rather than radii symmetrized
+about the anchor, and it can exceed ``z_{\mathrm{Shor}}(\rho)``.
+
+Proposition 1 has a direct consequence. Where the Shor relaxation of the
+reduced model over this box is not exact, no choice of multipliers or
+diagonal shift closes the gap; only a smaller box, as in branch and bound
+(Section 10), or a stronger relaxation can. Zhang, Kim and Zavala
+([ref. 61](references.md#refs)) order the bounds for AC OPF as
+``z_{\mathrm{LD}} \ge z_{\mathrm{SDP}} \ge z_{\mathrm{SOC}}``. Their
+Lagrangian dual ``z_{\mathrm{LD}}`` dualizes only the constraints that couple
+buses and lines and keeps the nonconvex per-component subproblems, which are
+minimized exactly, so it can exceed the SDP bound. Our bound dualizes every
+nonaffine row and so sits at or below the Shor value.
+
+The gap decomposition above splits ``f(\hat x) - \mathrm{LB}`` by its
+numerical causes. Proposition 1 splits the distance from the shifted bound to
+the optimum by what could close it. With
+``\beta^\star = \sup_{y, S} \beta(y, S)``,
+
+```math
+\mathrm{OPT} - \beta(y, S) \;=\;
+\underbrace{\mathrm{OPT} - z_{\mathrm{Shor}}(\rho)}_{\text{relaxation gap}}
+\;+\; \underbrace{z_{\mathrm{Shor}}(\rho) - \beta^\star}_{\text{conic duality gap}}
+\;+\; \underbrace{\beta^\star - \beta(y, S)}_{\text{multiplier and shift suboptimality}} .
+```
+
+The middle term is zero whenever the relaxation satisfies Slater's
+condition. Only the last term responds to better multipliers or a better
+shift; the first responds only to a smaller box or a stronger model.
 
 ## 5. Where the box comes from
 
@@ -509,20 +654,33 @@ row and nowhere else (no bound, no other row, not in the objective), such as
 an earth current, is eliminated together with that row, which is an exact
 projection because the row can always be satisfied by that variable.
 
-When a free coordinate still has no finite bound, the method returns
-`:indeterminate` and names the coordinate. Usually this reflects the data:
+A free coordinate without a finite bound has no radius to pay for negative
+curvature with, but an unbounded direction does not force an infinite bound.
+The reduced quadratic of a decoupled block ``b`` has a finite unconstrained
+minimum, ``-\tfrac12 g_b^\top M_b^{+} g_b``, exactly when ``M_b \succeq 0``
+and ``g_b`` lies in the range of ``M_b``; the simplest case is ``\min x^2``
+over ``\mathbb{R}``, with the exact bound 0. The verified path proves this
+with an exact ``LDL^\top`` of ``M_b`` without pivoting that allows a zero
+pivot only when its column of the Schur complement is zero (a semidefinite
+matrix has no nonzero entry in a zero row). With ``z = L^{-1} g_b``, the
+minimum is finite if and only if ``z_k = 0`` at every zero pivot, and it
+equals ``-\tfrac12 \sum_{D_k > 0} z_k^2 / D_k``. Boxed coordinates in the
+same block are relaxed. Because the minimum over all of ``\mathbb{R}^k`` is
+at most the minimum over a box, the same proof also bounds a fully boxed
+block; the verified path tries it there too and keeps the larger of it and
+the proved shift (Section 6). The estimate cannot check the range condition in
+floating point, so it accepts a block only when it is positive definite
+after its rounding allowance and its unboxed coordinates occur in no
+retained affine row, whose elimination error would otherwise grow with them.
+
+When a block with an unboxed coordinate is not accepted, the Lagrangian
+bound refuses and names the coordinate. The method then returns the
+objective's box bound if that is finite (Section 4), with the refusal kept as
+a warning, and `:indeterminate` otherwise. Usually a refusal reflects the data:
 two generators on one bus without reactive limits can exchange unlimited
 reactive current at no cost, so the feasible set has no finite box in that
 direction, and adding the limits the equipment really has restores the bound
 (tutorial, Section 4).
-
-!!! note "An unbounded direction does not force an infinite bound"
-    The reduced quadratic of a decoupled block has a finite unconstrained
-    minimum whenever ``M \succeq 0`` and ``g`` lies in the range of ``M``;
-    the simplest case is ``\min x^2`` over ``\mathbb{R}``, with the exact
-    bound 0. Both paths currently refuse an unboxed free coordinate before
-    examining its curvature and return `:indeterminate` on that example.
-    Accepting such blocks is an open improvement (Section 10).
 
 ## 6. The computation
 
@@ -579,7 +737,11 @@ stored Float64 data. It reduces the affine rows to exact row echelon form, so
 with a replayable certificate. It proposes the shift ``S`` in floating point,
 trying a uniform shift and one scaled by each coordinate's radius, and proves
 each proposal by an exact ``LDL^\top`` of ``M + S`` with positive pivots,
-falling back to a Gershgorin shift; the larger proved bound is kept. Floating
+falling back to a Gershgorin shift; the larger proved bound is kept. On each
+block it also tries the zero-pivot proof of Section 5: when ``M_b \succeq 0``
+with ``g_b`` in its range, ``-\tfrac12 g_b^\top M_b^{+} g_b`` bounds the
+block over its box with no radius term, and the larger of the two is kept
+(`diagnostics["boxed_block_treatment"]` records which). Floating
 point thus proposes but never enters the bound. The cost grows quickly with
 size, so this path is meant for small models.
 
@@ -606,15 +768,22 @@ coupled block, as in the two-variable example of Section 4.
 
 !!! warning "Limits of the two paths"
     The estimate's derivation is exact, but its Float64 evaluation is not an
-    outward-rounded enclosure. Reviews found underflow counterexamples, all
-    fixed and kept as regression tests; allowances are not a proof that none
-    remain, which is why the estimate keeps its name. The verified proof
-    requires strictly positive pivots, so it adds a shift even when ``M`` is
-    positive semidefinite with ``g`` in its range, where mathematically none
-    is needed, and pays for it on the squared radius. For ``\min (x - y)^2``
-    over ``[-10^8, 10^8]^2``, anchored at the optimum with zero multipliers,
-    the optimum is 0 and the verified bound is about −40,000: valid, not
-    tight. Tight limits keep this margin small.
+    outward-rounded enclosure. Reviews found two underflow counterexamples,
+    both fixed and kept as regression tests; allowances are not a proof that none
+    remain, which is why the estimate keeps its name. The verified shift
+    proof requires strictly positive pivots, so on a singular block it pays a
+    shift on the squared radius. Both proofs are therefore tried on every
+    boxed block and the larger bound is kept; neither dominates. The
+    zero-pivot proof ignores the box: for ``\min (x - y)^2`` over ``[-10^8,
+    10^8]^2`` with zero multipliers it gives 0, the optimum, where a shift
+    alone gave about −40,000. The shift uses the box and can win even when
+    the zero-pivot proof succeeds: for ``\min (x - y - 3)^2`` over ``[-1,
+    1]^2``, anchored at the origin, ``M`` is singular, ``g`` lies in its
+    range and the unconstrained minimum is 0, but ``x - y \le 2`` on the box,
+    so the box minimum is 1, which the proved shift reaches to within its
+    offset. A singular block whose gradient leaves its range, or a block with
+    negative curvature, has only the shift. Tight limits keep the offset
+    small.
 
 ## 7. What a lower bound proves
 
@@ -653,9 +822,24 @@ SDP-based bound tightening that proves global optimality on PGLib cases
 ([ref. 55](references.md#refs)). The package uses Gurobi only as an
 independent reference (Section 9).
 
-Molzahn, Lesieutre and DeMarco ([ref. 30](references.md#refs)) first used the
-multipliers of a local solution in this way, substituting them into the dual
-of the SDP relaxation. Their test is an instance of Theorem 1. The variables
+Phan ([ref. 53](references.md#refs), Section 3.2 and Table 1) evaluated the
+Lagrangian dual function of the power-injection OPF at the multipliers Ipopt
+returns, and then ascended the dual from there. The inner problem keeps the
+boxes on active and reactive generation and replaces the voltage limits by
+one sphere, ``\sum (e^2 + f^2) \le \sum V_{\max}^2`` over the rectangular
+voltage components, optionally with the annulus
+``\sum (e^2 + f^2) \ge \sum V_{\min}^2``. That inner problem is a
+trust-region subproblem, solved exactly through the smallest eigenvalue
+(Theorem 1 of ref. 53). This is the closest precedent to Lemma 1 combined
+with the ball and eigenvalue bound of Section 4. In Table 1 of ref. 53 the dual
+function at Ipopt's multipliers equals the dual optimum on the IEEE 14-, 30-
+and 57-bus cases and the New England 39-bus case (NE39), falls about 6 %
+short on the IEEE 118-bus case and about 0.5 % short on the IEEE 300-bus
+case, and projected subgradient ascent closes the 118-bus gap.
+
+Molzahn, Lesieutre and DeMarco ([ref. 30](references.md#refs)) turned the
+multipliers of a local solution into a pass or fail test, substituting them
+into the dual of the SDP relaxation. Their test is an instance of Theorem 1. The variables
 are the rectangular voltages ``x``, the power balance, flow and magnitude
 rows are quadratic forms ``x^\top \mathbf{Y} x``, and the generator powers
 that carry the cost are lifted as separate variables. The dual matrix
@@ -715,35 +899,46 @@ tightening ([ref. 44](references.md#refs)).
 
 | Implementation | What it certifies | Multipliers | When the test fails | Arithmetic |
 |---|---|---|---|---|
+| Phan ([ref. 53](references.md#refs)) | a lower bound on the power-injection OPF, closed by branch and bound | from Ipopt, then projected subgradient ascent | still a bound (P/Q boxes and a voltage sphere or annulus, solved as a trust-region subproblem) | floating point |
 | `testGlobalOpt`, MATPOWER `sdp_pf` ([ref. 49](references.md#refs)) (MATLAB, BSD-3) | global optimality of a MATPOWER OPF solution via the SDP dual ([ref. 30](references.md#refs)) | from the local solution, mapped to squared magnitudes and P/Q flows | indeterminate (flag 0) | floating point; shifted Cholesky test |
 | Barzegar et al. ([ref. 32](references.md#refs)) | an SDP-based lower bound | fixed where the dual is PSD, re-optimized elsewhere | still a bound (reduced SDP solve) | conic solver |
 | VSDP ([ref. 58](references.md#refs)) (MATLAB/Octave with INTLAB) | rigorous bounds on an SDP's optimal value | an approximate SDP dual | bound with an eigenvalue correction | verified (interval) |
-| this package, `bound_opf_global_optimum` | a lower bound on the stored current-voltage OPF | from the local solution, sign-projected | still a bound when every free coordinate is boxed and, for `:verified`, a shift is proved; otherwise indeterminate | `:estimate` (Float64 with allowances) or `:verified` (exact rationals) |
+| this package, `bound_opf_global_optimum` | a lower bound on the stored current-voltage OPF | from the local solution, sign-projected | still a bound when every free coordinate is boxed or its block needs no radius and, for `:verified`, a shift is proved; otherwise indeterminate (the larger of it and the objective's box bound) | `:estimate` (Float64 with allowances) or `:verified` (exact rationals) |
 
-`testGlobalOpt`, VSDP and this package are open source; for Barzegar et al.
-we rely on the published method. Our method differs from `testGlobalOpt` in
-formulation and in output. In the power-injection form the network equations
-are quadratic in the voltages and enter ``\mathbf{A}``, whereas in the
-current-voltage form they are affine and can be eliminated exactly, which
-weakens the curvature requirement (Section 3); and where `testGlobalOpt`
-returns pass or fail, our method returns a bound whenever every free
-coordinate is boxed and, for `:verified`, a shift is proved, and
-`:indeterminate` otherwise (Sections 4 and 5).
-Whether the method is new beyond this combination, and how it ranks against
+`testGlobalOpt`, VSDP and this package are open source; for Phan and for
+Barzegar et al. we rely on the published methods. Eliminating the affine
+current-voltage rows does not weaken the curvature requirement relative to
+`testGlobalOpt`: the substitution ``I = Y V`` gives back the power-injection
+quadratic forms, so ``M`` has the curvature of the power-injection
+Lagrangian (Section 3). The differences lie elsewhere. Where `testGlobalOpt`
+returns pass or fail, our method returns a bound over the box whenever every
+free coordinate is boxed or its block needs no radius and, for `:verified`, a
+shift is proved, and `:indeterminate` otherwise (Sections 4 and 5). It works
+on explicit-neutral current-voltage models as stored, it can prove the bound
+in exact arithmetic (Section 6), and it falls back to the objective's box
+bound when the multipliers are weak (Section 4). Against Phan's bound, the
+diagonal shift charges each coordinate its own radius instead of one sphere,
+and Proposition 1 with a uniform shift covers the ball setting of ref. 53. Whether
+the method is new beyond this combination, and how it ranks against
 relaxations, are scientific claims for the multi-graph book.
 
 ## 9. How the claims are checked
 
 The tests compare the bounds with values that do not come from the code under
 test. Closed forms cover tiny QCQPs whose optimum and bound are derived by
-hand: the worked example of Section 3 (the test set "Global bound: one line,
-one load, two solutions (tech note)"), the two-variable example with unequal
+hand: the worked example of Section 3 (the test sets "Global bound: one line,
+one load, two solutions (tech note)" and "Global bound: the objective's box
+bound beats weak multipliers"), the objective's box bound and the unboxed
+blocks of Section 5 and its zero-pivot proof on boxed blocks (with the
+cases where it refuses and the shift decides), the two-variable example with unequal
 radii of Section 4, the wrong local optimum of ``\min x`` subject to
 ``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks.
 On random nonconvex models the bound must never exceed the exact objective of
 points feasible by construction, and on the engine test cases it is compared
 with independent nonconvex branch-and-bound bounds from Gurobi. These checks
-form the records `global-bound-closed-form`, `global-bound-gurobi` and
+form the records `global-bound-closed-form`, `global-bound-box-and-unboxed`,
+`global-bound-verified-unboxed`, `global-bound-verified-boxed-semidefinite`,
+`global-bound-gurobi` and
 `global-bound-verified` in [Verification methods & evidence](validation.md).
 
 ## 10. Open problems
@@ -754,30 +949,63 @@ linear in the droop and accepted, and since its rows contain the declared
 curves exactly, its bound also bounds the exact piecewise-linear laws
 ([Droop curve encodings](relu_softplus_encoding.md)).
 
-Several improvements are within reach:
+The first open step is to re-optimize the multipliers. The local solver's
+multipliers need not maximize the bound: in Phan's experiments
+([ref. 53](references.md#refs), Table 1) they were dual-optimal on the IEEE
+14-, 30- and 57-bus cases and on NE39 but about 6 % short on the IEEE 118-bus
+case, and projected subgradient ascent closed that gap. Both of our bounds are concave
+in ``y``, because ``c``, ``g`` and ``M`` are affine in ``y``. For the
+eigenvalue penalty, each term ``-\|g\|\, t + \tfrac12 \lambda_{\min}(M)\,
+t^2`` with ``t \ge 0`` is concave in ``y``, since ``\lambda_{\min}`` is
+concave and a norm is convex, and a pointwise minimum over ``t`` of concave
+functions is concave; the interior value ``-\|g\|^2 / (2\lambda)`` is the
+negative of a perspective of ``\|g\|^2``. For the shifted bound,
+``g^\top (M+S)^{-1} g`` is the matrix-fractional function, which is jointly
+convex in ``(g, M + S)``, so ``\beta(y, S)`` is jointly concave in
+``(y, S)``. Supergradient or bundle ascent therefore applies. The bound is
+not differentiable where the smallest eigenvalue is repeated, which Phan's
+Remark 2 addresses, and Zhang, Kim and Zavala ([ref. 61](references.md#refs))
+use a proximal bundle method for their dual. The division of labor stays as
+in Section 6: floating point proposes ``y``, and the exact path proves the
+bound at the final ``y``. Proposition 1 caps what this step can gain at the
+Shor value for the current box. Barzegar et al. ([ref. 32](references.md#refs))
+re-optimize only some multipliers of the SDP dual, which suggests a cheaper
+partial version.
 
-- keep the larger of the Lagrangian bound and an independently proved
-  objective bound, such as the minimum of an affine objective over the box
-  (Section 4);
-- accept an unboxed decoupled block when ``M \succeq 0`` and ``g`` lies in
-  the range of ``M`` (Section 5);
+Smaller improvements are within reach:
+
+- propagate bounds through quadratic rows, which would give ``I \ge 3/4``
+  in the worked example, so a box bound of 3/4 (Section 4);
+- shift only the boxed coordinates of a block that mixes boxed and unboxed
+  ones, instead of relaxing their box (Section 5);
 - optimize the diagonal shift, which would close gaps like −2.52 against −1
-  in Section 4;
-- accept zero pivots in the verified proof when ``g`` lies in the range of
-  ``M``, which removes the singular-curvature margin (Section 6);
-- re-optimize a few multipliers, as Barzegar et al. do for the SDP dual
-  ([ref. 32](references.md#refs)), trading a small solve for a tighter bound.
+  in Section 4.
 
-Two larger steps remain open. A verified feasible point near the candidate
-would supply the upper bound (Section 7). When the multipliers cannot
-certify, splitting the box makes the same bound a node bound of a spatial
-branch and bound. Given verified node bounds and a verified feasible
-incumbent, the pruning rule itself is standard; the open question is whether
-the bound tightens enough under subdivision. Section 4 symmetrizes each
-interval about the anchor, so a narrow child box far from the original
-candidate keeps a large radius even as its width tends to zero. That points
-to node-specific anchors, updated multipliers, or underestimators that use
-the child's actual intervals.
+Three larger steps remain open. A verified feasible point near the candidate
+would supply the upper bound (Section 7).
+
+When the multipliers cannot certify, splitting the box makes the same bound a
+node bound of a spatial branch and bound. Phan's ellipsoidal and rectangular
+branch and bound ([ref. 53](references.md#refs)) is the template, including
+its convergence theorems, which require node bounds whose gap vanishes as the
+node's width tends to zero. Phan's method closed every reported case at the
+root node, so subdivision was not exercised there. Our bound does not yet meet
+that requirement, because Section 4 symmetrizes each interval about the
+anchor: a narrow child box far from the original candidate keeps a large
+radius even as its width tends to zero. The fix is to apply αBB on the node's
+actual intervals ``[a_k, b_k]``, adding
+``\tfrac12 \sum_k S_k (w_k - a_k)(w_k - b_k)``, which is nonpositive on the
+node and vanishes at its corners. This is equivalent to re-anchoring at the
+box midpoint, and its maximum gap of ``\tfrac18 \sum_k S_k (b_k - a_k)^2``
+vanishes with the width. Proposition 1 then applies node by node, so
+subdivision is what moves the Shor ceiling. Given verified node bounds and a
+verified feasible incumbent, the pruning rule itself is standard.
+
+Finally, a block small enough to minimize exactly need not be dualized at
+all. Keeping its nonconvexity and minimizing it to global optimality, as
+Zhang, Kim and Zavala do with their per-component subproblems
+([ref. 61](references.md#refs)), gives a partial Lagrangian dual that can
+exceed the Shor ceiling of Proposition 1.
 
 !!! note "Reading route and scope"
     For usage, the result fields and the Finding codes, see
