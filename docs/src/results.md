@@ -502,7 +502,9 @@ model:
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
 at the solution, divided by the objective's magnitude. Unlike a raw dual, it
-is the same in SI and in every per-unit scaling mode. Unavailable evidence is
+is the same in SI and in every per-unit scaling mode, except for an objective
+or a row that is numerically zero at the solution (see
+[`opf_differentiability_report`](@ref)). Unavailable evidence is
 `nothing`; missing active duals or unassessed inequalities leave
 `strict_complementarity` unknown. It does not establish local uniqueness,
 second-order sufficiency or global optimality.

@@ -1670,7 +1670,8 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                     # Dimensionless, so the classification is the same in
                     # every scaling mode (see `_multiplier_elasticity`).
                     elasticity = _multiplier_elasticity(constraint, multiplier,
-                        value, set, objective_scale)
+                        value, set, objective_scale;
+                        zero_row_tolerance=active_tolerance)
                     (isnan(elasticity) || elasticity <= dual_tolerance) &&
                         push!(weak, label(constraint, ordinal))
                 end
