@@ -1,22 +1,24 @@
 # Is the local optimum global?
 
-*A sequel to [Trust but verify](tutorial_trust_but_verify.md): what one local
-solve can prove about all other operating points.*
+This tutorial follows [Trust but verify](tutorial_trust_but_verify.md), which
+checked that a solved OPF satisfies its own equations. It asks the next
+question: could a different feasible operating point be cheaper? You compute a
+lower bound on every feasible objective from the solver's own multipliers,
+prove it in exact arithmetic, and see where the method stops. A solver status
+of `LOCALLY_SOLVED` does not answer the question, because the OPF is
+nonconvex and can have several local optima ([ref. 36](references.md#refs)).
 
-[Trust but verify](tutorial_trust_but_verify.md) checked that a solved OPF
-satisfies its own equations. This tutorial asks the next question: could a
-**different** feasible operating point be cheaper? A solver status of
-`LOCALLY_SOLVED` does not answer it, because the OPF is nonconvex and can have
-several local optima ([ref. 36](references.md#refs)).
-
-We work through the experimental functions of
-[Global lower bounds](global_bounds.md) on a small radial feeder, for which an
+The functions come from [Global lower bounds](global_bounds.md) and are
+experimental. The worked case is a small radial feeder for which an
 independent global bound from Gurobi's nonconvex branch-and-bound is on
-record. Along the way we see what each result proves, and where it stops.
+record.
 
-**Prerequisites:** [Optimal power flow](opf.md) and the staged API in
-[Extending the OPF model](differentiable_extensions.md). The functions are not
-exported, so they are called as `BMOPFTools.name`.
+!!! note "Prerequisites"
+    Read [Optimal power flow](opf.md) and the staged API in
+    [Extending the OPF model](differentiable_extensions.md). The bound
+    functions are not exported, so they are called as
+    `BMOPFTools.bound_opf_global_optimum`. Every block on this page runs when
+    the documentation is built; Gurobi is not needed.
 
 ## 1. A local optimum
 
@@ -43,6 +45,7 @@ function solved(net; options=TIGHT, kw...)
 end
 
 ctx = solved(parse_bmopf(CASE))
+@assert termination_status(opf_model(ctx)) == MOI.LOCALLY_SOLVED # hide
 (status = termination_status(opf_model(ctx)), objective = objective_value(opf_model(ctx)))
 ```
 
@@ -54,13 +57,19 @@ cheap generators sell power to the source.
 For any multipliers ``y`` of the right sign, every feasible point satisfies
 ``f(x) \ge L(x) = f(x) - \sum_i y_i (g_i(x) - b_i)`` (weak duality). Minimizing
 ``L`` over the circuit's affine equations and a box that contains every
-feasible point gives a number that **no** feasible point can beat. No new
-optimization problem is solved; the solver's multipliers are reused. The
-default computation is a fast Float64 **estimate** of that number
+feasible point gives a number that no feasible point can beat. No new
+optimization problem is solved; the solver's multipliers are reused. Here
+``f`` is the objective, ``g_i(x) \ge b_i`` (or ``= b_i``) are the constraints,
+and ``y_i`` their multipliers. The
+default computation is a fast Float64 estimate of that number
 (`rigor = :estimate`); Section 3 computes it with proof.
 
 ```@example gbound
 b = BMOPFTools.bound_opf_global_optimum(ctx)
+const GUROBI_BOUND = -6.766187230199  # stored in test/global_bound_tests.jl # hide
+@assert b.status == :bounded && b.rigor == :estimate # hide
+@assert 0 < b.candidate_gap < 1e-9 # hide
+@assert abs(b.lower_bound - GUROBI_BOUND) < 1e-9 # hide
 (status = b.status, rigor = b.rigor, lower_bound = b.lower_bound,
  candidate = b.candidate_objective, gap = b.candidate_gap,
  min_curvature = b.min_reduced_eigenvalue)
@@ -72,8 +81,8 @@ the Lagrangian is convex on the feasible directions. The candidate is also
 nearly stationary and complementary (see `terms` below), so the bound is tight.
 That is the situation the sufficient condition of Molzahn, Lesieutre and
 DeMarco ([ref. 30](references.md#refs)) detects. The independent Gurobi global
-bound for this case is −6.766187230199 \$/h (record
-`global-optimality-gurobi` in [Verification methods & evidence](validation.md)).
+bound for this case is −6.766187230199 \$/h (evidence record
+[`global-optimality-gurobi`](@ref record-global-optimality-gurobi)).
 The estimate and the Gurobi bound agree to about ``10^{-10}``. The estimate is
 slightly the larger of the two, which a valid lower bound may be, because
 Gurobi stopped at a relative gap of ``10^{-7}``. Whether the estimate is
@@ -82,6 +91,7 @@ valid is the subject of Section 3.
 Where does the remaining gap come from? The margins are listed:
 
 ```@example gbound
+@assert argmax(k -> k == "lagrangian_at_anchor" ? -Inf : b.terms[k], collect(keys(b.terms))) == "complementarity" # hide
 b.terms
 ```
 
@@ -93,10 +103,12 @@ curvature, elimination and rounding margins are smaller.
 
 The number above has `rigor = :estimate`. Its derivation is exact, but its
 Float64 evaluation is not an outward-rounded enclosure. On a model this small,
-the bound can instead be **proved** in exact rational arithmetic:
+the bound can instead be proved in exact rational arithmetic:
 
 ```@example gbound
 bv = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
+@assert bv.status == :bounded && bv.rigor == :verified # hide
+@assert abs(bv.lower_bound - b.lower_bound) < 1e-10 # hide
 (status = bv.status, rigor = bv.rigor, lower_bound = bv.lower_bound,
  gap = bv.candidate_gap, proved_shift = bv.diagnostics["max_shift"])
 ```
@@ -115,10 +127,11 @@ the verified number is a proof.
 
 A proved bound is not always this close. When the reduced Hessian is positive
 semidefinite but singular, the proof still needs a small shift, and its cost
-grows with the squared box radius: ``\min (x-y)^2`` over
-``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. The
-tech note [Global lower bounds from local-solver multipliers](global_bound_method.md)
-explains the distinction between the exact minimum and the number returned.
+grows with the squared box radius. The tech note
+[Global lower bounds from local-solver multipliers](global_bound_method.md)
+gives an example, ``\min (x-y)^2`` over ``[-10^8, 10^8]^2``, whose optimum is 0
+and whose verified bound is about −40,000, and explains the difference between
+the exact minimum and the number returned.
 
 ## 4. Where the radius comes from
 
@@ -146,6 +159,8 @@ for k in ("q_min", "q_max")
 end
 net["generator"]["g3b"] = deepcopy(net["generator"]["g3"])
 bu = BMOPFTools.bound_opf_global_optimum(solved(net))
+@assert bu.status == :indeterminate # hide
+@assert "W.GLOBAL.UNBOXED_COORDINATE" in [f.code for f in bu.findings] # hide
 (status = bu.status, findings = [f.code for f in bu.findings],
  unbounded = bu.diagnostics["unboxed_nonbasic"])
 ```
@@ -160,7 +175,7 @@ restores the bound.
 ## 5. A lower bound is not a certificate
 
 A small gap says that nothing feasible is much cheaper than the candidate's
-objective. It does **not** say that the candidate is feasible. A certificate
+objective. It does not say that the candidate is feasible. A certificate
 also needs an upper bound: the objective of a point that satisfies every
 constraint. The solver's candidate is not such a point:
 
@@ -196,6 +211,9 @@ end
 cn = solved(net)
 bn = BMOPFTools.bound_opf_global_optimum(cn)
 bnv = BMOPFTools.bound_opf_global_optimum(cn; method=:verified)
+@assert bn.min_reduced_eigenvalue < -1 # hide
+@assert "I.GLOBAL.NEGATIVE_CURVATURE" in [f.code for f in bn.findings] # hide
+@assert bn.lower_bound < bnv.lower_bound < bn.candidate_objective # hide
 (candidate = bn.candidate_objective, estimate = bn.lower_bound,
  verified = bnv.lower_bound, min_curvature = bn.min_reduced_eigenvalue,
  findings = [f.code for f in bn.findings])
@@ -203,10 +221,10 @@ bnv = BMOPFTools.bound_opf_global_optimum(cn; method=:verified)
 
 The reduced Hessian now has clearly negative curvature, and the bounds lie far
 below the candidate's objective. The local optimum may still be global: the
-bound only says that **these multipliers** cannot prove it. Two details are
+bound only says that these multipliers cannot prove it. Two details are
 instructive.
 
-First, the verified bound is **tighter** than the estimate here, and the
+First, the verified bound is tighter than the estimate here, and the
 reason is the choice of free coordinates, not the curvature treatment. The two
 paths eliminate the circuit equations with different bases, so they bound the
 same Lagrangian in different coordinates, with a different radius and a
@@ -223,6 +241,7 @@ penalty(x) = x.terms["lagrangian_at_anchor"] -
  (coordinates = "verified basis", radius = bnv.diagnostics["radius"],
   min_curvature = bnv.min_reduced_eigenvalue, eigenvalue_penalty = penalty(bnv),
   bound_returned = bnv.lower_bound)]
+@assert isapprox(penalty(bnv), bnv.lower_bound; rtol=1e-9) # hide
 ```
 
 In the verified path's coordinates the eigenvalue penalty already equals its
@@ -251,19 +270,21 @@ and its default bound relaxation:
 ```@example gbound
 cl = solved(parse_bmopf(CASE); options=("tol" => 1e-6, "print_level" => 0))
 bl = BMOPFTools.bound_opf_global_optimum(cl; method=:verified)
+@assert bl.rigor == :verified && bl.candidate_gap < 0 # hide
 (rigor = bl.rigor, gap = bl.candidate_gap,
  complementarity = bl.terms["complementarity"])
 ```
 
-The gap is now **negative**: the candidate's objective lies below a verified
+The gap is now negative: the candidate's objective lies below a verified
 bound that holds for every feasible point. The candidate's objective is
 evaluated exactly and rounded up, and the gap is rounded up too, so the sign
 is reliable: the candidate violates some constraint. The loose solve also leaves
-the multipliers less complementary, which loosens the bound on other cases. On
-ENWL feeders, gaps grow from 1e-7–1e-5 at `tol = 1e-10` to 0.1–7 % at
-`tol = 1e-6`. Solve tightly when you intend to bound.
+the multipliers less complementary, which loosens the bound on other cases:
+[Global lower bounds](global_bounds.md) reports gaps of 1e-7 to 1e-5 at
+`tol = 1e-10` and 0.1–7 % at `tol = 1e-6` on ENWL feeders. Solve tightly when
+you intend to bound.
 
-## Summary
+## What each call proves
 
 | You want to know | Use | It proves |
 |---|---|---|
