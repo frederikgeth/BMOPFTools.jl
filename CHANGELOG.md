@@ -4,6 +4,28 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Tutorial "Phase-allocation Monte Carlo" (#135): an executed sweep of 20
+  seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
+  single-phase services, with and without MEN earthing via `GroundingEdit`,
+  compared against `:balance_greedy` and `:round_robin`. Plots the spread of
+  the maximum neutral voltage, maximum VUF and line losses (each solve is
+  required to terminate with a feasible point) with a dependency-free
+  SVG helper (`docs/strip_plot.jl`).
+- Literature load-law presets: `load_law_presets()` / `load_law_preset(name)`
+  provide ZIP laws transcribed from Bokhari et al. (2014) in three fit
+  families: 29 devices with the 100 V cut-off used for CVR (`bokhari2014_cvr_*`),
+  the same devices with their actual cut-off (`bokhari2014_device_*`), and 13
+  customer-class aggregates (`bokhari2014_class_*`), each with table, page,
+  printed values and only the fitted endpoints the paper establishes.
+  `LoadLawEdit(preset = ...)` applies them. The transcription is checked
+  against the paper's own redundancy.
+- `ServicePhaseEdit` (#414): change the phase allocation of radial end
+  services. `:rephase` moves a single-phase service to another parent phase;
+  `:collapse` turns a multi-phase service into a single-phase one, keeping
+  the principal submatrix of the retained conductors (not Kron) in a cloned
+  linecode and summing leaf load phase powers. Services are selected with `line_ids`;
+  phases are explicit (`phase_by_line = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
+  balancing, or a version-stable seeded draw), recorded as structured choices; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
 - `GroundingEdit` (#417): earth bus neutrals through a finite impedance
   (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
   points, feeder ends, transformer secondaries). `:add`, `:replace` and
