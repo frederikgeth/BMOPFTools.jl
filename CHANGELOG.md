@@ -15,6 +15,17 @@ Initial General release candidate. Registration has not yet been requested.
   `scripts/global_optimality/engine_model_bound.jl` hands the engine's model
   to Gurobi to check a candidate the bound cannot support. The documentation
   no longer reports timings on unreduced ENWL feeders.
+- DER and IBR placement: `strategy = :hosting_capacity` now sizes units from
+  the feeding transformer rating by default, as its documentation said. It
+  used to share the `:load_following` default, `:fraction_of_local_load`, so
+  without an explicit `size_basis` the two strategies placed and sized the
+  same units. `GeneratorRecipe.size_basis` and `IBRRecipe.size_basis` now
+  default to `nothing`, which resolves to `:fraction_of_transformer_rating`
+  for `:hosting_capacity` and `:fraction_of_local_load` for the other
+  strategies; an explicit `size_basis` is used as given. A manifest records
+  the default as `"size_basis": null`. To keep the old `:hosting_capacity`
+  sizing, pass `size_basis = :fraction_of_local_load`.
+
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
   three improvements from the review of the method note. (1) A lower bound
   on the objective from the box alone (exact per-variable minima, corner
@@ -139,6 +150,14 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- Piecewise-linear curves (Volt-var, Volt-watt, DC droop,
+  `piecewise_linear_value`, `opf_piecewise_linear_expression`): where two
+  sloped segments meet, their two ReLU terms are merged into one hinge carrying
+  the slope change, and a hinge whose slope change is exactly zero is dropped.
+  The curve and every smooth surrogate are unchanged; a curve without a
+  deadband now emits one smooth term per knot instead of two per segment, and
+  the modeled Volt-watt `hinges` evidence lists one entry per knot. Curves with
+  live (parameterized) points keep the unmerged per-segment form.
 - `droop_encoding = :convex_hull` now covers phase-to-phase inputs, with the
   window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
   converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed

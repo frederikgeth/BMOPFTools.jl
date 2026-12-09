@@ -37,8 +37,8 @@ deliberate, explainable knob — no randomness.
 Placement strategy
 ------------------
 - `strategy` — `:load_following` (one IBR per load bus),
-  `:hosting_capacity` (sized to a fraction of the feeding transformer rating),
-  or `:topology_targeted` (IBRs at feeder leaves / near the source).
+  `:hosting_capacity` (one IBR per load bus, sized by default to a fraction of
+  the feeding transformer rating), or `:topology_targeted` (IBRs at feeder leaves / near the source).
 - `topology_mode` — `:leaves` or `:near_source` (only for `:topology_targeted`).
 - `bus_ids` — explicit candidate buses; filters still apply and rejected explicit
   selections raise an error. `nothing` uses the strategy.
@@ -57,7 +57,9 @@ Filters (composable over any strategy)
 Sizing (targets apparent power `s_max`)
 --------------------------------------
 - `size_basis` — `:fraction_of_local_load`, `:fraction_of_downstream_load`,
-  `:fraction_of_transformer_rating`, or `:fixed_tiers`.
+  `:fraction_of_transformer_rating`, or `:fixed_tiers`. The default `nothing`
+  resolves per strategy: `:fraction_of_transformer_rating` for
+  `:hosting_capacity`, `:fraction_of_local_load` otherwise.
 - `s_fraction` — fraction applied for the `:fraction_of_*` bases (sets `s_max`).
 - `fixed_tier_va` — voltage-level-family → fixed `s_max` (VA) for `:fixed_tiers`.
 - `s_to_p_ratio` — `p_avail = s_to_p_ratio × s_max` per phase (1.0 = unity-rated
@@ -98,7 +100,7 @@ Base.@kwdef struct IBRRecipe
     phase_by_bus      :: Dict{String,String} = Dict{String,String}()
     capacity_budget   :: Union{Float64,Nothing} = nothing
     # sizing (apparent power)
-    size_basis        :: Symbol  = :fraction_of_local_load
+    size_basis        :: Union{Symbol,Nothing} = nothing
     s_fraction        :: Float64 = 0.8
     fixed_tier_va     :: Dict{Symbol,Float64} = Dict(:LV => 30_000.0, :MV => 1_000_000.0)
     s_to_p_ratio      :: Float64 = 1.0
@@ -416,17 +418,17 @@ end
 # The s_fraction is applied later in _size_ibr, not here.
 function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
     local_total = sum(agg.p_nom)
-    if recipe.size_basis == :fraction_of_local_load
+    if _size_basis(recipe) == :fraction_of_local_load
         return local_total, "s_max = $(recipe.s_fraction) × local load $(round(local_total)) VA"
-    elseif recipe.size_basis == :fixed_tiers
+    elseif _size_basis(recipe) == :fixed_tiers
         return local_total, "s_max from fixed voltage-level tier"
-    elseif recipe.size_basis == :fraction_of_transformer_rating
+    elseif _size_basis(recipe) == :fraction_of_transformer_rating
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no feeding transformer found)"
         share = info.down_total > 0 ? local_total / info.down_total : 1.0
         basis = info.s_rating * share
         return basis, "s_max = $(recipe.s_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))"
-    elseif recipe.size_basis == :fraction_of_downstream_load
+    elseif _size_basis(recipe) == :fraction_of_downstream_load
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no downstream context)"
         # Size from the load DOWNSTREAM of the feeding transformer, not the local
@@ -434,7 +436,7 @@ function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
         # :fraction_of_local_load).
         return info.down_total, "s_max = $(recipe.s_fraction) × downstream load $(round(info.down_total)) VA"
     else
-        error("unknown IBRRecipe.size_basis = $(recipe.size_basis)")
+        error("unknown IBRRecipe.size_basis = $(_size_basis(recipe))")
     end
 end
 
@@ -443,7 +445,7 @@ function _size_ibr(recipe::IBRRecipe, p_nom::Vector{Float64},
                         basis_total::Float64, level::Symbol)::Vector{Float64}
     n = length(p_nom)
     n == 0 && return Float64[]
-    total = recipe.size_basis == :fixed_tiers ?
+    total = _size_basis(recipe) == :fixed_tiers ?
         get(recipe.fixed_tier_va, level, 0.0) :
         recipe.s_fraction * basis_total
     # Distribute by per-phase load MAGNITUDE and keep the result non-negative:
