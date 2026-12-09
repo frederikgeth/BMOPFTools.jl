@@ -60,10 +60,14 @@ end
     @test r.status == :bounded
     @test _gb_tight(r.lower_bound, 1.0)
     # Zero multipliers: L = f; over the ball |x − 1| ≤ 11 the minimum of
-    # (x − 2)² is 0 (closed form of the bound), a valid but loose bound.
+    # (x − 2)² is 0 (closed form of the Lagrangian part), valid but loose.
+    # The objective's minimum over the box [−10, 1] is 1 (at x = 1, exact),
+    # and the larger of the two is returned.
     z = _gb_bound(m; multipliers=:zero)
     @test z.dual_fallback
-    @test _gb_tight(z.lower_bound, 0.0)
+    @test _gb_tight(z.terms["lagrangian_bound"], 0.0)
+    @test z.lower_bound == 1.0
+    @test z.diagnostics["bound_source"] == "objective_box"
 end
 
 @testset "Global bound: adverse multipliers stay valid" begin
@@ -162,6 +166,136 @@ function _gb_two_block_model()
     @variable(m, -1 <= y <= 1)
     @objective(m, Min, -x^2 + (y - 0.5)^2)
     return m, [0.0, 0.5], -9.0
+end
+
+@testset "Global bound: the objective's box bound beats weak multipliers" begin
+    # The tech note's worked example: a source at 1 pu feeds a constant-power
+    # load through a line of resistance 1/4, V + I/4 = 1 and VI = 3/4, with
+    # 0 ≤ V ≤ 1.1 and 0 ≤ I ≤ 4. The feasible set is (I, V) = (1, 3/4) and
+    # (3, 1/4); min I has optimum 1. By hand: the multipliers of the
+    # low-voltage point I = 3 give the Lagrangian bound 3 − ½·1·3² = −1.5,
+    # while the objective I alone over the box is at least 0. Both paths
+    # return the larger, 0 (exact: an explicit bound). From the good point
+    # I = 1 the Lagrangian bound is the optimum 1 and wins. The multipliers
+    # come from Ipopt, so the Lagrangian part agrees with its closed form to
+    # a hundred times the solver tolerance (as in the tech-note test set).
+    dual_margin = 1e-9
+    for (start, lagrangian, bound, source) in ((3.5, -1.5, 0.0, "objective_box"),
+                                               (0.5, 1.0, 1.0, "lagrangian"))
+        m = Model()
+        @variable(m, 0 <= V <= 1.1, start = 1 - start / 4)
+        @variable(m, 0 <= I <= 4, start = start)
+        @constraint(m, V + I / 4 == 1)
+        @constraint(m, V * I == 3 / 4)
+        @objective(m, Min, I)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap)
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true))
+        for res in (r, v)
+            @test res.status == :bounded
+            @test res.diagnostics["bound_source"] == source
+            @test abs(res.terms["lagrangian_bound"] - lagrangian) <= dual_margin * max(1.0, abs(lagrangian))
+            @test res.terms["objective_box_bound"] == 0.0     # min I over 0 ≤ I ≤ 4
+            @test res.lower_bound <= 1.0                       # valid: OPT = 1
+            @test abs(res.lower_bound - bound) <= dual_margin * max(1.0, abs(bound))
+            @test res.lower_bound == max(res.terms["lagrangian_bound"], res.terms["objective_box_bound"])
+        end
+    end
+end
+
+@testset "Global bound: objective box bound, closed forms" begin
+    # _objective_box_bound minimizes each variable's own terms exactly over
+    # its interval and bounds each cross term by its smallest corner product.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    box(obj) = (@objective(m, Min, obj); _GBL._qcqp_snapshot(m).objective)
+    ebb(p, lo, hi) = _GBL._objective_box_bound(p, lo, hi)
+    Q = Rational{BigInt}
+    # Affine: 3 − 2x + y over x ∈ [0, 2], y ∈ [−1, 1]: 3 − 4 − 1 = −2.
+    @test ebb(box(3 - 2x + y), [0.0, -1.0], [2.0, 1.0]) == Q(-2)
+    # Convex x² − 4x: vertex 2, clamped to 1 on [0, 1] (−3); free x gives −4.
+    p = box(x^2 - 4x)
+    @test ebb(p, [0.0, -Inf], [1.0, Inf]) == Q(-3)
+    @test ebb(p, [-Inf, -Inf], [Inf, Inf]) == Q(-4)
+    # Concave −x² + x on [−1, 3]: the endpoints give −2 and −6.
+    @test ebb(box(-x^2 + x), [-1.0, -Inf], [3.0, Inf]) == Q(-6)
+    # Cross term 2xy on [−1, 2] × [1, 3]: smallest corner 2·(−1)·3 = −6.
+    @test ebb(box(2x * y), [-1.0, 1.0], [2.0, 3.0]) == Q(-6)
+    # One-sided boxes: x needs its lower side, −x its upper side.
+    @test ebb(box(1.0 * x), [-Inf, 0.0], [1.0, 0.0]) === nothing
+    @test ebb(box(-1.0 * x), [-Inf, 0.0], [1.0, 0.0]) == Q(-1)
+    # A cross term with an unbounded factor, and a concave term with an open side.
+    @test ebb(box(2x * y), [-1.0, -Inf], [2.0, 3.0]) === nothing
+    @test ebb(box(-x^2), [0.0, -Inf], [Inf, Inf]) === nothing
+end
+
+@testset "Global bound: benign unboxed blocks (estimate)" begin
+    # min x² over free x: optimum 0. The box bounds nothing, but the reduced
+    # Hessian [2] is positive definite, so the block's minimum −½g²/2 is
+    # finite (the tech note's second open problem). The objective's own box
+    # bound (vertex 0) is also 0.
+    m = Model()
+    @variable(m, x, start = 1.0)
+    @objective(m, Min, x^2)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test _gb_tight(r.terms["lagrangian_bound"], 0.0)
+    @test _gb_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["unboxed_nonbasic_accepted"] == ["x"]
+    # Anchored away from the optimum, at x = 3: L = 9, g = 6, M = 2, and the
+    # bound 9 − 36/4 = 0 is still the optimum (closed form).
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [3.0]); multipliers=:zero)
+    @test r.status == :bounded
+    @test _gb_tight(r.terms["lagrangian_bound"], 0.0)
+
+    # A mixed block: x free, −1 ≤ y ≤ 1, f = x² + 2xy + 2y² + x. Stationary
+    # at (x, y) = (−1, ½), inside the box, so the optimum is −½ (by hand).
+    # The cross term with the free x leaves no box bound; the block
+    # [2 2; 2 4] is positive definite, and its unconstrained minimum is −½.
+    m = Model()
+    @variable(m, x)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, x^2 + 2x * y + 2y^2 + x)
+    _gb_solve!(m)
+    r = _gb_bound(m; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test !haskey(r.terms, "objective_box_bound")
+    @test _gb_tight(r.lower_bound, -0.5)
+
+    # Refused, conservatively: an unboxed coordinate in a retained affine row
+    # (its elimination error would grow with it), and a semidefinite block,
+    # where the range condition cannot be checked in floating point. The
+    # verified path proves both (global_bound_verified_tests.jl).
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x + y == 1)
+    @objective(m, Min, x^2 + y^2)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :indeterminate
+    @test !isempty(r.diagnostics["unboxed_nonbasic"])
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @objective(m, Min, (x - y)^2)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0, 0.0]); multipliers=:zero)
+    @test r.status == :indeterminate
+    @test sort(r.diagnostics["unboxed_nonbasic"]) == ["x", "y"]
+
+    # Genuinely unbounded below: min x and min −x² over free x.
+    for obj in (:linear, :concave)
+        m = Model()
+        @variable(m, x)
+        obj === :linear ? @objective(m, Min, x) : @objective(m, Min, -x^2)
+        r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0]); multipliers=:zero)
+        @test r.status == :indeterminate
+        @test r.diagnostics["unboxed_nonbasic"] == ["x"]
+    end
 end
 
 @testset "Global bound: decoupled blocks keep their own radius" begin
@@ -373,6 +507,8 @@ end
     @test back["lower_bound"] == b.lower_bound
     @test haskey(back, "runtime") && haskey(back, "provenance")
     @test back["provenance"]["coefficient_hash"] == b.provenance["coefficient_hash"]
+    @test back["diagnostics"]["bound_source"] == b.diagnostics["bound_source"]
+    @test back["terms"]["lagrangian_bound"] == b.terms["lagrangian_bound"]
 
     # An unavailable bound serializes as null.
     net = _gb_case("radial3_vmax.json")

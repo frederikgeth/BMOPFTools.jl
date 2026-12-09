@@ -3265,7 +3265,12 @@ propagation through the affine rows. Weak duality makes the exact bound valid
 for any sign-valid multipliers; the Float64 evaluation adds rounding and
 underflow allowances but is not a verified enclosure. Where the reduced
 Lagrangian Hessian is positive semidefinite and the solver converged, it is
-tight against the candidate's objective.
+tight against the candidate's objective. The minimum of the objective over the
+box alone (exact per-variable minima plus corner bounds on cross terms) is
+also a lower bound; the larger of the two is returned, and
+`diagnostics["bound_source"]` (`"lagrangian"` or `"objective_box"`) says
+which, with both values in `terms["lagrangian_bound"]` and
+`terms["objective_box_bound"]`.
 
 # Methods
 - `method = :estimate` (default): the Float64 path above, scaling to feeder
@@ -3311,7 +3316,13 @@ OPF model. Nonlinear rows (smooth Volt-var/Volt-watt droop), integer
 variables, parameters and maximization are refused (`:inapplicable`). A
 coordinate the box cannot bound, such as the current of a generator with no
 reactive-power limit, makes the result `:indeterminate`, with the variables in
-`diagnostics["unboxed_nonbasic"]`.
+`diagnostics["unboxed_nonbasic"]`, unless its block of the reduced Hessian
+needs no radius: the verified method accepts it when it proves the block
+positive semidefinite with the reduced gradient in its range (bound
+``-\tfrac12 g_b^\top M_b^{+} g_b``); the estimate when the block is positive
+definite after its allowance and the coordinate occurs in no retained affine
+equality. Accepted coordinates are listed in
+`diagnostics["unboxed_nonbasic_accepted"]`.
 
 Call after `enforce_kcl!` (or `optimize_opf!`) and a solve, while the model is
 live: the result dictionary of `solve_opf` does not retain the model.

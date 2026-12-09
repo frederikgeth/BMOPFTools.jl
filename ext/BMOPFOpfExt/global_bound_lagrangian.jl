@@ -23,6 +23,12 @@
 # allowance is heuristic, so results carry `rigor = :estimate`: a numerical
 # estimate of a lower bound, not a guarantee (issue #590 review). The exact
 # reference path is `method = :verified` (global_bound_verified.jl).
+#
+# A block of M whose free coordinates include one without a finite box
+# (R_b = ∞) is accepted when it is positive definite after its allowance and
+# those coordinates occur in no retained affine row; its term is then
+# −‖g_b‖²/(2λ). The result is the larger of this bound and the objective's
+# minimum over the box (`_objective_box_bound`, evaluated exactly).
 
 const _GB_SECTION = :global_bound
 
@@ -34,6 +40,77 @@ _gamma(k) = k * eps() / (1 - k * eps())
 # Rows classified at intake as having impossible bounds (lower side +Inf, upper
 # side −Inf, or lower > upper): each proves the model infeasible.
 _gb_impossible_rows(snap) = [r.id for r in snap.refusals if r.reason == :impossible_bounds]
+
+"""
+    _objective_box_bound(p, lo, hi) -> Rational{BigInt} or nothing
+
+A lower bound on the polynomial `p` over the box `lo ≤ x ≤ hi`, from the box
+alone, in exact arithmetic on the stored Float64 data. Each variable's own
+terms `q x² + a x` are minimized exactly over its interval (a univariate
+quadratic, convex or not); each cross term `c xᵢxⱼ` is bounded below by the
+smallest of its four corner products. The sum is a valid lower bound for any
+quadratic `p` (exact for an affine or separable one). Returns `nothing` when a
+needed side of the box is infinite. The cost is linear in the terms of `p`.
+
+The box contains every feasible point, so the value is a lower bound on the
+optimum independent of any multipliers: both paths return the larger of it and
+the Lagrangian bound (issue #590; the tech note's first open problem).
+"""
+function _objective_box_bound(p::_QcqpPoly, lo::AbstractVector{Float64},
+                              hi::AbstractVector{Float64})
+    Rq = Rational{BigInt}
+    lin = Dict{Int,Rq}()
+    sq = Dict{Int,Rq}()
+    for (j, a) in zip(SparseArrays.nonzeroinds(p.a), SparseArrays.nonzeros(p.a))
+        lin[j] = get(lin, j, zero(Rq)) + Rq(a)
+    end
+    total = Rq(p.constant)
+    Q = p.Q
+    for t in eachindex(Q.V)
+        i, j, c = Q.I[t], Q.J[t], Rq(Q.V[t])
+        if i == j
+            sq[i] = get(sq, i, zero(Rq)) + c
+        else
+            c == 0 && continue
+            all(isfinite, (lo[i], hi[i], lo[j], hi[j])) || return nothing
+            total += minimum(c * Rq(u) * Rq(v) for u in (lo[i], hi[i]), v in (lo[j], hi[j]))
+        end
+    end
+    for j in union(keys(lin), keys(sq))
+        q = get(sq, j, zero(Rq))
+        a = get(lin, j, zero(Rq))
+        l, h = lo[j], hi[j]
+        if q > 0
+            # Vertex −a/(2q), clamped into the interval (finite: lo ≤ hi).
+            t = -a / (2q)
+            isfinite(l) && t < Rq(l) && (t = Rq(l))
+            isfinite(h) && t > Rq(h) && (t = Rq(h))
+            total += q * t^2 + a * t
+        elseif q < 0
+            (isfinite(l) && isfinite(h)) || return nothing
+            total += min(q * Rq(l)^2 + a * Rq(l), q * Rq(h)^2 + a * Rq(h))
+        elseif a > 0
+            isfinite(l) || return nothing
+            total += a * Rq(l)
+        elseif a < 0
+            isfinite(h) || return nothing
+            total += a * Rq(h)
+        end
+    end
+    return total
+end
+
+# The larger of the Lagrangian bound `lag` and the objective's box bound `ebox`
+# (exact, or `nothing`), rounded down. Records both in `terms` (the other
+# terms keep describing the Lagrangian bound) and the winner in
+# `diag["bound_source"]`.
+function _gb_with_box_bound!(terms, diag, lag::Float64, ebox)
+    terms["lagrangian_bound"] = lag
+    box = ebox === nothing ? -Inf : _float_down(ebox)
+    isfinite(box) && (terms["objective_box_bound"] = box)
+    diag["bound_source"] = box > lag ? "objective_box" : "lagrangian"
+    return max(lag, box)
+end
 
 # Sign-projected multiplier and the selected side of one dualized row.
 function _gb_side(r::_QcqpRow, y::Float64)
@@ -89,12 +166,15 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         "rank" => part.rank, "nullity" => part.nullity,
         "eliminated_slacks" => length(part.eliminated),
         "relaxed_rows" => copy(part.eliminated_rows))
-    if !isempty(part.unboxed_nonbasic)
-        diag["unboxed_nonbasic"] = [snap.names[j] for j in part.unboxed_nonbasic]
-        return out(:indeterminate,
-            "a nonbasic coordinate has no finite bound valid for every feasible point";
-            candidate_objective=fstar, diagnostics=diag)
-    end
+    # Unboxed nonbasic coordinates are not refused here: a decoupled block of
+    # the reduced Hessian that contains them is accepted below when it is
+    # positive definite after its rounding allowance and the coordinates
+    # occur in no retained affine row (so the elimination error does not
+    # grow with them). Anything else is refused there.
+    unboxed_out(js, why) = (diag["unboxed_nonbasic"] = [snap.names[j] for j in js];
+        out(:indeterminate,
+            "a nonbasic coordinate has no finite bound valid for every feasible point, " * why;
+            candidate_objective=fstar, diagnostics=diag))
 
     # ── Multipliers and the Lagrangian ─────────────────────────────────────
     ys, fallback = if multipliers === :solver
@@ -216,6 +296,15 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     diag["omitted_equality_rows"] = size(A, 1) - length(rowsel)
     Bs = A[rowsel, J]
     Ns = A[rowsel, K]
+    # Columns of N with no stored entry: T's column is exactly zero (an LU
+    # solve of a zero right-hand side), so Z's column is the unit vector and
+    # the elimination error does not depend on that coordinate.
+    zeroN = diff(Ns.colptr) .== 0
+    unboxed = [!(isfinite(box.lo[j]) && isfinite(box.hi[j])) for j in K]
+    coupled_unboxed = [K[c] for c in 1:k if unboxed[c] && !zeroN[c]]
+    isempty(coupled_unboxed) || return unboxed_out(coupled_unboxed,
+        "and it occurs in a retained affine equality: the estimate accepts unboxed " *
+        "coordinates only outside the eliminated rows (method = :verified proves the general case)")
     bI = part.b[rowsel]
     AI = A[rowsel, :]
     dense = r <= dense_limit
@@ -224,10 +313,15 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     x0 = copy(x)
     T = zeros(r, k)
     # Per-coordinate radius of w over the box (the anchor keeps the
-    # candidate's nonbasic part).
+    # candidate's nonbasic part). Infinite on accepted unboxed coordinates.
     ρw = [max(abs(box.lo[j] - x0[j]), abs(box.hi[j] - x0[j])) for j in K] .*
          (1 + _gamma(2))
     Rw = LinearAlgebra.norm(ρw) * (1 + _gamma(k + 2))
+    # The radius over the boxed coordinates alone (diagnostic), and ρw with
+    # the unboxed entries zeroed for the products whose other factor is
+    # exactly zero there (the zero columns of N).
+    ρfin = [unboxed[c] ? 0.0 : ρw[c] for c in 1:k]
+    Rboxed = LinearAlgebra.norm(ρfin) * (1 + _gamma(k + 2))
     u = zeros(r)          # componentwise bound on |ẽ_J|
     if r > 0
         Bf = dense ? LinearAlgebra.lu(Matrix(Bs); check=false) :
@@ -248,7 +342,9 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
             # |rhs| of B ẽ_J = r₀ + (BT − N)w: the (BT − N)w part, componentwise.
             Dab = abs.(Bs * Tb - Nb) .+ γB .* (absBs * abs.(Tb) .+ abs.(Nb)) .+
                   (nzB .+ 1) .* _ETA
-            Dρ .+= Dab * ρw[cb]
+            # A zero column of N gives an exactly zero column of BT − N.
+            Dab[:, zeroN[cb]] .= 0.0
+            Dρ .+= Dab * ρfin[cb]
         end
         # Anchor on the retained rows (two correction steps).
         for _ in 1:2
@@ -345,6 +441,15 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
         λlo = λb - εb
         Gb = LinearAlgebra.norm(zgb[c]) * (1 + _gamma(length(c) + 1))
         Rb = LinearAlgebra.norm(ρw[c]) * (1 + _gamma(length(c) + 2))
+        # A block with an unboxed coordinate (R_b = ∞) has a finite minimum
+        # only when it is positive definite; the estimate accepts it when that
+        # holds after the allowance, and refuses a semidefinite or indefinite
+        # one (method = :verified proves the semidefinite case exactly).
+        if !isfinite(Rb) && !(λlo > 0)
+            return unboxed_out([K[q] for q in c if unboxed[q]],
+                "and its block of the reduced Hessian is not positive definite after the " *
+                "rounding allowance (λ_min ≈ $(λb))")
+        end
         # min over 0 ≤ t ≤ R_b of (−G t + ½ λ t²).
         reduced += λlo > 0 && Gb / λlo <= Rb ? -Gb^2 / (2λlo) : -Gb * Rb + 0.5 * λlo * Rb^2
         εmax = max(εmax, εb)
@@ -373,7 +478,15 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
     # Loss from ẽ: |g_Jᵀẽ| + |wᵀZᵀHẽ| + ½|ẽᵀHẽ|, componentwise where cheaper.
     HJ = (absH + Herr)[:, J]
     t1 = LinearAlgebra.dot(abs.(g[J]) + gerr[J], u)
-    t2 = min(nHZ * Rw * E, LinearAlgebra.dot(ρw, _gb_absZt(absT, J, K, HJ * u)))
+    # Σ_c ρw_c (|Z|ᵀ|H||ẽ|)_c, with 0·∞ = 0 on accepted unboxed coordinates
+    # (an unboxed coordinate coupled to a nonzero ẽ makes this infinite).
+    hzu = _gb_absZt(absT, J, K, HJ * u)
+    t2dot = sum((hzu[c] == 0 ? 0.0 : ρw[c] * hzu[c] for c in 1:k); init=0.0)
+    if !isfinite(t2dot) && !isfinite(Rw)
+        return unboxed_out([K[c] for c in 1:k if unboxed[c] && hzu[c] != 0],
+            "and the curvature couples it to the elimination error")
+    end
+    t2 = isfinite(Rw) ? min(nHZ * Rw * E, t2dot) : t2dot
     t3 = 0.5 * min(nH * E^2, LinearAlgebra.dot(u, HJ[J, :] * u))
     affine_err = (t1 + t2 + t3) * (1 + _gamma(n + 4)) + 3 * (n + 4) * _ETA
     terms = Dict{String,Float64}(
@@ -405,7 +518,10 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
                    candidate_objective=fstar, diagnostics=diag)
     end
 
-    diag["radius"] = Rw
+    lb = _gb_with_box_bound!(terms, diag, lb, _objective_box_bound(fobj, box.lo, box.hi))
+
+    diag["radius"] = Rboxed
+    any(unboxed) && (diag["unboxed_nonbasic_accepted"] = [snap.names[K[c]] for c in 1:k if unboxed[c]])
     diag["affine_error_radius"] = E
     diag["reduced_gradient_norm"] = nZg
     diag["dualized_rows"] = nd

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "2633a1fb76356bd59ba5dd338db5b67db1ef7acd96e060bdd4e829ae8a1dc414"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "a377b3076ac4411f000c20956e4ae27a43dbb1309fee1e113f6c695b1f3ae950"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3276,7 +3276,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
+        meaning="A coordinate left free by the affine elimination has no finite bound valid for every feasible point, and its block of the reduced Hessian could not be accepted without one, so no finite bound is derived; the result is `indeterminate`. The verified method accepts such a block when it proves it positive semidefinite with the reduced gradient in its range; the estimate accepts it only when it is positive definite after its rounding allowance and the coordinate occurs in no retained affine row. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

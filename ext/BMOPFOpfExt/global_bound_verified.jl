@@ -23,8 +23,14 @@
 #    S is proposed numerically (a trust-region shift σ on a power-of-two
 #    scaled copy, S = σ·d⁻²; an exact Gershgorin shift as the fallback) and
 #    then PROVED by an exact rational LDLᵀ of M_b + S with positive pivots;
-#    the right-hand side is then evaluated exactly.
-# 5. The rational sum is rounded down to Float64 once. A sum below the Float64
+#    the right-hand side is then evaluated exactly. A block that contains a
+#    free coordinate without a finite box has no radius: it is accepted when
+#    an exact LDLᵀ (zero pivots allowed only with a zero column) proves
+#    M_b ⪰ 0 and g_b ∈ range(M_b), and contributes −½ g_bᵀM_b⁺g_b
+#    (`_exact_psd_min`); otherwise the result is indeterminate.
+# 5. The objective's minimum over the box (`_objective_box_bound`, exact) is
+#    an independent lower bound; the larger of the two is kept.
+# 6. The rational result is rounded down to Float64 once. A sum below the Float64
 #    range has no finite representation and is not reported as a bound.
 #
 # Floating point only proposes (the shift); it never enters
@@ -73,6 +79,58 @@ function _exact_ldlt_quadform(L::Matrix{_QQ}, D::Vector{_QQ}, g::Vector{_QQ})
         z[i] -= L[i, p] * z[p]
     end
     return sum((z[i]^2 / D[i] for i in 1:k); init=zero(_QQ))
+end
+
+"""
+    _exact_psd_min(A, g) -> Rational{BigInt} or nothing
+
+Exact minimum of gᵀw + ½wᵀAw over all w (no box), or `nothing` when it is
+not finite or not proved. An LDLᵀ of the symmetric rational A without
+pivoting that allows zero pivots: when the current pivot is zero, every
+entry below it in the current Schur complement must be zero too (a PSD
+matrix has no nonzero off-diagonal entry in a zero row), and that step
+eliminates nothing. A negative pivot, or a zero pivot with a nonzero
+column, refuses. Success gives A = LDLᵀ with D ≥ 0 and L unit lower
+triangular, so A ⪰ 0. With z = L⁻¹g and v = Lᵀw (a bijection),
+gᵀw + ½wᵀAw = Σᵢ (zᵢvᵢ + ½Dᵢvᵢ²): bounded below exactly when zᵢ = 0
+wherever Dᵢ = 0 (g in the range of A), with minimum −½ Σ_{Dᵢ>0} zᵢ²/Dᵢ
+= −½ gᵀA⁺g.
+"""
+function _exact_psd_min(A::Matrix{_QQ}, g::Vector{_QQ})
+    k = size(A, 1)
+    S = copy(A)                      # Schur complement, updated in place
+    L = Matrix{_QQ}(LinearAlgebra.I, k, k)
+    D = zeros(_QQ, k)
+    for j in 1:k
+        d = S[j, j]
+        d < 0 && return nothing
+        if d == 0
+            any(i -> S[i, j] != 0, j+1:k) && return nothing
+            continue
+        end
+        D[j] = d
+        for i in j+1:k
+            L[i, j] = S[i, j] / d
+        end
+        for jj in j+1:k, i in jj:k
+            v = S[i, jj] - L[i, j] * S[jj, j]
+            S[i, jj] = v
+            S[jj, i] = v
+        end
+    end
+    z = copy(g)
+    for i in 1:k, p in 1:i-1          # forward: L z = g
+        L[i, p] == 0 || (z[i] -= L[i, p] * z[p])
+    end
+    total = zero(_QQ)
+    for i in 1:k
+        if D[i] == 0
+            z[i] == 0 || return nothing
+        else
+            total += z[i]^2 / D[i]
+        end
+    end
+    return -total / 2
 end
 
 # Shift that maximizes φ(σ) = −½ gᵀ(M + σI)⁻¹g − ½σR² for the Float64 copy of
@@ -390,13 +448,10 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     K = cols[free]
     k = length(K)
     diag["nullity"] = k
-    unboxedK = [j for j in K if !boxed[j]]
-    if !isempty(unboxedK)
-        diag["unboxed_nonbasic"] = [snap.names[j] for j in unboxedK]
-        return out(:indeterminate,
-            "a nonbasic coordinate has no finite bound valid for every feasible point";
-            candidate_objective=fstar, diagnostics=diag)
-    end
+    # Unboxed free coordinates are handled per block below: a block that
+    # contains one must be proved positive semidefinite with the reduced
+    # gradient in its range.
+    unboxed = [!boxed[j] for j in K]
 
     # Anchor: candidate's free coordinates, basic ones solved exactly.
     x0 = Dict{Int,_QQ}()
@@ -462,9 +517,10 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     for ((i, j), v) in H
         cx += v * xc[i] * xc[j] / 2
     end
-    wl = [_QQ(box.lo[j]) - x0[j] for j in K]
-    wh = [_QQ(box.hi[j]) - x0[j] for j in K]
-    r2 = [max(wl[t]^2, wh[t]^2) for t in 1:k]
+    # Squared box radius of each free coordinate (unused, zero, when unboxed).
+    r2 = [unboxed[t] ? zero(_QQ) :
+          max((_QQ(box.lo[K[t]]) - x0[K[t]])^2, (_QQ(box.hi[K[t]]) - x0[K[t]])^2)
+          for t in 1:k]
 
     # Exactly decoupled blocks of M.
     parent = collect(1:k)
@@ -484,10 +540,30 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     σmax = 0.0
     λmin = k == 0 ? 0.0 : Inf
     fallbacks = 0
+    psd_blocks = 0
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]
         ρ2 = r2[blk]
+        if any(unboxed[blk])
+            # No box on some coordinate: the exact unconstrained minimum,
+            # −½ g_bᵀM_b⁺g_b, which exists iff M_b ⪰ 0 and g_b ∈ range(M_b).
+            # It also relaxes the box of any boxed coordinate in the block.
+            v = _exact_psd_min(Mb, gb)
+            if v === nothing
+                diag["unboxed_nonbasic"] = [snap.names[K[t]] for t in blk if unboxed[t]]
+                return out(:indeterminate,
+                    "a nonbasic coordinate has no finite bound valid for every feasible point, " *
+                    "and its block of the reduced Hessian was not proved positive semidefinite " *
+                    "with the reduced gradient in its range";
+                    candidate_objective=fstar, diagnostics=diag)
+            end
+            total += v
+            psd_blocks += 1
+            λb = _float_eigmin(Mb)
+            λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
+            continue
+        end
         res = _prove_diagonal_shift(Mb, gb, ρ2, shift_attempts)
         if res === nothing
             diag["curvature_unverified"] = true
@@ -506,7 +582,14 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
     diag["shift_fallbacks"] = fallbacks
-    lb = _float_down(total)
+    diag["unboxed_blocks"] = psd_blocks
+    any(unboxed) && (diag["unboxed_nonbasic_accepted"] = [snap.names[K[t]] for t in 1:k if unboxed[t]])
+    # The objective's box bound, exact: the larger of it and the Lagrangian
+    # bound is rounded down once.
+    ebox = _objective_box_bound(snap.objective, box.lo, box.hi)
+    lag = total
+    best = ebox === nothing ? total : max(total, ebox)
+    lb = _float_down(best)
     if !isfinite(lb)
         # The proof succeeded, but its value lies below the Float64 range, so
         # there is no finite number to report: not `:bounded`.
@@ -527,7 +610,10 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
         # objective leaves no rounding in the term.
         "complementarity" => _float_up(_exact_poly_value(snap.objective, x) - cx),
         "anchor_projection" => _float_up(cx - c0),
+        "lagrangian_bound" => _float_down(lag),
     )
+    ebox === nothing || (terms["objective_box_bound"] = _float_down(ebox))
+    diag["bound_source"] = ebox !== nothing && ebox > lag ? "objective_box" : "lagrangian"
     return (; status=:bounded, reason="", lower_bound=lb, candidate_objective=fstar,
             min_reduced_eigenvalue=λmin, terms, diagnostics=diag,
             dual_fallback=fallback, seconds=time() - t0, curvature_margin=0.0)

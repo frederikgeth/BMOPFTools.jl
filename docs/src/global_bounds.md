@@ -149,6 +149,37 @@ Both are applied per **decoupled block** of ``M``, each block with its own
 radius, so that a negatively curved block does not charge its curvature to
 the radius of the whole network.
 
+A block that contains a free coordinate **without** a finite box has no
+radius to pay with. Its reduced quadratic is still bounded below when
+``M_b \succeq 0`` and ``g_b`` lies in the range of ``M_b``, with minimum
+``-\tfrac12\, g_b^\top M_b^{+} g_b``. The verified path proves exactly
+that: an exact LDLᵀ of ``M_b`` without pivoting, allowing a zero pivot only
+when its whole column of the Schur complement is zero, and then checking that
+``g_b`` has no component along the zero pivots. Any boxed coordinates in the
+same block are relaxed (no shift is used there). The estimate accepts such a
+block only when it is positive definite after its rounding allowance (the
+range condition cannot be checked in floating point) and the unboxed
+coordinate occurs in no retained affine equality (otherwise the elimination
+error would grow with it); everything else stays `:indeterminate`. For
+``\min x^2`` over a free ``x`` both paths give 0.
+
+### The objective's own box bound
+
+The box alone also bounds the objective: each variable's own terms
+``q x^2 + a x`` are minimized exactly over its interval, and each cross term
+``c\,x_i x_j`` is bounded by its smallest corner product. This is valid for
+any quadratic objective and exact for an affine or separable one. Both paths
+evaluate it in exact rational arithmetic on the box they use (linear in the
+number of objective terms) and return the larger of it and the Lagrangian
+bound. Multipliers from a genuine local optimum can be weaker than this.
+A line feeding a constant-power load, ``V + I/4 = 1`` and ``VI = 3/4`` with
+``0 \le V \le 1.1`` and ``0 \le I \le 4``, has the two solutions
+``I = 1`` and ``I = 3``; minimizing ``I``, the multipliers of the
+low-voltage point ``I = 3`` give −1.5, while ``I \ge 0`` gives 0. `diagnostics["bound_source"]` says which won
+(`"lagrangian"` or `"objective_box"`); `terms["lagrangian_bound"]` and
+`terms["objective_box_bound"]` hold both, and the other terms keep
+describing the Lagrangian bound.
+
 ### The box
 
 The radius needs a finite bound on every free coordinate. The box is built
@@ -182,9 +213,11 @@ upper side mean "absent". A row with a lower side of +Inf, an upper side of
 −Inf, or a lower side above its upper side admits no point. Such a row proves
 the model infeasible (status `:infeasible`, `E.GLOBAL.PROVEN_INFEASIBLE`)
 instead of being dropped.
-When a free coordinate still has no finite bound, the result is
-`:indeterminate` and `diagnostics["unboxed_nonbasic"]` names it. That is
-usually a property of the data. Two generators on one bus without
+When a free coordinate still has no finite bound and its curvature block
+cannot be accepted without one (see Curvature above), the result is
+`:indeterminate` and `diagnostics["unboxed_nonbasic"]` names it; accepted
+unboxed coordinates are listed in `diagnostics["unboxed_nonbasic_accepted"]`.
+A refusal is usually a property of the data. Two generators on one bus without
 reactive-power limits, or a generator without a reactive limit in parallel
 with the voltage source, can exchange unlimited reactive current at no cost.
 
@@ -298,7 +331,7 @@ too large, before anything large is allocated.
 |---|---|
 | `E.GLOBAL.PROVEN_INFEASIBLE` | The stored model has no feasible point (impossible bounds, or contradictory equalities found exactly). |
 | `I.GLOBAL.NOT_APPLICABLE` | The model is outside the supported domain. |
-| `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point. |
+| `W.GLOBAL.UNBOXED_COORDINATE` | A free coordinate has no finite bound valid for every feasible point, and its curvature block could not be accepted without one. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | The basic block failed its invertibility test, or the basic block or workspace exceeds its limit. |
 | `W.GLOBAL.BOUND_NOT_FINITE` | A term of the bound is not finite. |
 | `W.GLOBAL.VERIFIED_TOO_LARGE` | The verified path was requested above `max_variables`. |
