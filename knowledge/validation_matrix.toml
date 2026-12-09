@@ -1618,11 +1618,12 @@ testsets = [
   "central differences of the SI objective",
   "voltage-magnitude bound: V² row and limit sensitivity",
   "DC rows",
+  "rating sensitivity sums every row and bound the rating sets",
   "rating sensitivity of a binding transformer limit",
 ]
-observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap and to a binding transformer rating (SI, classic and zone-local)"
-unit = "objective per W, objective per V, objective per VA"
-threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE)"
+observable = "dual of a generator active-power cap, a load's active demand, a DC load's power; sensitivity to an active voltage-magnitude cap, to a binding transformer rating (SI, classic and zone-local), and to a binding line current rating as the cone's row contribution plus its current-component box bounds (SI and per unit)"
+unit = "objective per W, objective per V, objective per VA, objective per A"
+threshold = "1e-3 relative (PDUAL_RTOL_DIFFERENCE); 1e-5 relative on the line rating (PDUAL_RTOL_RATING)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
@@ -1637,6 +1638,7 @@ testsets = [
   "same physical dual in every scaling mode",
   "DC rows",
   "transformer rows of every subtype",
+  "native coverage: current boxes and voltage-dependent loads",
   "zero-radius cap: a vector dual in amperes",
   "result export",
 ]

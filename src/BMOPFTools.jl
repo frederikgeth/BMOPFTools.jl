@@ -2688,16 +2688,26 @@ Returns a NamedTuple with fields
   `:var`, `:VA` or `:dimensionless`;
 - `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the bus whose base
   converts the row; for a normalized cone, the bus whose base its limit is in;
-- `limit_sensitivity`, `limit_unit` — the sensitivity to the row's physical
-  limit, `nothing` where a row has none:
+- `row_limit_sensitivity`, `row_limit_unit` — **this row's contribution** to
+  the sensitivity of the objective to the limit written into it, `nothing`
+  where a row has none:
   - for a squared voltage-magnitude bound ``|\\Delta V|^2 \\gtrless v_{lim}^2``,
     per volt of ``v_{lim}``: ``2 v_{lim}`` times `value`;
   - for a normalized magnitude cone ``(a/\\text{lim})^2 + (b/\\text{lim})^2 \\le 1``,
     per ampere, volt-ampere, volt or watt of ``\\text{lim}``: ``2/\\text{lim}``
-    times `value`. Where one limit feeds several cones (both ends of a line,
-    every phase of a transformer rating divided per phase) the sensitivity to
-    that limit is the sum over its cones, scaled by how each cone's limit
-    depends on it.
+    times `value`.
+
+  This is not, in general, the sensitivity to a device rating. One rating
+  usually enters several rows and variable bounds: both ends of a line, every
+  phase of a transformer rating divided per phase, and the box bounds
+  ``\\pm i_{max}`` on the rectangular components of a current. Where several of
+  them are active together their gradients are dependent, the multipliers are
+  not unique, and the solver may split the sensitivity among them in any
+  proportion, differently in different scaling modes. Only the sum over every
+  row and bound the rating sets, each weighted by how its limit moves with the
+  rating, is the rating sensitivity. A component box bound contributes the
+  physical dual of its `*_upper_bound` row minus that of its `*_lower_bound`
+  row (both reported per ampere).
 
 Supported families:
 
@@ -2718,7 +2728,22 @@ Supported families:
 - normalized magnitude cones (current, apparent-power and neutral-voltage
   limits; dimensionless, so their `value` needs no conversion) and their
   zero-radius caps;
-- bounds on `vr`/`vi` and on line from-side currents.
+- bounds on `vr`/`vi`;
+- the auxiliary rows of voltage-dependent loads: impedance currents (A),
+  squared-voltage and magnitude definitions and floors (V², V), and the
+  log-voltage definition (dimensionless);
+- bounds and fixings on line, switch, transformer, n-winding, source, ground,
+  load, generator and IBR currents (A) — the box bounds that current ratings
+  set;
+- DC rows: the DC branch voltage drop (amperes for a resistive conductor,
+  volts for an ideal one), DC bus voltage bounds and fixings, DC source and
+  load power, the converter power balance, voltage control and droop rows, and
+  bounds on DC currents and source power; and the IBR voltage-magnitude
+  definition (V²) and its lower bound.
+
+Not covered: bounds on tap ratios (the model ratio of an isolating
+transformer depends on its side voltage bases) and on other auxiliary
+variables, and rows a hook registers under its own family.
 
 Other families, such as rows a hook registers under its own family, raise an
 `ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their raw value.
@@ -2746,10 +2771,12 @@ Fields:
   is not solved to a locally optimal point, has no objective, or the solver
   returned no duals; `families` is then empty;
 - `convention` — the definition and sign of every value;
-- `families` — constraint family name ⇒ `unit`, `row_unit`, optional
-  `limit_unit`, and `rows`, each with the row's `index` (as a JSON array),
-  `domain`, owning `bus`, `value` and, for squared voltage-magnitude bounds,
-  `limit_sensitivity`;
+- `families` — constraint family name ⇒ `rows`, each with the row's `index`
+  (always a JSON array: a tuple's elements, a scalar key as one element, no
+  index as an empty array), `unit`, `row_unit`, `domain`, owning `bus`,
+  `value` (a number, or an array for a zero-radius cap) and, where the row has
+  one, `row_limit_sensitivity` and `row_limit_unit`. Units are given per row
+  because one family can mix forms (a zero-radius cap among normalized cones);
 - `unsupported_families` — family name ⇒ number of registered rows that have
   no declared physical conversion and are left out.
 

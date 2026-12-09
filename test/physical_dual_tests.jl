@@ -28,6 +28,11 @@ const PDUAL_ATOL_OBJECTIVE_FRACTION = 1e-5
 # One central difference of two solves: a sign and unit check, not a precision
 # one (truncation of order δ² plus the error of two tol = 1e-10 solves).
 const PDUAL_RTOL_DIFFERENCE = 1e-3
+# A rating sensitivity summed over every row and bound the rating sets,
+# against a central difference of ±0.01 A on 10 A: truncation (δ/I)² ~ 1e-6
+# plus two solves at tol = 1e-10. Tight enough to reject the cone's
+# contribution alone, which differs from the total by ~2e-4 relative here.
+const PDUAL_RTOL_RATING = 1e-5
 # Exact identities that only rounding separates.
 const PDUAL_RTOL_IDENTITY = 1e-9
 
@@ -92,6 +97,25 @@ _pdual_voltage_cap_net(v_max=245.0) = parse_bmopf("""
          "cost":[0.05]}}}
     """; from_string=true)
 
+# A cheap generator exports through a resistive line whose 10 A rating binds.
+_pdual_line_rating_net(i_max=10.0) = parse_bmopf("""
+    {"bus":{
+        "src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+        "b1": {"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
+     "voltage_source":{"vs":{"bus":"src","terminal_map":["1"],
+         "v_magnitude":[240.0],"v_angle":[0.0],"cost":[0.30]}},
+     "linecode":{"lc":{"R_series_1_1":0.2,"i_max":[$i_max]}},
+     "line":{"l1":{"bus_from":"src","bus_to":"b1",
+         "terminal_map_from":["1"],"terminal_map_to":["1"],
+         "linecode":"lc","length":1.0}},
+     "load":{"ld":{"bus":"b1","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE","p_nom":[2000.0],"q_nom":[0.0]}},
+     "generator":{"g":{"bus":"b1","terminal_map":["1","n"],
+         "configuration":"SINGLE_PHASE",
+         "p_min":[0.0],"p_max":[20000.0],"q_min":[0.0],"q_max":[0.0],
+         "cost":[0.05]}}}
+    """; from_string=true)
+
 # A converter at the AC source holds the DC bus voltage; a DC branch feeds a
 # DC load (the marginal-price DC feeder).
 _pdual_dc_feeder(p=20000.0) = parse_bmopf("""
@@ -116,6 +140,21 @@ _pdual_dc_feeder(p=20000.0) = parse_bmopf("""
         "terminal_map_from":["p"],"terminal_map_to":["p"],"r":[0.5]}},
      "dc_load":{"dl":{"dc_bus":"dcB","terminal_map":["p","m"],"p":$p}}}
     """; from_string=true)
+
+# The families of registered native rows that have no declared conversion.
+function _pdual_unsupported(ctx)
+    families = Set{Symbol}()
+    for key in opf_object_keys(ctx; kind = :constraint)
+        opf_object(ctx, key) isa JuMP.ConstraintRef || continue
+        try
+            opf_physical_dual(ctx, key)
+        catch err
+            err isa ArgumentError || rethrow()
+            push!(families, key.family)
+        end
+    end
+    return families
+end
 
 # The classic per-unit base of a row, from its physical-dual declaration.
 function _pdual_reference_scale(classic, dual)
@@ -316,13 +355,13 @@ end
         ctx = _pdual_solve(net)
         dual = opf_physical_dual(ctx, _pdual_key(ctx, :bus_voltage_upper, ("b1", 1)))
         @test dual.row_unit == :V2 && dual.unit == "objective_per_V2"
-        @test dual.limit_unit == "objective_per_V"
-        @test dual.limit_sensitivity < 0   # a higher cap admits more cheap export
-        @test isapprox(dual.limit_sensitivity, 2 * 245.0 * dual.value;
+        @test dual.row_limit_unit == "objective_per_V"
+        @test dual.row_limit_sensitivity < 0   # a higher cap admits more cheap export
+        @test isapprox(dual.row_limit_sensitivity, 2 * 245.0 * dual.value;
                        rtol = PDUAL_RTOL_IDENTITY)
         fd = _pdual_central_difference(net,
             (n, d) -> n["bus"]["b1"]["v_max"][1] += d, 0.05)
-        @test isapprox(dual.limit_sensitivity, fd; rtol = PDUAL_RTOL_DIFFERENCE)
+        @test isapprox(dual.row_limit_sensitivity, fd; rtol = PDUAL_RTOL_DIFFERENCE)
 
         si = _pdual_solve(net; per_unit = false)
         @test isapprox(opf_physical_dual(si,
@@ -340,6 +379,8 @@ end
         fd = _pdual_central_difference(net,
             (n, d) -> n["dc_load"]["dl"]["p"] += d, 10.0)
         @test isapprox(load.value, fd; rtol = PDUAL_RTOL_DIFFERENCE)
+        # Every native row of the AC/DC case has a declared conversion.
+        @test isempty(_pdual_unsupported(pu))
         kcl = opf_physical_dual(pu, _pdual_key(pu, :kcl_dc, ("dcB", "p")))
         @test kcl.unit == "objective_per_A" && kcl.domain == :dc
     end
@@ -372,7 +413,28 @@ end
         @test dual.bus == net["line"][key.index[1]]["bus_from"]
         sign = JuMP.objective_sense(BMOPFTools.opf_model(ctx)) == MOI.MIN_SENSE ? 1 : -1
         @test dual.value == sign * opf_dual(ctx, key; units = :model)
-        @test dual.limit_unit == "objective_per_A"
+        @test dual.row_limit_unit == "objective_per_A"
+    end
+
+    @testset "rating sensitivity sums every row and bound the rating sets" begin
+        # The 10 A rating sets the line's magnitude cone and the box bounds
+        # ±10 A on its rectangular series-current components. With the
+        # current real at the optimum the cone and the real-component bound
+        # are active together, so the multiplier may be split between them.
+        fd = _pdual_central_difference(_pdual_line_rating_net(10.0),
+            (n, d) -> n["linecode"]["lc"]["i_max"][1] += d, 0.01)
+        for per_unit in (false, true)
+            ctx = _pdual_solve(_pdual_line_rating_net(10.0); per_unit)
+            cone = opf_physical_dual(ctx, _pdual_key(ctx, :line_current_thermal,
+                                                     ("l1", :from, 1)))
+            @test cone.row_limit_unit == "objective_per_A"
+            box = sum(opf_physical_dual(ctx, _pdual_key(ctx, family, ("l1", 1))).value *
+                      (endswith(String(family), "upper_bound") ? 1 : -1)
+                      for family in (:cr_fr_upper_bound, :cr_fr_lower_bound,
+                                     :ci_fr_upper_bound, :ci_fr_lower_bound))
+            @test isapprox(cone.row_limit_sensitivity + box, fd;
+                           rtol = PDUAL_RTOL_RATING)
+        end
     end
 
     @testset "rating sensitivity of a binding transformer limit" begin
@@ -394,10 +456,43 @@ end
             circles = [opf_physical_dual(ctx, _pdual_key(ctx,
                            :transformer_apparent_power_circle, ("sub", "to", k)))
                        for k in 1:3]
-            @test all(c -> c.limit_unit == "objective_per_VA" && c.bus == "lv0", circles)
-            @test all(c -> c.limit_sensitivity < 0, circles)
-            @test isapprox(sum(c.limit_sensitivity for c in circles) / 3, fd;
+            @test all(c -> c.row_limit_unit == "objective_per_VA" && c.bus == "lv0", circles)
+            @test all(c -> c.row_limit_sensitivity < 0, circles)
+            @test isapprox(sum(c.row_limit_sensitivity for c in circles) / 3, fd;
                            rtol = PDUAL_RTOL_DIFFERENCE)
+        end
+    end
+
+    @testset "native coverage: current boxes and voltage-dependent loads" begin
+        # Ratings on a generator and a transformer add box bounds on their
+        # current components; three load models add their auxiliary rows.
+        der = _pdual_der_feeder()
+        der["generator"]["der1"]["i_max"] = fill(30.0, 4)
+        der["transformer"]["delta_wye"]["sub"]["i_max_to"] = fill(800.0, 4)
+        loads = Dict(
+            "constant_impedance" => Dict{String,Any}("model" => "constant_impedance",
+                                                     "v_nom" => [230.0]),
+            "zip" => Dict{String,Any}("model" => "zip", "v_nom" => [230.0],
+                "alpha_z" => [0.3], "alpha_i" => [0.3], "alpha_p" => [0.4],
+                "beta_z" => [0.5], "beta_i" => [0.2], "beta_p" => [0.3]),
+            "exponential" => Dict{String,Any}("model" => "exponential",
+                "v_nom" => [230.0], "gamma_p" => [1.5], "gamma_q" => [2.0]),
+        )
+        cases = Any[der]
+        for fields in values(loads)
+            net = _pdual_voltage_cap_net()
+            merge!(net["load"]["ld"], fields)
+            push!(cases, net)
+        end
+        for net in cases
+            policies = _pdual_policies(net)
+            si = _pdual_solve(net; scaling_policy = policies.si)
+            classic = _pdual_solve(net; scaling_policy = policies.classic)
+            @test isempty(_pdual_unsupported(si))
+            for policy in (policies.classic, policies.zone)
+                @test _pdual_compare_all(si,
+                    _pdual_solve(net; scaling_policy = policy), classic) > 0
+            end
         end
     end
 
@@ -414,7 +509,7 @@ end
         ref = opf_physical_dual(si, key)
         @test ref.row_unit == :A && ref.unit == "objective_per_A" && ref.bus == "lv1"
         @test ref.value isa Vector{Float64} && length(ref.value) == 2
-        @test ref.limit_sensitivity === nothing
+        @test ref.row_limit_sensitivity === nothing
         @test opf_dual(si, key) == ref.value
         for policy in (policies.classic, policies.zone)
             ctx = _pdual_solve(net; scaling_policy = policy)
@@ -436,6 +531,15 @@ end
         @test_throws ArgumentError opf_physical_dual(hooked, custom)
         @test_throws ArgumentError opf_dual(hooked, custom)
         @test isfinite(opf_dual(hooked, custom; units = :model))
+        # A hook family that only looks like a transformer row, with no index.
+        lookalike = build_opf_model(net; model_hook! = c -> BMOPFTools.register_opf_object!(
+            c, OpfModelKey(:constraint, :transformer_custom_cap),
+            JuMP.@constraint(BMOPFTools.opf_model(c),
+                opf_object(c, OpfModelKey(:variable, :vr, ("lv2", "a"))) <= 10.0)))
+        JuMP.set_silent(BMOPFTools.opf_model(lookalike))
+        optimize_opf!(lookalike)
+        @test_throws ArgumentError opf_physical_dual(lookalike,
+            OpfModelKey(:constraint, :transformer_custom_cap))
         variable = first(opf_object_keys(ctx; kind=:variable))
         @test_throws ArgumentError opf_physical_dual(ctx, variable)
 
@@ -463,7 +567,8 @@ end
         @test keys(si["families"]) == keys(pu["families"])
         @test si["unsupported_families"] == pu["unsupported_families"]
         cap = pu["families"]["generator_p_upper"]
-        @test cap["unit"] == "objective_per_W" && cap["row_unit"] == "W"
+        @test all(r -> r["unit"] == "objective_per_W" && r["row_unit"] == "W",
+                  cap["rows"])
         rows = Dict(Tuple(r["index"]) => r["value"] for r in cap["rows"])
         ref = Dict(Tuple(r["index"]) => r["value"]
                    for r in si["families"]["generator_p_upper"]["rows"])
@@ -496,6 +601,40 @@ end
         @test !isempty(empty["reason"])
     end
 
+    @testset "result export: per-row units, index arrays, hook families" begin
+        # A zero-rated neutral among positive-rated phases: one family, two
+        # row forms (normalized cones and a vector equality in amperes).
+        net = _pdual_der_feeder()
+        line = net["line"]["f2"]
+        line["i_max"] = Float64.(net["linecode"][line["linecode"]]["i_max"])
+        line["i_max"][end] = 0.0
+        table = opf_physical_duals(_pdual_solve(net))
+        rows = table["families"]["line_current_thermal"]["rows"]
+        neutral = only(filter(r -> r["index"] == Any["f2", "from", 4], rows))
+        phase = first(filter(r -> r["index"] == Any["f2", "from", 1], rows))
+        @test neutral["unit"] == "objective_per_A" && neutral["row_unit"] == "A"
+        @test neutral["value"] isa Vector && length(neutral["value"]) == 2
+        @test phase["row_unit"] == "dimensionless"
+        @test phase["row_limit_unit"] == "objective_per_A"
+        @test !haskey(table["families"]["line_current_thermal"], "unit")
+
+        # A scalar index is a one-element array.
+        dc = opf_physical_duals(_pdual_solve(_pdual_dc_feeder()))
+        @test only(dc["families"]["dc_load_power"]["rows"])["index"] == Any["dl"]
+
+        # A hook family that looks like a transformer row, with no index, is
+        # counted as unsupported; the solve and the export complete.
+        hook = c -> BMOPFTools.register_opf_object!(c,
+            OpfModelKey(:constraint, :transformer_custom_cap),
+            JuMP.@constraint(BMOPFTools.opf_model(c),
+                opf_object(c, OpfModelKey(:variable, :vr, ("lv2", "a"))) <= 10.0))
+        result = solve_opf(_pdual_der_feeder(); model_hook! = hook, duals = true,
+            optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0))
+        @test result["duals"]["status"] == "assessed"
+        @test result["duals"]["unsupported_families"] ==
+              Dict{String,Any}("transformer_custom_cap" => 1)
+    end
+
     @testset "serialization" begin
         net = _pdual_voltage_cap_net()
         ctx = _pdual_solve(net)
@@ -504,7 +643,7 @@ end
         @test back.value == dual.value
         @test back.unit == dual.unit
         @test back.row_unit == String(dual.row_unit)
-        @test back.limit_sensitivity == dual.limit_sensitivity
+        @test back.row_limit_sensitivity == dual.row_limit_sensitivity
         @test back.bus == "b1"
     end
 end
