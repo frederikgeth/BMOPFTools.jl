@@ -2842,26 +2842,72 @@ but not for a hand-written objective in model units.
 
 Returns a NamedTuple with fields
 
-- `value` — the sensitivity described above;
+- `value` — the sensitivity described above; a vector, one entry per
+  component, for a zero-radius cap stamped as a vector equality;
 - `unit` — e.g. `"objective_per_A"`; `row_unit` — `:A`, `:V`, `:V2`, `:W`,
-  `:var` or `:dimensionless`;
-- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the owning bus
-  whose base converts the row;
-- `limit_sensitivity`, `limit_unit` — for a squared voltage-magnitude bound
-  ``|\\Delta V|^2 \\gtrless v_{lim}^2``, the sensitivity to the magnitude limit
-  ``v_{lim}`` in objective units per volt, ``2 v_{lim}`` times `value`;
-  `nothing` otherwise.
+  `:var`, `:VA` or `:dimensionless`;
+- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the bus whose base
+  converts the row; for a normalized cone, the bus whose base its limit is in;
+- `row_limit_sensitivity`, `row_limit_unit` — **this row's contribution** to
+  the sensitivity of the objective to the limit written into it, `nothing`
+  where a row has none:
+  - for a squared voltage-magnitude bound ``|\\Delta V|^2 \\gtrless v_{lim}^2``,
+    per volt of ``v_{lim}``: ``2 v_{lim}`` times `value`;
+  - for a normalized magnitude cone ``(a/\\text{lim})^2 + (b/\\text{lim})^2 \\le 1``,
+    per ampere, volt-ampere, volt or watt of ``\\text{lim}``: ``2/\\text{lim}``
+    times `value`.
 
-Supported families: KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source
-voltage rows, line voltage-drop and switch voltage-coupling rows, load power
-rows, source and generator active/reactive power bounds, DC load power, the
-bus voltage-magnitude bounds (in V²) and the voltage unbalance factor row,
-normalized magnitude cones `(a/lim)² + (b/lim)² ≤ 1` (dimensionless, so their
-dual needs no conversion), and bounds on `vr`/`vi` and on line from-side
-currents. Transformer and n-winding rows, zero-radius caps and other families
-raise an `ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their
-raw value. Also
-raises if the model has no objective or the solver returned no duals.
+  This is not, in general, the sensitivity to a device rating. One rating
+  usually enters several rows and variable bounds: both ends of a line, every
+  phase of a transformer rating divided per phase, and the box bounds
+  ``\\pm i_{max}`` on the rectangular components of a current. Where several of
+  them are active together their gradients are dependent, the multipliers are
+  not unique, and the solver may split the sensitivity among them in any
+  proportion, differently in different scaling modes. Only the sum over every
+  row and bound the rating sets, each weighted by how its limit moves with the
+  rating, is the rating sensitivity. A component box bound contributes the
+  physical dual of its `*_upper_bound` row minus that of its `*_lower_bound`
+  row (both reported per ampere).
+
+Supported families:
+
+- KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source voltage rows, line
+  voltage-drop and switch voltage-coupling rows;
+- load power rows, source and generator active/reactive power bounds, the
+  power-link rows of lines, switches, IBRs, transformers and n-winding
+  transformers, and DC load power;
+- every transformer row (voltage, current coupling, neutral balance, current
+  return and pin, galvanic bond, tap reciprocal) of every subtype, and the
+  n-winding ampere-turn and voltage-drop rows. Each is converted by the base
+  of the side its residual is written in, which is not always the side its
+  index names: a centre-tap voltage row labelled by leg is in primary volts,
+  a Yd voltage row labelled by the wye side is in delta-bus volts, and a Yd
+  current-coupling row labelled by the delta side is in wye amperes;
+- the bus voltage-magnitude bounds (in V²) and the voltage unbalance factor
+  row;
+- normalized magnitude cones (current, apparent-power and neutral-voltage
+  limits; dimensionless, so their `value` needs no conversion) and their
+  zero-radius caps;
+- bounds on `vr`/`vi`;
+- the auxiliary rows of voltage-dependent loads: impedance currents (A),
+  squared-voltage and magnitude definitions and floors (V², V), and the
+  log-voltage definition (dimensionless);
+- bounds and fixings on line, switch, transformer, n-winding, source, ground,
+  load, generator and IBR currents (A) — the box bounds that current ratings
+  set;
+- DC rows: the DC branch voltage drop (amperes for a resistive conductor,
+  volts for an ideal one), DC bus voltage bounds and fixings, DC source and
+  load power, the converter power balance, voltage control and droop rows, and
+  bounds on DC currents and source power; and the IBR voltage-magnitude
+  definition (V²) and its lower bound.
+
+Not covered: bounds on tap ratios (the model ratio of an isolating
+transformer depends on its side voltage bases) and on other auxiliary
+variables, and rows a hook registers under its own family.
+
+Other families, such as rows a hook registers under its own family, raise an
+`ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their raw value.
+Also raises if the model has no objective or the solver returned no duals.
 
 A dual is a local sensitivity. It is unique only when the active constraints
 are linearly independent, and an interior-point solver returns one particular
