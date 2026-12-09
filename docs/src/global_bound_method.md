@@ -832,9 +832,10 @@ voltage components, optionally with the annulus
 trust-region subproblem, solved exactly through the smallest eigenvalue
 (Theorem 1 of ref. 53). This is the closest precedent to Lemma 1 combined
 with the ball and eigenvalue bound of Section 4. In Table 1 of ref. 53 the dual
-function at Ipopt's multipliers equals the dual optimum on the IEEE 14-, 30-,
-39- and 57-bus cases and falls about 6 % short on the 118-bus case, a gap
-that projected subgradient ascent closes.
+function at Ipopt's multipliers equals the dual optimum on the IEEE 14-, 30-
+and 57-bus cases and the New England 39-bus case (NE39), falls about 6 %
+short on the IEEE 118-bus case and about 0.5 % short on the IEEE 300-bus
+case, and projected subgradient ascent closes the 118-bus gap.
 
 Molzahn, Lesieutre and DeMarco ([ref. 30](references.md#refs)) turned the
 multipliers of a local solution into a pass or fail test, substituting them
@@ -951,8 +952,8 @@ curves exactly, its bound also bounds the exact piecewise-linear laws
 The first open step is to re-optimize the multipliers. The local solver's
 multipliers need not maximize the bound: in Phan's experiments
 ([ref. 53](references.md#refs), Table 1) they were dual-optimal on the IEEE
-14-, 30-, 39- and 57-bus cases but about 6 % short on the 118-bus case, and
-projected subgradient ascent closed that gap. Both of our bounds are concave
+14-, 30- and 57-bus cases and on NE39 but about 6 % short on the IEEE 118-bus
+case, and projected subgradient ascent closed that gap. Both of our bounds are concave
 in ``y``, because ``c``, ``g`` and ``M`` are affine in ``y``. For the
 eigenvalue penalty, each term ``-\|g\|\, t + \tfrac12 \lambda_{\min}(M)\,
 t^2`` with ``t \ge 0`` is concave in ``y``, since ``\lambda_{\min}`` is
