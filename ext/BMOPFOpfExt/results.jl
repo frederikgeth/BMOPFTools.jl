@@ -616,6 +616,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
                                        net, bases, has_values, val)
     droop_law_residual = _droop_law_rows(get(vars, :droop_exact_evidence, Dict()),
                                          net, bases, has_values, val)
+    complementarity = _complementarity_result(model, has_values)
 
     # ── Transformer currents (positional: "fr"/"to" => "1","2",...) ──────────
     # Terminal maps on the two winding sides may differ in length and in naming,
@@ -921,6 +922,7 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         "modeled_volt_watt" => modeled_vw,
         "droop_relaxation" => droop_relaxation,
         "droop_law_residual" => droop_law_residual,
+        "complementarity"    => complementarity,
         "transformer"        => xfmr_res,
         "capacitor"          => cap_res,
         "voltage_source"     => src_res,

@@ -338,11 +338,25 @@ tolerance, not to a smoothing error. `result["droop_law_residual"]` recomputes
 each law at the returned point, from the curve as declared, whatever status
 the solver reported: rows have the same fields as `droop_relaxation`
 (`deviation_var` for Volt-var, `excess_W` for a Volt-watt cap, `deviation_W`
-for DC droop). Where a monitored voltage sits exactly on a knot, the pair is
-biactive and its multipliers are not unique: duals and marginal prices there
-are one valid choice. Curves with live (parameterized) knots keep working,
-since each knot stays inside its pair's function, where a parameter is
-allowed.
+for DC droop). `result["complementarity"]` gives the number of pairs, the
+pairs that are biactive at the returned point, and the solver's certificate
+when it reports one (POUNCE: strongly or weakly stationary, which formulation
+answered, how many lowered solves). [`profile_solution`](@ref) reports a weak
+certificate as `W.SOL.COMPLEMENTARITY_WEAK` and a missing or undecided one as
+`W.SOL.COMPLEMENTARITY_UNCERTIFIED`. Where a monitored voltage sits exactly on
+a knot (both sides of the pair within 1e-6 of the knot scale), the pair is
+biactive and its multipliers are not unique: [`opf_physical_duals`](@ref) and
+[`opf_marginal_prices`](@ref) are then `inapplicable`, and
+[`opf_physical_dual`](@ref) throws, rather than report one arbitrary choice.
+
+Each hinge is registered under a model key, indexed by unit, coil and its
+position `k` in ascending knot order: the variable under
+`:ibr_volt_var_hinge` / `:ibr_volt_watt_hinge` and its pair under
+`:ibr_q_volt_var_hinge` / `:ibr_p_volt_watt_hinge` (a Volt-watt epigraph row
+under `:ibr_p_volt_watt_hinge_epigraph`); DC droop hinges under
+`:dc_converter_droop_hinge`, indexed by converter and `k`. Curves with live
+(parameterized) knots keep working, since each knot stays inside its pair's
+function, where a parameter is allowed.
 
 ## 3. Closed-form first and second derivatives
 

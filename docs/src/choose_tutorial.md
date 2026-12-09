@@ -42,7 +42,7 @@ start of that page; its dataset examples are not executed by the docs build.
 | **Choose or compare objectives** (losses, unbalance, cost) | [Objectives tutorial](tutorial_objectives.md) | [Choosing an objective](objectives.md) |
 | **Pick a solver and its settings** | [Solver guide](solvers.md) | [Scaling, initialization and diagnostics](numerical_workflows.md) |
 | **Model a specific device** (STATCOM, MVDC, regulator, PV droop) | [D-STATCOM study](tutorial_statcom.md) | [MVDC](tutorial_mvdc.md), [Tap optimization](tutorial_tap.md), [VVWO](tutorial_vvwo.md) |
-| **Choose how inverter droop curves reach the solver** (smooth or relaxed, and what can be proved) | [One curve, four encodings](tutorial_droop_encodings.md) | [Droop curve encodings](relu_softplus_encoding.md), [Is the local optimum global?](tutorial_global_bounds.md) |
+| **Choose how inverter droop curves reach the solver** (smooth, relaxed or exact, and what can be proved) | [One curve, four encodings](tutorial_droop_encodings.md) | [Droop curve encodings](relu_softplus_encoding.md), [Is the local optimum global?](tutorial_global_bounds.md) |
 | **Change the formulation** (custom objectives, constraints, multi-period) | [Custom formulations](tutorial_custom_formulations.md) | [OPF model](opf.md), [Units, bases & economics](tutorial_units.md) |
 | **Assemble a network matrix or understand ideal-device boundaries** | [Nodal admittance builders](spec/nodal-admittance.md) | [Exact substitutions](formulation_substitutions.md), [Verification methods & evidence](validation.md) |
 | **Choose numerical coordinates or inspect initialization** | [Scaling, initialization and diagnostics](numerical_workflows.md) | [Solver guide](solvers.md), [Trusting the solver](bounds/solver_trust.md) |

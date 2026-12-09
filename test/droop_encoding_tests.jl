@@ -658,6 +658,54 @@ n_complements(ctx) = JuMP.num_constraints(opf_model(ctx),
         @test n_complements(ctx) == 2
     end
 
+    @testset "hinges are registered under model keys" begin
+        # Volt-var 207/220/240/258 V: pairs k = 1..4. Volt-watt 253/260 V:
+        # k = 1 is the concave kink (epigraph row), k = 2 the convex one (pair).
+        ctx = build_opf_model(droop_net(; voltage=230.0); droop_encoding=:complementarity,
+                              optimizer=complements_mock)
+        keys_c = Set(opf_object_keys(ctx; kind=:constraint))
+        keys_v = Set(opf_object_keys(ctx; kind=:variable))
+        for k in 1:4
+            @test OpfModelKey(:constraint, :ibr_q_volt_var_hinge, ("pv", 1, k)) in keys_c
+            @test OpfModelKey(:variable, :ibr_volt_var_hinge, ("pv", 1, k)) in keys_v
+        end
+        @test OpfModelKey(:constraint, :ibr_p_volt_watt_hinge_epigraph, ("pv", 1, 1)) in keys_c
+        @test OpfModelKey(:constraint, :ibr_p_volt_watt_hinge, ("pv", 1, 2)) in keys_c
+        @test !(OpfModelKey(:constraint, :ibr_p_volt_watt_hinge, ("pv", 1, 1)) in keys_c)
+        @test OpfModelKey(:variable, :ibr_volt_watt_hinge, ("pv", 1, 1)) in keys_v
+        # The registered pair is the model's Complements constraint.
+        pair = opf_object(ctx, OpfModelKey(:constraint, :ibr_q_volt_var_hinge, ("pv", 1, 1)))
+        @test JuMP.constraint_object(pair).set isa JuMP.MOI.Complements
+        ctx = build_opf_model(dc_droop_net(); droop_encoding=:complementarity,
+                              optimizer=complements_mock, kcl_guard=false)
+        @test Set(k.index for k in opf_object_keys(ctx; kind=:constraint)
+                  if k.family === :dc_converter_droop_hinge) == Set([("vD", 1), ("vD", 2)])
+        # Smooth encodings register no hinges.
+        ctx = build_opf_model(droop_net(; voltage=230.0); optimizer=complements_mock)
+        @test !any(k -> occursin("hinge", String(k.family)), opf_object_keys(ctx))
+    end
+
+    @testset "certificate findings" begin
+        check(block) = (f = BMOPFTools.Finding[]; out = Dict{String,Any}();
+                        BMOPFTools._check_complementarity(
+                            Dict{String,Any}("complementarity" => block, "result_count" => 1),
+                            f, out); (Set(x.code for x in f), out))
+        cert(c) = Dict{String,Any}("n_pairs" => 4, "n_biactive" => 0, "biactive_pairs" => Any[],
+            "solver_certificate" => c === nothing ? nothing :
+                Dict{String,Any}("solver" => "POUNCE", "certificate" => c))
+        codes, out = check(cert("S"))
+        @test isempty(codes)
+        @test out["complementarity_certificate"] == "S"
+        @test first(check(cert("W"))) == Set(["W.SOL.COMPLEMENTARITY_WEAK"])
+        for c in ("none", "not_searched", "absent", nothing)
+            @test first(check(cert(c))) == Set(["W.SOL.COMPLEMENTARITY_UNCERTIFIED"])
+        end
+        biactive = cert("S"); biactive["n_biactive"] = 2
+        @test first(check(biactive)) == Set(["I.SOL.COMPLEMENTARITY_BIACTIVE"])
+        # No pairs (any other encoding): nothing to report.
+        @test isempty(first(check(Dict{String,Any}())))
+    end
+
     @testset "law evidence without a primal point is NaN" begin
         result = solve_pf(droop_net(; voltage=250.0, vw=false);
                           droop_encoding=:complementarity, optimizer=complements_mock)
@@ -665,6 +713,10 @@ n_complements(ctx) = JuMP.num_constraints(opf_model(ctx),
         row = result["droop_law_residual"]["pv"]["1"]["volt_var"]
         @test isnan(row["deviation_var"])
         @test result["droop_relaxation"] == Dict{String,Any}()
+        # Without a point no pair is judged biactive; the mock gives no certificate.
+        @test result["complementarity"]["n_pairs"] == 4
+        @test result["complementarity"]["n_biactive"] === nothing
+        @test result["complementarity"]["solver_certificate"] === nothing
     end
 
     @testset "modeled Volt-watt cap is the kinked curve" begin

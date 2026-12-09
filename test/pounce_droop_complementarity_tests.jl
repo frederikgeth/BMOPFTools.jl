@@ -94,4 +94,53 @@ const POUNCE_DROOP_OPTIONS = ("tol" => 1e-10,)
             @test BMOPFTools._modeled_volt_watt_cap(modeled, voltage) ≈ _pounce_vw(voltage) rtol=RTOL_IDENTITY
         end
     end
+
+    @testset "certificate, biactive pairs, and refused duals and prices" begin
+        # 250 V lies on the Volt-var slope, away from every knot: each pair is
+        # strictly complementary, POUNCE certifies S, duals and prices exist.
+        # 240 V is exactly the third knot: that pair is biactive, so its
+        # multipliers are not unique and duals and prices are refused.
+        for (voltage, biactive) in ((250.0, false), (240.0, true))
+            net = _pounce_droop_net(; voltage, vw=false)
+            result = solve_opf(net; droop_encoding=:complementarity,
+                               optimizer=Pounce.Optimizer, verbose=false,
+                               solver_options=POUNCE_DROOP_OPTIONS,
+                               duals=true, marginal_prices=true)
+            @test result["termination_status"] == "LOCALLY_SOLVED"
+            block = result["complementarity"]
+            @test block["n_pairs"] == 4
+            @test block["solver_certificate"]["solver"] == "POUNCE"
+            @test block["solver_certificate"]["certificate"] == "S"
+            @test block["solver_certificate"]["n_pairs"] == 4
+            @test block["n_biactive"] == (biactive ? 1 : 0)
+            @test result["duals"]["status"] == (biactive ? "inapplicable" : "assessed")
+            @test (result["marginal_prices"]["status"] == "inapplicable") == biactive
+            biactive && @test occursin("biactive", result["duals"]["reason"])
+            # The hinge variables carry max(0, z): at 250 V the hinges at
+            # 207, 220 and 240 V are on, the one at 258 V is off.
+            findings = BMOPFTools.Finding[]
+            BMOPFTools.solution_check(net, result, findings)
+            codes = Set(f.code for f in findings)
+            @test ("I.SOL.COMPLEMENTARITY_BIACTIVE" in codes) == biactive
+            @test !("W.SOL.COMPLEMENTARITY_WEAK" in codes)
+            @test !("W.SOL.COMPLEMENTARITY_UNCERTIFIED" in codes)
+        end
+        # A single physical dual is refused the same way at the biactive point.
+        net = _pounce_droop_net(; voltage=240.0, vw=false)
+        ctx = build_opf_model(net; droop_encoding=:complementarity,
+                              optimizer=Pounce.Optimizer)
+        for (k, v) in POUNCE_DROOP_OPTIONS
+            JuMP.set_attribute(opf_model(ctx), k, v)
+        end
+        JuMP.set_silent(opf_model(ctx))
+        optimize_opf!(ctx)
+        key = first(k for k in opf_object_keys(ctx; kind=:constraint) if k.family === :kcl_r)
+        @test_throws ArgumentError opf_physical_dual(ctx, key)
+        # Hinge variables are reachable by key and hold max(0, z).
+        t(k) = JuMP.value(opf_object(ctx, OpfModelKey(:variable, :ibr_volt_var_hinge, ("pv", 1, k))))
+        @test t(1) > 0 && t(2) > 0                 # 207 and 220 V knots: on
+        @test abs(t(3)) <= POUNCE_DROOP_ATOL_VA     # the 240 V knot itself
+        @test abs(t(4)) <= POUNCE_DROOP_ATOL_VA     # 258 V: off
+    end
 end
+

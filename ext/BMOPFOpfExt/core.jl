@@ -1750,7 +1750,7 @@ function BMOPFTools.opf_differentiability_report(
     ctx.droop_encoding === :complementarity &&
         any(op -> op.n_pairs > 0, _exact_hinge_emitters(ctx)) &&
         push!(qualifications,
-            "Droop laws are exact: each hinge is a complementarity pair the solver resolves (see `droop_law_residual` in the result for the law's residual at the solution). Where a pair is biactive (a monitored voltage exactly at a knot) the multipliers are not unique, so duals and marginal prices there are one valid choice, not the only one.")
+            "Droop laws are exact: each hinge is a complementarity pair the solver resolves (see `droop_law_residual` in the result for the law's residual at the solution). Where a pair is biactive (a monitored voltage exactly at a knot) the multipliers are not unique, so duals and marginal prices are refused (see `result[\"complementarity\"]`).")
     ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
         push!(qualifications,
             "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")

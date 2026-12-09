@@ -552,8 +552,18 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
         _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
+        # Exact-encoding hinges: variable `:dc_converter_droop_hinge` and pair
+        # `:dc_converter_droop_hinge`, indexed (ibr, k) in ascending knot order.
+        hinge_keys = constraint_context === nothing ? nothing : (k, t, cref, _) -> begin
+            index = (String(inv_id), k)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:variable, :dc_converter_droop_hinge, index), t)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:constraint, :dc_converter_droop_hinge, index), cref)
+        end
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples)))
+            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples;
+                                                       register=hinge_keys)))
         softplus === :complementarity && constraint_context !== nothing &&
             _record_hull_evidence!(constraint_context, inv_id, 0, :dc_droop,
                                    Float64.(xs), Float64.(ys), 1.0, Ũ, p_ac_expr, nothing;

@@ -998,6 +998,23 @@ function _record_hull_evidence!(ctx, inv_id, idx, controller, curve, base, U, ex
                            Float64.(curve.ordinates), base, U, expr, window)
 end
 
+# Model keys for the exact encoding's hinges (`droop_encoding =
+# :complementarity`), indexed (ibr, coil, k) with k the hinge's position in
+# ascending knot order: the variable under `:ibr_volt_var_hinge` /
+# `:ibr_volt_watt_hinge`, its pair under `:ibr_q_volt_var_hinge` /
+# `:ibr_p_volt_watt_hinge`, and a Volt-watt epigraph row (a concave kink,
+# no pair) under `:ibr_p_volt_watt_hinge_epigraph`.
+function _hinge_registrar(ctx, inv_id, idx, controller::Symbol)
+    vfam = controller === :volt_var ? :ibr_volt_var_hinge : :ibr_volt_watt_hinge
+    cfam = controller === :volt_var ? :ibr_q_volt_var_hinge : :ibr_p_volt_watt_hinge
+    return (k, t, cref, epigraph) -> begin
+        index = (string(inv_id), idx, k)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:variable, vfam, index), t)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+            epigraph ? Symbol(cfam, :_epigraph) : cfam, index), cref)
+    end
+end
+
 # Exact-law evidence for `droop_encoding = :complementarity`: the declared
 # curve (knots and ordinates, possibly live) to re-evaluate at the solution.
 _record_exact_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr) =
@@ -1055,7 +1072,8 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         # A cap: under the exact encoding, concave kinks need no pair.
         register_constraint(:ibr_p_volt_watt, @constraint(model,
             p_expr <= curve_expr(op, U_vw, base * vw.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true)))
+                                 [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_watt))))
         softplus === :complementarity &&
             _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
     end
@@ -1156,7 +1174,8 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
             atol=1e-12 * max(1.0, abs(q_pin)))
         implied || register_constraint(:ibr_q_volt_var, @constraint(model,
             q_expr == curve_expr(op, U_vv, base * vv.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vv.triples])))
+                                 [(base*a, x̄) for (a, x̄) in vv.triples];
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_var))))
         softplus === :complementarity && !implied &&
             _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end

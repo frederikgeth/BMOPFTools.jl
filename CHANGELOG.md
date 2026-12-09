@@ -117,6 +117,17 @@ Initial General release candidate. Registration has not yet been requested.
   returned point; `modeled_volt_watt` reports mode `complementarity` with no
   smoothing width, and the post-solve controller check evaluates it with exact
   kinks. Provenance records the number of pairs and epigraph hinges.
+  `result["complementarity"]` reports the pair count, the pairs biactive at the
+  returned point and the solver's certificate (POUNCE: S/W/none, the stage that
+  answered, lowered solves); `profile_solution` raises
+  `W.SOL.COMPLEMENTARITY_WEAK`, `W.SOL.COMPLEMENTARITY_UNCERTIFIED` and
+  `I.SOL.COMPLEMENTARITY_BIACTIVE`. At a biactive pair the multipliers are not
+  unique, so `opf_physical_duals` and `opf_marginal_prices` are `inapplicable`
+  and `opf_physical_dual` throws. Hinge variables and pairs are registered
+  under model keys (`:ibr_volt_var_hinge`, `:ibr_q_volt_var_hinge`,
+  `:ibr_p_volt_watt_hinge`, `:ibr_p_volt_watt_hinge_epigraph`,
+  `:dc_converter_droop_hinge`). The tutorial "One curve, four encodings" gains
+  the exact encoding as a fifth panel.
 - DC converter droop without a deadband no longer lists the set point as a
   breakpoint: the line through it is straight, and the extra knot left a
   rounding-sized hinge there.
