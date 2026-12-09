@@ -51,9 +51,13 @@ adequacy is guaranteed only under a sufficient condition.
 
 **Regularity matters.** The formula below returns a multiplier. When the
 solution sits where a limit starts or stops binding, the optimal cost can have
-different left and right slopes, and the multiplier lies between them without
-equaling either. One example: a 0.10 per kWh generator capped at exactly the
-load, with a 0.30 per kWh source behind it. The report's status `:assessed`
+different left and right slopes. The returned multiplier lies between them;
+it can equal either slope or lie strictly between, and each is a valid
+supporting price. One example: a 0.10 per kWh generator capped at exactly the
+load, with a 0.30 per kWh source behind it that cannot export (`p_min = 0`).
+Left and right slopes are 0.10 and 0.30, and the returned multiplier is 0.20.
+If the source could take surplus power at 0.30, the generator would stay at
+its cap on both sides and there would be no kink. The report's status `:assessed`
 means the implemented checks passed: a locally optimal status, available
 duals, no vanishing multiplier on an active limit within tolerance, no
 blocking differentiability annotation, and agreeing self checks. It does not prove that the price is a two-sided derivative. Check the
@@ -215,9 +219,9 @@ nothing # hide
 - The a-n price is the two-bus price with loop resistance ``r + r_n``: the
   load's own current returns through the neutral.
 - The b-n price is *below* the tariff, with a negative loss part. A small load
-  on b-n draws a current that lags phase a's current by 120°. It partly cancels
-  the neutral current, and the losses fall. No power flows back to the source
-  on any phase.
+  on b-n draws a current that lags phase a's current by about 120°. It
+  partly cancels the neutral current, and the losses fall. No power flows
+  back to the source on any phase.
 - The b-earth price is the tariff. That current returns through the earth,
   leaving the neutral current, and so the losses, unchanged to first order.
 
