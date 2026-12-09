@@ -3093,9 +3093,15 @@ the change in what the loads and the standalone shunts draw) only when that
 split can be justified: the solved objective is the generation cost itself,
 every voltage-source coil has the same tariff in physical units, and the
 inventory closes, meaning that at every node the objective part equals the
-tariff plus the loss and demand shares. It does not close when a priced power
-moves under the holds, such as the cost of a converter that controls its DC
-voltage. Otherwise the objective part is given whole as `:objective`.
+tariff plus the loss and demand shares. Every terminal is checked, a terminal
+near earth included, on the objective part less the shares against the tariff
+times the terminal voltage, before any division by that voltage;
+`decomposition["inventory_mismatch"]` is the largest difference divided by the
+largest voltage at the bus. It does not close when a priced power moves under
+the holds, such as the cost of a converter that controls its DC voltage, or
+when something draws power that the inventory does not list, such as a current
+added with [`add_terminal_injection!`](@ref). Otherwise the objective part is
+given whole as `:objective`.
 `decomposition["energy_split"]` says which. `:loss` and `:demand` can cancel.
 
 A part is the multiplier of its source times the response of the network to a

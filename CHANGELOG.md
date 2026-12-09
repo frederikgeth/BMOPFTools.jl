@@ -4,6 +4,15 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
+  split now covers every terminal. It used to skip terminals below 10% of the
+  largest voltage at their bus, so a consumption there that the inventory does
+  not list (for example a current added with `add_terminal_injection!`) was
+  reported as `:energy` with `energy_split = true`. The identity is now
+  checked before dividing by the terminal voltage, and
+  `decomposition["inventory_mismatch"]` is that residual divided by the
+  largest voltage at the bus.
+
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
