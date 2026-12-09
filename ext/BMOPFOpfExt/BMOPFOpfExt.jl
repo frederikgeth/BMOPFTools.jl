@@ -169,6 +169,12 @@ include("global_bound.jl")
 include("global_bound_lagrangian.jl")
 include("global_bound_verified.jl")
 
+# Default for an `optimizer` keyword that is resolved only when the engine
+# creates a model. Distinct from `nothing`, which JuMP accepts as "no optimizer".
+struct _DefaultOptimizer end
+_resolve_optimizer(optimizer) =
+    optimizer isa _DefaultOptimizer ? _default_optimizer() : optimizer
+
 function _default_optimizer()
     ipopt = _ipopt_module()
     ipopt !== nothing && return getfield(ipopt, :Optimizer)

@@ -2956,7 +2956,7 @@ end
 # ledger dicts, so multiple contexts coexist in one model without collision.
 
 """
-    BMOPFTools.build_opf_model(net; optimizer=nothing, t_index=1,
+    BMOPFTools.build_opf_model(net; optimizer=<Ipopt if loaded>, t_index=1,
         per_unit=true, s_base=1e6, model=nothing, add_objective=true,
         build_spec=OpfBuildSpec(), model_hook!=nothing,
         volt_var_watt_eps=2e-3, softplus=:user_defined,
@@ -2987,8 +2987,9 @@ step of the staged API; see the module notes above.
   same model for every snapshot of a multi-period problem so they share one
   optimization. When `nothing`, a new `JuMP.Model(optimizer)` is created (and
   silenced unless `verbose`).
-- `optimizer` — used only when `model` is `nothing`. When `nothing`, Ipopt is
-  used if it is loaded; otherwise pass an optimizer or a `model`.
+- `optimizer` — used only when `model` is `nothing`. By default Ipopt, which
+  must then be loaded; pass another optimizer, `nothing` for a model without
+  one, or a `model`.
 - `add_objective` — when `false`, the per-snapshot generation cost is NOT set on
   the model; recover it with [`generation_cost`](@ref) and set one combined
   objective yourself. Setting `@objective` once per snapshot would overwrite, so
@@ -3029,7 +3030,7 @@ Returns the snapshot's context; use `opf_model`, `opf_object`, `opf_bases`, and
 The manual [`enforce_kcl!`](@ref) plus `JuMP.optimize!` sequence remains supported.
 """
 function BMOPFTools.build_opf_model(net::Dict{String,Any};
-                                    optimizer=nothing,
+                                    optimizer=_DefaultOptimizer(),
                                     t_index::Int=1,
                                     per_unit::Bool=true,
                                     s_base::Float64=1e6,
@@ -3055,7 +3056,7 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
 end
 
 function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
-                                         optimizer=nothing,
+                                         optimizer=_DefaultOptimizer(),
                                          t_index::Int=1,
                                          per_unit::Bool=true,
                                          s_base::Float64=1e6,
@@ -3072,8 +3073,9 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
         net, t_index, per_unit, s_base, scaling_policy)
     if model === nothing
         # Resolved only here: a caller passing `model` needs no default
-        # optimizer, so Ipopt need not be loaded.
-        model = JuMP.Model(optimizer === nothing ? _default_optimizer() : optimizer)
+        # optimizer, so Ipopt need not be loaded. An explicit `nothing` is
+        # JuMP's model without an optimizer.
+        model = JuMP.Model(_resolve_optimizer(optimizer))
         _silence_if_supported!(model, verbose)
     end
     effective_s_base = bases === nothing ? s_base : bases.s_base

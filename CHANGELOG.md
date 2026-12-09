@@ -13,8 +13,8 @@ Initial General release candidate. Registration has not yet been requested.
   were skipped before. Provenance finds the solver package when its solver
   name differs from the package name ("POUNCE" from `Pounce`).
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
-  when a `model` is passed; `optimizer` now defaults to `nothing` and
-  resolves to Ipopt only when a new model is created.
+  when a `model` is passed: the default `optimizer` resolves to Ipopt only
+  when a new model is created.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the

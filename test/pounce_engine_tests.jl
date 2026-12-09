@@ -238,6 +238,12 @@ end
             :PounceTest, (ctx, key, default) -> default * factor))
         ctx = build_opf_model(_pounce_two_bus(); model,
             build_spec=OpfBuildSpec(coefficient_providers=providers))
+        # Boundary: an explicit `nothing` still means a model without an
+        # optimizer, not the (absent) default.
+        bare = opf_model(initialize_opf_model(_pounce_two_bus(); optimizer=nothing))
+        @test bare isa JuMP.Model
+        @test JuMP.MOI.Utilities.state(JuMP.backend(bare)) ==
+              JuMP.MOI.Utilities.NO_OPTIMIZER
         optimize_opf!(ctx)
         @test JuMP.termination_status(model) == JuMP.MOI.LOCALLY_SOLVED
         @test extract_result(ctx)["bus"]["bus1"]["1"]["vm"] ≈
