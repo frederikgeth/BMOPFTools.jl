@@ -106,17 +106,22 @@ The verified path does four things:
 - it eliminates the affine equalities exactly;
 - it assembles the Lagrangian exactly;
 - it proposes a diagonal curvature shift ``S`` numerically and proves it by an
-  exact LDLᵀ of ``M + S`` with positive pivots;
+  exact LDLᵀ of ``M + S`` with positive pivots, and on each block also tries
+  an exact LDLᵀ of ``M`` with zero pivots, keeping the larger bound;
 - it rounds the final rational number down once.
 
 Floating point only proposes; it never enters the bound. The two numbers
 agree to about ``10^{-11}``, which supports the estimate on this case. Only
 the verified number is a proof.
 
-A proved bound is not always this close. When the reduced Hessian is positive
-semidefinite but singular, the proof still needs a small shift, and its cost
-grows with the squared box radius: ``\min (x-y)^2`` over
-``[-10^8, 10^8]^2`` has optimum 0 and a verified bound of about −40,000. The
+A proved shift costs ``\tfrac12 \sum_i S_i \rho_i^2``, which grows with the
+squared box radius, and a singular block forces ``S > 0``. When such a block
+is positive semidefinite with the reduced gradient in its range, the
+zero-pivot LDLᵀ proves its exact unconstrained minimum instead:
+``\min (x-y)^2`` over ``[-10^8, 10^8]^2`` has optimum 0 and a verified
+bound of 0, where a shift alone gave about −40,000. Neither proof dominates,
+because the unconstrained minimum ignores the box while the shift uses it,
+so both are tried and the larger is kept. The
 tech note [Global lower bounds from local-solver multipliers](global_bound_method.md)
 explains the distinction between the exact minimum and the number returned.
 

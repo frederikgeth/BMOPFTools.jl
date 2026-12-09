@@ -36,7 +36,7 @@ derives this, works an example and reviews the literature.
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
 | affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
-| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2`` |
+| curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), **proved** by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
 
@@ -72,6 +72,7 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound whose curvature block could not be accepted without one: they stop the Lagrangian bound. |
 | `diagnostics["lagrangian_refusal"]` | Why the Lagrangian bound refused, when the status is nevertheless `:bounded` because the objective's box bound is finite (`bound_source = "objective_box"`). |
 | `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
+| `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
 
 A loose bound has one of three causes, and `terms` tells them apart (see the

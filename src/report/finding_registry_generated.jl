@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "8eb255fa913b1537d037040722f00babc1e0fa50c858e7a6f01814940abf3f28"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "54ed47c14a983794423587a1f86dfa183a5a101e00a455c06af86cdc97cac7a4"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -3312,7 +3312,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="GLOBAL",
         catalogue_section="GLOBAL",
         section_title="global lower bounds",
-        meaning="The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots). A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof.",
+        meaning="On some block of the reduced Lagrangian Hessian, the verified path proved neither a positive-definite shift (exact LDLᵀ with positive pivots) nor positive semidefiniteness with the reduced gradient in its range (exact LDLᵀ with zero pivots). A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the shift but not the semidefinite proof.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

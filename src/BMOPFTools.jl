@@ -3307,8 +3307,11 @@ which, with both values in `terms["lagrangian_bound"]` and
   block temporaries) is larger, before anything large is allocated.
 - `max_variables`, `shift_attempts` — size limit of the verified path, and how
   many times it doubles a rejected proposed shift before it falls back to an
-  exact Gershgorin shift. `shift_attempts = 0` disables the curvature proof
-  (`W.GLOBAL.CURVATURE_UNVERIFIED`).
+  exact Gershgorin shift. `shift_attempts = 0` disables only the shift; the
+  zero-pivot proof of a positive semidefinite block (with the reduced
+  gradient in its range) is still tried, so a boxed `min (x − y)²` still
+  gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
+  neither proof succeeds on some block.
 - `negative_curvature_tolerance` — relative threshold for the
   `I.GLOBAL.NEGATIVE_CURVATURE` finding.
 

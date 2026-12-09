@@ -913,6 +913,23 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "global-bound-verified-boxed-semidefinite"
+test = "test/global_bound_verified_tests.jl"
+testsets = [
+  "Global bound verified: a singular convex Hessian is tight on a box (review)",
+  "Global bound verified: boxed blocks fall back to the proved shift",
+  "Global bound verified: semidefinite boxed blocks at the boundary",
+  "Global bound verified: the shift wins when both proofs succeed (review)",
+  "Global bound verified: shift_attempts = 0 keeps the semidefinite proof",
+]
+observable = "verified lower bound on fully boxed blocks against the closed-form optimum: (x − y)² over [−1e8, 1e8]² (optimum 0, from the optimum and from (3, 0)), where the zero-pivot semidefinite minimum wins; (x − y)² + x and x·y over [−1, 1]² (optimum −1), where it refuses and the proved shift decides (valid side); a zero block with g = 0 (exact 0) next to a definite block on which the proved shift S = 0 ties; a linear objective (g off the range of M = 0, shift only, box bound −1 exact); (x − y − 3)² over [−1, 1]² (optimum 1, unconstrained minimum 0), where both proofs succeed and the shift wins; with shift_attempts = 0, boxed (x − y)² still 0, and for x·y the Lagrangian path refuses while the public result is the exact box bound −1; which treatment won, per block, in the diagnostics"
+unit = "objective units"
+threshold = "never above the optimum; at most 1e-10 relative (floor 1) below it where tight; the box bound exact"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."

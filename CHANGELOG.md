@@ -5,7 +5,7 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
-  two improvements from the review of the method note. (1) A lower bound
+  three improvements from the review of the method note. (1) A lower bound
   on the objective from the box alone (exact per-variable minima, corner
   bounds on cross terms, in rational arithmetic; exact for an affine or
   separable objective) is now an independent lower bound, and
@@ -28,6 +28,14 @@ Initial General release candidate. Registration has not yet been requested.
   `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
   infeasibility keeps precedence. Cross terms of the box bound use
   sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
+  (3) The verified method also
+  tries the zero-pivot proof on fully boxed blocks and keeps the larger of
+  the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
+  singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min
+  (x − y)²` over `[−10⁸, 10⁸]²` gives 0 instead of about −40,000.
+  `diagnostics["boxed_block_treatment"]` records, per boxed block, which
+  treatment won (`"diagonal_shift"` or `"semidefinite_minimum"`), and
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter.
 
 - Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
   split now covers every terminal. It used to skip terminals below 10% of the
