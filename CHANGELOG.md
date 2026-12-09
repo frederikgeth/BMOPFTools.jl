@@ -15,6 +15,38 @@ Initial General release candidate. Registration has not yet been requested.
 - `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
   when a `model` is passed: the default `optimizer` resolves to Ipopt only
   when a new model is created.
+- `GroundingEdit` (#417): earth bus neutrals through a finite impedance
+  (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
+  points, feeder ends, transformer secondaries). `:add`, `:replace` and
+  `:skip_if_grounded` control existing earth paths; re-applying updates the
+  edit's own shunts. Checked against OpenDSS and by current conservation.
+- `DeltaLoadEdit` (#415): reconnect three-phase WYE loads as DELTA loads.
+  The default sequence-matched allocation keeps the positive- and
+  negative-sequence line currents and the total complex power at the balanced
+  reference (the zero sequence, and with it the neutral current, cannot be
+  kept); `:equal` and `:weights` keep the total only. Negative pair power is
+  reported (`W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER`).
+- `LoadLawEdit` (#416): assign a constant-power/current/impedance, ZIP or
+  exponential law to selected loads at an explicitly resolved reference
+  voltage (`:explicit`, `:existing`, or `:connection_nominal` from the
+  sources' baseline setpoints), keeping `p_nom`/`q_nom` as the power at that
+  reference. Re-anchoring an existing law is opt-in; the PSK-000004
+  voltage-base contract runs on the edited loads. `mix_zip` aggregates ZIP
+  classes exactly. Checked against OpenDSS ZIPV and exponential loads.
+- Scenario edits (#135, #418): `apply_scenario(net, edits)` applies opt-in,
+  previewable physical changes to an independent copy of a case and records
+  them in a manifest; `preview_scenario` reports the same plan without
+  changing anything. Explicitly selected components must be eligible; rule
+  selections skip and report the rest (`I.SCENARIO.EXCLUDED`). Scale edits
+  multiply a baseline kept in `extras.scenario_provenance`, so they do not
+  compound on repeat or after a JSON round trip. First edit:
+  `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
+  terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
+  sources are edited in part). `CaseScenario` gains `edits`, and
+  `TransformationManifest` gains `edit_findings`. The manifest records each
+  edit's selections and choices and the input/output case hashes;
+  `render_scenario` prints a summary (also the REPL display of a preview),
+  and `clear_scenario_provenance` adopts an edited case as a new base.
 - Marginal prices: the settlement now reports whether it is complete.
   A device port below the `min_port_voltage` cutoff has no price, and its
   payment or revenue used to be dropped silently, which could show a negative
@@ -24,7 +56,6 @@ Initial General release candidate. Registration has not yet been requested.
   keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
   a `Dict{String,Any}`. The documentation states that `:assessed` means the
   implemented checks passed, not that a price is a two-sided derivative.
-
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
