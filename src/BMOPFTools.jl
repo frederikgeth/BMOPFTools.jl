@@ -3217,7 +3217,9 @@ solve.
 - `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
   normalized row violation of the candidate and, with negative curvature, the
   variables that dominate the most negative direction
-  (`"negative_curvature_direction"`).
+  (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
+  of that curvature each kind of row carries
+  (`"negative_curvature_sources"`).
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
