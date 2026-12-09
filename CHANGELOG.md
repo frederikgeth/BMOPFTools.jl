@@ -24,6 +24,7 @@ Initial General release candidate. Registration has not yet been requested.
   keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
   a `Dict{String,Any}`. The documentation states that `:assessed` means the
   implemented checks passed, not that a price is a two-sided derivative.
+
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
