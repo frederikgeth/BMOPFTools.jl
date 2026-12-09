@@ -1,18 +1,25 @@
 # [Reducing a feeder with a voltage guarantee](@id tutorial-opti-kron)
 
-*How much of this feeder can I remove and still know every voltage to within
-a set threshold?*
+This tutorial is for you if you want to know how much of a feeder you can
+remove and still know every voltage to within a set threshold. It answers
+that question on a six-bus feeder, small enough to check every step by hand,
+in five steps: the linear voltage model, the error of one merge, why "it
+worked on my scenarios" is not enough, uncertainty sets, and a solvable
+reduced case whose answer is mapped back to every original bus. The method is
+robust Opti-KRON [1]; the [reference page](@ref opti-kron) has the full
+mathematics.
 
-This tutorial answers that question on a six-bus feeder, small enough to
-check every step by hand. It builds up the idea in five steps: the linear
-voltage model, the error of one merge, why "it worked on my scenarios" is not
-enough, uncertainty sets, and finally a solvable reduced case whose answer is
-mapped back to every original bus. The method is robust Opti-KRON [1]; the
-[reference page](@ref opti-kron) has the full mathematics.
+!!! note "Prerequisites"
+    `BMOPFTools`, `JuMP`, `HiGHS` (any MILP solver works; use Gurobi for
+    real feeders) and `Ipopt`. The complete script is
+    `examples/opti_kron/tutorial_feeder.jl`, which also defines the feeder
+    (`tutorial_feeder`) and the training multipliers (`mult`).
 
-*Prerequisites: `BMOPFTools`, `JuMP`, `HiGHS` (any MILP solver works; use
-Gurobi for real feeders) and `Ipopt`. The complete script is
-`examples/opti_kron/tutorial_feeder.jl`, and every number below is its output.*
+The code blocks on this page are not run when the documentation is built,
+because the reduction needs a MILP solver that the documentation build does
+not install. The lines shown as comments are the script's output. The test
+suite (`test/opti_kron_tests.jl`) runs the script and fails if any line it
+prints is missing from this page, so the numbers below track the code.
 
 ## 1. The feeder and its linear voltage model
 
@@ -34,7 +41,7 @@ v = 1 + K u. On this feeder K is exactly LinDistFlow. The sensitivity of b2's
 voltage to power injected at b5 is the resistance their two paths to the
 source share (two sections, s–b1–b2), divided by U²:
 
-```julia
+```text
 K_P[b2,b5] = 1.5123e-03 p.u./kW;  2 × 0.04 Ω × 1 kW / (230 V)² = 1.5123e-03
 ```
 
@@ -43,8 +50,8 @@ share. Keep this picture in mind: K encodes *shared* impedance.
 
 ## 2. Training data
 
-Reductions are judged on loadings, so we need some. Here, 24 hourly samples:
-a common daily level times independent noise per load.
+Reductions are judged on loadings. The script draws 24 hourly samples: a
+common daily level times independent noise per load.
 
 ```julia
 U = opti_kron_load_injections(m, net, mult)  # mult[load_id][hour]
@@ -89,6 +96,9 @@ Robust Opti-KRON instead guarantees the bound on an **uncertainty set** built
 from all samples:
 
 ```julia
+for S in (OptiKronHull(U), OptiKronBox(U), OptiKronEllipsoid(U))
+    res = opti_kron_reduction(m, S, 8e-3; optimizer=HiGHS.Optimizer)
+end
 # hull      super-nodes ["s", "b1", "b2", "b5"] worst sample error 0.76 Ē
 # box       super-nodes ["s", "b1", "b2", "b5"] worst sample error 0.76 Ē
 # ellipsoid super-nodes ["s", "b1", "b2", "b4"] worst sample error 0.50 Ē
@@ -102,9 +112,11 @@ the data:
 - the **box** lets each injection vary independently within its sampled range;
 - the **ellipsoid** follows the samples' covariance, but extends past the
   sampled range in directions of real variation;
-- the **Wasserstein** set covers distributions close to the empirical one.
+- the **Wasserstein** set ([`OptiKronWasserstein`](@ref), not run here)
+  covers distributions close to the empirical one.
 
-Wider sets can need more super-nodes; here all three keep four.
+Wider sets can need more super-nodes; here the three sets that were run all
+keep four.
 
 ## 5. A solvable reduced case
 
@@ -121,9 +133,11 @@ red = kron_reduce_buses(net, m, res; Ebar=8e-3)
 ```
 
 b3 and b4 are gone. The two sections b2–b4–b5 became one equivalent line,
-and the loads of b3 and b4 now sit at b2. With `Ebar`, the voltage limits of
-b2 are tightened so that b3 and b4 stay inside theirs. Solve both cases and
-compare:
+and the loads of b3 and b4 now sit at b2. Passing `Ebar` tightens the voltage
+limits of each super-node so that the buses it represents stay inside their
+own limits. This feeder sets no voltage limits, so nothing is tightened here
+(`red["_kron_reduction"]["n_voltage_limits_tightened"]` is 0). Solve both
+cases and compare:
 
 ```julia
 pf_full = solve_pf(net; optimizer=ipopt)
@@ -138,7 +152,7 @@ The super-node voltage is the certified estimate: 0.6 V and 1.2 V off, within
 reduced case is solved, the loading u is known, so the error cᵀu can be
 subtracted: the lifted voltages are within 0.05 V.
 
-## 6. Verify, don't trust
+## 6. Checks before relying on a reduced case
 
 The certificate is for the linear model and for loadings in the set. Before
 relying on a reduced case:

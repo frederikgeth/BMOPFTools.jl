@@ -139,7 +139,8 @@ These describe how the code is actually written. New code should match them.
 
 - **No wrapper types over the network.** The network is a plain
   `Dict{String,Any}` that mirrors the BMOPF JSON exactly (see
-  [the design rationale](../index.md#Design)). Data flows to and from JSON, and
+  [the design principles](../design.md#The-network-is-a-plain-dictionary)).
+  Data flows to and from JSON, and
   out to PowerModelsDistribution via [`to_pmd`](../conversion.md), with no
   conversion layer. Structs are used for outputs (`Finding`, `SummaryReport`,
   `SolutionReport`), keyword-constructed options (the `*Recipe` types,
@@ -190,6 +191,8 @@ already does this everywhere.
 
 ## See also
 
+- [Writing guide](writing_guide.md): page types, voice, claims, and the
+  prose patterns to avoid in documentation, docstrings, and Finding messages.
 - [Data model conventions](../conventions.md) — the authoritative reference for
   units, identifiers, and field shapes; the style guide does not duplicate it.
 - [Versioning & the data model](versioning.md) — what counts as a breaking

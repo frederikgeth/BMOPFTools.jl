@@ -1,9 +1,12 @@
 # Finding-code reference
 
-The complete catalog of finding codes, grouped by family. Codes are
-**stable identifiers** — filter on `f.code`, never on message text. Severity
-prefix: `E.` error, `W.` warning, `I.` info (see
-[Analysis & reports](analysis.md) for the severity semantics).
+This page lists every Finding code that BMOPFTools raises, grouped by
+family, with its severity, trigger, and rationale. Look a code up here when a
+report shows it. Codes are stable identifiers: filter on `f.code`, never on
+message text. The prefix gives the severity: `E.` error, `W.` warning, `I.`
+info (see [Analysis & reports](analysis.md) for what each severity means).
+To go from a Finding to the guide that resolves it, use the routes in
+[Inspect & prepare](inspect_prepare.md).
 
 For deterministic offline lookup, use `explain_finding(code)` or
 `bin/bmopf explain-finding CODE --pretty`. The checked machine-readable export
@@ -713,18 +716,22 @@ the duals of a solved OPF, and they travel in the report's `findings` and in
 These findings do **not** come from [`analyze`](@ref). They are produced by
 the experimental [`BMOPFTools.bound_opf_global_optimum`](@ref), which estimates a
 lower bound on the global optimum of a solved OPF from the local solution and its
-multipliers; they travel in the result's `findings`.
+multipliers; they travel in the result's `findings`. Each `W.GLOBAL.*` refusal
+below stops the Lagrangian bound. The result is then `indeterminate`, unless the
+lower bound the box alone gives on the objective is finite: that value is returned as
+`bounded` with `diagnostics["bound_source"] = "objective_box"`, and the warning
+is still reported, because such a bound is usually loose.
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
 | `E.GLOBAL.PROVEN_INFEASIBLE` | E | The stored model is proved to have no feasible point: a row has impossible bounds (lower side +Inf, upper side −Inf, or lower above upper; only −Inf below and +Inf above mean an absent side), or the exact elimination of the verified path found contradictory affine equalities. The status is `infeasible`; the detail gives the rows, and for contradictory equalities the combination of rows whose variable terms cancel while its right-hand side does not, with each coefficient and the contradiction as an exact rational string (`"p/q"`, replayable against the stored rows) and a rounded approximation. |
 | `I.GLOBAL.NOT_APPLICABLE` | I | No bound was computed: the model has content outside the supported domain (a nonlinear row, an integer variable, a parameter, a maximization, an unsupported objective or set, a stored coefficient that is not finite or that cannot be read without rounding, or a backend model attribute whose meaning is not read, such as an MOI `NLPBlock`). The detail lists each refused item with its reason. |
-| `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, so no finite bound can be derived; the result is `indeterminate`. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
+| `W.GLOBAL.UNBOXED_COORDINATE` | W | A coordinate left free by the affine elimination has no finite bound valid for every feasible point, and its block of the reduced Hessian could not be accepted without one, so the Lagrangian bound refuses (see above for the result). The verified method accepts such a block when it proves it positive semidefinite with the reduced gradient in its range; the estimate accepts it only when it is positive definite after its rounding allowance and the coordinate occurs in no retained affine row. The detail names the variables. Usually the data allows unlimited current, such as two generators on one bus without reactive-power limits. |
 | `W.GLOBAL.BASIS_UNVERIFIED` | W | The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. |
-| `W.GLOBAL.BOUND_NOT_FINITE` | W | A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; the result is `indeterminate` rather than a meaningless `:bounded` value. The detail lists the terms. |
-| `W.GLOBAL.VERIFIED_TOO_LARGE` | W | The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable. |
-| `W.GLOBAL.CURVATURE_UNVERIFIED` | W | The verified path proved no positive-definite shift of the reduced Lagrangian Hessian (exact LDLᵀ with positive pivots); the result is `indeterminate`. A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the curvature proof. |
-| `W.GLOBAL.NO_CANDIDATE` | W | The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them); the result is `indeterminate`. |
+| `W.GLOBAL.BOUND_NOT_FINITE` | W | A term of the bound (the Lagrangian at the anchor, the curvature or the elimination margin) is not finite, typically from overflowing multipliers or a huge box radius, or the bound proved by the verified path lies below the Float64 range; no meaningless Lagrangian value is reported. The detail lists the terms. |
+| `W.GLOBAL.VERIFIED_TOO_LARGE` | W | The verified path (`method = :verified`, exact rational arithmetic) was requested for a model with more variables than `max_variables`; no box is built, so the result is `indeterminate`. Use the estimate, or raise the limit if the runtime is acceptable. |
+| `W.GLOBAL.CURVATURE_UNVERIFIED` | W | On some block of the reduced Lagrangian Hessian, the verified path proved neither a positive-definite shift (exact LDLᵀ with positive pivots) nor positive semidefiniteness with the reduced gradient in its range (exact LDLᵀ with zero pivots). A proposed shift that fails is doubled up to `shift_attempts` times, and then an exact Gershgorin shift is used, so this is expected only with `shift_attempts = 0`, which disables the shift but not the semidefinite proof. |
+| `W.GLOBAL.NO_CANDIDATE` | W | The model has no usable candidate: no primal values (not solved, or modified after the solve), or non-finite ones (the detail counts them). |
 | `W.GLOBAL.DUALS_UNAVAILABLE` | W | The solver returned no duals, so the bound used zero multipliers, or it returned non-finite duals for some rows, which were replaced by zero (the detail counts them). Zero multipliers are admissible (weak duality holds for any sign-valid multipliers), but the result is usually looser. |
 | `I.GLOBAL.NEGATIVE_CURVATURE` | I | The Lagrangian of the multipliers has negative curvature on the affine feasible directions beyond rounding. The method still applies and the result loses tightness; this is expected where the problem is genuinely nonconvex. |
 | `I.GLOBAL.CANDIDATE_NOT_CONVERGED` | I | The solver did not report a locally optimal status. The method does not need a converged candidate (weak duality holds for any sign-valid multipliers), but the multipliers of an unconverged point usually give a loose result. |

@@ -5,14 +5,18 @@
     `ENV["BMOPF_RESTRICTED_DATA"] = "/path/to/BMOPFDraftData/test/data"`
     before running it. The dataset retains its upstream license and is not
     bundled with BMOPFTools. These dataset examples are shown as code and
-    are not executed by the package documentation build, so the counts quoted
-    in the text are from one run. The `MVLVmeshed` deck currently fails to
-    import with the released PowerIO
-    ([powerio#968](https://github.com/eigenergy/powerio/issues/968)).
+    are not executed by the package documentation build. The outcomes the
+    text describes (for example, that the first report has no errors) are
+    from one run with an earlier PowerIO release and are not checked by the
+    build. The `MVLVmeshed` deck currently fails to import with the released
+    PowerIO ([powerio#968](https://github.com/eigenergy/powerio/issues/968)),
+    so the code below cannot be run until that is fixed.
 
-*A meshed MV/LV import with several thousand buses arrives with more than a
-hundred findings. Sort them into defects to fix, judgment calls to decide, and
-disclosures to keep, and record a verdict for each.*
+This case study is for engineers who have received a whole MV/LV system
+rather than one feeder, and must make it fit for a study. A meshed import with
+several thousand buses arrives with too many findings to read one by one. You
+sort them into defects to fix, judgment calls to decide, and disclosures to
+keep, and record a verdict for each.
 
 [Profile your first messy case](tutorial_profile_messy_case.md) teaches the
 loop of run, read, decide, repair and recheck on a feeder small enough to read
@@ -136,8 +140,8 @@ terminals. It returns a manifest that records every change. These defaults are
 not lossless: they can remove disconnected assets, and pruning a stub drops any
 shunt it carried. Approximations (low-impedance lines to switches, inferred
 current bounds, promoting grounding shunts to perfect groundings,
-re-representing capacitive shunts, snapping placeholder impedances) are
-**opt-in** flags on [`FixRecipe`](@ref), off by default.
+re-representing capacitive shunts, snapping placeholder impedances, inferring
+generator `s_max`) are opt-in flags on [`FixRecipe`](@ref), off by default.
 
 At this scale, summarize the manifest by kind rather than reading it entry by
 entry:

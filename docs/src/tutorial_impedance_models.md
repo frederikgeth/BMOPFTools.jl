@@ -1,68 +1,70 @@
 # [Line impedance models: fidelity, symmetry, and OPF decisions](@id impedance-models)
 
-*Why the impedance model you choose changes the **symmetry** of the problem —
-and what that does, and does not, mean for the feasibility of an operating
-point, the decision an OPF makes, and how well-posed the optimization is.*
+*Why the impedance model you choose changes the symmetry of the problem, and
+what that does and does not mean for the feasibility of an operating point,
+the decision an OPF makes, and how well-posed the optimization is.*
 
-This tutorial makes a four-step argument, and is deliberately careful about how
-far each step is supported by evidence — including evidence generated in this
-repository, which does not always flatter the strong version of the claim.
+This page is for readers choosing between a geometry-derived and a balanced
+(transposed) line model, who want to know what the choice changes in an OPF
+result. It makes a four-step argument and says how far each step is supported
+by evidence, including evidence generated here that does not support the
+strong version of the claim.
 
-1. **More granularity and better data ⇒ more realism.** A geometry- or
-   measurement-derived four-wire impedance carries per-conductor self and mutual
-   terms, the neutral, and the earth return that a sequence/balanced/transposed
-   model averages away. *Well established.*
-2. **More realism ⇒ less symmetry ⇒ *natural* symmetry breaking.** A balanced,
-   transposed line has a *circulant* phase matrix; with balanced operation it is
-   a fixed point of the phase-rotation symmetry — identically zero neutral
-   current and voltage unbalance. A real untransposed line breaks that symmetry
-   *by construction*, with no load asymmetry required. *Well established, and
-   demonstrated below as an exact structural difference.*
-3. **Less symmetry ⇒ a better-posed optimization.** Symmetry is a *potential*
-   source of degeneracy — coincident eigenvalues, orbits of equivalent optima,
-   ill-conditioned KKT systems. This is the **weakest** step: the mechanisms are
-   textbook, but "physical asymmetry speeds up AC-OPF" is *not* a theorem, and
-   the measurements below show **no** solver-effort difference on small
-   problems. Treated as motivated analogy, never asserted.
-4. **⇒ Better decisions.** At fundamental frequency, on a single line segment,
-   the *magnitude* of the decision difference is **small — a percent or two,
-   within impedance parameter uncertainty**, and its *direction* is
-   context-dependent. What is not small or ambiguous is that the balanced model
-   reports unbalance, neutral shift, and inter-sequence coupling as *identically
-   zero*, so any decision gated on those quantities is made blind; and the
-   per-segment error compounds on real feeders to the 1–4 % that the literature
-   measures.
+1. **More granularity and better data give more realism.** A geometry- or
+   measurement-derived four-wire impedance carries per-conductor self and
+   mutual terms, the neutral, and the earth return that a sequence, balanced
+   or transposed model averages away. Well established.
+2. **More realism means less symmetry.** A balanced, transposed line has a
+   circulant phase matrix; with balanced operation it is a fixed point of the
+   phase-rotation symmetry, with zero neutral current and voltage unbalance.
+   A real untransposed line breaks that symmetry by construction, with no
+   load asymmetry required. Well established, and demonstrated below as a
+   structural difference.
+3. **Less symmetry could give a better-posed optimization.** Symmetry is a
+   potential source of degeneracy: coincident eigenvalues, orbits of
+   equivalent optima, ill-conditioned KKT systems. This is the weakest step.
+   The mechanisms are textbook, but "physical asymmetry speeds up AC-OPF" is
+   not a theorem, and the measurements below show no solver-effort difference
+   on small problems. Treat it as an analogy.
+4. **The decisions change.** At fundamental frequency, on a single line
+   segment, the decision difference is small (about a percent here, within
+   impedance parameter uncertainty), and its direction depends on the case.
+   What is not small is that the balanced model reports unbalance, neutral
+   shift and inter-sequence coupling as zero, so any decision gated on those
+   quantities is made without them. On real feeders the literature measures
+   1–4 % voltage-limit violations from related simplifications.
 
-The demonstrations below are presented in the order **step 2 → step 4 → step 3**,
-not 1 → 4. We first establish the structural symmetry break as an exact fact
-(step 2), then read off its decision consequence and honest magnitude (step 4),
-and only then return to the most heavily hedged claim — the solver-degeneracy
-argument (step 3) — so the careful caveats land after the evidence they qualify.
+The demonstrations come in the order step 2, step 4, step 3. The structural
+symmetry break comes first, then its consequence for a decision and its size,
+and last the solver-degeneracy argument, so the caveats follow the evidence
+they qualify.
 
-Every code block runs at build time; the numbers are real. **Prerequisites:**
-`BMOPFTools`, `JuMP`, `Ipopt`, and the
-[line-geometry workflow](tutorial_line_geometry.md). This is the "why it matters"
-companion to that "how to" page, and extends the
-[impedance fidelity ladder](semantic_modeling.md#impedance-ladder).
+!!! note "Prerequisites"
+    A Julia environment with `BMOPFTools`, `JuMP` and `Ipopt`, and the
+    [line-geometry workflow](tutorial_line_geometry.md). This page extends the
+    [impedance fidelity ladder](semantic_modeling.md#impedance-ladder). Every
+    code block runs at build time, and the numbers in the prose are checked
+    against the output.
 
 ## [The idealization and its symmetry](@id The-idealisation-and-its-symmetry)
 
-Distribution lines are **not transposed** (Kersting, *Distribution System
-Modeling and Analysis*, §4.1.2), so their 3×3 phase matrices have genuinely
-distinct self and mutual entries. The balanced/transposed idealization replaces
-those entries with their averages, producing a **circulant** matrix (all self
-terms equal, all mutual terms equal). Circulance is the whole story:
+Distribution lines are generally not transposed (Kersting, *Distribution
+System Modeling and Analysis*, §4.1.2), so their 3×3 phase matrices have
+distinct self and mutual entries. The balanced or transposed idealization
+replaces those entries with their averages, producing a circulant matrix (all
+self terms equal, all mutual terms equal). The consequences follow from that
+structure:
 
 - A circulant matrix is diagonalized by the discrete Fourier transform (Gray
-  2006). For a reciprocal three-phase line the **Fortescue / symmetrical-
-  component transform is that DFT** — `A = (1/√3)[1 1 1; 1 a a²; 1 a² a]`,
-  `a = e^{j2π/3}`, is the (conjugate/inverse) 3-point unitary DFT matrix.
-- Diagonalizing decouples the network into independent zero/positive/negative-
-  sequence circuits, and — *for a symmetric (reciprocal) circulant* — the
-  positive- and negative-sequence eigenvalues **coincide**, `Z₁ = Z₂ = Z_s −
-  Z_m`. That spectral degeneracy, and the resulting decoupled identical per-phase
+  2006). For a reciprocal three-phase line the Fortescue (symmetrical-component)
+  transform is that DFT: `A = (1/√3)[1 1 1; 1 a a²; 1 a² a]`,
+  `a = e^{j2π/3}`, is the conjugate 3-point unitary DFT matrix.
+- Diagonalizing decouples the network into independent zero-, positive- and
+  negative-sequence circuits, and for a symmetric (reciprocal) circulant the
+  positive- and negative-sequence eigenvalues coincide, `Z₁ = Z₂ = Z_s − Z_m`.
+  That spectral degeneracy, and the resulting identical decoupled per-phase
   subproblems, is the mathematical content of the phase-rotation symmetry.
-- A generic asymmetric untransposed matrix is **not** circulant, the DFT does not diagonalize it,
+- A generic asymmetric untransposed matrix is not circulant, the DFT does not diagonalize it,
   the sequences stay coupled (`Z₀₁, Z₁₂, … ≠ 0`), and the degeneracy is lifted
   (Glover, *Power System Analysis and Design*, §8.4: "In general `Z_S` is not
   diagonal. However, if the line is completely transposed, [it is]").
@@ -78,9 +80,10 @@ records these hypotheses, alternatives and suggested checks; the
 [positive-sequence applicability check](scientific_contracts.md#Positive-sequence-collapse-applicability)
 assesses its documented assumptions separately.
 
-We work with one line throughout: a 50 Hz, four-wire LV overhead feeder (a small
-AAC phase conductor on a 0.3 m cross-arm at 8 m, an offset neutral — an
-untransposed arrangement), and its transposed idealization built by averaging.
+The page uses one line throughout: a 50 Hz, four-wire LV overhead feeder (a
+small AAC phase conductor on a 0.3 m cross-arm at 8 m, with an offset neutral,
+an untransposed arrangement), and its transposed idealization built by
+averaging.
 Same conductors, same line; the only difference is the symmetry.
 
 ```@example imp
@@ -118,18 +121,18 @@ end
 lc_bal = transposed_of(R, X)
 
 # the untransposed asymmetry lives in the phase-mutual reactances (Ω/km):
+@assert X[1,3] < X[1,2] # hide
 (X_ab = round(X[1,2]*1e3, digits=4), X_ac = round(X[1,3]*1e3, digits=4), X_bc = round(X[2,3]*1e3, digits=4))
 ```
 
-The outer phase pair (a–c) is more widely spaced than the adjacent pairs, so its
-mutual reactance is genuinely smaller — the physical asymmetry a transposed
-model erases.
+The outer phase pair (a–c) is more widely spaced than the adjacent pairs, so
+its mutual reactance is smaller: the physical asymmetry a transposed model
+erases.
 
-## Step 2, demonstrated: the physics breaks the symmetry, exactly
+## [Step 2: the geometry breaks the symmetry](@id Step-2,-demonstrated:-the-physics-breaks-the-symmetry,-exactly)
 
-Solve the **same perfectly balanced load** on each model, with the load-bus
-neutral floating (grounded only at the source — the common European/Australian
-four-wire configuration):
+Solve the same balanced load on each model, with the load-bus neutral
+floating (grounded only at the source, a common four-wire configuration):
 
 ```@example imp
 function feeder(lc; p_nom, len)
@@ -162,25 +165,27 @@ rg = solve_pf(feeder(lc_geo; p_nom=[8e3,8e3,8e3], len=300.0))
  transposed_Vn_V    = round(rb["bus"]["b1"]["n"]["vm"], digits=3),
  geometry_VUF_pct   = round(vuf(rg), digits=4),
  geometry_Vn_V      = round(rg["bus"]["b1"]["n"]["vm"], digits=3))
+@assert vuf(rb) < 1e-3 && rb["bus"]["b1"]["n"]["vm"] < 1e-3 # hide
+@assert vuf(rg) > 100 * vuf(rb) && 0.05 < rg["bus"]["b1"]["n"]["vm"] < 1.0 # hide
 ```
 
-The transposed model returns **numerically zero** voltage unbalance and neutral
-shift — the residual (`≈ 4×10⁻⁴ %`) is solver tolerance; in exact arithmetic it
+The transposed model returns numerically zero voltage unbalance and neutral
+shift: the residual, below 10⁻³ %, is solver tolerance. In exact arithmetic it
 is zero, because a balanced load on a circulant matrix is a fixed point of the
-phase-rotation symmetry (the power flow's determinate high-voltage solution is
-that symmetric point). The **same balanced load** on the real geometry produces
-a VUF two to three orders of magnitude larger and a fraction-of-a-volt
-neutral-point shift. No load asymmetry was needed; the untransposed geometry
-*generates* the unbalance on its own — Survilo (2014) computes exactly this
-effect, of the order of a couple of percent negative sequence, for an
-untransposed line under balanced load. This is step 2 as an **exact structural
-fact**, independent of any parameter value: the idealization manufactures a
-symmetry the real line does not have.
+phase-rotation symmetry (the power flow's high-voltage solution is that
+symmetric point). The same balanced load on the real geometry produces a VUF
+two to three orders of magnitude larger and a neutral-point shift of a
+fraction of a volt. No load asymmetry was needed: the untransposed geometry
+generates the unbalance on its own. Survilo (2014) computes the same effect,
+of the order of a couple of percent negative sequence, for an untransposed
+line under balanced load. The difference is structural and does
+not depend on the parameter values: the idealization adds a symmetry the real
+line does not have.
 
-## Step 4, demonstrated — and its honest magnitude
+## [Step 4: the effect on a decision, and its size](@id Step-4,-demonstrated-—-and-its-honest-magnitude)
 
 Put a single-phase rooftop PV cluster on phase a of a long rural LV feeder and
-ask each model for the **hosting capacity**: the maximum export before a 1.10 pu
+ask each model for the hosting capacity: the maximum export before a 1.10 pu
 voltage limit binds. The PV carries a negative cost, so the OPF maximizes its
 active injection `pg` (positive = injection into phase a), and the exported
 magnitude is that `pg`.
@@ -202,62 +207,63 @@ E_geo = hosting(lc_geo)
 (transposed_kW = round(E_bal, digits=2),
  geometry_kW   = round(E_geo, digits=2),
  difference_pct = round((E_bal - E_geo)/E_geo*100, digits=1))
+@assert E_bal < E_geo && abs(E_bal - E_geo) / E_geo < 0.03 # hide
+@assert all(lc -> 20 < solve_opf(lv_opf(lc))["bus"]["b1"]["n"]["vm"] < 45, (lc_bal, lc_geo)) # hide
 ```
 
-The two models disagree — but by only about a percent, and note the **sign**:
-here the transposed model authorizes *less* than the true untransposed feeder
-can host (its averaged mutual reactance over-predicts the phase-a voltage rise).
-So the balanced decision is *conservative*, not dangerously optimistic. That
-direction is not universal — Antić et al. (2024) find phase-modeling
-assumptions swing hosting capacity in either direction by up to tens of percent
-once optimal single-phase placement is in play; and Claeys, Geth & Deconinck
-(PSCC 2022), across 128 real LV feeders, found Kron-reduced/balanced dispatch
-re-evaluated on the true four-wire network **violates** the phase-to-neutral
-bound by 1–4 %. The single-segment, fundamental-frequency gap here is at the
-small end of that range.
+The two models disagree by about a percent, and note the sign: here the
+transposed model allows less than the untransposed feeder can host (its
+averaged mutual reactance over-predicts the phase-a voltage rise). So the
+balanced decision is conservative in this case. That direction is not
+universal. Antić et al. (2024) find that phase-modeling assumptions move
+hosting capacity in either direction by up to tens of percent once optimal
+single-phase placement is considered. Claeys, Geth & Deconinck (PSCC 2022),
+across 128 real LV feeders, found that Kron-reduced or balanced dispatch,
+re-evaluated on the four-wire network, violates the phase-to-neutral bound by
+1–4 %. The single-segment, fundamental-frequency gap here is at the small end
+of that range.
 
-**Be honest about what this magnitude means.** A one-percent gap does **not**
-clear the noise floor of the impedance data itself: conductor manufacturing
-tolerances alone permit ~3 % impedance variation, and temperature adds ~4 % per
-10 °C (Urquhart & Thomson 2015). At fundamental frequency, on one segment, the
-fidelity gap is *within parameter uncertainty* — a referee is right to ask
-whether it is distinguishable from noise, and for the headline number the answer
-is often no. Three things nonetheless make the higher-fidelity model the right
-one:
+A one-percent gap does not clear the noise floor of the impedance data
+itself. Conductor manufacturing tolerances alone permit about 3 % impedance
+variation, and temperature adds about 4 % per 10 °C (Urquhart & Thomson
+2015). At fundamental frequency, on one segment, the fidelity gap is within
+parameter uncertainty, and a referee is right to ask whether the headline
+number can be distinguished from noise. Three things still favor the
+higher-fidelity model:
 
-1. **Structural blindness.** The transposed model computed unbalance and neutral
-   shift as *identically zero* under balanced operation (previous section). Any
-   operational limit on VUF, neutral-earth voltage, or negative-sequence current
-   is invisible to it — not mis-estimated by 1 %, but absent. (Here the
-   single-phase injection is itself unbalanced, so *both* four-wire models see a
-   large neutral rise — of order 30 V on this deliberately stressed feeder, a
-   safety concern that a three-wire *Kron-reduced* model would report as zero
-   entirely; that is the four-wire-vs-Kron gap, quantified by Claeys, Geth &
-   Deconinck.)
-2. **Aggregation.** The per-segment error is small but *systematic*, not random;
-   across a feeder of many untransposed segments and single-phase laterals it
-   accumulates to the measured 1–4 %.
-3. **Frequency.** The gap grows sharply with frequency — Urquhart & Thomson
-   report 16–33 % impedance differences at 450 Hz. This engine is
+1. **Structural blindness.** The transposed model computed unbalance and
+   neutral shift as zero under balanced operation (previous section). Any
+   operational limit on VUF, neutral-earth voltage or negative-sequence
+   current is absent from it, not mis-estimated by 1 %. (Here the
+   single-phase injection is itself unbalanced, so both four-wire models see a
+   large neutral rise, of order 30 V on this deliberately stressed feeder. A
+   three-wire Kron-reduced model would report it as zero; Claeys, Geth &
+   Deconinck quantify that four-wire against Kron gap.)
+2. **Aggregation.** The per-segment error is small but systematic, not
+   random; across a feeder of many untransposed segments and single-phase
+   laterals it can accumulate.
+3. **Frequency.** The gap grows with frequency: Urquhart & Thomson report
+   16–33 % impedance differences at 450 Hz. This engine is
    fundamental-frequency (constant-`r_ac` modified Carson), but only a geometry
-   *retains the physical data* a frequency-dependent method would need; a frozen
-   50 Hz matrix cannot be re-derived at harmonics at all (see
-   [Where the fidelity actually bites](#Where-the-fidelity-actually-bites)).
+   retains the physical data a frequency-dependent method would need; a fixed
+   50 Hz matrix cannot be re-derived at harmonics (see
+   [Where the fidelity matters](#Where-the-fidelity-actually-bites)).
 
-## Step 3: symmetry, degeneracy, and the algorithm — carefully
+## [Step 3: symmetry, degeneracy, and the solver](@id Step-3:-symmetry,-degeneracy,-and-the-algorithm-—-carefully)
 
-It is tempting to argue that because symmetry causes degeneracy, and degeneracy
-hurts solvers, the asymmetric model must solve better. That argument conflates
-three distinct objects, and the evidence does not support the strong form.
+It is tempting to argue that because symmetry causes degeneracy, and
+degeneracy hurts solvers, the asymmetric model must solve better. That
+argument conflates three distinct objects, and the evidence does not support
+the strong form.
 
 - **Spectral degeneracy of the impedance** (`Z₁ = Z₂` for a symmetric circulant)
   is a property of the *matrix*. It does not, by itself, make the *optimization*
   degenerate.
-- **Multiplicity of optima** requires the symmetry to act on *decision variables
-  with a nontrivial orbit* — genuinely interchangeable resources. A balanced load
-  (or a single-phase PV) on a symmetric network has a **unique** symmetric (or
-  determinate) solution; there is no orbit, so nothing for the symmetry to make
-  non-unique. Consistent with that, the barrier-iteration counts printed below
+- **Multiplicity of optima** requires the symmetry to act on decision
+  variables with a nontrivial orbit, that is, on interchangeable resources. A
+  balanced load (or a single-phase PV) on a symmetric network has a unique
+  symmetric (or determinate) solution; there is no orbit, so nothing for the
+  symmetry to make non-unique. Consistent with that, the barrier-iteration counts printed below
   are the same for the transposed and the geometric impedance, and unbalanced
   loading changes them by at most an iteration or so:
 
@@ -271,58 +277,59 @@ end
 (transposed_balanced = barrier_iterations(lc_bal; p_nom=[8e3,8e3,8e3]),
  geometry_balanced   = barrier_iterations(lc_geo; p_nom=[8e3,8e3,8e3]),
  geometry_unbalanced = barrier_iterations(lc_geo; p_nom=[14e3,5e3,3e3]))
+@assert barrier_iterations(lc_bal; p_nom=[8e3,8e3,8e3]) == barrier_iterations(lc_geo; p_nom=[8e3,8e3,8e3]) # hide
 ```
 
-  There is **no measured speed-up**, and none should be expected here: the
+  There is no measured speed-up, and none should be expected here: the
   solution is unique in every case, and Ipopt's own regularization (it adds
   `δ_w·I` to the Hessian and `−δ_c·I` to the constraint block — a
   Tikhonov/Levenberg–Marquardt perturbation; Wächter & Biegler 2006) absorbs any
   ill-conditioning that a near-symmetric point would create.
 
-- **Where symmetry genuinely produces multiplicity** is when it acts on
-  interchangeable *decisions*: e.g. identical-cost single-phase resources on
-  symmetric phases, whose optimal dispatch split is then a continuum. That is a
-  real degeneracy — and BMOPFTools already flags one instance of it, identical
-  generator cost vectors, as the dispatch-degeneracy finding
-  `W.BENCH.GEN_DEGENERATE_COST`. Note it is *cost*
-  symmetry there; asymmetric impedance breaks the *network* side of such
-  symmetries, giving each phase a distinct sensitivity and a unique optimal
-  split. This is the defensible version of "asymmetry helps": it removes a source
-  of *non-uniqueness*, not (measurably here) a source of *iterations*.
+- **Symmetry produces multiplicity** when it acts on interchangeable
+  decisions, for example identical-cost single-phase resources on symmetric
+  phases, whose optimal dispatch split is then a continuum. That is a real
+  degeneracy, and BMOPFTools flags one instance of it, identical generator
+  cost vectors, as the dispatch-degeneracy finding
+  `W.BENCH.GEN_DEGENERATE_COST`. That is cost symmetry; asymmetric impedance
+  breaks the network side of such symmetries, giving each phase a distinct
+  sensitivity and a unique optimal split. This is the defensible version of
+  "asymmetry helps": it removes a source of non-uniqueness, not (measurably
+  here) a source of iterations.
 
-The honest summary of step 3: high-fidelity asymmetry is best understood as a
-**free, physically meaningful regularizer** — it plays the role that a solver's
-`δ_w·I` and a modeller's symmetry-breaking constraints (Liberti 2012;
+In summary for step 3: high-fidelity asymmetry acts like a physically
+meaningful regularizer, in the role that a solver's `δ_w·I` and a modeler's
+symmetry-breaking constraints (Liberti 2012;
 Margot 2010) play artificially. But those results are from adjacent domains
 (continuous KKT regularization; discrete branch-and-bound), so the transfer to
 AC-OPF is by analogy, not theorem. The nearest in-domain precedent, Lavaei &
 Low (2012),
-restores their zero-duality-gap *sufficient condition* by adding a tiny
-resistance to lossless transformers — but what that repairs is **connectivity of
-the resistive graph `Re{Y}`**, not a phase symmetry; cite it for the *idea* that
-a small structural perturbation can restore a well-posedness guarantee, not as a
-symmetry result. And regardless of symmetry, AC-OPF remains non-convex with
+restores their zero-duality-gap sufficient condition by adding a tiny
+resistance to lossless transformers. What that repairs is connectivity of the
+resistive graph `Re{Y}`, not a phase symmetry, so cite it for the idea that a
+small structural perturbation can restore a well-posedness guarantee, not as a
+symmetry result. Regardless of symmetry, AC-OPF remains non-convex with
 genuine local optima from the nonlinear power-flow constraints (Bukhsh et al.
-2013; Molzahn 2017) — breaking the impedance symmetry removes one avoidable
+2013; Molzahn 2017). Breaking the impedance symmetry removes one avoidable
 source of degeneracy; it does not convexify the problem.
 
-## Where the fidelity actually bites
+## [Where the fidelity matters](@id Where-the-fidelity-actually-bites)
 
-Putting the honest pieces together, the case for high-fidelity impedance is
-**not** "the fundamental-frequency numbers are far off" — on a single segment
-they differ by about as much as the data is uncertain. The case is:
+On a single segment, the fundamental-frequency numbers of the two models
+differ by about as much as the data is uncertain. The case for high-fidelity
+impedance rests on three other points:
 
-- **Structure**: unbalance, neutral shift, and coupled sequences are *entirely
-  absent* from a balanced model, so any decision or limit involving them is made
-  blind — a qualitative gap, not a 1 % one.
-- **The neutral**: retaining it explicitly (four-wire, not Kron-reduced) is where
-  the largest, best-quantified errors live — 1–4 % voltage-limit violations on
-  real feeders (Claeys, Geth & Deconinck 2022), because the neutral is grounded
-  only at the transformer in most LV networks.
-- **Harmonics and estimation**: the fidelity gap grows sharply with frequency
-  (Urquhart & Thomson 2015) and materially changes state-estimation and
+- **Structure**: unbalance, neutral shift and coupled sequences are absent
+  from a balanced model, so any decision or limit involving them is made
+  without them. That gap is qualitative, not a matter of 1 %.
+- **The neutral**: retaining it explicitly (four-wire, not Kron-reduced) is
+  where the largest, best-quantified errors are: 1–4 % voltage-limit
+  violations on real feeders (Claeys, Geth & Deconinck 2022), where the
+  neutral is grounded only at the transformer.
+- **Harmonics and estimation**: the fidelity gap grows with frequency
+  (Urquhart & Thomson 2015) and changes state-estimation and
   impedance-identification outcomes. This engine does not yet compute harmonic
-  impedances, but only geometry — not a frozen matrix — preserves the data a
+  impedances, but only geometry, not a fixed matrix, preserves the data a
   future frequency-dependent method (or an external tool) would need.
 
 ## Practical guidance
@@ -333,16 +340,17 @@ they differ by about as much as the data is uncertain. The case is:
 - **Watch for `I.PROV.SEQ_DERIVED` / `I.PROV.DECOUPLED_PHASES`**: they describe a
   balance or diagonal series-matrix signature, suggest plausible modeling
   choices, and point to source parameters and coupling assumptions worth checking.
-- **Keep the neutral explicit and use the IVR solver** (both defaults here). For
-  four-wire networks the power–voltage (ACR) formulation admits non-physical
-  multiple solutions — equivalent to spuriously grounding the neutral — and
-  failed to converge within 500 iterations for 35 % of 128 instances, whereas the
-  current–voltage (IVR) formulation BMOPFTools uses is robust (Claeys, Geth &
-  Deconinck 2022). *This* is a real, in-domain conditioning result — about
-  formulation, not impedance symmetry.
-- **Do not oversell the fundamental-frequency magnitude.** State the parameter-
-  uncertainty caveat, and reach for geometry because of structure, the neutral,
-  and frequency-extensibility — not a headline number.
+- **Keep the neutral explicit and use the IVR formulation** (both defaults
+  here). Claeys, Geth & Deconinck (2022) report that for four-wire networks
+  the power–voltage (ACR) formulation admits non-physical multiple solutions,
+  equivalent to spuriously grounding the neutral, and failed to converge
+  within 500 iterations for 35 % of 128 instances, while the current–voltage
+  (IVR) formulation that BMOPFTools uses did not show this problem. That is an
+  in-domain conditioning result about the formulation, not about impedance
+  symmetry.
+- **Do not oversell the fundamental-frequency magnitude.** State the
+  parameter-uncertainty caveat, and choose geometry for structure, the
+  neutral and frequency extensibility rather than a headline number.
 
 ## References
 

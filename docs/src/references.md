@@ -1,6 +1,12 @@
 # [Bibliography](@id refs)
 
-References cited by number across this documentation.
+This is the numbered bibliography for pages that cite a reference as
+"ref. N" with a link here, or as a bare "[N]" with a note pointing here.
+
+Other pages keep their own numbered lists, so a number means a different
+source on each of them. Those pages end with a References section; the
+[specification references](spec/references.md) and the
+[bounds & feasibility references](bounds/references.md) are separate pages.
 
 1. M. Deakin, A. Pandey, F. Geth, *Mathematical Model and Data Model for
    Up-To-Four-Wire Distribution System OPF*, IEEE Task Force on
@@ -103,9 +109,9 @@ References cited by number across this documentation.
     for semantic interoperability and data exchange).
 28. B. Bahrani et al., "Grid-Forming Inverter-Based Resource Research Landscape:
     Understanding the Key Assets for Renewable-Rich Power Systems," *IEEE Power &
-    Energy Magazine* 22 (2) (2024) 18–29 (IBR-based resources as a distinct
-    asset class from synchronous generators — capability-limited, inertia-free,
-    control-defined).
+    Energy Magazine* 22 (2) (2024) 18–29 (inverter-based resources as an asset class
+    distinct from synchronous generators: capability-limited, without inertia,
+    and defined by their controls).
 29. R. Yan, Y. Li, T. K. Saha, L. Wang, M. I. Hossain, "Modeling and Analysis of
     Open-Delta Step Voltage Regulators for Unbalanced Distribution Network With
     Photovoltaic Power Generation," *IEEE Transactions on Smart Grid* 9 (3)
@@ -125,8 +131,8 @@ References cited by number across this documentation.
     doi:10.1016/j.epsr.2019.105954.
 33. S. Xu, R. Ma, D. K. Molzahn, H. Hijazi, C. Josz, "Verifying Global
     Optimality of Candidate Solutions to Polynomial Optimization Problems using
-    a Determinant Relaxation Hierarchy," in *Proc. 60th IEEE Conference on Decision and Control (CDC)*, 2021,
-    doi:10.1109/CDC45484.2021.9683608
+    a Determinant Relaxation Hierarchy," in *Proc. 60th IEEE Conference on
+    Decision and Control (CDC)*, 2021, doi:10.1109/CDC45484.2021.9683608
     (preprint arXiv:2101.00621).
 34. G. Qiu, M. Tanneau, P. Van Hentenryck, "Dual Conic Proxy for Semidefinite
     Relaxation of AC Optimal Power Flow," arXiv:2502.06978, 2025.
@@ -216,3 +222,7 @@ References cited by number across this documentation.
     optimization method, αBB, for general twice-differentiable constrained
     NLPs — I. Theoretical advances," *Computers & Chemical Engineering*
     22 (9) (1998) 1137–1158.
+61. W. Zhang, K. Kim, V. M. Zavala, "On the Tightness of the Lagrangian Dual
+    Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
+    Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
+    doi:10.1109/PESGM48719.2022.9917169.

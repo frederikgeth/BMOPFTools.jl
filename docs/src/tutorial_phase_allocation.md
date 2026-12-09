@@ -28,8 +28,10 @@ not pasted.
     from uniform. The spread below answers *"how sensitive is this feeder to
     the allocation, under this assumption?"*, not *"what is the allocation?"*.
 
-*Prerequisites: [First case: inspect, solve and verify](first_case.md), and
-the scenario sections of the [Case augmentation guide](augmentation.md).*
+!!! note "Prerequisites"
+    [First case: inspect, solve and verify](first_case.md) and the
+    [Scenario edits](scenario_edits.md) page. The page needs JuMP and Ipopt
+    and solves 45 power flows.
 
 ## 1. A small LV feeder with single-phase services
 
@@ -305,6 +307,18 @@ for (label, prefix) in strips, (name, f) in (("max |Vn| [V]", o -> o.vn),
     println(rpad(label, 26), rpad(name, 17), "min ", rpad(round(minimum(x), sigdigits = 3), 7),
             "median ", rpad(round(median(x), sigdigits = 3), 7), "max ", round(maximum(x), sigdigits = 3))
 end
+# Pin the conclusions that section 6 states in prose. # hide
+spread(f, p = "") = (x = [f(out[p * s]) for s in seeds]; maximum(x) / minimum(x)) # hide
+@assert 4.5 < spread(o -> o.vn) < 5.5        # max |Vn|: "a factor of about five" # hide
+@assert spread(o -> o.vuf) > 6               # max VUF: "more than six" # hide
+@assert 1.8 < spread(o -> o.loss) < 2.3      # losses: "roughly double" # hide
+g, rr = out["balance_greedy"], out["round_robin"] # hide
+@assert round.(g.kw, digits = 1) == [10.3, 10.2, 10.1] && round.(rr.kw, digits = 1) == [13.4, 7.2, 10.0] # hide
+@assert rr.vn < g.vn && rr.vuf < g.vuf && abs(rr.loss - 453) < 1 && abs(g.loss - 502) < 1 # hide
+@assert count(s -> (o = out[s]; o.vn < min(g.vn, rr.vn) && o.vuf < min(g.vuf, rr.vuf) && o.loss < min(g.loss, rr.loss)), seeds) == 2 # hide
+@assert sum(DEMAND_KW[[10, 8, 12]]) ≈ sum(DEMAND_KW[[1, 2, 4, 7]]) ≈ sum(DEMAND_KW[[3, 5, 6, 9, 11]]) ≈ sum(DEMAND_KW) / 3 # an even 10.2 kW split exists # hide
+@assert all(s -> 0.9 < out["men_" * s].vn / out[s].vn <= 1 && abs(out["men_" * s].vuf / out[s].vuf - 1) < 0.02, seeds) # MEN barely moves Vn and VUF # hide
+@assert all(s -> out["men_" * s].electrode < 0.05 * out["men_" * s].loss, [seeds; "balance_greedy"; "round_robin"]) # hide
 ```
 
 ## 6. Reading the result
@@ -337,7 +351,7 @@ the neutral conductor back to the source, so it diverts little of the neutral
 current into the earth. The neutral voltage is set mainly by the allocation,
 not by this earthing arrangement. Lower electrode impedances, or a different
 earthing template, change that; see [Neutral-grounding
-scenarios](augmentation.md#Neutral-grounding-scenarios) and
+scenarios](scenario_edits.md#Neutral-grounding-scenarios) and
 [Ground, neutral, and earth return](tutorial_grounding.md). The model has
 no soil, touch-voltage or protection behavior.
 

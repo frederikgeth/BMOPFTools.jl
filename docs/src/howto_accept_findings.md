@@ -1,10 +1,12 @@
 # [Accept and track findings](@id howto-accept-findings)
 
 Not every finding is a defect. A dangling bus can be a deliberate spare way; a
-uniform load allocation can be the study design. This page shows how to live
-with such a finding without losing track of it.
+uniform load allocation can be the study design. This page is for anyone who
+runs [`analyze`](@ref) on the same case more than once, by hand or in CI. It
+shows how to record that you accepted a finding, how to notice when the
+evidence behind that decision changes, and how to gate a script on what is new.
 
-BMOPFTools has **no switch that silences a code**;
+BMOPFTools has no switch that silences a code;
 [report consolidation](analysis.md#Report-consolidation) only merges findings
 that state the same fact. A finding you accept is still raised on the next
 run. That is intentional: a silenced finding is invisible to the
@@ -26,6 +28,8 @@ report = analyze(net)
 for f in warnings(report)
     println(f.code, "  ", f.message)
 end
+@assert [f.code for f in warnings(report)] == ["W.CONN.DANGLING"] # hide
+nothing # hide
 ```
 
 ## Filter by code
@@ -72,8 +76,9 @@ covers(d, f) = d.code == f.code && d.component == f.component_id &&
 accepted(f) = any(d -> covers(d, f), ledger)
 
 open_items = [f for f in report.findings if f.severity != INFO && !accepted(f)]
-@assert isempty(open_items)
 println(length(open_items), " open warning(s) or error(s)")
+@assert isempty(open_items) # hide
+nothing # hide
 ```
 
 The finding is still in the report. The ledger says it has been looked at.
@@ -88,9 +93,10 @@ net["line"]["orphan_way"] = Dict{String,Any}("bus_from" => "lv2", "bus_to" => "o
     "linecode" => "cable", "length" => 12.0)
 later = analyze(net)
 later_dangling = only(f for f in later.findings if f.code == "W.CONN.DANGLING")
-@assert !accepted(later_dangling)
 println(later_dangling.detail["buses"], " => ",
         accepted(later_dangling) ? "decision still applies" : "evidence changed: review again")
+@assert !accepted(later_dangling) # hide
+nothing # hide
 ```
 
 ## Gate on what is new
@@ -107,21 +113,31 @@ function gate(report, ledger)
     isempty(undecided) ? "PASS" : "REVIEW: undecided $(sort(unique(undecided)))"
 end
 
-@assert gate(report, ledger) == "PASS"
-@assert startswith(gate(later, ledger), "REVIEW")
-@assert startswith(gate(report, []), "REVIEW")
 println("original case:       ", gate(report, ledger))
 println("with 'orphan' added: ", gate(later, ledger))
 println("empty ledger:        ", gate(report, []))
+@assert gate(report, ledger) == "PASS"              # hide
+@assert startswith(gate(later, ledger), "REVIEW")   # hide
+@assert startswith(gate(report, []), "REVIEW")      # hide
+nothing # hide
 ```
 
-A second useful gate is a diff against the last accepted report: the set of
+The original case passes. Adding `orphan` sends it back for review, and so does
+an empty ledger.
+
+A second gate is a diff against the last accepted report: the set of
 codes should not grow without a reason.
 
 ```@example accept
 baseline = Set(f.code for f in report.findings)
 println("new codes: ", sort(collect(setdiff(Set(f.code for f in later.findings), baseline))))
+@assert issubset(Set(f.code for f in later.findings), baseline) # hide
+nothing # hide
 ```
+
+This diff is empty for `later`: the second dangling bus raises the same code
+as the first. A code-level diff misses new components under an old code, which
+is why the ledger compares the evidence and not only the code.
 
 ## Roll-ups and per-component decisions
 
@@ -147,8 +163,9 @@ render(report, "case-report.md")
 open("case-decisions.tsv", "w") do io
     println(io, "code\tcomponent\tevidence\tdecision\tby\ton\treason")
     for d in ledger
-        println(io, join((d.code, something(d.component, ""), join(("$k=$(v isa AbstractVector ? join(v, ',') : v)"
-                                for (k, v) in evidence(d.evidence)), ';'),
+        ev = join(("$k=$(v isa AbstractVector ? join(v, ',') : v)"
+                   for (k, v) in evidence(d.evidence)), ';')
+        println(io, join((d.code, something(d.component, ""), ev,
                           d.decision, d.by, d.on, d.reason), '\t'))
     end
 end

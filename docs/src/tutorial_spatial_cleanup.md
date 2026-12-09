@@ -1,8 +1,9 @@
 # [Spatial cleanup: coordinates against line lengths](@id spatial-cleanup)
 
-*Use bus coordinates as an independent check on line lengths: declare the
+This tutorial is for anyone whose case carries bus coordinates and who wants
+to use them as an independent check on line lengths. You declare the
 coordinate frame, read the geometry findings, work a review queue, correct the
-data, and check again.*
+data, and check again. Afterward you can run the same loop on your own case.
 
 A line's electrical length sets its impedance, so a wrong length is a wrong
 impedance. Coordinates give a second opinion: a line cannot be shorter than the
@@ -64,9 +65,12 @@ ref = spatial["coordinate_reference"]
 println("frame status : ", ref["status"])
 println("datum        : ", spatial["coordinate_semantics"]["datum"])
 println("geo findings : ", [f.code for f in report.findings if startswith(f.code, "W.GEO.")])
+@assert ref["status"] == "declared_wgs84" # hide
+@assert !any(startswith(f.code, "W.GEO.") for f in report.findings) # hide
+nothing # hide
 ```
 
-The first thing to check is the **frame status**. Coordinates are only numbers
+The first thing to check is the frame status. Coordinates are only numbers
 until the case says what they are. Here `meta.crs` declares GDA2020, the
 Australian geographic datum, so distances can be computed and the length
 checks run. A declared geographic datum such as GDA2020 gets the same status,
@@ -83,6 +87,8 @@ nothing:
 undeclared = street(); delete!(undeclared, "meta")
 u = analyze(undeclared).results[:connectivity]["spatial"]["coordinate_reference"]
 println(u["status"], " — metric distances applicable: ", u["metric_distances_applicable"])
+@assert u["metric_distances_applicable"] == false # hide
+nothing # hide
 ```
 
 That is deliberate. A field named `longitude` may hold feet from a drawing, and
@@ -112,6 +118,9 @@ for f in report.findings
     startswith(f.code, "W.GEO.") || continue
     println(f.code, "  [", something(f.component_id, "network"), "]")
 end
+geo = Set((f.code, something(f.component_id, "network")) for f in report.findings if startswith(f.code, "W.GEO.")) # hide
+@assert geo == Set([("W.GEO.LINE_SHORTER_THAN_CHORD", "s03"), ("W.GEO.LINE_LONGER_THAN_CHORD", "s07"), ("W.GEO.LINE_SHORTER_THAN_CHORD", "s10"), ("W.GEO.LINE_SHORTER_THAN_CHORD", "s11"), ("W.GEO.COORDINATE_OUTLIER", "network")]) # hide
+nothing # hide
 ```
 
 Read each one from its evidence:
@@ -133,7 +142,7 @@ end
   (250 m here) and no route geometry of matching length accounts for it.
 - `s10` and `s11` both touch bus `p10`, whose position is the problem, not
   their lengths.
-- `s05`, four meters short of its chord, is **not** flagged: the
+- `s05`, four meters short of its chord, is not flagged: the
   shorter-than-chord tolerance is `max(5 m, 10 % of the chord)`, because
   coordinates and lengths both carry survey error.
 
@@ -142,6 +151,8 @@ The misplaced bus has its own finding, which explains the two lines around it:
 ```@example spatial
 outlier = only(f for f in report.findings if f.code == "W.GEO.COORDINATE_OUTLIER")
 println(outlier.detail["buses"], "  ", outlier.detail["reasons"]["p10"]["reason"])
+@assert outlier.detail["buses"] == ["p10"] # hide
+nothing # hide
 ```
 
 Longitude 0, latitude 0 is a point in the Atlantic Ocean that systems write
@@ -182,6 +193,8 @@ println(review["n_items"], " items; by category: ", review["category_counts"])
 for item in review["items"]
     println("P", item["priority"], "  ", rpad(item["code"], 24), item["bus_ids"])
 end
+@assert issorted([i["priority"] for i in review["items"]]; rev = true) # hide
+nothing # hide
 ```
 
 Each item states what was observed, what else could explain it and what to
@@ -209,6 +222,8 @@ record = spatial_review_decision(review, target["item_id"];
     evidence_refs = ["drawing:sheet-14"])
 reviewed = apply_spatial_review(review, [record])
 println(reviewed["disposition_counts"])
+@assert reviewed["disposition_counts"]["confirmed_issue"] == 1 # hide
+nothing # hide
 ```
 
 The record is a statement by a named reviewer at a time, with a reason and a
@@ -233,6 +248,8 @@ fixed["bus"]["p10"]["longitude"] = clean["bus"]["p10"]["longitude"]
 fixed["bus"]["p10"]["latitude"] = clean["bus"]["p10"]["latitude"]
 after = analyze(fixed)
 println("geo findings after: ", [f.code for f in after.findings if startswith(f.code, "W.GEO.")])
+@assert !any(startswith(f.code, "W.GEO.") for f in after.findings) # hide
+nothing # hide
 ```
 
 Replay the ledger on the new analysis:
@@ -242,6 +259,8 @@ new_review = after.results[:connectivity]["spatial"]["cleanup_review"]
 replayed = apply_spatial_review(new_review, [record])
 println("items now: ", replayed["n_items"])
 println("unmatched records: ", replayed["decision_audit"]["n_unmatched_records"])
+@assert replayed["decision_audit"]["n_unmatched_records"] == 1 # hide
+nothing # hide
 ```
 
 The item the decision was about no longer exists, so the record is reported as
@@ -254,18 +273,9 @@ stays in the audit trail.
     `stale_decision` and must be confirmed again. Work in batches: review,
     correct together, re-analyze, re-record what still applies.
 
-## What to take away
+## Next steps
 
-- **Declare the frame first.** Without it nothing is compared, by design.
-- **A length finding is evidence about a pair** — the length and the two
-  positions. Read the detail before deciding which one is wrong.
-- **Look for the common cause.** One misplaced bus explains every line that
-  touches it; one unit explains every line.
-- **Tolerances are generous** (shorter than the chord by more than
-  `max(5 m, 10 %)`, or longer than `max(5 × chord, chord + 100 m)`), so a
-  finding is a real disagreement.
-- **A decision is a record, not an edit.** The network changes only when you
-  change it.
-
-Next: [Visualizing a case with Tellegen](visualization.md) shows the same loop
+A length finding is evidence about a pair, the length and the two bus
+positions; read its detail before deciding which one is wrong.
+[Visualizing a case with Tellegen](visualization.md) shows the same loop
 on a map.

@@ -31,7 +31,7 @@ makedocs(
         "Getting started" => [
             "Installation & first steps" => "installation.md",
             "First case: inspect, solve & verify" => "first_case.md",
-            "Choose your tutorial" => "choose_tutorial.md",
+            "Choose your starting point" => "choose_tutorial.md",
         ],
         "Network models & data" => [
             # Ordered concept -> component guide -> reference -> conversion.
@@ -132,9 +132,9 @@ makedocs(
             "Profile a case" => [
                 "Tutorials" => [
                     "Profile your first messy case" => "tutorial_profile_messy_case.md",
-                    "System types & regional practice" => "tutorial_system_types.md",
                     "Porting an OpenDSS feeder" => "tutorial_opendss_port.md",
                     "Spatial cleanup" => "tutorial_spatial_cleanup.md",
+                    "System types & regional practice" => "tutorial_system_types.md",
                     "Case study: findings triage at scale" => "tutorial_triage.md",
                 ],
                 "How-to" => [
@@ -153,15 +153,16 @@ makedocs(
                     "Spatial analysis settings & result keys" => "spatial_reference.md",
                 ],
             ],
-            # Overview first, then focused tutorials, then guide and reference.
+            # Whole pipeline first, then focused tutorials, then guide and reference.
             "Prepare a case" => [
                 "From OpenDSS to a solved OPF benchmark" => "tutorial_end_to_end.md",
-                "Developing OPF case families" => "tutorial_case_development.md",
                 "Reading augmentation provenance" => "tutorial_nameplate.md",
+                "Developing OPF case families" => "tutorial_case_development.md",
                 "From test report to transformer model" => "tutorial_transformer_tests.md",
                 "Placing DERs and reading the binding constraint" => "tutorial_ders.md",
                 "Phase-allocation Monte Carlo" => "tutorial_phase_allocation.md",
                 "Case augmentation guide" => "augmentation.md",
+                "Scenario edits" => "scenario_edits.md",
                 "Augmentation reference" => "augmentation_reference.md",
             ],
             # Decision guide, exact simplification, then Opti-KRON from the
@@ -177,10 +178,11 @@ makedocs(
         "Power flow & OPF studies" => [
             # Guides and reference first, then worked studies.
             "Guide & reference" => [
-                "OPF guide & model" => "opf.md",
-                "Transformer equations in the OPF" => "opf_transformers.md",
+                "Run, control and extend a solve" => "howto_opf.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
+                "OPF model" => "opf.md",
+                "Transformer equations in the OPF" => "opf_transformers.md",
             ],
             "Prices" => [
                 "Marginal prices at electrical ports" => "dlmp_explained.md",
@@ -197,14 +199,16 @@ makedocs(
                 "MVDC/LVDC converter stations" => "tutorial_mvdc.md",
             ],
         ],
+        # Tutorials first, then the how-to, the explanations, and the
+        # result-dictionary reference last.
         "Verify & diagnose results" => [
             "Trust but verify: one solved case" => "tutorial_trust_but_verify.md",
+            "Diagnosing infeasibility" => "tutorial_infeasibility.md",
             "Is the local optimum global?" => "tutorial_global_bounds.md",
             "Solution projection & power-flow comparison" => "solution_projection.md",
-            "OPF result dictionary" => "results.md",
-            "Infeasibility diagnosis tutorial" => "tutorial_infeasibility.md",
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
+            "OPF result dictionary" => "results.md",
         ],
         # How the engine itself is tested: methods, evidence and gaps. The
         # landing page keeps the published URL /validation/ and its anchors.
@@ -219,17 +223,20 @@ makedocs(
         ],
         "Advanced formulations & numerics" => [
             "Choose an advanced route" => "advanced.md",
-            "Nodal admittance builders" => "spec/nodal-admittance.md",
-            "Transformer primitive admittance" => "spec/transformer-admittance.md",
-            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
-            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Build a different study: tutorial first, then the references.
             "Custom formulations: CVR, envelopes & hooks" => "tutorial_custom_formulations.md",
             "Extending the OPF model" => "differentiable_extensions.md",
             "Repeated solves, parameters & providers" => "repeated_solves.md",
             "Sensitivities with DiffOpt" => "diffopt_sensitivities.md",
+            # How the equations are encoded.
+            "Nodal admittance builders" => "spec/nodal-admittance.md",
+            "Transformer primitive admittance" => "spec/transformer-admittance.md",
+            "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
+            "Droop curve encodings" => "relu_softplus_encoding.md",
+            # Numerical behavior and bounds.
+            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
             "Tech note: lower bounds from multipliers" => "global_bound_method.md",
-            "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             # Theory of bounds and solution branches. The practical pages
             # (solver_trust, diagnostics) sit under Verify & diagnose results.
             "Bounds & feasibility" => [
@@ -245,6 +252,7 @@ makedocs(
         ],
         # Background and motivation, not prerequisites for any workflow.
         "About BMOPFTools" => [
+            "Design principles" => "design.md",
             "Positioning & ecosystem" => "positioning.md",
             "Why benchmarks matter" => "benchmarking_gap.md",
         ],
@@ -256,6 +264,7 @@ makedocs(
             "Developer guide" => [
                 "Contributing & workflow" => "dev/contributing.md",
                 "Style guide" => "dev/style_guide.md",
+                "Writing guide" => "dev/writing_guide.md",
                 "Versioning & the data model" => "dev/versioning.md",
                 "OPF engine: design & runtime contracts" => "dev/opf_engine.md",
                 "Profiling pipeline" => "dev/profiling.md",
