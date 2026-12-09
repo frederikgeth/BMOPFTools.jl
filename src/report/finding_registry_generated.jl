@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "0856948563adfced831e521d301915c146abb3554afb74f722ec9b21343a7c23"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "a4ee8f21cf08fac844e75c3ec2c4607e260b5284c54d7c303087a216016ca82a"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2772,7 +2772,16 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SCENARIO",
         catalogue_section="SCENARIO",
         section_title="scenario edits",
-        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`; for [`LoadLawEdit`](@ref): `unresolved_terminal_roles`, `malformed_load`, `time_varying_load`, `coefficient_count`, `unresolved_reference`, `reanchor_required`). An explicitly selected ineligible component is an `ArgumentError` instead.",
+        meaning="A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.EMPTY_SELECTION" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

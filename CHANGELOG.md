@@ -21,7 +21,10 @@ Initial General release candidate. Registration has not yet been requested.
   `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
   terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
   sources are edited in part). `CaseScenario` gains `edits`, and
-  `TransformationManifest` gains `edit_findings`.
+  `TransformationManifest` gains `edit_findings`. The manifest records each
+  edit's selections and choices and the input/output case hashes;
+  `render_scenario` prints a summary (also the REPL display of a preview),
+  and `clear_scenario_provenance` adopts an edited case as a new base.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
