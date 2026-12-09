@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "a8d6815f7d9c3c5076f040214a08c30ad966f1130953d5977f0f7cd1ac31696b",
+  "corpus_sha256": "f5f54b30abc6ff9c54932279ce457e382ab1a80b01484d724ddc8f0dd1358e70",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -214,7 +214,7 @@
     },
     {
       "path": "docs/src/tutorial_nameplate.md",
-      "sha256": "571d3d1e5187d57ab5e24bb1531ba078f9f60f7bbb8296bf2d8bfd948b70b31d"
+      "sha256": "28fcffa1d9e2d200ae4ea527367fb2882fbf3b7112e872db7068462cc6dfca95"
     },
     {
       "path": "docs/src/tutorial_objectives.md",
@@ -562,7 +562,7 @@
     },
     {
       "path": "src/augmentation/augment.jl",
-      "sha256": "39883246cf97b64d8768bc0d1c46e724833502f7bdc42142b59eb8a70c4f87d8"
+      "sha256": "3fe7b8dac06ecac28a80e00b8f7c0637408ee5953e6454af1348e0feb1584d44"
     },
     {
       "path": "src/augmentation/der_placement.jl",

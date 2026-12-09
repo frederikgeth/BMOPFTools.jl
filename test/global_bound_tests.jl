@@ -50,6 +50,73 @@ _gb_bound(m; kw...) = _GBL._qcqp_lower_bound(_GBL._qcqp_snapshot(m); kw...)
     @test r.candidate_objective ≈ 1.0
 end
 
+@testset "Global bound: one line, one load, two solutions (tech note)" begin
+    # The worked example of the tech note "Global lower bounds from
+    # local-solver multipliers". A source at 1 pu feeds a constant-power load
+    # p through a line of resistance r: V + rI = 1 (affine) and VI = p
+    # (bilinear). With r = 1/4, p = 3/4 and 0 ≤ I ≤ 4 (dyadic data, stored
+    # exactly) the feasible set is the two roots of I² − 4I + 3 = 0:
+    # (I, V) = (1, 3/4) and (3, 1/4). Minimizing the source current I,
+    # stationarity gives y = 1/(1 − I/2) on the load row, and the curvature
+    # of L along V = 1 − rI is 2yr. By hand:
+    # - at I = 1: y = 2, curvature +1, L = ½(I − 1)² + 1, so the bound is 1,
+    #   the global optimum, although the full Hessian −y[0 1; 1 0] is
+    #   indefinite;
+    # - at I = 3: y = −2, curvature −1, L = −½(I − 3)² + 3. The box 0 ≤ I ≤ 4
+    #   gives |I − 3| ≤ 3, so the bound is 3 − ½·1·3² = −1.5: valid (below
+    #   1) but not a certificate.
+    # The closed forms use the exact multipliers ±2; Ipopt's differ from them
+    # by about SOLVER_TIGHT's tol (1e-11), and the bound moves with them (by
+    # ½ρ²·2r·Δy = 2.25·Δy at I = 3), to either side. Validity is therefore
+    # checked against the global optimum 1, and agreement with the closed
+    # form to this margin, a hundred times the solver tolerance.
+    dual_margin = 1e-9
+    for (start, value, curvature) in ((0.5, 1.0, 1.0), (3.5, -1.5, -1.0))
+        m = Model()
+        @variable(m, 0 <= V <= 1.1, start = 1 - start / 4)
+        @variable(m, 0 <= I <= 4, start = start)
+        @constraint(m, V + I / 4 == 1)
+        @constraint(m, V * I == 3 / 4)
+        @objective(m, Min, I)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap)
+        v = _GBL._qcqp_verified_lower_bound(snap)
+        @test r.status == :bounded && v.status == :bounded
+        @test r.min_reduced_eigenvalue ≈ curvature rtol=dual_margin
+        for lb in (r.lower_bound, v.lower_bound)
+            @test lb <= 1.0                                  # valid: OPT = 1
+            @test abs(lb - value) <= dual_margin * max(1.0, abs(value))
+        end
+    end
+end
+
+@testset "Global bound: unequal radii in one coupled block (tech note)" begin
+    # f = ½(−w1² + 2w1w2 + w2²) on |w1| ≤ 1, |w2| ≤ 10, no other rows. For
+    # fixed w1 the minimum over w2 is at w2 = −w1 with value −w1², so the
+    # optimum is −1. Anchored at the stationary point 0 with g = 0, the
+    # eigenvalue penalty is −½·√2·(1 + 100) (eigenvalues ±√2 of
+    # [−1 1; 1 1], R² = 101): valid but loose, and the estimate's value in
+    # closed form. A diagonal shift charges each coordinate its own radius;
+    # the verified bound must be valid and, on these coordinates (no affine
+    # rows, so both paths share them), it improves on the eigenvalue penalty.
+    m = Model()
+    @variable(m, -1 <= w1 <= 1, start = 0.0)
+    @variable(m, -10 <= w2 <= 10, start = 0.0)
+    @objective(m, Min, 0.5 * (-w1^2 + 2 * w1 * w2 + w2^2))
+    _gb_solve!(m)           # the gradient vanishes at the start: Ipopt stays there
+    @test abs(value(w1)) <= GB_ROUNDING_MARGIN_RTOL && abs(value(w2)) <= GB_ROUNDING_MARGIN_RTOL
+    snap = _GBL._qcqp_snapshot(m)
+    eig = -0.5 * sqrt(2.0) * 101
+    r = _GBL._qcqp_lower_bound(snap; multipliers=:zero)
+    @test r.status == :bounded
+    @test _gb_tight(r.lower_bound, eig)
+    v = _GBL._qcqp_verified_lower_bound(snap; multipliers=:zero)
+    @test v.status == :bounded
+    @test v.lower_bound <= -1.0
+    @test v.lower_bound > eig
+end
+
 @testset "Global bound: convex QP is tight; zero multipliers are valid" begin
     # min (x − 2)² over −10 ≤ x ≤ 1: optimum 1 at x = 1.
     m = Model()

@@ -850,6 +850,8 @@ id = "global-bound-closed-form"
 test = "test/global_bound_tests.jl"
 testsets = [
   "Global bound: min x s.t. x² = 1 from the wrong local optimum",
+  "Global bound: one line, one load, two solutions (tech note)",
+  "Global bound: unequal radii in one coupled block (tech note)",
   "Global bound: convex QP is tight; zero multipliers are valid",
   "Global bound: adverse multipliers stay valid",
   "Global bound: cancelling multipliers in assembly",
@@ -1612,8 +1614,8 @@ threshold = "1e-3 relative on the slopes (PRICE_RTOL_DIFFERENCE); 1e-6 relative 
 test = "test/marginal_price_mechanism_tests.jl"
 testsets = [
   "balanced withdrawal sees the positive-sequence price",
-  "D1: negative marginal loss on the light phase",
-  "D2: a binding neutral rating makes the light-phase price negative",
+  "Case 1: negative marginal loss on the light phase",
+  "Case 2: a binding neutral rating makes the light-phase price negative",
 ]
 observable = "phase-to-neutral prices and voltages under a balanced load (two-bus closed form with the phase resistance only); active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the average of the three port prices (a balanced increment) against its closed form and against the balanced closed form at a third of the load; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
 unit = "currency/kWh"
@@ -1622,8 +1624,8 @@ threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-4 relative on the b-n price nea
 [[row.evidence.check]]
 test = "test/marginal_price_mechanism_tests.jl"
 testsets = [
-  "D3: mutual reactance couples a limit on one phase to the others",
-  "D4: neutral shift couples the light phase to the heavy one",
+  "Case 3: mutual reactance couples a limit on one phase to the others",
+  "Case 4: neutral shift couples the light phase to the heavy one",
 ]
 observable = "magnitude of the b-n and c-n port voltages with load on phase a only"
 unit = "V"
@@ -1655,8 +1657,8 @@ threshold = "1e-5 relative (PRICE_RTOL_UNIT_MODE); 1e-7 absolute on the sum (PRI
 [[row.evidence.check]]
 test = "test/marginal_price_mechanism_tests.jl"
 testsets = [
-  "D3: mutual reactance couples a limit on one phase to the others",
-  "D4: neutral shift couples the light phase to the heavy one",
+  "Case 3: mutual reactance couples a limit on one phase to the others",
+  "Case 4: neutral shift couples the light phase to the heavy one",
 ]
 observable = "active price of the a-n load and of a c-n probe port"
 unit = "currency/kWh"
