@@ -1,0 +1,789 @@
+# [Tech note: global lower bounds from local-solver multipliers](@id global-bound-method)
+
+Ipopt returns a candidate operating point and constraint multipliers. We use
+those multipliers to bound how much a different feasible dispatch could
+improve the objective. The default result is a floating-point estimate of
+that lower bound, and on small models the bound can be verified in exact
+arithmetic. A lower bound alone does not certify global optimality, because
+that also needs an upper bound from a point proved feasible, which the
+package does not provide yet (Section 7).
+
+The multipliers define a quadratic function ``L`` that lies below the
+objective on the whole feasible set. If the candidate is feasible and
+complementary, ``L`` equals the objective there; if ``L`` is moreover convex
+along the directions the circuit laws allow and the candidate is stationary
+for it, the candidate minimizes ``L``, and so no feasible operating point can
+be cheaper. This is a classical sufficient condition for global optimality.
+In power systems it is known through the test of Molzahn, Lesieutre and
+DeMarco ([ref. 30](references.md#refs)), implemented as `testGlobalOpt` in
+MATPOWER ([ref. 49](references.md#refs)).
+
+We develop that condition into a lower bound for the explicit-neutral
+current-voltage OPF. Ohm's and Kirchhoff's laws are affine in this
+formulation, so we can eliminate them exactly and ask for convexity only along
+them, which certifies points that a test of the full Hessian rejects
+(Section 3). The argument applies to any quadratic program with affine
+equalities, and rectangular feeder models happen to be a very good fit. When
+the condition fails, we bound the Lagrangian over a box that contains every
+feasible point, so a failed test still yields a valid, if looser, bound
+(Section 4). Finally, we evaluate everything on the coefficients the solver
+actually received, either with floating-point error allowances or in exact
+rational arithmetic (Section 6).
+
+## 1. The question
+
+The multiconductor OPF is nonconvex, and nonconvex programs can have several
+local optima; Bukhsh et al. document AC OPF cases with two or more
+([ref. 36](references.md#refs)). A solver status `LOCALLY_SOLVED` reports
+that approximate first-order conditions hold at one point and says nothing
+about the others.
+
+A **certificate** would settle the question with two numbers that bracket
+the global optimum,
+
+```math
+\mathrm{LB} \;\le\; \mathrm{OPT} \;\le\; \mathrm{UB},
+```
+
+where ``\mathrm{UB}`` is the objective of a point proved feasible and
+``\mathrm{LB}`` is a value no feasible point can beat. When the two are
+close, that point is globally optimal to within the gap. Global solvers
+compute such brackets by spatial branch and bound, splitting the domain and
+bounding each piece with a convex relaxation. That is reliable but expensive,
+because nonconvex quadratic programs are NP-hard in general and even deciding
+AC feasibility is NP-hard on tree networks (see the complexity section of
+the [bounds references](bounds/references.md)).
+
+We ask how much of the lower half of the bracket one local solve already
+provides. The computation reuses the solver's multipliers and costs a sparse
+factorization of the circuit equations plus an eigenvalue or factorization
+problem per decoupled block. On the largest reported ENWL feeder (113,000
+variables) the estimate takes 7.4 s against 27 s for the NLP solve, while on
+some mid-sized feeders it takes longer than the NLP solve
+([Global lower bounds](global_bounds.md), Performance).
+
+## 2. Weak duality and the classical condition
+
+We write the OPF as a quadratically constrained quadratic program (QCQP) over
+``x \in \mathbb{R}^n``,
+
+```math
+\min_x \; f(x) \quad \text{subject to} \quad \ell_i \le g_i(x) \le u_i,
+\quad i = 1, \dots, m,
+```
+
+with ``f`` and every ``g_i`` quadratic. An affine function counts as a
+quadratic with zero Hessian, and a variable bound as a row with
+``g_i(x) = x_j``. The multipliers ``y_i`` carry the sign JuMP uses for a
+minimization: ``y_i \ge 0`` on a lower side, ``y_i \le 0`` on an upper side,
+free on an equality. We write ``b_i`` for the side the sign selects, so
+``b_i = \ell_i`` when ``y_i > 0`` and ``b_i = u_i`` when ``y_i < 0``.
+
+**Lemma 1 (weak duality).** Define the Lagrangian
+
+```math
+L(x) \;=\; f(x) \;-\; \sum_{i=1}^m y_i \bigl(g_i(x) - b_i\bigr).
+```
+
+Then ``f(x) \ge L(x)`` for every feasible ``x``.
+
+*Proof.* For a row with ``y_i > 0``, feasibility gives
+``g_i(x) \ge \ell_i = b_i``, so ``y_i (g_i(x) - b_i) \ge 0``. For ``y_i < 0``
+we have ``g_i(x) \le u_i = b_i`` and the product is again nonnegative, and an
+equality row makes it zero. Subtracting nonnegative terms from ``f`` can only
+lower it. ∎
+
+The lemma needs nothing from the multipliers except their signs. A
+multiplier with the wrong sign for its side, or one on an infinite side, can
+be replaced by zero, so any multipliers at all give a valid ``L``. Good
+multipliers can make it tight, but the multipliers of a local optimum need
+not, as the low-voltage point of the worked example shows (Section 4). Since ``L`` is quadratic and
+carries no constraints of its own, the lemma turns into the bound
+
+```math
+\mathrm{OPT} \;\ge\; \min_{x \in \mathcal{S}} L(x)
+\quad\text{for any set } \mathcal{S} \supseteq \mathcal{F},
+```
+
+where ``\mathcal{F}`` is the feasible set. Everything that follows is about
+choosing ``\mathcal{S}`` large enough to make the minimum easy and small
+enough to keep it finite.
+
+**Theorem 1 (classical sufficient condition).** Let ``x^\star`` be feasible,
+with sign-valid multipliers ``y`` such that
+
+1. *stationarity:* ``\nabla L(x^\star) = 0``;
+2. *complementarity:* ``y_i (g_i(x^\star) - b_i) = 0`` for every ``i``;
+3. *curvature:* ``\nabla^2 L \succeq 0``, that is, ``d^\top \nabla^2 L\, d
+   \ge 0`` for every ``d \in \mathbb{R}^n``.
+
+Then ``x^\star`` is a global minimizer.
+
+*Proof.* Condition 3 makes ``L`` convex and condition 1 makes ``x^\star`` its
+minimizer over ``\mathbb{R}^n``, while condition 2 gives
+``L(x^\star) = f(x^\star)``. For any feasible ``x``, Lemma 1 then gives
+``f(x) \ge L(x) \ge L(x^\star) = f(x^\star)``. ∎
+
+A converged local solver satisfies conditions 1 and 2 approximately, since
+they are the KKT conditions. Condition 3 is the global ingredient, and it is
+a condition on the multipliers: ``\nabla^2 L = \nabla^2 f - \sum_i y_i
+\nabla^2 g_i`` weighs each constraint's curvature by its price. Because ``L``
+is quadratic, the condition holds on all of ``\mathbb{R}^n`` at once.
+
+!!! note "Not the local second-order condition"
+    The local second-order sufficient condition asks for positive curvature
+    only on the critical cone and proves only local optimality. The critical
+    cone consists of the linearized feasible directions along which the
+    objective does not change to first order at the KKT point. It can be
+    larger than the tangent space obtained by treating every active
+    inequality as an equality: for ``\min -x^2`` subject to ``x \ge 0``, the
+    origin is stationary with a zero multiplier, the tangent space is
+    ``\{0\}``, the critical cone is ``\{d \ge 0\}``, and every small positive
+    step decreases the objective.
+
+## 3. Eliminating the circuit laws
+
+In the explicit-neutral current-voltage OPF, Kirchhoff's current law and
+Ohm's law are affine in the rectangular voltages and currents. The
+nonconvexity sits in the device power definitions (``P = \mathrm{Re}(V \bar
+I)``, which is bilinear), the voltage magnitude floors (``|V|^2 \ge
+v_{\min}^2``), and the magnitude variables that feed droop curves. We collect
+the affine equalities as ``A x = b``.
+
+Dualizing an affine row cannot repair negative curvature, because affine rows
+contribute nothing to ``\nabla^2 L``. We need not dualize them at all,
+however. Every feasible point lies in the affine set ``\mathcal{A} = \{x : A
+x = b\}``, so it is enough for ``L``, now built from the remaining rows only,
+to be convex along ``\mathcal{A}``.
+
+We assume the rows of ``A x = b`` are consistent and linearly independent.
+Mathematically, inconsistent rows mean the model is infeasible. The verified
+path establishes this by exact elimination, which also removes dependent
+rows; the estimate instead keeps an independent subset of rows chosen by a
+sparse QR and relaxes the others, which can only enlarge ``\mathcal{A}`` and
+so keeps the bound valid (Section 6). To parametrize ``\mathcal{A}``, choose a set ``J`` of
+basic variables whose columns form an invertible square block
+``B = A_{:,J}``, and let ``K`` hold the remaining, nonbasic variables. A point
+of ``\mathcal{A}`` is then fixed by its nonbasic part. We pick an **anchor**
+``x_0``, any point that satisfies the affine equalities (in practice it is
+built from the solver's candidate ``\hat x``, Section 4), and with
+``w = x_K - x_{0,K}`` we have
+
+```math
+x = x_0 + Z w, \qquad Z_{K,:} = I, \qquad Z_{J,:} = -B^{-1} A_{:,K} .
+```
+
+The columns of ``Z`` span the directions that preserve the affine
+equalities, which we call circuit-feasible directions. They are generally not
+OPF-feasible: in the example below, a step along ``Z`` from either solution
+keeps Ohm's law but violates the load equation. Theorem 2 asks for curvature
+over the whole affine set, not only near feasible points, which is what makes
+it a global statement. The free coordinates ``w`` are displacements of
+original variables, which will let bounds on the variables bound them in
+Section 4. On ``\mathcal{A}`` the Lagrangian becomes
+
+```math
+L(x_0 + Z w) \;=\; c + g^\top w + \tfrac12\, w^\top M w,
+\qquad
+c = L(x_0),\quad g = Z^\top \nabla L(x_0),\quad M = Z^\top \nabla^2 L\, Z ,
+```
+
+with the **reduced Hessian** ``M`` and the **reduced gradient** ``g``.
+
+**Theorem 2 (reduced-space condition).** Let ``L`` be built from the rows
+other than ``A x = b``, so that every feasible point lies in ``\mathcal{A}``.
+Let ``x^\star`` be feasible, with sign-valid multipliers on those rows such
+that ``Z^\top \nabla L(x^\star) = 0``, complementarity holds, and
+``M \succeq 0``, that is, ``w^\top M w \ge 0`` for every ``w``. Then
+``x^\star`` is a global minimizer.
+
+*Proof.* Restricted to ``\mathcal{A}``, ``L`` is convex with a stationary
+point at ``x^\star``, so ``f(x) \ge L(x) \ge L(x^\star) = f(x^\star)`` for
+every feasible ``x``, all of which lie in ``\mathcal{A}``. ∎
+
+The requirement ``M \succeq 0`` is weaker than ``\nabla^2 L \succeq 0``
+because it concerns a subspace only, and the multipliers of the affine rows
+drop out of it. On real feeders this is what makes the difference: the
+bilinear power rows have indefinite Hessians in the full space, but the
+network ties voltages and currents together, and along those ties the
+curvature can be positive.
+
+### A worked example: one line, one load
+
+A source at 1 pu feeds a constant-power load ``p`` through a line of
+resistance ``r``. To keep everything on paper we take one phase and real
+quantities, with the receiving voltage ``V`` and the current ``I`` as
+variables:
+
+```math
+\min_{V, I} \; I \quad\text{s.t.}\quad
+V + r I = 1 \;\;\text{(Ohm's law)}, \qquad
+V I = p \;\;\text{(load)}, \qquad
+0 \le V \le 1.1,\;\; 0 \le I \le I_{\max} .
+```
+
+The objective is the power drawn from the source. We choose ``r = 1/4``,
+``p = 3/4`` and ``I_{\max} = 4``, values that binary floating point stores
+exactly, so that every number below can be checked against the very model the
+code sees. Substituting ``V = 1 - rI`` gives ``I^2 - 4I + 3 = 0``, whose roots
+are the familiar high- and low-voltage solutions ``(I, V) = (1, 3/4)`` and
+``(3, 1/4)``. The feasible set consists of these two points, so both are
+local minima, and the global optimum is ``I = 1``. Figure 1 shows the
+geometry: the affine set is the line of Ohm's law, and it meets the load's
+hyperbola in exactly these two points.
+
+![The (I, V) plane with Ohm's law V = 1 − I/4 as a straight line, the load V·I = 3/4 as a hyperbola, and their two intersections at (1, 3/4) and (3, 1/4) inside the variable box.](assets/global_bounds/circuit_plane.svg)
+
+*Figure 1.* The worked example in the ``(I, V)`` plane. Ohm's law is the
+affine set (a line); the load is a hyperbola. Their two intersections are
+the whole feasible set, so each is an isolated local minimum. The direction
+``Z`` keeps Ohm's law and leaves the hyperbola.
+
+With JuMP's sign convention, stationarity reads
+``\nabla f = \nu \nabla(V + rI) + y \nabla(VI)``, that is
+``(0, 1) = \nu (1, r) + y (I, V)``. Hence ``\nu = -yI`` and
+
+```math
+y \;=\; \frac{1}{V - rI} \;=\; \frac{1}{1 - 2rI} \;=\; \frac{1}{1 - I/2}.
+```
+
+The full Hessian of ``L`` is ``-y\begin{pmatrix} 0 & 1 \\ 1 & 0
+\end{pmatrix}``, with eigenvalues ``\pm y``, so it is indefinite at both
+points. These multipliers are the only ones that make either point
+stationary (``\nu`` does not enter the Hessian), and Theorem 1 therefore
+certifies neither point. Taking ``V`` as basic and ``I`` as nonbasic gives
+``Z = (-r, 1)^\top`` and
+
+```math
+M \;=\; Z^\top \nabla^2 L\, Z \;=\; 2 y r .
+```
+
+At ``I = 1`` we get ``y = 2`` and ``M = 1 > 0``, so Theorem 2 certifies the
+high-voltage solution as the global optimum. Along the line the Lagrangian is
+``L = \tfrac12 (I - 1)^2 + 1``, whose minimum 1 equals the objective. At
+``I = 3`` we get ``y = -2`` and ``M = -1``, and the Lagrangian along the line
+is ``L = -\tfrac12 (I - 3)^2 + 3``. The low-voltage solution is not
+certified, which is correct, since ``I = 3`` costs more than ``I = 1``.
+
+![The objective line and the two feasible points at I = 1 and I = 3, with the Lagrangian of each local solution restricted to Ohm's law: a convex parabola with zero slope at I = 1 and minimum 1, and a concave parabola with zero slope at I = 3 that falls to −1.5 at the edge of the box.](assets/global_bounds/two_solutions.svg)
+
+*Figure 2.* The objective ``I`` and the Lagrangian of each local solution,
+restricted to Ohm's law. Both Lagrangians equal the objective at both
+feasible points, because the load row holds there; each has zero slope at
+its own generating point. The one from ``I = 1`` is convex with minimum 1,
+which certifies that point. The one from ``I = 3`` is concave and reaches
+−1.5 at the edge of the box, the bound of Section 4.
+
+The computation is short enough to repeat with any QCQP solver. With JuMP and
+Ipopt, from two starting points:
+
+```@example gbnote
+using JuMP, Ipopt
+
+r, p = 1 / 4, 3 / 4
+function local_solution(I0)
+    m = Model(Ipopt.Optimizer)
+    set_silent(m)
+    set_attribute(m, "tol", 1e-12)
+    @variable(m, 0 <= V <= 1.1, start = 1 - r * I0)
+    @variable(m, 0 <= I <= 4, start = I0)
+    @constraint(m, V + r * I == 1)
+    load = @constraint(m, V * I == p)
+    @objective(m, Min, I)
+    optimize!(m)
+    y = dual(load)
+    return (I = value(I), V = value(V), y = y, reduced_curvature = 2 * y * r)
+end
+[local_solution(0.5), local_solution(3.5)]
+```
+
+The reduced test is a real gain over the plain full-space test, but the full
+space can be repaired in another way. One could add the redundant row
+``\|Ax - b\|^2 = 0``, which holds on the feasible set, with a large
+multiplier; that adds a large multiple of ``A^\top A`` to the Hessian, and by
+Finsler's lemma, when ``M \succ 0``, a large enough multiple makes the full
+Hessian positive definite, so Theorem 1 applies to the augmented model.
+Exact elimination reaches the same conclusion without choosing the multiple,
+and it also covers the semidefinite case ``M \succeq 0``.
+
+## 4. From a test to a bound
+
+On a real model Theorem 2 rarely holds exactly. The solver stops with a
+small reduced gradient ``g \ne 0``, complementarity holds only to a
+tolerance, and ``M`` may be slightly or genuinely indefinite in some
+directions. We still want a number, and Lemma 1 provides one as soon as we
+bound the Lagrangian over a set ``\mathcal{S}`` smaller than ``\mathcal{A}``:
+on ``\mathcal{A}`` alone the minimum is ``-\infty`` whenever ``M`` has a
+negative eigenvalue or ``g`` has a component outside the range of ``M``.
+
+Suppose a box ``[\underline{x}, \overline{x}]`` contains every feasible
+point; Section 5 explains where it comes from. Because the free coordinates
+are displacements of the nonbasic variables, the box bounds them directly,
+
+```math
+|w_k| \;\le\; \rho_k \;=\; \max\bigl(x_{0,k} - \underline{x}_k,\;
+\overline{x}_k - x_{0,k}\bigr), \qquad k \in K,
+```
+
+symmetrized about the anchor, and we write ``R = \|\rho\|_2``. The basic
+variables' bounds are not used for the radius, but they are not lost either,
+since as rows they are dualized like any other. We obtain
+
+```math
+\mathrm{OPT} \;\ge\; \min_{|w_k| \le \rho_k}\; c + g^\top w + \tfrac12 w^\top M w .
+```
+
+Minimizing a nonconvex quadratic over a box is itself NP-hard, so we bound
+this minimum from below in closed form, in one of two ways.
+
+The **eigenvalue penalty**, used by the estimate, bounds the quadratic by its
+worst direction. With ``\lambda = \lambda_{\min}(M)`` and ``t = \|w\| \le
+R``, the inequalities ``g^\top w \ge -\|g\|\,t`` and ``w^\top M w \ge \lambda
+t^2`` give
+
+```math
+c + g^\top w + \tfrac12 w^\top M w \;\ge\; c + \min_{0 \le t \le R}
+\Bigl(-\|g\|\, t + \tfrac12 \lambda\, t^2\Bigr).
+```
+
+The minimum on the right is ``-\|g\|^2 / (2\lambda)``, at
+``t = \|g\|/\lambda``, when ``\lambda > 0`` and that point lies inside the
+ball, and otherwise the value at ``t = R``. Jansson et al. use the same
+mechanism for semidefinite programs ([ref. 39](references.md#refs)): a
+negative eigenvalue is paid for with the squared size of the region.
+
+The **shifted bound**, used by the verified path, convexifies the quadratic
+instead. For any diagonal ``S \succeq 0`` with ``M + S \succ 0`` we add
+``\tfrac12 \sum_k S_k (w_k^2 - \rho_k^2)``, which is nonpositive on the box
+and vanishes at its corners, so the sum stays below ``L`` on the box while
+being convex. Its unconstrained minimum is therefore a lower bound:
+
+```math
+c + g^\top w + \tfrac12 w^\top M w \;\ge\;
+c - \tfrac12\, g^\top (M + S)^{-1} g \;-\; \tfrac12 \sum_k S_k \rho_k^2
+\qquad \text{for all } |w_k| \le \rho_k .
+```
+
+*Proof.* On the box ``\tfrac12 \sum_k S_k (\rho_k^2 - w_k^2) \ge 0``, hence
+
+```math
+c + g^\top w + \tfrac12 w^\top M w \;\ge\;
+c + g^\top w + \tfrac12 w^\top (M+S)\, w - \tfrac12 \sum_k S_k \rho_k^2 ,
+```
+
+and the convex quadratic on the right attains its unconstrained minimum
+``c - \tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_k S_k \rho_k^2`` at
+``w = -(M+S)^{-1} g``. ∎
+
+The added quadratic is the αBB underestimator of Adjiman et al.
+([ref. 60](references.md#refs)) on a box centered at the anchor, with
+``\alpha_k = S_k / 2``. With a uniform shift ``S = \sigma I`` the bound is
+the Lagrangian dual function of the trust-region subproblem over the ball
+``\|w\|^2 \le R^2``, with ``\sigma/2`` as the multiplier of the ball
+constraint. That dual has no gap ([refs. 40, 41](references.md#refs)), so its
+supremum over ``\sigma`` equals the minimum over the ball, which the
+eigenvalue penalty bounds from below; at its best ``\sigma`` the shifted
+bound is never weaker than the eigenvalue penalty on the same radius. In the
+so-called hard case the supremum is approached only as ``M + \sigma I``
+becomes singular, so a strictly positive definite shift reaches it to within
+any margin rather than exactly.
+
+In one dimension both treatments are exact at their best. Take
+``\varphi(w) = \tfrac12 w - \tfrac12 w^2`` on ``|w| \le 1``, so that ``c =
+0``, ``g = 0.5``, ``M = -1`` and ``\rho = 1``, with true minimum
+``\varphi(-1) = -1``. The eigenvalue penalty gives ``-0.5 - 0.5 = -1``. For
+the shift we maximize ``-g^2 / (2(M + S)) - \tfrac12 S \rho^2`` over ``S >
+-M``; the derivative vanishes where ``M + S = |g| / \rho``, so ``S = 1.5``,
+and the bound ``-\tfrac{0.25}{2 \cdot 0.5} - \tfrac12 \cdot 1.5 = -1`` is
+exact too. A larger shift such as ``S = 3`` gives ``-1.5625``, which is valid
+but looser.
+
+![A concave function on the interval from −1 to 1 and two convex underestimators obtained by adding a multiple of w² − 1: with the optimal multiple, the free minimum is −1, the true minimum; with a larger multiple, it is −1.5625.](assets/global_bounds/curvature_payment.svg)
+
+*Figure 3.* The one-dimensional example. Adding ``\tfrac{S}{2}(w^2 - 1)``,
+which vanishes at the ends of the box and is negative inside, gives a convex
+function below ``\varphi`` on the box. With the optimal shift its free
+minimum is the true minimum −1; an oversized shift pushes the free minimum
+down to −1.5625.
+
+The two treatments part ways in several dimensions when the radii are
+unequal, because the eigenvalue penalty charges the worst direction to the
+whole radius ``R`` while a diagonal shift charges each coordinate its own
+``\rho_k``. Take ``\varphi(w) = \tfrac12(-w_1^2 + 2 w_1 w_2 + w_2^2)`` on
+``|w_1| \le 1`` and ``|w_2| \le 10``, with ``g = 0``. For fixed ``w_1`` the
+minimum over ``w_2`` is at ``w_2 = -w_1``, with value ``-w_1^2``, so the true
+minimum is −1. The matrix ``M = \begin{pmatrix} -1 & 1 \\ 1 & 1
+\end{pmatrix}`` has eigenvalues ``\pm\sqrt2`` and ``R^2 = 101``, so the
+eigenvalue penalty gives ``-\tfrac12 \sqrt2 \cdot 101 \approx -71.4``. A
+diagonal shift needs ``(S_1 - 1)(1 + S_2) > 1`` and costs ``\tfrac12 (S_1 +
+100\,S_2)``, and letting ``S_2 \to 0`` and ``S_1 \to 2`` drives the bound to
+the true −1. The model has no affine rows, so both paths work in the same
+coordinates: the estimate returns −71.4, and the verified path, whose two
+shift proposals are not the optimal diagonal shift, proves −2.52.
+
+Back at the low-voltage point of the worked example, ``c = 3`` because the
+load row holds exactly, ``g = 0`` and ``M = -1``. The box ``0 \le I \le 4``
+gives ``\rho = \max(3 - 0, 4 - 3) = 3`` (Ohm's law with ``V \ge 0`` implies
+the same upper limit), so the bound is ``3 - \tfrac12 \cdot 1 \cdot 9 =
+-1.5``. It is valid, since the optimum is 1, but it is weaker than what the
+model states directly: the box alone gives ``I \ge 0``, and ``VI = 3/4`` with
+``V \le 1`` forces ``I \ge 3/4``. Multipliers from a genuine local optimum can
+thus bound the objective less well than elementary reasoning, so any
+independently proved bound on the objective is worth combining with the
+Lagrangian bound by taking the larger of the two. For an affine objective,
+its minimum over the box is such a bound and costs almost nothing; the
+package does not use it yet (Section 10).
+
+A tighter box improves this bound only when it cuts off the side where ``L``
+decreases. Here ``L(I) = 3 - \tfrac12 (I - 3)^2`` reaches −1.5 at ``I = 0``,
+so a box that used ``I \ge 3/4`` would give ``\rho = \max(3 - 3/4,\, 4 - 3)
+= 9/4`` and the bound ``3 - \tfrac12 (9/4)^2 = 15/32``, with the same
+multipliers. (The box rules of Section 5 do not derive this limit from the
+bilinear load row.) A voltage floor ``V \ge 1/2`` acts differently: it caps
+``I`` at 2 and so removes the low-voltage solution altogether, but a box
+``0 \le I \le 2`` still contains ``I = 0``, and the Lagrangian from that
+point would give −1.5 as before. One limit improves the bound, the other
+excludes a solution.
+
+Finally, write ``\hat x`` for the solver's candidate, which need not be
+optimal or even exactly feasible. The gap between its objective
+``f(\hat x)`` and the bound ``\mathrm{LB}`` splits into parts that each have
+their own cause:
+
+```math
+f(\hat x) - \mathrm{LB} \;=\;
+\underbrace{f(\hat x) - L(\hat x)}_{\text{complementarity}}
+\;+\; \underbrace{L(\hat x) - c}_{\text{anchor correction}}
+\;+\; \underbrace{c - \mathrm{LB}}_{\text{curvature, gradient, radius, margins}} .
+```
+
+The complementarity part collects multipliers left on limits that are not
+quite active, together with residuals of the dualized rows, and it vanishes
+as the solver tolerance is tightened. The anchor correction arises because
+the candidate satisfies the affine rows only approximately: the anchor keeps
+the candidate's nonbasic part and re-solves the basic variables so that the
+rows hold. The last part is the price of the box. A small reduced gradient
+costs ``\tfrac12 g^\top M^{-1} g`` when ``M`` is positive definite and up to
+``\|g\| R`` otherwise, which is again a tolerance effect, while genuine
+negative curvature costs ``\tfrac12 |\lambda| R^2``. That last case means
+these multipliers cannot certify the point, and a relaxation or a global
+solver is the next tool. The result reports these parts under `terms`
+(Section 6).
+
+## 5. Where the box comes from
+
+The box enters the bound through the radius, which multiplies any negative
+curvature, and in the verified path also singular curvature (Section 6). The
+box must therefore be tight as well as valid, and we derive it only from rows
+the model actually contains. Each rule
+is an implication that holds at every feasible point.
+
+The stored variable bounds and fixings come first. Quadratic caps add more: a
+row ``x^\top Q x \le u`` with ``x^\top Q x = \sum_k d_k (l_k^\top x)^2`` and
+all ``d_k > 0`` bounds each linear form by ``|l_k^\top x| \le \sqrt{u / d_k}``,
+so a voltage cap ``|V_a - V_n|^2 \le v_{\max}^2`` bounds the real and
+imaginary parts of the phase-to-neutral voltage. We obtain the factorization
+from an exact rational ``LDL^\top`` of the stored form and refuse a form that
+is only nearly semidefinite, because rounding can turn an intended ``|x + a
+y| \le 1`` into an indefinite form. The rule covers rows without a linear part
+and with at most 12 variables, which includes the voltage and current caps.
+
+Device coil currents are bounded through their power rows. For a coil current
+``c = c_1 + j c_2`` and voltage forms ``f = f_1 + j f_2``, the stored rows are
+``P = f_1 c_1 + f_2 c_2`` and ``Q = \pm(f_2 c_1 - f_1 c_2)``, and Lagrange's
+identity gives ``P^2 + Q^2 = (f_1^2 + f_2^2)(c_1^2 + c_2^2)``, the
+rectangular form of ``|S| = |V|\,|I|``. Bounded ``P`` and ``Q`` together with
+a voltage floor (a matching ``\ge`` row, or fixed source voltages) then give
+``|c| \le S_{\max} / |V|_{\min}``. We check the identity on the stored
+coefficients rather than assume it from device metadata. Monitored voltage
+magnitudes are handled the same way: a droop input ``u`` defined by
+``u^2 = |V_a - V_b|^2`` (the sum of the squared real and imaginary parts) is
+bounded by the matching voltage cap, compared coefficient
+for coefficient.
+
+Interval propagation through the affine rows then spreads these bounds to
+other variables, repeated until no bound changes or 50 sweeps have run
+(`max_sweeps`); this is feasibility-based bounds tightening
+([ref. 44](references.md#refs)). A variable that appears in a single affine
+row and nowhere else (no bound, no other row, not in the objective), such as
+an earth current, is eliminated together with that row, which is an exact
+projection because the row can always be satisfied by that variable.
+
+When a free coordinate still has no finite bound, the method returns
+`:indeterminate` and names the coordinate. Usually this reflects the data:
+two generators on one bus without reactive limits can exchange unlimited
+reactive current at no cost, so the feasible set has no finite box in that
+direction, and adding the limits the equipment really has restores the bound
+(tutorial, Section 4).
+
+!!! note "An unbounded direction does not force an infinite bound"
+    The reduced quadratic of a decoupled block has a finite unconstrained
+    minimum whenever ``M \succeq 0`` and ``g`` lies in the range of ``M``;
+    the simplest case is ``\min x^2`` over ``\mathbb{R}``, with the exact
+    bound 0. Both paths currently refuse an unboxed free coordinate before
+    examining its curvature and return `:indeterminate` on that example.
+    Accepting such blocks is an open improvement (Section 10).
+
+## 6. The computation
+
+Everything so far is exact real arithmetic. To trust the number we must also
+account for how it is computed, starting with what is read.
+
+We compute on the coefficients the solver received, reading the finalized
+JuMP model's rows from the backend as raw MathOptInterface functions, with
+nothing rescaled, merged or substituted on the way. Repeated terms are
+combined in exact rational arithmetic, and a row whose combined coefficient
+is not a Float64 is refused rather than rounded, so the bound is a statement
+about the model as solved, in the scaling it was solved in. Row sides are
+read strictly: only −Inf as a lower side and +Inf as an upper side mean
+"absent", and a row whose sides admit no point (a lower side of +Inf, an
+upper side of −Inf, or a lower side above the upper one) proves the model
+infeasible (`E.GLOBAL.PROVEN_INFEASIBLE`) instead of being dropped.
+
+From there both paths follow the same outline. We build the box (Section 5),
+choose a basis and eliminate the affine equalities (Section 3), project the
+multipliers to their sign and assemble ``L`` from the other rows, compute
+``c``, ``g`` and ``M`` at the anchor, split ``M`` into decoupled blocks ``b``
+(the connected components of its coupling graph), and bound each block with
+its own radius, so that a negatively curved block does not charge its
+curvature to the radius of the others. The estimate returns
+
+```math
+c + \sum_b \min_{0 \le t \le R_b} \Bigl(-\|g_b\|\, t + \tfrac12 \lambda_b t^2\Bigr)
+```
+
+minus its elimination and rounding margins, and the verified path returns
+
+```math
+c - \sum_b \Bigl(\tfrac12\, g_b^\top (M_b + S_b)^{-1} g_b
++ \tfrac12 \sum_{k \in b} S_k \rho_k^2\Bigr),
+```
+
+rounded down once. Whether ``M`` splits depends on the sparsity of
+``\nabla^2 L`` and of ``B^{-1} A_{:,K}``; the elimination tends to couple
+coordinates, and the tutorial's feeder has a single block.
+
+The two paths differ in arithmetic and in their choice of basis. The default
+`:estimate` evaluates every step in Float64 and subtracts allowances for
+rounding (``\gamma_n``-style bounds plus an underflow term per product
+([ref. 43](references.md#refs))), for the box propagation, and for the
+elimination, whose error with the basis a sparse QR proposes is bounded
+componentwise. The QR orders unboxed variables first so that they become
+basic where the rows allow. The eigenvalue comes from an eigensolver whose
+own error is covered by a heuristic allowance. This path scales to 113,000
+variables in 7.4 s on an ENWL feeder.
+
+The `:verified` path evaluates every step in exact rational arithmetic on the
+stored Float64 data. It reduces the affine rows to exact row echelon form, so
+``x = x_0 + Z w`` holds exactly and inconsistent rows prove infeasibility,
+with a replayable certificate. It proposes the shift ``S`` in floating point,
+trying a uniform shift and one scaled by each coordinate's radius, and proves
+each proposal by an exact ``LDL^\top`` of ``M + S`` with positive pivots,
+falling back to a Gershgorin shift; the larger proved bound is kept. Floating
+point thus proposes but never enters the bound. The cost grows quickly with
+size, so this path is meant for small models.
+
+The two numbers therefore need not agree, and the difference can go either
+way. Because the proof needs ``M + S`` strictly positive definite, the
+proposal adds a small offset (``10^{-12}`` relative) to the shift that would
+make it singular, which on ``\min -x^2`` over ``[-1, 1]`` anchored at 0
+makes the verified bound −1.000000000001 against the estimate's
+−1.0000000000000082. The choice of basis matters far more, because it changes
+the free coordinates and with them both the radius and the reduced Hessian.
+On the negatively curved example of the tutorial the verified bound is −61.7
+against −80.5 \$/h for the estimate, and the basis accounts for all of it.
+Holding the model and the multipliers fixed:
+
+| Basis | Radius | Smallest reduced eigenvalue | Eigenvalue bound (\$/h) | Returned value (\$/h) |
+|---|---|---|---|---|
+| estimate | 2.19 | −14.58 | −80.52 | −80.52 |
+| verified | 1.71 | −11.02 | −61.74 | −61.74 |
+
+In the verified path's own coordinates the eigenvalue penalty agrees with its
+proved shift to about ``2 \times 10^{-11}`` \$/h. The tutorial computes this
+comparison live. The curvature treatment matters when the radii differ within one
+coupled block, as in the two-variable example of Section 4.
+
+!!! warning "Limits of the two paths"
+    The estimate's derivation is exact, but its Float64 evaluation is not an
+    outward-rounded enclosure. Reviews found two underflow counterexamples,
+    both fixed and kept as regressions; allowances are not a proof that none
+    remain, which is why the estimate keeps its name. The verified proof
+    requires strictly positive pivots, so it adds a shift even when ``M`` is
+    positive semidefinite with ``g`` in its range, where mathematically none
+    is needed, and pays for it on the squared radius. For ``\min (x - y)^2``
+    over ``[-10^8, 10^8]^2``, anchored at the optimum with zero multipliers,
+    the optimum is 0 and the verified bound is about −40,000: valid, not
+    tight. Tight limits keep this margin small.
+
+## 7. What a lower bound proves
+
+A lower bound says how much better than the candidate ``\hat x`` any
+feasible point could be, so a small gap means nothing feasible is much cheaper. It cannot
+say that the candidate itself is feasible. A certificate needs an upper bound
+from a point that satisfies every row, and a solver's point satisfies
+equalities only to a residual.
+
+Small residuals do not imply feasibility, because rows can conflict jointly.
+With ``-1 \le x \le 0``, ``0 \le y \le 1`` and ``x + 2^{-60} y \ge 2^{-60}``,
+the point ``(0, 0)`` violates the last row by a normalized ``10^{-18}``, yet
+the only feasible point is ``(0, 1)`` and ``\min y^2`` has optimum 1, not 0.
+An upper bound therefore needs a point that satisfies every row exactly, or a
+proof that a feasible point exists near the candidate, for example an
+interval Newton or Krawczyk test on the equality system
+([ref. 45](references.md#refs)). That is planned work.
+
+One conclusion is available already. The candidate's objective is evaluated
+exactly and rounded up, so a negative gap against a verified bound proves the
+candidate infeasible (tutorial, Section 7).
+
+## 8. Related work
+
+Convex relaxations bound the OPF from below whatever the local solution: the
+semidefinite (SDP) relaxation of Lavaei and Low
+([ref. 35](references.md#refs)), its moment hierarchy
+([ref. 51](references.md#refs)), and the second-order cone and quadratic
+convex (QC) relaxations ([ref. 52](references.md#refs)), surveyed by Molzahn
+and Hiskens ([ref. 50](references.md#refs)). Their cost is a conic solve, and
+their tightness varies by case. Spatial branch and bound closes the remaining
+gap, as in Phan's Lagrangian branch and bound for OPF
+([ref. 53](references.md#refs)), Alpine's adaptive partitioning
+([ref. 54](references.md#refs)), Gurobi's nonconvex quadratic solver, and
+SDP-based bound tightening that proves global optimality on PGLib cases
+([ref. 55](references.md#refs)). The package uses Gurobi only as an
+independent reference (Section 9).
+
+Molzahn, Lesieutre and DeMarco ([ref. 30](references.md#refs)) first used the
+multipliers of a local solution in this way, substituting them into the dual
+of the SDP relaxation. Their test is an instance of Theorem 1. The variables
+are the rectangular voltages ``x``, the power balance, flow and magnitude
+rows are quadratic forms ``x^\top \mathbf{Y} x``, and the generator powers
+that carry the cost are lifted as separate variables. The dual matrix
+``\mathbf{A}`` collects the forms weighted by their multipliers, so it plays
+the role of the Lagrangian's Hessian in the voltages. The test asks for
+``\mathbf{A} \succeq 0`` and ``\operatorname{tr}(\mathbf{A}\mathbf{W}) = 0``
+with ``\mathbf{W} = x x^\top``, and for a semidefinite ``\mathbf{A}`` the
+equation ``x^\top \mathbf{A} x = 0`` holds exactly when ``\mathbf{A} x = 0``,
+which is stationarity in the voltages. A pass therefore certifies global
+optimality without the condition on the nullity of ``\mathbf{A}`` that
+earlier exactness results prescribed. It does establish exactness of the
+relaxation's value: a feasible candidate ``x`` and a dual-feasible value
+``d = f(x)`` give ``d \le p_{\mathrm{SDP}} \le f(x) = d``. A failed test
+leaves global optimality open. On the IEEE test
+systems the condition verified the 14-, 30- and 57-bus cases, and the
+118-bus case once a minimum branch resistance was imposed, but not the
+300-bus case. The test is implemented in `testGlobalOpt` of MATPOWER's
+`sdp_pf` package ([ref. 49](references.md#refs)), which builds ``\mathbf{A}``
+from MATPOWER's bus, voltage and branch-flow multipliers (converting
+magnitude multipliers to squared magnitudes and apparent-power flow
+multipliers to active and reactive parts), tests semidefiniteness by a
+Cholesky factorization of ``\mathbf{A}`` plus a small multiple of the
+identity, and returns a pass or fail flag with the complementarity value.
+
+Barzegar, Molzahn and Su ([ref. 32](references.md#refs)) keep the local
+multipliers where the dual matrix is already semidefinite and re-optimize the
+others in a reduced SDP, which yields a bound that is always valid, weaker
+than the full relaxation and faster to compute. Xu et al.
+([ref. 33](references.md#refs)) carry the condition to higher orders of the
+moment hierarchy, replacing the semidefinite constraints by determinant-based
+necessary conditions so that certification becomes the feasibility of a
+linear program. Learned dual proxies ([ref. 34](references.md#refs)) produce
+dual-feasible points of the SDP relaxation directly.
+
+Theorem 1 is the starting point of the global optimality theory for QCQPs
+([refs. 56, 57](references.md#refs)). For the trust-region subproblem, a
+quadratic over a ball of positive radius, the condition is also necessary
+([refs. 40, 41](references.md#refs)), and its global minimizer is
+characterized by a shift ``\sigma \ge 0`` with ``H + \sigma I \succeq 0``.
+Necessity in general needs a constraint qualification: ``\min x`` subject to
+``x^2 \le 0`` has a global minimizer and no multiplier at all.
+
+A floating-point solver does not guarantee exact dual feasibility, and
+rigorous bounds have long paid for that with bounds on the primal variables.
+Neumaier and Shcherbina ([ref. 38](references.md#refs)) turn an approximate
+LP dual into a rigorous bound by bounding the residual reduced cost over a
+box, and exact rational MIP solvers use this as a fast safe bounding step
+([ref. 59](references.md#refs)). Jansson, Chaykin and Keil
+([ref. 39](references.md#refs)) do the same for semidefinite programs,
+subtracting the negative eigenvalues of the dual slack weighted by upper
+bounds on the primal variable's eigenvalues, as implemented in the VSDP
+toolbox ([ref. 58](references.md#refs)). Our eigenvalue penalty applies this
+mechanism to the reduced Lagrangian, our shifted bound is the αBB
+underestimator of Adjiman et al. ([ref. 60](references.md#refs)) minimized
+without constraints, and our box comes from feasibility-based bounds
+tightening ([ref. 44](references.md#refs)).
+
+| Implementation | What it certifies | Multipliers | When the test fails | Arithmetic |
+|---|---|---|---|---|
+| `testGlobalOpt`, MATPOWER `sdp_pf` ([ref. 49](references.md#refs)) (MATLAB, BSD-3) | global optimality of a MATPOWER OPF solution via the SDP dual ([ref. 30](references.md#refs)) | from the local solution, mapped to squared magnitudes and P/Q flows | indeterminate (flag 0) | floating point; shifted Cholesky test |
+| Barzegar et al. ([ref. 32](references.md#refs)) | an SDP-based lower bound | fixed where the dual is PSD, re-optimized elsewhere | still a bound (reduced SDP solve) | conic solver |
+| VSDP ([ref. 58](references.md#refs)) (MATLAB/Octave with INTLAB) | rigorous bounds on an SDP's optimal value | an approximate SDP dual | bound with an eigenvalue correction | verified (interval) |
+| this package, `bound_opf_global_optimum` | a lower bound on the stored current-voltage OPF | from the local solution, sign-projected | still a bound when every free coordinate is boxed and, for `:verified`, a shift is proved; otherwise indeterminate | `:estimate` (Float64 with allowances) or `:verified` (exact rationals) |
+
+`testGlobalOpt`, VSDP and this package are open source; for Barzegar et al.
+we rely on the published method. Our method differs from `testGlobalOpt` in
+formulation and in output. In the power-injection form the network equations
+are quadratic in the voltages and enter ``\mathbf{A}``, whereas in the
+current-voltage form they are affine and can be eliminated exactly, which
+weakens the curvature requirement (Section 3); and where `testGlobalOpt`
+returns pass or fail, our method returns a bound whenever every free
+coordinate is boxed and, for `:verified`, a shift is proved, and
+`:indeterminate` otherwise (Sections 4 and 5).
+Whether the method is new beyond this combination, and how it ranks against
+relaxations, are scientific claims for the multi-graph book.
+
+## 9. How the claims are checked
+
+The tests compare the bounds with values that do not come from the code under
+test. Closed forms cover tiny QCQPs whose optimum and bound are derived by
+hand: the worked example of Section 3 (the test set "Global bound: one line,
+one load, two solutions (tech note)"), the two-variable example with unequal
+radii of Section 4, the wrong local optimum of ``\min x`` subject to
+``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks.
+On random nonconvex models the bound must never exceed the exact objective of
+points feasible by construction, and on the engine test cases it is compared
+with independent nonconvex branch-and-bound bounds from Gurobi. These checks
+form the records `global-bound-closed-form`, `global-bound-gurobi` and
+`global-bound-verified` in [Verification methods & evidence](validation.md).
+
+## 10. Open problems
+
+The method needs a QCQP, so the smooth droop encodings (softplus, quadratic
+spline, swish) are refused as nonlinear rows. The convex-hull encoding is
+linear in the droop and accepted, and since its rows contain the declared
+curves exactly, its bound also bounds the exact piecewise-linear laws
+([Droop curve encodings](relu_softplus_encoding.md)).
+
+Several improvements are within reach:
+
+- keep the larger of the Lagrangian bound and an independently proved
+  objective bound, such as the minimum of an affine objective over the box
+  (Section 4);
+- accept an unboxed decoupled block when ``M \succeq 0`` and ``g`` lies in
+  the range of ``M`` (Section 5);
+- optimize the diagonal shift, which would close gaps like −2.52 against −1
+  in Section 4;
+- accept zero pivots in the verified proof when ``g`` lies in the range of
+  ``M``, which removes the singular-curvature margin (Section 6);
+- re-optimize a few multipliers, as Barzegar et al. do for the SDP dual
+  ([ref. 32](references.md#refs)), trading a small solve for a tighter bound.
+
+Two larger steps remain open. A verified feasible point near the candidate
+would supply the upper bound (Section 7). When the multipliers cannot
+certify, splitting the box makes the same bound a node bound of a spatial
+branch and bound. Given verified node bounds and a verified feasible
+incumbent, the pruning rule itself is standard; the open question is whether
+the bound tightens enough under subdivision. Section 4 symmetrizes each
+interval about the anchor, so a narrow child box far from the original
+candidate keeps a large radius even as its width tends to zero. That points
+to node-specific anchors, updated multipliers, or underestimators that use
+the child's actual intervals.
+
+!!! note "Reading route and scope"
+    For usage, the result fields and the Finding codes, see
+    [Global lower bounds](global_bounds.md); for a worked session on a
+    feeder, see the tutorial
+    [Is the local optimum global?](tutorial_global_bounds.md). Numbered
+    citations refer to the [bibliography](@ref refs). The method is an
+    experimental diagnostic without a PSK identity, so this page asserts no
+    claim tracked in the multi-graph book.
