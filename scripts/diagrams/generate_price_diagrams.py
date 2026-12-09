@@ -132,9 +132,9 @@ def fig_decomposition() -> Svg:
     _box(g, 365, 130, 350, 44, ["power-flow response: dU, dI, d(losses)"])
     rows = [
         ("tariff × extra supply", "energy + loss + demand", INK),
-        ("η_voltage × d|U|", "voltage", INK),
-        ("η_rating × d|I|", "congestion", INK),
-        ("η_device × d(device)", "device", INK),
+        ("−η · dg over voltage-limit rows", "voltage", INK),
+        ("−η · dg over rating rows", "congestion", INK),
+        ("−η · dg − z · dx, device rows and bounds", "device", INK),
     ]
     y = 190
     for left, right, color in rows:

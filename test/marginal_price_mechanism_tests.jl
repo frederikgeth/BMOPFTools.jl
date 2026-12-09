@@ -38,6 +38,11 @@ const _MECH_A2 = cis(-2π / 3)     # phase-b rotation
 # solver setting gives 1e-6 relative on the two-bus closed form in
 # marginal_price_tests.jl; the cases here agree to about 1e-10.
 const MECH_PRICE_RTOL = 1e-6
+# D1 near the loadability limit: the price carries the factor 1/(1 − κ) = 1000,
+# which amplifies the solver's error by the same factor. Measured 1.1e-5 on
+# Julia 1.10 (CI, December 2026) and 1e-9 on Julia 1.12; this is a margin of 9
+# over the worst measured.
+const MECH_NOSE_PRICE_RTOL = 1e-4
 # A price that is zero by construction is compared absolutely, per kWh.
 const MECH_PRICE_ATOL = 1e-7
 # The engine against the independent JuMP model: two solves at tol = 1e-10.
@@ -226,6 +231,22 @@ end
         @test _mech_probe(report, "b2:b-earth").active_price ≈
               _MECH_COST atol=MECH_PRICE_ATOL
 
+        # A balanced increment at this unbalanced point costs the average of
+        # the three port prices; c-n mirrors b-n (Re(1/U_cn) = Re(1/U_bn)).
+        # A positive-sequence model of the same total load spread evenly is
+        # the balanced closed form at p/3, a different number.
+        price_an = _MECH_COST * _MECH_V / (2u - _MECH_V)
+        increment = (price_an + 2 * _MECH_COST * (1 + dloss_bn)) / 3
+        @test (_mech_probe(report, "b2:a-n").active_price +
+               _mech_probe(report, "b2:b-n").active_price +
+               _mech_probe(report, "b2:c-n").active_price) / 3 ≈
+              increment rtol=MECH_PRICE_RTOL
+        u_spread = (_MECH_V + sqrt(_MECH_V^2 - 4r * p / 3)) / 2
+        spread = _MECH_COST * _MECH_V / (2u_spread - _MECH_V)
+        report_spread = _mech_solve(_mech_feeder(; r, rn, p=p / 3, balanced=true))
+        @test _mech_probe(report_spread, "b2:a-n").active_price ≈ spread rtol=MECH_PRICE_RTOL
+        @test increment - spread > 100 * MECH_PRICE_RTOL * spread
+
         # Near the loadability limit the factor 1/(1 − κ) amplifies a small
         # neutral drop: a negative price from the loss part alone. Pick κ on
         # the high-voltage branch, where V = U (1 + κ).
@@ -238,7 +259,7 @@ end
         @test price_bn < 0
         report = _mech_solve(_mech_feeder(; r, rn, p=u * i))
         @test _mech_device(report, :load, "an").voltage ≈ u atol=MECH_VOLTAGE_ATOL_V
-        @test _mech_probe(report, "b2:b-n").active_price ≈ price_bn rtol=MECH_PRICE_RTOL
+        @test _mech_probe(report, "b2:b-n").active_price ≈ price_bn rtol=MECH_NOSE_PRICE_RTOL
     end
 
     @testset "D2: a binding neutral rating makes the light-phase price negative" begin

@@ -1571,9 +1571,9 @@ testsets = [
   "D1: negative marginal loss on the light phase",
   "D2: a binding neutral rating makes the light-phase price negative",
 ]
-observable = "phase-to-neutral prices and voltages under a balanced load (two-bus closed form with the phase resistance only); active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
+observable = "phase-to-neutral prices and voltages under a balanced load (two-bus closed form with the phase resistance only); active price and its loss and energy parts at b-n, a-n and b-earth probe ports; the average of the three port prices (a balanced increment) against its closed form and against the balanced closed form at a third of the load; the b-n price near the loadability limit; the zero b-n price at the closed-form crossover generator cost"
 unit = "currency/kWh"
-threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port and on the zero price at the crossover (MECH_PRICE_ATOL); 1e-6 V absolute on the balanced voltages (MECH_VOLTAGE_ATOL_V)"
+threshold = "1e-6 relative (MECH_PRICE_RTOL); 1e-4 relative on the b-n price near the loadability limit (MECH_NOSE_PRICE_RTOL); 1e-7 absolute on the tariff of the b-earth port and on the zero price at the crossover (MECH_PRICE_ATOL); 1e-6 V absolute on the balanced voltages (MECH_VOLTAGE_ATOL_V)"
 
 [[row.evidence.check]]
 test = "test/marginal_price_mechanism_tests.jl"

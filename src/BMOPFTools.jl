@@ -3101,8 +3101,12 @@ times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
 the change in what the loads and the standalone shunts draw) only when that
 split can be justified: the solved objective is the generation cost itself,
 every voltage-source coil has the same tariff in physical units, and the
-inventory closes, meaning that at every node the objective part equals the
-tariff plus the loss and demand shares. It does not close when a priced power
+inventory closes, meaning that at every checked node the objective part
+equals the tariff plus the loss and demand shares. Terminals whose voltage to
+earth is below 10 % of the largest at their bus are not checked, so a
+consumption missing from the inventory at such a terminal can be reported as
+`:energy` on a port that uses it; the total price is unaffected. It does not
+close when a priced power
 moves under the holds, such as the cost of a converter that controls its DC
 voltage. Otherwise the objective part is given whole as `:objective`.
 `decomposition["energy_split"]` says which. `:loss` and `:demand` can cancel.

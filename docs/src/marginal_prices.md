@@ -190,8 +190,12 @@ justified, and otherwise the three are given together as `:objective`:
 
 - the solved objective must be the generation cost itself;
 - the voltage sources must share one tariff in physical units;
-- the inventory must close: at every node the objective part must equal the
-  tariff plus the loss and demand shares.
+- the inventory must close: at every checked node the objective part must
+  equal the tariff plus the loss and demand shares. Terminals whose voltage
+  to earth is below 10 % of the largest at their bus are not checked. Such a
+  terminal can still belong to an assessed port, and a consumption missing
+  from the inventory there is then reported as `:energy`. The total price is
+  unaffected.
 
 The third condition fails when a priced power moves under the holds. A
 converter with a cost on its active power that controls its DC voltage is the

@@ -63,11 +63,18 @@ active set, or re-solve on both sides, before reading it as one.
 
 The OPF writes Kirchhoff's current law in current, so its dual ``\mu_k`` at
 terminal ``k`` is a price of current, in currency per hour per ampere (the
-unit of `node_duals` in the report). Drawing ``dP + j\,dQ`` across the port
-from ``x`` to ``y`` at the solved port voltage ``U_x - U_y`` (in volts) takes
-the current ``\left(dS / (U_x - U_y)\right)^*`` out of ``x`` and back into
-``y``. Collecting the factors of ``dP`` and ``dQ`` gives the price in currency
-per kWh and per kvarh:
+unit of `node_duals` in the report). Drawing ``dP + j\,dQ`` (kW, kvar) across
+the port from ``x`` to ``y`` at the solved port voltage ``U_x - U_y`` (in
+volts) takes the current
+
+```math
+dI = 1000\,\frac{\text{W}}{\text{kW}} \times
+\left(\frac{dP + j\,dQ}{U_x - U_y}\right)^{*} \quad \text{(amperes)}
+```
+
+out of ``x`` and back into ``y``. The optimal cost changes by
+``\mathrm{Re}\left((\mu_x - \mu_y)^* \, dI\right)``. Collecting the factors of
+``dP`` and ``dQ`` gives the price in currency per kWh and per kvarh:
 
 ```math
 \pi_P + j\,\pi_Q = 1000\,\frac{\text{W}}{\text{kW}} \times
@@ -95,9 +102,15 @@ reproduces the published price of real power at all 14 load buses to the last
 printed digit, with and without a binding line limit. The same network built
 as three mutually coupled phases, with the same positive-sequence impedance
 and balanced loads, gives that price on every phase-to-neutral port
-(`test/marginal_price_oracle_tests.jl`). When the withdrawal is balanced, the
-multiconductor model and its single-phase equivalent ask the same question and
-give the same answer.
+(`test/marginal_price_oracle_tests.jl`). For a symmetric network at a balanced
+operating point, the multiconductor model and its single-phase equivalent ask
+the same question and give the same answer.
+
+A balanced *increment* at an unbalanced operating point is a different
+matter. One more kilowatt split equally across the three phase-to-neutral
+ports costs ``(\pi_a + \pi_b + \pi_c)/3``, the average of the three port
+prices, and that average need not equal the price of a positive-sequence
+model of the same total load (see the end of D1).
 
 The feeder used below shows the same thing. It has an ideal 230 V three-phase
 source with an earthed neutral, one four-conductor line (0.1 Ω per phase and
@@ -223,6 +236,25 @@ small neutral drop. With ``r = 0.1`` Ω, ``r_n = 0.001`` Ω and
 ``\kappa = 0.999`` on the high-voltage branch, the neutral rises by only
 1.14 V, yet the b-n price is −1.19 per kWh at the 0.30 tariff.
 
+Back at the 10 kW operating point, a balanced increment of one kilowatt,
+split equally across a-n, b-n and c-n, costs the average of the three port
+prices. A positive-sequence model spreads the same 10 kW evenly over the
+three phases and prices that balanced point instead:
+
+```@example dlmp
+d1 = Dict(p.component_id => p.active_price
+          for p in prices(feeder()).port_prices if p.component_type == :probe)
+increment = (d1["b2:a-n"] + d1["b2:b-n"] + d1["b2:c-n"]) / 3
+spread = Dict(p.component_id => p.active_price for p in
+    prices(feeder(; p=10_000.0 / 3, balanced=true)).port_prices
+    if p.component_type == :probe)
+(balanced_increment=round(increment; digits=6),
+ positive_sequence=round(spread["b2:a-n"]; digits=6))
+```
+
+The difference is small here, and it is exact: the two numbers answer
+different questions.
+
 ### D2: a shared, rated conductor
 
 Some low-voltage cables have a neutral of reduced cross-section. Give the
@@ -282,6 +314,12 @@ nothing # hide
   reverse flow. Load on phase c pulls phase b's voltage down through the
   mutual reactance and lets more free PV in.
 
+The voltage changes in these sentences are the **held-dispatch** response,
+the one the decomposition uses: the PV output is held while the withdrawal
+grows. When the OPF re-optimizes and the limit stays binding, the PV is
+redispatched and phase b stays at 245 V. The voltage part values the
+held-dispatch voltage change at the limit's multiplier.
+
 Two ports at one bus have opposite sensitivities to the same binding voltage
 limit. A single-phase model can also see extra load raise a voltage: on a
 lossless two-bus feeder at zero reactive power, the receiving voltage depends
@@ -321,9 +359,21 @@ minimization,
 ```
 
 with ``h`` the equality rows (KCL among them), ``g`` the inequality rows with
-multipliers ``\eta``, and ``z`` the bound multipliers. The right-hand side
-that the equality multipliers ``\lambda`` balance is a sum of sources: the
-objective gradient, and one term ``r_g`` per group of active limits.
+multipliers ``\eta``, and ``z`` the bound multipliers. The equality
+multipliers balance ``J_h^\top \lambda = \nabla f + \sum_g r_g``, a sum of
+sources: the objective gradient, and one signed term per group ``g`` of active
+limits,
+
+```math
+r_g = -J_g^\top \eta_g - z_g ,
+```
+
+with ``\eta_g`` and ``z_g`` the row and bound multipliers of that group.
+The rows are written as the model writes them. An upper voltage limit, for
+example, is the row ``|U|^2 \le U_{\max}^2``, so its raw multiplier
+``\eta`` contributes ``-2\eta |U|\, d|U|`` along a response ``dx``, not
+``\eta\, d|U|``. Reproducing a voltage part from a solver dual needs that
+factor.
 
 To attribute those sources, remove the fixed variables and stack the equality
 Jacobian with the gradients of the held quantities (generator and IBR powers,
@@ -358,12 +408,19 @@ Three consequences:
 - **The total does not need the decomposition.** The price comes from the
   duals directly. If ``A`` is singular, the decomposition is reported
   `indeterminate` and the price is still available.
-- **The tariff split needs two conditions.** The objective part is split into
-  energy, loss and demand only when every voltage source has a common tariff
-  and the inventory closes, meaning that at every node the objective part
-  equals the tariff plus the loss and demand shares. Otherwise it is reported
-  whole as `:objective`. [Decomposing a price](marginal_prices.md#Decomposing-a-price)
-  lists the held quantities and the parts.
+- **The tariff split needs three conditions.** The objective part is split
+  into energy, loss and demand only when the solved objective is the
+  generation cost itself, every voltage source has a common tariff in
+  physical units, and the inventory closes. Closing means that at each
+  checked node the objective part equals the tariff plus the loss and demand
+  shares. Otherwise the part is reported whole as `:objective`. The check
+  skips terminals whose voltage to earth is below 10 % of the largest at
+  their bus. Such a terminal can still enter an assessed port, a 220 V port
+  between a 230 V and a 10 V terminal for example. A consumption missing from
+  the inventory there then ends up in `:energy` while the split is reported
+  as made. The total price is unaffected.
+  [Decomposing a price](marginal_prices.md#Decomposing-a-price) lists the
+  held quantities and the parts.
 
 ## Where mutual impedance and the neutral enter
 
