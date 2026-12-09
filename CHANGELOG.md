@@ -4,6 +4,16 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Marginal prices: the settlement now reports whether it is complete.
+  A device port below the `min_port_voltage` cutoff has no price, and its
+  payment or revenue used to be dropped silently, which could show a negative
+  `surplus` in an `:assessed` report. `settlement["status"]` is `"complete"`
+  or `"incomplete"`, `settlement["omitted_ports"]` lists the device ports with
+  power and no price, and `W.PRICE.SETTLEMENT_INCOMPLETE` is raised (new
+  keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
+  a `Dict{String,Any}`. The documentation states that `:assessed` means the
+  implemented checks passed, not that a price is a two-sided derivative.
+
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
