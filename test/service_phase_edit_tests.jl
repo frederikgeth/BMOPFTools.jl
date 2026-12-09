@@ -277,4 +277,29 @@ end
         @test_throws ArgumentError apply_scenario(eq, ServicePhaseEdit(phase_by_line=Dict("l4" => "1"),
                                                                       operation=:collapse))
     end
+
+    @testset "review 3: parallel supply paths; composition with augment_case" begin
+        # A single-phase transformer in parallel with the service line: two supply paths.
+        tx = _sp_net()
+        tx["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}("tp" => Dict{String,Any}(
+            "bus_from" => "p", "bus_to" => "c2", "terminal_map_from" => ["1", "n"],
+            "terminal_map_to" => ["1", "n"])))
+        err = try apply_scenario(tx, ServicePhaseEdit(phase_by_line=Dict("l2" => "2"), operation=:rephase)); nothing
+        catch ex; ex end
+        @test err isa ArgumentError && occursin("not_leaf_service", err.msg)
+        # A parallel line: also two supply paths.
+        pl = _sp_net(); pl["line"]["l2b"] = deepcopy(pl["line"]["l2"])
+        @test_throws ArgumentError apply_scenario(pl, ServicePhaseEdit(phase_by_line=Dict("l2" => "2"),
+                                                                      operation=:rephase))
+        # augment_case with angle-difference bounds, then a collapse: the
+        # surviving phase keeps its nominal angle; pair angle bounds go.
+        aug, _ = augment_case(_sp_net(); recipe=AugmentationRecipe(apply_va_diff_bounds=true))
+        @test length(aug["bus"]["c3"]["va_nom"]) == 3 && haskey(aug["bus"]["c3"], "va_diff_min")
+        out, _ = apply_scenario(aug, ServicePhaseEdit(phase_by_line=Dict("l3" => "2"), operation=:collapse))
+        b = out["bus"]["c3"]
+        @test b["va_nom"] == [aug["bus"]["c3"]["va_nom"][2]]
+        @test !haskey(b, "va_diff_min") && !haskey(b, "va_diff_max")
+        @test all(k -> !(get(b, k, nothing) isa AbstractVector) || length(b[k]) == 1,
+                  ("v_min", "v_max", "vpn_min", "vpn_max", "va_nom"))
+    end
 end

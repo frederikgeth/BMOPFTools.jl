@@ -38,8 +38,9 @@ Operations
   the neutral, with the principal 2 × 2 submatrix of its impedance, shunt
   admittance and ratings, in a cloned linecode (the original is never
   changed, whoever else uses it). The leaf bus keeps the two remaining terminals; per-phase
-  voltage bounds keep the retained phase's entry, phase-pair and sequence
-  bounds are removed. A WYE load becomes one sub-load carrying the sum of its
+  voltage bounds and nominal angle (`va_nom`) keep the retained phase's entry;
+  phase-pair bounds (`vpp_*`), angle-difference bounds (`va_diff_*`) and
+  sequence bounds are removed. A WYE load becomes one sub-load carrying the sum of its
   phase powers (its law and `v_nom` must be the same on every phase), and
   single-phase loads on removed phases move to the retained phase. All
   changes are recorded.
@@ -140,7 +141,7 @@ function _service_shape(net, lid, line, roles, adj, source_buses)
     line isa AbstractDict || return (nothing, "not_leaf_service")
     f = get(line, "bus_from", nothing); t = get(line, "bus_to", nothing)
     (f isa AbstractString && t isa AbstractString) || return (nothing, "not_leaf_service")
-    deg(b) = length(get(adj, b, String[]))     # parallel branches count twice
+    deg(b) = length(get(adj, b, String[]))     # incident branches, parallel ones included
     leaf, parent, side_l, side_p = if deg(t) == 1 && !(t in source_buses)
         (t, f, "terminal_map_to", "terminal_map_from")
     elseif deg(f) == 1 && !(f in source_buses)
@@ -183,18 +184,11 @@ function _plan_edit(net, e::ServicePhaseEdit, plan::_ScenarioPlan)
     end
     roles = _index_roles(net)
     roles === nothing && throw(ArgumentError("terminal roles of the case are unresolved"))
-    adj = Dict{String,Vector{String}}()
-    for kind in ("line", "switch"), (_, c) in get(net, kind, Dict())
-        c isa AbstractDict || continue
-        kind == "switch" && get(c, "open_switch", false) === true && continue
-        a = get(c, "bus_from", nothing); b = get(c, "bus_to", nothing)
-        (a isa AbstractString && b isa AbstractString) || continue
-        push!(get!(adj, a, String[]), b); push!(get!(adj, b, String[]), a)
-    end
-    tadj = _grounding_adjacency(net)        # adds transformer links
-    for (b, nbs) in tadj, nb in nbs
-        nb in get(adj, b, String[]) || push!(get!(adj, b, String[]), nb)
-    end
+    # One entry per incident branch (line, closed switch, transformer), so a
+    # leaf has exactly one supply path: a parallel line or transformer to the
+    # same parent counts as a second branch.
+    tadj = _grounding_adjacency(net)
+    adj = tadj
     source_buses = Set(String(vs["bus"]) for vs in values(get(net, "voltage_source", Dict()))
                        if vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString)
     order = _grounding_bfs(net, tadj)
@@ -486,14 +480,17 @@ function _service_collapse(net, lid, line, sh, ph, roles, clones, note)
     push!(E, TransformEntry(:bus, leaf, "terminal_names", copy(names), new_names,
         "scenario_service_collapse", :synthetic, note))
     kept_pos = findfirst(==(lφ), leaf_phases)
-    for k in ("v_min", "v_max", "vpn_min", "vpn_max")
+    # Per-phase fields keep the surviving phase's entry (bounds, and the
+    # nominal angle va_nom written by augment_case); phase-pair and sequence
+    # fields have no meaning with one phase.
+    for k in ("v_min", "v_max", "vpn_min", "vpn_max", "va_nom")
         v = get(bus, k, nothing)
         v isa AbstractVector && length(v) == length(leaf_phases) || continue
         push!(W, _FieldWrite(["bus", leaf, k], [v[kept_pos]]))
         push!(E, TransformEntry(:bus, leaf, k, deepcopy(v), [v[kept_pos]],
-            "scenario_service_collapse", :synthetic, "$note; kept phase's bound"))
+            "scenario_service_collapse", :synthetic, "$note; kept phase's entry"))
     end
-    for k in ("vpp_min", "vpp_max", _SEQUENCE_BOUND_FIELDS...)
+    for k in ("vpp_min", "vpp_max", "va_diff_min", "va_diff_max", _SEQUENCE_BOUND_FIELDS...)
         haskey(bus, k) || continue
         push!(W, _FieldWrite(["bus", leaf, k], _DELETE_FIELD))
         push!(E, TransformEntry(:bus, leaf, k, deepcopy(bus[k]), nothing,
