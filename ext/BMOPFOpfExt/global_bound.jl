@@ -33,7 +33,9 @@
 #    coefficients; nearly-PSD forms are refused, see the false-box regression
 #    in the tests);
 # 3. interval propagation over affine rows and the linear-form bounds of 2,
-#    with outward widening for floating-point rounding.
+#    with outward widening for floating-point rounding;
+# 4. the coil-current and magnitude-definition implications (sections below),
+#    evaluated in rational arithmetic and rounded up once.
 #
 # The rounding widening in 3 is an allowance (a γₙ-style bound),
 # not an outward-rounded enclosure: see the issue's verified-arithmetic backlog.
@@ -778,9 +780,10 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
 
     sweeps = 0
     coils = Dict{Symbol,Int}()
-    # Propagation, then coil-current implications (which need voltage boxes),
-    # then propagation again; a second coil pass picks up boxes the first
-    # propagation produced.
+    magnitudes = Dict{Symbol,Int}()
+    # Propagation, then the coil-current and magnitude-definition
+    # implications (which need voltage boxes), then propagation again; a second
+    # pass of both picks up boxes the first propagation produced.
     for round in 1:3
         changed = true
         while changed && sweeps < max_sweeps
@@ -793,10 +796,14 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
         end
         round == 3 && break
         coil_changed = _coil_current_boxes!(lo, hi, los, his, snap, coils; exact=exact)
-        coil_changed || break
+        magnitude_changed = _magnitude_boxes!(lo, hi, los, his, snap, magnitudes)
+        (coil_changed || magnitude_changed) || break
     end
     for (k, v) in coils
         sos[Symbol("coil_", k)] = v
+    end
+    for (k, v) in magnitudes
+        sos[Symbol("magnitude_", k)] = v
     end
     return _QcqpBox(lo, hi, los, his, BitVector(explicit), forms, sos, sweeps)
 end
@@ -978,6 +985,131 @@ function _coil_current_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats;
             changed |= _tighten!(lo, hi, los, his, c2, -radius, radius, src)
             bump!(:proved)
             done = true
+        end
+    end
+    return changed
+end
+
+# ── Magnitude-definition implication ───────────────────────────────────────
+#
+# A monitored voltage magnitude is an auxiliary variable u defined by one
+# equality row c·u² + G(x) + k = b, in which u occurs in no other monomial and
+# the row has no live linear part (the engine's `u² == dvr² + dvi²`). Then
+#     u² = (b − k)/c + H(x)/|c|,   H = −sign(c)·G,
+# so every feasible point has u² ≤ (b − k)/c + (max H)/|c|. The maximum of H
+# comes from a `<=` row whose stored live form is exactly κ·H (κ > 0, exact
+# rational comparison; the bus magnitude caps vpn_max, v_max), or, when H is
+# proved a nonnegative sum of squares Σ d_k (L_kᵀx)², from the boxes of the
+# forms L_k. Hence |u| ≤ √(…), rounded up exactly. Variables boxed to [0, 0]
+# (grounded terminals) are dropped from every form before the comparison.
+# Everything is evaluated in rational arithmetic, so the same rule serves the
+# estimate and the verified box.
+
+function _live_quadratic_form(p::_QcqpPoly, zeroed)
+    Rq = Rational{BigInt}
+    live = Dict{Tuple{Int,Int},Rq}()
+    I, J, V = SparseArrays.findnz(p.Q)
+    for (i, j, v) in zip(I, J, V)
+        (zeroed(i) || zeroed(j)) && continue
+        s = get(live, (i, j), Rq(0)) + Rq(v)
+        iszero(s) ? delete!(live, (i, j)) : (live[(i, j)] = s)
+    end
+    return live
+end
+
+_form_variables(form) =
+    sort!(unique!(vcat([k[1] for k in keys(form)], [k[2] for k in keys(form)])))
+
+function _magnitude_boxes!(lo, hi, los, his, snap::_QcqpSnapshot, stats)
+    Rq = Rational{BigInt}
+    zeroed(j) = lo[j] == 0.0 && hi[j] == 0.0
+    bump!(k) = (stats[k] = get(stats, k, 0) + 1)
+    live_linear(p) = any(j -> !zeroed(j), SparseArrays.nonzeroinds(p.a))
+
+    # Cheap screen before any rational arithmetic: a defining row needs an
+    # unboxed variable that occurs only as a square (bilinear rows have none).
+    function screened(r)
+        (r.kind == :quadratic && r.lo == r.hi && isfinite(r.lo)) || return false
+        live_linear(r.poly) && return false
+        I, J, _ = SparseArrays.findnz(r.poly.Q)
+        return any(k -> I[k] == J[k] && !(isfinite(lo[I[k]]) && isfinite(hi[I[k]])) &&
+                        !any(m -> I[m] != J[m] && (I[m] == I[k] || J[m] == I[k]), eachindex(I)),
+                   eachindex(I))
+    end
+    candidates = filter(screened, snap.rows)
+    isempty(candidates) && return false
+
+    # Upper-bounded quadratic rows without a live linear part, by variable set.
+    caps = Dict{Vector{Int},Vector{Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}}}()
+    for r in snap.rows
+        (r.kind == :quadratic && isfinite(r.hi) && !live_linear(r.poly)) || continue
+        live = _live_quadratic_form(r.poly, zeroed)
+        isempty(live) && continue
+        push!(get!(caps, _form_variables(live),
+                   Tuple{Dict{Tuple{Int,Int},Rq},Rq,String}[]),
+              (live, Rq(r.hi) - Rq(r.poly.constant), r.id))
+    end
+
+    changed = false
+    for r in candidates
+        form = _live_quadratic_form(r.poly, zeroed)
+        crossed = Set{Int}()
+        for (i, j) in keys(form)
+            i == j || (push!(crossed, i); push!(crossed, j))
+        end
+        for ((i, j), c) in form
+            (i == j && !(i in crossed)) || continue
+            u = i
+            (isfinite(lo[u]) && isfinite(hi[u])) && continue
+            σ = sign(c)
+            H = Dict(k => -σ * v for (k, v) in form if k != (u, u))
+            rhs0 = (Rq(r.lo) - Rq(r.poly.constant)) / c
+            Hmax = isempty(H) ? Rq(0) : nothing
+            source = isempty(H) ? r.id : ""
+            if !isempty(H)
+                vars = _form_variables(H)
+                for (live, rhs, rid) in get(caps, vars, ())
+                    keys(live) == keys(H) || continue
+                    k0 = first(keys(H))
+                    κ = live[k0] / H[k0]
+                    (κ > 0 && all(k -> live[k] == κ * H[k], keys(H))) || continue
+                    cand = rhs / κ
+                    if Hmax === nothing || cand < Hmax
+                        Hmax, source = cand, rid
+                    end
+                end
+                if length(vars) <= 12
+                    q = _QTriplets([k[1] for k in keys(H)], [k[2] for k in keys(H)],
+                                   Float64[_float_down(v) for v in values(H)], length(lo))
+                    # H's entries are negated stored coefficients: exact Float64.
+                    ds, Ls = all(_exactly_float, values(H)) ? _exact_sos(q, vars) :
+                             (nothing, :inexact_form)
+                    if ds !== nothing && all(j -> isfinite(lo[j]) && isfinite(hi[j]), vars)
+                        cand = Rq(0)
+                        for (d, L) in zip(ds, Ls)
+                            l = Rq(0); h = Rq(0)
+                            for (x, j) in enumerate(vars)
+                                a = L[x]
+                                iszero(a) && continue
+                                u1, u2 = a * Rq(lo[j]), a * Rq(hi[j])
+                                l += min(u1, u2); h += max(u1, u2)
+                            end
+                            cand += d * max(l^2, h^2)
+                        end
+                        if Hmax === nothing || cand < Hmax
+                            Hmax, source = cand, "box"
+                        end
+                    end
+                end
+            end
+            Hmax === nothing && (bump!(:unbounded); continue)
+            M = rhs0 + Hmax / abs(c)
+            M < 0 && (bump!(:empty_row); continue)
+            t = _sqrt_up(M)
+            isfinite(t) || (bump!(:out_of_range); continue)
+            changed |= _tighten!(lo, hi, los, his, u, -t, t,
+                                 string("magnitude(", r.id, ";", source, ")"))
+            bump!(:proved)
         end
     end
     return changed

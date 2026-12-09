@@ -180,7 +180,7 @@ end
 """
     BMOPFTools.solve_opf(net; optimizer=_default_optimizer(), t_index=1,
         per_unit=true, s_base=1e6, scaling_policy=nothing,
-        volt_var_watt_eps=2e-3, softplus=:user_defined,
+        volt_var_watt_eps=2e-3, softplus=:user_defined, droop_encoding=:softplus,
         build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
         model_hook!=nothing, solution_hook!=nothing,
         marginal_prices=false) -> Dict
@@ -202,8 +202,10 @@ migration records.
   builds the model in per-unit on `s_base` with one voltage base per galvanic
   zone; `per_unit=false` builds it in SI. An explicit `scaling_policy`
   (`OpfScaling`) takes precedence over both.
-- `volt_var_watt_eps`, `softplus` — relative smoothing width and implementation
-  (`:user_defined`, `:builtin`, `:swish`) of Volt-var/Volt-watt and DC droop curves.
+- `volt_var_watt_eps`, `droop_encoding`, `softplus` — relative smoothing width,
+  surrogate (`:softplus`, `:quadratic_spline`, `:swish`) and implementation
+  (`:user_defined`, `:builtin`) of Volt-var/Volt-watt and DC droop curves; see
+  [`build_opf_model`](@ref).
 - `build_spec` — custom device builders and coefficient providers.
 - `verbose`, `solver_options` — solver log and raw solver attributes
   (`name => value` pairs, applied last).
@@ -247,6 +249,7 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                    BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                                volt_var_watt_eps::Float64=2e-3,
                                softplus::Symbol=:user_defined,
+                               droop_encoding::Symbol=:softplus,
                                build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                verbose::Bool=false,
                                solver_options=(),
@@ -259,7 +262,7 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,
-                     softplus=softplus,
+                     softplus=softplus, droop_encoding=droop_encoding,
                      verbose, solver_options, model_hook!, solution_hook!)
 end
 

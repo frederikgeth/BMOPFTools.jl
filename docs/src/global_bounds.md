@@ -163,7 +163,16 @@ only from what the stored model implies:
    ``P^2 + Q^2 = |V|^2 |I|^2`` coefficient for coefficient, bounded ``P`` and
    ``Q`` together with a voltage floor (a matching `>=` row, or fixed source
    voltages) bound the coil current by ``S_{\max}/|V|_{\min}``;
-4. interval propagation through the affine rows
+4. magnitude definitions. A monitored voltage magnitude is an auxiliary
+   variable ``u`` defined by one equality ``u^2 = (V_a - V_b)^2`` written out
+   in its real and imaginary parts, as for the IBR droop inputs. When a
+   ``\le`` row caps the same stored quadratic form (a ``v_{\max}`` or
+   ``v_{pn,\max}`` cap, compared coefficient for coefficient once grounded
+   terminals are dropped), or when the form is proved a sum of squares of
+   linear forms whose boxes are known, ``|u|`` is bounded by the square root of
+   that maximum, rounded up exactly. Without such a cap, an IBR's magnitude
+   variables stay unboxed and the bound is `:indeterminate`;
+5. interval propagation through the affine rows
    ([ref. 44](references.md#refs)).
 
 A variable that occurs in a single affine equality and nowhere else, such as
@@ -267,10 +276,16 @@ affine or quadratic objective, affine and quadratic rows, variable bounds and
 fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
 type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop, integer variables, parameters, maximization, and any backend
+Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline` or `:swish`),
+integer variables, parameters, maximization, and any backend
 model attribute other than the objective and its sense (an MOI `NLPBlock` set
 directly on the backend adds nonlinear rows or a nonlinear objective that
-JuMP's constraint lists do not show).
+JuMP's constraint lists do not show). The convex-hull droop encoding
+(`droop_encoding = :convex_hull`) is linear in the droop and is accepted. Its
+rows are built exactly and rounded outward, so they contain every declared
+curve over its voltage window for the stored coefficients; its bound is
+therefore also a lower bound for the exact piecewise-linear laws (see
+[Droop curve encodings](relu_softplus_encoding.md)).
 
 The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a
 sparse LU with comparison-matrix error bounds beyond it. `max_basic_size` and

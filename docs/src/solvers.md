@@ -461,7 +461,10 @@ encoding described next.
     [ReLU/softplus encoding](relu_softplus_encoding.md) for the error analysis.
 
     Cases with no control profile are unaffected: `softplus` only matters once
-    a curve is actually smoothed.
+    a curve is actually smoothed. `droop_encoding = :convex_hull` emits no
+    nonlinear operator at all (linear rows in the monitored voltage), so it
+    runs on Gurobi as a nonconvex QCQP without the logistic opcode; it relaxes
+    the laws rather than enforcing them.
 
 The engine's quadratic OPF constraints are generally nonconvex. Set Gurobi's
 `NonConvex` parameter explicitly:

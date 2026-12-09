@@ -15,7 +15,7 @@
 
 """
     BMOPFTools.solve_feasibility_opf(net; optimizer, t_index,
-        softplus=:user_defined, build_spec=OpfBuildSpec(),
+        softplus=:user_defined, droop_encoding=:softplus, build_spec=OpfBuildSpec(),
         v_floor_pu=nothing) -> Dict
 
 Feasibility-relaxed four-wire IVR-EN OPF. Adds an elastic slack current
@@ -68,12 +68,15 @@ slack norm in A² (plus the documented transformer tie-break); use the SI-valued
 to [`BMOPFTools.diagnose_infeasibility`](@ref) for a ranked breakdown.
 `build_spec` follows the same ownership contract as `solve_opf`; custom terminal
 injections participate in the KCL equation relaxed by the elastic current.
-For cases with Volt-var/Volt-watt profiles, `softplus=:user_defined` uses the
-stable registered nonlinear operator. Pass `softplus=:builtin` explicitly for
-current DiffOpt nonlinear wrappers; the built-in expression has a narrower
-overflow-safe range. Pass `softplus=:swish` for a native `logistic`-based
-encoding on backends that support that primitive; Swish is solver-specific and
-does not preserve softplus's monotonicity or convexity.
+For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`;
+see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
+registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
+DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
+overflow-safe range. `softplus=:swish` is the legacy spelling of
+`droop_encoding=:swish`, a native `logistic`-based encoding on backends that
+support that primitive; Swish is solver-specific and does not preserve
+softplus's monotonicity or convexity.
 """
 function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                            optimizer=_default_optimizer(),
@@ -84,6 +87,7 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                                BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                                            volt_var_watt_eps::Float64=2e-3,
                                            softplus::Symbol=:user_defined,
+                                           droop_encoding::Symbol=:softplus,
                                            build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                            verbose::Bool=false,
                                            solver_options=(),
@@ -97,7 +101,8 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      relu_eps=volt_var_watt_eps,
-                     softplus=softplus, build_spec=build_spec,
+                     softplus=softplus, droop_encoding=droop_encoding,
+                     build_spec=build_spec,
                      problem=:feasibility_opf,
                      configure! = _configure_feasibility!,
                      build! = ctx -> build_feasibility!(ctx, slack;
