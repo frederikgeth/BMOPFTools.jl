@@ -34,18 +34,54 @@ function _spatial_route_length(route)
     (status="passed", reason="valid_wgs84_polyline", length=distance)
 end
 
-function _spatial_length_comparison(a, b; lower_bound=false, unavailable="indeterminate")
+# The `[spatial]` keys that set the W.GEO.* rules, merged over the packaged
+# defaults. Returns `(thresholds, invalid)`: `invalid` names every key whose
+# value is not a finite non-negative number (or, for a count, an integer >= 1).
+const _SPATIAL_THRESHOLD_FLOATS = ("length_tolerance_floor_m", "length_tolerance_fraction",
+    "chord_excess_factor", "chord_excess_margin_m", "route_gap_floor_m", "route_gap_chord_fraction",
+    "length_scale_min_chord_m", "length_scale_tolerance", "length_scale_bulk_tolerance",
+    "length_scale_min_agreeing_fraction", "outlier_min_distance_m", "outlier_p90_factor")
+const _SPATIAL_THRESHOLD_COUNTS = ("length_scale_min_lines", "outlier_min_buses")
+
+function _spatial_thresholds(config)
+    options = _config_section(config, "spatial")
+    invalid = String[]
+    vals = Pair{Symbol,Any}[]
+    for key in _SPATIAL_THRESHOLD_FLOATS
+        v = options[key]
+        ok = v isa Real && !(v isa Bool) && isfinite(v) && v >= 0
+        ok ? push!(vals, Symbol(key) => Float64(v)) : push!(invalid, "spatial.$key")
+    end
+    for key in _SPATIAL_THRESHOLD_COUNTS
+        v = options[key]
+        ok = v isa Integer && !(v isa Bool) && v >= 1
+        ok ? push!(vals, Symbol(key) => Int(v)) : push!(invalid, "spatial.$key")
+    end
+    ((; vals...), invalid)
+end
+
+const _SPATIAL_DEFAULT_THRESHOLDS = first(_spatial_thresholds(_PACKAGED_DEFAULTS))
+
+# "5" for 5.0, so rule strings read the same as the documented defaults.
+_spatial_number(x::Real) = isinteger(x) ? string(Int(x)) : string(x)
+_spatial_percent(x::Real) = _spatial_number(round(100 * x, sigdigits=6))
+
+function _spatial_length_comparison(a, b; lower_bound=false, unavailable="indeterminate",
+                                    thresholds=_SPATIAL_DEFAULT_THRESHOLDS)
     if a === nothing || b === nothing
         return Dict{String,Any}("status" => unavailable, "tolerance_m" => nothing,
                                "difference_m" => nothing)
     end
-    tolerance = max(5.0, 0.1 * b)
+    tolerance = _spatial_length_tolerance(b, thresholds)
     failed = lower_bound ? a + tolerance < b : abs(a - b) > tolerance
     Dict{String,Any}("status" => failed ? "failed" : "passed",
         "tolerance_m" => tolerance, "difference_m" => a - b)
 end
 
-function _spatial_line_context(id, line, chord, metric_status)
+_spatial_length_tolerance(reference, th) =
+    max(th.length_tolerance_floor_m, th.length_tolerance_fraction * reference)
+
+function _spatial_line_context(id, line, chord, metric_status, th=_SPATIAL_DEFAULT_THRESHOLDS)
     meta = get(line, "meta", nothing)
     meta = meta isa AbstractDict ? meta : Dict()
     declared = _spatial_length(get(line, "length", nothing))
@@ -61,14 +97,15 @@ function _spatial_line_context(id, line, chord, metric_status)
     geometry = haskey(meta, "route_geometry") && route === nothing ?
         (status="indeterminate", reason="invalid_route_object", length=nothing) : _spatial_route_length(route)
     stored_route = route === nothing ? nothing : _spatial_length(get(route, "length_m", nothing))
-    chord_check = _spatial_length_comparison(comparison, chord; lower_bound=true, unavailable=metric_status)
+    chord_check = _spatial_length_comparison(comparison, chord; lower_bound=true, unavailable=metric_status,
+        thresholds=th)
     chord_check["basis"] = basis
     route_check = _spatial_length_comparison(stored_route, geometry.length;
-        unavailable=geometry.status == "inapplicable" ? "inapplicable" : "indeterminate")
+        unavailable=geometry.status == "inapplicable" ? "inapplicable" : "indeterminate", thresholds=th)
     physical_route_check = _spatial_length_comparison(comparison, geometry.length;
-        unavailable=geometry.status == "inapplicable" ? "inapplicable" : "indeterminate")
+        unavailable=geometry.status == "inapplicable" ? "inapplicable" : "indeterminate", thresholds=th)
     declared_physical_check = _spatial_length_comparison(declared, physical;
-        unavailable=haskey(meta, "physical_length_m") ? "indeterminate" : "inapplicable")
+        unavailable=haskey(meta, "physical_length_m") ? "indeterminate" : "inapplicable", thresholds=th)
     tags = String[]
     for (tag, check) in (("shorter_than_chord", chord_check),
                          ("stored_route_length_mismatch", route_check),
@@ -78,7 +115,8 @@ function _spatial_line_context(id, line, chord, metric_status)
     end
     # Far above the chord with no route of matching length to account for it:
     # sag and street routing lengthen a line, but not several times over.
-    excess_threshold = chord === nothing ? nothing : max(5 * chord, chord + 100.0)
+    excess_threshold = chord === nothing ? nothing :
+        max(th.chord_excess_factor * chord, chord + th.chord_excess_margin_m)
     route_explains = geometry.length !== nothing && physical_route_check["status"] == "passed"
     far_longer = comparison !== nothing && excess_threshold !== nothing &&
         comparison > excess_threshold && !route_explains
@@ -105,7 +143,7 @@ function _spatial_line_context(id, line, chord, metric_status)
         "source_references" => Dict(k => meta[k] for k in ("raw_key", "raw_layer", "source_entity_id") if haskey(meta, k)))
 end
 
-function _spatial_length_summary(rows)
+function _spatial_length_summary(rows, th=_SPATIAL_DEFAULT_THRESHOLDS)
     status_counts = Dict{String,Any}()
     for key in ("chord_check", "route_length_check", "physical_route_check", "declared_physical_check")
         counts = Dict(status => 0 for status in ("passed", "failed", "indeterminate", "inapplicable"))
@@ -130,7 +168,8 @@ function _spatial_length_summary(rows)
     end
     Dict{String,Any}("n_lines" => length(rows), "comparison_status_counts" => status_counts,
         "context_counts" => counts, "witnesses" => witnesses, "witnesses_per_context_limit" => 5,
-        "tolerance" => "max(5 m, 10% of reference distance)",
+        "tolerance" => "max($(_spatial_number(th.length_tolerance_floor_m)) m, " *
+            "$(_spatial_percent(th.length_tolerance_fraction))% of reference distance)",
         "caution" => "Physical length metadata takes precedence over declared electrical length. Regularized electrical length alone has no physical interpretation. Route agreement is internal consistency, not independent confirmation of surveyed geometry.")
 end
 
@@ -150,12 +189,16 @@ const _SPATIAL_LENGTH_SCALE_FACTORS = (
 # Network-level reading of the length/distance ratio. Individual lines differ
 # from their chord for good reasons (sag, routing along streets); a ratio that
 # sits on a unit factor across the whole network is a unit, not a route.
-function _spatial_length_scale(chord_rows; min_lines::Int=10, min_chord_m::Float64=10.0,
-                               tolerance::Float64=0.05)
+function _spatial_length_scale(chord_rows, th=_SPATIAL_DEFAULT_THRESHOLDS)
+    min_lines = th.length_scale_min_lines
+    min_chord_m = th.length_scale_min_chord_m
+    tolerance = th.length_scale_tolerance
     ratios = sort!(Float64[r.length / r.chord for r in chord_rows
                            if r.chord >= min_chord_m && r.length > 0])
     out = Dict{String,Any}("status" => "indeterminate", "reason" => "too_few_lines",
         "n_lines" => length(ratios), "min_lines" => min_lines, "min_chord_m" => min_chord_m,
+        "tolerance" => tolerance, "bulk_tolerance" => th.length_scale_bulk_tolerance,
+        "min_agreeing_fraction" => th.length_scale_min_agreeing_fraction,
         "median_length_to_chord" => nothing, "factor" => nothing, "reading" => nothing,
         "length_basis" => "the per-line comparison length: meta.physical_length_m when declared, " *
             "else the declared length unless it is regularized or an inline-impedance placeholder")
@@ -167,8 +210,8 @@ function _spatial_length_scale(chord_rows; min_lines::Int=10, min_chord_m::Float
     for (factor, reading) in _SPATIAL_LENGTH_SCALE_FACTORS
         abs(med / factor - 1) <= tolerance || continue
         # The bulk must agree, not only the median.
-        agree = count(r -> abs(r / factor - 1) <= 4 * tolerance, ratios)
-        agree >= 0.6 * n || continue
+        agree = count(r -> abs(r / factor - 1) <= th.length_scale_bulk_tolerance, ratios)
+        agree >= th.length_scale_min_agreeing_fraction * n || continue
         out["status"] = "suspect"; out["reason"] = "unit_factor_matched"
         out["factor"] = factor; out["reading"] = reading
         out["fraction_agreeing"] = agree / n
@@ -180,10 +223,13 @@ end
 # Buses whose position cannot belong to the network it is drawn in: the
 # geographic origin (0, 0), a common placeholder for "no position", and
 # positions far outside the extent of all the others.
-function _spatial_coordinate_outliers(metric_coords, raw_coords, kind; min_buses::Int=5)
+function _spatial_coordinate_outliers(metric_coords, raw_coords, kind, th=_SPATIAL_DEFAULT_THRESHOLDS)
+    min_buses = th.outlier_min_buses
     out = Dict{String,Any}("buses" => String[], "reasons" => Dict{String,Any}(),
-        "n_assessed" => length(metric_coords),
-        "rule" => "geographic (0, 0); or farther from the median position than max(100 km, 20 x the 90th-percentile distance)")
+        "n_assessed" => length(metric_coords), "min_buses" => min_buses,
+        "rule" => "geographic (0, 0); or farther from the median position than " *
+            "max($(_spatial_number(th.outlier_min_distance_m / 1000)) km, " *
+            "$(_spatial_number(th.outlier_p90_factor)) x the 90th-percentile distance)")
     ids = sort!(collect(keys(metric_coords)))
     reasons = Dict{String,Any}()
     if kind == "wgs84"
@@ -200,7 +246,7 @@ function _spatial_coordinate_outliers(metric_coords, raw_coords, kind; min_buses
         finite = sort!(Float64[d for d in values(dist) if d !== nothing])
         if !isempty(finite)
             p90 = finite[clamp(round(Int, 1 + (length(finite) - 1) * 0.9), 1, length(finite))]
-            limit = max(100_000.0, 20 * p90)
+            limit = max(th.outlier_min_distance_m, th.outlier_p90_factor * p90)
             out["extent_p90_m"] = p90; out["limit_m"] = limit
             for id in placed
                 d = dist[id]
@@ -492,6 +538,19 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "caution" => enabled === false ? "Geospatial analysis was disabled by configuration; no geographic checks were run." :
                 "The spatial section must be an object and spatial.enabled must be boolean; no geographic checks were run.")
     end
+    th, invalid_thresholds = _spatial_thresholds(config)
+    if !isempty(invalid_thresholds)
+        return Dict{String,Any}("status" => "indeterminate", "reason" => "invalid_configuration",
+            "analysis_performed" => false, "invalid_keys" => invalid_thresholds,
+            "caution" => "Spatial thresholds must be finite non-negative numbers (counts: integers of at least 1); " *
+                "invalid: $(join(invalid_thresholds, ", ")). No geographic checks were run.")
+    end
+    # Route endpoint gaps are counted beyond the route-endpoint tolerance; an
+    # invalid tolerance leaves the counter unassessed (the discrepancy checks
+    # report it as invalid_configuration).
+    gap_tolerance = _spatial_length(get(options, "route_endpoint_tolerance_m",
+        _PACKAGED_DEFAULTS["spatial"]["route_endpoint_tolerance_m"]))
+    gap_tolerance = gap_tolerance !== nothing && gap_tolerance > 0 ? gap_tolerance : nothing
     buses = get(net, "bus", Dict())
     any(bus -> bus isa AbstractDict && any(k -> haskey(bus, k),
         ("longitude", "latitude", "x", "y")), values(buses)) || return _spatial_unapplied_geolayer(net)
@@ -612,7 +671,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
         chord = from in eligible && to in eligible ?
             _coordinate_distance(metric_coords[from], metric_coords[to], frame.kind) : nothing
         metric_status = crs_status == "declared_other" ? "inapplicable" : "indeterminate"
-        context = _spatial_line_context(id, line, chord, metric_status)
+        context = _spatial_line_context(id, line, chord, metric_status, th)
         push!(context_rows, context)
         if length_m !== nothing
             push!(get!(lengths_by_level, tier, Float64[]), length_m)
@@ -676,8 +735,9 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
                     n_route_endpoint_comparisons += 1
                     gap = min(max(_spatial_haversine(a, p), _spatial_haversine(b, q)),
                               max(_spatial_haversine(a, q), _spatial_haversine(b, p)))
-                    gap > 5 && push!(route_gap_rows, (id=string(id), gap=gap))
-                    threshold = max(20.0, 0.1 * chord)
+                    gap_tolerance !== nothing && gap > gap_tolerance &&
+                        push!(route_gap_rows, (id=string(id), gap=gap))
+                    threshold = max(th.route_gap_floor_m, th.route_gap_chord_fraction * chord)
                     if crs_status == "declared_wgs84" && gap > threshold
                         push!(findings, Finding(WARNING, "W.GEO.ROUTE_ENDPOINT_GAP",
                             :connectivity, :line, string(id),
@@ -693,14 +753,14 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
                 route_length = _spatial_length(get(route, "length_m", nothing))
                 if length_m !== nothing && route_length !== nothing
                     n_route_length_comparisons += 1
-                    abs(length_m - route_length) > max(5.0, 0.1 * length_m) &&
+                    abs(length_m - route_length) > _spatial_length_tolerance(length_m, th) &&
                         (n_route_length_mismatch += 1)
                 end
             end
         end
     end
 
-    length_scale = _spatial_length_scale(scale_rows)
+    length_scale = _spatial_length_scale(scale_rows, th)
     if crs_status in ("declared_wgs84", "declared_cartesian") && length_scale["status"] == "suspect"
         push!(findings, Finding(WARNING, "W.GEO.LENGTH_SCALE_SUSPECT", :connectivity,
             :network, nothing,
@@ -710,7 +770,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "A consistent factor points at a unit, not at individual lines.",
             copy(length_scale)))
     end
-    outliers = _spatial_coordinate_outliers(metric_coords, coords, frame.kind)
+    outliers = _spatial_coordinate_outliers(metric_coords, coords, frame.kind, th)
     if crs_status in ("declared_wgs84", "declared_cartesian") && !isempty(outliers["buses"])
         push!(findings, Finding(WARNING, "W.GEO.COORDINATE_OUTLIER", :connectivity,
             :bus, nothing,
@@ -726,7 +786,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
 
     sort!(length_rows, by=r -> (-r.length, r.id))
     sort!(chord_rows, by=r -> (r.length - r.chord, r.id))
-    short_chord_rows = filter(r -> r.length + max(5.0, 0.1 * r.chord) < r.chord,
+    short_chord_rows = filter(r -> r.length + _spatial_length_tolerance(r.chord, th) < r.chord,
                               chord_rows)
     sort!(route_gap_rows, by=r -> (-r.gap, r.id))
     length_stats = Dict(k => _spatial_quantiles(v) for (k, v) in lengths_by_level)
@@ -758,7 +818,7 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "n_partial" => n_partial, "n_invalid" => n_invalid,
             "n_outside_wgs84_range" => n_outside),
         "coincidence" => _spatial_coincidence(net, coords, level_by_bus, crs_status; excluded=excluded),
-        "length_context" => _spatial_length_summary(context_rows),
+        "length_context" => _spatial_length_summary(context_rows, th),
         "length_scale" => length_scale,
         "coordinate_outliers" => outliers,
         "routes" => Dict{String,Any}(
@@ -766,8 +826,9 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
             "basis_counts" => route_basis,
             "n_endpoint_comparisons" => n_route_endpoint_comparisons,
             "n_length_comparisons" => n_route_length_comparisons,
-            "n_endpoint_gaps_over_5m" => n_route_endpoint_comparisons > 0 ?
+            "n_endpoint_gaps_over_5m" => n_route_endpoint_comparisons > 0 && gap_tolerance !== nothing ?
                 length(route_gap_rows) : nothing,
+            "endpoint_gap_tolerance_m" => gap_tolerance,
             "n_length_mismatches" => n_route_length_comparisons > 0 ?
                 n_route_length_mismatch : nothing,
             "endpoint_gap_witnesses" => [Dict("line_id" => r.id, "gap_m" => r.gap)
@@ -775,6 +836,8 @@ function _spatial_analysis(net::Dict{String,Any}, voltage_levels::Dict{String,An
         "lines" => Dict{String,Any}(
             "length_by_tier_m" => length_stats,
             "n_with_chord_comparison" => length(chord_rows),
+            "length_tolerance_floor_m" => th.length_tolerance_floor_m,
+            "length_tolerance_fraction" => th.length_tolerance_fraction,
             "n_shorter_than_chord_beyond_tolerance" => !isempty(chord_rows) ?
                 length(short_chord_rows) : nothing,
             "longest_witnesses" => [Dict("line_id" => r.id, "tier" => r.tier,

@@ -22,15 +22,23 @@ keys keep their defaults (from `config/default.toml`).
 | `discrepancy_enabled` | `true` | Boolean | The `S.*` candidate checks (`discrepancy_candidates`). |
 | `max_topology_pairs` | `100000` | integer ≥ 1 | Budget for nearby-pair expansion, series-path steps, branch-span pairs, route-segment processing and route-endpoint bus queries. |
 | `max_series_hops` | `8` | integer 2–64 | Longest line-only series path (edges) compared with a direct line. |
-| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule. |
+| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule and the gap counted in `routes.n_endpoint_gaps_over_5m`. |
 | `long_span_threshold_m` | `10000.0` | finite, > 0 | Absolute span above which a branch or route segment becomes a candidate. |
 | `review_enabled` | `true` | Boolean | Capture of the `cleanup_review` queue. |
 | `max_review_candidates` | `5000` | integer 1–100000 | Capture cap per check, then for the combined queue. |
+| `length_tolerance_floor_m`, `length_tolerance_fraction` | `5.0`, `0.1` | finite, ≥ 0 | Line-length tolerance `max(floor, fraction × reference)` of every length comparison in [Thresholds](@ref spatial-thresholds). |
+| `chord_excess_factor`, `chord_excess_margin_m` | `5.0`, `100.0` | finite, ≥ 0 | Far-longer rule `max(factor × chord, chord + margin)`. |
+| `route_gap_floor_m`, `route_gap_chord_fraction` | `20.0`, `0.1` | finite, ≥ 0 | Route endpoint gap Finding above `max(floor, fraction × chord)`. |
+| `length_scale_min_lines`, `length_scale_min_chord_m` | `10`, `10.0` | integer ≥ 1; finite, ≥ 0 | Lines counted by the length-unit check. |
+| `length_scale_tolerance`, `length_scale_bulk_tolerance`, `length_scale_min_agreeing_fraction` | `0.05`, `0.2`, `0.6` | finite, ≥ 0 | Median within `tolerance` of a unit factor, and at least `min_agreeing_fraction` of lines within `bulk_tolerance` of it. |
+| `outlier_min_buses`, `outlier_min_distance_m`, `outlier_p90_factor` | `5`, `100000.0`, `20.0` | integer ≥ 1; finite, ≥ 0 | Coordinate outlier rule `max(min_distance, factor × p90 distance)` with at least `min_buses` placed buses. |
 
 Invalid values make the affected part `indeterminate` with reason
 `invalid_configuration`; a disabled part is `inapplicable` with reason
-`disabled`. A non-Boolean `enabled` or a non-object `[spatial]` section makes the
-whole pass `indeterminate` / `invalid_configuration`.
+`disabled`. A non-Boolean `enabled`, a non-object `[spatial]` section or an
+invalid value of one of the threshold keys from `length_tolerance_floor_m` down
+makes the whole pass `indeterminate` / `invalid_configuration`; the threshold
+case lists the keys under `invalid_keys`.
 
 Outside Julia, the pass is turned off with `execute_analysis(net;
 spatial_enabled=false)`, `bin/bmopf analyze-case --input CASE.json --no-spatial`
@@ -44,8 +52,9 @@ Distances are great-circle lengths (sphere radius 6 371 008.8 m) in a geographic
 frame and Euclidean lengths in a declared local Cartesian frame. "Comparison
 length" is `line.meta.physical_length_m` when that key is present, otherwise the
 declared `line.length` unless `meta.electrical_length_regularized = true` (then
-unavailable). Only `route_endpoint_tolerance_m`, `long_span_threshold_m` and
-`proximity_radius_m` are configurable.
+unavailable). Every number below except the unit factors, the route-frame
+tolerance of 10⁻⁵ degrees and the long-line rank is the default of a
+[`[spatial]` key](@ref spatial-config); the rules are written with the defaults.
 
 | Comparison | Rule | Frames | Reported as |
 |---|---|---|---|

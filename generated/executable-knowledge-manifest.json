@@ -15,7 +15,7 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "ef834505a803c0184fa6b68bba0a969ce6fd091a6f96bd38a78b20b2710eacdc",
+  "corpus_sha256": "f6a43ac13992f1eea9bf8a8f33b6253a7d38bdc5255869fdc57cd123e4afce39",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -74,7 +74,7 @@
     },
     {
       "path": "config/default.toml",
-      "sha256": "6958920220e75d464d5ddd0da8060428841246b86d151de898b339cc8b20016b"
+      "sha256": "1d9382847609edfbb44a621cd1a63d9567ecb4c695e5f78ed398a7bdd9aa871a"
     },
     {
       "path": "docs/src/analysis.md",
@@ -134,7 +134,7 @@
     },
     {
       "path": "docs/src/findings.md",
-      "sha256": "aff6c45e17fc887077c132ed7ce87103ff6197f7442ea1fa4179a6e0a0c731cd"
+      "sha256": "ca2c5d06c2c61505213d79a9cf085169cf8e14ed8f9052936433ffad066419ff"
     },
     {
       "path": "docs/src/first_case.md",
@@ -338,7 +338,7 @@
     },
     {
       "path": "generated/finding-registry.json",
-      "sha256": "b9649101f7be7a56e7a99aaae70d26c1cdca79aea18cbacec07587b2da309562"
+      "sha256": "f117382b77b99470f6946f139233ea14b3fd6528d03ec52000af0ce9a2da9b8d"
     },
     {
       "path": "knowledge/executable.toml",
@@ -514,7 +514,7 @@
     },
     {
       "path": "src/analysis/spatial.jl",
-      "sha256": "20c23296e5f026132e8ff7a565892507d9c5dfd32b9ac2cd7aa0f3d7ef203af5"
+      "sha256": "6e1a25afcd03c5b4bc4d51cc7e9dd64c90175cf3ea991484c99522285628321a"
     },
     {
       "path": "src/analysis/spatial_proximity.jl",
@@ -690,7 +690,7 @@
     },
     {
       "path": "src/report/finding_registry_generated.jl",
-      "sha256": "639eb3703f3bdce69b0d436488d707150d5e2feacbce5e3cd0d33621c083b87a"
+      "sha256": "ff300bfa13f119802f6e729e828566afd5a3ba9f474f617fbf7b76af4aadf3a4"
     },
     {
       "path": "src/report/formatting.jl",
@@ -702,7 +702,7 @@
     },
     {
       "path": "src/report/render_markdown.jl",
-      "sha256": "a3789f7a1f01ce5698ef989a0c57cf7f1d766102c67eebfaafa4824028ec9f09"
+      "sha256": "40bc7a6142e99fd1115ea4a387279880354650edc471c2ba98da936ad9bde033"
     },
     {
       "path": "src/report/render_solution_markdown.jl",
@@ -726,7 +726,7 @@
     },
     {
       "path": "src/validation/domain_rules.jl",
-      "sha256": "bbe8e5eb8c3461bb6240c084858f3c9bdb80a3470c513835b847ae082e7fc915"
+      "sha256": "2a191a5630808c86c0f7dfcd305158818a903ae83bfc8ff86d4c9118d7bb80bc"
     },
     {
       "path": "src/validation/ideal_topology.jl",

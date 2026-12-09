@@ -102,7 +102,8 @@ GDA2020, JGD2011, NAD83 or ETRS89) or a local Cartesian frame with length
 units. An absent, projected or otherwise uninterpreted CRS leaves metric
 comparisons unassessed; field names alone do not establish a frame and nothing
 is reprojected. The structured detail records the measured values, threshold,
-and CRS evidence.
+and CRS evidence. The distances and fractions in the table are the defaults of
+[`[spatial]` keys](@ref spatial-thresholds).
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
@@ -217,7 +218,10 @@ symmetry follows; repeated values alone do not establish degeneracy.
 Physical-realizability and validity-domain checks for the `wire_data` /
 `line_geometry` libraries. E-class conditions also hard-error in
 `compile_linecode`; W-class assumption checks are additionally emitted as
-compile-time warnings. References: Carson (1926) BSTJ 5(4); Pollaczek (1926);
+compile-time warnings. The plausibility windows of the W- and I-class value checks (not the
+Carson truncation guard k ≤ 0.25) are the defaults of
+`[domain_rules.wire_geometry]` in the
+[configuration reference](@ref config-reference). References: Carson (1926) BSTJ 5(4); Pollaczek (1926);
 Deri, Tevan, Semlyen & Castanheira (1981); Saad, Gaba & Giroux (1996);
 Kersting & Green (2011); Kersting, *Distribution System Modeling and
 Analysis*; Jensen et al. (2001); Urquhart & Thomson (2015); IEC 60228 /
