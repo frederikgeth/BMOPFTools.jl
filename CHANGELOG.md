@@ -4,6 +4,19 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- POUNCE support: `Pounce.Optimizer` is an optional JuMP backend, tested in
+  the isolated environment `test/pounce/` (POUNCE is not yet registered).
+  Solvers with Ipopt's option names are now recognized by exact solver name
+  (Ipopt, POUNCE), so POUNCE gets the per-unit `solve_pf` feasibility
+  tolerance (#561), the disabled acceptable termination of
+  `solve_feasibility_opf`, and the `resolve_opf!` warm-start options, which
+  were skipped before. Provenance finds the solver package when its solver
+  name differs from the package name ("POUNCE" from `Pounce`).
+  The solver guide notes that POUNCE 0.20 needs `mu_min` set to at most
+  `tol/11` when `tol` is below about 1e-10 (POUNCE issue 1336).
+- `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
+  when a `model` is passed: the default `optimizer` resolves to Ipopt only
+  when a new model is created.
 - DER and IBR placement: `strategy = :hosting_capacity` now sizes units from
   the feeding transformer rating by default, as its documentation said. It
   used to share the `:load_following` default, `:fraction_of_local_load`, so

@@ -10,18 +10,19 @@ optimizer to [`solve_opf`](@ref), [`solve_pf`](@ref), or
 network physics, objective, units, or result schema; it changes how the
 mathematical program is searched and what solver status is reported.
 
-This page covers three direct solver paths and one JuMP-to-NLPModels path
+This page covers four direct solver paths and one JuMP-to-NLPModels path
 currently tested with the engine:
 
 | Path | Julia package | Best first use | Important qualification |
 |:--|:--|:--|:--|
 | Ipopt | [`Ipopt.jl`](https://github.com/jump-dev/Ipopt.jl) | The reference solve and the broadest nonlinear model coverage | Local nonlinear optimization; a successful solve is a local result. |
+| POUNCE | `Pounce.jl`, in the POUNCE source repository | An interior-point solver with Ipopt's option names and its own linear algebra | Not yet released or registered: build the native library from source. Local nonlinear optimization. |
 | MadNLP | [`MadNLP.jl`](https://github.com/MadNLP/MadNLP.jl) | An alternative local NLP implementation, especially when experimenting with sparse linear algebra or accelerator-backed extensions | Local nonlinear optimization; solver options and defaults differ from Ipopt. |
 | ExaModels with NLPModelsIpopt | [`ExaModels.jl`](https://github.com/madsuite-org/ExaModels.jl), [`NLPModelsIpopt.jl`](https://github.com/JuliaSmoothOptimizers/NLPModelsIpopt.jl) | Check the engine through ExaModels' JuMP-to-ExaModel interface | ExaModels is a modeling/derivative path; NLPModelsIpopt still runs Ipopt. Only the focused IVR-EN engine case described below is verified here. |
 | Gurobi | [`Gurobi.jl`](https://github.com/jump-dev/Gurobi.jl) | Cross-checks and workflows that need Gurobi, for the quadratic-compatible IVR-EN subset | Commercial software and license required; not every BMOPFTools nonlinear feature is Gurobi-compatible. |
 
-Ipopt and MadNLP are local nonlinear-programming solvers in the same broad
-family of interior-point methods. ExaModels translates a JuMP model to an
+Ipopt, POUNCE and MadNLP are local nonlinear-programming solvers in the same
+broad family of interior-point methods. ExaModels translates a JuMP model to an
 ExaModel and passes it to an NLPModels-compatible solver; using NLPModelsIpopt
 does not give an independent numerical solver from Ipopt. Gurobi is the
 quadratic/nonconvex path through the engine: it is useful for the part of the
@@ -76,10 +77,22 @@ and the [Gurobi license documentation](https://www.gurobi.com/solutions/licensin
     julia --project=test/examodels test/examodels/runtests.jl
     ```
 
+!!! note "POUNCE is not a declared test dependency"
+    POUNCE is unregistered and loads a native library, so it is absent from
+    `test/Project.toml`. The main suite runs `test/pounce_engine_tests.jl` only
+    when `using Pounce` succeeds. There is no CI job until POUNCE ships a binary
+    package. To run the tests alone from a clone, with the native library built:
+
+    ```sh
+    julia --project=test/pounce -e 'using Pkg; Pkg.develop([PackageSpec(path=pwd()), PackageSpec(path="/absolute/path/to/pounce/Pounce.jl")]); Pkg.instantiate()'
+    julia --project=test/pounce test/pounce/runtests.jl
+    ```
+
 Load the solver package whose optimizer you pass:
 
 ```julia
 using BMOPFTools, JuMP, Ipopt
+# or: using BMOPFTools, JuMP, Pounce
 # or: using BMOPFTools, JuMP, MadNLP
 # or: using BMOPFTools, JuMP; import ExaModels, NLPModelsIpopt
 # or: using BMOPFTools, JuMP, Gurobi
@@ -147,7 +160,7 @@ validation = profile_solution(net, result)
 render_solution(validation, stdout)
 ```
 
-Ipopt, MadNLP, and ExaModels with NLPModelsIpopt commonly report
+Ipopt, POUNCE, MadNLP, and ExaModels with NLPModelsIpopt commonly report
 `"LOCALLY_SOLVED"`; Gurobi may report
 `"OPTIMAL"` for a supported quadratic model. These statuses are not
 interchangeable claims about global optimality. Read the solver status together
@@ -251,6 +264,89 @@ result = solve_opf(net;
 
 `verbose=true` lets solver output through. It is independent of the numeric
 settings, so use `"print_level" => 0` when you want a quiet, reproducible run.
+
+## POUNCE: an Ipopt-compatible interior-point solver
+
+POUNCE is an interior-point local NLP solver written in Rust, with a C API and
+a JuMP interface, `Pounce.jl`. It follows Ipopt's algorithm and option names
+(`tol`, `max_iter`, `constr_viol_tol`, `acceptable_iter`, `mu_init`,
+`warm_start_init_point`, …) and ships its own sparse linear solver, FERAL, as
+the default `linear_solver`. It is a local solver: a successful status is a
+local result, exactly as for Ipopt.
+
+!!! note "Source checkout until release"
+    POUNCE is not yet registered in the General registry and has no binary
+    (JLL) package. Build the native library from the POUNCE repository, then
+    develop the Julia package from its `Pounce.jl` directory:
+
+    ```sh
+    cargo build --release --locked -p pounce-cinterface
+    ```
+
+    ```julia
+    using Pkg
+    Pkg.develop(path = "/absolute/path/to/pounce/Pounce.jl")
+    Pkg.add("JuMP")
+    ```
+
+    `Pounce.jl` loads the library from the repository's `target/release`
+    directory, or from `ENV["POUNCE_LIBRARY_PATH"]` if it is set before
+    `using Pounce`. Pounce.jl 0.1 accepts native POUNCE 0.15 to 0.20.
+
+### Basic POUNCE example
+
+```julia
+using BMOPFTools, JuMP, Pounce
+
+const POUNCE_OPT = optimizer_with_attributes(
+    Pounce.Optimizer,
+    "tol" => 1e-8,
+    "max_iter" => 3000,
+)
+
+result = solve_opf(net; optimizer = POUNCE_OPT)
+```
+
+POUNCE reports its solver name as `"POUNCE"`. Because it uses Ipopt's option
+names, the engine gives it the same defaults as Ipopt: the per-unit
+`constr_viol_tol` of [`solve_pf`](@ref) (see
+[Zero-degree-of-freedom solves](@ref solver-square-termination); POUNCE takes
+the same square-problem exit), the disabled acceptable termination of
+[`solve_feasibility_opf`](@ref), and the warm-start options of
+[`resolve_opf!`](@ref). Provenance records `Pounce.jl`'s package version under
+`software.solver_package` and the native library's version under
+`solver.version`. The native version is the one that identifies the
+algorithm.
+
+The optional engine test (`test/pounce_engine_tests.jl`, run alone through
+`test/pounce/`) checks closed-form voltages, the voltage-collapse limit of a
+per-unit power flow, the analytic marginal price from the KCL duals,
+parameter updates, and that each option the engine sets changes what POUNCE
+does. It is a focused compatibility check, not a claim that every device or
+control curve has been verified with POUNCE.
+
+POUNCE and Ipopt can be loaded in the same Julia session. Comparing them is a
+comparison of two implementations *and* of two linear solvers (FERAL against
+MUMPS) unless you set `linear_solver` explicitly.
+
+!!! warning "Set `mu_min` when `tol` is below 1e-10"
+    POUNCE 0.20 keeps its barrier parameter at or above `mu_min` (default
+    1e-11), which Ipopt lowers when you ask for a tighter `tol` and POUNCE
+    does not ([POUNCE issue 1336](https://github.com/jkitchin/pounce/issues/1336)).
+    With `tol` below about `11 * mu_min` the complementarity residual cannot
+    drop below `tol`, so a converged solve ends as `SLOW_PROGRESS` or
+    `ITERATION_LIMIT` instead of `LOCALLY_SOLVED`. The point it returns is
+    usually the solution, but the status no longer says so. Pass
+    `"mu_min" => tol / 11` alongside `tol`:
+
+    ```julia
+    solver_options = ("tol" => 1e-11, "constr_viol_tol" => 1e-11,
+                      "mu_min" => 1e-12)
+    ```
+
+    In the BMOPFTools test suite run with POUNCE as the default optimizer,
+    this affected the nine solves that use `tol = 1e-11`. All nine reach
+    `LOCALLY_SOLVED` with `mu_min = 1e-12` or lower.
 
 ## MadNLP: an alternative local NLP solver
 
@@ -552,7 +648,7 @@ status is a claim by the solver; check physical residuals in SI (see
 ### A practical solver-selection workflow
 
 1. Start with Ipopt in per-unit coordinates and validate the solution.
-2. Run MadNLP on the same case when you want an independent local-NLP result
+2. Run POUNCE or MadNLP on the same case when you want an independent local-NLP result
    or want to investigate linear-solver performance.
 3. Try ExaModels with NLPModelsIpopt when you want to check the alternate
    JuMP-to-ExaModel modeling and derivative path on a compatible case.

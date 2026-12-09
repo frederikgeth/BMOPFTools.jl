@@ -113,6 +113,32 @@ end
 
 _ipopt_module() = _loaded_module("Ipopt")
 
+# Solver identity. `MOI.SolverName` need not equal the Julia package name
+# (POUNCE reports "POUNCE" from the package `Pounce`), and more than one
+# solver uses Ipopt's option vocabulary. Branch on these tables, not on
+# substrings of the solver name, so a new backend is one entry here.
+const _SOLVER_PACKAGE_NAMES = Dict{String,String}("POUNCE" => "Pounce")
+
+# Exact `MOI.SolverName`s whose raw options include Ipopt's termination and
+# warm-start options with Ipopt's meaning. Each entry is checked by a test
+# that the options change the solver's behavior, not only that they are
+# accepted (`test/pounce_engine_tests.jl` for POUNCE).
+const _IPOPT_OPTION_SOLVERS = ("Ipopt", "POUNCE")
+
+_solver_package_name(solver_name::AbstractString) =
+    get(_SOLVER_PACKAGE_NAMES, solver_name, solver_name)
+
+_solver_package_module(solver_name::AbstractString) =
+    _loaded_module(_solver_package_name(solver_name))
+
+# Ipopt-vocabulary solver, by exact name.
+_uses_ipopt_options(model) = JuMP.solver_name(model) in _IPOPT_OPTION_SOLVERS
+
+# Raw options also reach Ipopt through wrappers that forward them, such as
+# ExaModels with NLPModelsIpopt ("… Ipopt … running with ExaModels").
+_ipopt_options_reach_solver(model) =
+    _uses_ipopt_options(model) || occursin("Ipopt", JuMP.solver_name(model))
+
 include("data_utils.jl")
 include("control_curves.jl")
 include("variables.jl")
@@ -143,6 +169,12 @@ include("opti_kron.jl")
 include("global_bound.jl")
 include("global_bound_lagrangian.jl")
 include("global_bound_verified.jl")
+
+# Default for an `optimizer` keyword that is resolved only when the engine
+# creates a model. Distinct from `nothing`, which JuMP accepts as "no optimizer".
+struct _DefaultOptimizer end
+_resolve_optimizer(optimizer) =
+    optimizer isa _DefaultOptimizer ? _default_optimizer() : optimizer
 
 function _default_optimizer()
     ipopt = _ipopt_module()
