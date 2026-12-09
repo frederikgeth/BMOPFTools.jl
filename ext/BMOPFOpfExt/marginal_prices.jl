@@ -123,7 +123,7 @@ function _inapplicable_price_report(status, objective_kind, reason)
         :inapplicable, reason, string(status), objective_kind,
         Dict{Tuple{String,String},ComplexF64}(),
         Dict{Tuple{String,String},Float64}(), BMOPFTools.OpfPortPrice[],
-        Dict{String,Float64}(), Dict{String,Any}(), copy(_NO_DECOMPOSITION),
+        Dict{String,Any}(), Dict{String,Any}(), copy(_NO_DECOMPOSITION),
         [finding])
 end
 
@@ -143,11 +143,13 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         ports=:devices, min_port_voltage::Real=0.1,
         active_tolerance::Real=1e-7, dual_tolerance::Real=1e-7,
         self_check_tolerance::Real=1e-6, decompose::Bool=false,
-        decomposition_tolerance::Real=1e-7)
+        decomposition_tolerance::Real=1e-7, settlement_tolerance::Real=1e-6)
     ctx.lifecycle[] == :kcl_finalized || throw(ArgumentError(
         "opf_marginal_prices needs the KCL rows; call enforce_kcl! and solve first"))
     0.0 < min_port_voltage < 1.0 || throw(ArgumentError(
         "min_port_voltage must lie strictly between 0 and 1"))
+    0.0 <= settlement_tolerance < 1.0 || throw(ArgumentError(
+        "settlement_tolerance must lie in [0, 1)"))
     probes = _probe_ports(ports)
     model = ctx.model
     status = JuMP.termination_status(model)
@@ -278,8 +280,12 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     # A converter on the DC network appears twice, as AC coils that inject and
     # as a DC port that withdraws. Both are inside the network being priced.
     converters = Set{String}()
+    # Device ports left out of the settlement because they carry no price.
+    # Whether their power matters is decided once every port is read.
+    omitted = Dict{String,Any}[]
 
-    function small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q)
+    function small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q,
+                         device)
         push!(findings, _price_finding(BMOPFTools.WARNING,
             "W.PRICE.PORT_VOLTAGE_TOO_SMALL",
             "Port $(t_from)-$(something(t_to, "earth")) at bus '$bus' has " *
@@ -292,6 +298,10 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         push!(port_prices, BMOPFTools.OpfPortPrice(kind, id, coil, bus,
             t_from, t_to, :indeterminate, nothing, nothing, nothing, nothing,
             abs(u), p, q, nothing, Dict{Symbol,ComplexF64}()))
+        device === nothing || push!(omitted, Dict{String,Any}(
+            "component_type" => string(kind), "component_id" => id,
+            "coil" => coil, "bus" => bus, "terminal_from" => t_from,
+            "terminal_to" => t_to, "active_power" => p, "reactive_power" => q))
         return
     end
 
@@ -330,7 +340,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         end
         reference = get(bus_reference, bus, 0.0)
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
-            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, q)
+            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
+                               p, q, device)
         # Objective units per hour per W, then per kWh.
         price = 1000.0 * conj(mu / u)
         mismatch = nothing
@@ -371,7 +382,8 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
             JuMP.value(device.cr) * dc_bases(bus).current
         reference = get(dc_bus_reference, bus, 0.0)
         (abs(u) > min_port_voltage * reference && reference > 0.0) ||
-            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference, p, 0.0)
+            return small_port!(kind, id, coil, bus, t_from, t_to, u, reference,
+                               p, 0.0, device)
         price = 1000.0 * mu / u
         mismatch = nothing
         key = BMOPFTools.OpfModelKey(:constraint, :dc_load_power, id)
@@ -480,9 +492,32 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
         "n_weakly_active" => length(weak),
         "n_indeterminate_ports" => count(p -> p.status != :assessed, port_prices),
     )
-    settlement = Dict{String,Float64}("payments" => payments,
-        "revenues" => revenues, "surplus" => payments - revenues,
-        "converter_net" => converter_net)
+    # ── Settlement completeness ─────────────────────────────────────────────
+    # A device port without a price is not in the totals. The settlement is
+    # complete only if every such port carries negligible power, judged against
+    # the largest device power in the report; a probe carries none.
+    power_scale = maximum((hypot(p.active_power, p.reactive_power)
+        for p in port_prices if p.component_type != :probe); init=0.0)
+    power_floor = Float64(settlement_tolerance) * power_scale
+    omitted_ports = [port for port in omitted
+        if hypot(port["active_power"], port["reactive_power"]) > power_floor]
+    settlement_status = isempty(omitted_ports) ? "complete" : "incomplete"
+    if !isempty(omitted_ports)
+        push!(findings, _price_finding(BMOPFTools.WARNING,
+            "W.PRICE.SETTLEMENT_INCOMPLETE",
+            "$(length(omitted_ports)) device port(s) carry power but have no " *
+            "price, so they are not in the settlement totals; the surplus is " *
+            "not the surplus of the network.";
+            detail=Dict{String,Any}("omitted_ports" => first(omitted_ports, 20),
+                "n_omitted" => length(omitted_ports),
+                "settlement_tolerance" => Float64(settlement_tolerance),
+                "power_floor" => power_floor)))
+    end
+    settlement = Dict{String,Any}("status" => settlement_status,
+        "payments" => payments, "revenues" => revenues,
+        "surplus" => payments - revenues, "converter_net" => converter_net,
+        "omitted_ports" => omitted_ports,
+        "settlement_tolerance" => Float64(settlement_tolerance))
     # A split that closes algebraically is still a split of this price.
     decompose && (decomposition["price_status"] =
         isempty(reasons) ? "assessed" : "indeterminate")
