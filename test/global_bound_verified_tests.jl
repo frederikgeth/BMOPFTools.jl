@@ -513,21 +513,81 @@ end
     end
 end
 
-@testset "Global bound verified: a singular convex Hessian is valid but not tight (review)" begin
-    # min (x − y)² over [−10⁸, 10⁸]², anchored at the optimum (0, 0) with zero
-    # multipliers: the optimum is 0, and the candidate is feasible, stationary
-    # and complementary. The reduced Hessian is positive semidefinite but
-    # singular, and the proof needs a strictly positive definite M + S, so a
-    # small shift is paid on a squared radius of 10¹⁶. The bound stays valid;
-    # it does not meet the optimum, which the method page states.
+@testset "Global bound verified: a singular convex Hessian is tight on a box (review)" begin
+    # min (x − y)² over [−10⁸, 10⁸]², zero multipliers: the optimum is 0
+    # (x = y). The reduced Hessian [2 −2; −2 2] is positive semidefinite but
+    # singular. A proved shift needs M + S ≻ 0 and pays ½ΣSᵢρᵢ² on a squared
+    # radius of 10¹⁶ (about −4·10⁴ before). The zero-pivot proof gives the
+    # unconstrained minimum −½gᵀM⁺g, which bounds the box minimum, and wins.
     m = Model()
     @variable(m, -1e8 <= x <= 1e8)
     @variable(m, -1e8 <= y <= 1e8)
     @objective(m, Min, (x - y)^2)
     r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero)
     @test r.status == :bounded
-    @test r.lower_bound <= 0.0
-    @test r.diagnostics["max_shift"] > 0        # the strict test forced a shift
+    @test _gbv_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["boxed_block_treatment"] == ["semidefinite_minimum"]
+    @test r.diagnostics["semidefinite_boxed_blocks"] == 1
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    # Away from the optimum, at (3, 0): f = 9, gradient (6, −6) = M·(3, 0)
+    # lies in the range of M, and 9 − ½gᵀM⁺g = 9 − ½·36/4·2 = 0 by hand.
+    r = _gbv_at(m, [3.0, 0.0]; multipliers=:zero)
+    @test _gbv_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["boxed_block_treatment"] == ["semidefinite_minimum"]
+end
+
+@testset "Global bound verified: boxed blocks fall back to the proved shift" begin
+    # Negative: the semidefinite proof refuses, the shift decides.
+    # (a) Singular with the gradient off the range: min (x − y)² + x over
+    # [−1, 1]². f ≥ x ≥ −1 with equality at (−1, −1), so the optimum is −1.
+    # At (0, 0), g = (1, 0) has a component on the null space (1, 1).
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, (x - y)^2 + x)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.lower_bound <= -1.0
+    @test r.diagnostics["boxed_block_treatment"] == ["diagonal_shift"]
+    @test r.diagnostics["semidefinite_boxed_blocks"] == 0
+    @test r.terms["lagrangian_bound"] <= -1.0
+    # (b) Indefinite: min x·y over [−1, 1]², optimum −1 at (1, −1). The
+    # Hessian [0 1; 1 0] has a zero pivot with a nonzero column.
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, x * y)
+    r = _gbv_at(m, [0.0, 0.0]; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.terms["lagrangian_bound"] <= -1.0
+    @test r.diagnostics["boxed_block_treatment"] == ["diagonal_shift"]
+end
+
+@testset "Global bound verified: semidefinite boxed blocks at the boundary" begin
+    # M = 0 with g = 0: a boxed coordinate that does not occur in the
+    # objective, min z² + 0·w over z, w ∈ [−1, 1] with z = 0 fixed by the
+    # anchor (optimum 0). Two decoupled blocks with g = 0. On [2] the shift
+    # S = 0 is proved and both treatments give 0: a tie keeps the shift. On
+    # [0] a shift must pay ½Sρ² > 0, while the zero-pivot proof gives 0.
+    m = Model()
+    @variable(m, -1 <= z <= 1)
+    @variable(m, -1 <= w <= 1)
+    @objective(m, Min, z^2 + 0 * w)
+    r = _gbv_at(m, [0.0, 0.5]; multipliers=:zero)
+    @test r.status == :bounded
+    @test _gbv_tight(r.terms["lagrangian_bound"], 0.0)
+    @test r.diagnostics["boxed_block_treatment"] == ["diagonal_shift", "semidefinite_minimum"]
+    # M = 0 with g ≠ 0: min x over [−1, 1], zero multipliers. g is outside
+    # the range of M = 0, so only the shift applies; its best value
+    # −½g²/S − ½Sρ² ≤ −|g|ρ = −1 is valid and below the optimum −1, and the
+    # objective's box bound −1 (exact) is returned.
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @objective(m, Min, x)
+    r = _gbv_at(m, [0.0]; multipliers=:zero)
+    @test r.diagnostics["boxed_block_treatment"] == ["diagonal_shift"]
+    @test r.terms["lagrangian_bound"] <= -1.0
+    @test r.lower_bound == -1.0
 end
 
 @testset "Global bound verified: terms and an unusable candidate (review)" begin

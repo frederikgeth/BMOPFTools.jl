@@ -528,7 +528,10 @@ pivot only when its column of the Schur complement is zero (a semidefinite
 matrix has no nonzero entry in a zero row). With ``z = L^{-1} g_b``, the
 minimum is finite if and only if ``z_k = 0`` at every zero pivot, and it
 equals ``-\tfrac12 \sum_{D_k > 0} z_k^2 / D_k``. Boxed coordinates in the
-same block are relaxed. The estimate cannot check the range condition in
+same block are relaxed. Because the minimum over all of ``\mathbb{R}^k`` is
+at most the minimum over a box, the same proof also bounds a fully boxed
+block; the verified path tries it there too and keeps the larger of it and
+the proved shift (Section 6). The estimate cannot check the range condition in
 floating point, so it accepts a block only when it is positive definite
 after its rounding allowance and its unboxed coordinates occur in no
 retained affine row, whose elimination error would otherwise grow with them.
@@ -595,7 +598,11 @@ stored Float64 data. It reduces the affine rows to exact row echelon form, so
 with a replayable certificate. It proposes the shift ``S`` in floating point,
 trying a uniform shift and one scaled by each coordinate's radius, and proves
 each proposal by an exact ``LDL^\top`` of ``M + S`` with positive pivots,
-falling back to a Gershgorin shift; the larger proved bound is kept. Floating
+falling back to a Gershgorin shift; the larger proved bound is kept. On each
+block it also tries the zero-pivot proof of Section 5: when ``M_b \succeq 0``
+with ``g_b`` in its range, ``-\tfrac12 g_b^\top M_b^{+} g_b`` bounds the
+block over its box with no radius term, and the larger of the two is kept
+(`diagnostics["boxed_block_treatment"]` records which). Floating
 point thus proposes but never enters the bound. The cost grows quickly with
 size, so this path is meant for small models.
 
@@ -624,13 +631,14 @@ coupled block, as in the two-variable example of Section 4.
     The estimate's derivation is exact, but its Float64 evaluation is not an
     outward-rounded enclosure. Reviews found two underflow counterexamples,
     both fixed and kept as regressions; allowances are not a proof that none
-    remain, which is why the estimate keeps its name. The verified proof
-    requires strictly positive pivots, so it adds a shift even when ``M`` is
-    positive semidefinite with ``g`` in its range, where mathematically none
-    is needed, and pays for it on the squared radius. For ``\min (x - y)^2``
-    over ``[-10^8, 10^8]^2``, anchored at the optimum with zero multipliers,
-    the optimum is 0 and the verified bound is about −40,000: valid, not
-    tight. Tight limits keep this margin small.
+    remain, which is why the estimate keeps its name. The verified shift
+    proof requires strictly positive pivots. When ``M_b`` is positive
+    semidefinite with ``g_b`` in its range, the zero-pivot proof replaces it
+    and needs no shift: for ``\min (x - y)^2`` over ``[-10^8, 10^8]^2`` with
+    zero multipliers the verified bound is 0, the optimum (a shift alone gave
+    about −40,000). A singular block whose gradient leaves its range, or a
+    block with negative curvature, still pays the small offset above on its
+    squared radius. Tight limits keep this margin small.
 
 ## 7. What a lower bound proves
 
@@ -755,14 +763,16 @@ test. Closed forms cover tiny QCQPs whose optimum and bound are derived by
 hand: the worked example of Section 3 (the test sets "Global bound: one line,
 one load, two solutions (tech note)" and "Global bound: the objective's box
 bound beats weak multipliers"), the objective's box bound and the unboxed
-blocks of Section 5, the two-variable example with unequal
+blocks of Section 5 and its zero-pivot proof on boxed blocks (with the
+cases where it refuses and the shift decides), the two-variable example with unequal
 radii of Section 4, the wrong local optimum of ``\min x`` subject to
 ``x^2 = 1``, adverse multipliers, dependent equalities and decoupled blocks.
 On random nonconvex models the bound must never exceed the exact objective of
 points feasible by construction, and on the engine test cases it is compared
 with independent nonconvex branch-and-bound bounds from Gurobi. These checks
 form the records `global-bound-closed-form`, `global-bound-box-and-unboxed`,
-`global-bound-verified-unboxed`, `global-bound-gurobi` and
+`global-bound-verified-unboxed`, `global-bound-verified-boxed-semidefinite`,
+`global-bound-gurobi` and
 `global-bound-verified` in [Verification methods & evidence](validation.md).
 
 ## 10. Open problems
@@ -781,8 +791,6 @@ Several improvements are within reach:
   ones, instead of relaxing their box (Section 5);
 - optimize the diagonal shift, which would close gaps like −2.52 against −1
   in Section 4;
-- use the zero-pivot proof of Section 5 on boxed blocks too, which removes
-  the singular-curvature margin (Section 6);
 - re-optimize a few multipliers, as Barzegar et al. do for the SDP dual
   ([ref. 32](references.md#refs)), trading a small solve for a tighter bound.
 

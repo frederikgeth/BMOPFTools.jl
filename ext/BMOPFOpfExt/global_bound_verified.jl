@@ -23,7 +23,11 @@
 #    S is proposed numerically (a trust-region shift σ on a power-of-two
 #    scaled copy, S = σ·d⁻²; an exact Gershgorin shift as the fallback) and
 #    then PROVED by an exact rational LDLᵀ of M_b + S with positive pivots;
-#    the right-hand side is then evaluated exactly. A block that contains a
+#    the right-hand side is then evaluated exactly. Independently, when an
+#    exact LDLᵀ with zero pivots proves M_b ⪰ 0 and g_b ∈ range(M_b), the
+#    unconstrained minimum −½ g_bᵀM_b⁺g_b (`_exact_psd_min`) also bounds the
+#    block over its box; the larger of the two is kept, so a singular
+#    convex block pays no ½ Σ S_i ρ_i². A block that contains a
 #    free coordinate without a finite box has no radius: it is accepted when
 #    an exact LDLᵀ (zero pivots allowed only with a zero column) proves
 #    M_b ⪰ 0 and g_b ∈ range(M_b), and contributes −½ g_bᵀM_b⁺g_b
@@ -541,6 +545,7 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
     λmin = k == 0 ? 0.0 : Inf
     fallbacks = 0
     psd_blocks = 0
+    treatment = String[]            # per boxed block, in block order
     for blk in blocks
         Mb = M[blk, blk]
         gb = gq[blk]
@@ -564,25 +569,44 @@ function _qcqp_verified_lower_bound(snap::_QcqpSnapshot;
             λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
             continue
         end
+        # Two valid bounds on a boxed block; the larger is kept.
+        # (a) A proved diagonal shift S with M_b + S ≻ 0:
+        #     gᵀw + ½wᵀMw ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i w_i² ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i ρ_i².
+        # (b) When M_b ⪰ 0 and g_b ∈ range(M_b), the unconstrained minimum
+        #     −½ g_bᵀM_b⁺g_b (zero pivots allowed), which bounds the minimum
+        #     over the box. It pays no ½Σ S_i ρ_i² on a singular block.
         res = _prove_diagonal_shift(Mb, gb, ρ2, shift_attempts)
-        if res === nothing
+        vshift = nothing
+        if res !== nothing
+            (L, D), S, used_fallback = res
+            vshift = -(_exact_ldlt_quadform(L, D, gb) / 2 +
+                       sum((S[t] * ρ2[t] for t in eachindex(S)); init=zero(_QQ)) / 2)
+        end
+        vpsd = _exact_psd_min(Mb, gb)
+        if vshift === nothing && vpsd === nothing
             diag["curvature_unverified"] = true
             return out(:indeterminate,
-                "no positive-definite shift of the reduced Hessian could be proved";
+                "no positive-definite shift of the reduced Hessian could be proved, " *
+                "and it was not proved positive semidefinite with the reduced gradient in its range";
                 candidate_objective=fstar, diagnostics=diag)
         end
-        (L, D), S, used_fallback = res
-        fallbacks += used_fallback
-        # gᵀw + ½wᵀMw ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i w_i² ≥ −½gᵀ(M + S)⁻¹g − ½Σ S_i ρ_i².
-        total -= _exact_ldlt_quadform(L, D, gb) / 2 +
-                 sum((S[t] * ρ2[t] for t in eachindex(S)); init=zero(_QQ)) / 2
-        σmax = max(σmax, _float_up(maximum(S; init=zero(_QQ))))
+        if vshift !== nothing && (vpsd === nothing || vshift >= vpsd)
+            total += vshift
+            fallbacks += used_fallback
+            σmax = max(σmax, _float_up(maximum(S; init=zero(_QQ))))
+            push!(treatment, "diagonal_shift")
+        else
+            total += vpsd
+            push!(treatment, "semidefinite_minimum")
+        end
         # Diagnostic only; a Float64 copy may not exist (overflow).
         λb = _float_eigmin(Mb)
         λmin = λmin === nothing || λb === nothing ? nothing : min(λmin, λb)
     end
     diag["shift_fallbacks"] = fallbacks
     diag["unboxed_blocks"] = psd_blocks
+    diag["boxed_block_treatment"] = treatment
+    diag["semidefinite_boxed_blocks"] = count(==("semidefinite_minimum"), treatment)
     any(unboxed) && (diag["unboxed_nonbasic_accepted"] = [snap.names[K[t]] for t in 1:k if unboxed[t]])
     # The objective's box bound, exact: the larger of it and the Lagrangian
     # bound is rounded down once.

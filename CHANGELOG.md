@@ -22,7 +22,14 @@ Initial General release candidate. Registration has not yet been requested.
   still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
   gives 0 in both. Accepted coordinates are listed in
   `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
-  estimate covers the boxed coordinates only.
+  estimate covers the boxed coordinates only. (3) The verified method also
+  tries the zero-pivot proof on fully boxed blocks and keeps the larger of
+  the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
+  singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min
+  (x − y)²` over `[−10⁸, 10⁸]²` gives 0 instead of about −40,000.
+  `diagnostics["boxed_block_treatment"]` records, per boxed block, which
+  treatment won (`"diagonal_shift"` or `"semidefinite_minimum"`), and
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter.
 
 - Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
   split now covers every terminal. It used to skip terminals below 10% of the
