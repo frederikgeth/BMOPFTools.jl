@@ -460,6 +460,16 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
     # holds, such as the cost of a voltage-controlling converter, or a
     # consumption the inventory does not list, breaks that, and the objective
     # part is then left whole.
+    #
+    # The identity is checked as conj(rest) = tariff·conj(V), without dividing
+    # by V, at every terminal, and the residual is divided by the largest
+    # voltage at the bus. A port's energy part is the difference of two such
+    # residuals divided by the port voltage, so a port that carries a price
+    # (its voltage at least `min_port_voltage` of that largest voltage) is off
+    # the tariff by at most twice this mismatch over `min_port_voltage`. A
+    # terminal near earth is not skipped: a consumption there that the
+    # inventory does not list would otherwise pass as energy on every port
+    # that ends at it.
     if energy_price !== nothing
         share(table, group, node, zero_value) =
             haskey(table, group) ? get(table[group], node, zero_value) : zero_value
@@ -468,15 +478,16 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
             largest = maximum((abs(complex(JuMP.value(ctx.vars[:vr][(bus, t)]),
                 JuMP.value(ctx.vars[:vi][(bus, t)]))) for t in terminals); init=0.0)
             watts = BMOPFTools.opf_physical_scale(ctx, :W; bus=bus)
+            largest > 0 || continue
             for t in terminals
                 v = complex(JuMP.value(ctx.vars[:vr][(bus, t)]),
                             JuMP.value(ctx.vars[:vi][(bus, t)]))
-                abs(v) > 0.1 * largest > 0 || continue
                 node = (bus, t)
                 rest = share(ac, :objective, node, zero(ComplexF64)) -
                        share(ac, :loss, node, zero(ComplexF64)) -
                        share(ac, :demand, node, zero(ComplexF64))
-                worst = max(worst, abs(1000.0 * conj(rest / v) / watts - energy_price))
+                worst = max(worst, abs(1000.0 * conj(rest) / watts -
+                                       energy_price * conj(v)) / largest)
             end
         end
         v_dc = get(ctx.vars, :v_dc, Dict())
@@ -486,11 +497,11 @@ function _price_decomposition(ctx::OpfContext; tolerance::Float64,
             v = JuMP.value(v_dc[key])
             largest = maximum((abs(JuMP.value(v_dc[k])) for k in keys(v_dc)
                                if k[1] == key[1]); init=0.0)
-            abs(v) > 0.1 * largest > 0 || continue
+            largest > 0 || continue
             watts = BMOPFTools.opf_dc_coordinate_bases(ctx, node[1]).power
             rest = share(dc, :objective, node, 0.0) - share(dc, :loss, node, 0.0) -
                    share(dc, :demand, node, 0.0)
-            worst = max(worst, abs(1000.0 * rest / v / watts - energy_price))
+            worst = max(worst, abs(1000.0 * rest / watts - energy_price * v) / largest)
         end
         diagnostics["inventory_mismatch"] = worst
         diagnostics["energy_split"] =
