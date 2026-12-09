@@ -1,11 +1,12 @@
 # Repeated solves, parameters and coefficient providers
 
-Scenario studies, time series and sensitivity experiments all solve related
-problems, but they do not necessarily share one model. Choose the workflow
-before trying to reuse solver state. These workflows need JuMP and a suitable
-optimizer; DiffOpt is needed only when requesting derivatives through DiffOpt.
+This page is for readers who solve many related OPF problems: scenario
+studies, time series and sensitivity experiments. It shows when you can update
+an existing model instead of rebuilding it, how to bind JuMP parameters to
+model objects, and how to re-solve safely after an update. These workflows
+need JuMP and an optimizer; DiffOpt is needed only for derivatives.
 
-## Choose what is shared
+## Choose what the solves share
 
 | What changes or couples? | Workflow | Detailed guide |
 |:--|:--|:--|
@@ -84,9 +85,10 @@ in scenario sweeps, learning loops, and finite-difference sensitivity checks.
     After a parameter update, a reused optimizer can evaluate the nonlinear
     functions at a stale point: exponential-load parameters changed through
     nonzero → zero → nonzero have produced a successful status from both Ipopt and
-    MadNLP while the currents violated the updated load law.
+    MadNLP while the currents violated the updated load law (issue #386; the
+    regression test is in `test/parameter_resolve_tests.jl`).
 
-For an already finalized **cached JuMP model**, reset the optimizer and check the
+For an already finalized cached JuMP model, reset the optimizer and check the
 residuals:
 
 ```julia
@@ -196,13 +198,13 @@ operator. DiffOpt wrappers that reject user-defined nonlinear operators require
 the explicit `softplus=:builtin` build keyword. That native `log1p(exp(⋅))`
 expression is less overflow-resistant; explicit opt-in makes the numerical
 encoding part of the study configuration and provenance. The separate
-`softplus=:swish` mode emits the native `logistic` primitive as
+`droop_encoding=:swish` mode (legacy spelling `softplus=:swish`) emits the native `logistic` primitive as
 `z * logistic(z / ε)` for solver backends such as Gurobi. It is not a
 softplus-equivalent approximation: its slope can become negative near a hinge,
 and it should only be selected when the backend's native logistic support is
 known.
 
-Line matrix keys address the **total line impedance after length application**,
+Line matrix keys address the total line impedance after length application,
 not a shared linecode entry. Thus two lines that reference one linecode may be
 parameterized independently. Defaults are ohms in an SI model and per-unit
 impedance in a per-unit model. For an SI-valued parameter in a per-unit model,

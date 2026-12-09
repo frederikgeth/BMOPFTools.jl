@@ -1,8 +1,10 @@
 # [Extending the OPF model](@id Parameterized-and-differentiable-extensions)
 
-Use the extension API to build a custom study into your own JuMP model, replace
-supported device formulations, read their results through stable semantic keys,
-and record what you built. None of this needs DiffOpt.
+This page is the reference for the OPF extension API, for readers who write
+downstream packages or bespoke studies. With it you can build a study into
+your own JuMP model, replace supported device formulations, read results
+through stable semantic keys, and record what you built. None of this needs
+DiffOpt.
 
 | Your task | Start with |
 |:--|:--|
@@ -18,7 +20,7 @@ Start with [First case](first_case.md) and basic JuMP model construction.
 [Custom formulations](tutorial_custom_formulations.md) introduces the extension
 ladder; [Advanced routes](advanced.md) connects it to encodings and numerics.
 
-## Who owns which part?
+## What the package owns and what you own
 
 BMOPFTools supplies the staged reference IVR-EN formulation, units, device
 physics, KCL, parameter hooks and stable semantic object references. Downstream
@@ -89,13 +91,13 @@ manifest.component_owners    # native device-family ownership
 opf_stage_completed(ctx, :device_physics)
 ```
 
-The manifest is intentionally inspect-only for downstream code; builder
-ownership is populated through the typed build specification below.
+The manifest is read-only for downstream code. Builder ownership is set
+through the typed build specification below.
 
 ### Native semantic key constructors
 
-Extension code should use named constructors for native variables instead of
-reproducing abbreviated family names and tuple layouts:
+Use the named constructors for native variables instead of reproducing
+abbreviated family names and tuple layouts:
 
 ```julia
 vr = opf_object(ctx, opf_bus_voltage_key("bus_1", "a"))
@@ -108,7 +110,7 @@ tap = opf_object(ctx, opf_transformer_tap_key("regulator_1"))
 Rectangular AC quantities use `component=:real` by default and accept
 `:imag`. Branch-side arguments use `:from` or `:to`; conductor, winding, and
 regulator positions are positive one-based integers. The constructors cover
-all native registry families:
+these native families:
 
 | Physical quantity | Constructor |
 |:--|:--|
@@ -122,7 +124,9 @@ all native registry families:
 | Two-winding transformer current | `opf_transformer_current_key` |
 | Scalar or open-delta regulator tap | `opf_transformer_tap_key` |
 | N-winding transformer current | `opf_nwinding_current_key` |
-| Inverter/IBR current | `opf_ibr_current_key` |
+| IBR current | `opf_ibr_current_key` |
+| IBR active or reactive power auxiliary | `opf_ibr_power_key` |
+| IBR monitored voltage magnitude | `opf_ibr_voltage_magnitude_key` |
 | DC bus voltage and perfect-ground current | `opf_dc_voltage_key`, `opf_dc_ground_current_key` |
 | DC branch current | `opf_dc_branch_current_key` |
 | Converter DC-port current | `opf_converter_dc_current_key` |
@@ -258,7 +262,7 @@ same value with its unit and owning bus.
 
 ```julia
 cap = OpfModelKey(:constraint, :generator_p_upper, ("der1", 1))
-opf_dual(ctx, cap)        # objective change per watt of extra cap, e.g. -1.5e-4 currency/h per W
+opf_dual(ctx, cap)        # objective change per watt of extra cap
 d = opf_physical_dual(ctx, cap)
 d.unit                    # "objective_per_W"
 opf_dual(ctx, cap; units = :model)   # the solver's raw dual, in working units
