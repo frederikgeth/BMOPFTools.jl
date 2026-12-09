@@ -287,6 +287,7 @@ opf_primal
 opf_constraint_value
 opf_constraint_slack
 opf_dual
+opf_physical_dual
 opf_objective_value
 opf_marginal_prices
 OpfMarginalPriceReport

@@ -2799,13 +2799,76 @@ non-scalar/conic sets.
 function opf_constraint_slack end
 
 """
-    opf_dual(ctx, key::OpfModelKey; result=1)
+    opf_dual(ctx, key::OpfModelKey; result=1, units=:physical)
 
-Return the solver dual of a registered constraint, preserving JuMP/MOI's sign
-convention and scalar or vector shape. No economic sign reinterpretation or
-unit conversion is applied.
+Return the dual of a registered constraint.
+
+With `units=:physical` (the default) the dual is the same physical quantity in
+every scaling mode: the sensitivity of the optimal objective to the row's
+right-hand side in SI units, positive when raising the right-hand side raises
+the objective. It is the `value` field of [`opf_physical_dual`](@ref), which
+also reports the unit and owning bus and lists the supported families; a
+family without a declared conversion raises an `ArgumentError`.
+
+With `units=:model` the solver's raw dual is returned unchanged: JuMP/MOI's
+sign convention, scalar or vector shape, and the model's working coordinates,
+so it differs between scaling modes by the row's base. Use it for rows without
+a physical conversion, or to pair duals with the model's own rows (for
+example to assemble a Lagrangian over the per-unit model).
 """
 function opf_dual end
+
+"""
+    opf_physical_dual(ctx, key::OpfModelKey; result=1)
+
+Return the dual of a registered constraint as the same physical quantity in
+every scaling mode: the sensitivity ``\\partial f^*/\\partial b`` of the
+optimal objective to the row's right-hand side ``b`` expressed in SI units.
+The objective keeps its own units (currency/h for the native cost objective),
+so a KCL dual is in objective units per ampere, a voltage-drop dual per volt
+and a load-power dual per watt or var. A positive value means that raising the
+right-hand side raises the objective; this holds for minimization and
+maximization alike, unlike `opf_dual(ctx, key; units=:model)`, which keeps
+JuMP's convention and model units. `opf_dual(ctx, key)` returns this record's
+`value`.
+
+The conversion is ``\\mathrm{sign} \\cdot \\lambda / c``, where ``\\lambda`` is
+the solver dual, ``c`` is the SI size of one model unit of the row (the
+current, voltage or power base of the bus that owns it), and the sign is
+``+1`` for a minimization and ``-1`` for a maximization. It assumes the
+objective has the same physical units in every scaling mode, which holds for
+the native objectives and for terms built with the `opf_*_term` constructors,
+but not for a hand-written objective in model units.
+
+Returns a NamedTuple with fields
+
+- `value` — the sensitivity described above;
+- `unit` — e.g. `"objective_per_A"`; `row_unit` — `:A`, `:V`, `:V2`, `:W`,
+  `:var` or `:dimensionless`;
+- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the owning bus
+  whose base converts the row;
+- `limit_sensitivity`, `limit_unit` — for a squared voltage-magnitude bound
+  ``|\\Delta V|^2 \\gtrless v_{lim}^2``, the sensitivity to the magnitude limit
+  ``v_{lim}`` in objective units per volt, ``2 v_{lim}`` times `value`;
+  `nothing` otherwise.
+
+Supported families: KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source
+voltage rows, line voltage-drop and switch voltage-coupling rows, load power
+rows, source and generator active/reactive power bounds, DC load power, the
+bus voltage-magnitude bounds (in V²) and the voltage unbalance factor row,
+normalized magnitude cones `(a/lim)² + (b/lim)² ≤ 1` (dimensionless, so their
+dual needs no conversion), and bounds on `vr`/`vi` and on line from-side
+currents. Transformer and n-winding rows, zero-radius caps and other families
+raise an `ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their
+raw value. Also
+raises if the model has no objective or the solver returned no duals.
+
+A dual is a local sensitivity. It is unique only when the active constraints
+are linearly independent, and an interior-point solver returns one particular
+choice when it is not. See
+[Choosing a scaling mode](@ref scaling-modes) for the coordinate modes.
+"""
+function opf_physical_dual end
 
 """Return the solved value of the model's current objective."""
 function opf_objective_value end
@@ -3686,7 +3749,7 @@ export add_opf_operational_limits!, add_opf_device_constraints!
 export set_opf_objective!
 export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
-export opf_constraint_slack, opf_dual, opf_objective_value
+export opf_constraint_slack, opf_dual, opf_physical_dual, opf_objective_value
 export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
 # Global lower bounds (issue #590) are held out of the public API: not exported.
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
