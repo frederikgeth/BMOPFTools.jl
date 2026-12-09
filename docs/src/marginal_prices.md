@@ -283,7 +283,7 @@ unaffected.
 
 | Field | Meaning |
 |---|---|
-| `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. |
+| `node_duals` | ``\mu`` per `(bus, terminal)`, in objective units per hour per ampere withdrawn. The primitive from which every price is derived. It is the [`opf_physical_dual`](@ref) of the terminal's `kcl_r` and `kcl_i` rows, read through the same conversion as every other dual. |
 | `dc_node_duals` | The real KCL dual per `(dc_bus, terminal)` of the DC network, in the same unit. |
 | `port_prices` | One [`OpfPortPrice`](@ref) per device coil, DC port and probe port: prices per kWh and per kvarh, port voltage in volts, and the power withdrawn in W and var (negative for an injecting device). |
 | `settlement` | Per hour: `payments` by loads, `revenues` of sources, generators and IBRs, and their difference `surplus`. A converter on the DC network has a port on each side, both inside the network being priced; their net is `converter_net` and is in neither total. |

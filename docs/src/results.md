@@ -56,6 +56,7 @@ Markdown file, pass a path to [`render_solution`](@ref):
 | `droop_relaxation` | Dict | Only with `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap) [SI] |
 | `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, multipliers, in working units |
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
+| `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
 

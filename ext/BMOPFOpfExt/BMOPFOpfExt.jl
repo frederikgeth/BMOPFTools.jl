@@ -158,7 +158,7 @@ end
         volt_var_watt_eps=2e-3, softplus=:user_defined, droop_encoding=:softplus,
         build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
         model_hook!=nothing, solution_hook!=nothing,
-        marginal_prices=false) -> Dict
+        marginal_prices=false, duals=false) -> Dict
 
 Four-wire rectangular current-voltage (IVR-EN) OPF on a BMOPF network dict.
 Minimizes the generation-cost rate subject to the network physics and every
@@ -191,6 +191,8 @@ migration records.
   every device coil to `result["marginal_prices"]`, read from the KCL duals as
   in [`opf_marginal_prices`](@ref). `:decomposed` also splits each price into
   its energy, loss, voltage, congestion and device parts.
+- `duals` — when `true`, write every supported constraint dual in physical
+  units to `result["duals"]`, as [`opf_physical_duals`](@ref) returns them.
 
 # Formulation
 - Voltage variables `vr`/`vi` at every bus terminal, neutral included. A neutral
@@ -230,10 +232,11 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                solver_options=(),
                                model_hook!::Union{Function,Nothing}=nothing,
                                solution_hook!::Union{Function,Nothing}=nothing,
-                               marginal_prices::Union{Bool,Symbol}=false)
+                               marginal_prices::Union{Bool,Symbol}=false,
+                               duals::Bool=false)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
-                     problem=:opf, marginal_prices,
+                     problem=:opf, marginal_prices, duals,
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,

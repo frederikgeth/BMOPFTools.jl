@@ -341,6 +341,17 @@ function _physical_row_scale(ctx::OpfContext, decl)
     throw(ArgumentError("unsupported DC row unit $(decl.unit)"))
 end
 
+# The factor that turns the raw dual of `key` into ∂f*/∂b_SI, or `nothing`
+# when the family has no declared conversion. Shared with the marginal prices,
+# so both read every dual through one conversion. The caller has checked that
+# the model has an objective.
+function _physical_dual_factor(ctx::OpfContext, key::BMOPFTools.OpfModelKey)
+    decl = _physical_dual_declaration(ctx, key.family, key.index)
+    decl === nothing && return nothing
+    sense_sign = JuMP.objective_sense(ctx.model) == MOI.MAX_SENSE ? -1.0 : 1.0
+    return sense_sign / _physical_row_scale(ctx, decl)
+end
+
 const _PHYSICAL_DUAL_UNIT_LABEL = Dict(
     :A => "objective_per_A", :V => "objective_per_V",
     :V2 => "objective_per_V2", :W => "objective_per_W",
@@ -423,5 +434,97 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
         bus = owner !== nothing ? owner.bus : decl.bus,
         row_limit_sensitivity = row_limit_sensitivity,
         row_limit_unit = row_limit_unit,
+    )
+end
+
+# ── Table of every supported dual, for result export ────────────────────────
+
+const _PHYSICAL_DUALS_SCHEMA = "bmopftools.physical_duals/v1"
+const _PHYSICAL_DUALS_CONVENTION =
+    "derivative of the optimal objective with respect to the row's " *
+    "right-hand side in SI units; positive when raising the right-hand side " *
+    "raises the objective"
+
+# A row's index as a JSON array, whatever its shape: a tuple's elements in
+# order, a scalar key as a one-element array, no index as an empty array.
+_dual_index_json(index::Tuple) = Any[_dual_index_element(x) for x in index]
+_dual_index_json(::Nothing) = Any[]
+_dual_index_json(index) = Any[_dual_index_element(index)]
+_dual_index_element(x::Symbol) = String(x)
+_dual_index_element(x::AbstractString) = String(x)
+_dual_index_element(x::Integer) = Int(x)
+_dual_index_element(x) = string(x)
+
+function _inapplicable_physical_duals(reason::AbstractString)
+    return Dict{String,Any}(
+        "schema" => _PHYSICAL_DUALS_SCHEMA,
+        "status" => "inapplicable",
+        "reason" => String(reason),
+        "convention" => _PHYSICAL_DUALS_CONVENTION,
+        "families" => Dict{String,Any}(),
+        "unsupported_families" => Dict{String,Any}(),
+    )
+end
+
+function BMOPFTools.opf_physical_duals(ctx::OpfContext; result=1)
+    model = ctx.model
+    index = _solution_result_index(result)
+    status = JuMP.termination_status(model)
+    status in (MOI.OPTIMAL, MOI.LOCALLY_SOLVED, MOI.ALMOST_OPTIMAL,
+               MOI.ALMOST_LOCALLY_SOLVED) ||
+        return _inapplicable_physical_duals(
+            "the model is not solved to a locally optimal point ($(status))")
+    JuMP.objective_sense(model) == MOI.FEASIBILITY_SENSE &&
+        return _inapplicable_physical_duals(
+            "the model has no objective, so a dual is not an objective sensitivity")
+    has_duals = try
+        JuMP.has_duals(model; result=index)
+    catch err
+        _rethrow_fatal(err)
+        false
+    end
+    has_duals || return _inapplicable_physical_duals(
+        "the solver returned no duals")
+
+    families = Dict{String,Any}()
+    unsupported = Dict{String,Any}()
+    keys_sorted = sort!(BMOPFTools.opf_object_keys(ctx; kind=:constraint);
+                        by=k -> (String(k.family), repr(k.index)))
+    for key in keys_sorted
+        ctx.objects[key] isa JuMP.ConstraintRef || continue
+        dual = try
+            BMOPFTools.opf_physical_dual(ctx, key; result=index)
+        catch err
+            err isa ArgumentError || rethrow()
+            name = String(key.family)
+            unsupported[name] = get(unsupported, name, 0) + 1
+            continue
+        end
+        # Units are per row: one family can hold rows of different forms
+        # (a zero-radius cap among normalized cones is a vector in amperes).
+        entry = get!(() -> Dict{String,Any}("rows" => Any[]),
+                     families, String(key.family))
+        row = Dict{String,Any}(
+            "index" => _dual_index_json(key.index),
+            "unit" => dual.unit,
+            "row_unit" => String(dual.row_unit),
+            "domain" => String(dual.domain),
+            "bus" => dual.bus,
+            "value" => dual.value,
+        )
+        if dual.row_limit_sensitivity !== nothing
+            row["row_limit_sensitivity"] = dual.row_limit_sensitivity
+            row["row_limit_unit"] = dual.row_limit_unit
+        end
+        push!(entry["rows"], row)
+    end
+    return Dict{String,Any}(
+        "schema" => _PHYSICAL_DUALS_SCHEMA,
+        "status" => "assessed",
+        "reason" => "",
+        "convention" => _PHYSICAL_DUALS_CONVENTION,
+        "termination_status" => string(status),
+        "families" => families,
+        "unsupported_families" => unsupported,
     )
 end
