@@ -29,7 +29,7 @@ not pasted.
     the allocation, under this assumption?"*, not *"what is the allocation?"*.
 
 *Prerequisites: [First case: inspect, solve and verify](first_case.md), and
-the scenario sections of the [Case augmentation guide](augmentation.md).*
+the [Scenario edits](scenario_edits.md) page.*
 
 ## 1. A small LV feeder with single-phase services
 
@@ -337,7 +337,7 @@ the neutral conductor back to the source, so it diverts little of the neutral
 current into the earth. The neutral voltage is set mainly by the allocation,
 not by this earthing arrangement. Lower electrode impedances, or a different
 earthing template, change that; see [Neutral-grounding
-scenarios](augmentation.md#Neutral-grounding-scenarios) and
+scenarios](scenario_edits.md#Neutral-grounding-scenarios) and
 [Ground, neutral, and earth return](tutorial_grounding.md). The model has
 no soil, touch-voltage or protection behavior.
 
