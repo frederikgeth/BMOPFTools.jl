@@ -216,3 +216,7 @@ References cited by number across this documentation.
     optimization method, αBB, for general twice-differentiable constrained
     NLPs — I. Theoretical advances," *Computers & Chemical Engineering*
     22 (9) (1998) 1137–1158.
+61. W. Zhang, K. Kim, V. M. Zavala, "On the Tightness of the Lagrangian Dual
+    Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
+    Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
+    doi:10.1109/PESGM48719.2022.9917169.
