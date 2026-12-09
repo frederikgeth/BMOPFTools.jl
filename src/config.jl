@@ -398,7 +398,8 @@ The table at `path` of `cfg`, merged over the same table of the packaged
 defaults. A pass reads its thresholds through this, so a partial dict (a
 `thresholds=` argument naming only the keys a caller changes, or a config that
 predates a section) still finds every key, and each default is written once,
-in `config/default.toml`.
+in `config/default.toml`. The result is a fresh copy: changing it, at any
+depth, leaves the packaged defaults and `cfg` untouched.
 """
 function _config_section(cfg::AbstractDict, path::AbstractString...)
     base = _PACKAGED_DEFAULTS
@@ -409,7 +410,8 @@ function _config_section(cfg::AbstractDict, path::AbstractString...)
     for p in path
         given = given isa AbstractDict ? get(given, p, nothing) : nothing
     end
-    given isa AbstractDict ? _deep_merge(base, given) : _deep_merge(base, Dict{String,Any}())
+    # `_deep_merge` shares the tables it does not override, so copy first.
+    deepcopy(given isa AbstractDict ? _deep_merge(base, given) : base)
 end
 
 # Convenience section accessors — used as default keyword values so each pass

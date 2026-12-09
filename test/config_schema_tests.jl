@@ -26,6 +26,7 @@ _schema_ok(schema, d) = JSONSchema.validate(schema, _as_json(d)) === nothing
     samples = [
         ("partial file", Dict("domain_rules" => Dict("pf_min" => 0.85)), true),
         ("integer for float", Dict("domain_rules" => Dict("xfmr_ratio_max" => 1000)), true),
+        ("integer-valued float for integer", Dict("report" => Dict("rollup_threshold" => 25.0)), true),
         ("multi_boundary", Dict("operational" => Dict("feeder_length" => Dict(
             "MV" => Dict("multi_boundary" => Dict("reach_long_m" => 4e4))))), true),
         ("new region", Dict("augment" => Dict("smart_ibr" => Dict("regions" => Dict(
