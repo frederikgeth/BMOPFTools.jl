@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "daa4c9de855f3e44c77e3a5d9e6d40f02d552a42cdc6d89dfe0ebf3b8a8ad016"
+    "sha256": "0361ad64cfb965bd665ef249d2171ce2569aba344e9b7215a3a0240e1a8125b2"
   },
-  "finding_count": 427,
+  "finding_count": 428,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3599,6 +3599,16 @@
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
       "meaning": "The voltage across a port is below `min_port_voltage` times the largest terminal voltage at its bus. A price divides by the port voltage, so a neutral-to-earth port has no usable price. Only that port is `indeterminate`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PRICE.SETTLEMENT_INCOMPLETE",
+      "severity": "WARNING",
+      "namespace": "PRICE",
+      "catalogue_section": "PRICE",
+      "section_title": "marginal prices",
+      "meaning": "A device port that has no price (its port voltage is below the cutoff of `W.PRICE.PORT_VOLTAGE_TOO_SMALL`) carries power above `settlement_tolerance` times the largest device power in the report. Its payment or revenue is missing from the settlement totals, so `settlement[\"status\"]` is `\"incomplete\"` and a negative `surplus` is not evidence about the prices. The detail and `settlement[\"omitted_ports\"]` list each such port with its power. A probe port carries no power and never makes the settlement incomplete. The prices themselves are unaffected.",
       "contract_id": null,
       "knowledge_ids": []
     },
