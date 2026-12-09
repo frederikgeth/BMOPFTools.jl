@@ -10,7 +10,8 @@
 # terms — (+sᵢ, xᵢ) turns the slope on at the segment start, (−sᵢ, xᵢ₊₁) turns it
 # off again at the segment end — so the slope telescopes correctly and the curve
 # is flat (= y₁) below x₁ and flat (= yₙ) above xₙ. This is exactly the two-triple
-# form used for the canonical Volt-Watt example.
+# form used for the canonical Volt-Watt example. Where two sloped segments meet,
+# their two terms share a knot and are merged into one carrying the slope change.
 #
 # For a gradient-based solver (Ipopt) the kinked ReLU is replaced by the smooth
 # softplus surrogate
@@ -35,7 +36,9 @@ ReLU-sum encoding. Returns `baseline = ys[1]` and `triples`, a vector of
 reproduces the characteristic and clamps flat outside `[xs[1], xs[end]]`.
 
 `xs` must be strictly increasing; `xs`/`ys` equal length ≥ 2. Zero-slope segments
-contribute no triples.
+contribute no triples. Each knot appears at most once: where two sloped segments
+meet, their terms are merged into one triple carrying the slope change, and a
+triple whose slope change is exactly zero (collinear neighbors) is dropped.
 """
 function breakpoints_to_triples(xs::AbstractVector{<:Real}, ys::AbstractVector{<:Real})
     curve = BMOPFTools._piecewise_linear_hinges(xs, ys)
