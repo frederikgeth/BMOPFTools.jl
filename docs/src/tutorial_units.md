@@ -209,14 +209,18 @@ magnitude of variables and constraints. Compare what the two solves reported:
 for (name, r) in (("per-unit", res_pu), ("SI", res_si))
     p = r["opt_profile"]
     println(rpad(name, 9), ": ", lpad(p["barrier_iterations"], 3), " barrier iterations",
-            ", median active shadow price ", round(p["median_shadow_price"]; sigdigits = 3))
+            ", median active multiplier elasticity ",
+            round(p["median_active_elasticity"]; sigdigits = 3))
 end
 ```
 
-The iteration counts differ, and the shadow prices differ by orders of
-magnitude *because the constraint units differ* — a reminder that duals are
-only interpretable together with their scaling. But be careful what you
-conclude:
+The iteration counts differ. The multiplier elasticity — how strongly each
+binding limit pushes on the objective, as the relative change of the objective
+for a relative change of the limit — agrees, because it is dimensionless by
+construction. A raw dual read from the JuMP model would not: the same
+constraint's dual differs between the two solves by the constraint's base,
+often by orders of magnitude, so duals are only interpretable together with
+their scaling. But be careful what you conclude about convergence:
 
 !!! warning "An observation, not a theorem"
     Whether per-unit scaling helps convergence is **instance- and
@@ -394,8 +398,9 @@ Unit errors are silent, so check them off explicitly:
   injected watts over 1000. Positive cost minimizes injection; export is
   credited at the same price. Multiply by the step duration in hours before
   calling anything "cost".
-- **Duals carry units too** — a shadow price from an SI solve and one from a
-  per-unit solve differ by the constraint's base factor (§5).
+- **Duals carry units too** — a raw dual from an SI solve and one from a
+  per-unit solve differ by the constraint's base factor (§5); compare
+  dimensionless measures or duals converted to physical units.
 
 !!! tip "Where to go next"
     [Units and scaling](opf.md#Units-and-scaling) states the engine's

@@ -203,9 +203,9 @@ while keeping each registration unique.
 function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
                             mode::Symbol=:user_defined)
     mode === :hull && throw(ArgumentError(
-        "droop_encoding=:convex_hull relaxes IBR Volt-var/Volt-watt curves by " *
-        "linear rows; this curve (a DC converter droop or a custom " *
-        "opf_piecewise_linear_expression) has no hull encoding: use " *
+        "droop_encoding=:convex_hull relaxes IBR Volt-var/Volt-watt and DC " *
+        "converter droop curves by linear rows; a custom " *
+        "opf_piecewise_linear_expression has no hull encoding: use " *
         ":softplus or :quadratic_spline"))
     mode in _HINGE_MODES || throw(ArgumentError(
         "hinge mode must be one of $(join(repr.(_HINGE_MODES), ", ")), got :$mode"))
