@@ -190,38 +190,80 @@ manifest with the case, see
 
 ## [Scenario edits](@id scenario-edits)
 
-`augment_case` fills absent study bounds, and `fix_case` repairs structure.
-Neither changes the operating physics of the case on purpose. Scenario edits do:
-each [`ScenarioEdit`](@ref) is an explicit, opt-in change to the represented
-system, such as a source setpoint. [`apply_scenario`](@ref) applies a list of
-edits, in order, to an independent copy and returns a manifest of every changed
-field; [`preview_scenario`](@ref) returns the same plan without copying or
-changing anything.
+A benchmark case describes one network in one operating state. Many studies
+ask what happens when a physical assumption changes: a lower substation
+voltage, voltage-dependent loads instead of constant-power ones, a different
+earthing arrangement, a different allocation of customers to phases. Making
+such a change by hand is easy to get subtly wrong. A reference voltage is left
+in the wrong coordinate, a neutral is mistaken for a phase, or a "+5 %" is
+applied twice. `augment_case` and `fix_case` deliberately never change the
+operating physics. **Scenario edits** do, explicitly and with a record.
+
+Each [`ScenarioEdit`](@ref) describes one change.
+[`preview_scenario`](@ref) shows what a list of edits would do.
+[`apply_scenario`](@ref) applies them, in order, to an independent copy and
+returns a manifest of every change:
 
 ```julia
-edits = [SourceVoltageEdit(factor=1.05)]           # +5 % on every source's phase terminals
-preview_scenario(net, edits).entries               # what would change
-high_v, manifest = apply_scenario(net, edits; name="high_v")
-render_manifest(manifest)
+edits = [SourceVoltageEdit(factor = 0.95)]       # −5 % at every voltage source
+preview_scenario(net, edits)                     # prints a summary; changes nothing
+low_v, manifest = apply_scenario(net, edits; name = "low_v")
+render_manifest(manifest)                        # summary + field-by-field diff
 ```
 
-The edits follow one contract (issue #135):
+The summary for a case with one ordinary source and one source driven by a
+time series reads:
 
-- **Selection.** An edit takes explicit ids or a rule such as `:all`. An
-  explicitly selected component that the edit does not support is an
-  `ArgumentError`. A component reached through a rule is skipped instead, and
-  `I.SCENARIO.EXCLUDED` in the manifest's `edit_findings` records why.
-- **Repeat semantics.** A `:target` edit is idempotent. A `:scale` edit multiplies
-  the recorded **baseline**, not the current value, so applying "+5 %" twice gives
-  +5 %. The baseline is kept in `net′["extras"]["scenario_provenance"]` and survives
-  [`write_bmopf`](@ref)/[`parse_bmopf`](@ref); `compound=true` multiplies the
-  current value deliberately.
-- **No silent retuning.** An edit changes only its own fields. Bus voltage
-  declarations and bounds, transformer data, load reference voltages, other
-  sources and per-unit bases keep their values, even when the edited case
-  becomes infeasible.
-- **Sweeps.** [`CaseScenario`](@ref) takes an `edits` vector, so
-  [`run_case_sweep`](@ref) can combine setpoint and demand scenarios.
+```
+Scenario 'low_v' (preview): 1 edit(s), 2 change(s)
+  1. SourceVoltageEdit(compound=false, factor=0.95, mode=scale, source_ids=all)
+     selected 1, changes 2, excluded 1
+     excluded (time_varying_setpoint): grid2
+```
+
+The two changes are the new setpoint and its baseline record (see below).
+
+### What every edit guarantees
+
+These rules hold for every edit, so that scenarios stay reproducible and
+auditable:
+
+- **Selection is explicit, and skips are visible.** An edit takes explicit ids
+  or a rule such as `:all`. A component that is named explicitly but not
+  supported is an error, and the message lists every such id with a remedy. A
+  component reached through a rule is skipped instead. The skip is reported as
+  `I.SCENARIO.EXCLUDED` with a [reason code](@ref "SCENARIO — scenario edits"),
+  and a rule that selects nothing raises `W.SCENARIO.EMPTY_SELECTION`.
+- **Re-running a script does not compound.** A `:target` edit sets a value, so
+  applying it twice changes nothing. A `:scale` edit multiplies the recorded
+  **baseline**, not the current value. Suppose a script applies
+  `SourceVoltageEdit(factor = 0.95)` to a case it loaded from disk, and that
+  case was itself saved after a −5 % edit. The source still ends at 0.95 times
+  the original setpoint, not 0.9025. The baselines live in
+  `net′["extras"]["scenario_provenance"]` and survive
+  [`write_bmopf`](@ref)/[`parse_bmopf`](@ref). Pass `compound = true` to
+  multiply the current value on purpose. To adopt an edited case as a new
+  base, call [`clear_scenario_provenance`](@ref).
+- **Nothing else is retuned.** An edit changes only its own fields. Raise a
+  source by 5 % and the bus voltage bounds stay where they were, even if the
+  OPF becomes infeasible. That outcome is a finding of the study, not
+  something to repair silently.
+- **The manifest is the audit trail.** It records each edit's parameters,
+  which components it selected, the choices it made (for example a seeded
+  draw), every changed field with old and new values, and hashes of the input
+  and output cases with the package version.
+
+Scenario edits compose with operating-point sweeps: [`CaseScenario`](@ref)
+takes an `edits` vector, and [`run_case_sweep`](@ref) solves each scenario.
+
+A few terms recur below:
+
+- **Terminal role.** Whether a bus terminal is a phase, the neutral or earth.
+  Roles come from the case's terminal conventions, never from guessing at
+  labels (see the [terminals primer](terminals_primer.md)).
+- **AC island.** Buses joined by lines, closed switches or transformers.
+- **PSK-0000NN.** A stable identifier of a scientific claim that the package's
+  checks are tied to (see [Scientific contracts](scientific_contracts.md)).
 
 ### Source-voltage setpoints
 
@@ -230,10 +272,11 @@ The edits follow one contract (issue #135):
 `mode = :target` sets an explicit per-terminal vector in volts. Phase terminals are
 identified by their resolved role (the case's terminal conventions), so neutral and
 earth entries and every `v_angle` stay as they are. This is the substation-voltage
-knob of conservation-voltage-reduction and hosting-capacity studies
-([ref. 6](@ref augrefs)): for a constant-impedance load the power scales with the
-square of the factor, for a constant-current load linearly, and a constant-power
-load does not respond. Compare the results with your study's service-voltage
+knob of conservation-voltage-reduction (CVR) and hosting-capacity studies
+([ref. 6](@ref augrefs)). For a load on the source bus, a constant-impedance load's
+power scales with the square of the factor, a constant-current load's linearly,
+and a constant-power load does not respond; further down a feeder the load
+terminal voltage, not the factor, is what counts. Compare the results with your study's service-voltage
 range (for example ANSI C84.1 ranges A and B, or EN 50160's ±10 %); the edit
 does not check or move voltage bounds.
 
@@ -249,6 +292,8 @@ SourceVoltageEdit
 apply_scenario
 preview_scenario
 ScenarioPreview
+render_scenario
+clear_scenario_provenance
 ```
 
 ## Why augment? — rationale and literature

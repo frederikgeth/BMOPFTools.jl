@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "9a76f5586186319529bf6b64e527413d953e072c37d434fa36808f952dc95339"
+    "sha256": "953583b7fab990a65f41b8de7629eca6336241e0303523224dafae7a271ccec9"
   },
-  "finding_count": 423,
+  "finding_count": 424,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -3108,7 +3108,17 @@
       "namespace": "SCENARIO",
       "catalogue_section": "SCENARIO",
       "section_title": "scenario edits",
-      "meaning": "A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit` and a stable `reason` code (for [`SourceVoltageEdit`](@ref): `unresolved_terminal_roles`, `malformed_setpoint`, `no_phase_terminal`, `time_varying_setpoint`). An explicitly selected ineligible component is an `ArgumentError` instead.",
+      "meaning": "A selection rule (such as `source_ids = :all`) reached a component that the edit does not support, so the component was left unchanged. Evidence: `edit`, `edit_index` and a stable `reason` code, listed with remedies in the table below. An explicitly selected ineligible component is an `ArgumentError` instead, listing every such component.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SCENARIO.EMPTY_SELECTION",
+      "severity": "WARNING",
+      "namespace": "SCENARIO",
+      "catalogue_section": "SCENARIO",
+      "section_title": "scenario edits",
+      "meaning": "An edit's selection rule reached no eligible component, so the edit changed nothing. Usually every candidate was excluded (see `I.SCENARIO.EXCLUDED`) or the case has no component of that kind. Evidence: `edit`, `edit_index`, `excluded`.",
       "contract_id": null,
       "knowledge_ids": []
     },
