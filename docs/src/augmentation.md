@@ -333,11 +333,12 @@ gives ``1000 \cdot (0.4 r^2 + 0.3 r + 0.3) = 1048.6`` W at 240 V, and
 `reanchor = :preserve_reference_power` stores exactly that as the new `p_nom`.
 The default refuses instead, so that a moved anchor is never silent.
 
-After the edit, [`check_load_voltage_base_consistency`](@ref) checks that each
-edited WYE or DELTA load's reference lies in the right coordinate for its bus
-(phase-to-neutral or line-to-line, PSK-000004); a mismatch is an error unless
-`allow_base_mismatch = true`. Single-phase loads are outside that check's
-domain. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
+After the edit, each edited load's reference is checked against its
+connection voltage (PSK-000004), with the same geometry the
+`:connection_nominal` reference uses, so a derived reference is never rejected
+by a different assumption. A ratio outside 0.8–1.25 is an error unless
+`allow_base_mismatch = true`; a load whose connection voltage cannot be
+determined is reported as unchecked. Per-sub-load vectors (one triple, exponent or `v_ref` per phase)
 require explicit `load_ids`.
 
 To combine several load classes on one connection, [`mix_zip`](@ref) weights
@@ -450,7 +451,8 @@ men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 1
 ```
 
 - **Where.** Explicit `bus_ids`, or a `template`: `:load_buses` (every
-  customer point), `:leaf_buses` (feeder ends, never a source bus) or
+  customer point), `:leaf_buses` (feeder ends: one incident branch, never a
+  source bus) or
   `:transformer_secondaries`. `every = n` keeps every n-th eligible bus in
   breadth-first order from the sources, and keeps the same buses when the
   edit is applied again. The grounded terminal is the bus's
@@ -461,9 +463,10 @@ men, _ = apply_scenario(net, GroundingEdit(template = :load_buses, impedance = 1
   `impedance = :ideal` adds the neutral to `perfectly_grounded_terminals`
   instead. A small impedance is never turned into an ideal ground, and
   `:ideal` is never turned into a large admittance.
-- **Existing paths.** An earth path is a shunt at the neutral that carries
-  net current to earth, or transformer-internal grounding; a phase-to-neutral
-  device that merely touches the neutral is not one. `:add` keeps existing
+- **Existing paths.** An earth path is a shunt through which the neutral's
+  voltage drives current to earth, or transformer-internal grounding. A
+  phase-to-neutral device, or a phase-to-earth shunt with no neutral entries,
+  is not one. `:add` keeps existing
   paths, and reports the parallel path.
   `:replace` first removes single-terminal neutral-to-earth shunts at the
   point. `:skip_if_grounded` leaves grounded points alone. Grounding inside a

@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "cf89342a29c33a0bd2637315c144c9c6bf97aabbe20bb6d111462ec88fff33fc"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "9713fdf32532986e6affa5db22c3ac3831c75323d51799737873b6d350e0205f"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2791,6 +2791,24 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         catalogue_section="SCENARIO",
         section_title="scenario edits",
         meaning="A [`SourceVoltageEdit`](@ref) changed the setpoint of one or more voltage sources that share an AC island (lines, closed switches, transformers) with sources it did not change. The other setpoints are not reconciled; check that the resulting combination of source voltages is the intended study. Evidence: `edited` and `unedited` source ids.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "E.SCENARIO.LOAD_REFERENCE_MISMATCH" => (
+        severity="ERROR",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`LoadLawEdit`](@ref) left a load whose reference voltage `v_nom` lies outside 0.8–1.25 of its connection voltage (PSK-000004), and `allow_base_mismatch = true` let it through. The connection voltage uses the same geometry as `reference = :connection_nominal`: the propagated phase-to-neutral base, or the pair voltage of a declared `va_nom`, a split-phase bus or a balanced three-phase bus. Evidence: `v_nom`, `expected`, `ratio_band`.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SCENARIO.LOAD_REFERENCE_UNCHECKED" => (
+        severity="WARNING",
+        namespace="SCENARIO",
+        catalogue_section="SCENARIO",
+        section_title="scenario edits",
+        meaning="A [`LoadLawEdit`](@ref) could not determine an edited load's connection voltage (no propagated nominal voltage, or a phase arrangement that does not fix the pair voltage), so its reference was not checked. Evidence: `v_nom`, `reason`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
