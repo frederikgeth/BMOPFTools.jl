@@ -1055,9 +1055,9 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     # second derivatives, so the nonlinear rows keep no product of variables.
     p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
     q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
-    sv(v) = something(JuMP.start_value(v), 0.0)
-    JuMP.set_start_value(p_aux, JuMP.value(sv, p_expr))
-    JuMP.set_start_value(q_aux, JuMP.value(sv, q_expr))
+    # No start values: seeding the auxiliaries from the bilinear expressions
+    # sent the degenerate two-limit DC reference case
+    # (dc_voltage_reference_tests.jl, #522) to Ipopt's iteration limit.
     BMOPFTools.register_opf_object!(ctx,
         BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
     BMOPFTools.register_opf_object!(ctx,
