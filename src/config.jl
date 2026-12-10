@@ -446,6 +446,32 @@ end
 # stays decoupled from the file layout.
 _domain_thresholds(cfg=_DEFAULT_CONFIG) = cfg["domain_rules"]
 _thermal_cfg(cfg=_DEFAULT_CONFIG)       = cfg["thermal"]
+
+# Numeric keys of the `[solution]` section, merged over the packaged defaults
+# so that a partial dict still finds every key. Each must be a finite
+# non-negative number; `_check_config` has already rejected unknown keys and
+# wrong kinds at the entry point.
+function _solution_tolerances(cfg::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Float64}
+    section = _config_section(cfg, "solution")
+    out = Dict{String,Float64}()
+    for (k, v) in section
+        v isa Bool && continue      # switches are read by `_solution_switch`
+        v isa Real && isfinite(v) && v >= 0 || throw(ArgumentError(
+            "invalid BMOPFTools configuration:\n  - `solution.$k` must be a " *
+            "finite number of at least 0, got $(repr(v))"))
+        out[k] = Float64(v)
+    end
+    return out
+end
+
+# A Boolean switch of the `[solution]` section, with the packaged default.
+function _solution_switch(cfg::AbstractDict, key::String)::Bool
+    value = _config_section(cfg, "solution")[key]
+    value isa Bool || throw(ArgumentError(
+        "invalid BMOPFTools configuration:\n  - `solution.$key` must be true or false, got $(repr(value))"))
+    return value
+end
+
 # Guarded so a user TOML predating the section still resolves to packaged defaults.
 _feeder_length_cfg(cfg=_DEFAULT_CONFIG) =
     get(get(cfg, "operational", Dict{String,Any}()), "feeder_length", Dict{String,Any}())

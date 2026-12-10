@@ -236,6 +236,16 @@ migration records.
   its energy, loss, voltage, congestion and device parts.
 - `duals` — when `true`, write every supported constraint dual in physical
   units to `result["duals"]`, as [`opf_physical_duals`](@ref) returns them.
+- `global_bound` — `true` or `:estimate` writes an estimate of a lower bound
+  on the global optimum to `result["global_bound"]`, read from this solve's
+  multipliers as in [`BMOPFTools.bound_opf_global_optimum`](@ref); `:verified`
+  asks for the exact-arithmetic path (small models). Off by default and
+  experimental. [`profile_solution`](@ref) reports it as optimality evidence,
+  not as a certificate.
+
+The result also carries `result["provenance"]`: the fingerprint of the solved
+case, the solver and its options, and which objective the `objective` value
+belongs to (see [OPF result dictionary](@ref)).
 
 # Formulation
 - Voltage variables `vr`/`vi` at every bus terminal, neutral included. A neutral
@@ -276,10 +286,11 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                model_hook!::Union{Function,Nothing}=nothing,
                                solution_hook!::Union{Function,Nothing}=nothing,
                                marginal_prices::Union{Bool,Symbol}=false,
-                               duals::Bool=false)
+                               duals::Bool=false,
+                               global_bound::Union{Bool,Symbol}=false)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
-                     problem=:opf, marginal_prices, duals,
+                     problem=:opf, marginal_prices, duals, global_bound,
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,

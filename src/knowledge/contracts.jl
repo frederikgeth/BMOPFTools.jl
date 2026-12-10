@@ -2409,7 +2409,8 @@ function check_claimed_solution_validity(
         "covered_bus_count" => length(buses),
         "covered_terminal_count" => terminal_count,
         "observed_solution_finding_codes" => observed_codes,
-        "solution_summary" => report.results[:solution],
+        # JSON-ready: a quantity that was not assessed is NaN in the summary.
+        "solution_summary" => _jsonable(report.results[:solution]),
     )
     checked = [
         "termination_status",

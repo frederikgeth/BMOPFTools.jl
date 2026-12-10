@@ -231,6 +231,11 @@ end
                     # An evidence record that names an alternative says
                     # whether the cited assertions reject it and which test
                     # sets run it.
+                    # The coverage and evidence-record pages render these
+                    # fields under the check's id.
+                    for field in ("open_question", "question", "regression_only")
+                        haskey(check, field) && @test haskey(check, "id")
+                    end
                     if haskey(check, "alternative")
                         @test haskey(check, "id")
                         @test get(check, "rejects_alternative", nothing) isa Bool

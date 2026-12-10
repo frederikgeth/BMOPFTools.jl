@@ -107,13 +107,36 @@ Thresholds of `integrity_check`, run by `analyze`.
 
 ## `[solution]`: Solution profile
 
-Informational checks of `profile_solution` on a solved case.
+Acceptance tolerances and informational checks of `profile_solution` on a supplied result. The values in force are echoed in `report.results[:verdict]["tolerances"]`.
 
 | Key | Default | Kind | Unit | Effect | Findings | Used by |
 |---|---|---|---|---|---|---|
 | `solution.loss_fraction_max` | `0.2` | float | — | Reports total losses above this share of the load. | `I.SOL.LOSS_FRACTION` | `profile_solution` |
 | `solution.init_ratio_max` | `10` | float | — | Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal. | `W.SOL.INIT_LEVEL_MISMATCH` | `profile_solution` |
 | `solution.init_rel_error_max` | `0.2` | float | — | Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction. | `W.SOL.INIT_LARGE_ERROR` | `profile_solution` |
+| `solution.bound_violation_rtol` | `0.002` | float | — | A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION`, `E.SOL.ANGLE_VIOLATION`, `E.SOL.PHASOR_INCONSISTENT`, `E.SOL.REFERENCE_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.bound_violation_abs` | `1e-6` | float | — | Absolute floor of the bound-violation slack, in the bound's own unit. | `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.power_bound_abs` | `1` | float | W, var | Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`, `E.SOL.IBR_Q_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.apparent_power_rtol` | `1e-6` | float | — | Relative slack on the apparent-power circles of generators and IBRs. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.apparent_power_abs` | `1e-6` | float | VA | Absolute floor of the apparent-power slack. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
+| `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `W.SOL.VOLT_ACTIVE`, `W.SOL.THERMAL_ACTIVE`, `W.SOL.GEN_ACTIVE`, `W.SOL.IBR_ACTIVE`, `W.SOL.IBR_Q_ACTIVE`, `W.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
+| `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `W.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
+| `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `W.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
+| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `W.SOL.LOAD_RESIDUAL`, `W.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `W.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
+| `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.kcl_abs` | `1e-6` | float | A | Absolute floor of the nodal current-balance tolerance. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.branch_current_rtol` | `1e-6` | float | — | A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms). | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.branch_current_abs` | `1e-6` | float | A | Absolute floor of the line end current tolerance. | `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.current_residual_max_A` | `0` | float | A | When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.connection_voltage_rtol` | `1e-6` | float | — | The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.connection_voltage_abs` | `1e-6` | float | V | Absolute floor of the ideal-connection voltage tolerance. | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.device_power_rtol` | `1e-6` | float | — | A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes. | `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.objective_rtol` | `1e-6` | float | — | The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
+| `solution.objective_abs` | `1e-9` | float | — | Absolute floor of the objective tolerance, in objective units. | `E.SOL.OBJECTIVE_MISMATCH` | `profile_solution`, `solution_check` |
+| `solution.complementarity_rtol` | `0.0001` | float | — | Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective. | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `profile_solution`, `solution_check` |
+| `solution.global_gap_rtol` | `0.0001` | float | — | A supplied global lower bound within this fraction of the objective is reported as closing the gap. | `I.SOL.GLOBAL_BOUND` | `profile_solution`, `solution_check` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -201,6 +224,19 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 
 | Finding | Keys |
 |---|---|
+| `E.SOL.ANGLE_VIOLATION` | `solution.bound_violation_rtol` |
+| `E.SOL.BRANCH_CURRENT_RESIDUAL` | `solution.equation_residuals`, `solution.branch_current_rtol`, `solution.branch_current_abs`, `solution.current_residual_max_A` |
+| `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `solution.connection_voltage_rtol`, `solution.connection_voltage_abs` |
+| `E.SOL.DEVICE_POWER_RESIDUAL` | `solution.load_residual_abs`, `solution.equation_residuals`, `solution.device_power_rtol` |
+| `E.SOL.GEN_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
+| `E.SOL.IBR_Q_VIOLATION` | `solution.power_bound_abs` |
+| `E.SOL.IBR_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
+| `E.SOL.KCL_RESIDUAL` | `solution.equation_residuals`, `solution.kcl_rtol`, `solution.kcl_abs`, `solution.current_residual_max_A` |
+| `E.SOL.OBJECTIVE_MISMATCH` | `solution.objective_rtol`, `solution.objective_abs` |
+| `E.SOL.PHASOR_INCONSISTENT` | `solution.bound_violation_rtol` |
+| `E.SOL.REFERENCE_VIOLATION` | `solution.bound_violation_rtol` |
+| `E.SOL.THERMAL_VIOLATION` | `solution.bound_violation_rtol`, `solution.bound_violation_abs` |
+| `E.SOL.VOLT_VIOLATION` | `solution.bound_violation_rtol`, `solution.bound_violation_abs` |
 | `I.DIV.LINE_SYMMETRIC` | `diversity.min_components`, `diversity.line_length_rel_tol`, `diversity.line_symmetric_share` |
 | `I.DIV.LOAD_CV_LOW` | `diversity.min_components`, `diversity.load_cv_min` |
 | `I.DIV.LOAD_IMBALANCE` | `diversity.load_imbalance_frac` |
@@ -219,7 +255,9 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.DSS_DEFAULT_PF` | `provenance.dss_defaults.pf` |
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
+| `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
 | `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
 | `W.DIV.LOAD_SYMMETRIC` | `diversity.min_components` |
 | `W.DOM.GEN_COST_HIGH` | `domain_rules.cost_max_per_kwh` |
@@ -246,8 +284,18 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
+| `W.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
+| `W.SOL.GEN_ACTIVE` | `solution.active_fraction` |
+| `W.SOL.IBR_ACTIVE` | `solution.active_fraction` |
+| `W.SOL.IBR_PF_DEVIATION` | `solution.pf_residual_rtol` |
+| `W.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
+| `W.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
+| `W.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
+| `W.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
+| `W.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
+| `W.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 
 ## Retired keys
 
@@ -461,6 +509,70 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
+#
+# Acceptance tolerances. They are engineering screens on a supplied result,
+# not solver tolerances. The values in force are echoed in
+# `report.results[:verdict]["tolerances"]`.
+# A value beyond a bound by less than this fraction of the bound is treated
+# as sitting on the bound, not as a violation (also used for redundant-field
+# consistency, source references and the study voltage floor)
+bound_violation_rtol = 2e-3
+# Absolute floor of that slack, in the bound's own unit
+bound_violation_abs = 1e-6
+# Absolute slack for active/reactive power bounds [W, var]; a relative slack
+# vanishes on a bound of zero
+power_bound_abs = 1.0
+# Apparent-power circles: relative slack and absolute floor [VA]
+apparent_power_rtol = 1e-6
+apparent_power_abs = 1e-6
+# A value within this fraction of a bound is reported as active
+active_fraction = 0.01
+# Network power balance: fraction of total load (reactive: of load or
+# generation), with an absolute floor [W, var]
+power_balance_rtol = 0.01
+power_balance_abs = 1.0
+# Load setpoint and load-model power residual [W, var]
+load_residual_abs = 1.0
+# Fixed-power-factor residual, relative to the device rating
+pf_residual_rtol = 1e-3
+# Recompute the circuit equations (nodal current balance, line end currents,
+# device power against voltage and current) from the case. Set to false for a
+# result that is not meant to be a circuit solution; the checks are then
+# reported as not assessed.
+equation_residuals = true
+# Nodal current balance (Kirchhoff's current law) at each reported terminal:
+# the residual is compared with kcl_abs plus kcl_rtol times the numerical
+# scale of the row, the sum of |Y_ij|·|V_j| and of the injected current
+# magnitudes. That scale measures cancellation in evaluating the sum, not a
+# physical current: on an unloaded 1 mΩ line at 1 kV it is 1 MA, and 1e-6 of
+# it accepts 2 A. Use current_residual_max_A for an engineering threshold.
+kcl_rtol = 1e-6
+kcl_abs = 1e-6
+# Reported line end currents against the currents recomputed from the
+# reported voltages, with the same kind of numerical scale
+branch_current_rtol = 1e-6
+branch_current_abs = 1e-6
+# When positive, an engineering cap on the tolerance of the nodal balance and
+# the line end currents [A]: a residual above it fails whatever the scale.
+# 0 leaves the numerical tolerance alone.
+current_residual_max_A = 0.0
+# Voltages on the two sides of a closed switch, an internal transformer bond
+# or a zero-impedance line: fraction of the larger magnitude, and an absolute
+# floor [V]
+connection_voltage_rtol = 1e-6
+connection_voltage_abs = 1e-6
+# Reported device power against V · conj(I) of the reported coil voltage and
+# current: fraction of |V| · |I|, with the absolute floor load_residual_abs
+device_power_rtol = 1e-6
+# Objective recomputed from the result against the reported objective
+objective_rtol = 1e-6
+objective_abs = 1e-9
+# The sum of |multiplier x slack| over the inequality rows, as a fraction of
+# the objective, above which the multipliers are reported as loosely converged
+complementarity_rtol = 1e-4
+# A supplied global lower bound within this fraction of the objective (or
+# within objective_abs of it) is reported as closing the gap
+global_gap_rtol = 1e-4
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

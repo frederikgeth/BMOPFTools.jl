@@ -210,6 +210,7 @@ makedocs(
             "Trusting the solver" => "bounds/solver_trust.md",
             "Diagnosing a formulation" => "bounds/diagnostics.md",
             "OPF result dictionary" => "results.md",
+            "OPF solution exchange file" => "solution_file_reference.md",
         ],
         # How the engine itself is tested: methods, evidence and gaps. The
         # landing page keeps the published URL /validation/ and its anchors.

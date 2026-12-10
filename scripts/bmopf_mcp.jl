@@ -34,7 +34,7 @@ function mcp_tool_definitions()
         "atol" => Dict("type" => "number", "minimum" => 0),
         "rtol" => Dict("type" => "number", "minimum" => 0),
     )
-    [
+    tools = [
         Dict{String,Any}(
             "name" => "bmopf_parse",
             "description" => "Parse, migrate, normalize, and inventory one BMOPF JSON document. Completion is not validation.",
@@ -64,7 +64,7 @@ function mcp_tool_definitions()
         ),
         Dict{String,Any}(
             "name" => "bmopf_verify_solution",
-            "description" => "Profile a supplied result independently without invoking a solver.",
+            "description" => "Profile a supplied result independently without invoking a solver. result_path is an OPF solution exchange file (format BMOPFTools.opf_solution/1; a file with only its primal block is accepted) or a result written by write_result.",
             "inputSchema" => Dict{String,Any}(
                 "type" => "object", "additionalProperties" => false,
                 "required" => ["case_path", "result_path"],
@@ -72,6 +72,8 @@ function mcp_tool_definitions()
                     "case_path" => path_property,
                     "result_path" => path_property,
                     "time_index" => Dict("type" => "integer", "minimum" => 1),
+                    "max_list_items" => Dict("type" => "integer", "minimum" => 0, "default" => 100,
+                        "description" => "Keep at most this many entries of any array or object in the response; result.truncations lists what was shortened. The Finding list and result.results.verdict are not shortened. 0 returns everything."),
                 ),
             ),
         ),
@@ -120,6 +122,14 @@ function mcp_tool_definitions()
             ),
         ),
     ]
+    # Every tool returns the versioned execution envelope as structuredContent;
+    # advertise its schema so a client can discover and validate the contract.
+    output_schema = JSON3.read(read(joinpath(MCP_ROOT, "schemas", "execution-response.schema.json"), String),
+                               Dict{String,Any})
+    for tool in tools
+        tool["outputSchema"] = output_schema
+    end
+    tools
 end
 
 const MCP_TOOL_OPERATIONS = Dict{String,String}(
@@ -280,13 +290,17 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
             inputs=[_mcp_input("case", path)],
         )
     elseif name == "bmopf_verify_solution"
-        _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index",))
+        _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index", "max_list_items"))
         case_path = _mcp_existing_file(_mcp_string(arguments, "case_path"), "case path")
         result_path = _mcp_existing_file(_mcp_string(arguments, "result_path"), "result path")
+        max_list_items = get(arguments, "max_list_items", BMOPFTools._DEFAULT_MAX_LIST_ITEMS)
+        max_list_items isa Integer && !(max_list_items isa Bool) && max_list_items >= 0 ||
+            throw(ArgumentError("max_list_items must be an integer of at least 0"))
         return execute_solution_verification(
             parse_bmopf(case_path),
-            read_result(result_path);
+            read_solution_or_result(result_path);
             t_index=_mcp_time_index(arguments),
+            max_list_items=max_list_items,
             inputs=[_mcp_input("case", case_path), _mcp_input("result", result_path)],
         )
     elseif name == "bmopf_explain_finding"

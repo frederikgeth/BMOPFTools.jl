@@ -14,6 +14,9 @@ interface_paths = [
   "scripts/bmopf_cli.jl",
   "schemas/execution-response.schema.json",
   "src/execution/interface.jl",
+  "src/io/solution_exchange.jl",
+  "src/io/strict_json.jl",
+  "schemas/opf-solution.schema.json",
   "src/validation/power_factor.jl",
   "test/ibr_minimum_pf_tests.jl",
 ]

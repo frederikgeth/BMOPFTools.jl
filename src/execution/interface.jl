@@ -343,23 +343,44 @@ function execute_analysis(
 end
 
 """
-    execute_solution_verification(net, result; t_index=1, inputs=[])
+    execute_solution_verification(net, result; t_index=1, max_list_items=100,
+                                  inputs=[])
 
 Profile a solver result against its BMOPF case through the stable, JSON-ready
 execution interface. The operation recomputes the package's solution checks and
-returns the complete structured `SolutionReport`.
+returns the structured `SolutionReport`. Read `result.results.verdict` first:
+it states the assessed feasibility, the optimality evidence, the case binding,
+the coverage and the tolerances in force.
+
+`max_list_items` bounds the response as for `execute_analysis`: the Finding
+list is never shortened, `result.truncations` lists what was, and `0` returns
+everything.
 
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver
 termination, Finding severity, and execution status are deliberately separate.
+
+`result` may also be the path of an OPF solution exchange file
+([`write_solution`](@ref)) or of a result written by [`write_result`](@ref);
+it is read with [`read_solution_or_result`](@ref).
 """
 function execute_solution_verification(
         net::Dict{String,Any},
         result::Dict{String,Any};
         t_index::Int=1,
+        max_list_items::Integer=_DEFAULT_MAX_LIST_ITEMS,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
+    max_list_items isa Bool && throw(ArgumentError("max_list_items must be an integer"))
+    max_list_items >= 0 || throw(ArgumentError("max_list_items must be at least 0"))
     report = profile_solution(net, result; t_index=t_index)
+    full = _solution_report_to_json(report)
+    bounded = _bound_analysis_result(full, max_list_items)
+    if max_list_items != 0
+        # The verdict is the summary of the report; it is returned whole.
+        bounded["results"]["verdict"] = full["results"]["verdict"]
+        filter!(t -> !startswith(t["path"], "/results/verdict"), bounded["truncations"])
+    end
     Dict{String,Any}(
         "schema_version" => _EXECUTION_RESPONSE_SCHEMA_VERSION,
         "operation" => "verify_solution",
@@ -367,12 +388,16 @@ function execute_solution_verification(
         "package" => _execution_package_identity(),
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
-            "parameters" => Dict{String,Any}("t_index" => t_index),
+            "parameters" => Dict{String,Any}("t_index" => t_index,
+                "max_list_items" => Int(max_list_items)),
         ),
         "inputs" => _execution_inputs(inputs),
-        "result" => _solution_report_to_json(report),
+        "result" => bounded,
     )
 end
+
+execute_solution_verification(net::Dict{String,Any}, path::AbstractString; kwargs...) =
+    execute_solution_verification(net, read_solution_or_result(path); kwargs...)
 
 """
     execute_finding_explanation(code) -> Dict{String,Any}

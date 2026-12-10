@@ -32,6 +32,7 @@ preparation with an external dataset.
 | Check that a transformation preserves a property | The fourteen `check_*` functions, for example [`check_kron_boundary_recovery`](@ref) | [Scientific contracts](scientific_contracts.md) |
 | Get a stable JSON response for parsing, analysis, solution verification, or a contract | [`execute_case_parse`](@ref), [`execute_analysis`](@ref), [`execute_solution_verification`](@ref), [`execute_contract`](@ref) | [JSON execution interface and recipes](execution_interface.md) |
 | Export | [`write_bmopf`](@ref), [`write_result`](@ref), [`to_pmd`](@ref), [`to_dss`](@ref) | [Conversion guide](conversion.md) |
+| Store or exchange a solution for independent checking | [`write_solution`](@ref), [`read_solution`](@ref) | [OPF solution exchange file](solution_file_reference.md) |
 
 ## Exported and public names
 
@@ -126,6 +127,7 @@ profile_solution
 render_solution
 solution_check
 BMOPFTools.voltage_zone_summary
+BMOPFTools.case_sha256
 ```
 
 ## Spatial cleanup review
@@ -187,6 +189,10 @@ parse_bmopf
 write_bmopf
 write_result
 read_result
+write_solution
+read_solution
+solution_document
+read_solution_or_result
 BMOPFTools.migrate
 BMOPFTools.powerio_version
 is_timeseries

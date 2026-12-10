@@ -29,6 +29,9 @@ using JSONSchema
             "bmopf_check_parallel_member_limits",
             "bmopf_check_neutral_ground_reference",
         ])
+        # Each tool advertises the execution envelope it returns.
+        @test all(tool -> get(get(tool, "outputSchema", Dict()), "title", nothing) ==
+                          "BMOPFTools execution response", tools["result"]["tools"])
         @test all(tool -> tool["inputSchema"]["additionalProperties"] === false,
                   tools["result"]["tools"])
 

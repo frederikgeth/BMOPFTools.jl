@@ -58,7 +58,7 @@ intro = "Thresholds of `integrity_check`, run by `analyze`."
 
 [section.solution]
 title = "Solution profile"
-intro = "Informational checks of `profile_solution` on a solved case."
+intro = "Acceptance tolerances and informational checks of `profile_solution` on a supplied result. The values in force are echoed in `report.results[:verdict][\"tolerances\"]`."
 
 [section.thermal]
 title = "Thermal-rating inference"
@@ -353,6 +353,144 @@ effect = "Otherwise reports a terminal whose initial voltage magnitude differs f
 unit = ""
 findings = ["W.SOL.INIT_LARGE_ERROR"]
 used_by = ["profile_solution"]
+
+["solution.bound_violation_rtol"]
+effect = "A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references."
+unit = ""
+findings = ["E.SOL.VOLT_VIOLATION", "E.SOL.THERMAL_VIOLATION", "E.SOL.ANGLE_VIOLATION", "E.SOL.PHASOR_INCONSISTENT", "E.SOL.REFERENCE_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.bound_violation_abs"]
+effect = "Absolute floor of the bound-violation slack, in the bound's own unit."
+unit = ""
+findings = ["E.SOL.VOLT_VIOLATION", "E.SOL.THERMAL_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_bound_abs"]
+effect = "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero."
+unit = "W, var"
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION", "E.SOL.IBR_Q_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.apparent_power_rtol"]
+effect = "Relative slack on the apparent-power circles of generators and IBRs."
+unit = ""
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.apparent_power_abs"]
+effect = "Absolute floor of the apparent-power slack."
+unit = "VA"
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.active_fraction"]
+effect = "Reports a value within this fraction of a bound as active."
+unit = ""
+findings = ["W.SOL.VOLT_ACTIVE", "W.SOL.THERMAL_ACTIVE", "W.SOL.GEN_ACTIVE", "W.SOL.IBR_ACTIVE", "W.SOL.IBR_Q_ACTIVE", "W.SOL.ANGLE_ACTIVE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_balance_rtol"]
+effect = "Reports a network power-balance error above this fraction of total load (reactive: of load or generation)."
+unit = ""
+findings = ["W.SOL.POWER_BALANCE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_balance_abs"]
+effect = "Absolute floor of the power-balance tolerance."
+unit = "W, var"
+findings = ["W.SOL.POWER_BALANCE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.load_residual_abs"]
+effect = "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+unit = "W, var"
+findings = ["W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.pf_residual_rtol"]
+effect = "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
+unit = ""
+findings = ["W.SOL.IBR_PF_DEVIATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.equation_residuals"]
+effect = "`false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution."
+unit = ""
+findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.kcl_rtol"]
+effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
+unit = ""
+findings = ["E.SOL.KCL_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.kcl_abs"]
+effect = "Absolute floor of the nodal current-balance tolerance."
+unit = "A"
+findings = ["E.SOL.KCL_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.branch_current_rtol"]
+effect = "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms)."
+unit = ""
+findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.branch_current_abs"]
+effect = "Absolute floor of the line end current tolerance."
+unit = "A"
+findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.current_residual_max_A"]
+effect = "When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone."
+unit = "A"
+findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_rtol"]
+effect = "The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude."
+unit = ""
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_abs"]
+effect = "Absolute floor of the ideal-connection voltage tolerance."
+unit = "V"
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.device_power_rtol"]
+effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+unit = ""
+findings = ["E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.objective_rtol"]
+effect = "The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms."
+unit = ""
+findings = ["E.SOL.OBJECTIVE_MISMATCH"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.objective_abs"]
+effect = "Absolute floor of the objective tolerance, in objective units."
+unit = ""
+findings = ["E.SOL.OBJECTIVE_MISMATCH"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.complementarity_rtol"]
+effect = "Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective."
+unit = ""
+findings = ["I.SOL.MULTIPLIER_COMPLEMENTARITY"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.global_gap_rtol"]
+effect = "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+unit = ""
+findings = ["I.SOL.GLOBAL_BOUND"]
+used_by = ["profile_solution", "solution_check"]
 
 # ── [thermal] ───────────────────────────────────────────────────────────────
 ["thermal.tolerance"]
