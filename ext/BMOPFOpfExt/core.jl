@@ -63,9 +63,11 @@ struct OpfContext
     bases
     relu_eps::Float64
     # Internal hinge mode resolved from the public (droop_encoding, softplus)
-    # pair: :user_defined, :builtin, :swish, :spline or :spline_builtin.
+    # pair: :user_defined, :builtin, :swish, :spline, :spline_builtin, :cubic,
+    # :cubic_builtin or :hull.
     softplus::Symbol
-    # Public droop encoding: :softplus, :swish or :quadratic_spline.
+    # Public droop encoding: :softplus, :swish, :quadratic_spline,
+    # :cubic_spline or :convex_hull.
     droop_encoding::Symbol
     relu_ops::Dict{Float64,Any}
     # Stable downstream-extension substrate. `objects` maps public
@@ -1755,6 +1757,9 @@ function BMOPFTools.opf_differentiability_report(
     ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
         push!(qualifications,
             "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")
+    ctx.droop_encoding === :cubic_spline && !isempty(ctx.relu_ops) &&
+        push!(qualifications,
+            "Smooth droop uses the cubic-spline encoding: it is twice continuously differentiable, so the Hessian, and the sensitivities computed from it, stay continuous where a monitored voltage crosses a transition-band edge; only the third derivative jumps there and at each breakpoint.")
     activity_failures > 0 && push!(qualifications,
         "$activity_failures inequality constraint(s) could not be evaluated by the active-set scan.")
     any(key -> key.category == :physics &&
@@ -2066,8 +2071,9 @@ function BMOPFTools.opf_research_provenance(
         "smoothing" => Dict{String,Any}(
             "volt_var_watt_relative_epsilon" =>
                 ctx.softplus === :complementarity ? nothing : ctx.relu_eps,
-            "softplus_mode" => string(ctx.softplus in (:spline, :spline_builtin) ?
-                (ctx.softplus === :spline_builtin ? :builtin : :user_defined) :
+            "softplus_mode" => string(_spline_encoding(ctx.softplus) !== nothing ?
+                (ctx.softplus in (:spline_builtin, :cubic_builtin) ?
+                    :builtin : :user_defined) :
                 ctx.softplus in (:hull, :complementarity) ? :not_used : ctx.softplus),
             "droop_encoding" => string(ctx.droop_encoding),
             "registered_softplus_operators" =>
@@ -3031,10 +3037,12 @@ step of the staged API; see the module notes above.
   KCL was stamped before the copy was taken. Clear it with
   `JuMP.set_optimize_hook(copy, nothing)` if you meant to solve the copy.
 - `droop_encoding` — the smooth surrogate of each Volt-var/Volt-watt (and DC
-  droop) kink: `:softplus` (default), `:quadratic_spline` or `:swish`. The
-  quadratic spline is exact outside a band of half-width `4·ln2·ε` around each
-  breakpoint and has the same peak error as softplus at the same
-  `volt_var_watt_eps`; the bands of neighboring breakpoints must not overlap.
+  droop) kink: `:softplus` (default), `:quadratic_spline`, `:cubic_spline` or
+  `:swish`. The quadratic spline is exact outside a band of half-width
+  `4·ln2·ε` around each breakpoint, the cubic spline outside `6·ln2·ε`; both
+  have the same peak error as softplus at the same `volt_var_watt_eps`, and
+  the bands of neighboring breakpoints must not overlap. The quadratic spline
+  is once continuously differentiable, the cubic spline twice.
   See [`piecewise_linear_value`](@ref) for the error of each encoding.
   `:complementarity` writes each law exactly: every distinct knot becomes a
   hinge variable `t ≥ 0` in a complementarity pair `[t − z, t] ∈

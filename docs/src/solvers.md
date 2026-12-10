@@ -64,7 +64,7 @@ Volt-var, Volt-watt and DC converter droop laws are piecewise linear, with
 kinks that a gradient-based solver cannot take as written. The
 `droop_encoding` keyword chooses how the engine writes them (see
 [Smooth ReLU encoding](relu_softplus_encoding.md) for the mathematics and
-[One curve, four encodings](tutorial_droop_encodings.md) for a worked
+[One curve, six encodings](tutorial_droop_encodings.md) for a worked
 comparison). Each encoding asks something different of the solver:
 
 | `droop_encoding` | What the solver must accept | Ipopt | MadNLP | POUNCE | CCOpt | Gurobi |
@@ -627,7 +627,8 @@ and an engine solve with a control profile on Gurobi has not been tested.
     The engine smooths each control-curve kink with a hinge surrogate, and
     Gurobi's nonlinear interface accepts only a fixed set of operators. The
     `droop_encoding` keyword selects the surrogate (`:softplus`, the default,
-    `:swish`, `:quadratic_spline` or `:convex_hull`), and `softplus` selects
+    `:swish`, `:quadratic_spline`, `:cubic_spline` or `:convex_hull`), and
+    `softplus` selects
     how the softplus surrogate is emitted. `test/gurobi_engine_tests.jl`
     checks the three smooth forms on a one-variable model:
 
@@ -654,8 +655,8 @@ and an engine solve with a control profile on Gurobi has not been tested.
     different surrogate from softplus: it is not monotone or convex near each
     hinge, so check the resulting droop curve against the piecewise-linear
     characteristic. See [Droop curve encodings](relu_softplus_encoding.md) for
-    the error analysis. `:quadratic_spline` emits `ifelse` nodes, and whether
-    Gurobi accepts them has not been tested.
+    the error analysis. `:quadratic_spline` and `:cubic_spline` emit `ifelse`
+    nodes, and whether Gurobi accepts them has not been tested.
 
     Cases with no control profile are unaffected: the encoding matters only
     once a curve is smoothed. `droop_encoding = :convex_hull` emits no

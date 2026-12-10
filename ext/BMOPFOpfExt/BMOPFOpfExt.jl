@@ -219,9 +219,10 @@ migration records.
   zone; `per_unit=false` builds it in SI. An explicit `scaling_policy`
   (`OpfScaling`) takes precedence over both.
 - `volt_var_watt_eps`, `droop_encoding`, `softplus` — relative smoothing width,
-  encoding (`:softplus`, `:quadratic_spline`, `:swish`, `:convex_hull`, or the
-  exact `:complementarity` on solvers with native `MOI.Complements` support)
-  and implementation (`:user_defined`, `:builtin`) of Volt-var/Volt-watt and DC
+  encoding (`:softplus`, `:quadratic_spline`, `:cubic_spline`, `:swish`,
+  `:convex_hull`, or the exact `:complementarity` on solvers with native
+  `MOI.Complements` support) and implementation (`:user_defined`, `:builtin`)
+  of Volt-var/Volt-watt and DC
   droop curves; see [`build_opf_model`](@ref).
 - `build_spec` — custom device builders and coefficient providers.
 - `verbose`, `solver_options` — solver log and raw solver attributes

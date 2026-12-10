@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the figures of the tutorial "One curve, four encodings".
+"""Generate the figures of the tutorial "One curve, five encodings".
 
 Writes ``docs/src/assets/droop_encodings/*.svg``:
 
 * ``encodings_at_a_knot.svg``: the AS/NZS 4777.2 volt-var curve near its
-  240 V breakpoint, exact and under the softplus, quadratic-spline and swish
-  encodings at one smoothing width;
+  240 V breakpoint, exact and under the softplus, quadratic-spline,
+  cubic-spline and swish encodings at one smoothing width;
+* ``second_derivatives.svg``: the second derivative of the softplus,
+  quadratic-spline and cubic-spline hinges at one smoothing width, which is
+  the kernel each one averages the hinge against;
 * ``hull_windows.svg``: the curve and its convex hull over three voltage
   windows, shrinking onto the curve.
 
@@ -37,6 +40,7 @@ XS = [207.0, 220.0, 240.0, 258.0]
 YS = [0.44, 0.0, 0.0, -0.60]
 GREEN = "#1a7f37"
 ORANGE = "#bc4c00"
+PURPLE = "#8250df"
 
 
 def hinges():
@@ -65,6 +69,17 @@ def spline(z, e):
     if z >= w:
         return z
     return (z + w) ** 2 / (4.0 * w)
+
+
+def cubic(z, e):
+    w = 6.0 * math.log(2.0) * e          # equal peak error with softplus
+    if z <= -w:
+        return 0.0
+    if z >= w:
+        return z
+    if z <= 0.0:
+        return (z + w) ** 3 / (6.0 * w * w)
+    return z + (w - z) ** 3 / (6.0 * w * w)
 
 
 def curve(u, hinge=None, e=None):
@@ -131,32 +146,77 @@ def encodings_at_a_knot() -> Svg:
     s = Svg(720, 400, "Droop encodings at a breakpoint",
             "The AS/NZS volt-var curve between 234 and 248 volts. The exact curve "
             "has a kink at 240 volts where the slope turns negative. Softplus and "
-            "the quadratic spline both round the corner on the same side, below "
-            "it, with the same peak error at the knot; the spline meets the exact "
-            "curve again 2.8 volts either side, softplus only approaches it. "
-            "Swish rounds it from above and overshoots slightly into the deadband "
+            "the quadratic and cubic splines all round the corner on the same "
+            "side, below it, with the same peak error at the knot. The quadratic "
+            "spline meets the exact curve again 2.8 volts either side, the cubic "
+            "spline 4.2 volts either side, softplus only approaches it. Swish "
+            "rounds it from above and overshoots slightly into the deadband "
             "before the knot.")
     ax = Axes(s, 92, 30, 440, 300, (234.0, 248.0), (-0.30, 0.05))
     ax.frame([234, 236, 238, 240, 242, 244, 246, 248], [-0.3, -0.2, -0.1, 0.0],
              "monitored voltage U (V)", "Q / rating", yfmt="{:.1f}")
-    w = 4.0 * math.log(2.0) * e
-    for x in (240 - w, 240 + w):            # spline transition band
-        X1, Y1 = ax.px(x, ax.yr[0])
-        X2, Y2 = ax.px(x, ax.yr[1])
-        s.line(X1, Y1, X2, Y2, color="#d0d7de", width=1.0, dash="4 3")
+    for w, dash in ((4.0 * math.log(2.0) * e, "4 3"), (6.0 * math.log(2.0) * e, "1 3")):
+        for x in (240 - w, 240 + w):        # spline transition bands
+            X1, Y1 = ax.px(x, ax.yr[0])
+            X2, Y2 = ax.px(x, ax.yr[1])
+            s.line(X1, Y1, X2, Y2, color="#d0d7de", width=1.0, dash=dash)
     ax.polyline(lambda u: curve(u), color=INK, width=2.2)
     ax.polyline(lambda u: curve(u, softplus, e), color=VAR, width=1.8)
     ax.polyline(lambda u: curve(u, spline, e), color=GREEN, width=1.8, dash="7 4")
+    ax.polyline(lambda u: curve(u, cubic, e), color=PURPLE, width=1.8, dash="2 3")
     ax.polyline(lambda u: curve(u, swish, e), color=ORANGE, width=1.8)
     legend = [(INK, None, "exact (kinked)"), (VAR, None, "softplus"),
-              (GREEN, "7 4", "quadratic spline"), (ORANGE, None, "swish")]
+              (GREEN, "7 4", "quadratic spline"), (PURPLE, "2 3", "cubic spline"),
+              (ORANGE, None, "swish")]
     for i, (c, d, label) in enumerate(legend):
         y = 60 + 26 * i
         s.line(556, y, 590, y, color=c, width=2.0, dash=d)
         s.text(598, y + 4, label, size=13, color=INK)
-    s.text(556, 180, "smoothing width ε = 1 V", size=12)
-    s.text(556, 198, "dashed lines: spline band", size=12)
-    s.text(556, 216, "240 ± 4 ln2·ε", size=12)
+    s.text(556, 206, "smoothing width ε = 1 V", size=12)
+    s.text(556, 224, "grey dashed: quadratic band", size=12)
+    s.text(556, 242, "240 ± 4 ln2·ε", size=12)
+    s.text(556, 260, "grey dotted: cubic band", size=12)
+    s.text(556, 278, "240 ± 6 ln2·ε", size=12)
+    return s
+
+
+def second_derivatives() -> Svg:
+    s = Svg(720, 400, "Second derivatives of the smooth hinges",
+            "The second derivative of three smooth hinges against the distance "
+            "from the breakpoint in units of the smoothing width, scaled by the "
+            "smoothing width. Softplus gives a smooth bell of height 0.25 that "
+            "never reaches zero. The quadratic spline gives a flat step of height "
+            "0.18 that jumps to zero at 2.77 widths. The cubic spline gives a "
+            "triangle of height 0.24 that falls continuously to zero at 4.16 "
+            "widths. Each curve encloses unit area.")
+    ax = Axes(s, 92, 30, 440, 300, (-6.0, 6.0), (0.0, 0.30))
+    ax.frame([-6, -4, -2, 0, 2, 4, 6], [0.0, 0.1, 0.2, 0.3],
+             "distance from the breakpoint z / ε", "ε · h″(z)", yfmt="{:.1f}")
+
+    def logistic_bump(t):
+        q = 1.0 / (1.0 + math.exp(-t))
+        return q * (1.0 - q)
+
+    wq = 4.0 * math.log(2.0)
+    wc = 6.0 * math.log(2.0)
+    ax.polyline(logistic_bump, color=VAR, width=1.8)
+    # The quadratic spline's curvature is a step: draw its jumps as verticals.
+    hq = 1.0 / (2.0 * wq)
+    s.wire(*(ax.px(x, y) for x, y in ((-6.0, 0.0), (-wq, 0.0), (-wq, hq),
+                                       (wq, hq), (wq, 0.0), (6.0, 0.0))),
+           color=GREEN, width=1.8, dash="7 4")
+    s.wire(*(ax.px(x, y) for x, y in ((-6.0, 0.0), (-wc, 0.0), (0.0, 1.0 / wc),
+                                       (wc, 0.0), (6.0, 0.0))),
+           color=PURPLE, width=1.8, dash="2 3")
+    legend = [(VAR, None, "softplus: C∞"), (GREEN, "7 4", "quadratic spline: C¹"),
+              (PURPLE, "2 3", "cubic spline: C²")]
+    for i, (c, d, label) in enumerate(legend):
+        y = 60 + 26 * i
+        s.line(556, y, 590, y, color=c, width=2.0, dash=d)
+        s.text(598, y + 4, label, size=13, color=INK)
+    s.text(556, 158, "same peak error ε ln2", size=12)
+    s.text(556, 176, "each curve has unit area", size=12)
+    s.text(556, 194, "(the averaging kernel)", size=12)
     return s
 
 
@@ -196,6 +256,7 @@ def hull_windows() -> Svg:
 FIGURES = {
     "encodings_at_a_knot.svg": encodings_at_a_knot,
     "hull_windows.svg": hull_windows,
+    "second_derivatives.svg": second_derivatives,
 }
 
 

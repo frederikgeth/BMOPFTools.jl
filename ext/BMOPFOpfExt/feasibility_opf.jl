@@ -69,9 +69,10 @@ to [`BMOPFTools.diagnose_infeasibility`](@ref) for a ranked breakdown.
 `build_spec` follows the same ownership contract as `solve_opf`; custom terminal
 injections participate in the KCL equation relaxed by the elastic current.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
-surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`),
-or the exact law (`:complementarity`, on solvers with native `MOI.Complements`
-support); see [`build_opf_model`](@ref). `softplus=:user_defined` uses the stable
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`), or the exact law (`:complementarity`, on solvers
+with native `MOI.Complements` support); see [`build_opf_model`](@ref).
+`softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
 overflow-safe range. `softplus=:swish` is the legacy spelling of
