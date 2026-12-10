@@ -329,6 +329,37 @@ POUNCE and Ipopt can be loaded in the same Julia session. Comparing them is a
 comparison of two implementations *and* of two linear solvers (FERAL against
 MUMPS) unless you set `linear_solver` explicitly.
 
+POUNCE also accepts complementarity pairs (`MOI.Complements`), which lets
+[`solve_opf`](@ref), [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref)
+write Volt-var/Volt-watt and DC droop laws exactly with
+`droop_encoding = :complementarity` (see
+[The exact law: complementarity pairs](@ref droop-complementarity)). Each such solve runs several
+lowered NLP solves inside POUNCE, so it costs more than a smooth encoding;
+POUNCE's `complementarity_*` options pass through `solver_options`.
+
+In a benchmark of 150 half-hourly snapshots of three ENWL low-voltage feeders
+(30, 99 and 538 buses, every PV unit with AS/NZS 4777.2 Volt-var and Volt-watt
+laws, `tol = 1e-8`), the exact encoding on POUNCE was about 25 times slower
+than the softplus encoding on Ipopt (geometric mean). It took hundreds of
+iterations over 3 to 14 lowered solves, against 13 to 28 iterations. The
+softplus surrogate missed the Volt-var law by up to 56 var per 5.25 kVA unit,
+the width of the surrogate. The exact encoding met it to 1e-9 var at the median,
+while the objective moved by at most 0.05 %. About 10 % of the exact solves ended
+at an acceptable level rather than `LOCALLY_SOLVED`, and on the two larger
+feeders about a third returned no certificate: POUNCE skips its certificate
+search on a large system whose multipliers are not unique
+(`W.SOL.COMPLEMENTARITY_UNCERTIFIED`). Use the exact
+encoding when the law must hold at the solution, not to change the dispatch.
+
+Near a knot the law holds only to about the square root of `tol`. POUNCE
+accepts a pair when the product of its two sides is below `tol`, so each side
+can be about √tol: with `tol = 1e-8`, a hinge in the knot scale can sit
+at 1e-4 instead of 0. On a 175 var/V Volt-var slope next to a 240 V knot,
+the benchmark saw 3.5 var of residual at a `LOCALLY_SOLVED` point with
+certificate S. `result["droop_law_residual"]` reports the residual, so it is
+visible. Tighten `tol` (see the warning below for `tol` under 1e-10) if that
+matters.
+
 !!! warning "Set `mu_min` when `tol` is below 1e-10"
     POUNCE 0.20 keeps its barrier parameter at or above `mu_min` (default
     1e-11), which Ipopt lowers when you ask for a tighter `tol` and POUNCE

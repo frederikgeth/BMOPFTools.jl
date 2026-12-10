@@ -2,7 +2,7 @@
 const _FINDING_REGISTRY_SCHEMA_VERSION = "0.1.0"
 const _FINDING_REGISTRY_ID = "bmopftools-findings-0.1.0"
 const _FINDING_REGISTRY_SOURCE_PATH = "docs/src/findings.md"
-const _FINDING_REGISTRY_SOURCE_SHA256 = "83fc390ca44411f842d713090ad65f5ab8ec565a4e754c66f70e7c14c6b493b0"
+const _FINDING_REGISTRY_SOURCE_SHA256 = "80c18b7e62b453de3df50fa8b7314b972e3818efd28998088118f8feb7b1ee95"
 const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
     "W.EXPORT.DSS_RATING_UNVERIFIED" => (
         severity="WARNING",
@@ -2713,6 +2713,33 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "W.SOL.COMPLEMENTARITY_WEAK" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="Exact droop encoding (`droop_encoding = :complementarity`): the solver certified the returned point only weakly stationary (`result[\"complementarity\"][\"solver_certificate\"][\"certificate\"] == \"W\"`). Every multiplier has the wrong sign on some biactive hinge pair, so a change of which side of a pair is zero may still lower the objective. The point satisfies the laws; whether it is a local minimum is open. Assessed feasibility checks are unaffected.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "W.SOL.COMPLEMENTARITY_UNCERTIFIED" => (
+        severity="WARNING",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="Exact droop encoding: stationarity of the returned point is unassessed, because the solver reported no complementarity certificate (a solver without one, or no completed solve) or a certificate that is `none` (not a stationary point of the model), `not_searched` (multiplier set too large to search) or `absent` (model not evaluable there). Evidence records the solver, certificate and reason. Assessed feasibility checks are unaffected.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
+    "I.SOL.COMPLEMENTARITY_BIACTIVE" => (
+        severity="INFO",
+        namespace="SOL",
+        catalogue_section="SOL",
+        section_title="solution profiling",
+        meaning="Exact droop encoding: one or more hinge pairs have both sides within `biactive_tolerance` (1e-6 in the dimensionless knot scale, 0.24 mV at a 240 V knot) at the returned point: a monitored voltage sits on a curve knot. The multipliers are then not unique, so [`opf_physical_duals`](@ref) and [`opf_marginal_prices`](@ref) are refused (`inapplicable`). Evidence lists the pairs.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.DER.NO_CANDIDATES" => (
         severity="WARNING",
         namespace="DER",
@@ -3186,7 +3213,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PRICE",
         catalogue_section="PRICE",
         section_title="marginal prices",
-        meaning="No prices were computed: the model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. A multiplier is a marginal price only at an optimal point of a continuous problem.",
+        meaning="No prices were computed: the model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, it has discrete variables, or an exact droop hinge pair is biactive (its multipliers are not unique). A multiplier is a marginal price only at an optimal point of a continuous problem where it is unique.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
