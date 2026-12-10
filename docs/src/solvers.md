@@ -37,6 +37,82 @@ useful introduction to optimizer objects and solver attributes. The
 uses the same practical convention: identify the formulation, install a
 compatible optimizer, and make solver settings explicit when comparing runs.
 
+## [Choosing a solver](@id solvers-choosing)
+
+No solver is a dependency of BMOPFTools, and no feature needs Ipopt in
+particular. Without an `optimizer` keyword, [`solve_opf`](@ref),
+[`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) and
+[`build_opf_model`](@ref) use the first loaded of Ipopt, MadNLP and POUNCE
+(`Pounce.jl`), in that order, and refuse with an `ArgumentError` if none is
+loaded. Pass `optimizer` explicitly in scripts and papers, so that the record
+names the solver that was meant.
+
+### Relative strengths
+
+| Solver | Use it for | Limits |
+|:--|:--|:--|
+| Ipopt | The reference solve. The whole test suite runs on it, every engine default was tuned against it, and it has the most mature restoration phase. | Local only. MUMPS by default, and faster linear solvers (HSL, Pardiso) need a separate install. |
+| MadNLP | A pure-Julia interior-point solver with the same algorithm family and statuses as Ipopt. Its linear solvers come as registered packages (MadNLPHSL, MadNLPPardiso). | Local only. Its options differ from Ipopt's, so the engine's Ipopt-specific defaults (square power flow, feasibility OPF, warm start) do not apply. Its GPU back end needs models built for the device (ExaModels), not the JuMP path used here. |
+| POUNCE | Ipopt's algorithm and option names in Rust, with its own linear solver (FERAL). It solves the exact droop law natively and certifies the answer. On 128 ENWL OPF cases it solved more SI-unit cases than Ipopt (127 against 113), and Ipopt was about 1.6 times faster in per unit. | Local only. Not yet registered: it needs a source checkout and a native build. |
+| CCOpt | The exact droop law from a registered package, on MadNLP. | Each law holds only to the complementarity tolerance, loosest next to a knot, and there is no certificate. |
+| Gurobi | A global optimum of the quadratic part of the model, and the smooth droop laws through its native `logistic`. | Commercial. Only the affine-and-quadratic subset of devices and controls. |
+| ExaModels with NLPModelsIpopt | Passing the model to an NLPModels-compatible solver through ExaModels' model form. | Ipopt underneath, so not an independent check. Tested only on a constant-power case. |
+
+### Control-law encodings and solver support
+
+Volt-var, Volt-watt and DC converter droop laws are piecewise linear, with
+kinks that a gradient-based solver cannot take as written. The
+`droop_encoding` keyword chooses how the engine writes them (see
+[Smooth ReLU encoding](relu_softplus_encoding.md) for the mathematics and
+[One curve, four encodings](tutorial_droop_encodings.md) for a worked
+comparison). Each encoding asks something different of the solver:
+
+| `droop_encoding` | What the solver must accept | Ipopt | MadNLP | POUNCE | CCOpt | Gurobi |
+|:--|:--|:--|:--|:--|:--|:--|
+| `:softplus` (default), `:quadratic_spline` | A registered nonlinear operator with analytic derivatives (a smooth surrogate of each kink) | yes | yes | yes | yes (runs on plain MadNLP) | no |
+| `:swish` | A native `logistic` operator | no | no | no | no | yes (Gurobi 12 or newer) |
+| `:convex_hull` | Linear rows only (a relaxation of each law over its voltage window) | yes | yes | yes | yes (runs on plain MadNLP) | yes |
+| `:complementarity` | Complementarity pairs (the exact law) | no | no | yes, natively, with a certificate | yes, through MathOptComplements' bridges, no certificate | no |
+
+A solver that cannot take an encoding is refused with an `ArgumentError`, never
+given a silent substitute. User-defined control laws built with
+[`opf_piecewise_linear_expression`](@ref) follow the same rules, except that
+they have no hull encoding and are refused under `:convex_hull`. A smooth
+encoding changes the law by the smoothing width. The hull admits points that
+violate the law. Only the complementarity encoding satisfies it at the
+solution, to the solver's tolerance.
+
+### Why the exact encoding is harder to scale
+
+The complementarity encoding adds one hinge variable and one pair per distinct
+knot, per unit and per phase. On the 538-bus ENWL feeder that is 1510 pairs. A
+problem with complementarity constraints violates the constraint
+qualifications that interior-point convergence theory assumes: at every
+complementary point the multipliers are unbounded or not unique. Solvers
+therefore reformulate (a Scholtes relaxation, an exact product or an ℓ₁
+penalty) and solve a sequence of NLPs instead of one. The costs are:
+
+- **Time.** On 150 ENWL snapshots the exact encoding on POUNCE was about 25
+  times slower than the softplus encoding on Ipopt. It took hundreds of
+  iterations over 3 to 14 lowered solves, against 13 to 28 iterations.
+- **Conditioning.** Multipliers on the product rows grow without bound as the
+  relaxation tightens. About 10 % of those POUNCE solves ended at the
+  acceptable level rather than `LOCALLY_SOLVED`; in the case traced, a
+  dual-infeasibility check met multipliers of order 10⁹ and downgraded a
+  converged solve (POUNCE issue 1341).
+- **Certification.** Deciding strong stationarity is combinatorial in the
+  biactive pairs. POUNCE skips the search above a size limit, so about a third
+  of the 99- and 538-bus solves returned no certificate.
+- **Accuracy next to a knot.** A pair accepted at product `tol` pins each side
+  only to `tol` divided by the other side, at worst `√tol`, so the law is
+  loosest where a monitored voltage sits just past a knot.
+
+A smooth encoding keeps the problem a single smooth NLP of the same size and,
+on those snapshots, moved the objective by at most 0.05 % from the exact law.
+Use the exact encoding where the law must hold at the solution (an upper bound
+for a global optimality gap, a compliance check), and a smooth one for large
+studies.
+
 ## Install the solvers
 
 Install JuMP and whichever solver packages you intend to use in the same Julia
@@ -45,7 +121,7 @@ the ones you need:
 
 ```julia
 using Pkg
-Pkg.add(["JuMP", "Ipopt"])   # add "MadNLP" or "Gurobi" as needed
+Pkg.add(["JuMP", "Ipopt"])   # or "MadNLP"; add "CCOpt" or "Gurobi" as needed
 # For the optional ExaModels path, add both "ExaModels" and "NLPModelsIpopt".
 ```
 
@@ -100,10 +176,11 @@ using BMOPFTools, JuMP, Ipopt
 # or: using BMOPFTools, JuMP, Gurobi
 ```
 
-Loading JuMP activates BMOPFTools' OPF extension. Ipopt is the default when
-`Ipopt` is loaded, but an explicit optimizer is preferable in scripts and
-papers because it records the intended solver and makes a solver comparison
-reproducible.
+Loading JuMP activates BMOPFTools' OPF extension. Without an explicit
+optimizer the engine takes the first loaded of Ipopt, MadNLP and POUNCE (see
+[Choosing a solver](@ref solvers-choosing)); an explicit optimizer is
+preferable in scripts and papers because it records the intended solver and
+makes a solver comparison reproducible.
 
 ## The common pattern
 
@@ -637,6 +714,36 @@ models are solved in one process, a shared `Gurobi.Env()` can avoid acquiring
 a new license token for every model, but Gurobi environments are not
 thread-safe. Do not solve models concurrently through the same environment;
 see the [Gurobi.jl environment guidance](https://github.com/jump-dev/Gurobi.jl#reusing-the-same-gurobi-environment-for-multiple-solves).
+
+## [Linear solvers: MUMPS, SPRAL, HSL and Pardiso](@id solvers-linear)
+
+An interior-point iteration is dominated by the factorization of a sparse,
+symmetric, indefinite KKT matrix, so the linear solver often sets the run time
+on large feeders more than the NLP solver does. Each solver path has its own
+choice:
+
+| Solver | Default | Faster options |
+|:--|:--|:--|
+| Ipopt (`Ipopt_jll`) | MUMPS | SPRAL (`"linear_solver" => "spral"`, built in on Julia 1.9 or newer); HSL MA27, MA57, MA77, MA86 and MA97 (`"hsllib"` and `"linear_solver"`); Pardiso from the Pardiso project (`"pardisolib"` and `"linear_solver" => "pardiso"`) |
+| MadNLP | MUMPS (UMFPACK, CHOLMOD and LDL are also bundled) | MadNLPHSL (the HSL MA solvers) and MadNLPPardiso, both registered packages; MadNLP's `linear_solver` option takes the solver type, for example `"linear_solver" => MadNLPHSL.Ma57Solver` |
+| POUNCE | FERAL, its own | HSL MA57, when POUNCE is built with `--features ma57` against a CoinHSL install |
+
+HSL is free for academic use but needs a license. For Ipopt, obtain
+`HSL_jll.jl` from the [HSL licensing site](https://licences.stfc.ac.uk/products/Software/HSL/LibHSL),
+develop it into your environment, and pass its library:
+
+```julia
+import HSL_jll
+opt = optimizer_with_attributes(Ipopt.Optimizer,
+    "hsllib" => HSL_jll.libhsl_path, "linear_solver" => "ma57")
+result = solve_opf(net; optimizer = opt)
+```
+
+See the [Ipopt.jl README](https://github.com/jump-dev/Ipopt.jl#linear-solvers)
+for the HSL, Pardiso and SPRAL details, and the MadNLP and POUNCE documentation
+for theirs. A different linear solver changes the pivoting, so iteration counts
+and the local solution found can change too. Record it with the other solver
+settings when you compare runs.
 
 ## [Settings that apply to all solver paths](@id solvers-common-settings)
 

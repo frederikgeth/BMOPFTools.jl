@@ -1487,7 +1487,7 @@ const _COMPLEMENTARITY_BRIDGE_PROVIDERS = Function[]
 export opf_piecewise_linear_expression
 
 """
-    solve_opf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_opf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
               per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
               volt_var_watt_eps::Float64=2e-3,
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
@@ -1497,8 +1497,9 @@ export opf_piecewise_linear_expression
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
-in the calling environment before calling this function; Ipopt is the default
-when loaded.
+in the calling environment before calling this function. Without an explicit
+`optimizer`, the first loaded of Ipopt, MadNLP and POUNCE (`Pounce.jl`) is used,
+in that order; see the [solver guide](@ref solvers-choosing).
 
 When `per_unit=true` (the default) the model is built and solved in per-unit
 (``V_{base}`` propagated from the source bus through transformers; ``S_{base}`` = `s_base`
@@ -1679,7 +1680,7 @@ function solve_feasibility_opf end
 export solve_feasibility_opf
 
 """
-    solve_pf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec()) -> Dict{String,Any}
@@ -4169,8 +4170,9 @@ function __init__()
         if exc.f in (solve_opf, solve_pf, solve_feasibility_opf)
             print(io, "\n\n`$(nameof(exc.f))` is provided by the BMOPFOpfExt " *
                       "package extension, which activates when JuMP is loaded. " *
-                      "Run `import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` once for " *
-                      "the default, or pass another JuMP optimizer explicitly.")
+                      "Add JuMP and a local NLP solver once, for example " *
+                      "`import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` (or \"MadNLP\"), " *
+                      "and load both; or pass another JuMP optimizer explicitly.")
         end
     end
 end
