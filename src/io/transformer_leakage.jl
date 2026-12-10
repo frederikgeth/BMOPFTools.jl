@@ -1,10 +1,52 @@
-# SI leakage policy for primitive and network admittance assembly. A small
-# impedance selects a bordered representation; it is never rounded to zero.
-function _ybus_xfmr_z_min(thresh)
-    v = get(thresh, "xfmr_z_min_ohm", 1e-6)
-    v isa Real && !(v isa Bool) && isfinite(v) && v >= 0 ||
-        throw(ArgumentError("xfmr_z_min_ohm must be finite and nonnegative"))
-    Float64(v)
+"""
+    YbusCutoffs(; line_z_ohm=1e-4, xfmr_z_ohm=1e-6)
+
+Numerical cutoffs of the admittance representation used by
+[`ybus_passive`](@ref), [`ybus_augmented`](@ref), [`ybus_linearized`](@ref),
+[`transformer_yprim`](@ref), [`nwinding_yprim`](@ref), the Kron-reduction
+functions and Opti-KRON. An admittance matrix cannot hold an exact zero
+impedance (`Y = Z⁻¹`), and a tiny one ill-conditions it, so:
+
+- `line_z_ohm`: a line whose series impedance ‖Z‖_F (Ω, impedance × length)
+  is below this is a unity coupling. Its terminal pairs are merged into shared
+  nodes instead of being stamped.
+- `xfmr_z_ohm`: a transformer whose effective leakage impedance (Ω) is at or
+  below this needs a bordered representation (an ideal-coupling constraint row
+  in `ybus_augmented`; an `ArgumentError` in `ybus_passive`). Leakage is never
+  rounded to zero.
+
+Both must be finite and nonnegative. These are properties of the matrix, not
+of the network: the OPF formulation keeps every impedance, including exact
+zeros, in its KVL rows and uses no cutoff. They are independent of the
+`[domain_rules]` thresholds in the configuration file, which only decide
+whether a Finding is reported.
+"""
+struct YbusCutoffs
+    line_z_ohm::Float64
+    xfmr_z_ohm::Float64
+    function YbusCutoffs(line_z_ohm, xfmr_z_ohm)
+        for (name, v) in (("line_z_ohm", line_z_ohm), ("xfmr_z_ohm", xfmr_z_ohm))
+            v isa Real && !(v isa Bool) && isfinite(v) && v >= 0 ||
+                throw(ArgumentError("YbusCutoffs: $name must be a finite nonnegative number, got $(repr(v))"))
+        end
+        new(Float64(line_z_ohm), Float64(xfmr_z_ohm))
+    end
+end
+YbusCutoffs(; line_z_ohm=1e-4, xfmr_z_ohm=1e-6) = YbusCutoffs(line_z_ohm, xfmr_z_ohm)
+
+# Resolve the `cutoffs=` / deprecated `config=` keywords of a Ybus entry point.
+# Earlier releases read the cutoffs from `config["domain_rules"]`
+# (`z_line_min_ohm`, `xfmr_z_min_ohm`), so a lint threshold changed the matrix.
+function _ybus_cutoffs(cutoffs::YbusCutoffs, config, caller::Symbol)
+    config === nothing && return cutoffs
+    config isa AbstractDict ||
+        throw(ArgumentError("$caller: `config` must be a configuration Dict; pass `cutoffs=YbusCutoffs(...)`"))
+    Base.depwarn("`$caller(...; config=...)` is deprecated: the `[domain_rules]` thresholds " *
+                 "only gate Findings. Pass `cutoffs=YbusCutoffs(line_z_ohm=..., xfmr_z_ohm=...)`.",
+                 caller)
+    th = get(config, "domain_rules", Dict{String,Any}())
+    YbusCutoffs(get(th, "z_line_min_ohm", cutoffs.line_z_ohm),
+                get(th, "xfmr_z_min_ohm", cutoffs.xfmr_z_ohm))
 end
 
 function _xfmr_series_ohms(x, side)
@@ -128,8 +170,8 @@ function _xfmr_leakage_policy(x, subtype, zmin)
     (exact_zero=all(iszero, z), needs_border=any(v -> abs(v) <= cutoff, z), impedances=z)
 end
 
-function _require_finite_xfmr_primitive(x, subtype, config)
-    p = _xfmr_leakage_policy(x, subtype, _ybus_xfmr_z_min(_domain_thresholds(config)))
+function _require_finite_xfmr_primitive(x, subtype, cutoffs::YbusCutoffs)
+    p = _xfmr_leakage_policy(x, subtype, cutoffs.xfmr_z_ohm)
     p.needs_border && throw(ArgumentError(
         "$subtype leakage requires a bordered representation; use ybus_augmented " *
         "where supported, or shunt_only=true solely to inspect finite shunts"))
