@@ -165,7 +165,7 @@
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
-schema_version = "0.6.0"
+schema_version = "0.7.0"
 
 [[contract]]
 id = "parallel_member_limit_preservation"
@@ -1118,6 +1118,11 @@ source_paths = [
   "test/pf_nameplate_contract_tests.jl",
   "test/pf_ibr_droop_tests.jl",
   "test/droop_encoding_tests.jl",
+  "test/pounce_droop_smooth_tests.jl",
+  "test/pounce_droop_complementarity_tests.jl",
+  "test/ccopt_engine_tests.jl",
+  "test/droop_complementarity_fixtures.jl",
+  "ext/BMOPFMathOptComplementsExt.jl",
   "test/data/pf_ibr_droop/rating_base.json",
   "test/data/pf_ibr_droop/README.md",
   "src/analysis/transformer_loading.jl",

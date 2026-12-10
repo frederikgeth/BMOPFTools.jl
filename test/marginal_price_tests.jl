@@ -30,11 +30,14 @@ const PRICE_RTOL_BOUND = 1e-4
 # One central difference of two solves; a sign or unit check, not a precision one.
 const PRICE_RTOL_DIFFERENCE = 1e-3
 
-function _price_solve(net; per_unit=true, kwargs...)
+# `exact_bounds` turns off Ipopt's bound relaxation, which otherwise lets every
+# bound move by 1e-8 in working units (0.01 W on a 1 MVA base).
+function _price_solve(net; per_unit=true, exact_bounds=false, kwargs...)
     ctx = build_opf_model(net; per_unit, kwargs...)
     model = BMOPFTools.opf_model(ctx)
     JuMP.set_silent(model)
     JuMP.set_attribute(model, "tol", 1e-10)
+    exact_bounds && JuMP.set_attribute(model, "bound_relax_factor", 0.0)
     optimize_opf!(ctx)
     return ctx
 end
@@ -961,24 +964,49 @@ end
         # by dispatch arithmetic the cost falls at 0.10 per kWh with less load
         # and rises at 0.30 per kWh with more. Every price in [0.10, 0.30] is a
         # valid multiplier; none is a two-sided derivative.
+        #
+        # The solves use exact bounds. With Ipopt's default bound relaxation
+        # the source absorbs 0.01 W below `p_min = 0` and the generator exceeds
+        # `p_max` by 0.01 W, so the dispatch, and the difference quotients
+        # below, depend on the solver's relaxation rather than on the case.
         left_slope, right_slope = 0.10, 0.30
-        cost(load) = JuMP.objective_value(
-            BMOPFTools.opf_model(_price_solve(_price_kink(load))))
+        cost(load) = JuMP.objective_value(BMOPFTools.opf_model(
+            _price_solve(_price_kink(load); exact_bounds=true)))
         # The case behaves as the arithmetic says.
         @test 1000 * (cost(1000.0) - cost(999.0)) ≈ left_slope rtol=PRICE_RTOL_DIFFERENCE
         @test 1000 * (cost(1001.0) - cost(1000.0)) ≈ right_slope rtol=PRICE_RTOL_DIFFERENCE
 
-        report = opf_marginal_prices(_price_solve(_price_kink(1000.0)))
-        price = _price_port(report, :load, "ld").active_price
-        @test left_slope * (1 - PRICE_RTOL_SOLVE) ≤ price ≤
-              right_slope * (1 + PRICE_RTOL_SOLVE)
-        # Current behavior, pinned: both limits carry a nonzero multiplier, so
-        # no active limit has a vanishing one and the report is `:assessed`.
-        # `:assessed` means the implemented checks passed, not that the price
-        # is the same for a withdrawal and an injection.
-        @test report.status == :assessed
-        @test report.self_checks["n_weakly_active"] == 0
-        @test "W.PRICE.SENSITIVITY_UNCERTAIN" ∉ _price_codes(report)
+        for per_unit in (true, false)
+            report = opf_marginal_prices(
+                _price_solve(_price_kink(1000.0); per_unit, exact_bounds=true))
+            price = _price_port(report, :load, "ld").active_price
+            @test left_slope * (1 - PRICE_RTOL_SOLVE) ≤ price ≤
+                  right_slope * (1 + PRICE_RTOL_SOLVE)
+            # Current behavior, pinned: both limits carry a nonzero multiplier,
+            # so no active limit has a vanishing one and the report is
+            # `:assessed`. `:assessed` means the implemented checks passed, not
+            # that the price is the same for a withdrawal and an injection.
+            @test report.status == :assessed
+            @test report.self_checks["n_weakly_active"] == 0
+            @test "W.PRICE.SENSITIVITY_UNCERTAIN" ∉ _price_codes(report)
+        end
+    end
+
+    @testset "a limit at zero on an idle source is not weakly active" begin
+        # At a 900 W load the generator is between its limits and sets the
+        # price, 0.10 per kWh, and the source is at `p_min = 0` with a
+        # multiplier of 0.30 − 0.10 per kWh. The source row's terms all vanish
+        # (it carries no current), so its magnitude is only the barrier slack.
+        # A screen that scaled the multiplier by that magnitude called the limit
+        # weakly active, in SI even with the default bound relaxation.
+        for per_unit in (true, false), exact_bounds in (true, false)
+            report = opf_marginal_prices(
+                _price_solve(_price_kink(900.0); per_unit, exact_bounds))
+            @test _price_port(report, :load, "ld").active_price ≈ 0.10 rtol=PRICE_RTOL_SOLVE
+            @test report.status == :assessed
+            @test report.self_checks["n_weakly_active"] == 0
+            @test "W.PRICE.SENSITIVITY_UNCERTAIN" ∉ _price_codes(report)
+        end
     end
 
     @testset "applicability gates" begin

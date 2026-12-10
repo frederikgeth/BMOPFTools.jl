@@ -1000,7 +1000,7 @@ function _check_generator_semantics(net, findings, n_checks)
             !isempty(vals) && all(<=(0.0), vals) && push!(absorbers, id)
         end
         vb = get(vmap, string(get(g, "bus", "")), nothing)
-        vb isa Number && vb > 0 && vb <= 1_000.0 && push!(ibr_like, id)
+        vb isa Real && vb > 0 && _voltage_band(vb) == "LV" && push!(ibr_like, id)
     end
 
     if !isempty(absorbers)

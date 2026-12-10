@@ -3,8 +3,9 @@
 # Aqua covers packaging defects (method ambiguities, unbound type parameters,
 # undefined exports, stale dependencies, missing compat entries, type piracy,
 # tasks that block precompilation, undocumented public names). ExplicitImports
-# covers import hygiene. Both run on the core package and, when JuMP is loaded,
-# on the BMOPFOpfExt extension.
+# covers import hygiene. Both run on the core package and on each loaded
+# extension (BMOPFOpfExt with JuMP; BMOPFMathOptComplementsExt with JuMP and
+# MathOptComplements).
 #
 # One stricter ExplicitImports check is not asserted: that every name taken from
 # another package is public there. JSON3 and MathOptInterface do not declare
@@ -21,8 +22,10 @@ using ExplicitImports
     end
 
     quality_modules = Module[BMOPFTools]
-    opf_ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
-    isnothing(opf_ext) || push!(quality_modules, opf_ext)
+    for name in (:BMOPFOpfExt, :BMOPFMathOptComplementsExt)
+        ext = Base.get_extension(BMOPFTools, name)
+        isnothing(ext) || push!(quality_modules, ext)
+    end
 
     @testset "ExplicitImports: $(nameof(mod))" for mod in quality_modules
         # Every name from another package is imported by name, so a new export
