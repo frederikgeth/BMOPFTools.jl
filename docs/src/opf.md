@@ -1267,8 +1267,8 @@ ReLU is replaced by the smooth softplus surrogate
 $\operatorname{ReLU}^{\varepsilon}(x) = \varepsilon\,\log(1+e^{x/\varepsilon})$,
 evaluated with the numerically stable `log1pexp`/`logistic` from
 [StatsFuns.jl](https://github.com/JuliaStats/StatsFuns.jl) and registered as a
-JuMP nonlinear operator (analytic derivatives) so Ipopt differentiates it
-exactly. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
+JuMP nonlinear operator (analytic derivatives) so the NLP solver gets exact
+derivatives. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
 the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
 [Droop curve encodings](relu_softplus_encoding.md) tech note derives the
 closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically

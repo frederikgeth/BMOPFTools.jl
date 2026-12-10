@@ -33,6 +33,12 @@
 #   W.SOL.VOLTAGE_FLOOR_ACTIVE — a floored magnitude sits on the optional study
 #                              voltage floor (result["voltage_floor"])
 #   E.SOL.VOLTAGE_FLOOR_VIOLATION — a floored magnitude is materially below it
+#   W.SOL.COMPLEMENTARITY_WEAK — exact droop encoding: the solver certified the
+#                              point only weakly stationary
+#   W.SOL.COMPLEMENTARITY_UNCERTIFIED — exact droop encoding: no certificate,
+#                              or one that is not stationary or not decided
+#   I.SOL.COMPLEMENTARITY_BIACTIVE — exact droop encoding: a hinge pair sits on
+#                              its knot, so duals and prices are refused
 
 # Resolve a per-conductor rating at conductor `k` from a field that may be a
 # per-conductor vector OR a scalar (applied to every conductor). Returns nothing
@@ -533,8 +539,11 @@ function _modeled_volt_watt_cap(row, voltage)
     row isa AbstractDict && get(row,"units",nothing)=="SI" || return nothing
     mode=get(row,"mode",nothing); eps=get(row,"epsilon_V",nothing)
     baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
-    mode in ("user_defined","builtin","swish","quadratic_spline") && eps isa Real &&
-        isfinite(eps) && eps>0 && baseline isa Real && isfinite(baseline) &&
+    # The exact (`complementarity`) encoding has no smoothing width.
+    exact = mode == "complementarity"
+    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline") &&
+               eps isa Real && isfinite(eps) && eps>0)) &&
+        baseline isa Real && isfinite(baseline) &&
         hinges isa AbstractVector || return nothing
     cap=Float64(baseline)
     for h in hinges
@@ -542,7 +551,9 @@ function _modeled_volt_watt_cap(row, voltage)
         a=get(h,"slope_W_per_V",nothing); x=get(h,"breakpoint_V",nothing)
         a isa Real && x isa Real && isfinite(a) && isfinite(x) || return nothing
         z=voltage-x
-        hinge = if mode=="swish"
+        hinge = if exact
+            max(z,0)
+        elseif mode=="swish"
             z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
         elseif mode=="quadratic_spline"
             # Transition half-width 4·ln2·ε (equal peak error with softplus).
@@ -2044,6 +2055,9 @@ function solution_check(net::Dict{String,Any},
     # ── DC network post-solve checks ──────────────────────────────────────────
     _check_dc_solution(net, result, findings)
 
+    # ── Exact droop encoding: the solver's complementarity certificate ───────
+    _check_complementarity(result, findings, out)
+
     # Residual warnings are failed assessed checks, unlike near-active bounds
     # or informational quality diagnostics. Their historical severity is retained.
     residual_failures = ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL",
@@ -2587,3 +2601,52 @@ _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :
 _fmt_va(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MVA" :
                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kVA" :
                                        "$(round(v; digits=2)) VA"
+
+# The exact droop encoding (`droop_encoding = :complementarity`) reports
+# `result["complementarity"]`: the number of hinge pairs, the pairs found
+# biactive at the returned point, and the solver's certificate when it gives
+# one. A weakly stationary point may have a descent direction that switches a
+# pair's active side; a missing or undecided certificate leaves stationarity
+# unassessed. Neither changes the assessed feasibility checks.
+function _check_complementarity(result, findings, out)
+    block = get(result, "complementarity", nothing)
+    block isa AbstractDict && !isempty(block) || return
+    get(result, "result_count", 1) >= 1 || return
+    n_pairs = get(block, "n_pairs", 0)
+    cert = get(block, "solver_certificate", nothing)
+    class = cert isa AbstractDict ? get(cert, "certificate", nothing) : nothing
+    detail = Dict{String,Any}("n_pairs" => n_pairs, "certificate" => class,
+        "solver" => cert isa AbstractDict ? get(cert, "solver", nothing) : nothing,
+        "accepted_by" => cert isa AbstractDict ? get(cert, "accepted_by", nothing) : nothing,
+        "n_biactive" => get(block, "n_biactive", nothing))
+    out["complementarity_certificate"] = class
+    if class == "W"
+        push!(findings, Finding(WARNING, "W.SOL.COMPLEMENTARITY_WEAK", :solution,
+            :network, nothing,
+            "The solver certified the exact droop laws' point only weakly " *
+            "stationary: a change of which side of a hinge pair is zero may " *
+            "still lower the objective.", detail))
+    elseif class != "S"
+        reason = class === nothing ? "the solver reported no complementarity certificate" :
+            class == "none" ? "the point is not a stationary point of the model" :
+            class == "not_searched" ? "the multiplier set was too large to search" :
+            "the model could not be evaluated at the point"
+        detail["reason"] = reason
+        push!(findings, Finding(WARNING, "W.SOL.COMPLEMENTARITY_UNCERTIFIED",
+            :solution, :network, nothing,
+            "Stationarity of the exact droop laws' point is unassessed: $reason.",
+            detail))
+    end
+    nb = get(block, "n_biactive", nothing)
+    if nb isa Integer && nb > 0
+        push!(findings, Finding(INFO, "I.SOL.COMPLEMENTARITY_BIACTIVE", :solution,
+            :network, nothing,
+            "$nb droop hinge pair(s) are biactive: a monitored voltage sits on " *
+            "a curve knot, so the multipliers are not unique and duals and " *
+            "marginal prices are refused.",
+            merge(detail, Dict{String,Any}(
+                "biactive_pairs" => get(block, "biactive_pairs", Any[]),
+                "biactive_tolerance" => get(block, "biactive_tolerance", nothing)))))
+    end
+    return
+end

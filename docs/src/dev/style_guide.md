@@ -39,7 +39,7 @@ Preserve exact spelling where it identifies an existing interface or source:
 Edit generated content at its source and regenerate the derived files. Review
 spelling changes to headings together with their links; use an explicit `@id`
 to retain a published anchor when changing its heading. Keep generated
-registries and source hashes current. This is a review convention, not a CI
+registries current. This is a review convention, not a CI
 spellchecker; do not rewrite valid words such as the plural noun `analyses`.
 
 ## Julia style
