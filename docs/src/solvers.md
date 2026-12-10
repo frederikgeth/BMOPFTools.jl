@@ -18,6 +18,7 @@ currently tested with the engine:
 | Ipopt | [`Ipopt.jl`](https://github.com/jump-dev/Ipopt.jl) | The reference solve and the broadest nonlinear model coverage | Local nonlinear optimization; a successful solve is a local result. |
 | POUNCE | `Pounce.jl`, in the POUNCE source repository | An interior-point solver with Ipopt's option names and its own linear algebra | Not yet released or registered: build the native library from source. Local nonlinear optimization. |
 | MadNLP | [`MadNLP.jl`](https://github.com/MadNLP/MadNLP.jl) | An alternative local NLP implementation, especially when experimenting with sparse linear algebra or accelerator-backed extensions | Local nonlinear optimization; solver options and defaults differ from Ipopt. |
+| CCOpt | [`CCOpt.jl`](https://github.com/madsuite-org/CCOpt.jl), with [`MathOptComplements.jl`](https://github.com/jump-dev/MathOptComplements.jl) and [`NLPModelsJuMP.jl`](https://github.com/JuliaSmoothOptimizers/NLPModelsJuMP.jl) | The exact Volt-var, Volt-watt and DC droop law (`droop_encoding = :complementarity`) with a registered solver | A Scholtes-relaxation solver on MadNLP: each law holds to the complementarity tolerance, which is loosest next to a knot, and no stationarity certificate is reported. |
 | ExaModels with NLPModelsIpopt | [`ExaModels.jl`](https://github.com/madsuite-org/ExaModels.jl), [`NLPModelsIpopt.jl`](https://github.com/JuliaSmoothOptimizers/NLPModelsIpopt.jl) | Check the engine through ExaModels' JuMP-to-ExaModel interface | ExaModels is a modeling/derivative path; NLPModelsIpopt still runs Ipopt. Only the focused IVR-EN engine case described below is verified here. |
 | Gurobi | [`Gurobi.jl`](https://github.com/jump-dev/Gurobi.jl) | Cross-checks and workflows that need Gurobi, for the quadratic-compatible IVR-EN subset | Commercial software and license required; not every BMOPFTools nonlinear feature is Gurobi-compatible. |
 
@@ -94,6 +95,7 @@ Load the solver package whose optimizer you pass:
 using BMOPFTools, JuMP, Ipopt
 # or: using BMOPFTools, JuMP, Pounce
 # or: using BMOPFTools, JuMP, MadNLP
+# or: using BMOPFTools, JuMP, CCOpt, MathOptComplements, NLPModelsJuMP
 # or: using BMOPFTools, JuMP; import ExaModels, NLPModelsIpopt
 # or: using BMOPFTools, JuMP, Gurobi
 ```
@@ -447,6 +449,63 @@ result = solve_opf(net;
 
 The authoritative option names and supported linear-solver types are in the
 [MadNLP options reference](https://madsuite.org/MadNLP.jl/stable/options/).
+
+## CCOpt: the exact droop law on MadNLP
+
+CCOpt solves mathematical programs with complementarity constraints. It is
+built on MadNLP: it relaxes each pair `a ⟂ b` to the Scholtes inequality
+`a·b ≤ σ` and drives `σ` toward zero through a sequence of MadNLP solves. Its
+JuMP interface needs two more packages, MathOptComplements (which provides the
+pair reformulations) and NLPModelsJuMP. All three are in the General registry:
+
+```julia
+using Pkg
+Pkg.add(["JuMP", "CCOpt", "MathOptComplements", "NLPModelsJuMP"])
+```
+
+CCOpt is the solver to use for `droop_encoding = :complementarity` (see
+[The exact law: complementarity pairs](@ref droop-complementarity)) when POUNCE
+is not available:
+
+```julia
+using BMOPFTools, JuMP, CCOpt, MathOptComplements, NLPModelsJuMP
+
+result = solve_pf(net; optimizer = CCOpt.Optimizer,
+                  droop_encoding = :complementarity)
+```
+
+CCOpt accepts a pair only as two variables, both nonnegative. The engine writes
+each hinge as a function paired with a variable, so with MathOptComplements
+loaded, BMOPFTools adds the bridges that rewrite it: a slack for the function
+side, and the set type taken from the variable's bounds. It adds them only when
+the attached solver accepts that form natively. It never adds
+MathOptComplements' smoothing or SOS1 bridges, so Ipopt and MadNLP still refuse
+the encoding.
+
+The law holds only to CCOpt's complementarity tolerance. A solve ends
+`LOCALLY_SOLVED` once every pair's product is at most `tol` (MadNLP's, 1e-8 by
+default). A hinge at distance `d` volts from its knot, with knot scale `S` volts,
+is then off by at most `tol·S/d` volts, capped at `√tol·S` on the knot itself.
+Next to a knot that is loose. At 240.5 V, half a volt past the 240 V Volt-var
+knot, CCOpt misses the closed form by 0.11 var, against 0.004 var at 250 V.
+`result["droop_law_residual"]` reports the deviation at the returned point.
+POUNCE re-solves pairs that are not complementary to `10·tol` and reaches about
+1e-9 in the knot scale.
+
+CCOpt reports no stationarity certificate, so `result["complementarity"]` has
+`solver_certificate = nothing`. [`profile_solution`](@ref) raises
+`W.SOL.COMPLEMENTARITY_UNCERTIFIED` on every CCOpt solve with pairs. Biactive
+pairs, and the refusal of duals and prices at them, are handled as for POUNCE.
+CCOpt's options are MadNLP's, plus the fields of `CCOpt.RelaxationOptions`
+(for example `sigma_min`), and pass through `solver_options`. A model without
+pairs (a smooth encoding, or no droop curves) runs on plain MadNLP, with a
+warning from CCOpt; use MadNLP directly for those.
+
+The engine test `test/ccopt_engine_tests.jl` checks Volt-var in the power flow,
+the Volt-watt cap in the OPF and DC converter droop against their closed forms
+in SI and per unit. Each comparison uses the bound above, computed from the
+declared curve and `tol`, with a margin of 2. The test also checks that Ipopt
+and MadNLP are still refused.
 
 ## ExaModels: a JuMP-to-NLPModels path
 

@@ -332,9 +332,13 @@ Volt-var law is an equality and pairs every knot.
 The pairs are written as `MOI.Complements` constraints, so the solver must
 accept them natively. POUNCE does: it picks the formulation itself (a Scholtes
 continuation, the exact product, or an ℓ₁ penalty) and certifies the answer as
-strongly or weakly stationary. Ipopt and MadNLP do not, and MOI has no bridge
-that would make them, so the engine refuses the encoding on them with an
-`ArgumentError` rather than smoothing silently. The smoothing width
+strongly or weakly stationary. CCOpt accepts a pair only as two nonnegative
+variables. With MathOptComplements loaded, the engine adds the exact bridges
+that rewrite each hinge into that form, and CCOpt solves it by a Scholtes
+relaxation driven to its tolerance (see
+[CCOpt: the exact droop law on MadNLP](@ref)). Ipopt and MadNLP do not accept
+pairs. The engine never bridges a pair to a smoothed form for them, so it
+refuses the encoding with an `ArgumentError` rather than smoothing silently. The smoothing width
 `volt_var_watt_eps` is ignored.
 
 The point a solver returns satisfies each law to the solver's complementarity
