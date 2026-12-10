@@ -92,7 +92,7 @@
                     }
                 ],
                 "priority": 3,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
@@ -139,7 +139,7 @@
                         "recorded_at": "2026-11-26T03:00:00Z",
                         "item_id": "review-2021221d763169f8c319463f1a8d088d43c1414aba84a708de316a8281cbe96c",
                         "disposition": "confirmed_issue",
-                        "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                        "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                         "reviewer": "j.doe",
                         "rationale": "Length 520 m is a typing error; drawing sheet 14 gives 52 m.",
                         "case_fingerprint": "507a3fe89190d085b7a0613817a2e7f31a1ca7a58b54725692bddb6cc2883183",
@@ -186,7 +186,7 @@
                     }
                 ],
                 "priority": 3,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
@@ -266,7 +266,7 @@
                     }
                 ],
                 "priority": 3,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
@@ -346,7 +346,7 @@
                     }
                 ],
                 "priority": 3,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
@@ -426,7 +426,7 @@
                     }
                 ],
                 "priority": 1,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
@@ -506,7 +506,7 @@
                     }
                 ],
                 "priority": 1,
-                "analysis_fingerprint": "c9c948c925e021cc04419049510237d0edb925b843b581dabfc33161dfde1750",
+                "analysis_fingerprint": "da897914e1175aa802d7666bc07fd572dbf9a6c323523aae088e57c4d40c8d04",
                 "impact": {
                     "n_identified_buses": 2,
                     "n_identified_components": 1,
