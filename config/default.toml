@@ -1,16 +1,25 @@
+#:schema ../schemas/config.schema.json
 # BMOPFTools default configuration
 #
 # Tunable thresholds for the analysis, validation, and augmentation passes.
 # These are *defaults*; they are loaded once at package load time into
-# `BMOPFTools._DEFAULT_CONFIG`. To override them for a particular study,
-# copy this file, edit the values you care about, and pass it via
+# `BMOPFTools._DEFAULT_CONFIG`. To override them for a particular study, write
+# a TOML file with only the keys you change and pass it via
 # `load_config("my.toml")` to the relevant entry point's `config=` keyword
 # (e.g. `analyze(net; config=load_config("my.toml"))`).
+#
+# This file is also the schema: `load_config` rejects a key it does not declare
+# and a value of a different kind (bool, integer, float, string, array, table).
+# `analyze` records the settings that differ from these defaults, and a hash of
+# the full configuration, in `report.results[:config]`.
 #
 # Only values that a user might reasonably want to tune per-network or
 # per-study live here. Schema-level facts (terminal maps, the IEC conductor
 # ampacity table, field-name sets, regexes) stay in the source code, since
-# changing them would be a correctness bug, not a preference.
+# changing them would be a correctness bug, not a preference. Verification and
+# solver tolerances are keyword arguments of the functions that use them, and
+# augmentation defaults (voltage bands, power factors, sizing) live in the
+# recipe structs.
 
 # ---------------------------------------------------------------------------
 # Report consolidation  (report/finding_consolidation.jl)
@@ -36,8 +45,9 @@ r_series_min = 1e-9
 # Transformer: max step ratio in either direction (anything beyond 1000:1
 # is suspect; 33/0.4 kV ≈ 83, 132/11 kV = 12)
 xfmr_ratio_max = 1000.0
-# Transformer series impedance (Ω) at or below which a winding is treated as
+# Transformer series impedance (Ω) at or below which a winding is reported as
 # exactly ideal (zero leakage): well-posed in the IVR formulation (I.DOM.XFMR_IDEAL).
+# Finding threshold only; the Ybus functions take their own cutoff (YbusCutoffs).
 xfmr_z_min_ohm = 1e-6
 # Transformer series impedance, per-unit on the from-side rating base
 # (Z_base = v_ref_from²/s_rating), below which a *non-zero* leakage looks like a
@@ -47,6 +57,8 @@ xfmr_z_min_ohm = 1e-6
 # separates placeholders from genuine values.
 xfmr_z_min_pu = 1e-3
 # Absolute series impedance ||Z||_F (Ω) below which a line should be a switch
+# (W.DOM.LINE_LOW_IMPEDANCE). Finding threshold only; the Ybus functions take
+# their own cutoff (YbusCutoffs).
 z_line_min_ohm = 1e-4
 # Adjacent-line ||Z||_F ratio thresholds (info / warning)
 z_spread_info = 1e3
@@ -55,6 +67,11 @@ z_spread_warn = 1e5
 # within this fraction of the (v_max - v_min) band from either bound, on the
 # source bus or a same-base neighbor (risk of OPF infeasibility)
 source_v_margin_frac = 0.05
+# Load v_nom relative to the bus's inferred nominal voltage (phase-to-neutral,
+# or line-to-line for a DELTA load). Outside [min, max] suggests a unit or base
+# slip rather than an off-nominal rating (W.LOAD.VNOM_MISMATCH).
+load_vnom_ratio_min = 0.8
+load_vnom_ratio_max = 1.25
 # Terminal-usage inventory in results[:domain_rules]["terminal_conventions"]:
 # counts by reference status and component type, plus this many example rows
 # (problem statuses first). The full per-reference ledger has one row per
@@ -62,6 +79,39 @@ source_v_margin_frac = 0.05
 # set terminal_usage_ledger = true to include it under `usage`.
 terminal_usage_witness_limit = 20
 terminal_usage_ledger = false
+
+# Plausibility windows of the wire_data / line_geometry / inline-impedance
+# checks (validation/wire_geometry.jl). Ranges are [low, high], both inclusive.
+# Warnings only: compile_linecode does not read them. The Carson truncation
+# guard k <= 0.25 (W.DOM.GEOM_CARSON_VALIDITY) is a validity limit of the series
+# and stays in the code.
+[domain_rules.wire_geometry]
+# gmr/radius below this: ACSR 6/1 is about 0.35, 61-strand 0.826
+# (W.DOM.WIRE_GMR_RATIO).
+gmr_ratio_min = 0.2
+# Implied conductor resistivity r * pi * radius^2 (ohm m): annealed Cu 1.724e-8
+# (IEC 60228) to steel about 1.4e-7, widened for stranding, fill and
+# temperature. A per-km value in a per-m field lands three decades outside
+# (W.DOM.WIRE_IMPLIED_RESISTIVITY).
+implied_resistivity_range_ohm_m = [8e-9, 3e-7]
+# Insulation relative permittivity: XLPE 2.3, EPR about 3, PVC 3-8
+# (W.DOM.WIRE_EPS_R_RANGE).
+eps_r_range = [1.5, 10.0]
+# Current density implied by i_max (A/mm^2); typical continuous ratings 1-6
+# (I.DOM.WIRE_CURRENT_DENSITY).
+current_density_range_a_mm2 = [0.5, 10.0]
+# Earth resistivity (ohm m); practical soils 10-1000
+# (W.DOM.GEOM_EARTH_RESISTIVITY).
+earth_resistivity_range_ohm_m = [1.0, 1e4]
+# Overhead conductor height (m): below the distribution statutory order, or
+# beyond any distribution pole; catches feet entered as meters
+# (W.DOM.GEOM_CLEARANCE).
+clearance_min_m = 4.0
+clearance_max_m = 100.0
+# Self-impedance per meter implied by inline line totals and the length
+# (ohm/m): heavy MV feeders about 1e-4 to thin SWER/service wire about 5e-3,
+# widened (W.DOM.LINE_IMPLIED_PER_LENGTH).
+inline_z_per_m_range_ohm = [1e-6, 1e-2]
 
 # ---------------------------------------------------------------------------
 # Operational: feeder electrical-length plausibility  (analysis/feeder_reach.jl)
@@ -110,13 +160,45 @@ reach_short_m = 0.0
 reach_long_m  = 300000.0
 
 # ---------------------------------------------------------------------------
-# Solution verification  (validation/solution.jl, validation/solution_residuals.jl)
+# Parameter diversity  (analysis/diversity.jl)
 #
-# Acceptance tolerances of `profile_solution`. They are engineering screens
-# on a supplied result, not solver tolerances. The values in force are echoed
-# in `report.results[:verdict]["tolerances"]`.
+# Templated or copy-pasted data shows as near-identical parameters. These
+# checks are observational: uniform data can be legitimate.
+# ---------------------------------------------------------------------------
+[diversity]
+min_components = 3              # fewest loads (or lines of one linecode) a check considers
+load_imbalance_frac = 0.20      # per-load phase setpoint spread / mean |p| (I.DIV.LOAD_IMBALANCE)
+load_cv_min = 0.05              # p_nom coefficient of variation below this (I.DIV.LOAD_CV_LOW)
+load_pf_default_window = 0.01   # mean PF within this of provenance.dss_defaults.pf ...
+load_pf_cv_max = 0.05           # ... and PF variation below this (I.DIV.LOAD_PF_DSS_DEFAULT)
+phase_balance_frac = 0.02       # zone phase totals within this fraction (I.DIV.LOAD_PHASE_BALANCED)
+line_length_rel_tol = 0.10      # lengths within this of the linecode group's median ...
+line_symmetric_share = 0.8      # ... on at least this share of its lines (I.DIV.LINE_SYMMETRIC)
+
+# ---------------------------------------------------------------------------
+# Network integrity  (validation/integrity.jl)
+# ---------------------------------------------------------------------------
+[integrity]
+# A line whose total series impedance is below this multiple of the network
+# median degrades NLP conditioning (W.INT.LOW_IMPEDANCE_LINE); evaluated only
+# with at least `low_impedance_min_lines` lines.
+low_impedance_rel_median = 1e-3
+low_impedance_min_lines = 3
+
+# ---------------------------------------------------------------------------
+# Solution profile  (validation/solution.jl, profile_solution)
 # ---------------------------------------------------------------------------
 [solution]
+loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FRACTION)
+# Initial point against the solution, per terminal: a magnitude ratio outside
+# [1/init_ratio_max, init_ratio_max] is a level mismatch (W.SOL.INIT_LEVEL_MISMATCH);
+# otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
+init_ratio_max = 10.0
+init_rel_error_max = 0.20
+#
+# Acceptance tolerances. They are engineering screens on a supplied result,
+# not solver tolerances. The values in force are echoed in
+# `report.results[:verdict]["tolerances"]`.
 # A value beyond a bound by less than this fraction of the bound is treated
 # as sitting on the bound, not as a violation (also used for redundant-field
 # consistency, source references and the study voltage floor)
@@ -174,16 +256,6 @@ global_gap_rtol = 1e-4
 tolerance = 0.15
 
 # ---------------------------------------------------------------------------
-# Earthing reports use exact zero constraints and finite impedance evidence.
-# The earth_solid_ohm/earth_isolated_ohm keys do not classify protective-
-# earthing systems or turn finite impedances into perfect grounds.
-[provenance.grounding]
-# Accepted for configuration-file compatibility; ignored by earthing reports
-# (load_config warns when a user file sets them).
-earth_solid_ohm = 1.0
-earth_isolated_ohm = 200.0
-
-# ---------------------------------------------------------------------------
 # Provenance: OpenDSS default-value fingerprints  (provenance/data_quality.jl)
 # Defaults OpenDSS substitutes for missing fields; flagged so users know a
 # value came from a tool default rather than real data. Tune to a utility's
@@ -191,12 +263,21 @@ earth_isolated_ohm = 200.0
 # ---------------------------------------------------------------------------
 [provenance.dss_defaults]
 normamps = 400.0         # I.PROV.DSS_DEFAULT_AMPS matches i_max == normamps
-emergamps = 600.0        # not matched: emergamps does not reach i_max
 xhl_pu = 0.07            # transformer xhl = 7 %
 rw_pu = 0.004            # %r = 0.2 per winding, two windings
 pf = 0.88               # load power factor whose tan(acos(pf)) is fingerprinted
 basekv_v = 115000.0     # basekv default (V, line-to-line)
 kv_v = 12470.0          # kv default (V, line-to-line)
+line_z1_ohm_per_kft = [0.058, 0.1206]   # default linecode R1, X1 (W.PROV.DSS_DEFAULT_Z)
+line_z0_ohm_per_kft = [0.1784, 0.4047]  # default linecode R0, X0 (Ω per 1000 ft)
+source_mvasc3 = 2000.0  # default source short-circuit MVA (W.PROV.DSS_DEFAULT_SOURCE_Z)
+source_x1r1 = 4.0       # default source X1/R1
+# Length 1.0 is the OpenDSS default. On at least `length_normalized_share` of
+# lines it reads as a deliberate per-unit-length convention (results flag
+# `length_normalized`); on at most `length_leak_share_max` of lines it reads as
+# scattered unset lengths and is reported (I.PROV.DSS_DEFAULT_LENGTH).
+length_normalized_share = 0.9
+length_leak_share_max = 0.5
 
 # Switch-like (near-zero-impedance) line detection
 [provenance.switch_like]
@@ -226,6 +307,19 @@ enabled = false         # opt-in
 preset = "IEC_50Hz"     # "IEC_50Hz" | "ANSI_60Hz" | "none" (use only `levels`)
 tolerance = 0.10        # snap only if |v / std − 1| ≤ tolerance
 levels = []             # extra phase-to-neutral volts, merged with the preset
+
+# ---------------------------------------------------------------------------
+# Augmentation: DER and IBR placement advisories
+# (augmentation/der_placement.jl, augmentation/ibr_placement.jl)
+#
+# add_generators and add_ibrs warn when the capacity they placed is large
+# compared with the total load: W.DER.OVERSUPPLY when Σ p_max / Σ load P, and
+# W.IBR.OVERSUPPLY when Σ s_max / Σ load P, exceeds `oversupply_ratio`. Such an
+# OPF may be trivially over-supplied. Warning threshold only; the sizing itself
+# is set by the placement recipe.
+# ---------------------------------------------------------------------------
+[augment.placement]
+oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 
 # ---------------------------------------------------------------------------
 # Augmentation: smart-IBR (Volt-var / Volt-watt) default characteristics
@@ -315,9 +409,46 @@ witness_limit = 20
 discrepancy_enabled = true
 max_topology_pairs = 100000
 max_series_hops = 8
+# Also the gap above which a route endpoint is counted in
+# routes.n_endpoint_gaps_over_tolerance.
 route_endpoint_tolerance_m = 5.0
 long_span_threshold_m = 10000.0
 
 # Separate review capture from the short diagnostic witness lists.
 review_enabled = true
 max_review_candidates = 5000
+
+# W.GEO.* line-length comparisons. Two lengths disagree when they differ by more
+# than max(length_tolerance_floor_m, length_tolerance_fraction x reference):
+# a line shorter than its chord (W.GEO.LINE_SHORTER_THAN_CHORD), the route and
+# declared/physical length checks in length_context, and the descriptive
+# counters. The floor absorbs survey and rounding error on short spans, the
+# fraction the sag and routing slack of long ones.
+length_tolerance_floor_m = 5.0
+length_tolerance_fraction = 0.1
+# A line is far longer than its chord (W.GEO.LINE_LONGER_THAN_CHORD) above
+# max(chord_excess_factor x chord, chord + chord_excess_margin_m) when no route
+# of matching length explains it: sag and street routing lengthen a line, but
+# not several times over.
+chord_excess_factor = 5.0
+chord_excess_margin_m = 100.0
+# W.GEO.ROUTE_ENDPOINT_GAP: a WGS84 route endpoint farther from its bus than
+# max(route_gap_floor_m, route_gap_chord_fraction x chord).
+route_gap_floor_m = 20.0
+route_gap_chord_fraction = 0.1
+# W.GEO.LENGTH_SCALE_SUSPECT: with at least length_scale_min_lines lines whose
+# chord is at least length_scale_min_chord_m, the median length/chord ratio is
+# within length_scale_tolerance (relative) of a unit factor and at least
+# length_scale_min_agreeing_fraction of the lines are within
+# length_scale_bulk_tolerance of it.
+length_scale_min_lines = 10
+length_scale_min_chord_m = 10.0
+length_scale_tolerance = 0.05
+length_scale_bulk_tolerance = 0.2
+length_scale_min_agreeing_fraction = 0.6
+# W.GEO.COORDINATE_OUTLIER: with at least outlier_min_buses placed buses, a bus
+# farther from the median position than
+# max(outlier_min_distance_m, outlier_p90_factor x the 90th-percentile distance).
+outlier_min_buses = 5
+outlier_min_distance_m = 100000.0
+outlier_p90_factor = 20.0

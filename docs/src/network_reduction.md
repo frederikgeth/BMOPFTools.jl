@@ -6,8 +6,8 @@ remove different things, they are exact under different conditions, and they
 lose different information. After reading this page you can pick the
 reduction, or the sequence of reductions, that keeps what your study needs.
 The comparison numbers come from AC power flows on three feeders, computed by
-`scripts/reduction_comparison.jl` when Opti-KRON was added (pull request
-#491, November 2026); they are not recomputed when the documentation is built
+`scripts/reduction_comparison.jl` in November 2026; they are not recomputed
+when the documentation is built
 (see [Reproduction](#Reproduction)).
 
 ## Two meanings of "Kron reduction"
@@ -115,7 +115,7 @@ What the table adds to the comparison above:
 3. Run Opti-KRON on what remains, with an uncertainty set built from
    representative loadings, and keep
    [`opti_kron_required_buses`](@ref) so the result can be built. Opti-KRON is
-   not yet linked to a `PSK-*` claim or exposed through the JSON execution
+   not linked to a `PSK-*` claim or exposed through the JSON execution
    interface.
 4. Solve the reduced case, then use [`lift_solution`](@ref) and an AC power flow
    on the original network to check the answer.
@@ -133,9 +133,8 @@ Gurobi for the reduction MILP and Ipopt for the power flows. The script
 reads the IEEE European Low Voltage Test Feeder (55 one-minute load profiles)
 from a local checkout of `DistributionTestCases.jl`; the SAPN feeder rows use
 a non-public network data set and cannot be reproduced from public data. The
-numbers were recorded when the reduction code was added (pull request #491,
-November 2026). The Opti-KRON and reduction source files have not changed
-since, but the table is not part of the documentation build or the test
-suite, so a later change to them would not update it. By contrast, the
+numbers were recorded in November 2026. The table is not part of the
+documentation build or the test suite, so a change to the reduction code
+does not update it. By contrast, the
 test suite checks the six-bus tutorial against its script, and the
 documentation build recomputes the four-wire tutorial's power-flow results.

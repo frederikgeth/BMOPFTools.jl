@@ -1,6 +1,6 @@
 # execution/interface.jl
 
-const _EXECUTION_RESPONSE_SCHEMA_VERSION = "0.6.0"
+const _EXECUTION_RESPONSE_SCHEMA_VERSION = "0.7.0"
 
 # Default cap on any array or object in an analysis response. The largest
 # structural object in an analysis result has about 30 keys, so 100 caps only

@@ -87,7 +87,7 @@ them to be resolved, not a rule that either wins.
 2. **Two encodings of a perfect grounding**: `perfectly_grounded_terminals` on
    the bus, as on an AC bus, and a `dc_grounding` object with `r` zero or
    absent. One would do. BMOPFTools treats both alike, in the builder and in
-   its reference check (#521).
+   its reference check.
 3. **Is a grounding required?** A network of one-terminal ports is referenced
    to earth without any grounding object if one of them holds its voltage at
    any current, as a `V` converter does. Other ports reference it only at some
@@ -106,7 +106,7 @@ them to be resolved, not a rule that either wins.
      limits.
 
    BMOPFTools' integrity check therefore uses a strict rule per group of tied
-   terminals (#521):
+   terminals:
    - *anchored* only by groundings, terminals fixed by equal bounds and
      one-terminal `V` ports;
    - *floating* (an error) only where topology alone proves it;
@@ -117,7 +117,7 @@ them to be resolved, not a rule that either wins.
 4. **Multipoint grounding** is a valid configuration with an earth current
    path; the current itself depends on the operating point and can be
    zero. BMOPFTools reports it for information
-   (`I.DOM.DC_MULTIPOINT_GROUNDING`, replacing a warning, #521).
+   (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 5. **Branch `p_max`** bounds the product of the first conductor's current and
    its `from`-end voltage to earth. It depends on which conductor is listed
    first, it is not the power transferred by a bipole, and for a first
@@ -142,7 +142,7 @@ them to be resolved, not a rule that either wins.
     undetermined. BMOPFTools' power flow rejects such a loop of masters
     without fixed power; its optimal power flow accepts it and lets the
     objective choose, and validation reports it for information
-    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`, #521): masters in parallel on one
+    (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`): masters in parallel on one
     port have a determined net current and an open split; a ring of masters
     through different nodes has an undetermined circulating current.
 12. **Constant-power DC loads only.** A resistive load and a constant-current
@@ -165,7 +165,7 @@ them to be resolved, not a rule that either wins.
     of the voltage, and does not require a `V` or `droop` converter: a
     resistive network of constant-power devices can have a determined
     operating point. BMOPFTools reports the absence of one as a warning
-    (`W.INT.DC_NO_VOLTAGE_REGULATION`, replacing an error, #521). Its check
+    (`W.INT.DC_NO_VOLTAGE_REGULATION`). Its check
     reads converter modes only, so a `droop` converter in its dead band or at
     a power limit silences the warning although it regulates nothing there; a
     check that sees this needs the operating point. A specification could

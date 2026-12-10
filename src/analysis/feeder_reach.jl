@@ -1,5 +1,4 @@
 # Bus-graph distances over declared lengths. Ports do not establish energization.
-_voltage_band(v::Real) = v >= 100000 ? "EHV" : v >= 35000 ? "HV" : v >= 1000 ? "MV" : "LV"
 const _REACH_VOLTAGE_RTOL = 0.05
 const _REACH_CYCLE_RTOL = 1e-9
 _reach_close(a, b) = abs(a - b) <= _REACH_VOLTAGE_RTOL * max(abs(a), abs(b))

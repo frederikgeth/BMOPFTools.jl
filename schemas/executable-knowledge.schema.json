@@ -15,7 +15,7 @@
     "source"
   ],
   "properties": {
-    "schema_version": {"const": "0.6.0"},
+    "schema_version": {"const": "0.7.0"},
     "record_id": {"type": "string", "minLength": 1},
     "record_type": {
       "enum": ["executable_contract", "api_operation", "finding", "fixture", "property_suite", "recipe"]
@@ -63,10 +63,14 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "sha256"],
+        "required": ["path"],
         "properties": {
           "path": {"type": "string", "minLength": 1},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          "sha256": {
+            "description": "Content hash of a frozen fixture file. Only fixture records carry it.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
         }
       }
     },
@@ -86,7 +90,11 @@
       "properties": {
         "repository": {"const": "frederikgeth/BMOPFTools.jl"},
         "paths": {"$ref": "#/$defs/nonemptyStrings"},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "sha256": {
+          "description": "SHA-256 of this record's canonical JSON (sorted keys, no whitespace) with source.sha256 removed. It changes exactly when the record changes; it is not a hash of the files in paths.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
       }
     }
   },
@@ -125,7 +133,10 @@
     },
     {
       "if": {"properties": {"record_type": {"const": "fixture"}}},
-      "then": {"required": ["contract_id", "fixture_id", "kind", "expected_finding_codes", "does_not_establish", "files"]}
+      "then": {
+        "required": ["contract_id", "fixture_id", "kind", "expected_finding_codes", "does_not_establish", "files"],
+        "properties": {"files": {"items": {"required": ["path", "sha256"]}}}
+      }
     },
     {
       "if": {"properties": {"record_type": {"const": "property_suite"}}},

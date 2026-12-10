@@ -37,12 +37,7 @@
 # `transformer_yprim`).
 
 
-# ── negligible-impedance thresholds (sourced from config, never hard-coded) ──
-
-# ‖Z_series‖_F (Ω) below which a line is treated as a unity zero-impedance
-# coupling (aliased) rather than stamped — the same `z_line_min_ohm` the
-# `W.DOM.LINE_LOW_IMPEDANCE` check uses.
-_ybus_line_z_min(thresh) = Float64(get(thresh, "z_line_min_ohm", 1e-4))
+# ── negligible-impedance cutoffs: `YbusCutoffs` (io/transformer_leakage.jl) ──
 # ── union-find over terminals (node aliasing) ────────────────────────────────
 
 const _Node = Tuple{String,String}
@@ -184,13 +179,13 @@ function _line_shunt_complex(line::Dict{String,Any}, linecodes::AbstractDict)
 end
 
 # Is this line a unity zero-impedance coupling (should be aliased, not stamped)?
-function _line_is_negligible(Z, thresh)
+function _line_is_negligible(Z, cutoffs::YbusCutoffs)
     Z === nothing && return false
-    norm(Z) < _ybus_line_z_min(thresh)
+    norm(Z) < cutoffs.line_z_ohm
 end
 
 """
-    _ybus_nodes(net; config=_DEFAULT_CONFIG, alias_switches=true) -> _YbusIndex
+    _ybus_nodes(net; cutoffs=YbusCutoffs(), alias_switches=true) -> _YbusIndex
 
 Assign the deterministic integer node ordering for `net`'s Ybus. Grounded
 terminals map to the earth reference (index `0`); closed switches, negligible-Z
@@ -202,10 +197,9 @@ switches alias nothing.
 `ybus_augmented(...; switches=:constrain)`, which ties them with explicit
 constraint rows instead (yielding the switch currents as solution unknowns).
 """
-function _ybus_nodes(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
+function _ybus_nodes(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
                      alias_switches::Bool=true)
     _validate_nw_ybus_references(net)
-    thresh = _domain_thresholds(config)
     linecodes = get(net, "linecode", Dict())
 
     # 1. every declared (bus, terminal)
@@ -237,7 +231,7 @@ function _ybus_nodes(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
     # 3. alias negligible-impedance lines (unity coupling)
     for (_, ln) in get(net, "line", Dict())
         Z, _ = _line_z_complex(ln, linecodes)
-        _line_is_negligible(Z, thresh) || continue
+        _line_is_negligible(Z, cutoffs) || continue
         bfr = get(ln, "bus_from", ""); bto = get(ln, "bus_to", "")
         tmf = string.(get(ln, "terminal_map_from", String[]))
         tmt = string.(get(ln, "terminal_map_to", String[]))
@@ -414,7 +408,7 @@ function _scatter!(I, J, V, blk_nodes, blk_Y, idx::_YbusIndex)
 end
 
 """
-    ybus_passive(net; config=_DEFAULT_CONFIG) -> YbusResult
+    ybus_passive(net; cutoffs=YbusCutoffs()) -> YbusResult
 
 Assemble the **passive** system nodal admittance matrix from the network's
 lines, shunts, capacitors, and transformers. Loads, generators, and IBRs (the
@@ -422,8 +416,9 @@ nonlinear current-injecting elements) are NOT included — this is the linear,
 voltage-invariant network. Voltage sources contribute no admittance (they are
 ideal in the BMOPF model) and set the boundary, not the matrix.
 
-SI siemens, full multiphase, referenced to earth. Closed switches, negligible-Z
-lines are node-aliased (not stamped). See the
+SI siemens, full multiphase, referenced to earth. Closed switches and lines
+below `cutoffs.line_z_ohm` (see [`YbusCutoffs`](@ref)) are node-aliased (not
+stamped). See the
 module header for the sign/symmetry convention.
 
 A switch is closed unless its `open_switch` field is `true` (an absent field
@@ -435,14 +430,16 @@ nonzero row, so isolation alone does not imply a singular `Y`.
 [`connectivity_analysis`](@ref) reports open-switch
 endpoints without a closed path to a source as `open_switch_isolated_buses`.
 
-Transformers requiring a border (effective leakage at/below `xfmr_z_min_ohm`)
+Transformers requiring a border (effective leakage at/below `cutoffs.xfmr_z_ohm`)
 raise `ArgumentError`. Use `ybus_augmented` for the supported winding domains;
 a shunt-only primitive is not a complete network element.
 """
-function ybus_passive(net::Dict{String,Any}; config=_DEFAULT_CONFIG)::YbusResult
-    idx = _ybus_nodes(net; config)
+function ybus_passive(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
+                      config=nothing)::YbusResult
+    cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_passive)
+    idx = _ybus_nodes(net; cutoffs)
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, config)
+    _stamp_passive!(I, J, V, net, idx, cutoffs)
     n = length(idx.nodes)
     YbusResult(sparse(I, J, V, n, n), idx.nodes, idx.of)
 end
@@ -451,15 +448,14 @@ end
 # COO accumulators for node index `idx`. Shared by ybus_passive, ybus_linearized
 # (which appends the load-admittance stamps on top) and ybus_augmented (which
 # passes `skip_transformers` for the units promoted to ideal-coupling rows).
-function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, config;
+function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, cutoffs::YbusCutoffs;
                          skip_transformers::Set{Tuple{String,String}}=Set{Tuple{String,String}}())
     linecodes = get(net, "linecode", Dict())
-    thresh = _domain_thresholds(config)
 
     # lines (skip the negligible ones — they are aliased in the index)
     for (_, ln) in get(net, "line", Dict())
         Z, _ = _line_z_complex(ln, linecodes)
-        _line_is_negligible(Z, thresh) && continue
+        _line_is_negligible(Z, cutoffs) && continue
         nodes, Y = _line_yprim(ln, linecodes)
         isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
     end
@@ -477,16 +473,14 @@ function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, config
     end
 
     # transformers (finite primitives, or shunts for explicitly bordered units)
-    _scatter_transformers!(I, J, V, net, idx, config; skip=skip_transformers)
+    _scatter_transformers!(I, J, V, net, idx, cutoffs; skip=skip_transformers)
     return
 end
 
 # Stamp every transformer's finite contribution. Promoted units
 # omit only the series part; their magnetizing and grounding branches remain.
-function _scatter_transformers!(I, J, V, net, idx::_YbusIndex, config;
+function _scatter_transformers!(I, J, V, net, idx::_YbusIndex, cutoffs::YbusCutoffs;
                                 skip::Set{Tuple{String,String}}=Set{Tuple{String,String}}())
-    thresh = _domain_thresholds(config)
-    zmin = _ybus_xfmr_z_min(thresh)
     xfmrs = get(net, "transformer", Dict())
     xfmrs isa Dict || return
     for (subtype, sub) in xfmrs
@@ -496,9 +490,9 @@ function _scatter_transformers!(I, J, V, net, idx::_YbusIndex, config;
             nodes, Y = if promoted
                 _transformer_shunt_yprim(x, subtype)
             elseif subtype == "n_winding"
-                nwinding_yprim(x; config)
+                nwinding_yprim(x; cutoffs)
             else
-                transformer_yprim(x, subtype; config)
+                transformer_yprim(x, subtype; cutoffs)
             end
             isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
         end

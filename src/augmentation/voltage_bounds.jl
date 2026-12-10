@@ -124,26 +124,29 @@ function _v_declared(bus::Dict{String,Any}, v_nom::Float64,
                      r::AugmentationRecipe)::Float64
     vd = get(bus, "v_declared", nothing)
     vd isa Number && return Float64(vd)
-    fallback = v_nom <= 1_000.0  ? r.v_declared_lv :
-               v_nom <= 35_000.0 ? r.v_declared_mv :
-                                   r.v_declared_hv
+    level = _level_name(v_nom)
+    fallback = level == "LV" ? r.v_declared_lv :
+               level == "MV" ? r.v_declared_mv :
+                               r.v_declared_hv
     fallback isa Number ? Float64(fallback) : v_nom
 end
 
+# Recipe level of a nominal voltage: the band of `_voltage_band`, with EHV
+# folded into HV (recipes carry LV/MV/HV settings only).
 function _level_name(v_nom::Float64)::String
-    v_nom <= 1_000.0  && return "LV"
-    v_nom <= 35_000.0 && return "MV"
-    return "HV"
+    band = _voltage_band(v_nom)
+    band == "EHV" ? "HV" : band
 end
 
 function _vpn_pu(v_nom::Float64, r::AugmentationRecipe)::Tuple{Float64,Float64}
-    v_nom <= 1_000.0 ? r.vpn_lv_pu : r.vpn_mv_pu
+    _level_name(v_nom) == "LV" ? r.vpn_lv_pu : r.vpn_mv_pu
 end
 
 function _vpp_pu(v_nom::Float64, r::AugmentationRecipe)::Tuple{Float64,Float64}
-    v_nom <= 1_000.0  ? r.vpp_lv_pu :
-    v_nom <= 35_000.0 ? r.vpp_mv_pu :
-                        r.vpp_hv_pu
+    level = _level_name(v_nom)
+    level == "LV" ? r.vpp_lv_pu :
+    level == "MV" ? r.vpp_mv_pu :
+                    r.vpp_hv_pu
 end
 
 function _apply_voltage_bounds!(net′::Dict{String,Any},

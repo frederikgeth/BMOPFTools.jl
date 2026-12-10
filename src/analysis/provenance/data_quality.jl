@@ -494,11 +494,11 @@ end
 # with real engineering values elsewhere. Matching them flags fields the
 # original modeler most likely never set.
 
-const _DSS_Z1_DEFAULT = (0.058 + im * 0.1206) / 304.8   # Ω/kft → Ω/m
-const _DSS_Z0_DEFAULT = (0.1784 + im * 0.4047) / 304.8
+# Line and source fingerprints are read per call from [provenance.dss_defaults]
+# (line_z1/z0_ohm_per_kft, source_mvasc3, source_x1r1); Ω/kft → Ω/m below.
+const _FT_PER_KFT_M = 304.8
 # Defaults from config/default.toml [provenance.dss_defaults].
 const _DSS_NORMAMPS   = Float64(_dss_defaults_cfg()["normamps"])
-const _DSS_EMERGAMPS  = Float64(_dss_defaults_cfg()["emergamps"])
 const _DSS_XHL_PU     = Float64(_dss_defaults_cfg()["xhl_pu"])   # xhl = 7 %
 const _DSS_RW_PU      = Float64(_dss_defaults_cfg()["rw_pu"])    # %r = 0.2 per winding, two windings
 const _DSS_PF_TAN     = tan(acos(Float64(_dss_defaults_cfg()["pf"])))
@@ -569,6 +569,20 @@ function _check_opendss_defaults(net::Dict{String,Any},
     0 < dss_pf <= 1 || (dss_pf = Float64(_dss_defaults_cfg()["pf"]))
     dss_pf_tan   = tan(acos(dss_pf))
     dss_kv_ll    = (_f("basekv_v", _DSS_KV_LL[1]), _f("kv_v", _DSS_KV_LL[2]))
+    # Same contract for the line, source and length fingerprints: a value of
+    # the wrong shape or range falls back to the packaged one.
+    pkg = _PACKAGED_DEFAULTS["provenance"]["dss_defaults"]
+    _pair(key) = (v = get(cfg, key, nothing);
+        v isa AbstractVector && length(v) == 2 &&
+            all(x -> x isa Real && !(x isa Bool) && isfinite(x) && x >= 0, v) ?
+            complex(Float64(v[1]), Float64(v[2])) : complex(Float64(pkg[key][1]), Float64(pkg[key][2])))
+    _ranged(key, ok) = (v = _f(key, pkg[key]); ok(v) ? v : Float64(pkg[key]))
+    dss_z1 = _pair("line_z1_ohm_per_kft") / _FT_PER_KFT_M
+    dss_z0 = _pair("line_z0_ohm_per_kft") / _FT_PER_KFT_M
+    dss_mvasc3 = _ranged("source_mvasc3", >(0))
+    dss_x1r1 = _ranged("source_x1r1", >=(0))
+    len_norm_share = _ranged("length_normalized_share", v -> 0 <= v <= 1)
+    len_leak_share = _ranged("length_leak_share_max", v -> 0 <= v <= 1)
 
     # --- default line constants (via recovered sequence parameters) ---
     dz = String[]
@@ -576,8 +590,8 @@ function _check_opendss_defaults(net::Dict{String,Any},
         haskey(e, "z1") || continue
         z1 = complex(e["z1"]["r"], e["z1"]["x"])
         z0 = complex(e["z0"]["r"], e["z0"]["x"])
-        if isapprox(z1, _DSS_Z1_DEFAULT; rtol=1e-3) &&
-           isapprox(z0, _DSS_Z0_DEFAULT; rtol=1e-3)
+        if isapprox(z1, dss_z1; rtol=1e-3) &&
+           isapprox(z0, dss_z0; rtol=1e-3)
             push!(dz, id)
         end
     end
@@ -708,9 +722,9 @@ function _check_opendss_defaults(net::Dict{String,Any},
         zs = (Z[1,1] + Z[2,2] + Z[3,3]) / 3
         zm = (Z[1,2] + Z[1,3] + Z[2,3]) / 3
         z1 = zs - zm
-        zmag_def = kV_LL^2 / 2000e6                 # MVAsc3 default
-        r1_def = zmag_def / sqrt(17)                # X1R1 = 4
-        z1_def = complex(r1_def, 4r1_def)
+        zmag_def = kV_LL^2 / (dss_mvasc3 * 1e6)     # |Z1| at the default MVAsc3
+        r1_def = zmag_def / sqrt(1 + dss_x1r1^2)    # split by the default X1/R1
+        z1_def = complex(r1_def, dss_x1r1 * r1_def)
         isapprox(z1, z1_def; rtol=5e-2) && push!(srcz_hits, id)
     end
     if !isempty(srcz_hits)
@@ -718,7 +732,7 @@ function _check_opendss_defaults(net::Dict{String,Any},
         push!(findings, Finding(WARNING, "W.PROV.DSS_DEFAULT_SOURCE_Z",
             :provenance, :voltage_source, nothing,
             "$(length(srcz_hits)) voltage source(s) have Thévenin impedance " *
-            "matching the OpenDSS default (MVAsc3=2000, X1R1=4) — the fault " *
+            "matching the OpenDSS default (MVAsc3=$(dss_mvasc3), X1R1=$(dss_x1r1)) — the fault " *
             "level is fictitious; the source files likely omitted it: " *
             "$(join(sort(srcz_hits), ", ")).",
             Dict{String,Any}("sources" => sort(srcz_hits))))
@@ -734,8 +748,8 @@ function _check_opendss_defaults(net::Dict{String,Any},
             for (_, l) in get(net, "line", Dict())
             if l isa Dict && haskey(l, "length") && !_line_has_inline_z(l)]
     n_one = count(==(1.0), lens)
-    res["length_normalized"] = length(lens) >= 3 && n_one / length(lens) >= 0.9
-    if n_one > 0 && !res["length_normalized"] && n_one / max(length(lens), 1) <= 0.5
+    res["length_normalized"] = length(lens) >= 3 && n_one / length(lens) >= len_norm_share
+    if n_one > 0 && !res["length_normalized"] && n_one / max(length(lens), 1) <= len_leak_share
         n_hits += n_one
         push!(findings, Finding(INFO, "I.PROV.DSS_DEFAULT_LENGTH", :provenance,
             :line, nothing,

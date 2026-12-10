@@ -1,5 +1,5 @@
 # Volt-var / Volt-watt droop encodings in the OPF and power flow
-# (`droop_encoding = :quadratic_spline`).
+# (`droop_encoding = :quadratic_spline` and `:cubic_spline`).
 #
 # Expected values are closed forms of the AS/NZS 4777.2 curves at a stiff
 # source, evaluated here independently of the implementation: a single
@@ -38,6 +38,11 @@ droop_abs_eps(bps) = DROOP_REL_EPS * sum(bps) / length(bps)
 function spline_hinge(z, ε)
     w = 4 * log(2) * ε
     z <= -w ? 0.0 : (z >= w ? z : (z + w)^2 / (4w))
+end
+# The cubic spline's transition half-width is 6·ln2·ε (same peak error).
+function cubic_hinge(z, ε)
+    w = 6 * log(2) * ε
+    z <= -w ? 0.0 : z >= w ? z : z <= 0 ? (z + w)^3 / (6w^2) : z + (w - z)^3 / (6w^2)
 end
 softplus_hinge(z, ε) = max(z, 0.0) + ε * log1p(exp(-abs(z) / ε))
 const VV_BPS = (207.0, 220.0, 240.0, 258.0)
@@ -208,6 +213,146 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
     @testset "The global bound refuses the spline's nonlinear rows" begin
         net = droop_net(; voltage=250.0, vw=false)
         ctx = build_opf_model(net; droop_encoding=:quadratic_spline,
+                              optimizer=Ipopt.Optimizer)
+        set_silent(opf_model(ctx))
+        optimize_opf!(ctx)
+        b = BMOPFTools.bound_opf_global_optimum(ctx)
+        @test b.status == :inapplicable
+        @test any(f -> f.code == "I.GLOBAL.NOT_APPLICABLE", b.findings)
+    end
+end
+
+@testset "Droop encodings: cubic spline (PSK-000013)" begin
+    @testset "Cubic: volt-var in the power flow, against the closed form" begin
+        # At the default ε = 0.2 % of the 231.25 V mean breakpoint (0.4625 V)
+        # the cubic band is ±6·ln2·0.4625 V = ±1.92 V. 230 V: deadband; 250 V:
+        # on the slope beyond the bands; 241 V: inside the 240 V band.
+        for topology in ("SINGLE_PHASE", "FOUR_LEG"), per_unit in (false, true),
+            voltage in (230.0, 250.0, 241.0)
+            net = droop_net(; voltage, topology, vw=false)
+            result = solve_pf(net; per_unit, droop_encoding=:cubic_spline,
+                              solver_options=DROOP_SOLVER)
+            @test result["termination_status"] in SOLVED_STATUSES
+            expected = volt_var(voltage, cubic_hinge)
+            for phase in net["voltage_source"]["source"]["terminal_map"]
+                @test result["ibr"]["pv"][phase]["qg"] ≈ expected atol=DROOP_ENCODING_ATOL_VA
+            end
+        end
+        # On the slope the cubic is the kinked curve; inside the band it
+        # differs from both the quadratic spline and softplus by more than the
+        # solver tolerance, so the three encodings are told apart.
+        @test volt_var(250.0, cubic_hinge) ≈ -2000.0 rtol=RTOL_IDENTITY
+        @test abs(volt_var(241.0, cubic_hinge) - volt_var(241.0, spline_hinge)) >
+              1000 * DROOP_ENCODING_ATOL_VA
+        @test abs(volt_var(241.0, cubic_hinge) - volt_var(241.0, softplus_hinge)) >
+              1000 * DROOP_ENCODING_ATOL_VA
+    end
+
+    @testset "Cubic: volt-watt cap in the OPF is exact outside the bands" begin
+        # At 255.5 V the unit is 2.5 V above the 253 V knot and 4.5 V below
+        # 260 V, outside both cubic bands (half-width 6·ln2·0.513 V = 2.13 V):
+        # the cap is the kinked value 6000·(1 − 0.8/7·2.5).
+        U = 255.5
+        kinked = 6000 * (1 - 0.8 / 7 * 2.5)
+        @test volt_watt_cap(U, cubic_hinge) ≈ kinked rtol=RTOL_IDENTITY
+        for softplus in (:user_defined, :builtin)
+            net = droop_net(; voltage=U, vv=false)
+            inv = net["ibr"]["pv"]
+            inv["p_min"] = [0.0]; inv["p_max"] = [6000.0]
+            inv["q_min"] = [0.0]; inv["q_max"] = [0.0]
+            net["voltage_source"]["source"]["cost"] = [1.0]   # maximize export
+            result = solve_opf(net; droop_encoding=:cubic_spline, softplus,
+                               solver_options=DROOP_SOLVER)
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test result["ibr"]["pv"]["a"]["pg"] ≈ kinked atol=DROOP_ENCODING_ATOL_VA
+            row = result["modeled_volt_watt"]["pv"]["1"]
+            @test row["mode"] == "cubic_spline"
+            @test BMOPFTools._modeled_volt_watt_cap(row, U) ≈ kinked atol=DROOP_ENCODING_ATOL_VA
+            # Inside a band the reconstruction follows the cubic closed form.
+            @test BMOPFTools._modeled_volt_watt_cap(row, 254.0) ≈
+                  volt_watt_cap(254.0, cubic_hinge) atol=DROOP_ENCODING_ATOL_VA
+            restored = JSON3.read(JSON3.write(result), Dict{String,Any})
+            @test restored["modeled_volt_watt"] == result["modeled_volt_watt"]
+        end
+    end
+
+    @testset "Provenance and sensitivity qualifications record the encoding" begin
+        net = droop_net(; voltage=250.0, vw=false)
+        for (softplus, mode) in ((:user_defined, "user_defined"), (:builtin, "builtin"))
+            ctx = build_opf_model(net; droop_encoding=:cubic_spline, softplus,
+                                  kcl_guard=false)
+            smoothing = opf_research_provenance(ctx)["smoothing"]
+            @test smoothing["droop_encoding"] == "cubic_spline"
+            @test smoothing["softplus_mode"] == mode
+        end
+        # A solved model's differentiability report states the smoothness.
+        ctx = build_opf_model(net; droop_encoding=:cubic_spline,
+                              optimizer=Ipopt.Optimizer)
+        set_silent(opf_model(ctx))
+        optimize_opf!(ctx)
+        report = opf_differentiability_report(ctx)
+        @test any(q -> occursin("cubic-spline", q) &&
+                       occursin("twice continuously differentiable", q),
+                  report.qualifications)
+    end
+
+    @testset "Invalid combinations and overlapping bands are refused" begin
+        net = droop_net(; voltage=250.0)
+        @test_throws ArgumentError build_opf_model(net; softplus=:swish,
+            droop_encoding=:cubic_spline, kcl_guard=false)
+        # Bands must not overlap: 2·6·ln2·ε at most the closest knot spacing.
+        # Volt-var knots are 13 V apart (ε ≤ 1.563 V, 0.6759 % of 231.25 V);
+        # volt-watt knots 7 V apart (ε ≤ 0.8416 V, 0.3281 % of 256.5 V).
+        for (vv, vw, ok, bad) in ((true, false, 0.0067, 0.0068),
+                                  (false, true, 0.0032, 0.0033))
+            net = droop_net(; voltage=250.0, vv, vw)
+            @test_throws ArgumentError build_opf_model(net;
+                droop_encoding=:cubic_spline, volt_var_watt_eps=bad, kcl_guard=false)
+            ctx = build_opf_model(net; droop_encoding=:cubic_spline,
+                                  volt_var_watt_eps=ok, kcl_guard=false)
+            @test opf_research_provenance(ctx)["smoothing"]["droop_encoding"] ==
+                  "cubic_spline"
+        end
+    end
+
+    @testset "Live breakpoints keep the cubic spacing" begin
+        # Cubic half-width at ε = 0.513 V is 2.13 V: knots closer than 4.27 V
+        # are refused at build (3 V passes the quadratic's 2.84 V) and kept
+        # apart on later updates.
+        key = OpfCoefficientKey(:controller, :control_profile, "aus_a",
+                                :volt_watt_breakpoints, 2)
+        function live_case(value; encoding)
+            net = droop_net(; voltage=255.5, vv=false)
+            inv = net["ibr"]["pv"]
+            inv["p_min"] = [0.0]; inv["p_max"] = [6000.0]
+            inv["q_min"] = [0.0]; inv["q_max"] = [0.0]
+            net["voltage_source"]["source"]["cost"] = [1.0]
+            model = JuMP.Model(Ipopt.Optimizer)
+            set_silent(model)
+            knot = JuMP.@variable(model, set=JuMP.Parameter(value), base_name="vw_knot_2")
+            spec = OpfBuildSpec(coefficient_providers=Dict(
+                key => OpfCoefficientProvider(:CubicSpacing, (ctx, k, default) -> knot)))
+            ctx = build_opf_model(net; model, per_unit=false, build_spec=spec,
+                                  droop_encoding=encoding)
+            return ctx, knot
+        end
+        @test_throws ArgumentError live_case(256.0; encoding=:cubic_spline)
+        ctx, _ = live_case(256.0; encoding=:quadratic_spline)
+        @test ctx isa Any
+        ctx, knot = live_case(260.0; encoding=:cubic_spline)
+        optimize_opf!(ctx)
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+        JuMP.set_parameter_value(knot, 257.0)          # 4.0 V from 253 V
+        JuMP.optimize!(opf_model(ctx))
+        @test !(string(termination_status(opf_model(ctx))) in SOLVED_STATUSES)
+        JuMP.set_parameter_value(knot, 258.0)          # 5.0 V: spacing restored
+        JuMP.optimize!(opf_model(ctx))
+        @test string(termination_status(opf_model(ctx))) in SOLVED_STATUSES
+    end
+
+    @testset "The global bound refuses the cubic's nonlinear rows" begin
+        net = droop_net(; voltage=250.0, vw=false)
+        ctx = build_opf_model(net; droop_encoding=:cubic_spline,
                               optimizer=Ipopt.Optimizer)
         set_silent(opf_model(ctx))
         optimize_opf!(ctx)
@@ -607,6 +752,121 @@ end
         ctx = build_opf_model(dc_droop_net(); kcl_guard=false)
         @test OpfModelKey(:constraint, :dc_converter_droop, "vD") in
               Set(opf_object_keys(ctx; kind=:constraint))
+    end
+end
+
+# A unit with no available power whose terminal voltage lies in the Volt-var
+# deadband: under a spline encoding its P and Q are pinned at exactly zero and
+# Ipopt drives its current to tiny nonzero values. The droop rows were once
+# written on the bilinear power expression, and MOI's forward-over-reverse
+# Hessian of the three-factor product `-vr·ci` divides by `ci`; near ci = 1e-46
+# that put entries near 1e30 on the Hessian and Ipopt's step computation
+# failed (538-bus ENWL evening snapshots). See test/data/droop_flat_region.
+const FLAT_REGION_NET = joinpath(@__DIR__, "data", "droop_flat_region",
+                                 "zero_output_ibr.json")
+
+# The products of variables in a constraint's function: a quadratic
+# sub-expression, or a `*` node with two non-constant factors.
+function variable_products(cref)
+    products = Any[]
+    function walk(f)
+        if f isa JuMP.GenericQuadExpr
+            isempty(f.terms) || push!(products, f)
+        elseif f isa JuMP.GenericNonlinearExpr
+            f.head === :* && count(a -> !(a isa Real), f.args) >= 2 &&
+                push!(products, f)
+            foreach(walk, f.args)
+        end
+    end
+    walk(JuMP.constraint_object(cref).func)
+    return products
+end
+
+# Solver-side values of the model's variables, as the NLP oracle indexes them.
+function solved_point(model)
+    x = zeros(JuMP.num_variables(model))
+    for v in JuMP.all_variables(model)
+        x[JuMP.optimizer_index(v).value] = JuMP.value(v)
+    end
+    return x
+end
+
+# Sum of the constraint Hessians (σ = 0, every multiplier 1) at `x`, from the
+# solver's own NLP oracle.
+function constraint_hessian_sum(opt, x)
+    rows = maximum(first.(JuMP.MOI.jacobian_structure(opt)))
+    hs = JuMP.MOI.hessian_lagrangian_structure(opt)
+    hv = zeros(length(hs))
+    JuMP.MOI.eval_hessian_lagrangian(opt, hv, x, 0.0, ones(rows))
+    return hv
+end
+
+@testset "Droop encodings: zero-output unit in a flat region (PSK-000013)" begin
+    for encoding in (:quadratic_spline, :cubic_spline), per_unit in (true, false)
+        captured = Ref{Any}()
+        result = solve_opf(parse_bmopf(FLAT_REGION_NET); droop_encoding=encoding,
+                           per_unit, model_hook! = ctx -> (captured[] = ctx),
+                           solver_options=SOLVER_TIGHT_HINGE)
+        @test result["termination_status"] in SOLVED_STATUSES
+        ctx = captured[]
+        model = opf_model(ctx)
+
+        # The droop rows of the dark unit hold no product of two variables.
+        for family in (:ibr_q_volt_var, :ibr_p_volt_watt)
+            key = OpfModelKey(:constraint, family, ("pv_dark", 1))
+            @test isempty(variable_products(opf_object(ctx, key)))
+        end
+
+        # Every row is affine or bilinear in the unit's current, so the
+        # constraint Hessian cannot depend on it. Move the current from 1e-3
+        # to 1e-40 (in model units) at the solved voltages and compare.
+        opt = JuMP.unsafe_backend(model)
+        x = solved_point(model)
+        current = [JuMP.optimizer_index(opf_object(ctx,
+                       opf_ibr_current_key("pv_dark", 1; component))).value
+                   for component in (:real, :imag)]
+        at(magnitude) = (y = copy(x); y[current] .= magnitude; y)
+        @test constraint_hessian_sum(opt, at(1e-40)) ≈
+              constraint_hessian_sum(opt, at(1e-3)) rtol=RTOL_IDENTITY
+    end
+end
+
+# The DC counterpart: a converter under DC droop with p_ref = 0 whose port
+# voltage lies in the droop deadband, so a spline encoding pins its AC power at
+# exactly zero and its AC current goes to zero. The droop row was once written
+# on the bilinear AC power Σ v·i, the same three-factor product as the IBR rows
+# above. See test/data/droop_flat_region.
+const FLAT_REGION_DC_NET = joinpath(@__DIR__, "data", "droop_flat_region",
+                                    "zero_output_dc_converter.json")
+
+@testset "Droop encodings: zero-output DC converter in a flat region (PSK-000013)" begin
+    for encoding in (:quadratic_spline, :cubic_spline), per_unit in (true, false)
+        captured = Ref{Any}()
+        result = solve_opf(parse_bmopf(FLAT_REGION_DC_NET); droop_encoding=encoding,
+                           per_unit, model_hook! = ctx -> (captured[] = ctx),
+                           solver_options=SOLVER_TIGHT_HINGE)
+        @test result["termination_status"] in SOLVED_STATUSES
+        ctx = captured[]
+        model = opf_model(ctx)
+        # The witness holds: the droop converter sits in the deadband at zero
+        # AC power.
+        @test result["ibr"]["vD"]["a"]["pg"] ≈ 0.0 atol=DROOP_ENCODING_ATOL_VA
+
+        # The droop row holds no product of two variables.
+        droop = opf_object(ctx, OpfModelKey(:constraint, :dc_converter_droop, "vD"))
+        @test isempty(variable_products(droop))
+
+        # Every row is affine or bilinear in the converter's AC current, so the
+        # constraint Hessian cannot depend on it. Move the current from 1e-3 to
+        # 1e-40 (in model units) at the solved voltages and compare.
+        opt = JuMP.unsafe_backend(model)
+        x = solved_point(model)
+        current = [JuMP.optimizer_index(opf_object(ctx,
+                       opf_ibr_current_key("vD", 1; component))).value
+                   for component in (:real, :imag)]
+        at(magnitude) = (y = copy(x); y[current] .= magnitude; y)
+        @test constraint_hessian_sum(opt, at(1e-40)) ≈
+              constraint_hessian_sum(opt, at(1e-3)) rtol=RTOL_IDENTITY
     end
 end
 

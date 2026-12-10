@@ -541,7 +541,8 @@ function _modeled_volt_watt_cap(row, voltage)
     baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
     # The exact (`complementarity`) encoding has no smoothing width.
     exact = mode == "complementarity"
-    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline") &&
+    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline",
+                        "cubic_spline") &&
                eps isa Real && isfinite(eps) && eps>0)) &&
         baseline isa Real && isfinite(baseline) &&
         hinges isa AbstractVector || return nothing
@@ -559,6 +560,11 @@ function _modeled_volt_watt_cap(row, voltage)
             # Transition half-width 4·ln2·ε (equal peak error with softplus).
             w = 4*log(2)*eps
             z <= -w ? 0.0 : (z >= w ? z : (z+w)^2/(4w))
+        elseif mode=="cubic_spline"
+            # Transition half-width 6·ln2·ε (equal peak error with softplus).
+            w = 6*log(2)*eps
+            z <= -w ? 0.0 : z >= w ? z :
+                z <= 0 ? (z+w)^3/(6w^2) : z + (w-z)^3/(6w^2)
         else
             max(z,0)+eps*log1p(exp(-abs(z)/eps))
         end
@@ -625,6 +631,8 @@ function solution_check(net::Dict{String,Any},
                         config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     tolerances = _solution_tolerances(config)
     net = _with_materialized_roles(net)
+    sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
+        nonnegative=("loss_fraction_max", "init_rel_error_max"), at_least_one=("init_ratio_max",))
     out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
     # identify phase and neutral terminals exactly as the engine does, never by
@@ -2017,11 +2025,11 @@ function solution_check(net::Dict{String,Any},
                 isfinite(vm_sol) && vm_sol > 0 || continue
 
                 ratio = vm_init / vm_sol
-                if ratio > 10.0 || ratio < 0.1
+                if ratio > sol_cfg["init_ratio_max"] || ratio < 1 / sol_cfg["init_ratio_max"]
                     n_level_mismatch += 1
                     push!(level_mismatch_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
-                elseif abs(vm_init - vm_sol) / vm_sol > 0.20
+                elseif abs(vm_init - vm_sol) / vm_sol > sol_cfg["init_rel_error_max"]
                     n_large_error += 1
                     push!(large_error_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
@@ -2080,7 +2088,7 @@ function solution_check(net::Dict{String,Any},
     if p_load > 0
         loss_frac = p_loss / p_load
         out["loss_fraction"] = loss_frac
-        if loss_frac > 0.20
+        if loss_frac > sol_cfg["loss_fraction_max"]
             push!(findings, Finding(INFO, "I.SOL.LOSS_FRACTION", :solution, :network, nothing,
                 "Line losses are $(round(loss_frac*100; digits=1)) % of total load — " *
                 "unusually high; verify impedance scaling and operating point.",

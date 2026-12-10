@@ -574,7 +574,7 @@ at which tolerances:
 | `optimality` | `tier` (`none`, `local_screens`, `gap_estimate`, `verified_bound`), the multiplier screens, and the supplied global lower bound with `gap_closed` |
 | `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
 | `coverage` | `assessed`, `partial` and `unassessed` dimensions |
-| `tolerances` | Every tolerance in force ([`[solution]`](@ref howto-thresholds)) |
+| `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 
 Decide on `status` or on `feasibility.failing_codes`, not on
 `isempty(errors(report))`: some failed residual checks keep a WARNING

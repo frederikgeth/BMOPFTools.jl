@@ -63,6 +63,13 @@ _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
+include("config_tests.jl")
+include("ybus_cutoffs_tests.jl")
+include("config_schema_tests.jl")
+include("finding_heuristic_config_tests.jl")
+include("spatial_geometry_threshold_tests.jl")
+include("augmentation_threshold_tests.jl")
+include("voltage_band_tests.jl")
 include("validation_matrix_tests.jl")
 include("voltage_comparison_tests.jl")
 include("pmd_perturbation_check_tests.jl")
@@ -2949,6 +2956,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(230.0, normal))
         # MV-connected generator → not flagged as IBR.
         @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(11000.0, normal)))
+        # Band edge: LV is below 1 kV per conductor, so exactly 1 kV is MV.
+        @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(999.0, normal))
+        @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(1000.0, normal)))
         # Generator that can only absorb (p_max ≤ 0) → really a load.
         absorber = Dict{String,Any}("p_min"=>[-1e5,-1e5,-1e5], "p_max"=>[0.0,0.0,0.0])
         @test "I.DOM.NEGATIVE_GENERATION" in dcodes(mknet(11000.0, absorber))
@@ -4294,7 +4304,7 @@ include("mcp_execution_tests.jl")
         @test cfg["domain_rules"]["pf_min"] == 0.70
         @test cfg["domain_rules"]["cost_max_per_kwh"] == 10.0
         @test cfg["thermal"]["tolerance"] == 0.15
-        @test cfg["provenance"]["grounding"]["earth_solid_ohm"] == 1.0 # compatibility only
+        @test !haskey(cfg["provenance"], "grounding")   # retired; see config_tests.jl
         @test cfg["provenance"]["dss_defaults"]["normamps"] == 400.0
 
         # The module consts are sourced from the config.
@@ -4302,7 +4312,7 @@ include("mcp_execution_tests.jl")
         @test !isdefined(BMOPFTools,:_EARTH_SOLID_OHM)
         legacy_cfg = tempname() * ".toml"
         write(legacy_cfg, "[provenance.grounding]\nearth_solid_ohm = 2.0\n")
-        @test_logs (:warn, r"no longer affect earthing reports") load_config(legacy_cfg)
+        @test_logs (:warn, r"earth_solid_ohm.*no longer has an effect") load_config(legacy_cfg)
         @test BMOPFTools._DSS_NORMAMPS == cfg["provenance"]["dss_defaults"]["normamps"]
         @test BMOPFTools._DEFAULT_THRESHOLDS["pf_min"] == cfg["domain_rules"]["pf_min"]
 

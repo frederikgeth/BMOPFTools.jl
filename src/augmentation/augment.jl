@@ -63,6 +63,7 @@ function augment_case(net::Dict{String,Any};
                        analysis = nothing,
                        config::Dict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
+    _check_config(config)
     analysis = _normalize_analysis(analysis, ("voltage_levels", "provenance"),
                                    "augment_case")
     net′   = deepcopy(net)

@@ -1,11 +1,9 @@
 {
-  "schema_version": "0.1.0",
+  "schema_version": "0.2.0",
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
-    "path": "docs/src/findings.md",
-    "sha256": "8ab2ff7363befef3a64ab4b3662f73efd7e897b5bbe5d2918d87d213b2133e05"
+    "path": "docs/src/findings.md"
   },
-  "finding_count": 440,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -355,7 +353,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Retained threshold: at least three assessed loads and fewer distinct ordered P/Q tuples than `n_total ÷ 2`. `n_duplicates = n_total - n_distinct` counts excess repetitions, not one identical group. Detail includes group/member counts and bounded examples. Review unexpected allocation patterns; repetition does not prove duplicate customers, interchangeable injections or solver degeneracy.",
+      "meaning": "Retained threshold: at least `diversity.min_components` (default 3) assessed loads and fewer distinct ordered P/Q tuples than `n_total ÷ 2`. `n_duplicates = n_total - n_distinct` counts excess repetitions, not one identical group. Detail includes group/member counts and bounded examples. Review unexpected allocation patterns; repetition does not prove duplicate customers, interchangeable injections or solver degeneracy.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -365,7 +363,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Load `p_nom` coefficient of variation < 0.05 across ≥3 loads — essentially uniform loading.",
+      "meaning": "Load `p_nom` coefficient of variation below `diversity.load_cv_min` (default 0.05) across at least `diversity.min_components` (default 3) loads — essentially uniform loading.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -375,7 +373,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Load power factor mean is within 1 % of 0.88 with CV < 0.05 — strongly suggests reactive power was never explicitly set and the OpenDSS default PF was inherited throughout. Compare with `I.PROV.DSS_DEFAULT_PF`, which detects the exact 0.88 value per load; this finding detects the statistical signature across all loads.",
+      "meaning": "Load power factor mean is within `diversity.load_pf_default_window` (default 0.01) of `provenance.dss_defaults.pf` (default 0.88) with CV below `diversity.load_pf_cv_max` (default 0.05) — strongly suggests reactive power was never explicitly set and the OpenDSS default PF was inherited throughout. Compare with `I.PROV.DSS_DEFAULT_PF`, which detects the exact 0.88 value per load; this finding detects the statistical signature across all loads.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -385,7 +383,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Active-power setpoint spread: a multi-phase load whose `p_nom` entries differ by more than 20 % of their mean magnitude, `(max − min) / mean(|p|)`. It describes the declared setpoints, not voltage or current unbalance (often intended; this is context, not criticism). The mean of magnitudes keeps the ratio defined when phases mix import and export; `detail` carries the spread in watts, the setpoints and `mixed_sign`. Assessed per load, including on a case with a single load.",
+      "meaning": "Active-power setpoint spread: a multi-phase load whose `p_nom` entries differ by more than `diversity.load_imbalance_frac` (default 20 %) of their mean magnitude, `(max − min) / mean(|p|)`. It describes the declared setpoints, not voltage or current unbalance (often intended; this is context, not criticism). The mean of magnitudes keeps the ratio defined when phases mix import and export; `detail` carries the spread in watts, the setpoints and `mixed_sign`. Assessed per load, including on a case with a single load.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -395,7 +393,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Aggregate active load is balanced within 2% across the observed phase labels in a galvanic zone. Spatial loading, impedances, connections and grounding remain unassessed; this does not establish single-phase-equivalent applicability.",
+      "meaning": "Aggregate active load is balanced within `diversity.phase_balance_frac` (default 2 %) across the observed phase labels in a galvanic zone. Spatial loading, impedances, connections and grounding remain unassessed; this does not establish single-phase-equivalent applicability.",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000009"
@@ -407,7 +405,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Across ≥3 loads, every load uses the *same* load model. When that model is `constant_power` (the default), no load exercises voltage dependence (ZIP/exponential) — the case does not test voltage-dependent load behavior. Observational coverage signal, not a defect.",
+      "meaning": "Across at least `diversity.min_components` (default 3) loads, every load uses the *same* load model. When that model is `constant_power` (the default), no load exercises voltage dependence (ZIP/exponential) — the case does not test voltage-dependent load behavior. Observational coverage signal, not a defect.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -417,7 +415,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "Across ≥3 loads, every load shares the *same* `configuration` (e.g. all WYE) — no connection diversity. Observational; uniform connection is common and often legitimate.",
+      "meaning": "Across at least `diversity.min_components` (default 3) loads, every load shares the *same* `configuration` (e.g. all WYE) — no connection diversity. Observational; uniform connection is common and often legitimate.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -427,7 +425,7 @@
       "namespace": "DIV",
       "catalogue_section": "DIV",
       "section_title": "diversity & symmetry",
-      "meaning": "≥80 % of the lines sharing a linecode have lengths within ±10 % of the median — electrically near-identical sections.",
+      "meaning": "At least `diversity.line_symmetric_share` (default 80 %) of the lines sharing a linecode have lengths within `diversity.line_length_rel_tol` (default ±10 %) of the median — electrically near-identical sections.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -667,7 +665,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Load power factor below 0.70 — plausible but unusual for aggregated demand; often a P/Q unit mix-up.",
+      "meaning": "Load power factor below `domain_rules.pf_min` (default 0.70) — plausible but unusual for aggregated demand; often a P/Q unit mix-up.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -687,7 +685,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Cost above 10 \\$/kWh — outside the package's default plausibility threshold; check units and whether an extreme scarcity/subsidy scenario is intentional.",
+      "meaning": "Cost above `domain_rules.cost_max_per_kwh` (default 10 per kWh) — outside the plausibility threshold; check units and whether an extreme scarcity/subsidy scenario is intentional.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -727,7 +725,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Near-zero or negative self-resistance on **any** linecode diagonal — a superconducting conductor, usually a placeholder.",
+      "meaning": "Self-resistance below `domain_rules.r_series_min` (default 1e-9 Ω/m), or negative, on **any** linecode diagonal — a superconducting conductor, usually a placeholder.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -747,7 +745,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Direction-agnostic transformer step ratio `max(r, 1/r)` above 1000:1. Calibrated so standard distribution step-downs (e.g. 11 kV/433 V ≈ 25:1) do **not** flag.",
+      "meaning": "Direction-agnostic transformer step ratio `max(r, 1/r)` above `domain_rules.xfmr_ratio_max` (default 1000:1). Calibrated so standard distribution step-downs (e.g. 11 kV/433 V ≈ 25:1) do **not** flag.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -777,7 +775,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The sum of the magnitudes of the declared leakage reactances of an isolating transformer is at or below `xfmr_z_min_ohm` (default 1e-6 Ω). The current–voltage equations retain all supplied resistances and reactances. Exactly zero series impedance gives ideal coupling. Core loss, excitation and grounding are separate. Inspect the winding data if a measured leakage was expected.",
+      "meaning": "The sum of the magnitudes of the declared leakage reactances of an isolating transformer is at or below `domain_rules.xfmr_z_min_ohm` (default 1e-6 Ω). The current–voltage equations retain all supplied resistances and reactances. Exactly zero series impedance gives ideal coupling. Core loss, excitation and grounding are separate. Inspect the winding data if a measured leakage was expected.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -787,7 +785,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A two-winding transformer has a **tiny non-zero** series impedance — `|Z| < xfmr_z_min_pu` (default 0.1 %) on its winding-local rating bases, where real units are 1–15 %. Delta–wye `r_series`/`x_series` is wye-side (to-side) ohms, so its secondary base must be used. Almost always a small placeholder for zero carried over from an admittance-based tool (which forbids exact zero). In this IVR engine a tiny leakage ill-conditions the winding voltage-drop equation, whereas **exact zero is better conditioned** (collapses to `V_fr = N·V_to`). The transformer analogue of `W.DOM.LINE_LOW_IMPEDANCE`. Fix: set it to exactly zero (`FixRecipe(apply_snap_transformer_impedance = true)`) or to a realistic %Z.",
+      "meaning": "A two-winding transformer has a **tiny non-zero** series impedance — `|Z| < domain_rules.xfmr_z_min_pu` (default 0.1 %) on its winding-local rating bases, where real units are 1–15 %. Delta–wye `r_series`/`x_series` is wye-side (to-side) ohms, so its secondary base must be used. Almost always a small placeholder for zero carried over from an admittance-based tool (which forbids exact zero). In this IVR engine a tiny leakage ill-conditions the winding voltage-drop equation, whereas **exact zero is better conditioned** (collapses to `V_fr = N·V_to`). The transformer analogue of `W.DOM.LINE_LOW_IMPEDANCE`. Fix: set it to exactly zero (`FixRecipe(apply_snap_transformer_impedance = true)`) or to a realistic %Z.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -867,7 +865,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A voltage source's fixed `v_magnitude` sits within `source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
+      "meaning": "A voltage source's fixed `v_magnitude` sits within `domain_rules.source_v_margin_frac` (default 5 %) of the `v_max − v_min` band from either bound, on its own bus or a same-voltage-base neighbor (reachable via lines/switches; transformers are not crossed). The source pins that voltage as a hard equality, so little headroom remains and the OPF risks infeasibility. The stricter sibling `W.PRE.SOURCE_VOLTAGE_OOB` fires when the setpoint is already *outside* the bounds; this one warns before it crosses.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -907,7 +905,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A `generator` sits on an LV bus (≤ 1 kV). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
+      "meaning": "A `generator` sits on an LV bus (below 1 kV per conductor). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -917,7 +915,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A line whose absolute series impedance ‖Z‖_F (linecode ‖(R+jX)‖_F × length, or the inline total matrices directly) is below 10⁻⁴ Ω. Near-zero impedance makes the KVL constraint nearly rank-deficient; model the section as a switch instead.",
+      "meaning": "A line whose absolute series impedance ‖Z‖_F (linecode ‖(R+jX)‖_F × length, or the inline total matrices directly) is below `domain_rules.z_line_min_ohm` (default 10⁻⁴ Ω). Near-zero impedance makes the KVL constraint nearly rank-deficient; model the section as a switch instead.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -927,7 +925,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The worst adjacent-line ‖Z‖_F ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds 10⁵. At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
+      "meaning": "The worst adjacent-line ``‖Z‖_F`` ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -937,7 +935,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "Same as above but ratio is between 10³ and 10⁵ — common at MV/LV boundaries and usually benign, but worth reviewing if solvers struggle to converge. The result dict key `max_adjacent_impedance_ratio` always carries the worst observed value.",
+      "meaning": "Same as above but the ratio is between `domain_rules.z_spread_info` and `domain_rules.z_spread_warn` (defaults 10³ and 10⁵) — common at MV/LV boundaries and usually benign, but worth reviewing if solvers struggle to converge. The result dict key `max_adjacent_impedance_ratio` always carries the worst observed value.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1267,7 +1265,7 @@
       "namespace": "LOAD",
       "catalogue_section": "LOAD",
       "section_title": "load model validation & analysis",
-      "meaning": "A load's `v_nom` lies outside [0.8, 1.25] × the BFS-inferred bus nominal voltage. For WYE loads `v_nom` is compared against the inferred phase-to-neutral voltage; for DELTA loads against phase-to-neutral × √3 (line-to-line). A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
+      "meaning": "A load's `v_nom` lies outside [`domain_rules.load_vnom_ratio_min`, `load_vnom_ratio_max`] (default [0.8, 1.25]) × the BFS-inferred bus nominal voltage. For WYE loads `v_nom` is compared against the inferred phase-to-neutral voltage; for DELTA loads against phase-to-neutral × √3 (line-to-line). A large deviation means the power setpoint and voltage sensitivity are referenced to the wrong operating point — a common OpenDSS conversion error where the load `kV` field is left at a default or is set to the wrong voltage level.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1631,7 +1629,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A line has near-zero series impedance and may be better represented by the spec's lossless `switch` object. Not repeated in an `analyze` report for a line that also raises `W.DOM.LINE_LOW_IMPEDANCE`, which states the same fact more strongly.",
+      "meaning": "A line has near-zero series impedance (below `provenance.switch_like.z_per_m` on every linecode diagonal, or `z_total` after length scaling) and may be better represented by the spec's lossless `switch` object. Not repeated in an `analyze` report for a line that also raises `W.DOM.LINE_LOW_IMPEDANCE`, which states the same fact more strongly.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1902,7 +1900,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Recovered Z₁/Z₀ match the default line constants (r1=0.058, x1=0.1206, r0=0.1784, x0=0.4047 Ω/kft) — a fictitious 60 Hz overhead line in your data.",
+      "meaning": "Recovered Z₁/Z₀ match the default line constants `provenance.dss_defaults.line_z1_ohm_per_kft` / `line_z0_ohm_per_kft` (default r1=0.058, x1=0.1206, r0=0.1784, x0=0.4047 Ω/kft) — a fictitious 60 Hz overhead line in your data.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1912,7 +1910,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Source Thévenin Z₁ matches MVAsc3=2000 with X1R1=4 — the fault level was never specified; arguably the most consequential default of all.",
+      "meaning": "Source Thévenin Z₁ matches `provenance.dss_defaults.source_mvasc3` with `source_x1r1` (default MVAsc3=2000, X1R1=4) — the fault level was never specified; arguably the most consequential default of all.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1922,7 +1920,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "`i_max` exactly 400 A (the `normamps` default; 600 A is excluded as a common genuine rating).",
+      "meaning": "`i_max` exactly `provenance.dss_defaults.normamps` (default 400 A, the OpenDSS `normamps` default; 600 A is excluded as a common genuine rating).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1932,7 +1930,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Transformer per-unit impedance equal to `xhl = 7 %` / `%r = 0.2` per winding.",
+      "meaning": "Transformer per-unit impedance equal to `provenance.dss_defaults.xhl_pu` / `rw_pu` (defaults: the OpenDSS `xhl = 7 %` and `%r = 0.2` per winding).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1942,7 +1940,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Loads at power factor exactly 0.88 — reactive demand defaulted.",
+      "meaning": "Loads at power factor exactly `provenance.dss_defaults.pf` (default 0.88, the OpenDSS default) — reactive demand defaulted.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1952,7 +1950,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "Components sitting exactly at 115 kV or 12.47 kV, the OpenDSS `basekv`/`kv` defaults. Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
+      "meaning": "Components sitting exactly at `provenance.dss_defaults.basekv_v` or `kv_v` (defaults 115 kV and 12.47 kV, the OpenDSS `basekv`/`kv` defaults). Both are also real North American system voltages, so the value alone is not reported: the Finding requires that the case records an OpenDSS import or that another OpenDSS default fingerprint in this table matched (`detail[\"corroboration\"]` says which). Unreported matches stay in the result as `default_voltage_matches`. Expected on a genuine 12.47 kV feeder; a strong sign of an unset `kv` where that voltage is not used.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1962,7 +1960,7 @@
       "namespace": "PROV",
       "catalogue_section": "PROV",
       "section_title": "provenance & conventions",
-      "meaning": "A *minority* of lines with length exactly 1.0 among varied lengths. (Universal 1.0 is detected as a deliberate length-normalized convention and reported in the convention statement instead.)",
+      "meaning": "A *minority* of lines (at most `provenance.dss_defaults.length_leak_share_max`, default 50 %) with length exactly 1.0 among varied lengths. (Universal 1.0 is detected as a deliberate length-normalized convention and reported in the convention statement instead.)",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2284,7 +2282,7 @@
       "namespace": "INT",
       "catalogue_section": "INT",
       "section_title": "structural integrity",
-      "meaning": "Lines whose total series impedance is below 10⁻³× the network median — they degrade conditioning; the spec's lossless switch object is the intended model ([ref. 2](references.md#refs)).",
+      "meaning": "Lines whose total series impedance is below `integrity.low_impedance_rel_median` (default 10⁻³) × the network median — they degrade conditioning; the spec's lossless switch object is the intended model ([ref. 2](references.md#refs)).",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2968,7 +2966,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Line losses exceed 20 % of total generation — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
+      "meaning": "Line losses exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2998,7 +2996,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "One or more terminals have `vm_init / vm_solved` outside [0.1, 10] — the initialization used the wrong voltage level (e.g. source voltage applied to an LV bus via flat warm-start). Solver may still converge but local-minimum risk is elevated. Only emitted when `result[\"initialisation\"]` is present.",
+      "meaning": "One or more terminals have `vm_init / vm_solved` outside [1/`solution.init_ratio_max`, `solution.init_ratio_max`] (default [0.1, 10]) — the initialization used the wrong voltage level (e.g. source voltage applied to an LV bus via flat warm-start). Solver may still converge but local-minimum risk is elevated. Only emitted when `result[\"initialisation\"]` is present.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3008,7 +3006,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "One or more phase terminals have an initialization error exceeding 20 % of the solved voltage magnitude — the start point was a poor approximation of the solution.",
+      "meaning": "One or more phase terminals have an initialization error exceeding `solution.init_rel_error_max` (default 20 %) of the solved voltage magnitude — the start point was a poor approximation of the solution.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3028,7 +3026,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The caller passed the optional study floor `v_floor_pu` to `solve_pf` or `solve_feasibility_opf` (off by default; issue #562), and a floored voltage magnitude lies within [−0.2 %, +0.1 %] of it: a phase-to-phase magnitude on a multi-phase bus, or the phase-to-neutral (phase-to-earth without a neutral) magnitude on a single-phase bus, of a bus that declares no lower voltage bound (`result[\"voltage_floor\"]`). The floor is a study assumption that changes the feasible set; its base is a coordinate scale, not an operating limit. For a feasibility OPF the reported residual current then measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the floored magnitudes (kind and terminals) with value, floor and shortfall in volts, the floor in per unit, its recorded definition, its effective value on a three-phase wye bus (`v_floor_pu/√3` of the line-to-line nominal, about 0.29 pu at 0.5), the tolerances, and `measures`/`not_measured` fields. Solve without the floor, with a lower one, or declare the intended `v_min`.",
+      "meaning": "The caller passed the optional study floor `v_floor_pu` to `solve_pf` or `solve_feasibility_opf` (off by default), and a floored voltage magnitude lies within [−0.2 %, +0.1 %] of it: a phase-to-phase magnitude on a multi-phase bus, or the phase-to-neutral (phase-to-earth without a neutral) magnitude on a single-phase bus, of a bus that declares no lower voltage bound (`result[\"voltage_floor\"]`). The floor is a study assumption that changes the feasible set; its base is a coordinate scale, not an operating limit. For a feasibility OPF the reported residual current then measures infeasibility within the floored window, not the distance to the nearest power flow; for a power flow the state is a solution only within that window. Evidence lists the floored magnitudes (kind and terminals) with value, floor and shortfall in volts, the floor in per unit, its recorded definition, its effective value on a three-phase wye bus (`v_floor_pu/√3` of the line-to-line nominal, about 0.29 pu at 0.5), the tolerances, and `measures`/`not_measured` fields. Solve without the floor, with a lower one, or declare the intended `v_min`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3178,7 +3176,7 @@
       "namespace": "DER",
       "catalogue_section": "DER",
       "section_title": "distributed-energy-resource augmentation",
-      "meaning": "Added DER active-power capacity exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3208,7 +3206,7 @@
       "namespace": "IBR",
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
-      "meaning": "Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3368,7 +3366,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no unconditional anchor, but has a device whose voltage relation **could** fix its voltage to earth at some operating point. Such a device sits on a one-terminal port to earth, or on a two-terminal port to a group that may be anchored. Five kinds of relation qualify:<br>• A `dc_branch.p_max`: the limit is stamped as \\|v<sub>from,1</sub> · i<sub>1</sub>\\|, the first conductor's from-end voltage to earth times its current, so a binding limit can fix the voltage to earth. In one tested case, two 600 W limits at 10 A hold a feeder at +60 V and −60 V. It does so only in a model that enforces the limit: `solve_opf`, not `solve_pf`, which drops branch limits. Only a finite limit counts; `p_max = Inf` is not stamped and relates nothing, the same as an omitted field. This relation follows from the current definition of `p_max` (issue #522). If `p_max` becomes a transfer power, which depends only on voltage differences, the relation goes away.<br>• Finite voltage bounds: `v_dc_min`/`v_dc_max` on a terminal confine the common mode. With a fixed difference they can fix it: ``V_p - V_m = 800`` V with ``790 \\le V_p \\le 800`` and ``0 \\le V_m \\le 10`` leaves only ``V_p = 800`` V, ``V_m = 0``. Deciding this needs an interval computation, which the check does not do.<br>• A constant-power port: U·I = P fixes U only while a current flows.<br>• A zero-power port whose current is not forced to zero: U·I = 0 holds U = 0 when a current is forced through it, for example two earth-return ports on the return terminals of a feeder.<br>• A droop converter: its law is flat in its dead band and at its power limits, where it leaves the voltage free.<br>Whether the group is referenced therefore depends on the operating point and is not decidable from the data. For example, a 1200 W source and a 1000 W load on one-terminal ports, exchanging power through earth over a 2 Ω line, are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a `V` converter if the reference is meant to be certain.",
+      "meaning": "A group of DC terminals (grouped as for `E.INT.NO_DC_VOLTAGE_REFERENCE`) has no unconditional anchor, but has a device whose voltage relation **could** fix its voltage to earth at some operating point. Such a device sits on a one-terminal port to earth, or on a two-terminal port to a group that may be anchored. Five kinds of relation qualify:<br>• A `dc_branch.p_max`: the limit is stamped as \\|v<sub>from,1</sub> · i<sub>1</sub>\\|, the first conductor's from-end voltage to earth times its current, so a binding limit can fix the voltage to earth. In one tested case, two 600 W limits at 10 A hold a feeder at +60 V and −60 V. It does so only in a model that enforces the limit: `solve_opf`, not `solve_pf`, which drops branch limits. Only a finite limit counts; `p_max = Inf` is not stamped and relates nothing, the same as an omitted field. This relation follows from the current definition of `p_max`. If `p_max` becomes a transfer power, which depends only on voltage differences, the relation goes away.<br>• Finite voltage bounds: `v_dc_min`/`v_dc_max` on a terminal confine the common mode. With a fixed difference they can fix it: ``V_p - V_m = 800`` V with ``790 \\le V_p \\le 800`` and ``0 \\le V_m \\le 10`` leaves only ``V_p = 800`` V, ``V_m = 0``. Deciding this needs an interval computation, which the check does not do.<br>• A constant-power port: U·I = P fixes U only while a current flows.<br>• A zero-power port whose current is not forced to zero: U·I = 0 holds U = 0 when a current is forced through it, for example two earth-return ports on the return terminals of a feeder.<br>• A droop converter: its law is flat in its dead band and at its power limits, where it leaves the voltage free.<br>Whether the group is referenced therefore depends on the operating point and is not decidable from the data. For example, a 1200 W source and a 1000 W load on one-terminal ports, exchanging power through earth over a 2 Ω line, are referenced (10 A, 120 V and 100 V), while the same network at zero power is not. `detail[\"depends_on\"]` names the devices the reference depends on. Ground the network or add a `V` converter if the reference is meant to be certain.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3418,7 +3416,7 @@
       "namespace": "INT",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A connected DC network has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`), so **nothing regulates its voltage**. That is not the same as an undetermined voltage: with resistive conductors and constant-power devices the injected and drawn powers differ by the conductor loss, which fixes the currents and the voltages (1100 W injected and 1000 W drawn through 1 Ω give 10 A, 110 V and 100 V). The operating point then moves with every change of power, and there is none when the powers would need a negative loss. Designate a voltage master or a droop converter if the voltage is meant to be held. Limitation: the check reads converter modes only, so a `droop` converter inside its dead band or at a power limit, which does not regulate there, silences it. Replaces the error `E.INT.DC_NO_VOLTAGE_CONTROL` (issue #521), which called the voltage underdetermined.",
+      "meaning": "A connected DC network has no converter on DC-voltage control (`dc_control = \"V\"` or `\"droop\"`), so **nothing regulates its voltage**. That is not the same as an undetermined voltage: with resistive conductors and constant-power devices the injected and drawn powers differ by the conductor loss, which fixes the currents and the voltages (1100 W injected and 1000 W drawn through 1 Ω give 10 A, 110 V and 100 V). The operating point then moves with every change of power, and there is none when the powers would need a negative loss. Designate a voltage master or a droop converter if the voltage is meant to be held. Limitation: the check reads converter modes only, so a `droop` converter inside its dead band or at a power limit, which does not regulate there, silences it. Replaces the error `E.INT.DC_NO_VOLTAGE_CONTROL`, which called the voltage underdetermined.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3588,7 +3586,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A group of DC terminals joined by current paths (conductors and device ports) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING` (issue #521), which warned on this configuration as if it were a defect.",
+      "meaning": "A group of DC terminals joined by current paths (conductors and device ports) is connected to earth at two or more terminals (groundings in either encoding, resistive groundings, one-terminal earth-return ports). This is a valid configuration, common for bipoles grounded at both ends and for earth-return monopoles. Earth is then a current path between those terminals: an earth current is possible, and its value depends on the operating point; it can be zero, for example in balanced operation. A terminal pinned by equal voltage bounds is not an earth connection. When a grounding is resistive the message adds that `losses.p_loss_dc` reports the conductor loss only, without the loss in the grounding resistances. The detail lists the earth connections. Replaces `W.DOM.DC_MULTIPOINT_GROUNDING`, which warned on this configuration as if it were a defect.",
       "contract_id": null,
       "knowledge_ids": []
     },

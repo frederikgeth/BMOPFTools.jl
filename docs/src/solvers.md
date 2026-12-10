@@ -64,7 +64,7 @@ Volt-var, Volt-watt and DC converter droop laws are piecewise linear, with
 kinks that a gradient-based solver cannot take as written. The
 `droop_encoding` keyword chooses how the engine writes them (see
 [Smooth ReLU encoding](relu_softplus_encoding.md) for the mathematics and
-[One curve, four encodings](tutorial_droop_encodings.md) for a worked
+[One curve, six encodings](tutorial_droop_encodings.md) for a worked
 comparison). Each encoding asks something different of the solver:
 
 | `droop_encoding` | What the solver must accept | Ipopt | MadNLP | POUNCE | CCOpt | Gurobi |
@@ -401,8 +401,13 @@ The optional engine test (`test/pounce_engine_tests.jl`, run alone through
 `test/pounce/`) checks closed-form voltages, the voltage-collapse limit of a
 per-unit power flow, the analytic marginal price from the KCL duals,
 parameter updates, and that each option the engine sets changes what POUNCE
-does. It is a focused compatibility check, not a claim that every device or
-control curve has been verified with POUNCE.
+does. `test/pounce_droop_smooth_tests.jl` solves the Volt-var and Volt-watt
+closed forms with each smooth droop encoding (`:softplus` emitted as a
+registered operator and as built-in expressions, `:quadratic_spline` both
+ways) and with `:convex_hull`. `droop_encoding = :swish` does not build on
+POUNCE: it emits the `logistic` operator, which MOI's nonlinear parser does not
+support (the same holds for Ipopt). These are focused compatibility checks,
+not a claim that every device or control curve has been verified with POUNCE.
 
 POUNCE and Ipopt can be loaded in the same Julia session. Comparing them is a
 comparison of two implementations *and* of two linear solvers (FERAL against
@@ -622,7 +627,8 @@ and an engine solve with a control profile on Gurobi has not been tested.
     The engine smooths each control-curve kink with a hinge surrogate, and
     Gurobi's nonlinear interface accepts only a fixed set of operators. The
     `droop_encoding` keyword selects the surrogate (`:softplus`, the default,
-    `:swish`, `:quadratic_spline` or `:convex_hull`), and `softplus` selects
+    `:swish`, `:quadratic_spline`, `:cubic_spline` or `:convex_hull`), and
+    `softplus` selects
     how the softplus surrogate is emitted. `test/gurobi_engine_tests.jl`
     checks the three smooth forms on a one-variable model:
 
@@ -649,8 +655,8 @@ and an engine solve with a control profile on Gurobi has not been tested.
     different surrogate from softplus: it is not monotone or convex near each
     hinge, so check the resulting droop curve against the piecewise-linear
     characteristic. See [Droop curve encodings](relu_softplus_encoding.md) for
-    the error analysis. `:quadratic_spline` emits `ifelse` nodes, and whether
-    Gurobi accepts them has not been tested.
+    the error analysis. `:quadratic_spline` and `:cubic_spline` emit `ifelse`
+    nodes, and whether Gurobi accepts them has not been tested.
 
     Cases with no control profile are unaffected: the encoding matters only
     once a curve is smoothed. `droop_encoding = :convex_hull` emits no
@@ -807,14 +813,13 @@ With Ipopt in per unit, [`solve_pf`](@ref) therefore sets
 the constant `_PF_PER_UNIT_CONSTR_VIOL_TOL` in `ext/BMOPFOpfExt/pf.jl`: on the
 OpenDSS comparison decks it changed no iteration count, and a load as little
 as 1 W beyond voltage collapse was reported `LOCALLY_INFEASIBLE` instead of
-solved with that power missing (issue #561). A `"constr_viol_tol"` in
+solved with that power missing. A `"constr_viol_tol"` in
 `solver_options` overrides the default, and SI solves keep Ipopt's `1e-4`,
 which is then in watts and amperes. The setting is Ipopt-specific: with any
 other optimizer, including the ExaModels path, `solve_pf` warns and leaves the
 solver's own tolerance in place. The default is in per-unit coordinates, so
 its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
-1 GVA. It narrows the gap; it is not a physical-residual check, which issue
-#561 still tracks. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
+1 GVA. It narrows the gap; it is not a physical-residual check. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
 keep Ipopt's default in per unit: an OPF with every decision pinned is square
 too, and the same residual applies to it. (`solve_feasibility_opf` does
 switch off Ipopt's early "acceptable" termination; with another optimizer it

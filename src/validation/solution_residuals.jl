@@ -213,9 +213,8 @@ function _nodal_balance_residuals(net, result, findings, tol)
 
     # The engine stamps every line with its own impedance, so no line is
     # merged into a node here; only a line of exactly zero impedance is.
-    config = deepcopy(_DEFAULT_CONFIG)
-    config["domain_rules"]["z_line_min_ohm"] = floatmin(Float64)
-    idx = _ybus_nodes(net; config)
+    cutoffs = YbusCutoffs(line_z_ohm=floatmin(Float64))
+    idx = _ybus_nodes(net; cutoffs)
     n = length(idx.nodes)
     n == 0 && return Dict{String,Any}("status" => "not_assessed", "reason" => "the case has no bus terminals")
 
@@ -226,7 +225,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
     # so that one unsupported unit blocks its own rows only.
     I = Int[]; J = Int[]; S = ComplexF64[]
     passive = copy(net); delete!(passive, "transformer")
-    _stamp_passive!(I, J, S, passive, idx, config)
+    _stamp_passive!(I, J, S, passive, idx, cutoffs)
     xfmr_res = _record(result, "transformer")
     xfmrs = get(net, "transformer", Dict())
     for (subtype, sub) in (xfmrs isa AbstractDict ? xfmrs : Dict())
@@ -236,7 +235,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
             rec = _record(xfmr_res, string(xid))
             free_tap = haskey(rec, "tap") || haskey(rec, "tap_ratio")
             nodes, Y = try
-                subtype == "n_winding" ? nwinding_yprim(x; config) : transformer_yprim(x, subtype; config)
+                subtype == "n_winding" ? nwinding_yprim(x; cutoffs) : transformer_yprim(x, subtype; cutoffs)
             catch err
                 err isa ArgumentError || rethrow()
                 buses = String[string(get(x, k, "")) for k in ("bus_from", "bus_to") if haskey(x, k)]

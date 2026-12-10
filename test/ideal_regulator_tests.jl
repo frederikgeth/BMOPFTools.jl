@@ -6,7 +6,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         net,x=_leakage_net(kind;z,tap)
         x["regulator_type"]=rt; x["g_no_load"]=.003; x["b_no_load"]=-.002
         # Force the same exact bordered representation for the finite controls.
-        r=ybus_augmented(net;config=_leakage_config(1.)); n=length(r.nodes); K=Matrix(r.K)
+        r=ybus_augmented(net;cutoffs=_leakage_config(1.)); n=length(r.nodes); K=Matrix(r.K)
         shared=kind=="single_phase_autotransformer" ? "n" : "b"
         @test r.index[("f",shared)]==r.index[("t",shared)]
         @test length(r.couplings)==(kind=="single_phase_autotransformer" ? 1 : 2)
@@ -21,7 +21,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         @test K[1:n,1:n] ≈ E
         if z>0
             Y=K[1:n,1:n]-K[1:n,n+1:end]*(lu(K[n+1:end,n+1:end])\collect(K[n+1:end,1:n]))
-            @test Y ≈ Matrix(ybus_passive(net;config=_leakage_config(0.)).Y)
+            @test Y ≈ Matrix(ybus_passive(net;cutoffs=_leakage_config(0.)).Y)
         end
         # Prescribed, unbalanced input with a shifted shared reference. Solve
         # independent output injections, then check every coil's voltage law.
@@ -51,7 +51,7 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
         expected+=sum(abs2(c.scale*v[n+k])*2z for (k,c) in enumerate(r.couplings))
         @test power ≈ expected atol=1e-8
         rt_net=JSON3.read(JSON3.write(net),Dict{String,Any})
-        @test ybus_augmented(rt_net;config=_leakage_config(1.)).K==r.K
+        @test ybus_augmented(rt_net;cutoffs=_leakage_config(1.)).K==r.K
     end
     # A small leakage borders both cores. The source-referred impedance
     # Z_from + Z_to does not depend on the tap (#559), so two unequal taps

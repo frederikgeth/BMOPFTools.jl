@@ -138,7 +138,7 @@ makedocs(
                     "Case study: findings triage at scale" => "tutorial_triage.md",
                 ],
                 "How-to" => [
-                    "Tune profiler thresholds" => "howto_thresholds.md",
+                    "Configure thresholds (TOML)" => "howto_thresholds.md",
                     "Accept and track findings" => "howto_accept_findings.md",
                     "Visualizing a case with Tellegen" => "visualization.md",
                 ],
@@ -149,6 +149,7 @@ makedocs(
                     "Spatial diagnostics & cleanup review" => "spatial_diagnostics.md",
                 ],
                 "Reference" => [
+                    "Configuration reference" => "config_reference.md",
                     "Analysis result keys" => "analysis_results.md",
                     "Spatial analysis settings & result keys" => "spatial_reference.md",
                 ],
@@ -192,7 +193,7 @@ makedocs(
                 "Objectives tutorial" => "tutorial_objectives.md",
                 "Time series: a day on an LV feeder" => "tutorial_timeseries.md",
                 "PV volt-var / volt-watt study" => "tutorial_vvwo.md",
-                "One curve, four encodings" => "tutorial_droop_encodings.md",
+                "One curve, six encodings" => "tutorial_droop_encodings.md",
                 "Transformer tap optimization" => "tutorial_tap.md",
                 "D-STATCOM unbalance study" => "tutorial_statcom.md",
                 "SWER case study" => "tutorial_swer.md",

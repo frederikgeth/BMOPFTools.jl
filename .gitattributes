@@ -1,0 +1,4 @@
+# Generated outputs: collapse their diffs in GitHub review. Regenerate them
+# with scripts/generate_*.py --write; never edit or hand-merge them.
+generated/** linguist-generated=true
+src/report/finding_registry_generated.jl linguist-generated=true

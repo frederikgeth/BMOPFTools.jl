@@ -23,7 +23,7 @@ const _ZIP_SUM_TOL = 1e-9
 
 Assign a voltage-dependent load law to selected loads, preserving `p_nom` and
 `q_nom` as the power at a declared reference voltage. A [`ScenarioEdit`](@ref)
-for [`apply_scenario`](@ref) (issue #416).
+for [`apply_scenario`](@ref).
 
 Law and coefficients
 --------------------

@@ -1,8 +1,8 @@
 # [Global lower bounds](@id global-bounds)
 
 !!! warning "Experimental, not exported"
-    These functions are held out of the public API while the method is under
-    review (issue #590). The default lower bound is a numerical estimate
+    These functions are not part of the public API, and their contract may
+    change. The default lower bound is a numerical estimate
     (`rigor = :estimate`). `method = :verified` gives a lower bound proved
     in exact arithmetic for small models (`rigor = :verified`). Reach the
     functions as `BMOPFTools.name`. A worked example is in the tutorial
@@ -48,7 +48,7 @@ converged for the gap to close (see [Reading the result](#Reading-the-result)).
 | affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
 | curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
-| scale | 113,000 variables in 7.4 s (ENWL) | small models (`max_variables = 200` by default) |
+| scale | 9,374 variables in under a second (largest reduced ENWL feeder) | small models (`max_variables = 200` by default) |
 
 The estimate's derivation is valid in exact arithmetic; its Float64 evaluation
 is not an outward-rounded enclosure, which is why it is labeled an estimate.
@@ -65,7 +65,7 @@ floating-point point satisfies the equalities only to a residual, and small
 row-by-row residuals do not prove that a feasible point is near. The largest
 normalized residual of the candidate is reported in
 `diagnostics["max_candidate_violation"]`. An upper bound, and with it a
-certificate, needs a point proved feasible; that is planned work (issue #590).
+certificate, needs a point proved feasible, which the package does not compute.
 The tech note gives a counterexample and the conclusive exception: a negative
 gap against a verified bound proves the candidate infeasible.
 
@@ -84,6 +84,7 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
 | `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
 | `diagnostics["negative_curvature_direction"]` | The variables that dominate the most negative direction. |
+| `diagnostics["negative_curvature_sources"]` | `:estimate` only: the curvature of the Lagrangian along that direction, split into the objective's share and one share per row name (the row's name up to its index, such as `load_power_real`). The shares add up to `min_reduced_eigenvalue`; the negative ones name the constraints whose multipliers prevent a certificate. |
 
 A loose bound has one of three causes, and `terms` tells them apart (see the
 gap decomposition in the [tech note, Section 4](@ref global-bound-method)).
@@ -102,17 +103,19 @@ force that: for ``\min x^2`` over a free ``x`` both methods give 0.
 
 ## Performance
 
-The estimate costs less than the NLP solve on the largest ENWL feeder and
-about as much on mid-sized ones. Measured with Ipopt at `tol = 1e-10`, per
-unit, `scripts/global_bound/benchmark_enwl.jl`:
+On the reduced ENWL feeders measured here the estimate takes between a
+quarter of the NLP solve's time and about ten times as long, and at most a
+few seconds. Measured with Ipopt at `tol = 1e-10`, per unit,
+`scripts/global_bound/benchmark_enwl.jl`; the last two rows were measured on
+2026-12-10 in one process, in both scenarios, while another job used one core
+of the machine, so they are indicative:
 
 | model | variables | NLP solve | estimate | verified |
 |---|---|---|---|---|
 | radial3, fourwire2 | 32–44 | ~0.01 s | ~1 ms | 1–20 ms |
 | ENWL reduced 23_3 | 92 | < 0.01 s | < 0.01 s | ~0.06 s |
-| ENWL reduced feeders | 400–9,400 | 0.03–1.2 s | 0.01–2 s | — |
-| ENWL unreduced `13_1`, `2_4` | 18,000–26,000 | 1.4–12 s | 2–4 s | — |
-| ENWL unreduced 8_2 | 113,000 | 27 s | 7.4 s | — |
+| ENWL reduced, five feeders | 1,106–9,374 | 0.09–2.0 s | 0.26–2.7 s | — |
+| ENWL reduced `Network_8_Feeder_2` (largest) | 9,374 | 1.2–2.0 s | 0.6–0.8 s | — |
 
 ## Applicability
 
@@ -121,7 +124,8 @@ affine or quadratic objective, affine and quadratic rows, variable bounds and
 fixings, and affine vector rows in `Zeros`. A `model_hook!` row of a supported
 type is included like any other. Refused (`:inapplicable`,
 `I.GLOBAL.NOT_APPLICABLE`): nonlinear rows such as smooth Volt-var and
-Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline` or `:swish`),
+Volt-watt droop (`droop_encoding` `:softplus`, `:quadratic_spline`,
+`:cubic_spline` or `:swish`),
 integer variables, parameters, maximization, and any backend
 model attribute other than the objective and its sense (an MOI `NLPBlock` set
 directly on the backend adds nonlinear rows or a nonlinear objective that
