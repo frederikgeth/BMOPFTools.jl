@@ -374,6 +374,11 @@ The grid codes that define the rule mostly choose reactive priority:
 | SunSpec model 705, IEC TR 61850-90-7 | a setting: active, reactive or vendor-defined | a cap |
 | OpenDSS `InvControl` | reactive priority by default (`WattPriority=No`) | a cap |
 
+After a solve, `profile_solution` reports for each such unit which limit bound
+its active power, how much it gave up for reactive power, and whether the
+dispatch stayed below what the device would deliver on its own
+([`reactive_priority`](results.md)).
+
 BMOPFTools models reactive priority and does not model active priority. A
 control profile may say so with `priority = "REACTIVE"` (the default); a profile
 that declares `"ACTIVE"` is refused (`E.INT.IBR_PRIORITY_UNSUPPORTED`). The

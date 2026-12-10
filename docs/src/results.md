@@ -623,3 +623,31 @@ The report includes both caps and excesses, the signed approximation error,
 and `epsilon_V`. Missing or unsupported curve evidence is indeterminate. A
 modeled-cap pass concerns that declared curve only; it does not authenticate
 solver stamping or establish complete network feasibility.
+
+### Reactive power priority at the solution
+
+For each IBR coil under a Volt-var law, `profile_solution` reports
+`reactive_priority`. At the solved monitored voltage and reactive power it
+computes the active power a device under reactive power priority would deliver
+on its own: the smallest of the available power (`p_max`), the Volt-watt cap,
+and the room the apparent-power and current limits leave beside the reactive
+power. The current limit is read at the solved coil voltage. A device lowers
+its active power whatever the dispatch floor, so `p_min` does not bound this
+value. See [Droop curves on the voltage window](droop_window.md) for the rule.
+
+| Field | Meaning |
+|:--|:--|
+| `monitored_voltage_V`, `q_var`, `p_W` | the solved inputs |
+| `p_autonomous_W` | the autonomous active power with the exact Volt-watt cap |
+| `p_autonomous_modeled_W` | the same with the cap the model was given (`modeled_volt_watt`) |
+| `binding` | the row that sets it: `p_box`, `volt_watt`, `s_max`, `i_max` or `min_pf` |
+| `p_given_up_W` | active power the limits took to make room for the reactive power |
+| `dispatch_gap_W` | `p_autonomous_modeled_W − p_W`: positive when the dispatch produces less than its model allows, negative when the result produces more than a device could |
+| `smoothing_gap_W` | `p_autonomous_W − p_autonomous_modeled_W`: what the encoding of the Volt-watt corner moved |
+| `status` | `assessed`, or `no_feasible_active_power` with `shortfall` and `shortfall_unit` when no active power fits beside the reactive power |
+
+It raises `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT` when the limits took active power,
+`I.SOL.IBR_BELOW_AUTONOMOUS` when the OPF dispatched less than the modeled law
+allows (it writes `P ≤ min(…)`, a dispatch relaxation of the autonomous law),
+and `W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED` when the result produces more than a
+device could, as a power flow can, since it omits the rating.
