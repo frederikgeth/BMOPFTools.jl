@@ -404,11 +404,10 @@ end
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-# Voltage-level family from a nominal voltage (V), matching _voltage_level_label.
+# Voltage-level family from a nominal voltage (V), the band of _voltage_band.
 function _voltage_family(v_volts)::Union{Symbol,Nothing}
     (v_volts isa Real && isfinite(v_volts)) || return nothing
-    kv = v_volts / 1000.0
-    kv >= 100 ? :EHV : kv >= 35 ? :HV : kv >= 1 ? :MV : :LV
+    Symbol(_voltage_band(v_volts))
 end
 
 function _resolve_connectivity(net, analysis)

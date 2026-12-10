@@ -18,8 +18,10 @@ function _try_using(name::Symbol)
         @eval using $name
         return true
     catch err
-        name == :Gurobi || rethrow()
-        @warn "Optional Gurobi installation could not load; skipping its tests" exception=(err, catch_backtrace())
+        # Gurobi needs a license and POUNCE a native library built from its
+        # source checkout; either may be installed but unusable.
+        name in (:Gurobi, :Pounce) || rethrow()
+        @warn "Optional $name installation could not load; skipping its tests" exception=(err, catch_backtrace())
         return false
     end
 end
@@ -30,6 +32,10 @@ const _HAS_IPOPT = _try_using(:Ipopt)
 const _HAS_JUMP_IPOPT = _HAS_JUMP && _HAS_IPOPT
 const _HAS_GUROBI = _HAS_JUMP && _try_using(:Gurobi)
 const _HAS_MADNLP = _HAS_JUMP && _try_using(:MadNLP)
+const _HAS_POUNCE = _HAS_JUMP && _try_using(:Pounce)
+const _HAS_CCOPT = _HAS_JUMP && _HAS_IPOPT && _HAS_MADNLP &&
+                   _try_using(:MathOptComplements) && _try_using(:NLPModelsJuMP) &&
+                   _try_using(:CCOpt)
 const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
 const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
@@ -63,6 +69,7 @@ include("config_schema_tests.jl")
 include("finding_heuristic_config_tests.jl")
 include("spatial_geometry_threshold_tests.jl")
 include("augmentation_threshold_tests.jl")
+include("voltage_band_tests.jl")
 include("validation_matrix_tests.jl")
 include("voltage_comparison_tests.jl")
 include("pmd_perturbation_check_tests.jl")
@@ -2949,6 +2956,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(230.0, normal))
         # MV-connected generator → not flagged as IBR.
         @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(11000.0, normal)))
+        # Band edge: LV is below 1 kV per conductor, so exactly 1 kV is MV.
+        @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(999.0, normal))
+        @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(1000.0, normal)))
         # Generator that can only absorb (p_max ≤ 0) → really a load.
         absorber = Dict{String,Any}("p_min"=>[-1e5,-1e5,-1e5], "p_max"=>[0.0,0.0,0.0])
         @test "I.DOM.NEGATIVE_GENERATION" in dcodes(mknet(11000.0, absorber))
@@ -4028,6 +4038,26 @@ include("mcp_execution_tests.jl")
             @test_skip "MadNLP.jl and JuMP are required for MadNLP engine tests"
         else
             include("madnlp_engine_tests.jl")
+        end
+    end
+
+    # POUNCE is an optional JuMP backend: unregistered, loaded from a source
+    # checkout, and absent from test/Project.toml. test/pounce/ runs it alone.
+    @testset "POUNCE OPF extension" begin
+        if !_HAS_POUNCE
+            @test_skip "Pounce.jl (with its native library) and JuMP are required for POUNCE engine tests"
+        else
+            include("pounce_engine_tests.jl")
+        end
+    end
+
+    # CCOpt solves the exact droop law (droop_encoding = :complementarity)
+    # through MathOptComplements' bridges; see ccopt_engine_tests.jl.
+    @testset "CCOpt OPF extension" begin
+        if !_HAS_CCOPT
+            @test_skip "CCOpt.jl, MathOptComplements.jl, NLPModelsJuMP.jl, MadNLP.jl, Ipopt.jl and JuMP are required for CCOpt engine tests"
+        else
+            include("ccopt_engine_tests.jl")
         end
     end
 

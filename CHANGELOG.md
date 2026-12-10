@@ -4,6 +4,49 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- Weak-activity screen: a binding limit at zero on a row whose terms all
+  vanish (such as `p_min = 0` on a voltage source that carries no current) is
+  no longer called weakly active when its multiplier is large. The multiplier
+  elasticity scaled the multiplier by the row's magnitude, which there is only
+  the barrier slack, so `opf_marginal_prices` reported `:indeterminate`, and
+  `opt_profile` reported a weakly active row, at a strictly complementary point.
+  The result also differed between SI and per unit. Such a row's right-hand
+  side is now perturbed by one working unit, the floor the primal activity
+  test already uses. The marginal-price kink test now solves with exact bounds
+  (`bound_relax_factor = 0`). Before, its pinned `:assessed` status depended on
+  Ipopt's bound relaxation.
+- No solver is singled out any more. Without an explicit `optimizer`,
+  `solve_opf`, `solve_pf`, `solve_feasibility_opf` and `build_opf_model` take
+  the first loaded of Ipopt, MadNLP and POUNCE, in that order; before, they
+  required Ipopt and refused otherwise. The solver guide gains a "Choosing a
+  solver" section (relative strengths, which solver accepts which
+  `droop_encoding`, and why the exact complementarity encoding is harder to
+  scale) and a section on linear solvers (MUMPS, SPRAL, HSL, Pardiso). Docs that
+  named Ipopt where any local NLP solver is meant now say so.
+- CCOpt support for `droop_encoding = :complementarity`. CCOpt (a Scholtes
+  relaxation solver on MadNLP, registered) accepts a complementarity pair only
+  as two nonnegative variables. A new package extension,
+  `BMOPFMathOptComplementsExt`, loads with JuMP and MathOptComplements and adds
+  MathOptComplements' exact bridges when the attached solver accepts that form
+  natively, so `optimizer = CCOpt.Optimizer` runs the exact Volt-var, Volt-watt
+  and DC droop laws. Smoothing and SOS1 bridges are never added, so Ipopt and
+  MadNLP are still refused. Each law holds to CCOpt's pair-product tolerance:
+  next to a knot that is looser than POUNCE (0.11 var half a volt past the
+  240 V Volt-var knot). CCOpt reports no certificate, so `profile_solution`
+  raises `W.SOL.COMPLEMENTARITY_UNCERTIFIED`. The CCOpt engine tests run in CI.
+- POUNCE support: `Pounce.Optimizer` is an optional JuMP backend, tested in
+  the isolated environment `test/pounce/` (POUNCE is not yet registered).
+  Solvers with Ipopt's option names are now recognized by exact solver name
+  (Ipopt, POUNCE), so POUNCE gets the per-unit `solve_pf` feasibility
+  tolerance (#561), the disabled acceptable termination of
+  `solve_feasibility_opf`, and the `resolve_opf!` warm-start options, which
+  were skipped before. Provenance finds the solver package when its solver
+  name differs from the package name ("POUNCE" from `Pounce`).
+  The solver guide notes that POUNCE 0.20 needs `mu_min` set to at most
+  `tol/11` when `tol` is below about 1e-10 (POUNCE issue 1336).
+- `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
+  when a `model` is passed: the default `optimizer` resolves to Ipopt only
+  when a new model is created.
 - DER and IBR placement: `strategy = :hosting_capacity` now sizes units from
   the feeding transformer rating by default, as its documentation said. It
   used to share the `:load_following` default, `:fraction_of_local_load`, so
@@ -15,57 +58,6 @@ Initial General release candidate. Registration has not yet been requested.
   the default as `"size_basis": null`. To keep the old `:hosting_capacity`
   sizing, pass `size_basis = :fraction_of_local_load`.
 
-- Threshold configuration: Finding heuristics that were hardcoded are now keys
-  of `config/default.toml` with unchanged defaults: `[diversity]` (load
-  imbalance, coefficient of variation, default-power-factor window, phase
-  balance, symmetric lines, minimum group size), `[integrity]` (relative
-  low-impedance line rule), `[solution]` (loss fraction, initial-point
-  mismatch; `profile_solution` takes `config=`), `domain_rules.load_vnom_ratio_*`,
-  and the OpenDSS line, source and length fingerprints in
-  `[provenance.dss_defaults]`. `diversity_analysis` and `integrity_check` take
-  `config=`. `I.DIV.LOAD_PF_DSS_DEFAULT` now compares against
-  `provenance.dss_defaults.pf` instead of its own copy of 0.88.
-- Spatial and wire-geometry thresholds are configuration keys, with the same
-  defaults. `[spatial]` gains the line-length tolerance
-  (`length_tolerance_floor_m`, `length_tolerance_fraction`), the far-longer
-  rule (`chord_excess_factor`, `chord_excess_margin_m`), the route-gap rule
-  (`route_gap_floor_m`, `route_gap_chord_fraction`), the length-unit check
-  (`length_scale_*`) and the coordinate-outlier rule (`outlier_*`) of the
-  `W.GEO.*` Findings; `route_endpoint_tolerance_m` now also sets the gap
-  counted in `routes.n_endpoint_gaps_over_5m`. The new
-  `[domain_rules.wire_geometry]` table holds the plausibility windows of the
-  `wire_data`, `line_geometry` and inline-impedance checks. An invalid spatial
-  threshold makes the spatial pass `indeterminate` with reason
-  `invalid_configuration`.
-- Augmentation thresholds: `add_generators` and `add_ibrs` take
-  `config=_DEFAULT_CONFIG`, and the `W.DER.OVERSUPPLY` / `W.IBR.OVERSUPPLY`
-  threshold is the new key `augment.placement.oversupply_ratio` (default 1.5,
-  unchanged). `FixRecipe`'s `low_impedance_threshold_ohm` and
-  `snap_transformer_z_min_pu` now default to the packaged
-  `domain_rules.z_line_min_ohm` and `domain_rules.xfmr_z_min_pu` (same values),
-  and stay overridable per recipe. The `fix_case` low-impedance conversion now
-  cites the absolute rule `W.DOM.LINE_LOW_IMPEDANCE` in its manifest entry
-  instead of the relative `W.INT.LOW_IMPEDANCE_LINE`.
-- Admittance cutoffs: `ybus_passive`, `ybus_augmented`, `ybus_linearized`,
-  `transformer_yprim`, `nwinding_yprim`, `kron_reduce_buses`, `lift_solution`,
-  `opti_kron_model`, `opti_kron_noload` and `extract_downstream_network` take
-  `cutoffs=YbusCutoffs(line_z_ohm=1e-4, xfmr_z_ohm=1e-6)` for the
-  negligible-line merge and the small-leakage border. They no longer read
-  `[domain_rules]` `z_line_min_ohm`/`xfmr_z_min_ohm`, so tuning a Finding
-  threshold no longer changes the matrix. The defaults are unchanged. Passing
-  `config=` still works but is deprecated and maps those two keys to the cutoffs.
-- Threshold configuration: `load_config` and the `config=` keyword of
-  `analyze` and `augment_case` now check a configuration against the packaged
-  defaults. An unknown key (with a suggestion for a near miss) or a value of
-  another kind throws an `ArgumentError` naming every offending dotted key;
-  previously a misspelled key was silently ignored. An integer is accepted where
-  the default is a float, and an integer-valued float where it is an integer;
-  each is stored in the default's kind. `analyze` records
-  `results[:config]`: the settings that differ from the packaged defaults and a
-  SHA-256 of the full configuration, also in the JSON report and the execution
-  response. The ignored `[provenance.grounding]` keys and
-  `provenance.dss_defaults.emergamps` are removed from `config/default.toml`;
-  a file that still sets them loads with a warning.
 - Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
   three improvements from the review of the method note. (1) A lower bound
   on the objective from the box alone (exact per-variable minima, corner
@@ -171,6 +163,12 @@ Initial General release candidate. Registration has not yet been requested.
   keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
   a `Dict{String,Any}`. The documentation states that `:assessed` means the
   implemented checks passed, not that a price is a two-sided derivative.
+- `droop_encoding = :swish` (and its legacy spelling `softplus = :swish`) is
+  refused with an `ArgumentError` when the model is built on a solver whose
+  `MOI.ListOfSupportedNonlinearOperators` omits `:logistic` (Ipopt, POUNCE,
+  MadNLP), instead of failing later with MOI's
+  `UnsupportedNonlinearOperator`. A model with no optimizer attached, or a
+  backend that does not list its operators, is built as before.
 - Global lower bounds (#590), **experimental and not exported** (held out of
   the public API while the method is under review):
   `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
@@ -190,6 +188,36 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :complementarity` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf` and `build_opf_model`) writes each Volt-var,
+  Volt-watt and DC droop law exactly, as one `MOI.Complements` pair per
+  distinct knot (`t = max(0, z)` for a dimensionless hinge argument `z`). A
+  Volt-watt cap pairs only its convex knots; concave ones are exact epigraph
+  rows. It needs a solver that accepts complementarity pairs natively, such as
+  POUNCE, and is refused with an `ArgumentError` on Ipopt and MadNLP. The new
+  result block `droop_law_residual` recomputes each law's residual at the
+  returned point; `modeled_volt_watt` reports mode `complementarity` with no
+  smoothing width, and the post-solve controller check evaluates it with exact
+  kinks. Provenance records the number of pairs and epigraph hinges.
+  `result["complementarity"]` reports the pair count, the pairs biactive at the
+  returned point and the solver's certificate (POUNCE: S/W/none, the stage that
+  answered, lowered solves); `profile_solution` raises
+  `W.SOL.COMPLEMENTARITY_WEAK`, `W.SOL.COMPLEMENTARITY_UNCERTIFIED` and
+  `I.SOL.COMPLEMENTARITY_BIACTIVE`. At a biactive pair the multipliers are not
+  unique, so `opf_physical_duals` and `opf_marginal_prices` are `inapplicable`
+  and `opf_physical_dual` throws. Hinge variables and pairs are registered
+  under model keys (`:ibr_volt_var_hinge`, `:ibr_q_volt_var_hinge`,
+  `:ibr_p_volt_watt_hinge`, `:ibr_p_volt_watt_hinge_epigraph`,
+  `:dc_converter_droop_hinge`). The tutorial "One curve, four encodings" gains
+  the exact encoding as a fifth panel. DC converter droop under this encoding
+  is tested on POUNCE against the saturated droop line, at both knots, on the
+  slope and in both saturations. The solver guide reports the encoding's cost
+  from a 150-snapshot ENWL benchmark (about 25 times slower than softplus on
+  Ipopt, objective within 0.05 %) and notes that near a knot the law holds
+  only to about the square root of `tol`.
+- DC converter droop without a deadband no longer lists the set point as a
+  breakpoint: the line through it is straight, and the extra knot left a
+  rounding-sized hinge there.
 - Piecewise-linear curves (Volt-var, Volt-watt, DC droop,
   `piecewise_linear_value`, `opf_piecewise_linear_expression`): where two
   sloped segments meet, their two ReLU terms are merged into one hinge carrying

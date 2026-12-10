@@ -40,8 +40,8 @@ using JSONSchema
         manifest = mcp.mcp_handle_request(request(
             4, "resources/read", Dict("uri" => "bmopf://execution/manifest")))
         manifest_payload = JSON3.read(only(manifest["result"]["contents"])["text"])
-        @test manifest_payload.schema_version == "0.6.0"
-        @test manifest_payload.record_counts.recipe == 6
+        @test manifest_payload.schema_version == "0.7.0"
+        @test "recipes/parse_case/metadata.toml" in manifest_payload.source_paths
 
         parse_path = joinpath(root, "recipes", "parse_case", "input.json")
         parsed = mcp.mcp_handle_request(tool_call(
