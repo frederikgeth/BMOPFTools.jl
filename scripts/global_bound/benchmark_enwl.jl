@@ -170,4 +170,5 @@ function main(args)
     end
 end
 
-main(ARGS)
+# Run only as a script: closure_enwl.jl includes this file for its settings.
+abspath(PROGRAM_FILE) == @__FILE__() && main(ARGS)

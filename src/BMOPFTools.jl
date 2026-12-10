@@ -3244,7 +3244,9 @@ solve.
 - `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
   normalized row violation of the candidate and, with negative curvature, the
   variables that dominate the most negative direction
-  (`"negative_curvature_direction"`).
+  (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
+  of that curvature each kind of row carries
+  (`"negative_curvature_sources"`).
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -3830,7 +3832,11 @@ per-unit scaling mode; it is the relative change of the objective for a
 relative change of the row's right-hand side of order one. An objective that
 is numerically zero at the solution (magnitude at most `sqrt(eps())`, an
 optimum at zero) has no relative scale; the raw multiplier is then compared
-with `dual_tolerance`. Explicit extension annotations classify graph-invisible nonsmooth
+with `dual_tolerance`. A binding row whose magnitude is itself within
+`active_tolerance` of zero (a limit at zero on a device that carries no
+current) has no relative scale either; its right-hand side is then perturbed
+by one working unit, the floor the primal activity test uses.
+Explicit extension annotations classify graph-invisible nonsmooth
 operators, dynamic branches, and unsupported parameter locations. This function
 computes diagnostics only; JVP/VJP operations remain the responsibility of
 DiffOpt or another downstream package.
