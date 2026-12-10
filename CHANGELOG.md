@@ -15,6 +15,17 @@ Initial General release candidate. Registration has not yet been requested.
   `scripts/global_optimality/engine_model_bound.jl` hands the engine's model
   to Gurobi to check a candidate the bound cannot support. The documentation
   no longer reports timings on unreduced ENWL feeders.
+- Weak-activity screen: a binding limit at zero on a row whose terms all
+  vanish (such as `p_min = 0` on a voltage source that carries no current) is
+  no longer called weakly active when its multiplier is large. The multiplier
+  elasticity scaled the multiplier by the row's magnitude, which there is only
+  the barrier slack, so `opf_marginal_prices` reported `:indeterminate`, and
+  `opt_profile` reported a weakly active row, at a strictly complementary point.
+  The result also differed between SI and per unit. Such a row's right-hand
+  side is now perturbed by one working unit, the floor the primal activity
+  test already uses. The marginal-price kink test now solves with exact bounds
+  (`bound_relax_factor = 0`). Before, its pinned `:assessed` status depended on
+  Ipopt's bound relaxation.
 - No solver is singled out any more. Without an explicit `optimizer`,
   `solve_opf`, `solve_pf`, `solve_feasibility_opf` and `build_opf_model` take
   the first loaded of Ipopt, MadNLP and POUNCE, in that order; before, they

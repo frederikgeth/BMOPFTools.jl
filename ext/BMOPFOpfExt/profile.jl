@@ -86,18 +86,29 @@ end
 
 # Dimensionless size of the multiplier `dual` of `constraint` (see above).
 # `value` is the row's solved function value; `objective_scale` comes from
-# `_objective_magnitude`. `NaN` for a non-finite dual.
+# `_objective_magnitude`; `zero_row_tolerance` is the caller's primal activity
+# tolerance. `NaN` for a non-finite dual.
 #
 # An objective that is numerically zero at the solution (an optimum at f* = 0
 # whose terms all vanish, magnitude at most `_VANISHING_OBJECTIVE`) has no
 # relative scale: every ratio is then 0/0 noise. The raw multiplier is
 # returned instead, so the caller's threshold applies to it as an absolute one.
-# This is the only case in which the classification can depend on the scaling
-# mode.
+#
+# A binding row whose magnitude is itself within the primal activity tolerance
+# `zero_row_tolerance` of zero (a limit at zero on a row whose terms all
+# vanish, such as `p_min = 0` on a source that carries no current) has no
+# relative right-hand-side change either: `s_row` is then only the barrier
+# slack, of order μ/λ, so a large multiplier would read as a vanishing one.
+# Its right-hand side is perturbed by one working unit instead, the same floor
+# the activity test uses when it calls the row binding
+# (`|slack| ≤ tol · (1 + |value| + ...)`).
+#
+# These two are the only cases in which the classification can depend on the
+# scaling mode.
 const _VANISHING_OBJECTIVE = sqrt(eps(Float64))
 
 function _multiplier_elasticity(constraint, dual::Real, value::Real, set,
-                                objective_scale::Real)
+                                objective_scale::Real; zero_row_tolerance::Real)
     isfinite(dual) || return NaN
     objective_scale <= _VANISHING_OBJECTIVE && return abs(dual)
     row = try
@@ -106,6 +117,7 @@ function _multiplier_elasticity(constraint, dual::Real, value::Real, set,
         nothing
     end
     row_scale = max(something(row, abs(value)), abs(value), _bound_magnitude(set))
+    row_scale <= zero_row_tolerance && (row_scale = 1.0)
     size = abs(dual) * row_scale
     objective_scale > 0 && return size / objective_scale
     return iszero(size) ? 0.0 : Inf
@@ -232,7 +244,8 @@ function _optimization_profile(model::JuMP.Model;
                     end
                     set = batch === nothing ? JuMP.constraint_object(con).set :
                           batch.sets[r]
-                    e = _multiplier_elasticity(con, d, v, set, objective_scale)
+                    e = _multiplier_elasticity(con, d, v, set, objective_scale;
+                                               zero_row_tolerance=tol_primal)
                     !isfinite(d) || isnan(e) ? (n_missing_duals += 1) :
                         (e > tol_active ? push!(active_mults, e) : (n_weak += 1))
                 end
