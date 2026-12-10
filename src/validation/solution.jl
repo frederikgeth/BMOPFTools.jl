@@ -596,6 +596,140 @@ function _volt_watt_fraction(U::Float64, bps::Vector{Float64}, p_low::Float64, p
     p_high + (p_low - p_high) * (U - v5) / (v6 - v5)
 end
 
+# Solved magnitude (SI volts) that a droop law with `voltage_reference` `vref`
+# monitors for coil `idx` (phase terminal `t_ph`), mirroring the engine's
+# `_monitor_U`: the quantity (PG/PN/PP) and the per-phase or averaged
+# aggregation come from `vref`, the IBR-level `voltage_aggregation` overrides
+# the aggregation, and a SINGLE_PHASE unit reads its coil voltage (or the first
+# terminal to earth for PG). `nothing` when a needed voltage is missing.
+function _ibr_droop_monitor_voltage(inv, vref, topo::String, idx::Int, t_ph, t_res,
+                                    neutral_labels)
+    ref = uppercase(String(vref))
+    quantity = startswith(ref, "PG") ? :PG : startswith(ref, "PP") ? :PP : :PN
+    averaged = endswith(ref, "AVERAGED")
+    agg = get(inv, "voltage_aggregation", nothing)
+    agg isa AbstractString && (averaged = uppercase(String(agg)) == "AVERAGE")
+    tm   = Vector{String}(get(inv, "terminal_map", String[]))
+    isempty(tm) && return nothing
+    np   = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
+    t_n  = np !== nothing ? tm[np] : nothing
+    phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
+                                   _phase_positions(tm, neutral_labels))]
+    t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
+    U = if topo == "SINGLE_PHASE"
+        # One coil across tm[1] → tm[2] (mirrors the engine): PG reads the first
+        # terminal to earth; PN and PP both read the coil voltage, whether the
+        # second terminal is a neutral or another phase. Aggregation is moot.
+        # This must precede the generic missing-neutral fallback below, which
+        # would read a phase-to-phase unit at its phase-to-earth magnitude.
+        quantity == :PG || length(tm) < 2 ? _ibr_monitor_vmag(t_res, tm[1], nothing, nothing, :PG) :
+            _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN)
+    elseif averaged && !isempty(phase_terms)
+        mags = [_ibr_monitor_vmag(t_res, tp, t_n,
+                    length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
+                    quantity) for (k, tp) in enumerate(phase_terms)]
+        all(isfinite, mags) ? sum(mags) / length(mags) : return nothing
+    else
+        _ibr_monitor_vmag(t_res, t_ph, t_n, t_pp, quantity)
+    end
+    return isfinite(U) ? U : nothing
+end
+
+# Reactive power priority at a solution (`out["reactive_priority"]`). At the
+# solved monitored voltage U and reactive power Q, the active power a device
+# under reactive priority can deliver is the top of the interval its rows
+# allow (`_volt_var_active_interval`): min(p_max, Volt-watt cap, the room the
+# apparent-power and current circles leave beside Q). The record compares it
+# with the solved P:
+#   p_autonomous_W   with the exact Volt-watt cap (the declared law);
+#   p_autonomous_modeled_W with the cap the model was given (the
+#                      `modeled_volt_watt` record, smoothed or exact);
+#   p_given_up_W     = min(p_max, cap) - p_autonomous: active power the
+#                      circles took to make room for Q (reactive priority);
+#   dispatch_gap_W   = p_autonomous_modeled - P: positive when the solution
+#                      produces less than its own model allowed (the OPF writes
+#                      P ≤ min(...), a dispatch relaxation of the autonomous
+#                      P = min(...)); negative when it produces more, as a
+#                      power flow can, since it omits the rating;
+#   smoothing_gap_W  = p_autonomous - p_autonomous_modeled: what the
+#                      encoding of the Volt-watt corner moved.
+# Under the convex-hull encoding (`relaxed`) the record's status is
+# "relaxation" and no dispatch Finding is raised.
+# The current circle uses the solved coil voltage, whatever the law monitors.
+function _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
+                                      t_res, pg, qg, vv_rules, vw, modeled_cap, labels, floor;
+                                      relaxed::Bool=false)
+    rules = vv_rules.rules
+    k = idx
+    k <= rules.n_coils || return nothing
+    U = _ibr_droop_monitor_voltage(inv, rules.volt_var.voltage_reference, topo, k, t_ph,
+                                   t_res, labels)
+    U === nothing && return nothing
+    tm = Vector{String}(get(inv, "terminal_map", String[]))
+    np = _neutral_pos(tm, labels)
+    U_coil = topo == "SINGLE_PHASE" && length(tm) >= 2 ?
+        _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN) :
+        _ibr_monitor_vmag(t_res, t_ph, np === nothing ? nothing : tm[np], nothing, :PN)
+    at(v, default) = k <= length(v) ? v[k] : default
+    imax = isempty(rules.i_max) ? Inf :
+           topo == "SINGLE_PHASE" ? minimum(rules.i_max) : at(rules.i_max, Inf)
+    # The interval function applies the current circle at its voltage
+    # argument; scale the limit so that it reads U_coil·i_max.
+    i_eff = isfinite(imax) && isfinite(U_coil) && U > 0 ? imax * U_coil / U : Inf
+    t = rules.min_pf === nothing ? Inf :
+        sqrt((1 - rules.min_pf) * (1 + rules.min_pf)) / rules.min_pf
+    # The autonomous value is the top of the interval; a device under reactive
+    # priority lowers P whatever the dispatch floor, so p_min does not bound
+    # it from below (a power flow pins p_min = p_max at the setpoint).
+    p_hi = last(vv_rules.ranges[k].p)
+    cap = vw === nothing ? Inf : vw.cap
+    interval(c) = _volt_var_active_interval(qg, U, (-Inf, p_hi), (-Inf, Inf),
+                                            at(rules.s_max, Inf), i_eff, t, c)
+    F = interval(cap)
+    Fm = modeled_cap isa Real ? interval(modeled_cap) : F
+    detail = Dict{String,Any}("ibr" => String(inv_id), "coil" => k, "terminal" => t_ph,
+        "monitored_voltage_V" => U, "q_var" => qg, "p_W" => pg)
+    if F.excess !== nothing
+        merge!(detail, Dict{String,Any}("p_autonomous_W" => nothing, "binding" => String(F.limit),
+            "status" => "no_feasible_active_power", "shortfall" => F.excess,
+            "shortfall_unit" => F.unit))
+    else
+        dispatch_cap = min(p_hi, cap)
+        pm = Fm.excess === nothing ? Fm.hi : nothing
+        merge!(detail, Dict{String,Any}("p_autonomous_W" => F.hi, "binding" => String(F.hi_kind),
+            "status" => relaxed ? "relaxation" : "assessed", "p_autonomous_modeled_W" => pm,
+            "p_given_up_W" => isfinite(dispatch_cap) ? max(0.0, dispatch_cap - F.hi) : nothing,
+            "dispatch_gap_W" => pm === nothing ? nothing : pm - pg,
+            "smoothing_gap_W" => pm === nothing ? nothing : F.hi - pm))
+    end
+    push!(out["reactive_priority"], detail)
+    given = get(detail, "p_given_up_W", nothing)
+    # A relaxed law (convex hull) does not hold P to the curve: the gap is the
+    # relaxation's, reported in `droop_relaxation`, so no dispatch Finding.
+    gap = relaxed ? nothing : get(detail, "dispatch_gap_W", nothing)
+    if given isa Real && given > floor
+        push!(findings, Finding(INFO, "I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT", :solution, :ibr, inv_id,
+            "IBR '$inv_id' coil $k gives up $(round(given; sigdigits=4)) W of active power " *
+            "to deliver its Volt-var reactive power ($(detail["binding"]) binds; " *
+            "reactive power priority).", detail))
+    end
+    if gap isa Real && gap > floor
+        push!(findings, Finding(INFO, "I.SOL.IBR_BELOW_AUTONOMOUS", :solution, :ibr, inv_id,
+            "IBR '$inv_id' coil $k produces $(round(gap; sigdigits=4)) W less than its " *
+            "modeled law allows at this voltage: the dispatch curtails it further. The OPF " *
+            "writes P ≤ min(available, Volt-watt cap, rating room), so this is a dispatch " *
+            "decision, not the autonomous law.", detail))
+    elseif gap isa Real && gap < -floor
+        push!(findings, Finding(WARNING, "W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED", :solution, :ibr,
+            inv_id,
+            "IBR '$inv_id' coil $k produces $(round(-gap; sigdigits=4)) W more than a device " *
+            "under reactive power priority could at this voltage and reactive power; it would " *
+            "reduce active power to $(round(detail["p_autonomous_modeled_W"]; sigdigits=6)) W. A power " *
+            "flow omits the rating, so its result can show this.", detail))
+    end
+    return nothing
+end
+
 # Effective volt-watt P upper bound (SI W) for IBR phase `idx`/terminal `t_ph` at
 # the solution, or `nothing` when no volt_watt curve governs this IBR (in which
 # case the caller keeps the static p_max box bound). `cp` is the resolved
@@ -619,37 +753,9 @@ function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
     base = _ibr_droop_base(Symbol(ref), idx, smax_arr, p_max_arr,
                            _ibr_p_avail_per_coil(inv, n_phase))
 
-    # Parse the voltage_reference enum (mirrors ext _split_voltage_reference):
-    # a monitored quantity (PG/PN/PP) and a per-phase-vs-averaged aggregation.
-    vref = uppercase(String(get(vw, "voltage_reference", "PN_PER_PHASE")))
-    quantity = startswith(vref, "PG") ? :PG : startswith(vref, "PP") ? :PP : :PN
-    averaged = endswith(vref, "AVERAGED")
-    # Averaged aggregation feeds every phase the mean magnitude; for the common
-    # SINGLE_PHASE / per-phase cases this is just the phase's own magnitude.
-    tm   = Vector{String}(get(inv, "terminal_map", String[]))
-    isempty(tm) && return nothing
-    np   = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
-    t_n  = np !== nothing ? tm[np] : nothing
-    phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
-                                   _phase_positions(tm, neutral_labels))]
-    t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
-
-    U = if topo == "SINGLE_PHASE"
-        # One coil across tm[1] → tm[2] (mirrors the engine): PG reads the first
-        # terminal to earth; PN and PP both read the coil voltage, whether the
-        # second terminal is a neutral or another phase. Aggregation is moot.
-        # This must precede the generic missing-neutral fallback below, which
-        # would read a phase-to-phase unit at its phase-to-earth magnitude.
-        quantity == :PG || length(tm) < 2 ? _ibr_monitor_vmag(t_res, tm[1], nothing, nothing, :PG) :
-            _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN)
-    elseif averaged && !isempty(phase_terms)
-        mags = [_ibr_monitor_vmag(t_res, tp, t_n,
-                    length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
-                    quantity) for (k, tp) in enumerate(phase_terms)]
-        all(isfinite, mags) ? sum(mags) / length(mags) : return nothing
-    else
-        _ibr_monitor_vmag(t_res, t_ph, t_n, t_pp, quantity)
-    end
+    U = _ibr_droop_monitor_voltage(inv, get(vw, "voltage_reference", "PN_PER_PHASE"),
+                                   topo, idx, t_ph, t_res, neutral_labels)
+    U === nothing && return nothing
     isfinite(U) || return nothing
     cap = base * _volt_watt_fraction(U, bps, pl[1], pl[2])
     evidence ? (cap=cap, voltage=U) : cap
@@ -728,7 +834,8 @@ function solution_check(net::Dict{String,Any},
     net = _with_materialized_roles(net)
     sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
         nonnegative=("loss_fraction_max", "init_rel_error_max"), at_least_one=("init_ratio_max",))
-    out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[])
+    out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],
+                           "reactive_priority"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
     # identify phase and neutral terminals exactly as the engine does, never by
     # a naming guess.
@@ -1572,6 +1679,14 @@ function solution_check(net::Dict{String,Any},
     pf_resid_tol = tolerances["pf_residual_rtol"]   # relative tolerance on |sign(pf)·Q + tan_phi·P| / s_max
 
     profiles_net = get(net, "control_profile", Dict())
+    # Minimum-power-factor policies, for the reactive-priority evidence (its
+    # own Findings are emitted by `_minimum_pf_solution_check` above).
+    minimum_pf_policies = try
+        first(_power_factor_config_check!(net, Finding[]))
+    catch e
+        e isa ArgumentError || rethrow()
+        Dict{String,Any}()
+    end
 
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
@@ -1620,6 +1735,17 @@ function solution_check(net::Dict{String,Any},
             [(k, tm[k]) for k in eachindex(tm)]
         end
 
+        # Reactive-priority evidence needs the device's resolved rules and its
+        # voltage-independent power ranges, read once per device.
+        vv_rules = try
+            r = _ibr_control_rules(inv, profiles_net, device_labels,
+                                   get(minimum_pf_policies, inv_id, nothing))
+            r.volt_var === nothing ? nothing : (rules=r, ranges=_ibr_power_ranges(r))
+        catch e
+            e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+            nothing
+        end
+
         for (idx, t_ph) in phase_keys
             tvals = get(ph_res, t_ph, nothing)
             tvals isa Dict || continue
@@ -1659,6 +1785,19 @@ function solution_check(net::Dict{String,Any},
                         "IBR output exceeds its declared modeled Volt-watt cap.",
                         merge(detail,Dict("field"=>"modeled_volt_watt_cap"))))
                 end
+            end
+            if vv_rules !== nothing && vv_rules.ranges !== nothing
+                modeled_cap = vw === nothing ? nothing : _modeled_volt_watt_cap(
+                    get(get(get(result, "modeled_volt_watt", Dict()), inv_id, Dict()),
+                        string(idx), nothing), vw.voltage)
+                # Under the convex-hull encoding the laws are relaxed: the
+                # solution reports them in `droop_relaxation`, and a gap to the
+                # autonomous value measures the relaxation, not the dispatch.
+                relaxed = haskey(get(get(result, "droop_relaxation", Dict()), inv_id, Dict()),
+                                 string(idx))
+                _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
+                    t_res, Float64(pg), Float64(qg), vv_rules, vw, modeled_cap,
+                    device_labels, power_floor; relaxed=relaxed)
             end
             if lo !== nothing || hi !== nothing
                 viol, act = _bound_status(pg, lo, hi; abs_floor=power_floor)
