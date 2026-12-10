@@ -4,6 +4,17 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- CCOpt support for `droop_encoding = :complementarity`. CCOpt (a Scholtes
+  relaxation solver on MadNLP, registered) accepts a complementarity pair only
+  as two nonnegative variables. A new package extension,
+  `BMOPFMathOptComplementsExt`, loads with JuMP and MathOptComplements and adds
+  MathOptComplements' exact bridges when the attached solver accepts that form
+  natively, so `optimizer = CCOpt.Optimizer` runs the exact Volt-var, Volt-watt
+  and DC droop laws. Smoothing and SOS1 bridges are never added, so Ipopt and
+  MadNLP are still refused. Each law holds to CCOpt's pair-product tolerance:
+  next to a knot that is looser than POUNCE (0.11 var half a volt past the
+  240 V Volt-var knot). CCOpt reports no certificate, so `profile_solution`
+  raises `W.SOL.COMPLEMENTARITY_UNCERTIFIED`. The CCOpt engine tests run in CI.
 - POUNCE support: `Pounce.Optimizer` is an optional JuMP backend, tested in
   the isolated environment `test/pounce/` (POUNCE is not yet registered).
   Solvers with Ipopt's option names are now recognized by exact solver name
