@@ -3,6 +3,9 @@
 # bound. These need a solver; the checks themselves are tested without one in
 # `solution_residual_tests.jl`.
 
+using JSON3
+using JSONSchema
+
 @testset "Solution evidence recorded by a solve" begin
     path = joinpath(@__DIR__, "data", "case_development", "feeder.json")
     net = parse_bmopf(path)
@@ -120,5 +123,51 @@
         @test optimality["global_bound"]["outcome"] == "closed"
         @test_throws ArgumentError solve_opf(net; optimizer=Ipopt.Optimizer,
                                              global_bound=:certified)
+    end
+
+    @testset "exchange file round trip" begin
+        full = solve_opf(net; optimizer=Ipopt.Optimizer, solver_options=options,
+                         global_bound=true, duals=true)
+        text = sprint(io -> write_solution(full, io))
+        doc = JSON3.read(text)
+        schema = JSONSchema.Schema(read(joinpath(pkgdir(BMOPFTools), "schemas",
+                                                 "opf-solution.schema.json"), String))
+        @test JSONSchema.validate(schema, doc) === nothing
+        @test haskey(doc, :duals) && haskey(doc.evidence, :global_bound)
+        @test !occursin("NaN", text) && !occursin("Infinity", text)
+        back = read_solution(text; from_string=true)
+        # Every leaf of the result comes back with its type and value: a float
+        # bit for bit (the sign of -0.0 included), an integer as an integer.
+        # Strict JSON has no NaN, Inf or missing; those come back as nothing.
+        mismatches = String[]
+        function same(a, b, path)
+            if a isa AbstractDict
+                b isa AbstractDict && Set(string.(keys(a))) == Set(keys(b)) ||
+                    return push!(mismatches, path)
+                for (k, v) in a; same(v, b[string(k)], "$path.$k"); end
+            elseif a isa Union{AbstractVector,Tuple}
+                b isa AbstractVector && length(a) == length(b) || return push!(mismatches, path)
+                for (i, v) in enumerate(a); same(v, b[i], "$path[$i]"); end
+            elseif a === nothing || a === missing || (a isa AbstractFloat && !isfinite(a))
+                b === nothing || push!(mismatches, path)
+            elseif a isa Union{Symbol,AbstractString}
+                b == string(a) || push!(mismatches, path)
+            elseif a isa Bool || a isa Integer
+                typeof(b) == typeof(a) && b == a || push!(mismatches, path)
+            elseif a isa AbstractFloat
+                b isa Float64 && isequal(b, Float64(a)) || push!(mismatches, path)
+            else
+                push!(mismatches, path)
+            end
+        end
+        same(full, back, "result")
+        @test isempty(mismatches)
+        # The read-back result profiles as the result itself does.
+        direct = profile_solution(net, full).results[:verdict]
+        from_file = profile_solution(net, back).results[:verdict]
+        @test from_file["status"] == direct["status"] == "checks_passed"
+        @test from_file["summary"] == direct["summary"]
+        @test from_file["optimality"]["tier"] == direct["optimality"]["tier"]
+        @test from_file["case_binding"]["status"] == "matched"
     end
 end

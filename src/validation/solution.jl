@@ -93,7 +93,9 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
                 vals = Dict{String,Any}(string(k)=>v for (k,v) in vals)
                 canonical["bus"][bid][t] = vals
             end
-            for key in ("vr", "vi", "vm")
+            # The magnitude is derived from the rectangular parts below, so
+            # only the rectangular voltage is required evidence.
+            for key in ("vr", "vi")
                 value = vals isa AbstractDict ? get(vals, key, nothing) : nothing
                 (value isa Real && !(value isa Bool)) || push!(missing, "bus.$bid.$t.$key")
             end
@@ -114,13 +116,24 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
         end
     end
     _canonical_current_magnitudes!(canonical, findings, tol)
+    derived = _derive_device_powers!(net, canonical)
     # Missing components cannot be interpreted as zero injections or losses.
     for family in ("line", "switch", "load", "generator", "ibr", "voltage_source",
-                   "capacitor", "dc_bus", "dc_branch")
+                   "dc_bus", "dc_branch")
         block = _record(result, family)        # a null block reads as empty
         for id in keys(get(net, family, Dict()))
             get(block, id, nothing) isa AbstractDict || push!(missing, "$family.$id")
         end
+    end
+    # Capacitor records and loss totals are derived quantities: a capacitor's
+    # current follows from its admittance and the bus voltages, and the nodal
+    # balance reads it from the case, not from the result. Without them only
+    # the aggregate power balance, which compares them with the flows, is not
+    # assessed; their absence is not missing evidence of the operating point.
+    not_supplied = String[]
+    for id in keys(get(net, "capacitor", Dict()))
+        get(_record(result, "capacitor"), id, nothing) isa AbstractDict ||
+            push!(not_supplied, "capacitor.$id")
     end
     # The DC limit and loss checks read one voltage per DC terminal and one
     # current per DC branch conductor. A record that is present but lacks those
@@ -151,7 +164,7 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
             # per non-neutral terminal: a line-to-line unit spans two phase
             # terminals and has a single record.
             for t in _result_coil_terminals(family, device, coil_labels)
-                vals = get(get(get(result, family, Dict()), id, Dict()), t, Dict())
+                vals = get(get(get(canonical, family, Dict()), id, Dict()), t, Dict())
                 for field in fields
                     get(vals, field, nothing) isa Real || push!(missing, "$family.$id.$t.$field")
                 end
@@ -178,9 +191,12 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
     end
     if !isempty(get(net, "line", Dict())) || !isempty(get(net, "transformer", Dict()))
         for field in ("p_loss", "q_loss")
-            get(get(result, "losses", Dict()), field, nothing) isa Real || push!(missing, "losses.$field")
+            get(get(result, "losses", Dict()), field, nothing) isa Real ||
+                push!(not_supplied, "losses.$field")
         end
     end
+    canonical["_derived_from_primal"] = derived
+    canonical["_derived_not_supplied"] = sort!(not_supplied)
     if !isempty(missing)
         sort!(unique!(missing))
         push!(findings, Finding(WARNING, "W.SOL.INCOMPLETE_RESULT", :solution, :network, nothing,
@@ -188,6 +204,52 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
             Dict{String,Any}("missing_fields"=>missing)))
     end
     canonical, missing
+end
+
+# Device coil powers are derived quantities: P + jQ = ΔV · conj(I) of the
+# coil's reported voltage and current, with the sign convention of each
+# family (`_RESID_DEVICE_FIELDS`). A result that supplies the current but not
+# the power, such as an exchange file with only its primal block
+# (`read_solution`), gets the power computed here, so the setpoint, limit and
+# objective checks read a function of the primal point. The paths derived are
+# returned; the device-power check counts those rows as not assessed, since
+# comparing a derived power with V·conj(I) would check nothing.
+function _derive_device_powers!(net, canonical)
+    derived = String[]
+    bus_res = _record(canonical, "bus")
+    labels = _neutral_labels(net); roles = _terminal_roles(net)
+    for (family, key, rkey, ikey, _) in _RESID_DEVICE_FIELDS
+        pkey, qkey = _RESID_POWER_FIELDS[key]
+        block = get(canonical, key, nothing)
+        block isa AbstractDict || continue
+        block = Dict{String,Any}(string(k) => v for (k, v) in block)
+        canonical[key] = block
+        for (id, dev) in get(net, key, Dict())
+            dev isa AbstractDict || continue
+            rec = get(block, string(id), nothing)
+            rec isa AbstractDict || continue
+            coils = _resid_coils(family, dev, net, labels, roles)
+            coils === nothing && continue
+            rec = Dict{String,Any}(string(k) => v for (k, v) in rec)
+            block[string(id)] = rec
+            bus = string(get(dev, "bus", ""))
+            for (coil_key, t_pos, t_neg) in coils
+                coil = get(rec, coil_key, nothing)
+                coil isa AbstractDict || continue
+                (get(coil, pkey, nothing) === nothing && get(coil, qkey, nothing) === nothing) || continue
+                current = _resid_complex(coil, rkey, ikey)
+                dv = _resid_voltage(bus_res, (bus, t_pos)) -
+                     (t_neg === nothing ? 0.0 : _resid_voltage(bus_res, (bus, t_neg)))
+                (isfinite(current) && isfinite(dv)) || continue
+                s = dv * conj(current)
+                coil = Dict{String,Any}(string(k) => v for (k, v) in coil)
+                coil[pkey] = real(s); coil[qkey] = imag(s)
+                rec[coil_key] = coil
+                push!(derived, "$key.$id.$coil_key.$pkey", "$key.$id.$coil_key.$qkey")
+            end
+        end
+    end
+    return sort!(derived)
 end
 
 # Current magnitudes are redundant with the rectangular currents beside them.
@@ -1990,6 +2052,8 @@ function solution_check(net::Dict{String,Any},
     # and reported as an imbalance; the balance is then not assessed.
     terms_complete = !any(m -> any(startswith(m, f * ".") for f in
         ("load", "generator", "ibr", "voltage_source", "capacitor", "losses")), missing)
+    not_supplied = get(result, "_derived_not_supplied", String[])
+    terms_complete = terms_complete && isempty(not_supplied)
     balance_assessed = dc_evidence_complete && terms_complete
     out["power_balance_err"]  = balance_assessed ? balance_err : NaN
     out["power_balance_tolerance"] = balance_tol
@@ -1997,6 +2061,8 @@ function solution_check(net::Dict{String,Any},
     out["q_power_balance_err"] = terms_complete ? q_balance_err : NaN
 
     out["power_balance_assessed"] = balance_assessed
+    out["derived_not_supplied"] = collect(String, not_supplied)
+    out["derived_from_primal"] = collect(String, get(result, "_derived_from_primal", String[]))
     if balance_assessed && balance_err > balance_tol
         push!(findings, Finding(WARNING, "W.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network active-power balance error: |pg − pd − p_shunt − p_loss| = " *

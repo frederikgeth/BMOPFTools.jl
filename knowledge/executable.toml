@@ -165,6 +165,10 @@
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
+# The OPF solution exchange file (BMOPFTools.opf_solution/1) is an input format
+# for profile_solution and verify_solution; a minimal-primal file profiles with
+# derived-value checks reported as not assessed. No new Finding, contract or
+# PSK domain; the PSK-000013 witness lists the reader as a source path.
 schema_version = "0.7.0"
 
 [[contract]]
@@ -994,6 +998,11 @@ finding_codes = [
 ]
 fixture_ids = ["solved-network-feasibility-001"]
 source_paths = [
+  "src/io/solution_exchange.jl",
+  "src/io/strict_json.jl",
+  "schemas/opf-solution.schema.json",
+  "test/solution_exchange_tests.jl",
+  "docs/src/solution_file_reference.md",
   "examples/case_development.jl",
   "bench/ipopt_barrier.jl",
   "bench/ipopt_barrier.md",
