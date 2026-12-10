@@ -199,6 +199,28 @@ function _check_hinge_width(mode::Symbol, triples, ε::Float64)
     return nothing
 end
 
+# `droop_encoding = :swish` emits the native `logistic` operator. A backend that
+# lists its supported nonlinear operators and leaves `:logistic` out (Ipopt,
+# POUNCE, MadNLP: MOI's own nonlinear parser has none) would fail later with a
+# raw parser error; refuse at build instead. A model with no optimizer, or a
+# backend that does not list its operators, cannot tell and is let through.
+function _check_native_logistic(model)
+    ops = try
+        MOI.get(model, MOI.ListOfSupportedNonlinearOperators())
+    catch err
+        err isa InterruptException && rethrow()
+        nothing
+    end
+    ops isa AbstractVector || return nothing
+    :logistic in ops && return nothing
+    solver = try JuMP.solver_name(model) catch; "this solver" end
+    throw(ArgumentError(
+        "droop_encoding=:swish emits the native `logistic` operator, which " *
+        "$solver does not support (it is not in the solver's " *
+        "MOI.ListOfSupportedNonlinearOperators). Use droop_encoding=:softplus " *
+        "or :quadratic_spline, or a solver with a native `logistic`, such as Gurobi"))
+end
+
 """
     relu_operator_for!(cache, model, ε) -> op
 
@@ -224,6 +246,7 @@ function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
     elseif mode == :builtin
         BuiltinSoftplus(ε)
     elseif mode == :swish
+        _check_native_logistic(model)
         BuiltinSwish(ε)
     elseif mode == :spline_builtin
         BuiltinSpline(ε)
