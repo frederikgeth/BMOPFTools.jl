@@ -103,6 +103,17 @@ end
     coil = only(only(codes(domain(net), "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY")).detail["coils"])
     @test coil["limit"] == "q_min" && coil["excess_unit"] == "var"
     @test coil["excess"] ≈ abs(PG_Q253) - 0.3PG_S rtol=RTOL_IDENTITY
+    # No declared limit for the monitored voltage: every voltage is assessed,
+    # and the evidence and message say so.
+    net = pg_net(p=(PG_S, PG_S))
+    delete!(net["bus"]["b"], "vpn_min"); delete!(net["bus"]["b"], "vpn_max")
+    f = only(codes(domain(net), "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY"))
+    coil = only(f.detail["coils"])
+    @test coil["window_declared"] === false && coil["window_V"] === nothing
+    @test occursin("no limit is declared", f.message)
+    # The worst point is at the curve's absorbing end, 258 V: Q = -0.6 s.
+    @test coil["witness_V"] == 258.0
+    @test coil["excess"] ≈ PG_S - sqrt(PG_S^2 - (0.6PG_S)^2) rtol=RTOL_IDENTITY
     # Indeterminate is not reported: a current limit, but the curve monitors
     # phase to ground, not the coil voltage.
     net = pg_net(p=(PG_S, PG_S)); net["ibr"]["pv"]["i_max"] = [PG_S / 230]
@@ -121,6 +132,16 @@ end
     @test f.detail["equivalent_under_reactive"] === true
     # At p_max = s it is not equivalent: at the rating any Q needs curtailment.
     f = only(codes(integrity(pg_net(priority="ACTIVE")), "E.INT.IBR_PRIORITY_UNSUPPORTED"))
+    @test f.detail["equivalent_under_reactive"] === false
+    # A minimum power factor of 0.9 makes P = 0 unable to carry the curve's
+    # Q, so not every admissible P works: the priorities differ.
+    minpf = pg_net(p=(0.0, 0.5PG_S), priority="ACTIVE")
+    minpf["extras"] = Dict{String,Any}("bmopftools" => Dict{String,Any}("minimum_power_factor" =>
+        Dict{String,Any}("schema" => "bmopftools.minimum_power_factor/v1",
+            "ibr" => Dict{String,Any}("pv" => Dict{String,Any}(
+                "pf_min" => 0.9, "direction" => "generation", "scope" => "per_coil")))))
+    f = only(codes(integrity(minpf), "E.INT.IBR_PRIORITY_UNSUPPORTED"))
+    @test f.detail["priority_neutral_per_coil"] == [false]
     @test f.detail["equivalent_under_reactive"] === false
     # The schema allows only the two values.
     uri = first(k for (k, v) in BMOPFTools._SPEC_VERSIONS if v === :draft)

@@ -1066,7 +1066,11 @@ function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles
     cp isa AbstractDict || return nothing
     _control_priority(cp) === :ACTIVE || return nothing
     neutral = try
-        rules = _ibr_control_rules(inv, profiles, _neutral_labels(net), nothing)
+        # The minimum-power-factor policy changes which active powers carry
+        # the curve, so it enters the comparison as it enters the builder.
+        policies = first(_power_factor_config_check!(net, Finding[]))
+        rules = _ibr_control_rules(inv, profiles, _neutral_labels(net),
+                                   get(policies, String(id), nothing))
         if rules.volt_var === nothing
             nothing
         else
