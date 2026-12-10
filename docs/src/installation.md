@@ -104,7 +104,8 @@ using BMOPFTools, JuMP, Ipopt
 
 If you call a solve function before loading JuMP, the `MethodError` you get
 includes a hint naming the missing extension. MadNLP, Gurobi and an ExaModels path are also
-supported. Gurobi needs a commercial or academic license. The
+supported, and POUNCE works from a source checkout until it is released.
+Gurobi needs a commercial or academic license. The
 [solver guide](solvers.md) covers installing and configuring each one.
 
 ## Run the examples from a clone
