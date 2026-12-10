@@ -21,7 +21,7 @@ If you are new to the package, follow these two pages in order:
 
 1. [Installation & first steps](installation.md) installs Julia and
    BMOPFTools. You need Julia 1.10 or later. Power flow and OPF also need
-   JuMP and a solver such as Ipopt.
+   JuMP and a local NLP solver, such as Ipopt or MadNLP.
 2. [First case: inspect, solve & verify](first_case.md) takes a bundled
    four-bus feeder from inspection to a checked OPF result. It needs no
    external data.

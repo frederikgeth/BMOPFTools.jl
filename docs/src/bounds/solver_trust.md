@@ -1,8 +1,10 @@
 # Trusting the Solver
 
-This page explains how far a status from Ipopt, the local solver BMOPFTools
-uses, can be trusted, and what further evidence each stronger claim needs. It
-is for anyone who validates OPF results or formulations. It assumes you have
+This page explains how far a status from a local NLP solver can be trusted,
+and what further evidence each stronger claim needs. It uses Ipopt, the
+reference solver, for concreteness. POUNCE follows Ipopt's algorithm and
+statuses, and MadNLP reports the same statuses with the same meaning. It is
+for anyone who validates OPF results or formulations. It assumes you have
 worked through the formulation traps of
 [Bounds, Branches, and Feasibility](index.md) and cleared the
 [benchmark-readiness flags](../methodology.md); the traps that remain are

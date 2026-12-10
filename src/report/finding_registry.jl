@@ -50,7 +50,6 @@ function explain_finding(code::AbstractString)::Dict{String,Any}
         "knowledge_ids" => copy(entry.knowledge_ids),
         "documentation" => Dict{String,Any}(
             "path" => _FINDING_REGISTRY_SOURCE_PATH,
-            "sha256" => _FINDING_REGISTRY_SOURCE_SHA256,
         ),
         "registry" => Dict{String,Any}(
             "id" => _FINDING_REGISTRY_ID,
