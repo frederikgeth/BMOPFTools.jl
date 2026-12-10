@@ -196,7 +196,8 @@ nothing # hide
 You solve it under each encoding Ipopt accepts and measure, for every unit, how
 far its reactive power is from the piecewise-linear volt-var law at its solved
 voltage. (Swish emits the `logistic` function, which Ipopt does not provide;
-it is for solvers such as Gurobi.)
+it is for solvers such as Gurobi, and the engine refuses it on Ipopt with an
+`ArgumentError` when the model is built.)
 
 ```@example droopenc
 vpn(r, b) = abs(complex(r["bus"][b]["a"]["vr"] - r["bus"][b]["n"]["vr"],
