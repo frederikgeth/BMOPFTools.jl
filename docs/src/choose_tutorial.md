@@ -50,7 +50,7 @@ To look up a Finding you do not recognize, see
 | Choose or compare objectives such as losses, unbalance or cost | [Objectives tutorial](tutorial_objectives.md) | [Choosing an objective](objectives.md) |
 | Pick a solver and its settings | [Solver guide](solvers.md) | [Scaling, initialization & diagnostics](numerical_workflows.md) |
 | Study a device: STATCOM, MVDC link, tap changer or PV volt-var control | [D-STATCOM study](tutorial_statcom.md) | [MVDC](tutorial_mvdc.md), [Tap optimization](tutorial_tap.md), [Volt-var / volt-watt](tutorial_vvwo.md) |
-| Choose how inverter droop curves enter the OPF | [One curve, four encodings](tutorial_droop_encodings.md) | [Droop curve encodings](relu_softplus_encoding.md) |
+| Choose how inverter droop curves enter the OPF: smooth, relaxed or exact | [One curve, four encodings](tutorial_droop_encodings.md) | [Droop curve encodings](relu_softplus_encoding.md) |
 | Compute marginal prices at network ports | [Marginal prices at electrical ports](dlmp_explained.md) | [Marginal prices reference](marginal_prices.md) |
 
 ### Verify and diagnose a result
