@@ -71,8 +71,11 @@ For code or analysis changes:
   generated outputs.
 - Avoid coverage regressions. CI uploads coverage to Codecov for each run.
   Coverage is reported for information and is not a merge gate.
-- Keep each pull request to one purpose, and add a `CHANGELOG.md` entry for
-  user-visible changes.
+- Keep each pull request to one purpose. For user-visible changes, add a
+  changelog fragment `changelog.d/<topic>.md` (one or more `- ` bullets)
+  instead of editing `CHANGELOG.md`; fragments are folded in at release with
+  `python3 scripts/assemble_changelog.py --write`. See
+  [Parallel pull requests and generated files](docs/src/dev/contributing.md#contributing-parallel-prs).
 - Take expected values for numerical tests from evidence independent of the
   code under test: an OpenDSS cross-check, a closed-form case, a published
   value, or a conservation law. Do not paste the implementation's own output
