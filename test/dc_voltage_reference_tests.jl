@@ -514,18 +514,22 @@ end
         # No earth connection. A V converter holds 120 V across A.p-A.m; ideal
         # conductors carry it to a 1200 W load at C, so 1200 W / 120 V = 10 A
         # flows out on p and back on m. ln1 lists p first, ln2 lists m first:
-        # their p_max bounds |V_A.p * 10 A| <= 600 W and |V_B.m * 10 A| <= 600
-        # W, with V_B.m = V_A.m, leave only V_A.p = +60 V and V_A.m = -60 V.
+        # their p_max bounds |V_A.p * 10 A| <= 660 W and |V_B.m * 10 A| <= 660
+        # W, with V_B.m = V_A.m, hold V_A.p in [54, 66] V and V_A.m in
+        # [-66, -54] V. The window must have an interior: at 600 W it shrinks
+        # to the single point (60, -60), where no Lagrange multipliers exist.
+        # Ipopt then has no optimum to converge to, and whether it stops at
+        # LOCALLY_SOLVED depends on the starting point.
         net = _dcr_net()
         for b in ("A", "B", "C")
             net["dc_bus"][b] = merge(_dcr_monopole(), Dict{String,Any}("v_dc_nom" => [60.0, -60.0]))
         end
         net["dc_branch"]["ln1"] = Dict{String,Any}("dc_bus_from" => "A", "dc_bus_to" => "B",
             "terminal_map_from" => ["p", "m"], "terminal_map_to" => ["p", "m"],
-            "r" => [0.0, 0.0], "p_max" => 600.0)
+            "r" => [0.0, 0.0], "p_max" => 660.0)
         net["dc_branch"]["ln2"] = Dict{String,Any}("dc_bus_from" => "B", "dc_bus_to" => "C",
             "terminal_map_from" => ["m", "p"], "terminal_map_to" => ["m", "p"],
-            "r" => [0.0, 0.0], "p_max" => 600.0)
+            "r" => [0.0, 0.0], "p_max" => 660.0)
         net["dc_load"]["ld"] = Dict{String,Any}("dc_bus" => "C", "terminal_map" => ["p", "m"],
             "p" => 1200.0)
         net["ibr"]["c1"] = _dcr_converter(1, "A", ["p", "m"]; dc_control="V", dc_v_set=120.0)
@@ -537,8 +541,10 @@ end
         @test r["termination_status"] in _DCR_SOLVED
         # Ipopt's default tol (1e-8 on scaled residuals) bounds the agreement.
         atol_v = 1e-3
-        @test r["dc_bus"]["A"]["p"]["v_dc"] ≈ 60.0 atol=atol_v
-        @test r["dc_bus"]["A"]["m"]["v_dc"] ≈ -60.0 atol=atol_v
+        vp, vm = r["dc_bus"]["A"]["p"]["v_dc"], r["dc_bus"]["A"]["m"]["v_dc"]
+        @test vp - vm ≈ 120.0 atol=atol_v
+        @test 54.0 - atol_v <= vp <= 66.0 + atol_v
+        @test -66.0 - atol_v <= vm <= -54.0 + atol_v
         # Without the limits nothing relates the group to earth: floating.
         # An infinite limit is not stamped (the builder's _magnitude_limit
         # treats +Inf as no cap), so it gives the same Finding as an omitted one.
