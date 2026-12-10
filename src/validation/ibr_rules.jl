@@ -553,12 +553,15 @@ function _volt_var_capability_status(xs::AbstractVector{<:Real}, qs::AbstractVec
     if current && !current_applies
         return indeterminate(:current_limit_other_quantity)
     end
-    lo, hi = window === nothing ? (xs[1], xs[end]) : Float64.(window)
+    vxs, vps = vw === nothing ? (Float64[], Float64[]) : (Float64.(vw[1]), Float64.(vw[2]))
+    # Without a window every voltage is possible. Both curves are flat outside
+    # the span of their breakpoints, so that span covers every case.
+    knots = vcat(xs, vxs)
+    lo, hi = window === nothing ? (minimum(knots), maximum(knots)) : Float64.(window)
     if current
         window === nothing && return indeterminate(:no_window)
         lo > 0 || return indeterminate(:no_lower_voltage_bound)
     end
-    vxs, vps = vw === nothing ? (Float64[], Float64[]) : (Float64.(vw[1]), Float64.(vw[2]))
     # tanφ of the minimum power factor: |Q| ≤ t·P. Unity gives t = 0.
     t = min_pf === nothing ? Inf :
         sqrt((1 - Float64(min_pf)) * (1 + Float64(min_pf))) / Float64(min_pf)
