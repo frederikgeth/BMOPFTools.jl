@@ -522,13 +522,17 @@ function _check_volt_var_capability(net, findings, n_checks)
             st.status === :implied_voltage_limit || continue
             push!(coils, Dict{String,Any}("coil" => k, "limit" => String(st.limit),
                 "witness_V" => st.witness, "excess" => st.excess, "excess_unit" => st.unit,
-                "window_V" => w === nothing ? nothing : collect(w)))
+                "window_V" => w === nothing ? nothing : collect(w),
+                "window_declared" => w !== nothing))
         end
         isempty(coils) && continue
         worst = coils[argmax([c["excess"] for c in coils])]
         push!(findings, Finding(WARNING, "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY", :domain_rules,
             :ibr, inv_id,
-            "IBR '$inv_id': at $(round(worst["witness_V"]; digits=2)) V its Volt-var curve " *
+            "IBR '$inv_id': at $(round(worst["witness_V"]; digits=2)) V" *
+            (worst["window_declared"] ? "" :
+                " (no limit is declared for the voltage it monitors, so every voltage was assessed)") *
+            " its Volt-var curve " *
             "asks for reactive power that its $(worst["limit"]) limit leaves no active " *
             "power for (short by $(round(worst["excess"]; sigdigits=4)) " *
             "$(worst["excess_unit"])). The OPF keeps reactive power on the curve, so it " *
