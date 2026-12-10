@@ -135,7 +135,14 @@ bin/bmopf verify-solution \
 Julia callers use `execute_solution_verification(net, result; t_index=1)`.
 The result keeps the solver metadata in `result_meta`, severity counts in
 `summary`, the solution and optimization summaries in `results`, and complete
-Finding records in `findings`. Solver termination, operation status and
+Finding records in `findings`. Read `results.verdict` first: it gives the
+status of the assessed feasibility checks with the codes that fail it, the
+tier of optimality evidence, whether the result is bound to the case, the
+coverage and the tolerances in force
+([Verification report fields](@ref results-verification)). The response is
+bounded like an analysis response (`max_list_items`, default 100, CLI
+`--max-list-items`); the Finding list and `results.verdict` are never
+shortened. Solver termination, operation status and
 Finding severity stay separate. In this example, `result_meta.termination_status`
 is `LOCALLY_SOLVED` and the operation status is `completed`, while the
 Findings include the ERROR `E.SOL.VOLT_VIOLATION`.
@@ -342,7 +349,7 @@ The server also exposes `bmopf://execution/manifest` and
 |---|---|---|
 | `bmopf_parse` | `path` | |
 | `bmopf_analyze` | `path` | `time_index`, `spatial_enabled`, `terminal_usage_ledger`, `max_list_items` |
-| `bmopf_verify_solution` | `case_path`, `result_path` | `time_index` |
+| `bmopf_verify_solution` | `case_path`, `result_path` | `time_index`, `max_list_items` |
 | `bmopf_explain_finding` | `code` | |
 | `bmopf_check_parallel_member_limits` | `source_path`, `target_path`, `member_ids`, `aggregate_id` | `atol`, `rtol` |
 | `bmopf_check_neutral_ground_reference` | `source_path`, `target_path`, `bus_mapping` (object, source bus to target bus) | `atol`, `rtol` |

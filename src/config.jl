@@ -79,6 +79,36 @@ const _DEFAULT_CONFIG = load_config()
 # stays decoupled from the file layout.
 _domain_thresholds(cfg=_DEFAULT_CONFIG) = cfg["domain_rules"]
 _thermal_cfg(cfg=_DEFAULT_CONFIG)       = cfg["thermal"]
+
+# Acceptance tolerances of the solution checks. A caller's partial dict is
+# completed from the defaults, so every key is always present; a value that
+# is not a finite non-negative number is rejected.
+function _solution_tolerances(cfg::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Float64}
+    defaults = _DEFAULT_CONFIG["solution"]
+    user = get(cfg, "solution", defaults)
+    user isa AbstractDict || throw(ArgumentError("config[\"solution\"] must be a table"))
+    out = Dict{String,Float64}()
+    for (k, d) in defaults
+        d isa Bool && continue      # switches are read by `_solution_switch`
+        v = get(user, k, d)
+        v isa Real && !(v isa Bool) && isfinite(v) && v >= 0 || throw(ArgumentError(
+            "config[\"solution\"][\"$k\"] must be a finite non-negative number"))
+        out[k] = Float64(v)
+    end
+    unknown = sort!([string(k) for k in keys(user) if !haskey(defaults, k)])
+    isempty(unknown) || throw(ArgumentError(
+        "unknown key(s) in config[\"solution\"]: " * join(unknown, ", ")))
+    return out
+end
+
+# A Boolean switch of the `[solution]` section, with the packaged default.
+function _solution_switch(cfg::AbstractDict, key::String)::Bool
+    default = _DEFAULT_CONFIG["solution"][key]
+    section = get(cfg, "solution", nothing)
+    value = section isa AbstractDict ? get(section, key, default) : default
+    value isa Bool || throw(ArgumentError("config[\"solution\"][\"$key\"] must be true or false"))
+    return value
+end
 # Guarded so a user TOML predating the section still resolves to packaged defaults.
 _feeder_length_cfg(cfg=_DEFAULT_CONFIG) =
     get(get(cfg, "operational", Dict{String,Any}()), "feeder_length", Dict{String,Any}())

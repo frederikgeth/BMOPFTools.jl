@@ -6,9 +6,16 @@ function line_limit_witness()
         "data", "scientific_review", "receiving-limit-result.json"), String), Dict{String,Any})
     data["network"], data["result"]
 end
+# The hand-written results in this file exercise one check at a time and are
+# not circuit solutions, so the recomputed circuit equations are switched off.
+const LINE_LIMIT_SYNTHETIC_RESULT = let cfg = load_config()
+    cfg["solution"]["equation_residuals"] = false
+    cfg
+end
+
 function line_limit_profile(net, result)
     findings = Finding[]
-    summary = BMOPFTools.solution_check(net, result, findings)
+    summary = BMOPFTools.solution_check(net, result, findings; config=LINE_LIMIT_SYNTHETIC_RESULT)
     summary, findings
 end
 

@@ -4,6 +4,41 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `profile_solution` recomputes the circuit equations of a result from its
+  case: Kirchhoff's current law at every bus terminal (through the nodal
+  admittance matrix), the end currents of every line, and each device's power
+  from its voltage and current (`E.SOL.KCL_RESIDUAL`,
+  `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL`), and the
+  default generation-cost objective (`E.SOL.OBJECTIVE_MISMATCH`). A result
+  whose reported currents or voltages do not satisfy the case's equations now
+  fails; before, only bounds, load powers and the aggregate balance were
+  checked. Hand-written results that are not circuit solutions can switch the
+  equation checks off with `config["solution"]["equation_residuals"] = false`.
+- The report opens with a verdict, `report.results[:verdict]`: the status of
+  the assessed feasibility checks with the codes that fail it, the largest
+  residuals against their tolerances, the objective check, the tier of
+  optimality evidence, the case binding, the coverage and the tolerances. The
+  Markdown report and the `verify_solution` response carry it; the response
+  schema types it. Decide on the verdict, not on `isempty(errors(report))`:
+  the residual warnings fail it.
+- The acceptance tolerances of the solution checks are configurable in a new
+  `[solution]` section of the threshold configuration
+  (`profile_solution(net, result; config)`), and are echoed in the verdict.
+  The defaults are the former hard-coded values.
+- Results carry `result["provenance"]`: the result layout version, a
+  fingerprint of the solved case (`BMOPFTools.case_sha256`), the solver and its
+  options, and which objective the value belongs to. `profile_solution` raises
+  `W.SOL.CASE_MISMATCH` for a result profiled against another case.
+- `solve_opf(...; global_bound=true)` stores the experimental global lower
+  bound with the result, and the verdict reports it as optimality evidence
+  (`I.SOL.GLOBAL_BOUND`) with the gap and whether it is closed. Off by default.
+- `opt_profile` gains multiplier screens over the scalar inequality rows: the
+  sum of the products of multiplier and slack, absolute and relative to the
+  objective, and the number of duals with the wrong sign
+  (`I.SOL.MULTIPLIER_COMPLEMENTARITY`, `W.SOL.MULTIPLIER_SIGN`).
+- `verify_solution` responses are bounded by `max_list_items` (default 100)
+  like analysis responses, in the Julia, CLI and MCP adapters.
+
 - Weak-activity screen: a binding limit at zero on a row whose terms all
   vanish (such as `p_min = 0` on a voltage source that carries no current) is
   no longer called weakly active when its multiplier is large. The multiplier

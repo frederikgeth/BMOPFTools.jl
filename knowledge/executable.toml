@@ -373,6 +373,8 @@ fixture_ids = ["claimed-feasible-invalid-solution-001"]
 source_paths = [
   "src/knowledge/contracts.jl",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "src/report/render_solution_markdown.jl",
   "test/scientific_review_tests.jl",
   "test/solution_candidate_tests.jl",
@@ -1066,6 +1068,8 @@ source_paths = [
   "test/ybus_linearized_tests.jl",
   "test/data/pf_comparison/pf_exp_1ph.dss",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "test/line_solution_verification_tests.jl",
   "test/data/scientific_review/receiving-limit-result.json",
   "test/data/scientific_review/zero-rated-device-result.json",

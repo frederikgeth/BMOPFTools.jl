@@ -203,6 +203,15 @@ function _optimization_profile(model::JuMP.Model;
     n_weak = 0
     n_unassessed = 0
     n_missing_duals = 0
+    # Multiplier screens over EVERY inequality row, binding or not: the sum of
+    # |dual · slack| (what the multipliers leave between the objective and the
+    # Lagrangian at this point, in objective units) and the duals whose sign
+    # contradicts their row (JuMP: a `≤` row has a nonpositive dual, a `≥` row
+    # a nonnegative one, in either objective sense).
+    comp_sum = 0.0
+    comp_max = 0.0
+    n_wrong_sign = 0
+    n_screened = 0
     try
         backend = JuMP.backend(model)
         for (F, S) in JuMP.list_of_constraint_types(model)
@@ -230,6 +239,21 @@ function _optimization_profile(model::JuMP.Model;
                     n_unassessed += 1
                     continue
                 end
+                if hd && batch !== nothing && batch.duals !== nothing
+                    ds = batch.duals[r]
+                    if ds isa Real && isfinite(ds)
+                        n_screened += 1
+                        product = abs(ds * sl)
+                        comp_sum += product
+                        comp_max = max(comp_max, product)
+                        set_r = batch.sets[r]
+                        wrong = (set_r isa MOI.LessThan && ds > 0) ||
+                                (set_r isa MOI.GreaterThan && ds < 0)
+                        wrong && abs(ds) * (1.0 + abs(v)) >
+                            tol_active * max(objective_scale, _VANISHING_OBJECTIVE) &&
+                            (n_wrong_sign += 1)
+                    end
+                end
                 # binding ⟺ slack within tol of the bound (relative to the
                 # constraint's own magnitude, so it scales across units)
                 binding = abs(sl) <= tol_primal * (1.0 + abs(v))
@@ -254,6 +278,14 @@ function _optimization_profile(model::JuMP.Model;
         prof["n_active"] = n_active
         prof["n_unassessed_inequalities"] = n_unassessed
         prof["n_missing_active_duals"] = n_missing_duals
+        if hd && n_screened > 0
+            relative(x) = objective_scale > _VANISHING_OBJECTIVE ? x / objective_scale : nothing
+            prof["n_multiplier_rows_screened"] = n_screened
+            prof["complementarity_gap"] = comp_sum
+            prof["complementarity_gap_relative"] = relative(comp_sum)
+            prof["max_row_complementarity_relative"] = relative(comp_max)
+            prof["n_dual_sign_violations"] = n_wrong_sign
+        end
         if hd
             prof["n_weakly_active"] = n_weak
             prof["strict_complementarity"] =

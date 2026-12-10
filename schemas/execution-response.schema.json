@@ -155,8 +155,80 @@
             "info": {"type": "integer", "minimum": 0}
           }
         },
-        "results": {"type": "object"},
-        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+        "results": {
+          "type": "object",
+          "required": ["verdict"],
+          "properties": {
+            "verdict": {"$ref": "#/$defs/solutionVerdict"},
+            "solution": {"type": "object"},
+            "optimization": {"type": "object"},
+            "transformer_loading": {"type": "object"},
+            "voltage_zones": {"type": "object"}
+          }
+        },
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "truncations": {"$ref": "#/$defs/analysisResult/properties/truncations"}
+      }
+    },
+    "solutionVerdict": {
+      "type": "object",
+      "required": ["status", "summary", "solver_claim", "feasibility", "objective", "optimality", "case_binding", "coverage", "tolerances"],
+      "properties": {
+        "status": {"enum": ["checks_passed", "failed", "indeterminate"]},
+        "summary": {"type": "string", "minLength": 1},
+        "solver_claim": {
+          "type": "object",
+          "required": ["termination_status", "primal_status", "claimed_feasible"]
+        },
+        "feasibility": {
+          "type": "object",
+          "required": ["status", "failing_codes", "n_failing_findings", "worst"],
+          "properties": {
+            "status": {"enum": ["checks_passed", "failed", "indeterminate"]},
+            "failing_codes": {"type": "array", "items": {"type": "string", "pattern": "^[EWI]\\.[A-Z0-9_]+(?:\\.[A-Z0-9_]+)+$"}},
+            "n_failing_findings": {"type": "integer", "minimum": 0},
+            "worst": {"type": "object"}
+          }
+        },
+        "objective": {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["passed", "failed", "not_assessed"]},
+            "reported": {"type": ["number", "null"]},
+            "recomputed": {"type": ["number", "null"]}
+          }
+        },
+        "optimality": {
+          "type": "object",
+          "required": ["tier", "multipliers", "global_bound"],
+          "properties": {
+            "tier": {"enum": ["none", "local_screens", "gap_estimate", "verified_bound"]},
+            "multipliers": {"type": "object"},
+            "global_bound": {"type": ["object", "null"]}
+          }
+        },
+        "case_binding": {
+          "type": "object",
+          "required": ["status", "recorded_case_sha256", "case_sha256", "hash_method"],
+          "properties": {
+            "status": {"enum": ["matched", "mismatch", "unbound"]},
+            "recorded_case_sha256": {"type": ["string", "null"]},
+            "case_sha256": {"type": ["string", "null"]},
+            "hash_method": {"type": "string", "minLength": 1}
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["assessed", "partial", "unassessed"],
+          "properties": {
+            "assessed": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "partial": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "unassessed": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "tolerances": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
       }
     },
     "findingExplanation": {

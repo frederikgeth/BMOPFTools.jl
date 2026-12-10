@@ -25,6 +25,7 @@ function render_solution_markdown(report::SolutionReport, io::IO; verbose::Bool=
     println(io)
     println(io, "---\n")
 
+    _sol_md_verdict(report, io)
     _sol_md_summary(report, io)
     _sol_md_voltage_zones(report, io; verbose)
     _sol_md_voltage(report, io)
@@ -34,6 +35,57 @@ function render_solution_markdown(report::SolutionReport, io::IO; verbose::Bool=
     _sol_md_residuals(report, io)
     _sol_md_optimization(report, io)
     _sol_md_findings(report, io; verbose)
+end
+
+# ── Verdict ───────────────────────────────────────────────────────────────────
+
+# The first section: what was established, by which evidence, at which
+# tolerances, and what was not assessed.
+function _sol_md_verdict(r::SolutionReport, io::IO)
+    v = get(r.results, :verdict, nothing)
+    v isa Dict || return
+    sig(x) = x isa Real ? string(round(x; sigdigits=3)) : "n/a"
+    println(io, "## Verdict\n")
+    println(io, v["summary"], "\n")
+    println(io, "| Question | Answer | Evidence |")
+    println(io, "|----------|--------|----------|")
+    claim = v["solver_claim"]
+    println(io, "| Solver's claim | `", claim["termination_status"], "` | primal status `",
+            something(claim["primal_status"], "not reported"), "` |")
+    f = v["feasibility"]; w = f["worst"]
+    println(io, "| Feasibility (assessed checks) | ", f["status"], " | ",
+            isempty(f["failing_codes"]) ? "no failing check" :
+                join(("`$c`" for c in f["failing_codes"]), ", "), " |")
+    println(io, "| Kirchhoff's current law | ", w["kcl_status"], " | worst residual ",
+            sig(w["kcl_residual_A"]), " A, ", sig(w["kcl_tolerance_ratio"]), " × tolerance |")
+    println(io, "| Line end currents | ", w["line_current_status"], " | worst ",
+            sig(w["line_current_tolerance_ratio"]), " × tolerance |")
+    println(io, "| Device power against V·conj(I) | ", w["device_power_status"], " | worst ",
+            sig(w["device_power_tolerance_ratio"]), " × tolerance |")
+    println(io, "| Power balance | ", w["power_balance_error_W"] === nothing ? "not assessed" :
+            sig(w["power_balance_error_W"]) * " W", " | tolerance ",
+            sig(w["power_balance_tolerance_W"]), " W |")
+    o = v["objective"]
+    println(io, "| Reported objective | ", o["status"], " | ",
+            o["status"] == "not_assessed" ? get(o, "reason", "") :
+                "reported " * sig(o["reported"]) * ", recomputed " * sig(o["recomputed"]), " |")
+    opt = v["optimality"]; gb = opt["global_bound"]
+    println(io, "| Optimality evidence | ", replace(opt["tier"], "_" => " "), " | ",
+            gb === nothing ? "no global lower bound supplied" :
+            gb["lower_bound"] === nothing ? "bound status `$(gb["status"])`" :
+                "lower bound " * sig(gb["lower_bound"]) * " (" * string(gb["rigor"]) *
+                "), gap " * sig(gb["candidate_gap"]) *
+                (gb["gap_closed"] === true ? ", closed" : gb["gap_closed"] === false ? ", open" : ""), " |")
+    b = v["case_binding"]
+    println(io, "| Result bound to this case | ", b["status"], " | ",
+            get(b, "reason", "case fingerprint " * first(something(b["case_sha256"], "n/a"), 12)), " |")
+    cov = v["coverage"]
+    println(io)
+    println(io, "**Assessed:** ", join(cov["assessed"], ", "), "  ")
+    isempty(cov["partial"]) || println(io, "**Partly assessed:** ", join(cov["partial"], ", "), "  ")
+    println(io, "**Not assessed:** ", join(cov["unassessed"], ", "), "\n")
+    println(io, "No entry here is a certificate: the checks are made at the tolerances of ",
+            "`results[:verdict][\"tolerances\"]`, and the candidate is not proved feasible.\n")
 end
 
 # ── 1. Solution summary ───────────────────────────────────────────────────────

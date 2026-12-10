@@ -22,7 +22,7 @@ Usage:
   bmopf parse-case --input CASE.json [--pretty]
 
   bmopf verify-solution --case CASE.json --result RESULT.json \
-    [--time-index INTEGER] [--pretty]
+    [--time-index INTEGER] [--max-list-items INTEGER] [--pretty]
 
   bmopf explain-finding FINDING_CODE [--pretty]
 
@@ -215,6 +215,7 @@ function _cli_parse_solution(args::Vector{String})
     case_path = nothing
     result_path = nothing
     t_index = 1
+    max_list_items = nothing
     pretty = false
     index = 2
     while index <= length(args)
@@ -232,6 +233,12 @@ function _cli_parse_solution(args::Vector{String})
         elseif flag == "--result"
             result_path === nothing || throw(ArgumentError("--result may be supplied only once"))
             result_path = value
+        elseif flag == "--max-list-items"
+            max_list_items === nothing || throw(ArgumentError("--max-list-items may be supplied only once"))
+            parsed_limit = tryparse(Int, value)
+            parsed_limit !== nothing && parsed_limit >= 0 || throw(ArgumentError(
+                "--max-list-items must be an integer of at least 0"))
+            max_list_items = parsed_limit
         elseif flag == "--time-index"
             parsed_index = tryparse(Int, value)
             parsed_index !== nothing && parsed_index >= 1 || throw(ArgumentError(
@@ -249,6 +256,7 @@ function _cli_parse_solution(args::Vector{String})
         case_path=String(case_path),
         result_path=String(result_path),
         t_index=t_index,
+        max_list_items=something(max_list_items, BMOPFTools._DEFAULT_MAX_LIST_ITEMS),
         pretty=pretty,
     )
 end
@@ -387,6 +395,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 parse_bmopf(parsed.case_path),
                 read_result(parsed.result_path);
                 t_index=parsed.t_index,
+                max_list_items=parsed.max_list_items,
                 inputs=inputs,
             )
         else

@@ -126,6 +126,7 @@ profile_solution
 render_solution
 solution_check
 BMOPFTools.voltage_zone_summary
+BMOPFTools.case_sha256
 ```
 
 ## Spatial cleanup review

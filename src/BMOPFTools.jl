@@ -937,6 +937,7 @@ include("io/nwinding.jl")
 include("io/capacitor.jl")
 include("io/transformer_leakage.jl")
 include("io/to_ybus.jl")
+include("io/case_fingerprint.jl")
 include("io/ybus.jl")
 include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
@@ -993,6 +994,8 @@ include("validation/voltage_reference.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/solution.jl")
+include("validation/solution_residuals.jl")
+include("validation/solution_evidence.jl")
 include("analysis/transformer_loading.jl")
 
 include("knowledge/contracts.jl")
@@ -1129,12 +1132,26 @@ function render(report::SummaryReport, path::AbstractString; verbose::Bool=true,
 end
 
 """
-    profile_solution(net, result; t_index::Int=1) -> SolutionReport
+    profile_solution(net, result; t_index::Int=1, config=BMOPFTools._DEFAULT_CONFIG) -> SolutionReport
 
 Profile an OPF result dict against the BMOPF network that produced it.
 Checks bound satisfaction (voltage, thermal, generator dispatch), constraint
-residuals, power balance, and produces informational summaries (loss fraction,
-neutral shift).
+residuals and power balance; recomputes Kirchhoff's current law at every bus
+terminal, the end currents of every line, each device's power from its voltage
+and current, and the default generation-cost objective; and produces
+informational summaries (loss fraction, neutral shift).
+
+Read `report.results[:verdict]` first. It states the assessed feasibility
+(`status`: `checks_passed`, `failed` or `indeterminate`) with the Finding
+codes that fail it, the tier of optimality evidence the result carries,
+whether the result is bound to this case, what was and was not assessed, and
+the tolerances in force. Some failed residual checks keep a WARNING severity,
+so decide on the verdict, not on `isempty(errors(report))`. The tolerances
+come from the `[solution]` section of `config`
+(see [Tune profiler thresholds](@ref howto-thresholds)).
+
+No field certifies feasibility or optimality: the checks hold at the stated
+tolerances, and the optimality evidence is supplied by the solve.
 
 `results[:transformer_loading]` reports supplied per-coil apparent powers/caps
 and per-constrained-side aggregates, reusing the thermal Findings. It preserves
@@ -1149,14 +1166,18 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 [`render_solution`](@ref).
 """
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
-                           t_index::Int=1)
+                           t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
     working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings)
+    results[:solution] = solution_check(working, result, findings; config)
     results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
-    results[:voltage_zones] = voltage_zone_summary(working, result)
+    results[:voltage_zones] = voltage_zone_summary(working, result; config)
     results[:optimization] = _optimization_summary(result)
+    binding = _check_result_binding(net, result, t_index, findings)
+    optimality = _optimality_evidence(result, results[:optimization], findings; tolerances)
+    results[:verdict] = _solution_verdict(results[:solution], optimality, binding)
     meta = Dict{String,Any}(
         "termination_status" => get(result, "termination_status", "UNKNOWN"),
         "objective"          => get(result, "objective",          NaN),
@@ -1493,7 +1514,8 @@ export opf_piecewise_linear_expression
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
               verbose::Bool=false, solver_options=(),
               model_hook!=nothing, solution_hook!=nothing,
-              marginal_prices=false, duals=false) -> Dict{String,Any}
+              marginal_prices=false, duals=false,
+              global_bound=false) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded

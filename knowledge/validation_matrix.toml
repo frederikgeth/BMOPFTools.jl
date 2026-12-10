@@ -1603,6 +1603,59 @@ empirical = "Import and export translate a model between formats; there is no me
 # ---------------------------------------------------------------------------
 
 [[row]]
+id = "solution_check"
+component = "Solution checker: recomputed circuit equations and objective"
+
+[[row.evidence]]
+kind = "closed_form"
+note = "A result written by hand from the closed form of a two-bus feeder, with no solve. A voltage error δ at the load must appear as the residual δ/R of the nodal current balance and of the line end currents; a line current error and a load power error must appear as themselves; the generation cost is c·V_s·I/1000."
+
+[[row.evidence.check]]
+test = "test/solution_residual_tests.jl"
+testsets = [
+  "closed-form point passes every assessed check",
+  "a voltage error δ gives the residual δ/R",
+  "the tolerance boundary",
+  "a line current error Δ gives the residual Δ",
+  "device power against V·conj(I)",
+  "reported objective",
+]
+observable = "largest residual of the nodal current balance, the line end currents and the device power of a hand-written result, and the recomputed generation cost, against the injected error and the closed form"
+unit = "A, VA, currency/h"
+threshold = "1e-8 relative for the residuals (rounding of a difference of two 2 kA terms); 1e-12 relative for the objective"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+open_question = "Transformers enter the nodal balance through their primitive admittance, which this two-bus case does not contain. On solved fixtures with transformers the balance closes to rounding, which is a comparison of two routes through the same primitives, not closed-form evidence."
+
+[[row.evidence]]
+kind = "equation"
+note = "Results of the engine, checked by a route that does not use the optimization model: the nodal admittance matrix assembled from the case, at the reported voltages, against the reported device currents."
+
+[[row.evidence.check]]
+test = "test/solution_evidence_opf_tests.jl"
+testsets = ["a solved case passes the recomputed checks"]
+observable = "nodal current balance, line end currents and device power of a solved feeder, in SI and per unit; and the same result against a case with doubled line resistance"
+unit = "A, VA"
+threshold = "the default tolerances of the checker: 1e-6 of the currents meeting at a node plus 1e-6 A"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+shared = "The checker and the engine read the same case and the same line and transformer primitives, so an error in a primitive would reach both."
+
+[[row.evidence.check]]
+test = "test/independence_tests.jl"
+testsets = ["Solution checker: which injected faults it detects (#553)"]
+observable = "which Finding codes each of nine single faults injected into a solved three-phase result raises"
+unit = "Finding codes"
+threshold = "exact set of codes per fault"
+origin = "derived"
+claim = "distinguishes"
+execution = "ci"
+
+# ---------------------------------------------------------------------------
+
+[[row]]
 id = "scaling"
 component = "Per-unit scaling and unit bases"
 

@@ -20,9 +20,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
 # internal phasor consistency. The checker also reconstructs some relations
 # from the solved voltages (voltage-dependent load laws, shunt power, the
 # volt-watt cap, DC branch Ohm's law) that this feeder does not exercise. It
-# does not reconstruct AC branch currents, device power S = V·conj(I), or
-# nodal current balance, so five of the faults pass undetected. Issue #566
-# proposes those reconstructions; when it lands, these expectations change.
+# also recomputes the nodal current balance, the line end currents and the
+# device power S = V·conj(I) from the case (issue #566), so the five faults
+# that once passed undetected are now caught, each by the checks that read
+# the edited quantity.
 #
 # Every injection must change the result: an edit whose target field is
 # missing raises instead of passing as "not detected".
@@ -61,19 +62,30 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         end
 
         # Detected.
+        kcl = "E.SOL.KCL_RESIDUAL"; branch = "E.SOL.BRANCH_CURRENT_RESIDUAL"
+        power = "E.SOL.DEVICE_POWER_RESIDUAL"
+        # A missing load leaves its terminals unassessed for the nodal
+        # balance; it is not reported as a failed balance.
         @test inject(r -> delete!(r["load"], "ld")) ==
               Set(["W.SOL.INCOMPLETE_RESULT", "W.SOL.POWER_BALANCE"])
         @test inject(r -> (r["load"]["ld"]["1"]["pd"] += 1000; r["load"]["ld"]["2"]["pd"] -= 1000)) ==
-              Set(["W.SOL.LOAD_RESIDUAL"])
-        @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) == Set(["E.SOL.PHASOR_INCONSISTENT"])
+              Set(["W.SOL.LOAD_RESIDUAL", power])
+        @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) ==
+              Set(["E.SOL.PHASOR_INCONSISTENT", kcl, branch, power])
         @test inject(r -> (r["losses"]["p_loss"] += 500)) == Set(["W.SOL.POWER_BALANCE"])
 
-        # Not detected: the checker takes these quantities on trust (#566).
-        @test isempty(inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cr_to", "ci_to"), -1)))
-        @test isempty(inject(r -> ((b = r["bus"]["b"]); (b["1"], b["2"]) = (b["2"], b["1"]))))
-        @test isempty(inject(r -> scale!(r["bus"]["b"]["1"], ("vr", "vi", "vm"), 1.02)))
-        @test isempty(inject(r -> scale!(r["load"]["ld"]["1"], ("crd", "cid"), 1.1)))
-        @test isempty(inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cm_fr"), 1.1)))
+        # Faults in quantities the checker once took on trust. A line current
+        # is read only by the line check; a voltage by all three; a load
+        # current by the nodal balance and the device power.
+        @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cr_to", "ci_to"), -1)) ==
+              Set([branch])
+        @test inject(r -> ((b = r["bus"]["b"]); (b["1"], b["2"]) = (b["2"], b["1"]))) ==
+              Set([kcl, branch, power])
+        @test inject(r -> scale!(r["bus"]["b"]["1"], ("vr", "vi", "vm"), 1.02)) ==
+              Set([kcl, branch, power])
+        @test inject(r -> scale!(r["load"]["ld"]["1"], ("crd", "cid"), 1.1)) == Set([kcl, power])
+        @test inject(r -> scale!(r["line"]["l"]["1"], ("cr_fr", "ci_fr", "cm_fr"), 1.1)) ==
+              Set([branch])
     end
 end
 

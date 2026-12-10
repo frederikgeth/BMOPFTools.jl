@@ -3,9 +3,9 @@
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
     "path": "docs/src/findings.md",
-    "sha256": "80c18b7e62b453de3df50fa8b7314b972e3818efd28998088118f8feb7b1ee95"
+    "sha256": "8ab2ff7363befef3a64ab4b3662f73efd7e897b5bbe5d2918d87d213b2133e05"
   },
-  "finding_count": 432,
+  "finding_count": 440,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -2928,7 +2928,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Network-wide active power balance error (Σpg − Σpd − Σp_loss) exceeds 1 % of total load — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
+      "meaning": "Network-wide active power balance error (Σpg − Σpd − Σp_loss) exceeds the tolerance `max(power_balance_rtol × total load, power_balance_abs)` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3069,6 +3069,86 @@
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
       "meaning": "Exact droop encoding: one or more hinge pairs have both sides within `biactive_tolerance` (1e-6 in the dimensionless knot scale, 0.24 mV at a 240 V knot) at the returned point: a monitored voltage sits on a curve knot. The multipliers are then not unique, so [`opf_physical_duals`](@ref) and [`opf_marginal_prices`](@ref) are refused (`inapplicable`). Evidence lists the pairs.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.KCL_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Kirchhoff's current law fails at one or more bus terminals. The passive network (lines, shunts, capacitors, transformers) is assembled from the case into a nodal admittance matrix; at the reported voltages, the current it draws from a node differs from the reported device currents injected there (loads, generators, IBRs, voltage sources, earth currents, feasibility slacks) by more than `kcl_abs + kcl_rtol ×` the sum of the magnitudes of the currents meeting at the node. One Finding lists the ten worst terminals. Nodes that cannot be assessed (a transformer with a free tap or an ideal coupling, a missing voltage or device current) are counted in `equation_residuals`, not reported here.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.BRANCH_CURRENT_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A reported line end current (`cr_fr`/`ci_fr`, `cr_to`/`ci_to`) differs from the current recomputed from the case's line impedance and shunt admittance at the reported end voltages by more than `branch_current_abs + branch_current_rtol ×` the sum of the magnitudes of the terms of that row. One Finding lists the ten worst line ends.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.DEVICE_POWER_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs + device_power_rtol × |V| · |I|`. One Finding lists the ten worst coils.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.OBJECTIVE_MISMATCH",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The reported `objective` differs from the generation cost recomputed from the reported coil powers and the case's `cost` vectors (`Σ cost_k · P_k / 1000`) by more than `objective_abs + objective_rtol ×` the larger of the objective and the sum of the magnitudes of its terms. Assessed only when `result[\"provenance\"][\"objective\"]` is `\"generation_cost\"`; a custom objective is not recomputed.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.CASE_MISMATCH",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case built in memory and its `write_bmopf` export have different fingerprints, because the export writes terminal roles out.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.MULTIPLIER_SIGN",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The solve's optimization profile counts one or more scalar inequality rows whose multiplier has the sign that contradicts the row (`n_dual_sign_violations`), above the weak-activity threshold. Such a point is not a Karush-Kuhn-Tucker point of the model with these multipliers. Supplied evidence, computed at solve time.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SOL.MULTIPLIER_COMPLEMENTARITY",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The sum of the products of multiplier and slack over the scalar inequality rows exceeds `complementarity_rtol` (default 1e-4) of the objective. Duals, marginal prices and a global lower bound read from such a solve are accurate to about that fraction; a tighter solver tolerance reduces it. Supplied evidence, computed at solve time.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SOL.GLOBAL_BOUND",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The result carries a usable global lower bound (`solve_opf(...; global_bound=true)`, see [Global lower bounds](@ref global-bounds)): its value, its rigor (`estimate` or `verified`), the gap to the candidate's objective, and whether that gap is within `global_gap_rtol`. Not a certificate of optimality, because the candidate is not proved feasible. The bound's own `GLOBAL` Findings are copied into the report.",
       "contract_id": null,
       "knowledge_ids": []
     },

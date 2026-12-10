@@ -21,6 +21,11 @@ pedagogical “Trust but verify” tutorial: solver termination describes the
 solver's view of the posed problem, while Findings record BMOPFTools' separate
 checks against the supplied case and result.
 
+Read `result.results.verdict` first. Its `status` is `failed` here, its
+`feasibility.failing_codes` name the checks that fail, and its `coverage` and
+`tolerances` say what was assessed and how strictly. The supplied result has
+no `provenance` block, so the verdict reports it as not bound to a case.
+
 The execution envelope still reports `completed`, because verification ran
 successfully. That status must not be read as a clean profile. The recipe does
 not establish global optimality, correctness of the intended model, or complete

@@ -141,15 +141,30 @@ Recomputing by hand builds intuition once. In practice you call
 [`profile_solution`](@ref), which checks the supplied result against bounds,
 source and ground references, load-model powers and the aggregate power
 balance, and returns a report of `Finding`s. It derives bus magnitudes from
-the rectangular voltages and flags redundant fields that disagree. It does not
-independently reconstruct branch equations, terminal KCL, losses or the
-objective, so keep checks like those above when those quantities matter.
+the rectangular voltages and flags redundant fields that disagree. It also
+recomputes three of the checks above from the case: Kirchhoff's current law
+at every bus terminal, the end currents of every line, and each device's
+power from its voltage and current. For the default generation-cost objective
+it recomputes the objective from the reported dispatch. It does not recompute
+reported transformer winding currents or the losses, so keep checks like
+those above when those quantities matter.
 
 ```@example trustverify
 report = profile_solution(feeder(), r)
+verdict = report.results[:verdict]
+@assert verdict["status"] == "checks_passed" # hide
+@assert verdict["feasibility"]["worst"]["kcl_status"] == "passed" # hide
 @assert isempty(errors(report)) && isempty(warnings(report)) # hide
-(errors = length(errors(report)), warnings = length(warnings(report)))
+println(verdict["summary"])
+(status = verdict["status"],
+ kcl = verdict["feasibility"]["worst"]["kcl_status"],
+ not_assessed = verdict["coverage"]["unassessed"])
 ```
+
+Read the verdict first. Its `status` covers the assessed feasibility checks,
+`coverage` lists what was and was not assessed, and `tolerances` gives the
+acceptance tolerances in force
+([Verification report fields](@ref results-verification)).
 
 The underlying [`solution_check`](@ref) returns the raw quantities, among them
 the network-wide power-balance residual (W) and the loss fraction (losses
@@ -229,7 +244,8 @@ not guarantee that:
   [Reading augmentation provenance](tutorial_nameplate.md) covers that gap.
 
 !!! tip "The habit"
-    After every solve, run `profile_solution` and read the findings. Treat the
+    After every solve, run `profile_solution` and read the verdict and the
+    findings. Treat the
     solver status, the profiler report and the independent checks your study
     needs as separate evidence. A clean profiler report covers only its stated
     checks.

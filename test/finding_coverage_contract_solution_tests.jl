@@ -12,9 +12,16 @@ _fccs_codes(findings) = Set(f.code for f in findings)
 _fccs_has(findings, code) = any(f -> f.code == code, findings)
 _fccs_only(findings, code) = only(filter(f -> f.code == code, findings))
 
+# The hand-written results in this file exercise one check at a time and are
+# not circuit solutions, so the recomputed circuit equations are switched off.
+const _FCCS_SYNTHETIC_RESULT = let cfg = load_config()
+    cfg["solution"]["equation_residuals"] = false
+    cfg
+end
+
 function _fccs_profile(net, result)
     findings = Finding[]
-    summary = BMOPFTools.solution_check(net, result, findings)
+    summary = BMOPFTools.solution_check(net, result, findings; config=_FCCS_SYNTHETIC_RESULT)
     findings, summary
 end
 

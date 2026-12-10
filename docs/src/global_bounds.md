@@ -29,6 +29,16 @@ looser but still valid. The tech note
 [Global lower bounds from local-solver multipliers](global_bound_method.md)
 derives this, works an example and reviews the literature.
 
+To keep the bound with the result, pass `global_bound=true` (or `:estimate`,
+`:verified`) to [`solve_opf`](@ref). The result then carries the bound as
+`result["global_bound"]`, and [`profile_solution`](@ref) reports it in its
+verdict as optimality evidence of tier `gap_estimate` or `verified_bound`,
+with the gap and whether it is within `global_gap_rtol`
+([Verification report fields](@ref results-verification)). It is off by
+default: the bound costs about as much as the solve on mid-sized feeders, and
+at a default solver tolerance the multipliers are usually too loosely
+converged for the gap to close (see [Reading the result](#Reading-the-result)).
+
 ## Estimate and verified bound
 
 |  | `method = :estimate` (default) | `method = :verified` |

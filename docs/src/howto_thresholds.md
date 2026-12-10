@@ -89,6 +89,36 @@ follow the `config` passed to `analyze`.
 | `terminal_usage_witness_limit` | 20 | Example rows kept in `terminal_conventions.usage_witnesses` (no Finding) |
 | `terminal_usage_ledger` | `false` | Include the full per-reference `terminal_conventions.usage` ledger in the results (no Finding); it has one row per authored terminal reference and can be hundreds of MB on a large feeder |
 
+### `[solution]`
+
+Acceptance tolerances of [`profile_solution`](@ref) and
+[`solution_check`](@ref), which take the same `config` keyword. They are
+screens on a supplied result, not solver tolerances. The values in force are
+returned in `report.results[:verdict]["tolerances"]`.
+
+| Key | Default | Check |
+|---|---|---|
+| `bound_violation_rtol`, `bound_violation_abs` | 2e-3, 1e-6 | A value past a bound by less than this fraction of the bound (or the absolute floor, in the bound's unit) sits on the bound; beyond it, `E.SOL.VOLT_VIOLATION`, `E.SOL.THERMAL_VIOLATION` and the other bound errors |
+| `power_bound_abs` | 1 W | Absolute slack on active and reactive power bounds (`E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`) |
+| `apparent_power_rtol`, `apparent_power_abs` | 1e-6, 1e-6 VA | Apparent-power circles of generators and IBRs |
+| `active_fraction` | 0.01 | A value within this fraction of a bound is reported as active (`W.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes) |
+| `power_balance_rtol`, `power_balance_abs` | 0.01, 1 W | `W.SOL.POWER_BALANCE` above this fraction of total load |
+| `load_residual_abs` | 1 W | `W.SOL.LOAD_RESIDUAL`, `W.SOL.LOAD_MODEL_RESIDUAL`; also the absolute floor of the device-power check |
+| `pf_residual_rtol` | 1e-3 | `W.SOL.IBR_PF_DEVIATION` |
+| `equation_residuals` | `true` | `false` skips the three recomputed circuit-equation checks below and reports them as not assessed |
+| `kcl_rtol`, `kcl_abs` | 1e-6, 1e-6 A | `E.SOL.KCL_RESIDUAL`: residual above `kcl_abs + kcl_rtol ×` the sum of the magnitudes of the currents meeting at the node |
+| `branch_current_rtol`, `branch_current_abs` | 1e-6, 1e-6 A | `E.SOL.BRANCH_CURRENT_RESIDUAL`, with the same normalization per line end |
+| `device_power_rtol` | 1e-6 | `E.SOL.DEVICE_POWER_RESIDUAL`: above `load_residual_abs + device_power_rtol × |V|·|I|` |
+| `objective_rtol`, `objective_abs` | 1e-6, 1e-9 | `E.SOL.OBJECTIVE_MISMATCH` |
+| `complementarity_rtol` | 1e-4 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` above this fraction of the objective |
+| `global_gap_rtol` | 1e-4 | A supplied global lower bound within this fraction of the objective closes the gap (`I.SOL.GLOBAL_BOUND`) |
+
+The current tolerances are relative to the currents that meet at a node, not
+to the net current, which is zero at a junction. On a stiff branch a small
+voltage error is a large current error: with the default `kcl_rtol`, a 0.5 Ω
+line at 1 kV accepts a voltage error of about 2 mV. A negative, non-finite or
+unknown key is rejected.
+
 ### `[operational.feeder_length.<band>]`
 
 One table per voltage band (`LV` below 1 kV, `MV` 1–35 kV, `HV` 35–100 kV,

@@ -290,12 +290,19 @@ end
 
 # ── T10: clean solution — no errors or warnings ────────────────────────────────
 
+# The hand-written results in this file exercise one check at a time and are
+# not circuit solutions, so the recomputed circuit equations are switched off.
+const SOL_SYNTHETIC_RESULT = let cfg = load_config()
+    cfg["solution"]["equation_residuals"] = false
+    cfg
+end
+
 @testset "SOL — clean solution" begin
     net    = _base_net()
     result = _base_result()
 
     findings = Finding[]
-    out = solution_check(net, result, findings)
+    out = solution_check(net, result, findings; config=SOL_SYNTHETIC_RESULT)
 
     @test isempty(errors(findings))
     @test isempty(warnings(findings))
@@ -313,7 +320,7 @@ end
     net    = _base_net()
     result = _base_result()
 
-    report = profile_solution(net, result)
+    report = profile_solution(net, result; config=SOL_SYNTHETIC_RESULT)
 
     @test report isa SolutionReport
     @test report.network_name == "test_net"
