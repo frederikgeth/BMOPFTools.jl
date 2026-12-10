@@ -3050,7 +3050,9 @@ step of the staged API; see the module notes above.
   `droop_encoding = :swish`, which emits the native `logistic` primitive as
   `z * logistic(z / ε)` for solvers such as Gurobi that support that
   operator. Swish is not a drop-in mathematical replacement for softplus: its
-  local slope can be negative and its curve is not convex.
+  local slope can be negative and its curve is not convex. A solver whose
+  `MOI.ListOfSupportedNonlinearOperators` omits `:logistic` (Ipopt, POUNCE,
+  MadNLP) is refused with an `ArgumentError` when the model is built.
 - `model_hook!` — called as `hook!(ctx)` after the standard build, exactly as in
   `solve_opf`, to add custom devices/constraints for this snapshot.
 
