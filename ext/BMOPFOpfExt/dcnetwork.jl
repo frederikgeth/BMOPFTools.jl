@@ -395,8 +395,12 @@ function _droop_breakpoints(v_set, k, p_ref, deadband, P_lo, P_hi)
     db = max(deadband, 0.0)
     U_lo = (v_set - db) - k * (pr - P_lo)    # P_ac reaches P_lo here
     U_hi = (v_set + db) + k * (P_hi - pr)    # P_ac reaches P_hi here
-    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, v_set, U_hi]
-    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, pr, P_hi]
+    # Without a deadband the line through (v_set, pr) is straight from U_lo to
+    # U_hi (slope 1/k on both sides), so v_set is no knot. Listing it would
+    # leave a rounding-sized slope change there: a spurious hinge, and under
+    # the exact encoding a pair at the very voltage the port regulates to.
+    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, U_hi]
+    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, P_hi]
     # keep only strictly increasing x (drop degenerate coincident breakpoints)
     xk = Float64[xs[1]]; yk = Float64[ys[1]]
     for i in 2:length(xs)
@@ -548,8 +552,22 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
         _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
+        # Exact-encoding hinges: variable `:dc_converter_droop_hinge` and pair
+        # `:dc_converter_droop_hinge`, indexed (ibr, k) in ascending knot order.
+        hinge_keys = constraint_context === nothing ? nothing : (k, t, cref, _) -> begin
+            index = (String(inv_id), k)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:variable, :dc_converter_droop_hinge, index), t)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:constraint, :dc_converter_droop_hinge, index), cref)
+        end
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples)))
+            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples;
+                                                       register=hinge_keys)))
+        softplus === :complementarity && constraint_context !== nothing &&
+            _record_hull_evidence!(constraint_context, inv_id, 0, :dc_droop,
+                                   Float64.(xs), Float64.(ys), 1.0, Ũ, p_ac_expr, nothing;
+                                   dc_bus=b, key=:droop_exact_evidence)
     end
 end
 

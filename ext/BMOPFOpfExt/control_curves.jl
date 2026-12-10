@@ -149,23 +149,26 @@ function (op::BuiltinSpline)(x)
 end
 
 # The internal hinge modes, from the public (droop_encoding, softplus) pair.
-const _HINGE_MODES = (:user_defined, :builtin, :swish, :spline, :spline_builtin)
+const _HINGE_MODES = (:user_defined, :builtin, :swish, :spline, :spline_builtin,
+                      :complementarity)
 
 """
     _resolve_droop_encoding(softplus, droop_encoding) -> (hinge_mode, encoding)
 
 `droop_encoding` selects the surrogate (`:softplus`, `:swish`,
-`:quadratic_spline`); `softplus` selects how a registered surrogate is emitted
+`:quadratic_spline`), the hull relaxation (`:convex_hull`) or the exact law
+(`:complementarity`); `softplus` selects how a registered surrogate is emitted
 (`:user_defined` operator or `:builtin` native expression). `softplus = :swish`
 is accepted as the legacy spelling of `droop_encoding = :swish`.
 """
 function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     softplus in (:user_defined, :builtin, :swish) || throw(ArgumentError(
         "softplus must be :user_defined, :builtin, or :swish, got :$softplus"))
-    droop_encoding in (:softplus, :swish, :quadratic_spline, :convex_hull) ||
+    droop_encoding in (:softplus, :swish, :quadratic_spline, :convex_hull,
+                       :complementarity) ||
         throw(ArgumentError(
-            "droop_encoding must be :softplus, :swish, :quadratic_spline or " *
-            ":convex_hull, got :$droop_encoding"))
+            "droop_encoding must be :softplus, :swish, :quadratic_spline, " *
+            ":convex_hull or :complementarity, got :$droop_encoding"))
     if softplus === :swish
         droop_encoding in (:softplus, :swish) || throw(ArgumentError(
             "softplus=:swish is the legacy spelling of droop_encoding=:swish " *
@@ -174,6 +177,7 @@ function _resolve_droop_encoding(softplus::Symbol, droop_encoding::Symbol)
     end
     droop_encoding === :swish && return (:swish, :swish)
     droop_encoding === :convex_hull && return (:hull, :convex_hull)
+    droop_encoding === :complementarity && return (:complementarity, :complementarity)
     droop_encoding === :quadratic_spline &&
         return (softplus === :builtin ? :spline_builtin : :spline, :quadratic_spline)
     return (softplus, :softplus)
@@ -235,7 +239,11 @@ function relu_operator_for!(cache::Dict{Float64,Any}, model, ε::Float64;
     mode in _HINGE_MODES || throw(ArgumentError(
         "hinge mode must be one of $(join(repr.(_HINGE_MODES), ", ")), got :$mode"))
     haskey(cache, ε) && return cache[ε]
-    op = if mode == :builtin
+    op = if mode == :complementarity
+        # One exact-hinge emitter serves every smoothing width: ε is unused.
+        exact = filter(x -> x isa ComplementarityHinge, collect(values(cache)))
+        isempty(exact) ? ComplementarityHinge(model) : only(unique(exact))
+    elseif mode == :builtin
         BuiltinSoftplus(ε)
     elseif mode == :swish
         _check_native_logistic(model)
@@ -271,11 +279,113 @@ Build the JuMP expression `baseline + Σ a·op(U − x̄)` for a ReLU-sum curve,
 `op` is a registered smooth-ReLU operator and `U` is a voltage-magnitude
 expression. Returns `baseline` unchanged when `triples` is empty.
 """
-function curve_expr(op, U, baseline, triples)
+function curve_expr(op, U, baseline, triples; cap::Bool=false, register=nothing)
     acc = baseline
     isempty(triples) && return acc
+    op isa ComplementarityHinge &&
+        return acc + sum(a * exact_hinge!(op, U, x̄;
+                                          epigraph=cap && a isa Real && a < 0,
+                                          register=register === nothing ? nothing :
+                                              (t, c, epi) -> register(k, t, c, epi))
+                         for (k, (a, x̄)) in enumerate(triples))
     expr = acc + sum(a * op(U - x̄) for (a, x̄) in triples)
     return expr
+end
+
+"""
+    ComplementarityHinge(model)
+
+Exact-hinge emitter for `droop_encoding = :complementarity`. Each hinge
+`max(0, U − x̄)` becomes a variable `t ≥ 0` with the complementarity pair
+`[t − z, t] ∈ MOI.Complements(2)`, i.e. `t − z ≥ 0`, `t ≥ 0`,
+`t·(t − z) = 0`, so `t = max(0, z)` exactly, with `z = (U − x̄)/s`. The scale
+`s = max(1, |x̄|)`, fixed at build time from the knot's current value, makes
+the pair dimensionless, so a solver's absolute complementarity tolerance means
+the same in SI and per-unit models. The hinge term is `s·t`.
+
+The backend must support `VectorAffineFunction`-in-`Complements` natively
+(POUNCE does; Ipopt and MadNLP do not). This is checked when the first hinge is
+emitted, and an unsupported backend is refused with an `ArgumentError`.
+"""
+mutable struct ComplementarityHinge
+    model::Any
+    checked::Bool
+    n_pairs::Int
+    n_epigraph::Int
+end
+ComplementarityHinge(model) = ComplementarityHinge(model, false, 0, 0)
+
+# The distinct exact-hinge emitters in a context's operator cache.
+_exact_hinge_emitters(ctx) =
+    unique(op -> objectid(op), [op for op in values(ctx.relu_ops) if op isa ComplementarityHinge])
+
+# Whether the attached backend accepts complementarity pairs. A model with no
+# optimizer attached yet cannot tell; JuMP refuses the pair at `optimize!`.
+function _supports_complementarity(model)
+    backend = JuMP.backend(model)
+    if backend isa MOI.Utilities.CachingOptimizer
+        backend.optimizer === nothing && return true
+        backend = backend.optimizer
+    end
+    return MOI.supports_constraint(backend, MOI.VectorAffineFunction{Float64},
+                                   MOI.Complements)
+end
+
+function _check_complementarity_backend!(op::ComplementarityHinge)
+    op.checked && return nothing
+    _supports_complementarity(op.model) || throw(ArgumentError(
+        "droop_encoding=:complementarity needs a solver that accepts " *
+        "MOI.Complements constraints natively (POUNCE does; " *
+        "$(_backend_solver_name(op.model)) does not). Use droop_encoding=" *
+        ":softplus or :quadratic_spline for a smooth surrogate of the law, or " *
+        ":convex_hull for its relaxation"))
+    op.checked = true
+    return nothing
+end
+
+_backend_solver_name(model) =
+    something(_get_or_nothing(() -> JuMP.solver_name(model)), "this solver")
+_get_or_nothing(f) = try f() catch; nothing end
+
+# Start value of an affine expression from the variables' starts (parameters at
+# their current value, unset starts at zero).
+function _start_of(expr)
+    sv(v) = JuMP.is_parameter(v) ? JuMP.parameter_value(v) :
+            something(JuMP.start_value(v), 0.0)
+    return Float64(JuMP.value(sv, 1.0 * expr))
+end
+
+"""
+    exact_hinge!(op::ComplementarityHinge, U, x̄; epigraph=false, register=nothing) -> expression
+
+Emit `max(0, U − x̄)` exactly and return it as an expression. With
+`epigraph = true` the hinge is written as `t ≥ z`, `t ≥ 0` with no pair: exact
+only where the law is a cap and the hinge's coefficient is negative (a concave
+kink), because the cap then loosens as `t` shrinks and every optimal `t` can be
+taken at `max(0, z)`. The caller decides that from static coefficients.
+`register(t, cref, epigraph)`, when given, receives the hinge variable and its
+pair (or epigraph row) so the caller can register them under model keys.
+"""
+function exact_hinge!(op::ComplementarityHinge, U, x̄; epigraph::Bool=false,
+                      register=nothing)
+    model = op.model
+    knot = _current_value(x̄)
+    s = isfinite(knot) ? max(1.0, abs(knot)) : 1.0
+    z = (U - x̄) / s
+    if epigraph
+        op.n_epigraph += 1
+        t = @variable(model, lower_bound = 0.0, base_name = "droop_hinge_epi")
+        cref = @constraint(model, t >= z, base_name = "droop_hinge_epi")
+    else
+        _check_complementarity_backend!(op)
+        op.n_pairs += 1
+        t = @variable(model, lower_bound = 0.0, base_name = "droop_hinge")
+        cref = @constraint(model, [t - z, t] in MOI.Complements(2),
+                           base_name = "droop_hinge")
+    end
+    JuMP.set_start_value(t, max(0.0, _start_of(z)))
+    register === nothing || register(t, cref, epigraph)
+    return s * t
 end
 
 """
@@ -309,4 +419,94 @@ function umag_var(model, dvr, dvi;
     !isnothing(on_definition) && on_definition(definition)
     !isnothing(on_lower_bound) && on_lower_bound(JuMP.LowerBoundRef(u))
     return u
+end
+
+# ── Exact-encoding results: biactive pairs and the solver's certificate ─────
+
+"""
+Tolerance on both sides of a hinge pair, in its dimensionless knot scale, below
+which the pair counts as biactive (the monitored voltage at the knot): 1e-6 is
+0.24 mV at a 240 V knot. A strictly complementary pair has one side near zero
+and the other O(|z|); POUNCE re-solves any pair whose smaller side exceeds
+10·tol, so a pair counted here really sits on its knot.
+"""
+const _BIACTIVE_TOL = 1e-6
+
+# Droop hinge pairs of a solved model whose two sides are both within
+# `_BIACTIVE_TOL`: their multipliers are not unique. Returns constraint names.
+function _biactive_hinge_pairs(model; tol::Float64=_BIACTIVE_TOL)
+    out = String[]
+    JuMP.has_values(model) || return out
+    for c in JuMP.all_constraints(model, Vector{JuMP.AffExpr}, MOI.Complements)
+        f = JuMP.constraint_object(c).func
+        g = JuMP.value(f[1]); h = JuMP.value(f[2])
+        max(g, h) <= tol && push!(out, JuMP.name(c))
+    end
+    return out
+end
+
+_n_hinge_pairs(model) =
+    JuMP.num_constraints(model, Vector{JuMP.AffExpr}, MOI.Complements)
+
+# Solvers that report a complementarity certificate, by exact `MOI.SolverName`:
+# the name of the model attribute in the solver's package.
+const _COMPLEMENTARITY_CERTIFICATE_ATTRIBUTES =
+    Dict{String,Symbol}("POUNCE" => :ComplementarityStatistics)
+
+const _CERTIFICATE_CLASSES = Dict(0 => "S", 1 => "W", 2 => "none",
+                                  3 => "not_searched", -1 => "absent")
+
+# The solver's certificate for the declared pairs, as a Dict, or `nothing` when
+# the solver reports none (or no solve has completed).
+function _complementarity_certificate(model)
+    name = something(_get_or_nothing(() -> JuMP.solver_name(model)), "")
+    sym = get(_COMPLEMENTARITY_CERTIFICATE_ATTRIBUTES, name, nothing)
+    sym === nothing && return nothing
+    mod = _solver_package_module(name)
+    (mod === nothing || !isdefined(mod, sym)) && return nothing
+    stats = _get_or_nothing(() -> MOI.get(model, getfield(mod, sym)()))
+    stats === nothing && return nothing
+    get_field(f, default=nothing) = hasproperty(stats, f) ? getproperty(stats, f) : default
+    class = get_field(:certificate_class, -1)
+    clean(x) = x isa AbstractString ? (isempty(x) ? nothing : String(x)) :
+               x isa AbstractFloat ? (isfinite(x) ? Float64(x) : nothing) : x
+    return Dict{String,Any}(
+        "solver" => name,
+        "certificate" => get(_CERTIFICATE_CLASSES, Int(class), "absent"),
+        "accepted_by" => clean(get_field(:accepted_by, "")),
+        "fallback" => clean(get_field(:fallback, "")),
+        "n_pairs" => clean(get_field(:n_pairs)),
+        "n_biactive" => clean(get_field(:n_biactive)),
+        "n_neither" => clean(get_field(:n_neither)),
+        "multipliers_unique" => clean(get_field(:multipliers_unique)) == 1,
+        "max_abs_product" => clean(get_field(:max_abs_product)),
+        "n_solves" => clean(get_field(:n_solves)),
+        "total_iterations" => clean(get_field(:total_iterations)),
+    )
+end
+
+# `result["complementarity"]` for a model with droop hinge pairs: the pair
+# count, the biactive pairs judged from the returned point, and the solver's
+# certificate (`nothing` when the solver gives none). Empty without pairs.
+function _complementarity_result(model, has_values::Bool)
+    n = _n_hinge_pairs(model)
+    n == 0 && return Dict{String,Any}()
+    biactive = has_values ? _biactive_hinge_pairs(model) : String[]
+    return Dict{String,Any}(
+        "n_pairs" => n,
+        "biactive_tolerance" => _BIACTIVE_TOL,
+        "n_biactive" => has_values ? length(biactive) : nothing,
+        "biactive_pairs" => first(biactive, 50),
+        "solver_certificate" => _complementarity_certificate(model),
+    )
+end
+
+# Why multipliers of `model` are not usable as unique sensitivities, or
+# `nothing`. Duals and marginal prices are refused at a biactive hinge pair.
+function _nonunique_multiplier_reason(model)
+    _n_hinge_pairs(model) == 0 && return nothing
+    biactive = _biactive_hinge_pairs(model)
+    isempty(biactive) && return nothing
+    return "$(length(biactive)) droop complementarity pair(s) are biactive (a " *
+           "monitored voltage at a curve knot), so the multipliers are not unique"
 end

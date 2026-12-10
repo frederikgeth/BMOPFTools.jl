@@ -1747,6 +1747,10 @@ function BMOPFTools.opf_differentiability_report(
         haskey(ctx.vars, :droop_hull_evidence) &&
         push!(qualifications,
             "Volt-var/Volt-watt laws are relaxed to the convex hull of each curve over its voltage window: the solution may lie off the curves (see `droop_relaxation` in the result), and sensitivities are those of the relaxation.")
+    ctx.droop_encoding === :complementarity &&
+        any(op -> op.n_pairs > 0, _exact_hinge_emitters(ctx)) &&
+        push!(qualifications,
+            "Droop laws are exact: each hinge is a complementarity pair the solver resolves (see `droop_law_residual` in the result for the law's residual at the solution). Where a pair is biactive (a monitored voltage exactly at a knot) the multipliers are not unique, so duals and marginal prices are refused (see `result[\"complementarity\"]`).")
     ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
         push!(qualifications,
             "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")
@@ -2059,12 +2063,19 @@ function BMOPFTools.opf_research_provenance(
             "semantic_blocks" => semantic_block_records,
         ),
         "smoothing" => Dict{String,Any}(
-            "volt_var_watt_relative_epsilon" => ctx.relu_eps,
+            "volt_var_watt_relative_epsilon" =>
+                ctx.softplus === :complementarity ? nothing : ctx.relu_eps,
             "softplus_mode" => string(ctx.softplus in (:spline, :spline_builtin) ?
                 (ctx.softplus === :spline_builtin ? :builtin : :user_defined) :
-                ctx.softplus === :hull ? :not_used : ctx.softplus),
+                ctx.softplus in (:hull, :complementarity) ? :not_used : ctx.softplus),
             "droop_encoding" => string(ctx.droop_encoding),
-            "registered_softplus_operators" => length(ctx.relu_ops),
+            "registered_softplus_operators" =>
+                count(op -> !(op isa ComplementarityHinge), values(ctx.relu_ops)),
+            # One emitter may be cached under several smoothing widths.
+            "complementarity_pairs" => sum((op.n_pairs for op in _exact_hinge_emitters(ctx));
+                                           init=0),
+            "epigraph_hinges" => sum((op.n_epigraph for op in _exact_hinge_emitters(ctx));
+                                     init=0),
             "uses_builtin_softplus" =>
                 any(op -> op isa BuiltinSoftplus, values(ctx.relu_ops)),
             "uses_native_logistic" =>
@@ -3024,6 +3035,13 @@ step of the staged API; see the module notes above.
   breakpoint and has the same peak error as softplus at the same
   `volt_var_watt_eps`; the bands of neighboring breakpoints must not overlap.
   See [`piecewise_linear_value`](@ref) for the error of each encoding.
+  `:complementarity` writes each law exactly: every distinct knot becomes a
+  hinge variable `t ≥ 0` in a complementarity pair `[t − z, t] ∈
+  MOI.Complements(2)`, so `t = max(0, z)`; a Volt-watt cap pairs only its
+  convex knots (concave ones are exact as epigraph rows). It needs a solver
+  that accepts `MOI.Complements` natively, such as POUNCE, and is refused with
+  an `ArgumentError` otherwise. `volt_var_watt_eps` is ignored, and
+  `result["droop_law_residual"]` reports each law's residual at the solution.
 - `softplus` — how a surrogate is emitted. The stable default is
   `:user_defined` (a registered operator with analytic derivatives). Pass
   `:builtin` explicitly for current DiffOpt nonlinear wrappers, which reject
