@@ -588,8 +588,11 @@ tolerance and their ratio, all for the same location, so the comparison can be
 reproduced) and the failing `finding_codes`. The checks are
 `declared_bounds_and_ratings`, `source_and_ground_references`,
 `result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
-`dc_network`, the four recomputed equation checks below, and
-`objective_value`.
+`dc_network`, the five recomputed equation checks below, and
+`objective_value`. Each record is authoritative: a check that has nothing to
+check in the case is `not_applicable`, one whose input is missing is
+`indeterminate`, and expected rows are counted from the case before the
+result is read, so a missing device coil counts as an unassessed row.
 
 An enabled check whose input is missing from the result is `indeterminate`,
 and makes primal feasibility indeterminate unless another check failed: a
@@ -629,7 +632,7 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 ### Recomputed circuit equations
 
-`report.results[:solution]["equation_residuals"]` holds four checks that use
+`report.results[:solution]["equation_residuals"]` holds five checks that use
 the case and the reported voltages, currents and powers, and no solver data:
 
 - `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
@@ -637,16 +640,24 @@ the case and the reported voltages, currents and powers, and no solver data:
   into a nodal admittance matrix as in [`ybus_passive`](@ref); at the
   reported voltages, the current it draws from each terminal is compared with
   the reported device, switch and earth currents injected there
-  (`E.SOL.KCL_RESIDUAL`). Closed switches are not merged: each side keeps its
+  (`E.SOL.KCL_RESIDUAL`). Switches are not merged: each side keeps its
   own row and the reported switch current enters both. Perfectly grounded
   terminals, and the earthed neutral of a voltage-source bus, keep a row
-  closed by the reported earth current. Only connections whose current the
+  closed by the reported earth current; a terminal bonded to them through a
+  connection whose current is not reported (a regulator's shared neutral)
+  shares that row and needs no earth current of its own. The elastic slack
+  currents of a feasibility OPF (`slack_injections`) are not part of the
+  case, so they are left out of this balance; `relaxed_model` reports the
+  balance with them added and the total slack, which says whether the
+  relaxed model balances while the status says whether the network does. Only connections whose current the
   result does not report (an autotransformer's reference bond, an open-delta
   bank's common phase, a line of exactly zero impedance) merge terminals into
   one row; `n_reduced_nodes` counts those rows, and each such row is marked
   `reduced`.
 - `ideal_connections`: the voltages on the two sides of every closed switch,
   internal bond and zero-impedance line (`E.SOL.CONNECTION_VOLTAGE_RESIDUAL`).
+- `open_switches`: the current reported through every open switch, which must
+  be zero (`E.SOL.OPEN_SWITCH_CURRENT`); the nodal balance cannot see it.
 - `line_currents`: each reported line end current against the line's
   impedance and shunt admittance at the reported end voltages
   (`E.SOL.BRANCH_CURRENT_RESIDUAL`).

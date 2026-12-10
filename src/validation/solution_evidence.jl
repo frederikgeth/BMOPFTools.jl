@@ -25,8 +25,10 @@ function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
                                t_index::Int, findings::Vector{Finding})
     prov = get(result, "provenance", nothing)
     recorded = prov isa AbstractDict ? get(prov, "case_sha256", nothing) : nothing
+    series = is_timeseries(net)
+    computed = case_sha256(series ? get_snapshot(net, t_index) : net)
     out = Dict{String,Any}("status" => "unbound", "recorded_case_sha256" => nothing,
-        "case_sha256" => nothing, "hash_method" => _CASE_FINGERPRINT_METHOD)
+        "case_sha256" => computed, "hash_method" => _CASE_FINGERPRINT_METHOD)
     if !(recorded isa AbstractString)
         out["reason"] = "the result carries no case fingerprint (provenance.case_sha256)"
         return out
@@ -37,9 +39,6 @@ function _check_result_binding(net::Dict{String,Any}, result::AbstractDict,
         out["reason"] = "the fingerprint was made with an unknown method ($(repr(method)))"
         return out
     end
-    series = is_timeseries(net)
-    computed = case_sha256(series ? get_snapshot(net, t_index) : net)
-    out["case_sha256"] = computed
     reason = nothing
     if recorded != computed
         solved_t = get(prov, "t_index", nothing)
@@ -166,6 +165,7 @@ const _SOL_FINDING_CHECKS = (
 const _SOL_EQUATION_CHECKS = (
     ("terminal_kcl", "nodal_balance", "terminal balances"),
     ("ideal_connections", "ideal_connections", "ideal connections"),
+    ("open_switches", "open_switches", "open switch conductors"),
     ("line_end_currents", "line_currents", "line end currents"),
     ("device_power", "device_power", "device coil powers"),
 )
@@ -218,6 +218,7 @@ end
 
 const _EQUATION_CODES = Dict("terminal_kcl" => "E.SOL.KCL_RESIDUAL",
     "ideal_connections" => "E.SOL.CONNECTION_VOLTAGE_RESIDUAL",
+    "open_switches" => "E.SOL.OPEN_SWITCH_CURRENT",
     "line_end_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
     "device_power" => "E.SOL.DEVICE_POWER_RESIDUAL")
 
@@ -236,7 +237,24 @@ The feasibility status is `failed` when a feasibility check failed, else
 or a limit that could not be assessed), else `checks_passed`. The objective
 check does not enter it.
 """
-function _finalize_solution_checks!(out, findings, solver_feasible; candidate::Bool=true)
+# For each Finding-based check: whether the case gives it anything to check,
+# and the result fields it reads (a missing one leaves it indeterminate).
+function _finding_check_scope(id, net)
+    has(key) = (block = get(net, key, nothing); block isa AbstractDict && !isempty(block))
+    grounded = any(b -> b isa AbstractDict && !isempty(get(b, "perfectly_grounded_terminals", Any[])),
+                   values(get(net, "bus", Dict())))
+    id == "declared_bounds_and_ratings" && return (true, ("bus.", "line.", "switch.", "generator.",
+        "ibr.", "transformer.", "dc_bus.", "dc_branch."))
+    id == "source_and_ground_references" && return (has("voltage_source") || grounded, ("bus.",))
+    id == "result_consistency" && return (true, ())
+    id == "load_setpoints_and_models" && return (has("load") || has("ibr"), ("load.", "ibr."))
+    id == "aggregate_power_balance" && return (any(has, ("load", "generator", "ibr", "voltage_source")), ())
+    id == "dc_network" && return (has("dc_bus") || has("dc_branch"), ("dc_bus.", "dc_branch."))
+    return (true, ())
+end
+
+function _finalize_solution_checks!(out, findings, solver_feasible; candidate::Bool=true,
+                                    net::AbstractDict=Dict{String,Any}())
     sol = [f for f in findings if f.section == :solution]
     records = Dict{String,Any}[]
     if !candidate
@@ -250,14 +268,28 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
         end
     else
         named = Set{String}(_SOL_OBJECTIVE_CODES)
+        missing = get(out, "missing_result_fields", String[])
         for (id, fail_codes, open_codes) in _SOL_FINDING_CHECKS
             union!(named, fail_codes); union!(named, open_codes)
+            applies, reads = _finding_check_scope(id, net)
             failing = [f.code for f in sol if f.code in fail_codes && _fails_verification(f)]
             open = [f.code for f in sol if f.code in open_codes]
-            outcome = !isempty(failing) ? "failed" : !isempty(open) ? "indeterminate" : "passed"
-            reason = isempty(open) ? nothing :
-                "raised: " * join(sort!(unique!(open)), ", ")
-            push!(records, _check_record(id, "feasibility"; outcome, reason,
+            absent = [m for m in missing if any(p -> startswith(m, p), reads)]
+            if !applies && isempty(failing)
+                push!(records, _check_record(id, "feasibility"; applicability="not_applicable",
+                    outcome="not_assessed", reason="the case has nothing for this check"))
+                continue
+            end
+            reasons = String[]
+            isempty(open) || push!(reasons, "raised: " * join(sort!(unique!(open)), ", "))
+            isempty(absent) || push!(reasons, "$(length(absent)) result field(s) it reads are missing")
+            if id == "aggregate_power_balance" && get(out, "power_balance_assessed", true) === false
+                push!(reasons, "the active-power balance was not assessed: a device, capacitor, " *
+                               "loss or DC term is missing from the result")
+            end
+            outcome = !isempty(failing) ? "failed" : !isempty(reasons) ? "indeterminate" : "passed"
+            push!(records, _check_record(id, "feasibility"; outcome,
+                reason=isempty(reasons) ? nothing : join(reasons, "; "),
                 finding_codes=vcat(failing, open)))
         end
         residuals = get(out, "equation_residuals", Dict{String,Any}())
@@ -328,7 +360,7 @@ Summarize the evidence of optimality that a result carries, by tier:
 
 The bound is read from `result["global_bound"]` (`solve_opf(...;
 global_bound=true)`). Before it is used, the profiler checks what it can
-from the result (`reader_checks`): that the block names this result's case,
+from the result (`reader_checks`): that the block names the case being profiled,
 that its solver objective and candidate objective are this result's
 objective, and that its gap is its candidate objective minus its lower bound.
 A block that fails or lacks one of these is `rejected`. A usable bound has
@@ -339,7 +371,8 @@ certificate: the candidate is not proved feasible.
 """
 function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
                               findings::Vector{Finding};
-                              tolerances=_solution_tolerances())
+                              tolerances=_solution_tolerances(),
+                              profiled_case::Union{AbstractString,Nothing}=nothing)
     out = Dict{String,Any}("tier" => get(optimization, "available", false) === true ?
                                      "local_screens" : "none",
                            "global_bound" => nothing)
@@ -405,11 +438,12 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
 
     # What the reader can check from the result alone.
     checks = Dict{String,Any}()
-    prov = get(result, "provenance", nothing)
-    result_case = prov isa AbstractDict ? get(prov, "case_sha256", nothing) : nothing
+    # The bound must be for the case being profiled, not merely for the case
+    # the result says it was solved on: both hashes in the result could
+    # describe another case.
     block_case = get(gb, "case_sha256", nothing)
-    checks["case_identity"] = !(block_case isa AbstractString) || !(result_case isa AbstractString) ? "missing" :
-        block_case == result_case ? "passed" : "failed"
+    checks["case_identity"] = !(block_case isa AbstractString) || profiled_case === nothing ? "missing" :
+        block_case == profiled_case ? "passed" : "failed"
     checks["objective_identity"] = solver_objective === nothing || candidate === nothing ||
             !isfinite(reported) ? "missing" :
         abs(solver_objective - reported) <= objective_tol(reported, solver_objective) &&

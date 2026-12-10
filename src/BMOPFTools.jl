@@ -1185,7 +1185,8 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     results[:voltage_zones] = voltage_zone_summary(working, result; config)
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
-    optimality = _optimality_evidence(result, results[:optimization], findings; tolerances)
+    optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
+                                      profiled_case=binding["case_sha256"])
     results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings)
     meta = Dict{String,Any}(
         "termination_status" => get(result, "termination_status", "UNKNOWN"),

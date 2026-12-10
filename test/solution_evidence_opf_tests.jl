@@ -60,6 +60,28 @@
         @test report.results[:verdict]["status"] == "failed"
     end
 
+    @testset "a regulator's bonded neutral shares one earth balance" begin
+        # The secondary neutral has no earth connection of its own; the
+        # regulator's shared-neutral bond ties it to the earthed source
+        # neutral. The two form one row, closed by the source's earth current.
+        rnet = parse_bmopf("""
+        {"bus":{"src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+                "reg":{"terminal_names":["1","n"],"perfectly_grounded_terminals":[]}},
+         "voltage_source":{"vs":{"bus":"src","terminal_map":["1","n"],"v_magnitude":[2400.0],"v_angle":[0.0]}},
+         "transformer":{"single_phase_autotransformer":{"r1":{"bus_from":"src","bus_to":"reg",
+             "terminal_map_from":["1","n"],"terminal_map_to":["1","n"],"tap_ratio":1.05,
+             "regulator_type":"B","s_rating":500000.0,"r_series_from":0.5,"x_series_from":0.0}}},
+         "load":{"ld":{"bus":"reg","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+             "p_nom":[50000.0],"q_nom":[0.0]}}}
+        """; from_string=true)
+        r = solve_opf(rnet; optimizer=Ipopt.Optimizer, solver_options=options)
+        report = profile_solution(rnet, r)
+        nodal = report.results[:solution]["equation_residuals"]["nodal_balance"]
+        @test report.results[:verdict]["status"] == "checks_passed"
+        @test nodal["n_assessed"] == nodal["n_rows"]
+        @test nodal["n_reduced_nodes"] == 1
+    end
+
     @testset "multiplier screens" begin
         # The slack of an interval row is taken on the side the multiplier's
         # sign selects: a multiplier pointing at the far bound is not

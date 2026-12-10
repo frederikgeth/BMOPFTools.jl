@@ -98,6 +98,16 @@ function _resid_coils(family::Symbol, dev, net, labels, roles)
     return nothing
 end
 
+# The coils the engine builds, read from the case: every coil of a device,
+# except a load coil without a setpoint entry. A coil counted here whose
+# record is missing from the result is missing evidence.
+function _resid_expected_coils(family::Symbol, dev, coils)
+    coils === nothing && return nothing
+    family === :load || return coils
+    n = length(get(dev, "p_nom", Any[]))
+    return coils[1:min(end, n)]
+end
+
 const _RESID_DEVICE_FIELDS = (
     (:load, "load", "crd", "cid", -1.0),
     (:generator, "generator", "crg", "cig", 1.0),
@@ -145,6 +155,9 @@ function _solution_equation_residuals(net::Dict{String,Any}, result::AbstractDic
     end
     out["ideal_connections"] = guarded("the ideal connections") do
         _connection_voltage_residuals(net, result, findings, tolerances)
+    end
+    out["open_switches"] = guarded("the open switches") do
+        _open_switch_current_residuals(net, result, findings, tolerances)
     end
     return out
 end
@@ -294,11 +307,27 @@ function _nodal_balance_residuals(net, result, findings, tol)
     # only a line of exactly zero impedance and the internal bonds merge.
     cutoffs = YbusCutoffs(line_z_ohm=floatmin(Float64))
     base = _ybus_nodes(net; cutoffs, alias_switches=false)
-    # Perfectly grounded terminals get a row of their own, closed by the
-    # reported earth current.
+    # Terminals at earth potential get rows of their own, closed by the
+    # reported earth currents. Terminals bonded to each other through a
+    # connection whose current is not reported (a regulator's shared neutral)
+    # share one row: their group has one balance, whichever member carries
+    # the earth current.
     nodes = copy(base.nodes); of = copy(base.of)
-    for node in sort!([k for (k, v) in base.of if v == 0])
-        push!(nodes, node); of[node] = length(nodes)
+    at_earth = sort!([k for (k, v) in base.of if v == 0])
+    uf = _UF()
+    foreach(t -> _uf_find(uf, t), at_earth)
+    on_earth = Set(at_earth)
+    for (a, b, _) in _resid_ideal_bonds(net, _neutral_labels(net))
+        a in on_earth && b in on_earth && _uf_union!(uf, a, b)
+    end
+    group_row = Dict{_Node,Int}()
+    for node in at_earth
+        rep_node = _uf_find(uf, node)
+        row = get(group_row, rep_node, 0)
+        if row == 0
+            push!(nodes, rep_node); row = length(nodes); group_row[rep_node] = row
+        end
+        of[node] = row
     end
     idx = _YbusIndex(nodes, of)
     n = length(nodes)
@@ -369,7 +398,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
         for (id, dev) in get(net, key, Dict())
             dev isa AbstractDict || continue
             bus = string(get(dev, "bus", ""))
-            coils = _resid_coils(family, dev, net, labels, roles)
+            coils = _resid_expected_coils(family, dev, _resid_coils(family, dev, net, labels, roles))
             rec = get(res, string(id), nothing)
             if coils === nothing || !(rec isa AbstractDict)
                 reason = coils === nothing ? "unsupported_device_geometry" : "missing_device_current"
@@ -378,9 +407,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
             end
             for (rkey_coil, t_pos, t_neg) in coils
                 coil = get(rec, rkey_coil, nothing)
-                # A coil the engine did not build (no setpoint entry) has no record.
-                coil isa AbstractDict || continue
-                current = _resid_complex(coil, rkey, ikey)
+                current = coil isa AbstractDict ? _resid_complex(coil, rkey, ikey) : complex(NaN, NaN)
                 if !isfinite(current)
                     block!((bus, t_pos), "missing_device_current")
                     t_neg === nothing || block!((bus, t_neg), "missing_device_current")
@@ -412,7 +439,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
     # Earth currents. The engine earths every perfectly grounded terminal and
     # the neutral of every voltage-source bus, and reports the current from
     # earth into each.
-    earthed = Set{_Node}(k for (k, v) in base.of if v == 0)
+    earthed = Set{_Node}(_ybus_grounded_terminals(net))
     for (_, vs) in get(net, "voltage_source", Dict())
         vs isa AbstractDict || continue
         bus = string(get(vs, "bus", ""))
@@ -424,13 +451,19 @@ function _nodal_balance_residuals(net, result, findings, tol)
         current = _resid_complex(_record(_record(ground_res, node[1]), node[2]), "cg_r", "cg_i")
         isfinite(current) ? add!(node, current) : block!(node, "missing_earth_current")
     end
+    # Elastic slack currents of a feasibility OPF are not part of the case.
+    # The balance above is that of the physical network; the balance of the
+    # relaxed model, with the slacks added, is reported beside it.
+    slack = zeros(ComplexF64, n)
+    n_slack = 0
     for (bid, terms) in _record(result, "slack_injections")
         terms isa AbstractDict || continue
         for (t, rec) in terms
             rec isa AbstractDict || continue
             current = _resid_complex(rec, "cs_r", "cs_i")
-            isfinite(current) ? add!((string(bid), string(t)), current) :
-                block!((string(bid), string(t)), "missing_device_current")
+            i = get(of, (string(bid), string(t)), 0)
+            (i == 0 || !isfinite(current)) && continue
+            slack[i] += current; n_slack += 1
         end
     end
 
@@ -452,6 +485,20 @@ function _nodal_balance_residuals(net, result, findings, tol)
     summary = _residual_summary(rows, n, unassessed, "A", rtol, atol,
                                 _CURRENT_TOLERANCE_DEFINITION; cap)
     summary["n_reduced_nodes"] = count(>(1), members)
+    if n_slack > 0
+        assessed = [i for i in 1:n if !haskey(blocked, i) && isfinite(drawn[i])]
+        relaxed = isempty(assessed) ? nothing :
+            maximum(abs(drawn[i] - inj[i] - slack[i]) / _resid_tolerance(atol, rtol, scale[i] + abs(slack[i]), cap)
+                    for i in assessed)
+        summary["relaxed_model"] = Dict{String,Any}(
+            "note" => "balance with the elastic slack currents of the result added; " *
+                      "the status above is that of the physical network, without them",
+            "n_slack_terminals" => n_slack,
+            "total_slack_magnitude_A" => sqrt(sum(abs2, slack)),
+            "max_slack_A" => maximum(abs, slack),
+            "max_tolerance_ratio" => relaxed,
+            "status" => relaxed === nothing ? "not_assessed" : relaxed <= 1 ? "passed" : "failed")
+    end
     _residual_finding!(findings, "E.SOL.KCL_RESIDUAL", summary, "terminal current balances",
         "the reported device, switch and earth currents do not balance the currents the " *
         "passive network draws at the reported voltages (Kirchhoff's current law).")
@@ -491,6 +538,38 @@ function _connection_voltage_residuals(net, result, findings, tol)
     return summary
 end
 
+# An open switch carries no current. The nodal balance cannot see a current
+# reported through an open switch, because both of its ends receive the same
+# current with opposite signs; this check reads it directly.
+function _open_switch_current_residuals(net, result, findings, tol)
+    atol = tol["branch_current_abs"]
+    switch_res = _record(result, "switch")
+    rows = Dict{String,Any}[]
+    unassessed = Dict{String,Int}()
+    n_total = 0
+    for (sid, sw) in get(net, "switch", Dict())
+        sw isa AbstractDict || continue
+        _ybus_switch_is_open(sid, sw) || continue
+        tmf = string.(get(sw, "terminal_map_from", String[])); tmt = string.(get(sw, "terminal_map_to", String[]))
+        rec = _record(switch_res, string(sid))
+        for k in 1:min(length(tmf), length(tmt))
+            n_total += 1
+            current = _resid_complex(_record(rec, tmf[k]), "cr", "ci")
+            if !isfinite(current)
+                _count!(unassessed, "missing_switch_current"); continue
+            end
+            push!(rows, _resid_row("open switch '$sid' conductor '$(tmf[k])'",
+                Dict{String,Any}("switch" => string(sid), "terminal" => tmf[k]),
+                abs(current), "A", 0.0, atol))
+        end
+    end
+    summary = _residual_summary(rows, n_total, unassessed, "A", 0.0, atol,
+        "tolerance = abs (branch_current_abs); an open switch carries no current")
+    _residual_finding!(findings, "E.SOL.OPEN_SWITCH_CURRENT", summary, "open switch conductors",
+        "a current is reported through a switch the case declares open.")
+    return summary
+end
+
 const _RESID_POWER_FIELDS = Dict("load" => ("pd", "qd"), "generator" => ("pg", "qg"),
                                  "ibr" => ("pg", "qg"), "voltage_source" => ("ps", "qs"))
 
@@ -511,12 +590,13 @@ function _device_power_residuals(net, result, findings, tol)
         for (id, dev) in get(net, key, Dict())
             dev isa AbstractDict || continue
             bus = string(get(dev, "bus", ""))
-            coils = _resid_coils(family, dev, net, labels, roles)
-            rec = get(res, string(id), nothing)
-            (coils === nothing || !(rec isa AbstractDict)) && continue
+            coils = _resid_expected_coils(family, dev, _resid_coils(family, dev, net, labels, roles))
+            if coils === nothing
+                n_total += 1; _count!(unassessed, "unsupported_device_geometry"); continue
+            end
+            rec = _record(res, string(id))
             for (coil_key, t_pos, t_neg) in coils
-                coil = get(rec, coil_key, nothing)
-                coil isa AbstractDict || continue
+                coil = _record(rec, coil_key)
                 n_total += 1
                 current = _resid_complex(coil, rkey, ikey)
                 reported = _resid_complex(coil, pkey, qkey)

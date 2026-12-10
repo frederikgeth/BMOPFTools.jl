@@ -18,6 +18,11 @@ Initial General release candidate. Registration has not yet been requested.
   powers and the aggregate balance were checked. Hand-written results that are
   not circuit solutions can switch the equation checks off with
   `config["solution"]["equation_residuals"] = false`.
+- The current reported through an open switch must be zero
+  (`E.SOL.OPEN_SWITCH_CURRENT`). Elastic slack currents of a feasibility OPF
+  are left out of the physical nodal balance and reported beside it as the
+  balance of the relaxed model. A regulator's bonded neutral shares the earth
+  balance of the terminal it is bonded to.
 - Current limits read the magnitude of the rectangular current. A supplied
   `cm`, `cm_fr` or `cm_to` that disagrees with it raises
   `E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`; before, a line could pass its rating
@@ -46,7 +51,7 @@ Initial General release candidate. Registration has not yet been requested.
   result profiled against another case.
 - `solve_opf(...; global_bound=true)` stores the experimental global lower
   bound with the result. The verdict uses it only after checking that it names
-  the result's case and objective and that its gap arithmetic holds
+  the case being profiled and the result's objective and that its gap arithmetic holds
   (`W.SOL.GLOBAL_BOUND_REJECTED` otherwise), reports a bound above the
   candidate's objective as such (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`), and
   labels the rigor as the producer's (`I.SOL.GLOBAL_BOUND`). Off by default.

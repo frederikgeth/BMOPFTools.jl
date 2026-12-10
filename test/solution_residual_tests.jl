@@ -257,6 +257,49 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         @test nodal["unassessed_by_reason"] == Dict("missing_switch_current" => 2)
     end
 
+    @testset "an open switch carries no current" begin
+        # The closed-switch fixture with only the switch state changed: the
+        # reported current still supplies the load through an open switch.
+        # Both ends see the same current, so the nodal balance closes; the
+        # switch equation does not.
+        snet = sr_net(switch=true); snet["switch"]["s1"]["open_switch"] = true
+        report = profile_solution(snet, sr_result(snet; switch=true))
+        open_sw = sr_residuals(report, "open_switches")
+        @test open_sw["status"] == "failed" && open_sw["n_failed"] == 1
+        @test isapprox(open_sw["max_residual"], I; rtol=RTOL_IDENTITY)
+        @test "E.SOL.OPEN_SWITCH_CURRENT" in sr_codes(report)
+        @test report.results[:verdict]["status"] == "failed"
+        # An open switch is not an ideal connection: its voltages may differ.
+        @test sr_check(report, "ideal_connections")["applicability"] == "not_applicable"
+        # The closed switch has no open-switch rows.
+        closed = profile_solution(sr_net(switch=true), sr_result(sr_net(switch=true); switch=true))
+        @test sr_check(closed, "open_switches")["applicability"] == "not_applicable"
+    end
+
+    @testset "elastic slack currents are not part of the physical balance" begin
+        # The switch removed from case and result, and the gap bridged by two
+        # slack currents of a feasibility OPF. The current I flows from the
+        # line into bus mid, so the slack there takes it out (−I) and the slack
+        # at the load bus puts it back (+I).
+        gap = sr_net(switch=true); delete!(gap, "switch")
+        result = sr_result(gap; switch=true); delete!(result, "switch")
+        slack(c) = Dict{String,Any}("cs_r" => c, "cs_i" => 0.0, "cs_mag" => abs(c))
+        result["slack_injections"] = Dict{String,Any}(
+            "mid" => Dict{String,Any}("1" => slack(-I)), "load" => Dict{String,Any}("1" => slack(I)))
+        report = profile_solution(gap, result)
+        nodal = sr_residuals(report, "nodal_balance")
+        @test nodal["status"] == "failed" && nodal["n_failed"] == 2
+        @test isapprox(nodal["max_residual"], I; rtol=RTOL_IDENTITY)
+        relaxed = nodal["relaxed_model"]
+        @test relaxed["status"] == "passed"
+        @test isapprox(relaxed["total_slack_magnitude_A"], sqrt(2) * I; rtol=RTOL_IDENTITY)
+        @test report.results[:verdict]["status"] == "failed"
+        # Without the slack records the physical balance is the same.
+        delete!(result, "slack_injections")
+        same = sr_residuals(profile_solution(gap, result), "nodal_balance")
+        @test same["n_failed"] == 2 && !haskey(same, "relaxed_model")
+    end
+
     @testset "current magnitudes follow the rectangular current" begin
         rated = sr_net(); rated["line"]["l1"]["i_max"] = [50.0]
         result = sr_result(rated)
@@ -295,6 +338,16 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         @test nodal["unassessed_by_reason"] == Dict("missing_device_current" => 2)
         @test "terminal_kcl" in report.results[:verdict]["coverage"]["partial"]
         @test report.results[:verdict]["status"] == "indeterminate"
+        # Each record says what it did: rows are counted from the case, and a
+        # check that could not run is not reported as passed.
+        device = sr_check(report, "device_power")
+        @test device["rows_expected"] == 2 && device["rows_assessed"] == 1
+        @test device["outcome"] == "indeterminate"
+        @test sr_check(report, "aggregate_power_balance")["outcome"] == "indeterminate"
+        @test sr_check(report, "load_setpoints_and_models")["outcome"] == "indeterminate"
+        @test report.results[:solution]["power_balance_assessed"] === false
+        # An AC-only case has nothing for the DC check.
+        @test sr_check(report, "dc_network")["applicability"] == "not_applicable"
 
         # A custom formulation's devices are outside the checker: the nodal
         # balance is not assessed, which is coverage, not missing evidence.
@@ -395,7 +448,7 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         cfg = load_config(); cfg["solution"]["equation_residuals"] = false
         report = profile_solution(net, sr_result(net; dv=0.5); config=cfg)
         @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
-        for id in ("terminal_kcl", "ideal_connections", "line_end_currents", "device_power")
+        for id in ("terminal_kcl", "ideal_connections", "open_switches", "line_end_currents", "device_power")
             @test sr_check(report, id)["applicability"] == "disabled"
             @test id in report.results[:verdict]["coverage"]["disabled"]
         end
@@ -452,6 +505,14 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         foreign, _ = evidence(block("estimate", expected; case="0"^64))
         @test foreign["global_bound"]["reader_checks"]["case_identity"] == "failed"
         @test foreign["global_bound"]["outcome"] == "rejected"
+        # A result whose own two fingerprints agree, profiled against another
+        # case: the bound is checked against the case being profiled.
+        changed = sr_net(); changed["load"]["ld"]["p_nom"] = [SR_P - 0.5]
+        result = sr_result(net); result["global_bound"] = block("estimate", expected)
+        report = profile_solution(changed, result)
+        @test report.results[:verdict]["case_binding"]["status"] == "mismatch"
+        @test report.results[:verdict]["optimality"]["global_bound"]["reader_checks"]["case_identity"] == "failed"
+        @test report.results[:verdict]["optimality"]["tier"] == "none"
         other, _ = evidence(block("estimate", expected; solver_objective=2expected, candidate=2expected))
         @test other["global_bound"]["reader_checks"]["objective_identity"] == "failed"
         # A consistent bound above the candidate's objective is its own

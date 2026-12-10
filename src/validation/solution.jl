@@ -698,7 +698,7 @@ function solution_check(net::Dict{String,Any},
         out["n_volt_violations"]    = 0
         out["n_thermal_violations"] = 0
         out["n_gen_violations"]     = 0
-        _finalize_solution_checks!(out, findings, false; candidate=false)
+        _finalize_solution_checks!(out, findings, false; candidate=false, net)
         return out
     end
 
@@ -727,7 +727,7 @@ function solution_check(net::Dict{String,Any},
         _solution_equation_residuals(net, result, findings; tolerances) :
         Dict{String,Any}(key => Dict{String,Any}("status" => "disabled",
                 "reason" => "disabled by configuration (solution.equation_residuals)")
-            for key in ("nodal_balance", "ideal_connections", "line_currents", "device_power"))
+            for key in ("nodal_balance", "ideal_connections", "open_switches", "line_currents", "device_power"))
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
@@ -2163,7 +2163,7 @@ function solution_check(net::Dict{String,Any},
     # ── Reported objective against the reported dispatch ─────────────────────
     out["objective_check"] = _check_reported_objective(net, result, findings; tolerances)
 
-    _finalize_solution_checks!(out, findings, feasible)
+    _finalize_solution_checks!(out, findings, feasible; net)
 
     out
 end
