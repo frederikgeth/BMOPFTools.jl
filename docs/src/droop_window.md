@@ -1,0 +1,338 @@
+# [Droop curves on the voltage window](@id droop-window)
+
+This page is for readers who model inverter volt-var and volt-watt laws in an
+OPF and want to know which parts of a curve can matter on their feeder.
+Afterward you can tell which knots of a droop curve the voltage limits make
+irrelevant, when a law is a convex set that needs no smoothing at all, and
+when the curve asks an `ibr` for more than its limits allow.
+
+A droop curve is piecewise linear, and every kink, or **knot**, costs the
+solver something: a smoothing error under the smooth encodings, a
+complementarity pair under the exact one, a looser relaxation under the hull
+(see [Droop curve encodings](relu_softplus_encoding.md) and
+[One curve, six encodings](tutorial_droop_encodings.md)). An OPF also keeps
+every bus voltage inside limits. Inside those limits, some knots of a
+grid-code curve are never reached, and some do not change the shape of the
+feasible set. This page shows which, on the AS/NZS 4777.2:2020 Australia A
+curves.
+
+!!! note "Prerequisites"
+    A Julia session with BMOPFTools. The page runs no solver.
+
+!!! note "Status"
+    [`droop_window_restriction`](@ref) is an analysis function. The OPF builder
+    does not use it yet: every encoding still stamps every knot.
+
+```@setup window
+using BMOPFTools
+# AS/NZS 4777.2:2020 Australia A, as fractions of the apparent-power rating.
+VV_U = [207.0, 220.0, 240.0, 258.0]; VV_Q = [0.44, 0.0, 0.0, -0.60]
+VW_U = [253.0, 260.0];               VW_P = [1.0, 0.2]
+# Statutory phase-to-neutral window in Australia: 230 V +10 % / -6 %.
+LO, HI = 216.2, 253.0
+```
+
+## What the window removes
+
+For the AS/NZS 4777.2 Australia A curves on the statutory window, the table
+counts what each encoding stamps per coil. The left column is what the builder
+stamps today, every knot; the right column is what the window restriction
+keeps. A smooth encoding stamps one hinge per knot. The exact encoding stamps
+one complementarity pair per knot that needs it; a concave volt-watt knot is
+already a linear epigraph row today.
+
+| Per coil | every knot | kept on 216.2–253 V |
+|:--|--:|--:|
+| volt-var knots (smooth hinges) | 4 | 2 |
+| volt-watt knots (smooth hinges) | 2 | 0 |
+| complementarity pairs, volt-var | 4 | 2 |
+| complementarity pairs, volt-watt | 1 | 0 |
+| volt-watt law on the window | a curve | ``P \le`` rating |
+
+```@example window
+everything = (0.0, 1000.0)                 # a window that contains every knot
+count_knots(r) = length(r.kept)
+count_pairs(r) = count(k -> k.needs_encoding, r.kept)
+vv_all = droop_window_restriction(VV_U, VV_Q, everything...; law=:equality)
+vw_all = droop_window_restriction(VW_U, VW_P, everything...; law=:cap)
+vv_win = droop_window_restriction(VV_U, VV_Q, LO, HI; law=:equality)
+vw_win = droop_window_restriction(VW_U, VW_P, LO, HI; law=:cap)
+counts = (vv_knots = (count_knots(vv_all), count_knots(vv_win)),
+          vw_knots = (count_knots(vw_all), count_knots(vw_win)),
+          vv_pairs = (count_pairs(vv_all), count_pairs(vv_win)),
+          vw_pairs = (count_pairs(vw_all), count_pairs(vw_win)))
+@assert counts == (vv_knots = (4, 2), vw_knots = (2, 0), vv_pairs = (4, 2), vw_pairs = (1, 0))
+counts
+```
+
+The rest of the page explains each row.
+
+## The voltage window
+
+The droop input ``U`` is a voltage magnitude: phase to neutral, phase to
+ground, or phase to phase, per phase or averaged over the phases. The
+**window** ``[U_\ell, U_h]`` is the range that the OPF's own limit rows allow
+for that same quantity: `vpn_min` and `vpn_max` for a phase-to-neutral input,
+`v_min` and `v_max` for phase to ground, `vpp_min` and `vpp_max` for phase to
+phase. The convex-hull encoding reads its window the same way.
+
+Everything on this page holds only where the window holds at every feasible
+point. That is true in an OPF with hard voltage limits. It is not true in a
+power flow, which enforces no limits, nor where voltage limits are softened
+with slack variables.
+
+## Knots outside the window
+
+A piecewise-linear curve is a sum of hinges, one per knot ``\bar u``, each
+switching a slope change on at its knot (§1 of
+[Droop curve encodings](relu_softplus_encoding.md)). On the window, a hinge
+whose knot lies outside it does not bend anything:
+
+```math
+\max(0, U - \bar u) =
+\begin{cases}
+0, & \bar u \ge U_h,\\
+U - \bar u, & \bar u \le U_\ell,
+\end{cases}
+\qquad U \in [U_\ell, U_h].
+```
+
+So the curve on the window equals the straight extension of its neighboring
+segment, and that knot can be dropped without changing the law. The
+statutory window keeps two of the four volt-var knots:
+
+![The volt-var curve with the statutory window; two knots inside, two outside](assets/droop_window/pruned_knots.svg)
+
+[`droop_window_restriction`](@ref) makes the same classification from the
+data:
+
+```@example window
+vv = droop_window_restriction(VV_U, VV_Q, LO, HI; law=:equality)
+@assert [k.knot for k in vv.kept] == [220.0, 240.0]
+@assert [k.knot for k in vv.pruned] == [207.0, 258.0]
+(kept = [(k.knot, k.kink) for k in vv.kept],
+ pruned = [(k.knot, k.side, k.distance) for k in vv.pruned])
+```
+
+The two kept knots bound the deadband, where the curve is zero. A window
+that reaches into both ramps contains them, so on such a window these two
+knots still need an encoding.
+
+## Caps, floors and convexity
+
+A volt-var law is an equality, ``Q = f(U)``: a curve, never a convex set
+unless it is a straight line. A volt-watt law is a **cap**, ``P \le f(U)``:
+the device may produce less than the curve allows, not more. A cap describes
+the region under the curve, and that region is convex exactly where ``f`` is
+concave. A knot where the slope decreases (**concave** knot) keeps the region
+convex; a knot where it increases (**convex** knot) puts a dent in it:
+
+| Law | Knots that need an encoding | Knots that are linear inequalities |
+|:--|:--|:--|
+| cap ``y \le f(U)`` (volt-watt) | convex | concave |
+| floor ``y \ge f(U)`` (a charging limit) | concave | convex |
+| equality ``y = f(U)`` (volt-var) | all | none |
+
+The AS/NZS volt-watt curve is flat to 253 V, falls to 20 % at 260 V, and is
+flat again above. Its 253 V knot is concave and its 260 V knot convex. With
+the window ending below 260 V, the region under the cap is the intersection
+of two half-planes: two linear inequalities, exactly. With the 260 V knot
+inside, a chord between two feasible points leaves the region:
+
+![The region under the volt-watt cap over a window to 258 V (convex) and to 265 V (not convex)](assets/droop_window/volt_watt_hypograph.svg)
+
+```@example window
+two_rows = droop_window_restriction(VW_U, VW_P, LO, 258.0; law=:cap)
+dented = droop_window_restriction(VW_U, VW_P, LO, 265.0; law=:cap)
+statutory = droop_window_restriction(VW_U, VW_P, LO, HI; law=:cap)
+@assert two_rows.class === :convex && length(two_rows.pieces.upper) == 2
+@assert dented.class === :nonconvex
+@assert statutory.class === :affine && statutory.pieces.upper == [(0.0, 1.0)]
+(window_258 = (two_rows.class, two_rows.pieces.upper),
+ window_265 = dented.class,
+ statutory = (statutory.class, statutory.pieces.upper))
+```
+
+Each piece `(a, b)` is the inequality ``P / \text{rating} \le a\,U + b``. On
+the statutory window both volt-watt knots sit at or above 253 V, so the cap is
+the single row ``P \le`` rating: on this window the volt-watt law adds
+nothing to the rating. A feeder whose limit is set higher, or whose window is
+read from a different quantity, can still reach the 253 V knot; it then
+costs two linear rows, and only a window past 260 V brings back a knot that
+needs smoothing.
+
+The same reasoning applies to a floor. AS/NZS 4777.2:2020 limits *charging*
+to 20 % of the charging rating at 207 V, rising to 100 % at 215 V. Written as
+``P \ge -g(U)`` on the charging rating, both knots lie below 216.2 V, so on
+the statutory window the limit is the constant floor ``P \ge -1``:
+
+```@example window
+charging = droop_window_restriction([207.0, 215.0], [-0.2, -1.0], LO, HI; law=:floor)
+@assert charging.class === :affine
+(charging.class, charging.pieces.lower)
+```
+
+BMOPFTools does not model a charging curve: a volt-watt base must be
+nonnegative (`E.INT.VOLT_WATT_BASE_NEGATIVE`).
+
+## Smoothing margins
+
+An exact encoding (`:complementarity`) and the convex hull see the law only
+on the window, so a knot on the window's edge or beyond it can go. A smooth
+encoding bends the curve near each knot as well, so a knot just outside the
+window still changes the encoded curve inside it. The `margin` keyword keeps
+such knots:
+
+| Encoding | Smallest distance from the window at which pruning leaves the encoded curve unchanged |
+|:--|:--|
+| `:complementarity`, `:convex_hull` | 0 |
+| `:quadratic_spline` | ``\Delta = 4\varepsilon\ln 2`` |
+| `:cubic_spline` | ``\Delta = 6\varepsilon\ln 2`` |
+| `:softplus` | none: a knot at distance ``d`` changes the curve by at most ``\lvert a\rvert\,\varepsilon \ln(1 + e^{-d/\varepsilon})`` |
+| `:swish` | none: at most ``\lvert a\rvert\, d / (1 + e^{d/\varepsilon})`` |
+
+Here ``a`` is the slope change at the knot. The spline rows follow from the
+splines being exact outside ``\lvert z \rvert \ge \Delta``; the softplus and
+swish rows from their closed forms at ``\lvert z\rvert = d``.
+
+The 258 V knot lies 5 V above the statutory window. A cubic spline with
+``\varepsilon = 1`` V has ``\Delta = 4.16`` V, so its band around 258 V ends
+at 253.84 V, above the window, and the knot can go. With
+``\varepsilon = 1.5`` V, ``\Delta = 6.24`` V and the band reaches 251.76 V,
+inside the window, so the knot stays:
+
+![The cubic-spline smoothing band around the 258 V knot for two smoothing widths](assets/droop_window/smoothing_margin.svg)
+
+```@example window
+margin(ε) = 6ε * log(2)                  # cubic spline half-width, V
+kept(ε) = [k.knot for k in droop_window_restriction(VV_U, VV_Q, LO, HI;
+                                                    law=:equality, margin=margin(ε)).kept]
+@assert kept(1.0) == [220.0, 240.0]
+@assert kept(1.5) == [220.0, 240.0, 258.0]
+(ε_1V = kept(1.0), ε_1_5V = kept(1.5))
+```
+
+## Active power under reactive power priority
+
+When a unit at its apparent-power rating is asked for reactive power, it must
+give up something. Under **reactive power priority** it keeps the volt-var
+reactive power and lowers its active power until the pair fits inside the
+rating circle. Under **active power priority** it keeps the active power and
+delivers only the reactive power that still fits. In the P-Q plane the first
+moves the operating point horizontally to the circle, the second vertically:
+
+![Reactive and active power priority in the P-Q plane at 253 V](assets/droop_window/priority_pq.svg)
+
+The grid codes that define the rule mostly choose reactive priority:
+
+| Source | Rule when the rating binds | Volt-watt is |
+|:--|:--|:--|
+| AS/NZS 4777.2:2020 | reactive priority, required (clause 3.3.2.3) | a cap on active power |
+| IEEE 1547-2018 | reactive priority, required (as summarized in NREL/TP-5D00-77156) | a cap ("on or below the curve") |
+| California Rule 21 | reactive priority, the default since CPUC Resolution E-4920 (2018) | a cap |
+| CEI 0-21 | reactive priority, stated in the definitions | a limitation near 110 % voltage |
+| EN 50549-1:2019 | not defined (clause 4.7.2.2, note 6) | an optional reduction |
+| SunSpec model 705, IEC TR 61850-90-7 | a setting: active, reactive or vendor-defined | a cap |
+| OpenDSS `InvControl` | reactive priority by default (`WattPriority=No`) | a cap |
+
+BMOPFTools models reactive priority and does not model active priority. The
+OPF builder writes, per coil,
+
+```math
+Q = b_Q\, f_{VV}(U), \qquad
+P \le \min\bigl(p_\text{max},\; b_P\, f_{VW}(U)\bigr), \qquad
+P^2 + Q^2 \le s_\text{max}^2,
+```
+
+with ``b_Q`` and ``b_P`` the curve bases (here the rating ``s_\text{max}``).
+That is reactive priority with the active power left to the optimizer: the
+largest active power the unit can deliver at voltage ``U`` is
+
+```math
+h(U) = \min\Bigl(p_\text{max},\; b_P\, f_{VW}(U),\;
+\sqrt{s_\text{max}^2 - b_Q^2 f_{VV}(U)^2}\Bigr).
+```
+
+The combined volt-var and volt-watt test of AS/NZS 4777.2:2020 (Appendix
+G.2.2) expects exactly this at three voltages, with ``p_\text{max}`` equal to
+the rating:
+
+![Active-power capability under reactive power priority, with the AS/NZS 4777.2 combined test points](assets/droop_window/var_priority_capability.svg)
+
+```@example window
+f(xs, ys, u) = piecewise_linear_value(u, xs, ys)
+h(u) = min(1.0, f(VW_U, VW_P, u), sqrt(1 - f(VV_U, VV_Q, u)^2))
+test_points = [(207.0, 0.90), (254.4, 0.84), (258.0, 0.43)]   # AS/NZS G.2.2
+@assert all(abs(h(u) - p) < 0.005 for (u, p) in test_points)   # stated to the nearest %
+[(u, p, round(h(u); digits=4)) for (u, p) in test_points]
+```
+
+On the window ``h`` is concave, so the active-power side of the unit is a
+convex set in ``(U, P)``:
+
+- ``\sqrt{s^2 - q^2}`` is concave and decreasing in ``\lvert q\rvert``. On
+  each straight piece of ``f_{VV}`` the composition is concave.
+- Where ``f_{VV}`` reaches zero at the deadband edges, the derivative of the
+  square root, ``-q\,q'/\sqrt{s^2 - q^2}``, goes to zero from both sides. So
+  ``h`` has no corner at 220 V or 240 V.
+- The corners where the slope of ``h`` increases are at 207 V (the lower
+  volt-var knot) and at 260 V (the convex volt-watt knot). The square-root
+  term has a third at 258 V, where the volt-watt cap is already lower. All lie
+  outside the statutory window.
+- A minimum of concave functions is concave.
+
+A current limit adds the term ``\sqrt{U^2 i_\text{max}^2 - b_Q^2 f_{VV}(U)^2}``.
+On a sloped piece ``b_Q f_{VV} = c + mU`` the radicand is a quadratic with
+leading coefficient ``i_\text{max}^2 - m^2``, so the term is concave when the
+curve's slope ``\lvert m\rvert`` in var/V is at least ``i_\text{max}`` in A,
+and linear, ``U\,i_\text{max}``, in the deadband. For a 5.25 kVA unit rated at
+230 V:
+
+```@example window
+s = 5250.0                                 # VA
+i_max = s / 230.0                          # A
+slopes = (0.44s / (220 - 207), 0.60s / (258 - 240))   # var/V on the two ramps
+@assert all(m -> m > i_max, slopes)
+(i_max = round(i_max; digits=1), slopes = round.(slopes; digits=1))
+```
+
+This derivation is ours; it has no `PSK-*` identity in the book yet. It
+concerns the device's law in ``(U, P, Q)``. The power-flow equations that tie
+``P`` and ``Q`` to the voltages remain nonconvex.
+
+## When the curve asks for more than the device can give
+
+Reactive priority has a second stage that the builder lacks. If the curve
+asks for more reactive power than the unit can deliver even after dropping
+its active power as far as its limits allow, a real inverter delivers what it
+can. The builder keeps ``Q`` on the curve, so the only feasible response is a
+voltage outside that range: the OPF behaves as if the unit imposed an extra
+voltage limit. No Finding reports this yet. It happens, for example:
+
+- when ``P`` is pinned (`p_min == p_max`), as in a snapshot that fixes PV
+  output: the horizontal move in the P-Q figure above is not allowed. At the
+  rating and 253 V the curve asks for 43 % of the rating, which needs
+  ``\lvert S\rvert = 1.09`` times the rating (below);
+- when `q_min`/`q_max` are narrower than the curve's range;
+- under a minimum power factor at night, where ``P = 0`` allows no reactive
+  power at all, so ``U`` is held inside the deadband;
+- with a current limit, at voltages low enough that ``U\,i_\text{max}`` falls
+  below the curve's reactive power.
+
+```@example window
+q253 = f(VV_U, VV_Q, 253.0)               # fraction of the rating
+@assert isapprox(hypot(1.0, q253), 1.0899; atol=1e-4)
+(q = round(q253; digits=4), S_needed = round(hypot(1.0, q253); digits=4))
+```
+
+## See also
+
+- [Droop curve encodings](relu_softplus_encoding.md): the hinge sum, the smooth
+  encodings and the hull, with derivations.
+- [One curve, six encodings](tutorial_droop_encodings.md): the encodings on a
+  solved feeder.
+- [`piecewise_linear_hull`](@ref): the envelopes that `pieces` reuses.
+
+Standards cited: AS/NZS 4777.2:2020, clauses 3.3.2.2, 3.3.2.3, 3.4.3 and
+Appendix G.2.2 (Australia A settings); IEEE 1547-2018 clauses 5.3 and 5.4;
+EN 50549-1:2019 clause 4.7.2; CEI 0-21:2026.
