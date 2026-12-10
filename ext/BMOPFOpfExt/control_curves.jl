@@ -303,9 +303,11 @@ Exact-hinge emitter for `droop_encoding = :complementarity`. Each hinge
 the pair dimensionless, so a solver's absolute complementarity tolerance means
 the same in SI and per-unit models. The hinge term is `s·t`.
 
-The backend must support `VectorAffineFunction`-in-`Complements` natively
-(POUNCE does; Ipopt and MadNLP do not). This is checked when the first hinge is
-emitted, and an unsupported backend is refused with an `ArgumentError`.
+The backend must accept `VectorAffineFunction`-in-`Complements`: natively
+(POUNCE), or through the bridges a registered provider adds when the solver
+accepts a reformulated pair natively (CCOpt, with MathOptComplements loaded).
+Ipopt and MadNLP do not. This is checked when the first hinge is emitted, and
+an unsupported backend is refused with an `ArgumentError`.
 """
 mutable struct ComplementarityHinge
     model::Any
@@ -333,12 +335,21 @@ end
 
 function _check_complementarity_backend!(op::ComplementarityHinge)
     op.checked && return nothing
+    # A solver that accepts only a reformulated pair (CCOpt: two variables in
+    # `ComplementsWithSetType{Nonnegatives}`) gets the bridges that produce it,
+    # from a registered provider. No provider bridges to a smoothed or SOS1
+    # form, so a solver without native pairs is still refused.
+    if !_supports_complementarity(op.model)
+        for provider in BMOPFTools._COMPLEMENTARITY_BRIDGE_PROVIDERS
+            provider(op.model) && break
+        end
+    end
     _supports_complementarity(op.model) || throw(ArgumentError(
         "droop_encoding=:complementarity needs a solver that accepts " *
-        "MOI.Complements constraints natively (POUNCE does; " *
-        "$(_backend_solver_name(op.model)) does not). Use droop_encoding=" *
-        ":softplus or :quadratic_spline for a smooth surrogate of the law, or " *
-        ":convex_hull for its relaxation"))
+        "complementarity pairs natively (POUNCE does; CCOpt does once " *
+        "MathOptComplements is loaded; $(_backend_solver_name(op.model)) does " *
+        "not). Use droop_encoding=:softplus or :quadratic_spline for a smooth " *
+        "surrogate of the law, or :convex_hull for its relaxation"))
     op.checked = true
     return nothing
 end

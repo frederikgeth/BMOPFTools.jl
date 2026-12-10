@@ -1476,6 +1476,14 @@ working units before calling this function. Use [`piecewise_linear_value`](@ref)
 for exact numeric evaluation or for the corresponding smooth numeric oracle.
 """
 function opf_piecewise_linear_expression end
+
+# Functions that can make a JuMP model accept the `MOI.Complements` pairs of
+# `droop_encoding = :complementarity` when its solver does not accept them as
+# written but does accept a reformulated pair natively. Each takes the model,
+# adds bridges if it applies, and returns whether it did. Package extensions
+# register here (`BMOPFMathOptComplementsExt`, for CCOpt) so that the OPF
+# extension needs no dependency on them.
+const _COMPLEMENTARITY_BRIDGE_PROVIDERS = Function[]
 export opf_piecewise_linear_expression
 
 """
