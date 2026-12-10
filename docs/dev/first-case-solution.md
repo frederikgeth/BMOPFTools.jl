@@ -1,6 +1,6 @@
 # BMOPF Solution Profile: case_development_example
 
-**Generated:** 2026-12-10 21:08:42  
+**Generated:** 2026-12-10 22:06:58  
 **Status:** `LOCALLY_SOLVED`  
 **Objective:** 1.9568  
 **Solve time:** 0.002 s  
@@ -8,13 +8,44 @@
 
 ---
 
+## Verdict
+
+**checks passed.** Primal feasibility: all assessed checks pass; objective: passed; optimality evidence: local screens; case binding: matched. 16 of 16 terminal balances assessed; 24 of 24 line end currents assessed; 9 of 9 device coil powers assessed.
+
+Solver's claim: `LOCALLY_SOLVED`, primal status `FEASIBLE_POINT`.
+
+| Check | Outcome | Rows assessed | Worst location | Residual | Tolerance |
+|-------|---------|---------------|----------------|---------:|----------:|
+| declared bounds and ratings | passed |  |  |  |  |
+| source and ground references | passed |  |  |  |  |
+| result consistency | passed |  |  |  |  |
+| load setpoints and models | passed |  |  |  |  |
+| aggregate power balance | passed |  |  |  |  |
+| dc network | not applicable |  |  |  |  |
+| terminal kcl | passed | 16 of 16 | bus 'far' terminal '2' | 1.81e-11 A | 0.0147 A |
+| ideal connections | not applicable |  |  |  |  |
+| open switches | not applicable |  |  |  |  |
+| line end currents | passed | 24 of 24 | line 'l1' conductor '1' (fr end) | 1.34e-11 A | 0.011 A |
+| device power | passed | 9 of 9 | voltage_source 'grid' coil '1' | 4.55e-13 VA | 1.0 VA |
+| objective value | passed |  | objective | 2.22e-16 objective units | 1.96e-6 objective units |
+
+- *dc network*: the case has nothing for this check
+- *ideal connections*: the case has no ideal connections
+- *open switches*: the case has no open switch conductors
+
+Optimality evidence: local screens.
+Case binding: matched.
+
+**Not assessed:** reported_transformer_winding_currents, independent_loss_reconstruction, complete_limit_coverage, stationarity, global_optimality  
+**Not applicable:** dc_network, ideal_connections, open_switches  
+
+No entry here is a certificate: each check holds at the tolerances of `results[:verdict]["tolerances"]`, and the candidate is not proved feasible.
+
 ## 1. Solution Summary
 
 | Field | Value |
 |-------|-------|
 | Status | `LOCALLY_SOLVED` |
-| Assessed checks | checks_passed |
-| Unassessed dimensions | branch_and_device_equations, terminal_kcl, objective_optimality, independent_loss_reconstruction, complete_limit_coverage |
 | Total generation | 7.827 kW |
 | Total load | 7.8 kW |
 | Total network losses (P) | 27.1 W |
@@ -64,7 +95,7 @@ Per-unit magnitudes are relative to each zone's own voltage base; volts are not 
 | Strict complementarity screen | true |
 | Weakly active inequalities | 0 |
 | Barrier iterations | 1 |
-| Solve time (s) | 0.002164125442504883 |
+| Solve time (s) | 0.0024259090423583984 |
 
 ## 6. All Findings
 
