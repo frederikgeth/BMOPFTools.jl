@@ -38,19 +38,26 @@ LO, HI = 216.2, 253.0
 ## What the window removes
 
 For the AS/NZS 4777.2 Australia A curves on the statutory window, the table
-counts what each encoding stamps per coil. The left column is what the builder
-stamps today, every knot; the right column is what the window restriction
-keeps. A smooth encoding stamps one hinge per knot. The exact encoding stamps
-one complementarity pair per knot that needs it; a concave volt-watt knot is
-already a linear epigraph row today.
+counts the knots that still bend each law, and the complementarity pairs an
+exact encoding needs for them (one per knot that needs an encoding; a concave
+volt-watt knot is a linear row and needs none). The left column keeps every
+knot; the right column is [`droop_window_restriction`](@ref) on the exact
+window 216.2–253 V with margin zero.
 
-| Per coil | every knot | kept on 216.2–253 V |
+| Per coil | every knot | exact window, margin 0 |
 |:--|--:|--:|
-| volt-var knots (smooth hinges) | 4 | 2 |
-| volt-watt knots (smooth hinges) | 2 | 0 |
+| volt-var knots | 4 | 2 |
+| volt-watt knots | 2 | 0 |
 | complementarity pairs, volt-var | 4 | 2 |
 | complementarity pairs, volt-watt | 1 | 0 |
 | volt-watt law on the window | a curve | ``P \le`` rating |
+
+The 253 V volt-watt knot sits exactly on the window's edge, which is why the
+right column drops it. Two conventions keep it. A smoothing margin keeps it,
+because a smooth corner at 253 V reaches into the window. A window widened
+by one unit in the last place, as an OPF reads it from its stored limit rows,
+also keeps it, just inside. It is concave, so either way the cap stays a convex
+set: two linear rows, no complementarity pair.
 
 ```@example window
 everything = (0.0, 1000.0)                 # a window that contains every knot
@@ -192,11 +199,17 @@ such knots:
 | `:quadratic_spline` | ``\Delta = 4\varepsilon\ln 2`` |
 | `:cubic_spline` | ``\Delta = 6\varepsilon\ln 2`` |
 | `:softplus` | none: a knot at distance ``d`` changes the curve by at most ``\lvert a\rvert\,\varepsilon \ln(1 + e^{-d/\varepsilon})`` |
-| `:swish` | none: at most ``\lvert a\rvert\, d / (1 + e^{d/\varepsilon})`` |
+| `:swish` | none: at most ``0.2785\,\lvert a\rvert\varepsilon`` while ``d \le 1.2785\,\varepsilon``, and ``\lvert a\rvert\, d / (1 + e^{d/\varepsilon})`` beyond |
 
-Here ``a`` is the slope change at the knot. The spline rows follow from the
-splines being exact outside ``\lvert z \rvert \ge \Delta``; the softplus and
-swish rows from their closed forms at ``\lvert z\rvert = d``.
+Here ``a`` is the slope change at the knot, and each bound is the largest
+change anywhere on the window. The spline rows follow from the splines being
+exact for ``\lvert z \rvert \ge \Delta``. The softplus error
+``\varepsilon \ln(1 + e^{-\lvert z\rvert/\varepsilon})`` decreases with the
+distance ``\lvert z\rvert`` from the knot, so its largest value on the window
+is at the nearest point, ``\lvert z\rvert = d``. The swish error
+``\lvert z\rvert / (1 + e^{\lvert z\rvert/\varepsilon})`` peaks at
+``\lvert z\rvert = 1.2785\,\varepsilon``, so a window that reaches that
+distance sees the peak ([§2.1 of the encodings note](relu_softplus_encoding.md)).
 
 The 258 V knot lies 5 V above the statutory window. A cubic spline with
 ``\varepsilon = 1`` V has ``\Delta = 4.16`` V, so its band around 258 V ends
@@ -369,18 +382,30 @@ convex set in ``(U, P)``:
 - A minimum of concave functions is concave.
 
 A current limit adds the term ``\sqrt{U^2 i_\text{max}^2 - b_Q^2 f_{VV}(U)^2}``.
-On a sloped piece ``b_Q f_{VV} = c + mU`` the radicand is a quadratic with
-leading coefficient ``i_\text{max}^2 - m^2``, so the term is concave when the
-curve's slope ``\lvert m\rvert`` in var/V is at least ``i_\text{max}`` in A,
-and linear, ``U\,i_\text{max}``, in the deadband. For a 5.25 kVA unit rated at
-230 V:
+On a straight piece of the curve, ``b_Q f_{VV} = c + mU``, the set of
+``(U, P)`` that the current limit allows,
+
+```math
+\bigl\lVert (P,\; c + mU) \bigr\rVert_2 \le i_\text{max}\, U,
+```
+
+is a second-order cone: a norm of an affine function of ``(U, P)`` bounded by
+a linear one. It is convex for every slope ``m``, so the largest admissible
+``P``, the square root above, is concave on each piece. Across a knot,
+concavity needs the slope not to increase. At the deadband edges the
+derivative ``(U i_\text{max}^2 - q\,q')/\sqrt{\cdot}`` equals ``i_\text{max}``
+from both sides because ``q = 0`` there, so there is no corner; at 207 V and
+258 V the slope increases, as for the apparent-power term, outside the window.
 
 ```@example window
-s = 5250.0                                 # VA
-i_max = s / 230.0                          # A
-slopes = (0.44s / (220 - 207), 0.60s / (258 - 240))   # var/V on the two ramps
-@assert all(m -> m > i_max, slopes)
-(i_max = round(i_max; digits=1), slopes = round.(slopes; digits=1))
+s = 5250.0                                 # VA, a 5.25 kVA unit
+i_max = s / 230.0                          # A, rated at 230 V
+room(U) = sqrt((U * i_max)^2 - (s * f(VV_U, VV_Q, U))^2)  # W the current limit leaves
+# Concave on the window: no sampled point lies above a chord.
+Us = range(LO, HI; length=401)
+@assert all(room(Us[k]) >= (room(Us[k-1]) + room(Us[k+1])) / 2 - 1e-9 * s
+            for k in 2:length(Us)-1)
+(room_216 = round(room(LO); digits=1), room_253 = round(room(HI); digits=1))
 ```
 
 This derivation is ours; it has no `PSK-*` identity in the book yet. It
@@ -404,7 +429,10 @@ voltage limit. No Finding reports this yet. It happens, for example:
 - under a minimum power factor at night, where ``P = 0`` allows no reactive
   power at all, so ``U`` is held inside the deadband;
 - with a current limit, at voltages low enough that ``U\,i_\text{max}`` falls
-  below the curve's reactive power.
+  below the curve's reactive power;
+- when two laws disagree: at 258 V the curve asks for 60 % reactive power, a
+  minimum power factor of 0.8 then needs at least 80 % active power, and the
+  volt-watt cap allows 43 %.
 
 ```@example window
 q253 = f(VV_U, VV_Q, 253.0)               # fraction of the rating

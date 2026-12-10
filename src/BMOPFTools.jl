@@ -1513,12 +1513,17 @@ Restrict the continuous piecewise-linear function through `breakpoints` and
 `law`.
 
 A knot is a breakpoint where the slope changes; a breakpoint between collinear
-segments is not one. A knot `x̄` is pruned when `x̄ ≤ lo - margin` or
-`x̄ ≥ hi + margin`: on the window the function then equals the affine
-extension of its neighboring segment, so the knot's hinge is constant or
-affine there. Set `margin` to the half-width of an encoding's transition band
-(``\\Delta`` of the quadratic or cubic spline) to prune only knots whose
-smoothing does not reach the window; `margin = 0` suits an exact encoding.
+segments is not one. On the window, a knot at or outside it does not bend the
+function: there the function equals the affine extension of the neighboring
+segment, so the knot's hinge is constant or affine. `class` and `pieces`
+describe this exact law on `[lo, hi]`, whatever the `margin`.
+
+`margin` decides only which knots an encoding keeps: a knot `x̄` is pruned
+when `x̄ ≤ lo - margin` or `x̄ ≥ hi + margin`, and kept otherwise, including a
+knot just outside the window whose smoothing reaches into it. Set `margin` to
+the half-width of an encoding's transition band (``\\Delta`` of the quadratic
+or cubic spline) so that pruning leaves the encoded curve on the window
+unchanged; `margin = 0` keeps exactly the knots inside the window.
 
 Each knot is classified from the exact slope change (rational arithmetic on
 the Float64 data): `:convex` where the slope increases, `:concave` where it
@@ -1532,11 +1537,13 @@ decreases. Whether a kept knot needs a nonconvex encoding depends on `law`:
 
 Returns:
 
-- `kept`: kept knots in increasing order, as `(; knot, kink, needs_encoding)`;
-- `pruned`: pruned knots, as `(; knot, kink, side, distance)` with `side` one
+- `kept`: the knots the encoding keeps under `margin`, in increasing order,
+  as `(; knot, kink, needs_encoding)`;
+- `pruned`: the others, as `(; knot, kink, side, distance)` with `side` one
   of `:below` or `:above` and `distance ≥ margin` the gap to the window;
-- `class`: `:affine` when no knot is kept, `:convex` when every kept knot is
-  representable for `law`, `:nonconvex` otherwise;
+- `class`, of the exact law on `[lo, hi]`: `:affine` when no knot lies
+  strictly inside the window, `:convex` when every such knot is representable
+  for `law`, `:nonconvex` otherwise;
 - `pieces`: for `:affine` and `:convex`, the linear rows that describe the
   law on the window exactly up to outward rounding, as
   `(; upper, lower)` vectors of `(slope, intercept)`: `y ≤ a*u + b` for each
@@ -1589,8 +1596,11 @@ function droop_window_restriction(breakpoints::AbstractVector{<:Real},
             push!(kept, (knot=Float64(x), kink=kink, needs_encoding=!representable(kink)))
         end
     end
-    class = isempty(kept) ? :affine :
-            any(k -> k.needs_encoding, kept) ? :nonconvex : :convex
+    # The class describes the exact law on [lo, hi], whatever the margin: only
+    # knots strictly inside the window bend it there.
+    inside = [k for k in kept if l < Rq(k.knot) < h]
+    class = isempty(inside) ? :affine :
+            any(k -> k.needs_encoding, inside) ? :nonconvex : :convex
     pieces = if class === :nonconvex
         nothing
     else
