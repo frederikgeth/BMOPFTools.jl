@@ -342,6 +342,17 @@ full, pruned = smoothing(false), smoothing(true)
  compilation = pruned["droop_compilation"])
 ```
 
+On the 150 ENWL low-voltage snapshots of the volt-var/volt-watt benchmark,
+given the statutory 216.2–253 V limits, pruning cuts the complementarity pairs
+from 5 to 2 per unit (1510 to 604 on the 538-bus feeder) and leaves Ipopt's
+smooth-encoding solves unchanged: per feeder and encoding, the geometric-mean
+solve-time ratio was 0.96–1.06 and the iteration ratio 0.97–1.04, with the
+objectives within 3e-4 \$/s. The three snapshots at 20:00 that the limits
+make infeasible were infeasible with and without pruning. These are local
+measurements on one machine (`scripts/bench/droop_pruning_enwl.jl`); the
+complementarity solves were counted, not timed. That is why pruning stays off
+by default.
+
 The 253 V volt-watt knot counts as kept: the window is widened by one unit in
 the last place, so the knot lies just inside it. It is concave, so the cap is
 still two exact linear rows (`laws_as_linear_rows` counts the four caps). The
