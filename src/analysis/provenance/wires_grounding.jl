@@ -124,7 +124,7 @@ function _wires_by_level(net::Dict{String,Any},
         isempty(ids) && continue
         n_with_n = count(in(carried), ids)
         nominal_v = Float64(get(info, "nominal_v", 0.0))
-        is_lv = nominal_v < 1000.0
+        is_lv = _voltage_band(nominal_v) == "LV"
 
         # Single-terminal loads without a neutral: implicit ground return
         level_set = Set(ids)

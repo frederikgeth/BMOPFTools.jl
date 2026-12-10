@@ -63,6 +63,7 @@ _HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
 include("selective_run_tests.jl")
 include("public_api_tests.jl")
 include("tolerance_policy_tests.jl")
+include("voltage_band_tests.jl")
 include("validation_matrix_tests.jl")
 include("voltage_comparison_tests.jl")
 include("pmd_perturbation_check_tests.jl")
@@ -2949,6 +2950,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(230.0, normal))
         # MV-connected generator → not flagged as IBR.
         @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(11000.0, normal)))
+        # Band edge: LV is below 1 kV per conductor, so exactly 1 kV is MV.
+        @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(999.0, normal))
+        @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(1000.0, normal)))
         # Generator that can only absorb (p_max ≤ 0) → really a load.
         absorber = Dict{String,Any}("p_min"=>[-1e5,-1e5,-1e5], "p_max"=>[0.0,0.0,0.0])
         @test "I.DOM.NEGATIVE_GENERATION" in dcodes(mknet(11000.0, absorber))
