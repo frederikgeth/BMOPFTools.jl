@@ -190,6 +190,79 @@ const DP_SOLVER = ("tol" => 1e-9, "constr_viol_tol" => 1e-9,
         @test checked >= 1
     end
 
+    @testset "a numeric coefficient override is the curve that is pruned" begin
+        # A provider moves the volt-watt knots from 253/260 V to 244/251 V,
+        # returning numbers (in model units, scaled from the defaults). Both
+        # new knots lie inside the statutory window, so the cap keeps its
+        # hinges; it must not be classified on the declared 253/260 V.
+        net = dp_feeder()
+        moved = Dict(1 => 244.0 / 253.0, 2 => 251.0 / 260.0)
+        keys = [OpfCoefficientKey(:controller, :control_profile, "asnzs",
+                                  :volt_watt_breakpoints, i) for i in 1:2]
+        providers = Dict(key => OpfCoefficientProvider(:OverrideTest,
+            (ctx, seen, default) -> default * moved[seen.index]) for key in keys)
+        spec = OpfBuildSpec(coefficient_providers=providers)
+        c = dp_compilation(net; droop_pruning=true, build_spec=spec)["droop_compilation"]
+        @test c["laws_as_linear_rows"] == 0
+        r = solve_opf(net; droop_encoding=:cubic_spline, droop_pruning=true,
+                      build_spec=spec, solver_options=DP_SOLVER)
+        @test r["termination_status"] in SOLVED_STATUSES
+        cap(U) = 8000 * (U <= 244 ? 1.0 : U <= 251 ? 1 - 0.8 * (U - 244) / 7 : 0.2)
+        # The cubic spline raises the cap near the convex 251 V knot by at
+        # most |a|·ε·ln2 (ε from the declared knots' mean, 256.5 V).
+        smoothing = 8000 * 0.8 / 7 * 2e-3 * 256.5 * log(2)
+        reached = 0
+        for k in 1:4
+            U = dp_vpn(r, "b$k")
+            @test r["ibr"]["pv$k"]["a"]["pg"] <= cap(U) + smoothing + DP_ATOL_W
+            U > 244 && (reached += 1)
+        end
+        @test reached >= 1          # the case reaches the moved volt-watt ramp
+    end
+
+    @testset "no pruning against limits a staged build did not stamp" begin
+        # Skip the operational-limits stage: no vpn row bounds the voltage,
+        # so the declared vpn_max must not shape the curves.
+        ctx = initialize_opf_model(dp_feeder(); droop_pruning=true, kcl_guard=false)
+        set_opf_start_values!(ctx)
+        add_opf_device_constraints!(ctx)
+        @test !opf_stage_completed(ctx, :operational_limits)
+        s = opf_research_provenance(ctx)["smoothing"]
+        @test s["droop_pruning"] === true
+        @test s["droop_compilation"]["laws"] == 0
+        @test_throws Exception opf_object(ctx,
+            OpfModelKey(:constraint, :ibr_p_volt_watt_window_row, ("pv1", 1, 1)))
+    end
+
+    @testset "a cap written as rows keeps its exact-law evidence" begin
+        net = dp_feeder()
+        delete!(net["control_profile"]["asnzs"], "volt_var")
+        ctx = build_opf_model(net; model=JuMP.Model(), kcl_guard=false,
+                              droop_encoding=:complementarity, droop_pruning=true)
+        @test opf_object(ctx,
+            OpfModelKey(:constraint, :ibr_p_volt_watt_window_row, ("pv1", 1, 1))) isa
+              JuMP.ConstraintRef
+        # The evidence `droop_law_residual` is computed from at solve time.
+        @test haskey(ctx.vars[:droop_exact_evidence], ("pv1", 1, :volt_watt))
+    end
+
+    @testset "a law constant on the window is not restated" begin
+        # Window 224–236 V lies inside the volt-var deadband: Q = 0 there.
+        net = dp_feeder(vlo=224.0, vhi=236.0, v_head=230.0)
+        key = OpfModelKey(:constraint, :ibr_q_volt_var, ("pv1", 1))
+        # Without a reactive box the law is the constant row Q = 0.
+        ctx = build_opf_model(net; droop_pruning=true, kcl_guard=false)
+        @test opf_object(ctx, key) isa JuMP.ConstraintRef
+        # With the box pinned at zero the law is implied and not stamped.
+        for inv in values(net["ibr"])
+            inv["q_min"] = [0.0]; inv["q_max"] = [0.0]
+        end
+        ctx = build_opf_model(net; droop_pruning=true, kcl_guard=false)
+        @test_throws Exception opf_object(ctx, key)
+        r = solve_opf(net; droop_pruning=true, solver_options=DP_SOLVER)
+        @test r["termination_status"] in SOLVED_STATUSES
+    end
+
     @testset "feasibility OPF accepts the option; live curves are not pruned" begin
         r = solve_feasibility_opf(dp_feeder(); droop_pruning=true, solver_options=DP_SOLVER)
         @test r["termination_status"] in SOLVED_STATUSES

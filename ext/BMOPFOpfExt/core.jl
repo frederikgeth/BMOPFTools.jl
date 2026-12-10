@@ -3068,8 +3068,11 @@ step of the staged API; see the module notes above.
   constant or an affine term) instead of an encoded hinge, under every
   encoding; a Volt-watt cap that is concave on the window becomes the exact
   linear rows of its hull. The law on the window is unchanged, and the dropped
-  knots' smoothing error goes away. Off by default. A curve without a window
-  (no voltage limit on its quantity) or with live coefficients is not pruned.
+  knots' own smoothing error goes away; under softplus or swish, whose hinge
+  errors overlap, the encoded curve can still move either way. Off by
+  default. A curve without a window (no voltage limit on its quantity, or the
+  operational limits not stamped in a staged build) or with live
+  coefficients is not pruned.
   `opf_research_provenance(ctx)["smoothing"]["droop_compilation"]` counts the
   knots kept and pruned. See [Droop curves on the voltage window](@ref
   droop-window).

@@ -178,6 +178,13 @@ function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
         end
         knots = Any[xs...]
     end
+    # The exact (rational) knots are rebuilt from the SI breakpoints only when
+    # the knots in use are the declared ones. A coefficient provider may
+    # return different numbers; then the knots in use are the curve, and
+    # classification, rows and evidence must all read them.
+    if si_knots !== nothing && !(all(x -> x isa Real, xs) && Float64.(xs) == nominal_xs)
+        si_knots = nothing
+    end
     ε = relu_eps * (sum(nominal_xs) / length(nominal_xs))
     nominal_gap = minimum(diff(nominal_xs))
     min_gap = max(1e-9, 1e-6 * nominal_gap)
@@ -890,6 +897,18 @@ function _record_compilation_evidence!(ctx, inv_id, idx, controller, comp, as_ro
     return nothing
 end
 
+# The exact law on the window as `intercept + slope·U` (model units), for a
+# curve with no knot strictly inside the window: the line through the exact
+# curve values at the window ends, rounded to the nearest Float64.
+function _window_line(c::DroopCurve, window, inv_id)
+    Rq = Rational{BigInt}
+    xs, ys = _declared_curve(c, inv_id, :volt_var)
+    l, h = Rq(window[1]), Rq(window[2])
+    yl, yh = _declared_value(xs, ys, l), _declared_value(xs, ys, h)
+    slope = h > l ? (yh - yl) / (h - l) : zero(Rq)
+    return (intercept=Float64(yl - slope * l), slope=Float64(slope))
+end
+
 # Provenance summary of the window compilation: how many laws were compiled,
 # how many knots were kept and pruned, and how many caps became linear rows.
 function _droop_compilation_summary(ctx)
@@ -926,6 +945,9 @@ end
 # Window of the monitored magnitude |V_t − V_ref| (ref === nothing:
 # phase-to-ground) implied by the bus limit rows, in model units, or nothing.
 function _monitored_window(ctx, bus, t, ref)
+    # The window is only as good as the rows behind it: a staged build may
+    # skip the operational limits, and then no limit row bounds the voltage.
+    BMOPFTools.opf_stage_completed(ctx, :operational_limits) || return nothing
     b = get(get(ctx.net, "bus", Dict()), bus, nothing)
     b isa AbstractDict || return nothing
     ((bus, t) in ctx.grounded || (bus, t) in _source_fixed_terminals(ctx.net)) &&
@@ -1218,6 +1240,8 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
                     @constraint(model, p_aux - α * Uh <= β))
             end
             _record_compilation_evidence!(ctx, inv_id, idx, :volt_watt, comp, true)
+            softplus === :complementarity &&
+                _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
         else
             hinges = comp === nothing ? vw.triples : comp.kept
             _check_hinge_width(softplus, hinges, vw.eps)
@@ -1331,19 +1355,33 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         # than unknowns. Live curve coefficients are never treated as flat.
         flat = base isa Real && vv.baseline isa Real &&
                all(t -> t[1] isa Real && iszero(t[1]), vv.triples)
+        flat_value = flat ? vv.baseline : nothing
+        # With no knot left on the window, the law there is one line through
+        # the exact curve values at the window ends. Written from those (not
+        # from the sum of pruned hinges, whose slopes may cancel only up to
+        # rounding), a curve that is constant on the window, such as a window
+        # inside the deadband, is recognized as flat.
+        line = comp !== nothing && isempty(comp.kept) && base isa Real ?
+            _window_line(vv, vv_window, inv_id) : nothing
+        if line !== nothing && iszero(line.slope)
+            flat, flat_value = true, line.intercept
+        end
         q_pin = _static_pin(q_min, q_max, idx)
-        implied = flat && q_pin !== nothing && isapprox(q_pin, base * vv.baseline;
+        implied = flat && q_pin !== nothing && isapprox(q_pin, base * flat_value;
             atol=1e-12 * max(1.0, abs(q_pin)))
         if !implied
             registrar = _hinge_registrar(ctx, inv_id, idx, :volt_var)
             law_expr = comp === nothing ?
                 curve_expr(op, U_vv, base * vv.baseline,
                            [(base*a, x̄) for (a, x̄) in vv.triples]; register=registrar) :
+                line !== nothing ?
+                (iszero(line.slope) ? base * line.intercept :
+                    base * line.intercept + base * line.slope * U_vv) :
                 _compiled_curve_expr(op, U_vv, base, vv, comp; register=registrar)
             register_constraint(:ibr_q_volt_var, @constraint(model, q_aux == law_expr))
-            comp === nothing ||
-                _record_compilation_evidence!(ctx, inv_id, idx, :volt_var, comp, false)
         end
+        comp === nothing ||
+            _record_compilation_evidence!(ctx, inv_id, idx, :volt_var, comp, false)
         softplus === :complementarity && !implied &&
             _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end

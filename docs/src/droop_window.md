@@ -33,6 +33,7 @@ VV_U = [207.0, 220.0, 240.0, 258.0]; VV_Q = [0.44, 0.0, 0.0, -0.60]
 VW_U = [253.0, 260.0];               VW_P = [1.0, 0.2]
 # Statutory phase-to-neutral window in Australia: 230 V +10 % / -6 %.
 LO, HI = 216.2, 253.0
+f(xs, ys, u) = piecewise_linear_value(u, xs, ys)   # the exact clamped curve
 ```
 
 ## What the window removes
@@ -185,7 +186,7 @@ charging = droop_window_restriction([207.0, 215.0], [-0.2, -1.0], LO, HI; law=:f
 BMOPFTools does not model a charging curve: a volt-watt base must be
 nonnegative (`E.INT.VOLT_WATT_BASE_NEGATIVE`).
 
-## Smoothing margins
+## [Smoothing margins](@id droop-window-margins)
 
 An exact encoding (`:complementarity`) and the convex hull see the law only
 on the window, so a knot on the window's edge or beyond it can go. A smooth
@@ -241,13 +242,51 @@ place so that it holds at every feasible point, and stamps:
 | volt-watt cap, nonconvex | the encoded hinges of the kept knots only |
 | volt-var equality | one equality row with the encoded hinges of the kept knots only; linear when none is kept |
 
-The builder prunes with margin zero under every encoding. A pruned knot's term
-is then its exact value on the window, so pruning removes that knot's
-smoothing error and adds none. Under a smooth encoding the optimum can
-therefore move slightly toward the exact law. It does not prune a curve
-whose window is unknown (no voltage limit on the quantity), whose knots or
-ordinates are live parameters, or in a power flow, which enforces no voltage
-limits.
+The builder prunes with margin zero under every encoding: a pruned knot's
+term is its exact value on the window. Under the exact encoding and the
+hull, the law on the window is unchanged. Under a smooth encoding the
+effect on the whole curve depends on the encoding:
+
+- **Quadratic and cubic splines.** Neighboring transition bands may not
+  overlap, so at any voltage at most one hinge is smoothed. Pruning a knot
+  makes its band exact and leaves the others alone. The encoded curve on the
+  window can only move toward the exact law.
+- **Softplus and swish.** Every hinge's error reaches every voltage, and
+  errors of hinges with opposite slope changes can cancel. Pruning one of
+  them removes its error but can undo a cancellation, so the encoded curve
+  can move either way, by at most the bound in the
+  [margin table](@ref droop-window-margins) for that knot.
+
+On a 255–265 V window with softplus at ``\varepsilon = 2`` V, the two
+volt-watt hinge errors cancel exactly at 256.5 V, midway between the knots.
+Pruning the 253 V knot, which lies below the window, leaves only the 260 V
+error:
+
+```@example window
+ε = 2.0                                       # V
+a = 0.8 / 7                                   # slope change at each knot
+softplus_hinge(z) = max(z, 0) + ε * log1p(exp(-abs(z) / ε))
+U = 256.5
+exact = f(VW_U, VW_P, U)
+smoothed = piecewise_linear_value(U, VW_U, VW_P; epsilon=ε)
+pruned = 1 - a * (U - 253) + a * softplus_hinge(U - 260)
+@assert isapprox(smoothed, exact; atol=1e-12) && isapprox(exact, 0.6; atol=1e-12)
+@assert isapprox(pruned, 0.6366; atol=1e-4)
+(exact = exact, smoothed = round(smoothed; digits=4), pruned = round(pruned; digits=4))
+```
+
+Here pruning loosens the cap by 3.7 % of the rating at 256.5 V. Against the
+exact law, the fully smoothed cap is tighter below 256.5 V and looser above
+it; the pruned cap keeps only the 260 V hinge's upward error, so it is looser
+everywhere on this window. Use a spline encoding, or the exact encoding, when
+pruning must not move the encoded law away from the declared one.
+
+The builder does not prune a curve whose window is unknown (no voltage
+limit on the quantity, or a staged build that has not stamped the operational
+limits), whose knots or ordinates are live parameters, or in a power flow,
+which enforces no voltage limits. A coefficient provider that returns
+numbers is honored: the knots it returns are the curve that is classified,
+written and reported.
 
 The feeder below has four PV units with the Australia A curves and statutory
 phase-to-neutral limits. Building it without an optimizer counts the
