@@ -531,9 +531,12 @@ end
 #                      power flow can, since it omits the rating;
 #   smoothing_gap_W  = p_autonomous - p_autonomous_modeled: what the
 #                      encoding of the Volt-watt corner moved.
+# Under the convex-hull encoding (`relaxed`) the record's status is
+# "relaxation" and no dispatch Finding is raised.
 # The current circle uses the solved coil voltage, whatever the law monitors.
 function _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
-                                      t_res, pg, qg, vv_rules, vw, modeled_cap, labels, floor)
+                                      t_res, pg, qg, vv_rules, vw, modeled_cap, labels, floor;
+                                      relaxed::Bool=false)
     rules = vv_rules.rules
     k = idx
     k <= rules.n_coils || return nothing
@@ -572,14 +575,16 @@ function _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, top
         dispatch_cap = min(p_hi, cap)
         pm = Fm.excess === nothing ? Fm.hi : nothing
         merge!(detail, Dict{String,Any}("p_autonomous_W" => F.hi, "binding" => String(F.hi_kind),
-            "status" => "assessed", "p_autonomous_modeled_W" => pm,
+            "status" => relaxed ? "relaxation" : "assessed", "p_autonomous_modeled_W" => pm,
             "p_given_up_W" => isfinite(dispatch_cap) ? max(0.0, dispatch_cap - F.hi) : nothing,
             "dispatch_gap_W" => pm === nothing ? nothing : pm - pg,
             "smoothing_gap_W" => pm === nothing ? nothing : F.hi - pm))
     end
     push!(out["reactive_priority"], detail)
     given = get(detail, "p_given_up_W", nothing)
-    gap = get(detail, "dispatch_gap_W", nothing)
+    # A relaxed law (convex hull) does not hold P to the curve: the gap is the
+    # relaxation's, reported in `droop_relaxation`, so no dispatch Finding.
+    gap = relaxed ? nothing : get(detail, "dispatch_gap_W", nothing)
     if given isa Real && given > floor
         push!(findings, Finding(INFO, "I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT", :solution, :ibr, inv_id,
             "IBR '$inv_id' coil $k gives up $(round(given; sigdigits=4)) W of active power " *
@@ -1640,9 +1645,14 @@ function solution_check(net::Dict{String,Any},
                 modeled_cap = vw === nothing ? nothing : _modeled_volt_watt_cap(
                     get(get(get(result, "modeled_volt_watt", Dict()), inv_id, Dict()),
                         string(idx), nothing), vw.voltage)
+                # Under the convex-hull encoding the laws are relaxed: the
+                # solution reports them in `droop_relaxation`, and a gap to the
+                # autonomous value measures the relaxation, not the dispatch.
+                relaxed = haskey(get(get(result, "droop_relaxation", Dict()), inv_id, Dict()),
+                                 string(idx))
                 _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
                     t_res, Float64(pg), Float64(qg), vv_rules, vw, modeled_cap,
-                    device_labels, power_floor)
+                    device_labels, power_floor; relaxed=relaxed)
             end
             if lo !== nothing || hi !== nothing
                 viol, act = _bound_status(pg, lo, hi; abs_floor=power_floor)

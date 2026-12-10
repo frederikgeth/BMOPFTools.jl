@@ -644,7 +644,7 @@ value. See [Droop curves on the voltage window](droop_window.md) for the rule.
 | `p_given_up_W` | active power the limits took to make room for the reactive power |
 | `dispatch_gap_W` | `p_autonomous_modeled_W − p_W`: positive when the dispatch produces less than its model allows, negative when the result produces more than a device could |
 | `smoothing_gap_W` | `p_autonomous_W − p_autonomous_modeled_W`: what the encoding of the Volt-watt corner moved |
-| `status` | `assessed`, or `no_feasible_active_power` with `shortfall` and `shortfall_unit` when no active power fits beside the reactive power |
+| `status` | `assessed`; `relaxation` when the coil's laws were relaxed (`droop_encoding = :convex_hull`, see `droop_relaxation`), and then no dispatch Finding is raised; or `no_feasible_active_power` with `shortfall` and `shortfall_unit` when no active power fits beside the reactive power |
 
 It raises `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT` when the limits took active power,
 `I.SOL.IBR_BELOW_AUTONOMOUS` when the OPF dispatched less than the modeled law

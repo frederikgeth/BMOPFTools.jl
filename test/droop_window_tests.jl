@@ -304,6 +304,16 @@ end
     # (Q = -60 var, 73.7 VA): every admissible P carries the curve.
     vw = (DW_VW_U, [s, 0.2s])
     @test st((255.0, 258.0), (0.0, s); vw=vw).priority_neutral === true
+    # Without a window every voltage counts, including the volt-watt ramp
+    # beyond the last volt-var knot. Absorbing at most 30 %, a 0.6 minimum
+    # power factor (tanφ = 4/3) needs P ≥ 0.225 s, which the cap allows at
+    # 258 V (0.43 s) but not at 260 V (0.2 s).
+    qs30 = B._volt_var_ordinates([-0.30, 0.44], s)
+    r = B._volt_var_capability_status(DW_VV_U, qs30, nothing, (0.0, s), (-s, s), s, Inf, 0.6;
+                                      vw=vw)
+    @test r.status === :implied_voltage_limit && r.limit === :volt_watt
+    @test r.witness == 260.0
+    @test r.excess ≈ 0.3s / (4 / 3) - 0.2s rtol=RTOL_IDENTITY
     # From 250 V the cap is still 100 W at 253 V, where Q = -43.3 var:
     # √(100² + 43.3²) = 109 VA.
     @test st((250.0, 258.0), (0.0, s); vw=vw).priority_neutral === false
