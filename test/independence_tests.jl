@@ -64,10 +64,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         # Detected.
         kcl = "E.SOL.KCL_RESIDUAL"; branch = "E.SOL.BRANCH_CURRENT_RESIDUAL"
         power = "E.SOL.DEVICE_POWER_RESIDUAL"
-        # A missing load leaves its terminals unassessed for the nodal
-        # balance; it is not reported as a failed balance.
-        @test inject(r -> delete!(r["load"], "ld")) ==
-              Set(["W.SOL.INCOMPLETE_RESULT", "W.SOL.POWER_BALANCE"])
+        # A missing load is missing evidence: the nodal balance leaves its
+        # terminals unassessed and the aggregate balance is not assessed,
+        # rather than read with the load as zero.
+        @test inject(r -> delete!(r["load"], "ld")) == Set(["W.SOL.INCOMPLETE_RESULT"])
         @test inject(r -> (r["load"]["ld"]["1"]["pd"] += 1000; r["load"]["ld"]["2"]["pd"] -= 1000)) ==
               Set(["W.SOL.LOAD_RESIDUAL", power])
         @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) ==

@@ -25,6 +25,15 @@ _slack(v, s::MOI.GreaterThan) = v - s.lower
 _slack(v, s::MOI.Interval)    = min(v - s.lower, s.upper - v)
 _slack(v, ::Any) = nothing
 
+# Slack on the side of the row that the multiplier's sign selects (JuMP: a
+# nonnegative dual belongs to a `≥` side, a nonpositive one to a `≤` side, in
+# either objective sense). The nearest endpoint of an interval is wrong here:
+# a multiplier that points at the far bound would read as complementary.
+_dual_side_slack(v, s::MOI.LessThan, d)    = s.upper - v
+_dual_side_slack(v, s::MOI.GreaterThan, d) = v - s.lower
+_dual_side_slack(v, s::MOI.Interval, d)    = d > 0 ? v - s.lower : d < 0 ? s.upper - v : 0.0
+_dual_side_slack(v, ::Any, d) = nothing
+
 # ── Scale-invariant multiplier size ─────────────────────────────────────────
 #
 # A raw dual is in the units of its row and of the objective, so an absolute
@@ -241,9 +250,10 @@ function _optimization_profile(model::JuMP.Model;
                 end
                 if hd && batch !== nothing && batch.duals !== nothing
                     ds = batch.duals[r]
-                    if ds isa Real && isfinite(ds)
+                    side = ds isa Real && isfinite(ds) ? _dual_side_slack(v, batch.sets[r], ds) : nothing
+                    if side !== nothing
                         n_screened += 1
-                        product = abs(ds * sl)
+                        product = abs(ds * side)
                         comp_sum += product
                         comp_max = max(comp_max, product)
                         set_r = batch.sets[r]

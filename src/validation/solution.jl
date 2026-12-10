@@ -113,6 +113,7 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
             vals["va"] = atan(vi, vr)
         end
     end
+    _canonical_current_magnitudes!(canonical, findings, tol)
     # Missing components cannot be interpreted as zero injections or losses.
     for family in ("line", "switch", "load", "generator", "ibr", "voltage_source",
                    "capacitor", "dc_bus", "dc_branch")
@@ -162,7 +163,9 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
             lc = get(get(net, "linecode", Dict()), get(device, "linecode", ""), Dict())
             any(key -> haskey(device, key) || haskey(lc, key), ("i_max", "s_max")) || continue
             for t in string.(get(device, "terminal_map_from", String[]))
-                vals = get(get(get(result, family, Dict()), id, Dict()), t, Dict())
+                # Read after canonicalization: a magnitude derived from the
+                # rectangular current counts as present.
+                vals = get(get(get(canonical, family, Dict()), id, Dict()), t, Dict())
                 for field in (family == "line" ? ("cm_fr", "cm_to") : ("cm",))
                     get(vals, field, nothing) isa Real || push!(missing, "$family.$id.$t.$field")
                 end
@@ -185,6 +188,63 @@ function _canonical_solution_voltages(net, result, findings; tol=_solution_toler
             Dict{String,Any}("missing_fields"=>missing)))
     end
     canonical, missing
+end
+
+# Current magnitudes are redundant with the rectangular currents beside them.
+# The limit checks read the magnitude and the equation checks read the
+# rectangular parts, so the two must describe one current: wherever both
+# parts are supplied, the magnitude is derived from them, and a supplied
+# magnitude that disagrees is an error (as for bus voltages). A magnitude
+# supplied without its rectangular parts is kept as it is.
+const _CURRENT_MAGNITUDE_TRIPLES = (("cr_fr", "ci_fr", "cm_fr"), ("cr_to", "ci_to", "cm_to"),
+    ("cr", "ci", "cm"), ("cg_r", "cg_i", "cgm"))
+const _CURRENT_MAGNITUDE_FAMILIES = ("line", "switch", "transformer", "voltage_source", "ground")
+
+function _canonical_current_magnitudes!(canonical, findings, tol)
+    for family in _CURRENT_MAGNITUDE_FAMILIES
+        block = get(canonical, family, nothing)
+        block isa AbstractDict || continue
+        block = Dict{String,Any}(string(k) => v for (k, v) in block)
+        canonical[family] = block
+        for id in collect(keys(block))
+            mismatches = Dict{String,Any}[]
+            block[id] = _canonical_magnitudes_in(block[id], "$family.$id", mismatches, tol, 0)
+            isempty(mismatches) && continue
+            push!(findings, Finding(ERROR, "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", :solution,
+                Symbol(family), id,
+                "$(length(mismatches)) reported current magnitude(s) of $family '$id' disagree " *
+                "with the rectangular current beside them; the limit checks use the " *
+                "magnitude of the rectangular current. First: $(mismatches[1]["path"]) " *
+                "reported $(_fmt_a(mismatches[1]["reported_A"])), computed " *
+                "$(_fmt_a(mismatches[1]["computed_A"])).",
+                Dict{String,Any}("mismatches" => mismatches)))
+        end
+    end
+    return canonical
+end
+
+function _canonical_magnitudes_in(node, path, mismatches, tol, depth)
+    (node isa AbstractDict && depth <= 3) || return node
+    out = Dict{String,Any}(string(k) => v for (k, v) in node)
+    for (rkey, ikey, mkey) in _CURRENT_MAGNITUDE_TRIPLES
+        re = get(out, rkey, nothing); im = get(out, ikey, nothing)
+        (re isa Real && im isa Real && !(re isa Bool) && !(im isa Bool) &&
+         isfinite(re) && isfinite(im)) || continue
+        magnitude = hypot(re, im)
+        reported = get(out, mkey, nothing)
+        limit = max(tol["bound_violation_rtol"] * magnitude, tol["bound_violation_abs"])
+        if reported isa Real && !(reported isa Bool) && isfinite(reported) &&
+                abs(reported - magnitude) > limit
+            push!(mismatches, Dict{String,Any}("path" => "$path.$mkey",
+                "reported_A" => Float64(reported), "computed_A" => magnitude,
+                "tolerance_A" => limit))
+        end
+        out[mkey] = magnitude
+    end
+    for (k, v) in out
+        v isa AbstractDict && (out[k] = _canonical_magnitudes_in(v, "$path.$k", mismatches, tol, depth + 1))
+    end
+    return out
 end
 
 # Native ideal-source references and explicit perfect grounds, in SI volts.
@@ -587,35 +647,6 @@ _fails_verification(f::Finding) =
 
 # What the solution checks cover. `residuals` is the output of
 # `_solution_equation_residuals`, or `nothing` before a candidate is read.
-function _solution_coverage(residuals)
-    assessed = String[]; partial = String[]
-    unassessed = ["reported_transformer_winding_currents", "dc_network_equations",
-        "independent_loss_reconstruction", "complete_limit_coverage",
-        "stationarity", "global_optimality"]
-    if residuals === nothing
-        prepend!(unassessed, ["declared_bounds_and_ratings", "source_and_ground_references",
-            "load_setpoints_and_models", "aggregate_power_balance", "terminal_kcl",
-            "line_end_currents", "device_power_from_voltage_and_current"])
-    else
-        append!(assessed, ["declared_bounds_and_ratings", "source_and_ground_references",
-            "load_setpoints_and_models", "aggregate_power_balance"])
-        for (name, key) in (("terminal_kcl", "nodal_balance"), ("line_end_currents", "line_currents"),
-                            ("device_power_from_voltage_and_current", "device_power"))
-            summary = residuals[key]
-            if get(summary, "n_rows", nothing) == 0
-                continue    # nothing of this kind in the case
-            elseif summary["status"] == "not_assessed"
-                pushfirst!(unassessed, name)
-            elseif get(summary, "n_assessed", 0) < get(summary, "n_rows", 0)
-                push!(partial, name)
-            else
-                push!(assessed, name)
-            end
-        end
-    end
-    Dict{String,Any}("assessed" => assessed, "partial" => partial, "unassessed" => unassessed)
-end
-
 """
     solution_check(net, result, findings) -> Dict{String,Any}
 
@@ -654,8 +685,6 @@ function solution_check(net::Dict{String,Any},
     out["feasible"] = feasible
     out["verification_status"] = "indeterminate"
     out["tolerances"] = tolerances
-    out["coverage"] = _solution_coverage(nothing)
-    out["unassessed_dimensions"] = vcat(out["coverage"]["partial"], out["coverage"]["unassessed"])
 
     out["minimum_power_factor"] = _minimum_pf_solution_check(net,result,findings;
         has_candidate=has_candidate && get(result,"result_count",1)!=0)
@@ -669,6 +698,7 @@ function solution_check(net::Dict{String,Any},
         out["n_volt_violations"]    = 0
         out["n_thermal_violations"] = 0
         out["n_gen_violations"]     = 0
+        _finalize_solution_checks!(out, findings, false; candidate=false)
         return out
     end
 
@@ -695,11 +725,9 @@ function solution_check(net::Dict{String,Any},
     # ── Circuit equations recomputed from the case ───────────────────────────
     out["equation_residuals"] = _solution_switch(config, "equation_residuals") ?
         _solution_equation_residuals(net, result, findings; tolerances) :
-        Dict{String,Any}(key => Dict{String,Any}("status" => "not_assessed",
+        Dict{String,Any}(key => Dict{String,Any}("status" => "disabled",
                 "reason" => "disabled by configuration (solution.equation_residuals)")
-            for key in ("nodal_balance", "line_currents", "device_power"))
-    out["coverage"] = _solution_coverage(out["equation_residuals"])
-    out["unassessed_dimensions"] = vcat(out["coverage"]["partial"], out["coverage"]["unassessed"])
+            for key in ("nodal_balance", "ideal_connections", "line_currents", "device_power"))
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
@@ -1958,13 +1986,18 @@ function solution_check(net::Dict{String,Any},
     out["q_loss"]            = q_loss
     # Not assessed means not reported: with DC evidence missing the residual
     # would be the omitted DC loss, not an imbalance.
-    out["power_balance_err"]  = dc_evidence_complete ? balance_err : NaN
+    # Likewise a missing injection, load or loss total would be read as zero
+    # and reported as an imbalance; the balance is then not assessed.
+    terms_complete = !any(m -> any(startswith(m, f * ".") for f in
+        ("load", "generator", "ibr", "voltage_source", "capacitor", "losses")), missing)
+    balance_assessed = dc_evidence_complete && terms_complete
+    out["power_balance_err"]  = balance_assessed ? balance_err : NaN
     out["power_balance_tolerance"] = balance_tol
     out["q_power_balance_tolerance"] = q_balance_tol
-    out["q_power_balance_err"] = q_balance_err
+    out["q_power_balance_err"] = terms_complete ? q_balance_err : NaN
 
-    out["power_balance_assessed"] = dc_evidence_complete
-    if dc_evidence_complete && balance_err > balance_tol
+    out["power_balance_assessed"] = balance_assessed
+    if balance_assessed && balance_err > balance_tol
         push!(findings, Finding(WARNING, "W.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network active-power balance error: |pg − pd − p_shunt − p_loss| = " *
             "$(_fmt_mw(balance_err)), above the tolerance of $(_fmt_mw(balance_tol)). " *
@@ -1974,7 +2007,7 @@ function solution_check(net::Dict{String,Any},
                              "p_loss"=>p_loss,"balance_err"=>balance_err,
                              "tolerance_W"=>balance_tol)))
     end
-    if q_balance_err > q_balance_tol
+    if terms_complete && q_balance_err > q_balance_tol
         push!(findings, Finding(WARNING, "W.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network reactive-power balance error: |qg + q_cap − qd − q_shunt − q_loss| = " *
             "$(_fmt_mw(q_balance_err)) var, above the tolerance of $(_fmt_mw(q_balance_tol)) var. " *
@@ -2129,23 +2162,8 @@ function solution_check(net::Dict{String,Any},
 
     # ── Reported objective against the reported dispatch ─────────────────────
     out["objective_check"] = _check_reported_objective(net, result, findings; tolerances)
-    if out["objective_check"]["status"] != "not_assessed"
-        cov = out["coverage"]
-        push!(cov["assessed"], "objective_value")
-        out["unassessed_dimensions"] = vcat(cov["partial"], cov["unassessed"])
-    end
 
-    # Residual warnings are failed assessed checks, unlike near-active bounds
-    # or informational quality diagnostics. Their historical severity is retained.
-    failing = [f for f in findings if f.section == :solution && _fails_verification(f)]
-    failed = !isempty(failing)
-    out["failing_codes"] = sort!(unique!([f.code for f in failing]))
-    out["n_failing_findings"] = length(failing)
-    indeterminate = !isempty(missing) || any(f -> f.code in
-        ("W.SOL.VUF_UNDEFINED", "W.SOL.LIMIT_UNASSESSED"), findings)
-    out["verification_status"] = failed ? "failed" : indeterminate ? "indeterminate" : "checks_passed"
-    # Compatibility flag: only the assessed checks, never a full physics certificate.
-    out["feasible"] = feasible && !failed && !indeterminate
+    _finalize_solution_checks!(out, findings, feasible)
 
     out
 end

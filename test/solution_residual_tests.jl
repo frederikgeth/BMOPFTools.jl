@@ -11,7 +11,10 @@
 #
 # has the high-voltage root V = (V_s + √(V_s² − 4RP)) / 2 and the current
 # I = P / V. The source is priced at c per kWh, so the generation-cost
-# objective is c · V_s · I / 1000.
+# objective is c · V_s · I / 1000. The return current I flows to earth at the
+# load neutral and back from earth at the source neutral, so the earth
+# current (from earth into the terminal) is −I at the load and +I at the
+# source.
 #
 # A voltage error δ at the load changes the current that the line draws from
 # each of its ends by δ / R, which is therefore the expected residual of both
@@ -29,7 +32,20 @@ const SR_COST = 0.2      # currency per kWh
 # which is 1e-10 at the smallest δ used here (about 1 mV).
 const SR_RESIDUAL_RTOL = 1e-8
 
-sr_net() = parse_bmopf("""
+sr_net(; switch=false) = parse_bmopf(switch ? """
+{"name":"sr_two_bus_switch",
+ "bus":{"src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
+        "mid":{"terminal_names":["1"]},
+        "load":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
+ "voltage_source":{"vs":{"bus":"src","terminal_map":["1"],"v_magnitude":[$(SR_VS)],
+     "v_angle":[0.0],"cost":[$(SR_COST)]}},
+ "linecode":{"lc":{"R_series_1_1":$(SR_R),"X_series_1_1":0.0}},
+ "line":{"l1":{"bus_from":"src","bus_to":"mid","terminal_map_from":["1"],"terminal_map_to":["1"],
+     "linecode":"lc","length":1.0}},
+ "switch":{"s1":{"bus_from":"mid","bus_to":"load","terminal_map_from":["1"],"terminal_map_to":["1"]}},
+ "load":{"ld":{"bus":"load","terminal_map":["1","n"],"configuration":"SINGLE_PHASE",
+     "p_nom":[$(SR_P)],"q_nom":[0.0]}}}
+""" : """
 {"name":"sr_two_bus",
  "bus":{"src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
         "load":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]}},
@@ -45,11 +61,14 @@ sr_net() = parse_bmopf("""
 sr_root() = (SR_VS + sqrt(SR_VS^2 - 4 * SR_R * SR_P)) / 2
 
 # The closed-form operating point as a result dictionary. `dv` shifts the
-# reported load voltage, `di` the reported from-end line current.
-function sr_result(net; dv=0.0, di=0.0, objective=nothing, provenance=true)
+# reported load voltage, `di` the reported from-end line current. With
+# `switch=true` the line ends at bus `mid`, which a closed switch ties to the
+# load bus.
+function sr_result(net; dv=0.0, di=0.0, objective=nothing, provenance=true, switch=false)
     V = sr_root(); I = SR_P / V
     phasor(v) = Dict{String,Any}("vr" => v, "vi" => 0.0, "vm" => abs(v), "va" => 0.0)
-    earth() = Dict{String,Any}("cg_r" => 0.0, "cg_i" => 0.0, "cgm" => 0.0)
+    earth(c) = Dict{String,Any}("cg_r" => c, "cg_i" => 0.0, "cgm" => abs(c))
+    far = switch ? "mid" : "load"
     result = Dict{String,Any}(
         "termination_status" => "LOCALLY_SOLVED", "primal_status" => "FEASIBLE_POINT",
         "result_count" => 1, "feasible" => true, "solve_time" => 0.0,
@@ -64,10 +83,15 @@ function sr_result(net; dv=0.0, di=0.0, objective=nothing, provenance=true)
             "crd" => I, "cid" => 0.0, "pd" => SR_P, "qd" => 0.0))),
         "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("1" => Dict{String,Any}(
             "cr" => I, "ci" => 0.0, "cm" => I, "ps" => SR_VS * I, "qs" => 0.0))),
-        "ground" => Dict{String,Any}("src" => Dict{String,Any}("n" => earth()),
-                                     "load" => Dict{String,Any}("n" => earth())),
+        "ground" => Dict{String,Any}("src" => Dict{String,Any}("n" => earth(I)),
+                                     "load" => Dict{String,Any}("n" => earth(-I))),
         "losses" => Dict{String,Any}("p_loss" => SR_R * I^2, "q_loss" => 0.0, "p_loss_dc" => 0.0),
     )
+    if switch
+        result["bus"]["mid"] = Dict{String,Any}("1" => phasor(V + dv))
+        result["switch"] = Dict{String,Any}("s1" => Dict{String,Any}("1" =>
+            Dict{String,Any}("cr" => I, "ci" => 0.0, "cm" => I)))
+    end
     provenance && (result["provenance"] = Dict{String,Any}(
         "format" => BMOPFTools._RESULT_FORMAT,
         "case_sha256" => BMOPFTools.case_sha256(net),
@@ -77,6 +101,8 @@ function sr_result(net; dv=0.0, di=0.0, objective=nothing, provenance=true)
 end
 
 sr_codes(report) = Set(f.code for f in report.findings)
+sr_check(report, id) = only(filter(c -> c["id"] == id, report.results[:verdict]["checks"]))
+sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
 
 @testset "Solution equation residuals and verdict" begin
     net = sr_net()
@@ -87,20 +113,26 @@ sr_codes(report) = Set(f.code for f in report.findings)
         report = profile_solution(net, sr_result(net))
         v = report.results[:verdict]
         @test v["status"] == "checks_passed"
-        @test isempty(v["feasibility"]["failing_codes"])
-        @test v["feasibility"]["worst"]["kcl_status"] == "passed"
-        @test v["feasibility"]["worst"]["line_current_status"] == "passed"
-        @test v["feasibility"]["worst"]["kcl_tolerance_ratio"] < 1
+        @test v["feasibility"]["status"] == "checks_passed"
+        @test isempty(v["feasibility"]["failing_codes"]) && isempty(v["headline"])
+        for id in ("terminal_kcl", "line_end_currents", "device_power")
+            @test sr_check(report, id)["outcome"] == "passed"
+            @test sr_check(report, id)["rows_assessed"] == sr_check(report, id)["rows_expected"]
+        end
+        @test sr_check(report, "ideal_connections")["applicability"] == "not_applicable"
+        @test sr_check(report, "objective_value")["outcome"] == "passed"
         @test v["objective"]["status"] == "passed"
         @test v["case_binding"]["status"] == "matched"
         @test v["optimality"]["tier"] == "none"
-        @test issubset(["terminal_kcl", "line_end_currents", "objective_value"],
+        @test issubset(["terminal_kcl", "line_end_currents", "device_power", "objective_value"],
                        v["coverage"]["assessed"])
         @test "global_optimality" in v["coverage"]["unassessed"]
         @test v["tolerances"] == tol
-        nodal = report.results[:solution]["equation_residuals"]["nodal_balance"]
-        # Two rows: the phase terminal of each bus; both neutrals are earthed.
-        @test nodal["n_rows"] == 2 && nodal["n_assessed"] == 2 && nodal["n_failed"] == 0
+        nodal = sr_residuals(report, "nodal_balance")
+        # Four rows: both phase terminals and both earthed neutrals.
+        @test nodal["n_rows"] == 4 && nodal["n_assessed"] == 4 && nodal["n_failed"] == 0
+        @test nodal["n_reduced_nodes"] == 0
+        @test occursin("4 of 4 terminal balances assessed", v["summary"])
     end
 
     @testset "a voltage error δ gives the residual δ/R" begin
@@ -108,21 +140,24 @@ sr_codes(report) = Set(f.code for f in report.findings)
         # 0.5 Ω line (see the boundary test); 0.5 V is a gross error.
         for dv in (0.02, 0.5)
             report = profile_solution(net, sr_result(net; dv))
-            residuals = report.results[:solution]["equation_residuals"]
             for key in ("nodal_balance", "line_currents")
-                @test isapprox(residuals[key]["max_residual_A"], dv / SR_R; rtol=SR_RESIDUAL_RTOL)
-                @test residuals[key]["status"] == "failed"
-                @test residuals[key]["n_failed"] == 2
+                summary = sr_residuals(report, key)
+                @test isapprox(summary["max_residual"], dv / SR_R; rtol=SR_RESIDUAL_RTOL)
+                @test summary["status"] == "failed" && summary["n_failed"] == 2
+                @test summary["unit"] == "A"
             end
             @test issubset(["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL"], sr_codes(report))
             @test report.results[:verdict]["status"] == "failed"
             @test "E.SOL.KCL_RESIDUAL" in report.results[:verdict]["feasibility"]["failing_codes"]
+            # The worst row of the record carries its own residual and tolerance.
+            w = sr_check(report, "terminal_kcl")["worst"]
+            @test w["tolerance_ratio"] ≈ w["residual"] / w["tolerance"] rtol=RTOL_IDENTITY
         end
     end
 
     @testset "the tolerance boundary" begin
-        # At the load terminal the currents that meet are V_s/R and V/R through
-        # the line and I into the load, so the tolerance is
+        # At the load phase terminal the row adds the two line terms V_s/R and
+        # V/R and the load current I, so the tolerance is
         # kcl_abs + kcl_rtol · (V_s/R + V/R + I). A voltage error of half that
         # tolerance times R passes, twice it fails.
         limit = tol["kcl_abs"] + tol["kcl_rtol"] * (SR_VS / SR_R + V / SR_R + I)
@@ -131,7 +166,7 @@ sr_codes(report) = Set(f.code for f in report.findings)
             tol["kcl_rtol"] * (SR_VS / SR_R + (V + dv_below) / SR_R + I))
         below = profile_solution(net, sr_result(net; dv=dv_below))
         above = profile_solution(net, sr_result(net; dv=2 * limit * SR_R))
-        nodal(r) = r.results[:solution]["equation_residuals"]["nodal_balance"]
+        nodal(r) = sr_residuals(r, "nodal_balance")
         @test nodal(below)["status"] == "passed"
         @test isapprox(nodal(below)["max_tolerance_ratio"], ratio_below; rtol=SR_RESIDUAL_RTOL)
         @test !("E.SOL.KCL_RESIDUAL" in sr_codes(below))
@@ -145,73 +180,157 @@ sr_codes(report) = Set(f.code for f in report.findings)
         @test nodal(relaxed)["status"] == "passed"
         @test relaxed.results[:verdict]["tolerances"]["kcl_rtol"] == 10 * tol["kcl_rtol"]
         @test relaxed.results[:verdict]["status"] == "checks_passed"
+
+        # An engineering cap below the numerical tolerance fails the same row.
+        cfg["solution"]["current_residual_max_A"] = 0.1 * limit
+        capped = profile_solution(net, sr_result(net; dv=dv_below); config=cfg)
+        @test nodal(capped)["status"] == "failed"
+        @test nodal(capped)["worst"][1]["tolerance"] == 0.1 * limit
     end
 
     @testset "a line current error Δ gives the residual Δ" begin
         report = profile_solution(net, sr_result(net; di=0.25))
-        lines = report.results[:solution]["equation_residuals"]["line_currents"]
-        @test isapprox(lines["max_residual_A"], 0.25; rtol=SR_RESIDUAL_RTOL)
+        lines = sr_residuals(report, "line_currents")
+        @test isapprox(lines["max_residual"], 0.25; rtol=SR_RESIDUAL_RTOL)
         @test lines["n_failed"] == 1
         @test lines["worst"][1]["line"] == "l1" && lines["worst"][1]["side"] == "fr"
         # The nodal balance does not read line currents, so it still passes.
-        @test report.results[:solution]["equation_residuals"]["nodal_balance"]["status"] == "passed"
+        @test sr_residuals(report, "nodal_balance")["status"] == "passed"
         @test "E.SOL.BRANCH_CURRENT_RESIDUAL" in sr_codes(report)
         @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
     end
 
-    @testset "unassessed rows are counted, not passed" begin
+    @testset "earth currents close the balance at earthed terminals" begin
+        # A perfectly grounded terminal has its own row, closed by the earth
+        # current. An earth current of 1 MA fails it.
         result = sr_result(net)
-        delete!(result["load"], "ld")
+        result["ground"]["load"]["n"]["cg_r"] = 1e6; result["ground"]["load"]["n"]["cgm"] = 1e6
         report = profile_solution(net, result)
-        nodal = report.results[:solution]["equation_residuals"]["nodal_balance"]
-        @test nodal["unassessed_by_reason"] == Dict("missing_device_current" => 1)
-        @test nodal["n_assessed"] == 1
-        @test "terminal_kcl" in report.results[:verdict]["coverage"]["partial"]
-        @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
+        nodal = sr_residuals(report, "nodal_balance")
+        @test nodal["status"] == "failed" && nodal["n_failed"] == 1
+        @test nodal["worst"][1]["bus"] == "load" && nodal["worst"][1]["terminal"] == "n"
+        @test isapprox(nodal["worst"][1]["residual"], 1e6 + I; rtol=SR_RESIDUAL_RTOL)
+        # A missing earth current is missing evidence: indeterminate.
+        result = sr_result(net); delete!(result["ground"]["load"], "n")
+        report = profile_solution(net, result)
+        @test sr_residuals(report, "nodal_balance")["unassessed_by_reason"] == Dict("missing_earth_current" => 1)
+        @test sr_check(report, "terminal_kcl")["outcome"] == "indeterminate"
+        @test report.results[:verdict]["status"] == "indeterminate"
 
         # The engine earths a source-bus neutral that the case does not
-        # declare grounded. Its earth current closes the balance there and
-        # equals the phase current I; a result without it leaves that
-        # terminal unassessed.
+        # declare grounded; its earth current closes the balance there too.
         floating = sr_net()
         delete!(floating["bus"]["src"], "perfectly_grounded_terminals")
-        result = sr_result(floating)
-        result["ground"]["src"]["n"] = Dict{String,Any}("cg_r" => I, "cg_i" => 0.0, "cgm" => I)
-        nodal = profile_solution(floating, result).results[:solution]["equation_residuals"]["nodal_balance"]
-        @test nodal["status"] == "passed" && nodal["n_rows"] == 3 && nodal["n_assessed"] == 3
-        delete!(result, "ground")
-        nodal = profile_solution(floating, result).results[:solution]["equation_residuals"]["nodal_balance"]
-        @test nodal["unassessed_by_reason"] == Dict("earth_current_not_reported" => 1)
-        @test nodal["status"] == "passed" && nodal["n_failed"] == 0
+        nodal = sr_residuals(profile_solution(floating, sr_result(floating)), "nodal_balance")
+        @test nodal["status"] == "passed" && nodal["n_assessed"] == 4
+    end
 
+    @testset "closed switches: one row per side and equal voltages" begin
+        snet = sr_net(switch=true)
+        report = profile_solution(snet, sr_result(snet; switch=true))
+        @test report.results[:verdict]["status"] == "checks_passed"
+        nodal = sr_residuals(report, "nodal_balance")
+        # The switch is not merged: mid and load keep their own rows.
+        @test nodal["n_rows"] == 5 && nodal["n_assessed"] == 5 && nodal["n_reduced_nodes"] == 0
+        @test sr_check(report, "ideal_connections")["outcome"] == "passed"
+
+        # 947 V on one side, 500 V on the other.
+        result = sr_result(snet; switch=true)
+        result["bus"]["mid"]["1"]["vr"] = 500.0; result["bus"]["mid"]["1"]["vm"] = 500.0
+        report = profile_solution(snet, result)
+        conn = sr_residuals(report, "ideal_connections")
+        @test conn["status"] == "failed"
+        @test isapprox(conn["max_residual"], V - 500.0; rtol=SR_RESIDUAL_RTOL)
+        @test "E.SOL.CONNECTION_VOLTAGE_RESIDUAL" in sr_codes(report)
+        @test report.results[:verdict]["status"] == "failed"
+
+        # A switch current that does not match the line current fails the
+        # balance on both of its sides.
+        result = sr_result(snet; switch=true)
+        result["switch"]["s1"]["1"]["cr"] = 2I; result["switch"]["s1"]["1"]["cm"] = 2I
+        nodal = sr_residuals(profile_solution(snet, result), "nodal_balance")
+        @test nodal["n_failed"] == 2
+        @test Set(r["bus"] for r in nodal["worst"] if r["failed"]) == Set(["mid", "load"])
+        # A missing switch current leaves both sides unassessed.
+        result = sr_result(snet; switch=true); delete!(result["switch"]["s1"], "1")
+        nodal = sr_residuals(profile_solution(snet, result), "nodal_balance")
+        @test nodal["unassessed_by_reason"] == Dict("missing_switch_current" => 2)
+    end
+
+    @testset "current magnitudes follow the rectangular current" begin
+        rated = sr_net(); rated["line"]["l1"]["i_max"] = [50.0]
+        result = sr_result(rated)
+        result["line"]["l1"]["1"]["cm_fr"] = 0.0; result["line"]["l1"]["1"]["cm_to"] = 0.0
+        report = profile_solution(rated, result)
+        codes = sr_codes(report)
+        @test issubset(["E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", "E.SOL.THERMAL_VIOLATION"], codes)
+        thermal = filter(f -> f.code == "E.SOL.THERMAL_VIOLATION", report.findings)
+        @test length(thermal) == 2
+        @test all(f -> isapprox(get(f.detail, "cm_fr", get(f.detail, "cm_to", NaN)), I;
+                                rtol=RTOL_IDENTITY), thermal)
+        @test report.results[:verdict]["status"] == "failed"
+        @test any(h -> occursin("i_max", h), report.results[:verdict]["headline"])
+        # The derived magnitude is enough: a result without cm is complete.
+        result = sr_result(rated)
+        delete!(result["line"]["l1"]["1"], "cm_fr"); delete!(result["line"]["l1"]["1"], "cm_to")
+        report = profile_solution(rated, result)
+        @test !("W.SOL.INCOMPLETE_RESULT" in sr_codes(report))
+        @test "E.SOL.THERMAL_VIOLATION" in sr_codes(report)
+    end
+
+    @testset "missing evidence makes feasibility indeterminate" begin
+        result = sr_result(net)
+        for k in ("cr_fr", "ci_fr", "cr_to", "ci_to")
+            delete!(result["line"]["l1"]["1"], k)
+        end
+        report = profile_solution(net, result)
+        @test sr_check(report, "line_end_currents")["outcome"] == "indeterminate"
+        @test sr_check(report, "line_end_currents")["rows_assessed"] == 0
+        @test report.results[:verdict]["feasibility"]["status"] == "indeterminate"
+        @test report.results[:verdict]["status"] == "indeterminate"
+
+        result = sr_result(net); delete!(result["load"], "ld")
+        report = profile_solution(net, result)
+        nodal = sr_residuals(report, "nodal_balance")
+        @test nodal["unassessed_by_reason"] == Dict("missing_device_current" => 2)
+        @test "terminal_kcl" in report.results[:verdict]["coverage"]["partial"]
+        @test report.results[:verdict]["status"] == "indeterminate"
+
+        # A custom formulation's devices are outside the checker: the nodal
+        # balance is not assessed, which is coverage, not missing evidence.
         result = sr_result(net)
         result["custom_injection"] = Dict{String,Any}("dev" => Dict{String,Any}("p" => 1.0, "q" => 0.0))
         report = profile_solution(net, result)
-        @test report.results[:solution]["equation_residuals"]["nodal_balance"]["status"] == "not_assessed"
+        @test sr_check(report, "terminal_kcl")["outcome"] == "not_assessed"
         @test "terminal_kcl" in report.results[:verdict]["coverage"]["unassessed"]
+        @test report.results[:verdict]["status"] == "checks_passed"
     end
 
-    @testset "reported objective" begin
+    @testset "reported objective is decided apart from feasibility" begin
         expected = SR_COST * SR_VS * I / 1000
         passed = profile_solution(net, sr_result(net)).results[:verdict]["objective"]
         @test isapprox(passed["recomputed"], expected; rtol=RTOL_IDENTITY)
         wrong = profile_solution(net, sr_result(net; objective=1.01 * expected))
-        @test wrong.results[:verdict]["objective"]["status"] == "failed"
+        v = wrong.results[:verdict]
+        @test v["objective"]["status"] == "failed"
         @test "E.SOL.OBJECTIVE_MISMATCH" in sr_codes(wrong)
-        @test wrong.results[:verdict]["status"] == "failed"
+        @test v["feasibility"]["status"] == "checks_passed"
+        @test isempty(v["feasibility"]["failing_codes"])
+        @test v["status"] == "failed"
+        @test wrong.results[:solution]["verification_status"] == "checks_passed"
 
         custom = sr_result(net; objective=1.01 * expected)
         custom["provenance"]["objective"] = "custom"
         report = profile_solution(net, custom)
         @test report.results[:verdict]["objective"]["status"] == "not_assessed"
         @test !("E.SOL.OBJECTIVE_MISMATCH" in sr_codes(report))
-        @test !("objective_value" in report.results[:verdict]["coverage"]["assessed"])
+        @test "objective_value" in report.results[:verdict]["coverage"]["unassessed"]
 
         unknown = profile_solution(net, sr_result(net; provenance=false))
         @test unknown.results[:verdict]["objective"]["status"] == "not_assessed"
     end
 
-    @testset "case binding" begin
+    @testset "case binding and the fingerprint" begin
         h = BMOPFTools.case_sha256(net)
         @test occursin(r"^[0-9a-f]{64}$", h)
         @test BMOPFTools.case_sha256(sr_net()) == h
@@ -221,15 +340,24 @@ sr_codes(report) = Set(f.code for f in report.findings)
         other["load"]["ld"]["p_nom"] = Any[Int(SR_P)]
         other["linecode"]["lc"]["R_series_1_1"] = Float32(SR_R)
         @test BMOPFTools.case_sha256(other) == h
-        # Content does.
+        # Content does, including a component whose identifier starts with an
+        # underscore.
         changed = sr_net(); changed["load"]["ld"]["p_nom"] = [SR_P + 1]
         @test BMOPFTools.case_sha256(changed) != h
+        extra = sr_net(); extra["load"]["_extra"] = deepcopy(extra["load"]["ld"])
+        @test BMOPFTools.case_sha256(extra) != h
+        # The case and the same case written and parsed again agree.
+        io = IOBuffer(); write_bmopf(net, io)
+        stored = parse_bmopf(String(take!(io)); from_string=true)
+        @test BMOPFTools.case_sha256(stored) == h
+        @test profile_solution(stored, sr_result(net)).results[:verdict]["case_binding"]["status"] == "matched"
 
         report = profile_solution(changed, sr_result(net))
         binding = report.results[:verdict]["case_binding"]
         @test binding["status"] == "mismatch"
         @test binding["recorded_case_sha256"] == h
         @test "W.SOL.CASE_MISMATCH" in sr_codes(report)
+        @test profile_solution(extra, sr_result(net)).results[:verdict]["case_binding"]["status"] == "mismatch"
 
         unbound = profile_solution(net, sr_result(net; provenance=false))
         @test unbound.results[:verdict]["case_binding"]["status"] == "unbound"
@@ -246,20 +374,19 @@ sr_codes(report) = Set(f.code for f in report.findings)
         @test isempty(errors(report))
         @test report.results[:verdict]["status"] == "failed"
         @test report.results[:verdict]["feasibility"]["failing_codes"] == ["W.SOL.LOAD_RESIDUAL"]
-        @test occursin("W.SOL.LOAD_RESIDUAL", report.results[:verdict]["summary"])
+        @test sr_check(report, "load_setpoints_and_models")["outcome"] == "failed"
     end
 
     @testset "device power against V·conj(I)" begin
-        # A reported load power that differs from V·I by ΔP has that residual.
         result = sr_result(net)
         result["load"]["ld"]["1"]["pd"] += 25.0
         report = profile_solution(net, result)
-        device = report.results[:solution]["equation_residuals"]["device_power"]
+        device = sr_residuals(report, "device_power")
         @test device["status"] == "failed" && device["n_failed"] == 1
-        @test isapprox(device["max_residual_VA"], 25.0; rtol=SR_RESIDUAL_RTOL)
-        @test device["worst"][1]["component"] == "load"
+        @test isapprox(device["max_residual"], 25.0; rtol=SR_RESIDUAL_RTOL)
+        @test device["unit"] == "VA" && device["worst"][1]["component"] == "load"
         @test "E.SOL.DEVICE_POWER_RESIDUAL" in sr_codes(report)
-        clean = profile_solution(net, sr_result(net)).results[:solution]["equation_residuals"]["device_power"]
+        clean = sr_residuals(profile_solution(net, sr_result(net)), "device_power")
         # Two coils: the load and the source.
         @test clean["status"] == "passed" && clean["n_rows"] == 2
     end
@@ -268,65 +395,92 @@ sr_codes(report) = Set(f.code for f in report.findings)
         cfg = load_config(); cfg["solution"]["equation_residuals"] = false
         report = profile_solution(net, sr_result(net; dv=0.5); config=cfg)
         @test !("E.SOL.KCL_RESIDUAL" in sr_codes(report))
-        @test issubset(["terminal_kcl", "line_end_currents", "device_power_from_voltage_and_current"],
-                       report.results[:verdict]["coverage"]["unassessed"])
-        @test report.results[:verdict]["feasibility"]["worst"]["kcl_status"] == "not_assessed"
+        for id in ("terminal_kcl", "ideal_connections", "line_end_currents", "device_power")
+            @test sr_check(report, id)["applicability"] == "disabled"
+            @test id in report.results[:verdict]["coverage"]["disabled"]
+        end
+        # A disabled check is not missing evidence.
+        @test report.results[:verdict]["feasibility"]["status"] != "indeterminate"
         cfg["solution"]["equation_residuals"] = 1
         @test_throws ArgumentError profile_solution(net, sr_result(net); config=cfg)
     end
 
-    @testset "optimality evidence tiers" begin
+    @testset "global lower bound: reader checks and outcomes" begin
         expected = SR_COST * SR_VS * I / 1000
-        bound(rigor, lower; status="bounded", solver_objective=expected) = Dict{String,Any}(
-            "status" => status, "rigor" => rigor, "reason" => "",
-            "lower_bound" => lower, "candidate_objective" => expected,
-            "solver_objective" => solver_objective,
-            "candidate_gap" => lower === nothing ? nothing : expected - lower,
-            "candidate_gap_relative" => lower === nothing ? nothing : (expected - lower) / expected,
-            "min_reduced_eigenvalue" => 1.0, "terms" => Dict{String,Any}(),
-            "diagnostics" => Dict{String,Any}("bound_source" => "lagrangian"),
-            "findings" => Any[Dict{String,Any}("code" => "I.GLOBAL.NEGATIVE_CURVATURE",
-                "severity" => "INFO", "message" => "negative curvature", "detail" => nothing)])
-        evidence(block) = begin
-            result = sr_result(net); result["global_bound"] = block
+        h = BMOPFTools.case_sha256(net)
+        function block(rigor, lower; status="bounded", solver_objective=expected,
+                       candidate=expected, gap=nothing, case=h)
+            gap = gap === nothing && lower !== nothing ? candidate - lower : gap
+            Dict{String,Any}(
+                "status" => status, "rigor" => rigor, "reason" => "",
+                "lower_bound" => lower, "candidate_objective" => candidate,
+                "solver_objective" => solver_objective, "candidate_gap" => gap,
+                "candidate_gap_relative" => gap === nothing ? nothing : gap / abs(candidate),
+                "min_reduced_eigenvalue" => 1.0, "terms" => Dict{String,Any}(),
+                "diagnostics" => Dict{String,Any}("bound_source" => "lagrangian"),
+                "case_sha256" => case,
+                "findings" => Any[Dict{String,Any}("code" => "I.GLOBAL.NEGATIVE_CURVATURE",
+                    "severity" => "INFO", "message" => "negative curvature", "detail" => nothing)])
+        end
+        evidence(b) = begin
+            result = sr_result(net); result["global_bound"] = b
             report = profile_solution(net, result)
             report.results[:verdict]["optimality"], sr_codes(report)
         end
-        closed, codes = evidence(bound("estimate", expected))
-        @test closed["tier"] == "gap_estimate"
-        @test closed["global_bound"]["gap_closed"] === true
+        closed, codes = evidence(block("estimate", expected))
+        @test closed["tier"] == "estimated_bound"
+        @test closed["global_bound"]["outcome"] == "closed"
+        @test all(==("passed"), values(closed["global_bound"]["reader_checks"]))
         @test issubset(["I.SOL.GLOBAL_BOUND", "I.GLOBAL.NEGATIVE_CURVATURE"], codes)
-        open_gap, _ = evidence(bound("estimate", 0.5 * expected))
-        @test open_gap["tier"] == "gap_estimate"
-        @test open_gap["global_bound"]["gap_closed"] === false
+        open_gap, _ = evidence(block("estimate", 0.5 * expected))
+        @test open_gap["global_bound"]["outcome"] == "open"
         @test isapprox(open_gap["global_bound"]["candidate_gap_relative"], 0.5; rtol=RTOL_IDENTITY)
-        verified, _ = evidence(bound("verified", expected))
-        @test verified["tier"] == "verified_bound"
-        # A block without a bound, or one that describes another result, is
-        # not evidence for this one.
-        refused, codes = evidence(bound("estimate", nothing; status="indeterminate"))
-        @test refused["tier"] == "none"
-        @test !("I.SOL.GLOBAL_BOUND" in codes)
-        foreign, codes = evidence(bound("estimate", expected; solver_objective=2 * expected))
-        @test foreign["tier"] == "none"
-        @test foreign["global_bound"]["consistent_with_result"] === false
-        @test !("I.SOL.GLOBAL_BOUND" in codes)
-        # The verdict of the feasibility checks does not depend on the tier.
-        result = sr_result(net; dv=0.5); result["global_bound"] = bound("verified", expected)
-        @test profile_solution(net, result).results[:verdict]["status"] == "failed"
+        verified, _ = evidence(block("verified", expected))
+        @test verified["tier"] == "producer_verified_bound"
+        @test verified["global_bound"]["producer_rigor"] == "verified"
+
+        # The review's counterexample: a lower bound far above the objective,
+        # an inconsistent gap and no solver objective.
+        bad = block("verified", 1e6; solver_objective=nothing, gap=-2.0)
+        rejected, codes = evidence(bad)
+        @test rejected["tier"] == "none"
+        @test rejected["global_bound"]["outcome"] == "rejected"
+        @test rejected["global_bound"]["reader_checks"]["gap_arithmetic"] == "failed"
+        @test rejected["global_bound"]["reader_checks"]["objective_identity"] == "missing"
+        @test "W.SOL.GLOBAL_BOUND_REJECTED" in codes && !("I.SOL.GLOBAL_BOUND" in codes)
+        # Another case, or another result's objective, is rejected too.
+        foreign, _ = evidence(block("estimate", expected; case="0"^64))
+        @test foreign["global_bound"]["reader_checks"]["case_identity"] == "failed"
+        @test foreign["global_bound"]["outcome"] == "rejected"
+        other, _ = evidence(block("estimate", expected; solver_objective=2expected, candidate=2expected))
+        @test other["global_bound"]["reader_checks"]["objective_identity"] == "failed"
+        # A consistent bound above the candidate's objective is its own
+        # outcome: evidence against the candidate's feasibility, not closure.
+        above, codes = evidence(block("verified", 1.5 * expected))
+        @test above["global_bound"]["outcome"] == "above_candidate"
+        @test above["tier"] == "none"
+        @test "W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE" in codes && !("I.SOL.GLOBAL_BOUND" in codes)
+        # A block without a bound is not evidence.
+        refused, codes = evidence(block("estimate", nothing; status="indeterminate"))
+        @test refused["tier"] == "none" && refused["global_bound"]["outcome"] == "not_bounded"
+        # The feasibility verdict does not depend on the tier.
+        result = sr_result(net; dv=0.5); result["global_bound"] = block("verified", expected)
+        @test profile_solution(net, result).results[:verdict]["feasibility"]["status"] == "failed"
     end
 
     @testset "multiplier screens" begin
         result = sr_result(net)
         result["opt_profile"] = Dict{String,Any}("has_duals" => true, "n_active" => 0,
             "n_unassessed_inequalities" => 0, "strict_complementarity" => true,
-            "n_dual_sign_violations" => 2,
+            "n_dual_sign_violations" => 2, "n_multiplier_rows_screened" => 7,
             "complementarity_gap_relative" => 10 * tol["complementarity_rtol"],
             "complementarity_gap" => 1.0)
         report = profile_solution(net, result)
         @test issubset(["W.SOL.MULTIPLIER_SIGN", "I.SOL.MULTIPLIER_COMPLEMENTARITY"], sr_codes(report))
+        multipliers = report.results[:verdict]["optimality"]["multipliers"]
         @test report.results[:verdict]["optimality"]["tier"] == "local_screens"
-        @test report.results[:verdict]["optimality"]["multipliers"]["stationarity"] == "not_assessed"
+        @test multipliers["stationarity"] == "not_assessed"
+        @test multipliers["n_rows_screened"] == 7
         # Optimality-side evidence does not change the feasibility verdict.
         @test report.results[:verdict]["status"] == "checks_passed"
         result["opt_profile"]["n_dual_sign_violations"] = 0
@@ -348,30 +502,45 @@ sr_codes(report) = Set(f.code for f in report.findings)
     end
 
     @testset "serialization" begin
-        schema = JSONSchema.Schema(JSON3.read(read(joinpath(@__DIR__, "..", "schemas",
-            "execution-response.schema.json"), String), Dict{String,Any}))
-        for result in (sr_result(net), sr_result(net; dv=0.5), sr_result(net; provenance=false))
-            response = execute_solution_verification(net, result)
+        schema_json = JSON3.read(read(joinpath(@__DIR__, "..", "schemas",
+            "execution-response.schema.json"), String), Dict{String,Any})
+        schema = JSONSchema.Schema(schema_json)
+        snet = sr_net(switch=true)
+        for (case, result) in ((net, sr_result(net)), (net, sr_result(net; dv=0.5)),
+                               (net, sr_result(net; provenance=false)),
+                               (snet, sr_result(snet; switch=true)))
+            response = execute_solution_verification(case, result)
             encoded = JSON3.read(JSON3.write(response), Dict{String,Any})
             @test JSONSchema.validate(schema, encoded) === nothing
             verdict = encoded["result"]["results"]["verdict"]
             @test verdict["status"] in ("checks_passed", "failed", "indeterminate")
             @test response["request"]["parameters"]["max_list_items"] == 100
         end
+        # The schema rejects a malformed verdict.
+        good = JSON3.read(JSON3.write(execute_solution_verification(net, sr_result(net))), Dict{String,Any})
+        mutate(f) = (r = deepcopy(good); f(r["result"]["results"]["verdict"]); r)
+        @test JSONSchema.validate(schema, mutate(v -> v["optimality"]["tier"] = "certified")) !== nothing
+        @test JSONSchema.validate(schema, mutate(v -> delete!(v["checks"][1], "outcome"))) !== nothing
+        @test JSONSchema.validate(schema, mutate(v -> v["checks"][1]["outcome"] = "ok")) !== nothing
+        @test JSONSchema.validate(schema, mutate(v -> v["checks"][1]["extra"] = 1)) !== nothing
+        @test JSONSchema.validate(schema, mutate(v -> v["feasibility"]["status"] = "passed")) !== nothing
         # Bounding shortens long collections, never the Finding list or the verdict.
-        @test execute_solution_verification(net, sr_result(net); max_list_items=1)["result"]["results"]["verdict"] ==
-              execute_solution_verification(net, sr_result(net); max_list_items=0)["result"]["results"]["verdict"]
         full = execute_solution_verification(net, sr_result(net); max_list_items=0)
         bounded = execute_solution_verification(net, sr_result(net); max_list_items=1)
+        @test bounded["result"]["results"]["verdict"] == full["result"]["results"]["verdict"]
         @test !haskey(full["result"], "truncations")
         @test !isempty(bounded["result"]["truncations"])
         @test length(bounded["result"]["findings"]) == length(full["result"]["findings"])
         @test JSONSchema.validate(schema, JSON3.read(JSON3.write(bounded), Dict{String,Any})) === nothing
         @test_throws ArgumentError execute_solution_verification(net, sr_result(net); max_list_items=-1)
 
-        io = IOBuffer(); render_solution(profile_solution(net, sr_result(net)), io)
+        io = IOBuffer(); render_solution(profile_solution(net, sr_result(net; dv=0.5)), io)
         text = String(take!(io))
         @test occursin("## Verdict", text)
         @test findfirst("## Verdict", text).start < findfirst("## 1. Solution Summary", text).start
+        # One row per check, the worst location with its own residual and tolerance.
+        w = sr_check(profile_solution(net, sr_result(net; dv=0.5)), "terminal_kcl")["worst"]
+        @test occursin(w["location"], text)
+        @test !occursin("| Assessed checks |", text)
     end
 end

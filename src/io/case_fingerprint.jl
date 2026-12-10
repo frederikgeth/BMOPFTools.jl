@@ -11,13 +11,19 @@
 #   string   length-prefixed, so no escaping is needed
 #   other    `true`, `false`, `null`
 #
-# Keys that begin with an underscore are working data that the package adds
-# to a parsed network (materialized terminal roles, caches) and are skipped at
-# every level. The top-level `meta` block (source, license, export time) is
-# descriptive and is skipped too, so that a new export time does not make a
-# new case. For a time series, the fingerprint is that of one snapshot.
-
-const _CASE_FINGERPRINT_METHOD = "BMOPFTools.case_sha256/1"
+# The fingerprint is taken of the case as `write_bmopf` would store it, so a
+# case built in memory and the same case written and parsed again agree:
+#
+#   - the top-level `meta` block (source, license, export time) and the
+#     top-level tool-private `_meta` block are left out;
+#   - the bus field `neutral_terminal`, which the parser derives and
+#     `write_bmopf` strips, is left out;
+#   - `terminal_conventions` is the explicit block `write_bmopf` writes,
+#     including the roles it infers for a case that declared none.
+#
+# Every other key is hashed, at every depth: component identifiers are case
+# content, whatever characters they start with.
+const _CASE_FINGERPRINT_METHOD = "BMOPFTools.case_sha256/2"
 
 # Layout version of the result dictionary (`result["provenance"]["format"]`).
 const _RESULT_FORMAT = "BMOPFTools.opf_result/1"
@@ -33,7 +39,7 @@ function _fingerprint_write(io::IO, value)
         text = string(value)
         write(io, 's', string(ncodeunits(text)), ':', text)
     elseif value isa AbstractDict
-        entries = sort!([(string(k), v) for (k, v) in value if !startswith(string(k), "_")];
+        entries = sort!([(string(k), v) for (k, v) in value];
                         by=entry -> codeunits(entry[1]))
         write(io, '{')
         for (key, item) in entries
@@ -54,20 +60,38 @@ end
 """
     BMOPFTools.case_sha256(net) -> String
 
-SHA-256 fingerprint (64 hex digits) of a case's JSON content, without its
-top-level `meta` block. Parsing the same file twice gives the same
-fingerprint, whatever the container and number types. A solve records the
-fingerprint of the snapshot it solved in `result["provenance"]["case_sha256"]`,
-and [`profile_solution`](@ref) compares it with the case it is given.
+SHA-256 fingerprint (64 hex digits) of a case's JSON content, taken of the
+case as [`write_bmopf`](@ref) stores it, without the descriptive `meta` block.
+The case passed to a solve and the same case written and parsed again have
+the same fingerprint, whatever the container and number types. A solve records
+the fingerprint of the snapshot it solved in
+`result["provenance"]["case_sha256"]`, and [`profile_solution`](@ref) compares
+it with the case it is given.
 
 Equal fingerprints mean equal case content. Different fingerprints mean that
 some field differs, including a field that no equation reads, such as a name
-or a coordinate. [`write_bmopf`](@ref) writes terminal roles out explicitly, so
-a case built in memory and its exported file have different fingerprints:
-solve the case you store.
+or a coordinate.
 """
 function case_sha256(net::AbstractDict)::String
     io = IOBuffer()
-    _fingerprint_write(io, Dict{String,Any}(string(k) => v for (k, v) in net if string(k) != "meta"))
+    _fingerprint_write(io, _fingerprint_case(net))
     bytes2hex(SHA.sha256(take!(io)))
+end
+
+function _fingerprint_case(net::AbstractDict)
+    out = Dict{String,Any}(string(k) => v for (k, v) in net if !(string(k) in ("meta", "_meta")))
+    buses = get(net, "bus", nothing)
+    buses isa Dict && (out["bus"] = _strip_derived_bus_fields(buses; include_coordinates=true))
+    if net isa Dict{String,Any}
+        # A case whose terminal roles cannot be resolved keeps its own block;
+        # other checks report the problem.
+        roles = try
+            _terminal_conventions_dict(net)
+        catch err
+            err isa InterruptException && rethrow()
+            nothing
+        end
+        roles === nothing || (out["terminal_conventions"] = roles)
+    end
+    return out
 end

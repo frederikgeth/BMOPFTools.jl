@@ -143,8 +143,9 @@ source and ground references, load-model powers and the aggregate power
 balance, and returns a report of `Finding`s. It derives bus magnitudes from
 the rectangular voltages and flags redundant fields that disagree. It also
 recomputes three of the checks above from the case: Kirchhoff's current law
-at every bus terminal, the end currents of every line, and each device's
-power from its voltage and current. For the default generation-cost objective
+at every reported bus terminal (earthed neutrals and both sides of closed
+switches included), the end currents of every line, and each device's power
+from its voltage and current. For the default generation-cost objective
 it recomputes the objective from the reported dispatch. It does not recompute
 reported transformer winding currents or the losses, so keep checks like
 those above when those quantities matter.
@@ -153,17 +154,16 @@ those above when those quantities matter.
 report = profile_solution(feeder(), r)
 verdict = report.results[:verdict]
 @assert verdict["status"] == "checks_passed" # hide
-@assert verdict["feasibility"]["worst"]["kcl_status"] == "passed" # hide
+@assert only(filter(c -> c["id"] == "terminal_kcl", verdict["checks"]))["outcome"] == "passed" # hide
 @assert isempty(errors(report)) && isempty(warnings(report)) # hide
 println(verdict["summary"])
-(status = verdict["status"],
- kcl = verdict["feasibility"]["worst"]["kcl_status"],
- not_assessed = verdict["coverage"]["unassessed"])
+[(c["id"], c["outcome"]) for c in verdict["checks"]]
 ```
 
-Read the verdict first. Its `status` covers the assessed feasibility checks,
-`coverage` lists what was and was not assessed, and `tolerances` gives the
-acceptance tolerances in force
+Read the verdict first. It has one record per check, with its outcome, the
+rows it assessed and its worst row; `feasibility`, `objective` and `status`
+are derived from those records, `coverage` lists what was and was not
+assessed, and `tolerances` gives the acceptance tolerances in force
 ([Verification report fields](@ref results-verification)).
 
 The underlying [`solution_check`](@ref) returns the raw quantities, among them

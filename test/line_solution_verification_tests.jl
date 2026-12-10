@@ -47,7 +47,9 @@ end
     delete!(n["line"]["l"],"s_max")
     @test count(f -> f.code=="E.SOL.THERMAL_VIOLATION",last(line_limit_profile(n,result))) == 2
     # A legacy supplied result missing receiving current is explicitly incomplete.
-    r=deepcopy(result); delete!(r["line"]["l"]["a"],"cm_to")
+    # A magnitude derived from the rectangular current counts as present, so
+    # both representations are removed.
+    r=deepcopy(result); foreach(k -> delete!(r["line"]["l"]["a"], k), ("cm_to", "cr_to", "ci_to"))
     s,fs=line_limit_profile(net,r)
     @test "line.l.a.cm_to" in s["missing_result_fields"]
     @test s["verification_status"] == "indeterminate"

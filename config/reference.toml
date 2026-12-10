@@ -421,7 +421,7 @@ findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL", "E.SOL.DEVICE
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.kcl_rtol"]
-effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the sum of the magnitudes of the currents meeting there."
+effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of |Y_ij|·|V_j| and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
 unit = ""
 findings = ["E.SOL.KCL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -433,7 +433,7 @@ findings = ["E.SOL.KCL_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.branch_current_rtol"]
-effect = "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the sum of the magnitudes of the terms of that row."
+effect = "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms)."
 unit = ""
 findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
@@ -442,6 +442,24 @@ used_by = ["profile_solution", "solution_check"]
 effect = "Absolute floor of the line end current tolerance."
 unit = "A"
 findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.current_residual_max_A"]
+effect = "When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone."
+unit = "A"
+findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_rtol"]
+effect = "The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude."
+unit = ""
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_abs"]
+effect = "Absolute floor of the ideal-connection voltage tolerance."
+unit = "V"
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.device_power_rtol"]

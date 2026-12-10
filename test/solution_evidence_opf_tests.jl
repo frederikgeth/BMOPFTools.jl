@@ -32,10 +32,16 @@
     @testset "a solved case passes the recomputed checks" begin
         for per_unit in (true, false)
             r = solve_opf(net; optimizer=Ipopt.Optimizer, solver_options=options, per_unit)
-            v = profile_solution(net, r).results[:verdict]
+            report = profile_solution(net, r)
+            v = report.results[:verdict]
             @test v["status"] == "checks_passed"
-            @test v["feasibility"]["worst"]["kcl_status"] == "passed"
-            @test v["feasibility"]["worst"]["line_current_status"] == "passed"
+            outcome(id) = only(filter(c -> c["id"] == id, v["checks"]))["outcome"]
+            # Every terminal balance, earthed neutrals included, closes.
+            @test outcome("terminal_kcl") == "passed"
+            @test outcome("line_end_currents") == "passed"
+            @test outcome("device_power") == "passed"
+            nodal = report.results[:solution]["equation_residuals"]["nodal_balance"]
+            @test nodal["n_assessed"] == nodal["n_rows"]
             @test v["objective"]["status"] == "passed"
             @test v["case_binding"]["status"] == "matched"
             @test isempty(v["coverage"]["partial"])
@@ -55,6 +61,15 @@
     end
 
     @testset "multiplier screens" begin
+        # The slack of an interval row is taken on the side the multiplier's
+        # sign selects: a multiplier pointing at the far bound is not
+        # complementary even when the value sits on the near one.
+        ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+        box = JuMP.MOI.Interval(0.0, 10.0)
+        @test ext._dual_side_slack(0.0, box, 1.0) == 0.0
+        @test ext._dual_side_slack(0.0, box, -1.0) == 10.0
+        @test ext._dual_side_slack(10.0, box, 1.0) == 10.0
+        @test ext._dual_side_slack(5.0, box, 0.0) == 0.0
         profile = result["opt_profile"]
         @test profile["n_dual_sign_violations"] == 0
         @test profile["n_multiplier_rows_screened"] > 0
@@ -76,10 +91,11 @@
         @test isapprox(block["solver_objective"], objective; rtol=RTOL_IDENTITY)
         @test block["lower_bound"] <= objective + GLOBAL_OPTIMALITY_GAP_ATOL +
                                       GLOBAL_OPTIMALITY_GAP_RTOL * abs(objective)
+        @test block["case_sha256"] == bounded["provenance"]["case_sha256"]
         optimality = profile_solution(net, bounded).results[:verdict]["optimality"]
-        @test optimality["tier"] == "gap_estimate"
-        @test optimality["global_bound"]["consistent_with_result"] === true
-        @test optimality["global_bound"]["gap_closed"] === true
+        @test optimality["tier"] == "estimated_bound"
+        @test all(==("passed"), values(optimality["global_bound"]["reader_checks"]))
+        @test optimality["global_bound"]["outcome"] == "closed"
         @test_throws ArgumentError solve_opf(net; optimizer=Ipopt.Optimizer,
                                              global_bound=:certified)
     end

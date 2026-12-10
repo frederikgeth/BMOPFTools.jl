@@ -201,7 +201,9 @@ end
 @testset "SOL — thermal violation" begin
     net    = _base_net()
     result = _base_result()
-    # i_max on lc1 is 200 A; set cm_fr to 250 A on phase a
+    # i_max on lc1 is 200 A; set the from-end current to 250 A on phase a.
+    # The limit reads the magnitude of the rectangular current.
+    result["line"]["l1"]["a"]["cr_fr"] = 250.0
     result["line"]["l1"]["a"]["cm_fr"] = 250.0
 
     findings = Finding[]
@@ -222,7 +224,8 @@ end
 @testset "SOL — thermal near-active" begin
     net    = _base_net()
     result = _base_result()
-    # i_max = 200; set cm_fr = 199.5 (within 1%)
+    # i_max = 200; set the from-end current to 199.5 A (within 1%)
+    result["line"]["l1"]["a"]["cr_fr"] = 199.5
     result["line"]["l1"]["a"]["cm_fr"] = 199.5
 
     findings = Finding[]
@@ -407,7 +410,8 @@ end
 @testset "SOL — render_solution markdown" begin
     net    = _base_net()
     result = _base_result()
-    result["line"]["l1"]["a"]["cm_fr"] = 250.0   # inject a thermal violation for coverage
+    result["line"]["l1"]["a"]["cr_fr"] = 250.0   # inject a thermal violation for coverage
+    result["line"]["l1"]["a"]["cm_fr"] = 250.0
 
     report = profile_solution(net, result)
     io = IOBuffer()

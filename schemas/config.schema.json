@@ -462,7 +462,7 @@
         "kcl_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the sum of the magnitudes of the currents meeting there."
+          "description": "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of |Y_ij|·|V_j| and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
         },
         "kcl_abs": {
           "type": "number",
@@ -472,12 +472,27 @@
         "branch_current_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the sum of the magnitudes of the terms of that row."
+          "description": "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms)."
         },
         "branch_current_abs": {
           "type": "number",
           "default": 1e-06,
           "description": "Absolute floor of the line end current tolerance."
+        },
+        "current_residual_max_A": {
+          "type": "number",
+          "default": 0.0,
+          "description": "When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone."
+        },
+        "connection_voltage_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude."
+        },
+        "connection_voltage_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the ideal-connection voltage tolerance."
         },
         "device_power_rtol": {
           "type": "number",

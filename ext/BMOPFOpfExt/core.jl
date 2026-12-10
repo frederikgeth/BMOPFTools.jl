@@ -2639,19 +2639,22 @@ function _build_and_solve(net::Dict{String,Any};
     # Optional optimality evidence, in objective units (the same in SI and
     # per-unit builds): a lower bound on the global optimum from this solve's
     # multipliers. Supplied evidence for `profile_solution`, not a certificate.
+    solved_case = BMOPFTools.case_sha256(
+        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
     if global_bound !== false
-        result["global_bound"] = BMOPFTools.global_bound_to_dict(
+        block = BMOPFTools.global_bound_to_dict(
             BMOPFTools.bound_opf_global_optimum(ctx;
                 method=global_bound === true ? :estimate : global_bound))
+        # Names the case the bound was computed on, for the reader's check.
+        block["case_sha256"] = solved_case
+        result["global_bound"] = block
     end
 
     default_objective = problem === :opf && model_hook! === nothing &&
         isempty(build_spec.coefficient_providers) &&
         isempty(build_spec.family_builders) && isempty(build_spec.component_builders)
     result["provenance"] = _result_provenance(model;
-        case_sha256=BMOPFTools.case_sha256(
-            BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net),
-        t_index, problem,
+        case_sha256=solved_case, t_index, problem,
         per_unit=bases !== nothing, solver_options, droop_encoding,
         objective=problem === :opf ? (default_objective ? "generation_cost" : "custom") :
                   string(problem))

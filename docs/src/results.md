@@ -529,7 +529,7 @@ model:
 | `weak_activity_measure`, `tol_active`, `tol_primal` | The measure used for weak activity and its thresholds |
 | `strict_complementarity` | A numerical screen on that measure and on the primal activity threshold |
 | `n_multiplier_rows_screened`, `n_dual_sign_violations` | Scalar inequality rows with a dual, and those whose dual has the sign that contradicts the row above the weak-activity threshold |
-| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the products of multiplier and slack, in objective units; the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes |
+| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of |multiplier × slack|, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
 | `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
@@ -562,24 +562,48 @@ Read `:verdict` first; the other entries hold the detail behind it.
 ### The verdict
 
 `report.results[:verdict]` states what was established, by which evidence and
-at which tolerances:
+at which tolerances. It is built from one record per check, so the Markdown
+report and the JSON response say the same thing:
 
 | Field | Content |
 |---|---|
-| `status` | `checks_passed`, `failed` or `indeterminate`: the assessed feasibility checks. `indeterminate` means evidence is missing or a limit could not be assessed |
-| `summary` | One sentence covering feasibility, optimality evidence and case binding |
+| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when feasibility is indeterminate; `checks_passed` otherwise |
+| `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
+| `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location ("Line `l1` conductor `1`: cm_fr=105.57 A exceeds i_max=50.0 A") |
 | `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
-| `feasibility` | `status`, `failing_codes` (the codes of the Findings that fail the checks), `n_failing_findings`, and `worst`: the largest residual of each recomputed equation as a multiple of its tolerance, the power-balance error with its tolerance, and the violation counts |
-| `objective` | `status` (`passed`, `failed`, `not_assessed`), the `reported` and `recomputed` objective |
-| `optimality` | `tier` (`none`, `local_screens`, `gap_estimate`, `verified_bound`), the multiplier screens, and the supplied global lower bound with `gap_closed` |
+| `checks` | One record per check (below) |
+| `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
+| `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
+| `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
 | `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
-| `coverage` | `assessed`, `partial` and `unassessed` dimensions |
+| `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
 | `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
 
-Decide on `status` or on `feasibility.failing_codes`, not on
-`isempty(errors(report))`: some failed residual checks keep a WARNING
+A check record has an `id`, a `category` (`feasibility` or `objective`), an
+`applicability` (`applicable`; `not_applicable` when the case has nothing to
+check, such as no switch; `disabled` by configuration), an `outcome`
+(`passed`, `failed`, `indeterminate`, `not_assessed`), a `reason`, the rows
+assessed and expected, the `worst` row (its location, residual, unit,
+tolerance and their ratio, all for the same location, so the comparison can be
+reproduced) and the failing `finding_codes`. The checks are
+`declared_bounds_and_ratings`, `source_and_ground_references`,
+`result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
+`dc_network`, the four recomputed equation checks below, and
+`objective_value`.
+
+An enabled check whose input is missing from the result is `indeterminate`,
+and makes primal feasibility indeterminate unless another check failed: a
+result without line currents does not pass the line check. Rows outside what
+the checker models (a transformer whose tap was a decision variable, a custom
+formulation's devices) are counted as not assessed and reduce the coverage,
+not the status. A disabled check is reported as disabled.
+
+Decide on `status`, or on `feasibility.status` for primal feasibility alone,
+not on `isempty(errors(report))`: some failed residual checks keep a WARNING
 severity for compatibility (`W.SOL.POWER_BALANCE`, `W.SOL.LOAD_RESIDUAL` and
-the other residual warnings), and they fail the verdict.
+the other residual warnings), and they fail the verdict. An objective that is
+not the cost of the reported dispatch fails `objective.status` and `status`,
+not `feasibility.status`.
 
 The feasibility checks are recomputed from the case. The optimality evidence
 is supplied by the solve: the multiplier screens of
@@ -588,41 +612,82 @@ requested, a global lower bound. It does not change `status`, and no tier is
 a certificate, because the candidate is not proved feasible; see
 [What a lower bound does not prove](@ref global-bounds-limits).
 
+### Supplied global lower bound
+
+Before a bound in `result["global_bound"]` counts as evidence, the profiler
+checks what it can from the result (`reader_checks`): the block names the
+result's case (`case_sha256`, which `solve_opf` writes), its solver objective
+and candidate objective equal the result's objective, and its gap equals its
+candidate objective minus its lower bound. The `outcome` is then:
+
+| `outcome` | Meaning |
+|---|---|
+| `closed`, `open` | Usable; the gap is within `global_gap_rtol` of the objective, or not. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
+| `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
+| `not_bounded` | The block carries no bound |
+
 ### Recomputed circuit equations
 
-`report.results[:solution]["equation_residuals"]` holds three checks that use
+`report.results[:solution]["equation_residuals"]` holds four checks that use
 the case and the reported voltages, currents and powers, and no solver data:
 
-- `nodal_balance`: Kirchhoff's current law at every bus terminal. The lines,
-  shunts, capacitors and transformers of the case are assembled into the
-  nodal admittance matrix of [`ybus_passive`](@ref); at the reported voltages,
-  the current it draws from each node is compared with the reported device
-  currents injected there (`E.SOL.KCL_RESIDUAL`).
+- `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
+  The lines, shunts, capacitors and transformers of the case are assembled
+  into a nodal admittance matrix as in [`ybus_passive`](@ref); at the
+  reported voltages, the current it draws from each terminal is compared with
+  the reported device, switch and earth currents injected there
+  (`E.SOL.KCL_RESIDUAL`). Closed switches are not merged: each side keeps its
+  own row and the reported switch current enters both. Perfectly grounded
+  terminals, and the earthed neutral of a voltage-source bus, keep a row
+  closed by the reported earth current. Only connections whose current the
+  result does not report (an autotransformer's reference bond, an open-delta
+  bank's common phase, a line of exactly zero impedance) merge terminals into
+  one row; `n_reduced_nodes` counts those rows, and each such row is marked
+  `reduced`.
+- `ideal_connections`: the voltages on the two sides of every closed switch,
+  internal bond and zero-impedance line (`E.SOL.CONNECTION_VOLTAGE_RESIDUAL`).
 - `line_currents`: each reported line end current against the line's
   impedance and shunt admittance at the reported end voltages
   (`E.SOL.BRANCH_CURRENT_RESIDUAL`).
 - `device_power`: each reported load, generator, IBR and voltage-source coil
   power against `V · conj(I)` (`E.SOL.DEVICE_POWER_RESIDUAL`).
 
-Each has a `status` (`passed`, `failed`, `not_assessed`), the ten `worst`
-rows with their residual and `tolerance_ratio`, and `unassessed_by_reason`.
-A row is not assessed, and is counted as such, when its voltage or device
-current is missing, when it touches a transformer whose tap was a decision
-variable or whose windings need an ideal-coupling row, and for the whole nodal
-balance when a custom formulation recorded devices under `custom_injection`.
+Each summary has a `status` (`passed`, `failed`, `not_assessed`,
+`not_applicable`), the row counts, `unassessed_by_reason` with
+`n_missing_evidence`, the `unit`, and the ten `worst` rows, each with its
+`location`, `residual`, `scale`, `tolerance` and `tolerance_ratio`.
+
+The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
+sum of the magnitudes of the terms the row adds up: |Y_ij|·|V_j| over the row
+and the injected current magnitudes. It measures the cancellation in
+evaluating the sum, not a physical current. On an unloaded 1 kV line of
+1 mΩ, the two admittance terms are 1 MA each while no current flows, and the
+default `rtol` of 1e-6 accepts a 2 A residual. Set `current_residual_max_A`
+to cap the tolerance with an engineering threshold where that matters.
+
+Current magnitudes (`cm_fr`, `cm_to`, `cm`, `cgm`) are redundant with the
+rectangular currents beside them. Wherever both are supplied, the limit
+checks use the magnitude of the rectangular current, which the equation
+checks also read, and a supplied magnitude that disagrees raises
+`E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`.
+
 Reported transformer winding currents and the DC network equations are not
 recomputed; the transformers enter the nodal balance through their admittance.
+The aggregate power balance is not assessed when a device, capacitor or loss
+total is missing from the result, rather than read as zero.
 
 ### Other fields of `:solution`
 
-`report.results[:solution]` also holds `solver_claimed_feasible`,
-`verification_status` (the same value as the verdict's `status`),
-`missing_result_fields`, `coverage` and `unassessed_dimensions`, together with
-the power balance (`power_balance_err`, in W), `loss_fraction` (losses divided
-by total load) and counts of active and violated limits. Its `feasible` flag
-additionally requires complete assessed data and no failing checks; it is
-kept for compatibility, and the verdict replaces it. Bus checks derive
-magnitude and angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
+`report.results[:solution]` also holds `checks` (the records above),
+`solver_claimed_feasible`, `verification_status` (the verdict's
+`feasibility.status`), `missing_result_fields`, `coverage` and
+`unassessed_dimensions`, together with the power balance
+(`power_balance_err`, in W), `loss_fraction` (losses divided by total load)
+and counts of active and violated limits. Its `feasible` flag additionally
+requires complete assessed data and no failing checks; it is kept for
+compatibility, and the verdict replaces it. Bus checks derive magnitude and
+angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
 
 ### Transformer coil loading
 

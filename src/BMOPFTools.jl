@@ -1186,7 +1186,7 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     results[:optimization] = _optimization_summary(result)
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances)
-    results[:verdict] = _solution_verdict(results[:solution], optimality, binding)
+    results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings)
     meta = Dict{String,Any}(
         "termination_status" => get(result, "termination_status", "UNKNOWN"),
         "objective"          => get(result, "objective",          NaN),

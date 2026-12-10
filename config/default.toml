@@ -226,15 +226,27 @@ pf_residual_rtol = 1e-3
 # result that is not meant to be a circuit solution; the checks are then
 # reported as not assessed.
 equation_residuals = true
-# Nodal current balance (Kirchhoff's current law): the residual at a node is
-# compared with this fraction of the sum of the magnitudes of the currents
-# meeting there, plus an absolute floor [A]
+# Nodal current balance (Kirchhoff's current law) at each reported terminal:
+# the residual is compared with kcl_abs plus kcl_rtol times the numerical
+# scale of the row, the sum of |Y_ij|·|V_j| and of the injected current
+# magnitudes. That scale measures cancellation in evaluating the sum, not a
+# physical current: on an unloaded 1 mΩ line at 1 kV it is 1 MA, and 1e-6 of
+# it accepts 2 A. Use current_residual_max_A for an engineering threshold.
 kcl_rtol = 1e-6
 kcl_abs = 1e-6
 # Reported line end currents against the currents recomputed from the
-# reported voltages: same normalization as the nodal balance
+# reported voltages, with the same kind of numerical scale
 branch_current_rtol = 1e-6
 branch_current_abs = 1e-6
+# When positive, an engineering cap on the tolerance of the nodal balance and
+# the line end currents [A]: a residual above it fails whatever the scale.
+# 0 leaves the numerical tolerance alone.
+current_residual_max_A = 0.0
+# Voltages on the two sides of a closed switch, an internal transformer bond
+# or a zero-impedance line: fraction of the larger magnitude, and an absolute
+# floor [V]
+connection_voltage_rtol = 1e-6
+connection_voltage_abs = 1e-6
 # Reported device power against V · conj(I) of the reported coil voltage and
 # current: fraction of |V| · |I|, with the absolute floor load_residual_abs
 device_power_rtol = 1e-6

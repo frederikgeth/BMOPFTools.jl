@@ -34,7 +34,7 @@ function mcp_tool_definitions()
         "atol" => Dict("type" => "number", "minimum" => 0),
         "rtol" => Dict("type" => "number", "minimum" => 0),
     )
-    [
+    tools = [
         Dict{String,Any}(
             "name" => "bmopf_parse",
             "description" => "Parse, migrate, normalize, and inventory one BMOPF JSON document. Completion is not validation.",
@@ -122,6 +122,14 @@ function mcp_tool_definitions()
             ),
         ),
     ]
+    # Every tool returns the versioned execution envelope as structuredContent;
+    # advertise its schema so a client can discover and validate the contract.
+    output_schema = JSON3.read(read(joinpath(MCP_ROOT, "schemas", "execution-response.schema.json"), String),
+                               Dict{String,Any})
+    for tool in tools
+        tool["outputSchema"] = output_schema
+    end
+    tools
 end
 
 const MCP_TOOL_OPERATIONS = Dict{String,String}(

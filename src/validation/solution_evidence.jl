@@ -138,6 +138,178 @@ function _check_reported_objective(net::Dict{String,Any}, result::AbstractDict,
     return out
 end
 
+# ── check records ────────────────────────────────────────────────────────────
+
+# The checks of `solution_check`, each with the Finding codes that fail it and
+# those that leave it indeterminate. The equation checks are summarized from
+# their residual tables instead. A failing Finding that no record names is
+# collected under `other`, so that none is lost.
+const _SOL_FINDING_CHECKS = (
+    ("declared_bounds_and_ratings",
+        ("E.SOL.VOLT_VIOLATION", "E.SOL.ANGLE_VIOLATION", "E.SOL.THERMAL_VIOLATION",
+         "E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION", "E.SOL.IBR_Q_VIOLATION",
+         "E.SOL.IBR_MINIMUM_PF", "E.SOL.DC_VOLT_VIOLATION", "E.SOL.DC_THERMAL_VIOLATION",
+         "E.SOL.VOLTAGE_FLOOR_VIOLATION"),
+        ("W.SOL.LIMIT_UNASSESSED", "W.SOL.VUF_UNDEFINED")),
+    ("source_and_ground_references", ("E.SOL.REFERENCE_VIOLATION",), ()),
+    ("result_consistency",
+        ("E.SOL.PHASOR_INCONSISTENT", "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", "E.SOL.NAN_IN_RESULT"),
+        ("W.SOL.INCOMPLETE_RESULT",)),
+    ("load_setpoints_and_models",
+        ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL", "W.SOL.IBR_PF_DEVIATION"), ()),
+    ("aggregate_power_balance", ("W.SOL.POWER_BALANCE", "W.SOL.NEG_LOSS"), ()),
+    ("dc_network",
+        ("W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH", "W.SOL.DC_VSET_RESIDUAL",
+         "W.SOL.DC_CONVERTER_BALANCE"), ()),
+)
+
+const _SOL_EQUATION_CHECKS = (
+    ("terminal_kcl", "nodal_balance", "terminal balances"),
+    ("ideal_connections", "ideal_connections", "ideal connections"),
+    ("line_end_currents", "line_currents", "line end currents"),
+    ("device_power", "device_power", "device coil powers"),
+)
+
+const _SOL_OBJECTIVE_CODES = ("E.SOL.OBJECTIVE_MISMATCH",)
+
+# Dimensions no check of this report covers.
+const _SOL_NOT_COVERED = ["reported_transformer_winding_currents",
+    "independent_loss_reconstruction", "complete_limit_coverage",
+    "stationarity", "global_optimality"]
+
+function _check_record(id, category; applicability="applicable", outcome, reason=nothing,
+                       rows_assessed=nothing, rows_expected=nothing, worst=nothing,
+                       finding_codes=String[])
+    Dict{String,Any}("id" => id, "category" => category, "applicability" => applicability,
+        "outcome" => outcome, "reason" => reason, "rows_assessed" => rows_assessed,
+        "rows_expected" => rows_expected, "worst" => worst,
+        "finding_codes" => sort!(unique!(collect(String, finding_codes))))
+end
+
+function _worst_of(summary)
+    rows = get(summary, "worst", Any[])
+    isempty(rows) && return nothing
+    w = rows[1]
+    Dict{String,Any}("location" => w["location"], "residual" => w["residual"],
+        "unit" => w["unit"], "tolerance" => w["tolerance"],
+        "tolerance_ratio" => w["tolerance_ratio"])
+end
+
+function _equation_record(id, summary, noun)
+    status = get(summary, "status", "not_assessed")
+    expected = get(summary, "n_rows", nothing); assessed = get(summary, "n_assessed", nothing)
+    reason = get(summary, "reason", nothing)
+    unassessed = get(summary, "unassessed_by_reason", Dict{String,Int}())
+    if reason === nothing && !isempty(unassessed)
+        reason = join(("$v not assessed: $(replace(k, '_' => ' '))" for (k, v) in sort!(collect(unassessed))), "; ")
+    end
+    common = (; reason, rows_assessed=assessed, rows_expected=expected, worst=_worst_of(summary))
+    status == "disabled" && return _check_record(id, "feasibility"; applicability="disabled",
+        outcome="not_assessed", reason)
+    status == "not_applicable" && return _check_record(id, "feasibility";
+        applicability="not_applicable", outcome="not_assessed",
+        reason=something(reason, "the case has no $noun"))
+    codes = status == "failed" ? [_EQUATION_CODES[id]] : String[]
+    outcome = status == "failed" ? "failed" :
+              get(summary, "n_missing_evidence", 0) > 0 ? "indeterminate" :
+              status == "passed" ? "passed" : "not_assessed"
+    _check_record(id, "feasibility"; outcome, common..., finding_codes=codes)
+end
+
+const _EQUATION_CODES = Dict("terminal_kcl" => "E.SOL.KCL_RESIDUAL",
+    "ideal_connections" => "E.SOL.CONNECTION_VOLTAGE_RESIDUAL",
+    "line_end_currents" => "E.SOL.BRANCH_CURRENT_RESIDUAL",
+    "device_power" => "E.SOL.DEVICE_POWER_RESIDUAL")
+
+"""
+    _finalize_solution_checks!(out, findings, solver_feasible; candidate=true)
+
+Build one record per check of `solution_check` (`out["checks"]`) and derive
+from them the feasibility status, the failing codes and the coverage. A
+record has an `id`, a `category` (`feasibility` or `objective`), an
+`applicability` (`applicable`, `not_applicable`, `disabled`), an `outcome`
+(`passed`, `failed`, `indeterminate`, `not_assessed`), a `reason`, the rows
+assessed and expected, the worst row and the failing Finding codes.
+
+The feasibility status is `failed` when a feasibility check failed, else
+`indeterminate` when one is indeterminate (evidence missing from the result,
+or a limit that could not be assessed), else `checks_passed`. The objective
+check does not enter it.
+"""
+function _finalize_solution_checks!(out, findings, solver_feasible; candidate::Bool=true)
+    sol = [f for f in findings if f.section == :solution]
+    records = Dict{String,Any}[]
+    if !candidate
+        for (id, _, _) in _SOL_FINDING_CHECKS
+            push!(records, _check_record(id, "feasibility"; outcome="not_assessed",
+                reason="no primal candidate is available"))
+        end
+        for (id, _, _) in _SOL_EQUATION_CHECKS
+            push!(records, _check_record(id, "feasibility"; outcome="not_assessed",
+                reason="no primal candidate is available"))
+        end
+    else
+        named = Set{String}(_SOL_OBJECTIVE_CODES)
+        for (id, fail_codes, open_codes) in _SOL_FINDING_CHECKS
+            union!(named, fail_codes); union!(named, open_codes)
+            failing = [f.code for f in sol if f.code in fail_codes && _fails_verification(f)]
+            open = [f.code for f in sol if f.code in open_codes]
+            outcome = !isempty(failing) ? "failed" : !isempty(open) ? "indeterminate" : "passed"
+            reason = isempty(open) ? nothing :
+                "raised: " * join(sort!(unique!(open)), ", ")
+            push!(records, _check_record(id, "feasibility"; outcome, reason,
+                finding_codes=vcat(failing, open)))
+        end
+        residuals = get(out, "equation_residuals", Dict{String,Any}())
+        for (id, key, noun) in _SOL_EQUATION_CHECKS
+            union!(named, (_EQUATION_CODES[id],))
+            push!(records, _equation_record(id, get(residuals, key, Dict{String,Any}()), noun))
+        end
+        other = [f.code for f in sol if !(f.code in named) && _fails_verification(f)]
+        isempty(other) || push!(records, _check_record("other", "feasibility";
+            outcome="failed", reason="failing Findings outside the named checks",
+            finding_codes=other))
+        objective = get(out, "objective_check", Dict{String,Any}("status" => "not_assessed"))
+        push!(records, _check_record("objective_value", "objective";
+            outcome=get(objective, "status", "not_assessed"),
+            reason=get(objective, "reason", nothing),
+            worst=haskey(objective, "difference") ? Dict{String,Any}(
+                "location" => "objective", "residual" => objective["difference"],
+                "unit" => "objective units", "tolerance" => objective["tolerance"],
+                "tolerance_ratio" => objective["difference"] / objective["tolerance"]) : nothing,
+            finding_codes=[f.code for f in sol if f.code in _SOL_OBJECTIVE_CODES]))
+    end
+    out["checks"] = records
+
+    feas = [r for r in records if r["category"] == "feasibility"]
+    failed = any(r -> r["outcome"] == "failed", feas)
+    indeterminate = !candidate || any(r -> r["outcome"] == "indeterminate", feas)
+    out["verification_status"] = failed ? "failed" : indeterminate ? "indeterminate" : "checks_passed"
+    failing = [f for f in sol if _fails_verification(f) && !(f.code in _SOL_OBJECTIVE_CODES)]
+    out["failing_codes"] = sort!(unique!([f.code for f in failing]))
+    out["n_failing_findings"] = length(failing)
+    # Compatibility flag: only the assessed checks, never a full physics certificate.
+    out["feasible"] = solver_feasible && out["verification_status"] == "checks_passed"
+
+    coverage = Dict{String,Any}("assessed" => String[], "partial" => String[],
+        "unassessed" => String[], "disabled" => String[], "not_applicable" => String[])
+    for r in records
+        partly = r["outcome"] == "indeterminate" ||
+            (r["rows_expected"] isa Integer && r["rows_assessed"] isa Integer &&
+             r["rows_assessed"] < r["rows_expected"])
+        key = r["applicability"] == "disabled" ? "disabled" :
+              r["applicability"] == "not_applicable" ? "not_applicable" :
+              r["outcome"] == "not_assessed" ? "unassessed" :
+              partly ? "partial" : "assessed"
+        push!(coverage[key], r["id"])
+    end
+    append!(coverage["unassessed"], _SOL_NOT_COVERED)
+    out["coverage"] = coverage
+    out["unassessed_dimensions"] = vcat(coverage["partial"], coverage["unassessed"],
+                                        coverage["disabled"])
+    return out
+end
+
 # ── optimality evidence ──────────────────────────────────────────────────────
 
 _json_number(x) = x isa Real && !(x isa Bool) && isfinite(x) ? Float64(x) : nothing
@@ -149,13 +321,21 @@ Summarize the evidence of optimality that a result carries, by tier:
 
 - `none`: the result has no optimization profile.
 - `local_screens`: active-set and multiplier screens of the solve.
-- `gap_estimate`: a global lower bound with `rigor = "estimate"`.
-- `verified_bound`: a global lower bound with `rigor = "verified"`.
+- `estimated_bound`: a usable global lower bound whose producer reports
+  `rigor = "estimate"`.
+- `producer_verified_bound`: a usable global lower bound whose producer reports
+  `rigor = "verified"`. The profiler does not re-derive the bound.
 
 The bound is read from `result["global_bound"]` (`solve_opf(...;
-global_bound=true)`). Its `GLOBAL` Findings are copied into the report. No
-tier is a certificate: the gap is measured from a candidate that is not
-proved feasible.
+global_bound=true)`). Before it is used, the profiler checks what it can
+from the result (`reader_checks`): that the block names this result's case,
+that its solver objective and candidate objective are this result's
+objective, and that its gap is its candidate objective minus its lower bound.
+A block that fails or lacks one of these is `rejected`. A usable bound has
+the outcome `closed` (gap within tolerance), `open`, or `above_candidate`: a
+lower bound above the candidate's objective, which, if the bound is valid,
+means the candidate is not feasible for the stored model. No tier is a
+certificate: the candidate is not proved feasible.
 """
 function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
                               findings::Vector{Finding};
@@ -167,11 +347,16 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     # Multiplier screens of the solve (scalar inequality rows).
     n_wrong = get(optimization, "n_dual_sign_violations", nothing)
     gap_rel = get(optimization, "complementarity_gap_relative", nothing)
+    n_rows = get(optimization, "n_multiplier_rows_screened", nothing)
     out["multipliers"] = Dict{String,Any}(
         "has_duals" => get(optimization, "has_duals", nothing),
+        "n_rows_screened" => n_rows,
         "n_dual_sign_violations" => n_wrong,
-        "complementarity_gap" => get(optimization, "complementarity_gap", nothing),
-        "complementarity_gap_relative" => gap_rel,
+        "complementarity_gap" => _json_number(get(optimization, "complementarity_gap", nothing)),
+        "complementarity_gap_relative" => _json_number(gap_rel),
+        "complementarity_normalization" =>
+            "sum over the screened rows of |multiplier * slack|, the slack taken on the side " *
+            "the multiplier's sign selects, divided by the magnitude of the objective",
         "complementarity_rtol" => tolerances["complementarity_rtol"],
         "strict_complementarity" => get(optimization, "strict_complementarity", nothing),
         "stationarity" => "not_assessed")
@@ -179,16 +364,18 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
         push!(findings, Finding(WARNING, "W.SOL.MULTIPLIER_SIGN", :solution, :network, nothing,
             "$n_wrong inequality multiplier(s) have the sign that contradicts their " *
             "row: the point is not a KKT point of the model with these multipliers.",
-            Dict{String,Any}("n_dual_sign_violations" => n_wrong)))
+            Dict{String,Any}("n_dual_sign_violations" => n_wrong, "n_rows_screened" => n_rows)))
     end
     if gap_rel isa Real && gap_rel > tolerances["complementarity_rtol"]
         push!(findings, Finding(INFO, "I.SOL.MULTIPLIER_COMPLEMENTARITY", :solution, :network, nothing,
-            "The multipliers are loosely converged: the sum of |multiplier × slack| " *
-            "over the inequality rows is $(round(100 * gap_rel; sigdigits=3)) % of the " *
-            "objective. Duals, marginal prices and a global lower bound from this " *
-            "solve are accurate to about that much; a tighter solver tolerance reduces it.",
+            "The sum of |multiplier × slack| over the $(something(n_rows, "screened")) " *
+            "inequality rows with a multiplier is $(round(100 * gap_rel; sigdigits=3)) % " *
+            "of the objective's magnitude, above the $(100 * tolerances["complementarity_rtol"]) % " *
+            "threshold. This measures complementarity only. Stationarity is not " *
+            "checked, so it does not bound the error of the duals or of a bound read from them.",
             Dict{String,Any}("complementarity_gap_relative" => gap_rel,
                 "complementarity_gap" => get(optimization, "complementarity_gap", nothing),
+                "n_rows_screened" => n_rows,
                 "complementarity_rtol" => tolerances["complementarity_rtol"])))
     end
 
@@ -208,45 +395,79 @@ function _optimality_evidence(result::AbstractDict, optimization::AbstractDict,
     lower = _json_number(get(gb, "lower_bound", nothing))
     gap = _json_number(get(gb, "candidate_gap", nothing))
     gap_relative = _json_number(get(gb, "candidate_gap_relative", nothing))
+    candidate = _json_number(get(gb, "candidate_objective", nothing))
+    solver_objective = _json_number(get(gb, "solver_objective", nothing))
     diagnostics = get(gb, "diagnostics", Dict())
     diagnostics isa AbstractDict || (diagnostics = Dict())
+    reported = _evidence(get(result, "objective", nothing))
+    objective_tol(x...) = tolerances["objective_abs"] +
+        tolerances["objective_rtol"] * maximum(abs, x; init=0.0)
+
+    # What the reader can check from the result alone.
+    checks = Dict{String,Any}()
+    prov = get(result, "provenance", nothing)
+    result_case = prov isa AbstractDict ? get(prov, "case_sha256", nothing) : nothing
+    block_case = get(gb, "case_sha256", nothing)
+    checks["case_identity"] = !(block_case isa AbstractString) || !(result_case isa AbstractString) ? "missing" :
+        block_case == result_case ? "passed" : "failed"
+    checks["objective_identity"] = solver_objective === nothing || candidate === nothing ||
+            !isfinite(reported) ? "missing" :
+        abs(solver_objective - reported) <= objective_tol(reported, solver_objective) &&
+        abs(candidate - reported) <= objective_tol(reported, candidate) ? "passed" : "failed"
+    checks["gap_arithmetic"] = status != "bounded" ? "not_applicable" :
+        lower === nothing || gap === nothing || candidate === nothing ? "missing" :
+        abs(gap - (candidate - lower)) <= objective_tol(candidate, lower) &&
+        (gap_relative === nothing || iszero(candidate) ||
+         abs(gap_relative - gap / abs(candidate)) <= tolerances["objective_rtol"] * (1 + abs(gap_relative))) ?
+            "passed" : "failed"
+
+    gap_tol = candidate === nothing ? nothing :
+        tolerances["objective_abs"] + tolerances["global_gap_rtol"] * abs(candidate)
+    outcome = status != "bounded" || lower === nothing ? "not_bounded" :
+        any(v -> v in ("failed", "missing"), values(checks)) ? "rejected" :
+        gap < -gap_tol ? "above_candidate" : gap <= gap_tol ? "closed" : "open"
     summary = Dict{String,Any}(
-        "status" => status, "rigor" => rigor, "reason" => get(gb, "reason", nothing),
-        "lower_bound" => lower, "candidate_gap" => gap,
+        "status" => status, "producer_rigor" => rigor, "reason" => get(gb, "reason", nothing),
+        "lower_bound" => lower, "candidate_objective" => candidate,
+        "solver_objective" => solver_objective, "candidate_gap" => gap,
         "candidate_gap_relative" => gap_relative,
         "min_reduced_eigenvalue" => _json_number(get(gb, "min_reduced_eigenvalue", nothing)),
         "bound_source" => get(diagnostics, "bound_source", nothing),
         "max_candidate_violation" => _json_number(get(diagnostics, "max_candidate_violation", nothing)),
-        "gap_closed" => nothing, "gap_rtol" => tolerances["global_gap_rtol"],
-        "consistent_with_result" => nothing)
+        "reader_checks" => checks, "outcome" => outcome,
+        "gap_closed" => outcome in ("closed", "open") ? outcome == "closed" : nothing,
+        "gap_rtol" => tolerances["global_gap_rtol"], "gap_tolerance" => gap_tol)
     out["global_bound"] = summary
 
-    # The block must describe this result: its solver objective is the
-    # result's objective.
-    reported = _evidence(get(result, "objective", nothing))
-    block_objective = _evidence(get(gb, "solver_objective", nothing))
-    if isfinite(reported) && isfinite(block_objective)
-        summary["consistent_with_result"] = abs(reported - block_objective) <=
-            tolerances["objective_abs"] + tolerances["objective_rtol"] * abs(reported)
-    end
-    usable = status == "bounded" && lower !== nothing && gap !== nothing &&
-        summary["consistent_with_result"] !== false
-    if usable
-        out["tier"] = rigor == "verified" ? "verified_bound" : "gap_estimate"
-        summary["gap_closed"] = gap <= tolerances["objective_abs"] +
-            tolerances["global_gap_rtol"] * (isfinite(reported) ? abs(reported) : 0.0)
+    if outcome == "rejected"
+        bad = sort!([k for (k, v) in checks if v in ("failed", "missing")])
+        push!(findings, Finding(WARNING, "W.SOL.GLOBAL_BOUND_REJECTED", :solution, :network, nothing,
+            "The supplied global lower bound is not used: it does not pass the checks the " *
+            "profiler can make against this result (" *
+            join(("$k $(checks[k])" for k in bad), ", ") * ").",
+            Dict{String,Any}("reader_checks" => checks)))
+    elseif outcome == "above_candidate"
+        push!(findings, Finding(WARNING, "W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE", :solution, :network, nothing,
+            "The supplied lower bound $lower exceeds the candidate's objective $candidate by " *
+            "$(-gap), more than the tolerance $gap_tol. If the bound is valid, no feasible " *
+            "point is as cheap as the candidate, so the candidate is not feasible for the " *
+            "stored model. The bound's rigor ($(rigor)) is as its producer reports it; the " *
+            "profiler did not re-derive it.",
+            Dict{String,Any}("lower_bound" => lower, "candidate_objective" => candidate,
+                "candidate_gap" => gap, "producer_rigor" => rigor, "gap_tolerance" => gap_tol)))
+    elseif outcome in ("closed", "open")
+        out["tier"] = rigor == "verified" ? "producer_verified_bound" : "estimated_bound"
         relative_text = gap_relative === nothing ? "" :
             " ($(round(100 * gap_relative; sigdigits=3)) % of the objective)"
         push!(findings, Finding(INFO, "I.SOL.GLOBAL_BOUND", :solution, :network, nothing,
-            (rigor == "verified" ? "Verified global lower bound" :
-                                   "Estimated global lower bound") *
-            " $lower: no feasible point is cheaper than the candidate's objective " *
-            "by more than $(max(gap, 0.0))$relative_text. " *
-            (summary["gap_closed"] ? "The gap is within tolerance. " :
+            "Global lower bound $lower, rigor '$(rigor)' as reported by its producer: no " *
+            "feasible point is cheaper than the candidate's objective by more than " *
+            "$(max(gap, 0.0))$relative_text. " *
+            (outcome == "closed" ? "The gap is within tolerance. " :
                 "The gap is open: these multipliers do not show the candidate to be global. ") *
             "The candidate is not proved feasible, so this is not a certificate of optimality.",
-            Dict{String,Any}("tier" => out["tier"], "rigor" => rigor, "lower_bound" => lower,
-                "gap_closed" => summary["gap_closed"],
+            Dict{String,Any}("tier" => out["tier"], "producer_rigor" => rigor,
+                "lower_bound" => lower, "outcome" => outcome, "reader_checks" => checks,
                 "candidate_gap" => gap, "candidate_gap_relative" => gap_relative)))
     end
     return out
@@ -255,66 +476,68 @@ end
 # ── verdict ──────────────────────────────────────────────────────────────────
 
 """
-    _solution_verdict(solution, optimality, binding) -> Dict
+    _solution_verdict(solution, optimality, binding, findings) -> Dict
 
-The first thing to read in a solution report: the assessed feasibility with
-its worst residuals and the tolerances in force, the objective check, the
-tier of optimality evidence, whether the result is bound to the case, and
-what was not assessed.
+The first thing to read in a solution report. `checks` holds one record per
+check (see `_finalize_solution_checks!`); `feasibility`, `objective` and the
+coverage are derived from them. `status` is `failed` when the feasibility or
+the objective check failed, `indeterminate` when feasibility is, and
+`checks_passed` otherwise. `headline` gives the messages of the first failing
+Findings, the physical consequence first.
 """
 function _solution_verdict(solution::AbstractDict, optimality::AbstractDict,
-                           binding::AbstractDict)
-    residuals = get(solution, "equation_residuals", Dict{String,Any}())
-    nodal = get(residuals, "nodal_balance", Dict{String,Any}())
-    lines = get(residuals, "line_currents", Dict{String,Any}())
-    device = get(residuals, "device_power", Dict{String,Any}())
-    status = get(solution, "verification_status", "indeterminate")
-    objective = get(solution, "objective_check", Dict{String,Any}("status" => "not_assessed"))
-    count_of(key) = get(solution, key, nothing)
-    feasibility = Dict{String,Any}(
-        "status" => status,
-        "failing_codes" => get(solution, "failing_codes", String[]),
-        "n_failing_findings" => get(solution, "n_failing_findings", 0),
-        "worst" => Dict{String,Any}(
-            "kcl_status" => get(nodal, "status", "not_assessed"),
-            "kcl_tolerance_ratio" => get(nodal, "max_tolerance_ratio", nothing),
-            "kcl_residual_A" => get(nodal, "max_residual_A", nothing),
-            "line_current_status" => get(lines, "status", "not_assessed"),
-            "line_current_tolerance_ratio" => get(lines, "max_tolerance_ratio", nothing),
-            "device_power_status" => get(device, "status", "not_assessed"),
-            "device_power_tolerance_ratio" => get(device, "max_tolerance_ratio", nothing),
-            "power_balance_error_W" => _json_number(count_of("power_balance_err")),
-            "power_balance_tolerance_W" => _json_number(count_of("power_balance_tolerance")),
-            "n_voltage_violations" => count_of("n_volt_violations"),
-            "n_thermal_violations" => count_of("n_thermal_violations"),
-            "n_generator_violations" => count_of("n_gen_violations"),
-            "n_ibr_violations" => count_of("n_inv_violations")))
-    tier = optimality["tier"]
-    feasibility_text = status == "checks_passed" ? "All assessed feasibility checks pass" :
-        status == "failed" ? "Assessed feasibility checks fail (" *
-            join(feasibility["failing_codes"], ", ") * ")" :
-        "Feasibility is indeterminate: evidence is missing or a limit could not be assessed"
-    closed = tier in ("verified_bound", "gap_estimate") &&
-        optimality["global_bound"]["gap_closed"] === true ? "closes the gap" : "leaves a gap"
-    optimality_text = tier == "verified_bound" ? "a verified global lower bound $closed" :
-        tier == "gap_estimate" ? "an estimated global lower bound $closed" :
-        tier == "local_screens" ? "optimality evidence is limited to local screens" :
-        "no optimality evidence is supplied"
-    binding_text = binding["status"] == "matched" ? "the result is bound to this case" :
-        binding["status"] == "mismatch" ? "the result is NOT bound to this case" :
-        "the result is not bound to a case"
+                           binding::AbstractDict, findings::Vector{Finding}=Finding[])
+    feasibility_status = get(solution, "verification_status", "indeterminate")
+    records = get(solution, "checks", Dict{String,Any}[])
+    objective = Dict{String,Any}(get(solution, "objective_check",
+                                     Dict{String,Any}("status" => "not_assessed")))
+    objective_status = get(objective, "status", "not_assessed")
+    status = feasibility_status == "failed" || objective_status == "failed" ? "failed" :
+             feasibility_status == "indeterminate" ? "indeterminate" : "checks_passed"
+
+    failing = [f for f in findings if f.section == :solution && _fails_verification(f)]
+    sort!(failing; by=f -> f.severity == ERROR ? 0 : 1)
+    headline = String[f.message for f in failing[1:min(end, 3)]]
+
+    rows_text = String[]
+    for r in records
+        expected = r["rows_expected"]; assessed = r["rows_assessed"]
+        (expected isa Integer && assessed isa Integer && expected > 0) || continue
+        noun = Dict(_SOL_EQUATION_CHECKS[i][1] => _SOL_EQUATION_CHECKS[i][3]
+                    for i in eachindex(_SOL_EQUATION_CHECKS))[r["id"]]
+        push!(rows_text, "$assessed of $expected $noun assessed")
+    end
+    feasibility_text = feasibility_status == "checks_passed" ? "Primal feasibility: all assessed checks pass" :
+        feasibility_status == "failed" ? "Primal feasibility: checks fail (" *
+            join(get(solution, "failing_codes", String[]), ", ") * ")" :
+        "Primal feasibility: indeterminate (" * join([r["id"] for r in records
+            if r["category"] == "feasibility" && r["outcome"] == "indeterminate"], ", ") * ")"
+    objective_text = "objective: " * replace(objective_status, "_" => " ")
+    tier = optimality["tier"]; gb = optimality["global_bound"]
+    optimality_text = "optimality evidence: " * replace(tier, "_" => " ") *
+        (gb === nothing ? "" : " (global bound $(gb["outcome"]))")
+    binding_text = "case binding: " * binding["status"]
+    summary = "$feasibility_text; $objective_text; $optimality_text; $binding_text." *
+        (isempty(rows_text) ? "" : " " * join(rows_text, "; ") * ".")
     Dict{String,Any}(
         "status" => status,
-        "summary" => "$feasibility_text; $optimality_text; $binding_text.",
+        "summary" => summary,
+        "headline" => headline,
         "solver_claim" => Dict{String,Any}(
             "termination_status" => get(solution, "termination_status", "UNKNOWN"),
             "primal_status" => get(solution, "primal_status", nothing),
             "claimed_feasible" => get(solution, "solver_claimed_feasible", nothing)),
-        "feasibility" => feasibility,
+        "checks" => records,
+        "feasibility" => Dict{String,Any}(
+            "status" => feasibility_status,
+            "failing_codes" => get(solution, "failing_codes", String[]),
+            "n_failing_findings" => get(solution, "n_failing_findings", 0)),
         "objective" => objective,
         "optimality" => optimality,
         "case_binding" => binding,
-        "coverage" => get(solution, "coverage", _solution_coverage(nothing)),
+        "coverage" => get(solution, "coverage", Dict{String,Any}("assessed" => String[],
+            "partial" => String[], "unassessed" => copy(_SOL_NOT_COVERED),
+            "disabled" => String[], "not_applicable" => String[])),
         "tolerances" => get(solution, "tolerances", _solution_tolerances()),
     )
 end

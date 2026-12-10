@@ -5,37 +5,56 @@
 Initial General release candidate. Registration has not yet been requested.
 
 - `profile_solution` recomputes the circuit equations of a result from its
-  case: Kirchhoff's current law at every bus terminal (through the nodal
-  admittance matrix), the end currents of every line, and each device's power
-  from its voltage and current (`E.SOL.KCL_RESIDUAL`,
-  `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL`), and the
-  default generation-cost objective (`E.SOL.OBJECTIVE_MISMATCH`). A result
-  whose reported currents or voltages do not satisfy the case's equations now
-  fails; before, only bounds, load powers and the aggregate balance were
-  checked. Hand-written results that are not circuit solutions can switch the
-  equation checks off with `config["solution"]["equation_residuals"] = false`.
-- The report opens with a verdict, `report.results[:verdict]`: the status of
-  the assessed feasibility checks with the codes that fail it, the largest
-  residuals against their tolerances, the objective check, the tier of
-  optimality evidence, the case binding, the coverage and the tolerances. The
-  Markdown report and the `verify_solution` response carry it; the response
-  schema types it. Decide on the verdict, not on `isempty(errors(report))`:
-  the residual warnings fail it.
-- The acceptance tolerances of the solution checks are configurable in a new
+  case: Kirchhoff's current law at every reported bus terminal (through the
+  nodal admittance matrix, with each side of a closed switch and each
+  perfectly grounded terminal on its own row, closed by the reported switch
+  and earth currents), equal voltages across closed switches and internal
+  bonds, the end currents of every line, and each device's power from its
+  voltage and current (`E.SOL.KCL_RESIDUAL`,
+  `E.SOL.CONNECTION_VOLTAGE_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`,
+  `E.SOL.DEVICE_POWER_RESIDUAL`), and the default generation-cost objective
+  (`E.SOL.OBJECTIVE_MISMATCH`). A result whose reported currents or voltages
+  do not satisfy the case's equations now fails; before, only bounds, load
+  powers and the aggregate balance were checked. Hand-written results that are
+  not circuit solutions can switch the equation checks off with
+  `config["solution"]["equation_residuals"] = false`.
+- Current limits read the magnitude of the rectangular current. A supplied
+  `cm`, `cm_fr` or `cm_to` that disagrees with it raises
+  `E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`; before, a line could pass its rating
+  on a reported magnitude of zero.
+- The report opens with a verdict, `report.results[:verdict]`, built from one
+  record per check (outcome, rows assessed and expected, worst location with
+  its residual and tolerance, failing codes). Primal feasibility, the
+  objective and coverage have separate outcomes; missing input to an enabled
+  check makes feasibility indeterminate. The Markdown report and the
+  `verify_solution` response carry it; the response schema types it, as an
+  optional field of the 0.7.0 envelope, and the MCP tools advertise the
+  envelope as their `outputSchema`. Decide on the verdict, not on
+  `isempty(errors(report))`: the residual warnings fail it.
+- The aggregate power balance is not assessed when a device, capacitor or loss
+  total is missing from the result; before, the missing term was read as zero
+  and reported as an imbalance.
+- The acceptance tolerances of the solution checks are configurable in the
   `[solution]` section of the threshold configuration
   (`profile_solution(net, result; config)`), and are echoed in the verdict.
-  The defaults are the former hard-coded values.
+  The defaults are the former hard-coded values. `current_residual_max_A`
+  adds an optional engineering cap to the numerical current tolerances.
 - Results carry `result["provenance"]`: the result layout version, a
-  fingerprint of the solved case (`BMOPFTools.case_sha256`), the solver and its
-  options, and which objective the value belongs to. `profile_solution` raises
-  `W.SOL.CASE_MISMATCH` for a result profiled against another case.
+  fingerprint of the solved case (`BMOPFTools.case_sha256`, taken of the case
+  as `write_bmopf` stores it), the solver and its options, and which objective
+  the value belongs to. `profile_solution` raises `W.SOL.CASE_MISMATCH` for a
+  result profiled against another case.
 - `solve_opf(...; global_bound=true)` stores the experimental global lower
-  bound with the result, and the verdict reports it as optimality evidence
-  (`I.SOL.GLOBAL_BOUND`) with the gap and whether it is closed. Off by default.
+  bound with the result. The verdict uses it only after checking that it names
+  the result's case and objective and that its gap arithmetic holds
+  (`W.SOL.GLOBAL_BOUND_REJECTED` otherwise), reports a bound above the
+  candidate's objective as such (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`), and
+  labels the rigor as the producer's (`I.SOL.GLOBAL_BOUND`). Off by default.
 - `opt_profile` gains multiplier screens over the scalar inequality rows: the
-  sum of the products of multiplier and slack, absolute and relative to the
-  objective, and the number of duals with the wrong sign
-  (`I.SOL.MULTIPLIER_COMPLEMENTARITY`, `W.SOL.MULTIPLIER_SIGN`).
+  sum of |multiplier × slack|, with an interval row's slack taken on the side
+  the multiplier selects, absolute and relative to the objective, and the
+  number of duals with the wrong sign (`I.SOL.MULTIPLIER_COMPLEMENTARITY`,
+  `W.SOL.MULTIPLIER_SIGN`). It measures complementarity, not stationarity.
 - `verify_solution` responses are bounded by `max_list_items` (default 100)
   like analysis responses, in the Julia, CLI and MCP adapters.
 

@@ -46,45 +46,51 @@ function _sol_md_verdict(r::SolutionReport, io::IO)
     v isa Dict || return
     sig(x) = x isa Real ? string(round(x; sigdigits=3)) : "n/a"
     println(io, "## Verdict\n")
-    println(io, v["summary"], "\n")
-    println(io, "| Question | Answer | Evidence |")
-    println(io, "|----------|--------|----------|")
+    println(io, "**", replace(v["status"], "_" => " "), ".** ", v["summary"], "\n")
+    for line in v["headline"]
+        println(io, "- ", line)
+    end
+    isempty(v["headline"]) || println(io)
     claim = v["solver_claim"]
-    println(io, "| Solver's claim | `", claim["termination_status"], "` | primal status `",
-            something(claim["primal_status"], "not reported"), "` |")
-    f = v["feasibility"]; w = f["worst"]
-    println(io, "| Feasibility (assessed checks) | ", f["status"], " | ",
-            isempty(f["failing_codes"]) ? "no failing check" :
-                join(("`$c`" for c in f["failing_codes"]), ", "), " |")
-    println(io, "| Kirchhoff's current law | ", w["kcl_status"], " | worst residual ",
-            sig(w["kcl_residual_A"]), " A, ", sig(w["kcl_tolerance_ratio"]), " × tolerance |")
-    println(io, "| Line end currents | ", w["line_current_status"], " | worst ",
-            sig(w["line_current_tolerance_ratio"]), " × tolerance |")
-    println(io, "| Device power against V·conj(I) | ", w["device_power_status"], " | worst ",
-            sig(w["device_power_tolerance_ratio"]), " × tolerance |")
-    println(io, "| Power balance | ", w["power_balance_error_W"] === nothing ? "not assessed" :
-            sig(w["power_balance_error_W"]) * " W", " | tolerance ",
-            sig(w["power_balance_tolerance_W"]), " W |")
-    o = v["objective"]
-    println(io, "| Reported objective | ", o["status"], " | ",
-            o["status"] == "not_assessed" ? get(o, "reason", "") :
-                "reported " * sig(o["reported"]) * ", recomputed " * sig(o["recomputed"]), " |")
-    opt = v["optimality"]; gb = opt["global_bound"]
-    println(io, "| Optimality evidence | ", replace(opt["tier"], "_" => " "), " | ",
-            gb === nothing ? "no global lower bound supplied" :
-            gb["lower_bound"] === nothing ? "bound status `$(gb["status"])`" :
-                "lower bound " * sig(gb["lower_bound"]) * " (" * string(gb["rigor"]) *
-                "), gap " * sig(gb["candidate_gap"]) *
-                (gb["gap_closed"] === true ? ", closed" : gb["gap_closed"] === false ? ", open" : ""), " |")
-    b = v["case_binding"]
-    println(io, "| Result bound to this case | ", b["status"], " | ",
-            get(b, "reason", "case fingerprint " * first(something(b["case_sha256"], "n/a"), 12)), " |")
-    cov = v["coverage"]
+    println(io, "Solver's claim: `", claim["termination_status"], "`, primal status `",
+            something(claim["primal_status"], "not reported"), "`.\n")
+    # One row per check; the worst row's residual and tolerance belong to the
+    # same location, so the comparison can be reproduced.
+    println(io, "| Check | Outcome | Rows assessed | Worst location | Residual | Tolerance |")
+    println(io, "|-------|---------|---------------|----------------|---------:|----------:|")
+    for c in v["checks"]
+        outcome = c["applicability"] == "applicable" ? c["outcome"] : c["applicability"]
+        rows = c["rows_expected"] isa Integer ? "$(c["rows_assessed"]) of $(c["rows_expected"])" : ""
+        w = c["worst"]
+        println(io, "| ", replace(c["id"], "_" => " "), " | ", replace(outcome, "_" => " "),
+                isempty(c["finding_codes"]) ? "" : " (" * join(("`$x`" for x in c["finding_codes"]), ", ") * ")",
+                " | ", rows, " | ", w === nothing ? "" : w["location"],
+                " | ", w === nothing ? "" : sig(w["residual"]) * " " * w["unit"],
+                " | ", w === nothing ? "" : sig(w["tolerance"]) * " " * w["unit"], " |")
+    end
     println(io)
-    println(io, "**Assessed:** ", join(cov["assessed"], ", "), "  ")
-    isempty(cov["partial"]) || println(io, "**Partly assessed:** ", join(cov["partial"], ", "), "  ")
-    println(io, "**Not assessed:** ", join(cov["unassessed"], ", "), "\n")
-    println(io, "No entry here is a certificate: the checks are made at the tolerances of ",
+    reasons = [(c["id"], c["reason"]) for c in v["checks"] if c["reason"] !== nothing]
+    if !isempty(reasons)
+        for (id, reason) in reasons
+            println(io, "- *", replace(id, "_" => " "), "*: ", reason)
+        end
+        println(io)
+    end
+    opt = v["optimality"]; gb = opt["global_bound"]
+    println(io, "Optimality evidence: ", replace(opt["tier"], "_" => " "),
+            gb === nothing ? "." :
+            "; global bound $(gb["outcome"]), lower bound $(sig(gb["lower_bound"])) " *
+            "(rigor reported by its producer: $(gb["producer_rigor"])), gap $(sig(gb["candidate_gap"])).")
+    b = v["case_binding"]
+    println(io, "Case binding: ", b["status"],
+            haskey(b, "reason") ? " ($(b["reason"]))." : ".", "\n")
+    cov = v["coverage"]
+    for (key, label) in (("partial", "Partly assessed"), ("unassessed", "Not assessed"),
+                         ("disabled", "Disabled"), ("not_applicable", "Not applicable"))
+        isempty(cov[key]) || println(io, "**", label, ":** ", join(cov[key], ", "), "  ")
+    end
+    println(io)
+    println(io, "No entry here is a certificate: each check holds at the tolerances of ",
             "`results[:verdict][\"tolerances\"]`, and the candidate is not proved feasible.\n")
 end
 
@@ -100,8 +106,6 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     println(io, "| Field | Value |")
     println(io, "|-------|-------|")
     println(io, "| Status | `$status` |")
-    println(io, "| Assessed checks | ", get(d, "verification_status", "indeterminate"), " |")
-    println(io, "| Unassessed dimensions | ", join(get(d, "unassessed_dimensions", String[]), ", "), " |")
 
     p_gen  = get(d, "p_gen",  NaN)
     p_load = get(d, "p_load", NaN)
@@ -117,7 +121,7 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     isfinite(q_loss) && println(io, "| Total network losses (Q) | $(_fmt_mw(q_loss)) var |")
     isfinite(lf)     && println(io, "| Loss fraction | $(_fmt_pct(lf * 100)) |")
     if get(d, "power_balance_assessed", true) === false
-        println(io, "| Active power balance error | not assessed (DC evidence missing) |")
+        println(io, "| Active power balance error | not assessed (evidence missing) |")
     elseif isfinite(bal)
         println(io, "| Active power balance error | $(_fmt_mw(bal)) |")
     end
