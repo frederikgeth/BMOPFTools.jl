@@ -63,6 +63,11 @@ Initial General release candidate. Registration has not yet been requested.
 - `verify_solution` responses are bounded by `max_list_items` (default 100)
   like analysis responses, in the Julia, CLI and MCP adapters.
 
+- Global lower bound: a quadratic row whose radicand is beyond the Float64
+  range while its root is not (for example `2^-600 * x^2 <= 2^600`) no longer
+  makes `bound_opf_global_optimum` throw a `DivideError`; the box gets the
+  finite radius. A row whose radius itself overflows bounds nothing and is
+  counted as `radius_overflow` in the box statistics.
 - Weak-activity screen: a binding limit at zero on a row whose terms all
   vanish (such as `p_min = 0` on a voltage source that carries no current) is
   no longer called weakly active when its multiplier is large. The multiplier

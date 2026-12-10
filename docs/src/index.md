@@ -79,7 +79,12 @@ To cite BMOPFTools, use the metadata in
 and give the package version. Cite the original source of any network case you
 use; each case file names it.
 
-Report problems and ask questions in the
+If you use BMOPFTools, say hello in the
+[Who's using BMOPFTools?](https://github.com/frederikgeth/BMOPFTools.jl/discussions/685) discussion, and post the reference there
+when it appears in a publication so we can list it.
+
+Ask usage questions in [Discussions Q&A](https://github.com/frederikgeth/BMOPFTools.jl/discussions/categories/q-a) and report
+problems in the
 [issue tracker](https://github.com/frederikgeth/BMOPFTools.jl/issues). A small
 case that reproduces the problem, with the Finding codes it raises, makes an
 issue faster to resolve. The [developer guide](dev/contributing.md) describes
