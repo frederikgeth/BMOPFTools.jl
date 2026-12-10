@@ -15,6 +15,14 @@ Initial General release candidate. Registration has not yet been requested.
   test already uses. The marginal-price kink test now solves with exact bounds
   (`bound_relax_factor = 0`). Before, its pinned `:assessed` status depended on
   Ipopt's bound relaxation.
+- No solver is singled out any more. Without an explicit `optimizer`,
+  `solve_opf`, `solve_pf`, `solve_feasibility_opf` and `build_opf_model` take
+  the first loaded of Ipopt, MadNLP and POUNCE, in that order; before, they
+  required Ipopt and refused otherwise. The solver guide gains a "Choosing a
+  solver" section (relative strengths, which solver accepts which
+  `droop_encoding`, and why the exact complementarity encoding is harder to
+  scale) and a section on linear solvers (MUMPS, SPRAL, HSL, Pardiso). Docs that
+  named Ipopt where any local NLP solver is meant now say so.
 - CCOpt support for `droop_encoding = :complementarity`. CCOpt (a Scholtes
   relaxation solver on MadNLP, registered) accepts a complementarity pair only
   as two nonnegative variables. A new package extension,
