@@ -1,6 +1,7 @@
 using JSON3
 using JSONSchema
 using SHA
+using TOML
 
 @testset "Executable knowledge export" begin
     root = normpath(joinpath(@__DIR__, ".."))
@@ -23,7 +24,11 @@ using SHA
     documented_codes = Set(m.captures[1] for m in eachmatch(
         r"(?m)^\| `([EWI]\.[A-Z0-9_.]+)` \|", read(joinpath(root, "docs", "src", "findings.md"), String)))
     exported_codes = [String(item.code) for item in finding_registry.findings]
-    @test finding_registry.finding_count == length(exported_codes)
+    # The registry carries no count or source hash: either would change in
+    # every pull request that adds a Finding. See "Parallel pull requests and
+    # generated files" in docs/src/dev/contributing.md.
+    @test !haskey(finding_registry, :finding_count)
+    @test !haskey(finding_registry.source, :sha256)
     @test length(unique(exported_codes)) == length(exported_codes)
     @test Set(exported_codes) == documented_codes
 
@@ -35,13 +40,26 @@ using SHA
     end
 
     manifest = JSON3.read(read(manifest_path, String))
-    @test manifest.record_count == length(records) == 107
-    @test manifest.record_counts.executable_contract == 14
-    @test manifest.record_counts.api_operation == 14
-    @test manifest.record_counts.finding == 57
-    @test manifest.record_counts.fixture == 14
-    @test manifest.record_counts.property_suite == 2
-    @test manifest.record_counts.recipe == 6
+    # Expected record counts come from the hand-written sources, not from the
+    # generator: one contract and one API record per contract, one record per
+    # registered Finding and property suite, one per fixture and recipe folder.
+    registry_toml = TOML.parsefile(joinpath(root, "knowledge", "executable.toml"))
+    count_type(t) = count(record -> record.record_type == t, records)
+    @test count_type("executable_contract") == length(registry_toml["contract"])
+    @test count_type("api_operation") == length(registry_toml["contract"])
+    @test count_type("finding") == length(registry_toml["finding"])
+    @test count_type("property_suite") == length(registry_toml["property_suite"])
+    @test count_type("fixture") ==
+          length(filter(isdir, readdir(joinpath(root, "test", "fixtures", "negative"); join=true)))
+    @test count_type("recipe") ==
+          length(filter(isdir, readdir(joinpath(root, "recipes"); join=true)))
+    # No aggregate digests or counts in the manifest; see
+    # "Parallel pull requests and generated files" in
+    # docs/src/dev/contributing.md.
+    for volatile in (:corpus_sha256, :record_count, :record_counts, :source_files)
+        @test !haskey(manifest, volatile)
+    end
+    @test all(path -> isfile(joinpath(root, String(path))), manifest.source_paths)
     @test manifest.knowledge_ids == [
         "PSK-000001", "PSK-000002", "PSK-000003", "PSK-000004",
         "PSK-000005", "PSK-000006", "PSK-000007", "PSK-000008", "PSK-000009",
@@ -62,7 +80,9 @@ using SHA
         "transformer_winding_convention_preservation",
         "unit_base_serialization_invariance",
     ]
-    @test manifest.corpus_sha256 == bytes2hex(sha256(read(corpus_path)))
+    # source.sha256 is a per-record content digest (its exact bytes are
+    # checked by the Python --check job); distinct records have distinct digests.
+    @test allunique(String(record.source.sha256) for record in records)
 
     by_id = Dict(String(record.record_id) => record for record in records)
     contract = by_id["contract:parallel_member_limit_preservation"]
@@ -309,11 +329,15 @@ using SHA
         if hasproperty(record, :files)
             for file in record.files
                 path = joinpath(root, String(file.path))
-                @test bytes2hex(sha256(read(path))) == file.sha256
+                @test isfile(path)
+                # Only frozen fixture files carry a content hash.
+                @test hasproperty(file, :sha256) == (record.record_type == "fixture")
+                hasproperty(file, :sha256) &&
+                    @test bytes2hex(sha256(read(path))) == file.sha256
             end
         end
     end
 
     # Byte-for-byte regeneration is checked in the dedicated Python CI job.
-    # Package tests validate the shipped schema, source hashes, and records above.
+    # Package tests validate the shipped schema, fixture hashes, and records above.
 end

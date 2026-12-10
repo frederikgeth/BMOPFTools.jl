@@ -1039,10 +1039,17 @@ that a stronger one already states for the same component is dropped;
 the per-component Findings. ERROR Findings are never consolidated. Set the
 threshold to `0` to disable roll-up.
 
+`config` is checked against the packaged defaults like a file passed to
+[`load_config`](@ref): an unknown key or a value of the wrong kind throws an
+`ArgumentError`. `results[:config]` records the settings that differ from the
+packaged defaults (`"overrides"`, dotted key path => value) and the SHA-256 of
+the full configuration (`"sha256"`), so a report states the thresholds behind it.
+
 For snapshot networks, `t_index` is ignored. For networks with a
 `"time_series"` key, the snapshot at `t_index` is materialized first.
 """
 function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
     # Whole-network indices are derived once per run, not once per component.
     _with_analysis_memo(() -> _analyze(net, t_index, config))
 end
@@ -1057,7 +1064,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
-    results[:diversity]      = diversity_analysis(working, findings)
+    results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
     results[:load_models]    = load_model_analysis(working, findings)
     results[:provenance]     = provenance_analysis(working, findings; config=config)
@@ -1068,7 +1075,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:completeness]   = completeness_check(working, findings)
     results[:domain_rules]   = domain_rules_check(working, findings; thresholds=_domain_thresholds(config))
     results[:redundancy]     = redundancy_check(working, findings)
-    results[:integrity]      = integrity_check(working, findings)
+    results[:integrity]      = integrity_check(working, findings; config=config)
     results[:spec]           = spec_conformance_check(working, findings)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 
@@ -1077,6 +1084,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     # Make the report proportional to distinct problems: drop a Finding a
     # stronger one already states and roll up a code raised on many components.
     findings, results[:consolidation] = _consolidate_findings(findings; config=config)
+    results[:config] = _config_record(config)
 
     SummaryReport(
         get(net, "name", nothing),
@@ -1149,11 +1157,12 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 [`render_solution`](@ref).
 """
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
-                           t_index::Int=1)
+                           t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
     working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings)
+    results[:solution] = solution_check(working, result, findings; config=config)
     results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
     results[:voltage_zones] = voltage_zone_summary(working, result)
     results[:optimization] = _optimization_summary(result)
@@ -1523,10 +1532,18 @@ working units before calling this function. Use [`piecewise_linear_value`](@ref)
 for exact numeric evaluation or for the corresponding smooth numeric oracle.
 """
 function opf_piecewise_linear_expression end
+
+# Functions that can make a JuMP model accept the `MOI.Complements` pairs of
+# `droop_encoding = :complementarity` when its solver does not accept them as
+# written but does accept a reformulated pair natively. Each takes the model,
+# adds bridges if it applies, and returns whether it did. Package extensions
+# register here (`BMOPFMathOptComplementsExt`, for CCOpt) so that the OPF
+# extension needs no dependency on them.
+const _COMPLEMENTARITY_BRIDGE_PROVIDERS = Function[]
 export opf_piecewise_linear_expression
 
 """
-    solve_opf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_opf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
               per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
               volt_var_watt_eps::Float64=2e-3,
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
@@ -1536,8 +1553,9 @@ export opf_piecewise_linear_expression
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
-in the calling environment before calling this function; Ipopt is the default
-when loaded.
+in the calling environment before calling this function. Without an explicit
+`optimizer`, the first loaded of Ipopt, MadNLP and POUNCE (`Pounce.jl`) is used,
+in that order; see the [solver guide](@ref solvers-choosing).
 
 When `per_unit=true` (the default) the model is built and solved in per-unit
 (``V_{base}`` propagated from the source bus through transformers; ``S_{base}`` = `s_base`
@@ -1718,7 +1736,7 @@ function solve_feasibility_opf end
 export solve_feasibility_opf
 
 """
-    solve_pf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec()) -> Dict{String,Any}
@@ -3282,7 +3300,9 @@ solve.
 - `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
   normalized row violation of the candidate and, with negative curvature, the
   variables that dominate the most negative direction
-  (`"negative_curvature_direction"`).
+  (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
+  of that curvature each kind of row carries
+  (`"negative_curvature_sources"`).
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -3868,7 +3888,11 @@ per-unit scaling mode; it is the relative change of the objective for a
 relative change of the row's right-hand side of order one. An objective that
 is numerically zero at the solution (magnitude at most `sqrt(eps())`, an
 optimum at zero) has no relative scale; the raw multiplier is then compared
-with `dual_tolerance`. Explicit extension annotations classify graph-invisible nonsmooth
+with `dual_tolerance`. A binding row whose magnitude is itself within
+`active_tolerance` of zero (a limit at zero on a device that carries no
+current) has no relative scale either; its right-hand side is then perturbed
+by one working unit, the floor the primal activity test uses.
+Explicit extension annotations classify graph-invisible nonsmooth
 operators, dynamic branches, and unsupported parameter locations. This function
 computes diagnostics only; JVP/VJP operations remain the responsibility of
 DiffOpt or another downstream package.
@@ -4191,7 +4215,7 @@ export opti_kron_screen, OptiKronScreen, opti_kron_errors, opti_kron_worst_error
 export opti_kron_reduction, OptiKronResult, opti_kron_required_buses
 export kron_reduce_buses, lift_solution, kron_reduce_neutrals
 export transformer_yprim, export_yprim, write_yprim
-export ybus_passive, YbusResult, line_yprim
+export ybus_passive, YbusResult, line_yprim, YbusCutoffs
 export ybus_linearized, LinearizedYbus
 export ybus_augmented, AugYbusResult, IdealCoupling
 export overhead_line_constants, compile_linecode, compile_linecodes!
@@ -4208,8 +4232,9 @@ function __init__()
         if exc.f in (solve_opf, solve_pf, solve_feasibility_opf)
             print(io, "\n\n`$(nameof(exc.f))` is provided by the BMOPFOpfExt " *
                       "package extension, which activates when JuMP is loaded. " *
-                      "Run `import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` once for " *
-                      "the default, or pass another JuMP optimizer explicitly.")
+                      "Add JuMP and a local NLP solver once, for example " *
+                      "`import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` (or \"MadNLP\"), " *
+                      "and load both; or pass another JuMP optimizer explicitly.")
         end
     end
 end
@@ -4229,8 +4254,8 @@ With `warm_start=true` (the default), the most recent feasible primal point
 from `optimize_opf!` or `resolve_opf!` (or a still-valid solution from a plain
 `JuMP.optimize!`) replaces the variable start values, and its duals become dual
 starts wherever the optimizer supports them. It is captured right after each
-solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt,
-`warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
+solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt
+and POUNCE, which share Ipopt's option names, `warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
 `warm_start_mult_bound_push=1e-6` are set unless the caller already set those
 options. A warm start steers the solver toward the previous operating point; it
 does not certify which local solution is found. `warm_start=false` restores the

@@ -26,7 +26,7 @@ function _leakage_net(kind; z=0.0, ratio=2.0, tap=1.0)
     end
     Dict{String,Any}("bus"=>buses,"transformer"=>Dict(kind=>Dict("x"=>x))),x
 end
-_leakage_config(z) = Dict("domain_rules"=>Dict("xfmr_z_min_ohm"=>z))
+_leakage_config(z) = YbusCutoffs(xfmr_z_ohm=z)
 
 @testset "Ybus nominal-voltage domain (PSK-000002)" begin
     for kind in ("single_phase", "center_tap", "wye_delta", "delta_wye"),
@@ -107,10 +107,10 @@ end
         end
         net,x=_leakage_net(kind;z=.01)
         for invalid in (-1.,Inf,NaN,true,"small")
-            @test_throws ArgumentError ybus_passive(net;config=_leakage_config(invalid))
-            @test_throws ArgumentError ybus_augmented(net;config=_leakage_config(invalid))
+            @test_throws ArgumentError ybus_passive(net;cutoffs=_leakage_config(invalid))
+            @test_throws ArgumentError ybus_augmented(net;cutoffs=_leakage_config(invalid))
         end
-        @test_throws ArgumentError ybus_passive(net;config=_leakage_config(10.))
+        @test_throws ArgumentError ybus_passive(net;cutoffs=_leakage_config(10.))
         if kind!="n_winding"
             x["r_series_from"]=NaN
             @test_throws ArgumentError ybus_augmented(net)
@@ -122,7 +122,7 @@ end
         net,x=_leakage_net(kind;z=1e-9,ratio,tap)
         r=ybus_augmented(net); n=length(r.nodes); K=Matrix(r.K)
         Y=K[1:n,1:n]-K[1:n,n+1:end]*(lu(K[n+1:end,n+1:end])\collect(K[n+1:end,1:n]))
-        @test Y ≈ Matrix(ybus_passive(net;config=_leakage_config(0.)).Y)
+        @test Y ≈ Matrix(ybus_passive(net;cutoffs=_leakage_config(0.)).Y)
         @test K ≈ transpose(K)
     end
 end

@@ -38,14 +38,14 @@ using Test, BMOPFTools, LinearAlgebra, JSON3
             end
             grounded && (net["bus"][side=="from" ? "hv" : "lv"]["perfectly_grounded_terminals"]=["n"])
             before=deepcopy(net)
-            r=ybus_augmented(net;config=Dict("domain_rules"=>Dict("xfmr_z_min_ohm"=>1e-5)))
+            r=ybus_augmented(net;cutoffs=YbusCutoffs(xfmr_z_ohm=1e-5))
             @test passive(r) ≈ expected_shunts(net,subtype,r) atol=1e-13
             @test net==before
             for builder in (ybus_passive,ybus_linearized)
-                @test_throws ArgumentError builder(net;config=Dict("domain_rules"=>Dict("xfmr_z_min_ohm"=>1e-5)))
+                @test_throws ArgumentError builder(net;cutoffs=YbusCutoffs(xfmr_z_ohm=1e-5))
             end
             @test_throws ArgumentError ybus_augmented(net;ideal_xfmrs=:stamp,
-                config=Dict("domain_rules"=>Dict("xfmr_z_min_ohm"=>1e-5)))
+                cutoffs=YbusCutoffs(xfmr_z_ohm=1e-5))
             # Ordinary finite stamps must not receive an extra copy of shunts.
             x["r_series_to"]=0.01
             p=ybus_passive(net); nd,Y=transformer_yprim(x,subtype)

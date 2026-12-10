@@ -1,0 +1,750 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/frederikgeth/BMOPFTools.jl/schemas/config.schema.json",
+  "title": "BMOPFTools threshold configuration",
+  "description": "Generated from config/default.toml and config/reference.toml by scripts/generate_config_reference.py; do not edit. Every key is optional: a file is merged over the packaged defaults.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rollup_threshold": {
+          "type": "integer",
+          "default": 25,
+          "description": "A code raised on more components than this is reported as one roll-up Finding; `expand_findings` restores the per-component Findings. ERROR Findings are never rolled up. `0` disables roll-up."
+        }
+      },
+      "title": "Report consolidation"
+    },
+    "domain_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pf_min": {
+          "type": "number",
+          "default": 0.7,
+          "description": "Reports a load whose power factor is below this."
+        },
+        "cost_max_per_kwh": {
+          "type": "number",
+          "default": 10.0,
+          "description": "Reports a generator cost above this."
+        },
+        "r_series_min": {
+          "type": "number",
+          "default": 1e-09,
+          "description": "Reports a linecode whose series-resistance diagonal is below this."
+        },
+        "xfmr_ratio_max": {
+          "type": "number",
+          "default": 1000.0,
+          "description": "Reports a transformer whose step ratio, in either direction, exceeds this."
+        },
+        "xfmr_z_min_ohm": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "At or below this series impedance a winding is reported as exactly ideal. Finding threshold only: the Ybus functions take their own cutoff."
+        },
+        "xfmr_z_min_pu": {
+          "type": "number",
+          "default": 0.001,
+          "description": "Reports a non-zero leakage below this, per unit on the from-side rating base, as a likely placeholder for zero."
+        },
+        "z_line_min_ohm": {
+          "type": "number",
+          "default": 0.0001,
+          "description": "Reports a line whose total series impedance ‖Z‖_F is below this as one that should be a switch. Finding threshold only: the Ybus functions take their own cutoff."
+        },
+        "z_spread_info": {
+          "type": "number",
+          "default": 1000.0,
+          "description": "Reports adjacent lines whose impedance ratio exceeds this (information level)."
+        },
+        "z_spread_warn": {
+          "type": "number",
+          "default": 100000.0,
+          "description": "Reports adjacent lines whose impedance ratio exceeds this (warning level)."
+        },
+        "source_v_margin_frac": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor."
+        },
+        "load_vnom_ratio_min": {
+          "type": "number",
+          "default": 0.8,
+          "description": "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+        },
+        "load_vnom_ratio_max": {
+          "type": "number",
+          "default": 1.25,
+          "description": "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+        },
+        "terminal_usage_witness_limit": {
+          "type": "integer",
+          "default": 20,
+          "description": "Example rows kept in `terminal_conventions.usage_witnesses` of the results."
+        },
+        "terminal_usage_ledger": {
+          "type": "boolean",
+          "default": false,
+          "description": "`true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder."
+        },
+        "wire_geometry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gmr_ratio_min": {
+              "type": "number",
+              "default": 0.2,
+              "description": "A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported."
+            },
+            "implied_resistivity_range_ohm_m": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 8e-09
+              },
+              "default": [
+                8e-09,
+                3e-07
+              ],
+              "description": "`[low, high]` window, both inclusive, for the conductor resistivity implied by `r_dc` (else `r_ac`) times π·radius²; outside it the wire is reported."
+            },
+            "eps_r_range": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.5
+              },
+              "default": [
+                1.5,
+                10.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for the insulation relative permittivity `eps_r`."
+            },
+            "current_density_range_a_mm2": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.5
+              },
+              "default": [
+                0.5,
+                10.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for the current density `i_max` implies over the conductor cross-section."
+            },
+            "earth_resistivity_range_ohm_m": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.0
+              },
+              "default": [
+                1.0,
+                10000.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for a line geometry's `earth_resistivity`. `compile_linecode` warns against the packaged default window, not this key."
+            },
+            "clearance_min_m": {
+              "type": "number",
+              "default": 4.0,
+              "description": "An overhead conductor above ground but lower than this is reported (one Finding per geometry)."
+            },
+            "clearance_max_m": {
+              "type": "number",
+              "default": 100.0,
+              "description": "An overhead conductor higher than this is reported (one Finding per geometry)."
+            },
+            "inline_z_per_m_range_ohm": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1e-06
+              },
+              "default": [
+                1e-06,
+                0.01
+              ],
+              "description": "`[low, high]` window, both inclusive, for the largest self-impedance of inline line totals divided by the line length."
+            }
+          }
+        }
+      },
+      "title": "Domain plausibility checks"
+    },
+    "operational": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "feeder_length": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "LV": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reach_short_m": {
+                  "type": "number",
+                  "default": 30.0,
+                  "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                },
+                "reach_long_m": {
+                  "type": "number",
+                  "default": 1000.0,
+                  "description": "Reports a zone whose reach is above this. `0` disables."
+                },
+                "multi_boundary": {
+                  "type": "object",
+                  "description": "Thresholds for zones with more than one qualified supply-boundary bus; absent by default.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "reach_short_m": {
+                      "type": "number",
+                      "default": 30.0,
+                      "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                    },
+                    "reach_long_m": {
+                      "type": "number",
+                      "default": 1000.0,
+                      "description": "Reports a zone whose reach is above this. `0` disables."
+                    }
+                  }
+                }
+              }
+            },
+            "MV": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reach_short_m": {
+                  "type": "number",
+                  "default": 200.0,
+                  "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                },
+                "reach_long_m": {
+                  "type": "number",
+                  "default": 20000.0,
+                  "description": "Reports a zone whose reach is above this. `0` disables."
+                },
+                "multi_boundary": {
+                  "type": "object",
+                  "description": "Thresholds for zones with more than one qualified supply-boundary bus; absent by default.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "reach_short_m": {
+                      "type": "number",
+                      "default": 200.0,
+                      "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                    },
+                    "reach_long_m": {
+                      "type": "number",
+                      "default": 20000.0,
+                      "description": "Reports a zone whose reach is above this. `0` disables."
+                    }
+                  }
+                }
+              }
+            },
+            "HV": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reach_short_m": {
+                  "type": "number",
+                  "default": 0.0,
+                  "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                },
+                "reach_long_m": {
+                  "type": "number",
+                  "default": 100000.0,
+                  "description": "Reports a zone whose reach is above this. `0` disables."
+                },
+                "multi_boundary": {
+                  "type": "object",
+                  "description": "Thresholds for zones with more than one qualified supply-boundary bus; absent by default.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "reach_short_m": {
+                      "type": "number",
+                      "default": 0.0,
+                      "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                    },
+                    "reach_long_m": {
+                      "type": "number",
+                      "default": 100000.0,
+                      "description": "Reports a zone whose reach is above this. `0` disables."
+                    }
+                  }
+                }
+              }
+            },
+            "EHV": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "reach_short_m": {
+                  "type": "number",
+                  "default": 0.0,
+                  "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                },
+                "reach_long_m": {
+                  "type": "number",
+                  "default": 300000.0,
+                  "description": "Reports a zone whose reach is above this. `0` disables."
+                },
+                "multi_boundary": {
+                  "type": "object",
+                  "description": "Thresholds for zones with more than one qualified supply-boundary bus; absent by default.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "reach_short_m": {
+                      "type": "number",
+                      "default": 0.0,
+                      "description": "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+                    },
+                    "reach_long_m": {
+                      "type": "number",
+                      "default": 300000.0,
+                      "description": "Reports a zone whose reach is above this. `0` disables."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "title": "Feeder electrical length"
+    },
+    "diversity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_components": {
+          "type": "integer",
+          "default": 3,
+          "description": "Fewest loads, or lines sharing a linecode, a uniformity check considers."
+        },
+        "load_imbalance_frac": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Reports a multi-phase load whose active-power setpoint spread across phases exceeds this fraction of its mean setpoint magnitude."
+        },
+        "load_cv_min": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Reports loads whose `p_nom` coefficient of variation is below this."
+        },
+        "load_pf_default_window": {
+          "type": "number",
+          "default": 0.01,
+          "description": "Reports loads whose mean power factor is within this of `provenance.dss_defaults.pf` (and whose variation is below `load_pf_cv_max`)."
+        },
+        "load_pf_cv_max": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Power-factor coefficient of variation below which the default-PF check applies."
+        },
+        "phase_balance_frac": {
+          "type": "number",
+          "default": 0.02,
+          "description": "Reports a galvanic zone whose per-phase load totals are within this fraction of each other."
+        },
+        "line_length_rel_tol": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Lines of one linecode count as similar when their length is within this fraction of the group median."
+        },
+        "line_symmetric_share": {
+          "type": "number",
+          "default": 0.8,
+          "description": "Reports a linecode group when at least this share of its lines is similar in length."
+        }
+      },
+      "title": "Parameter diversity"
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "low_impedance_rel_median": {
+          "type": "number",
+          "default": 0.001,
+          "description": "Reports lines whose total series impedance is below this multiple of the network median."
+        },
+        "low_impedance_min_lines": {
+          "type": "integer",
+          "default": 3,
+          "description": "Fewest lines for which the relative low-impedance check runs."
+        }
+      },
+      "title": "Network integrity"
+    },
+    "solution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "loss_fraction_max": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Reports total losses above this share of the load."
+        },
+        "init_ratio_max": {
+          "type": "number",
+          "default": 10.0,
+          "description": "Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal."
+        },
+        "init_rel_error_max": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
+        }
+      },
+      "title": "Solution profile"
+    },
+    "thermal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tolerance": {
+          "type": "number",
+          "default": 0.15,
+          "description": "Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table."
+        }
+      },
+      "title": "Thermal-rating inference"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dss_defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "normamps": {
+              "type": "number",
+              "default": 400.0,
+              "description": "Reports a current rating equal to the OpenDSS default `normamps`."
+            },
+            "xhl_pu": {
+              "type": "number",
+              "default": 0.07,
+              "description": "OpenDSS default transformer reactance (`xhl`), matched together with `rw_pu`."
+            },
+            "rw_pu": {
+              "type": "number",
+              "default": 0.004,
+              "description": "OpenDSS default winding resistance, matched together with `xhl_pu`."
+            },
+            "pf": {
+              "type": "number",
+              "default": 0.88,
+              "description": "OpenDSS default load power factor; its tan(acos(pf)) is fingerprinted."
+            },
+            "basekv_v": {
+              "type": "number",
+              "default": 115000.0,
+              "description": "OpenDSS default `basekv` (line-to-line). Reported only when the case records an OpenDSS import or another fingerprint matched, since 115 kV is also a real system voltage."
+            },
+            "kv_v": {
+              "type": "number",
+              "default": 12470.0,
+              "description": "OpenDSS default `kv` (line-to-line). Same gating as `basekv_v`; set it to a voltage your network does not use to silence the Finding on a genuine 12.47 kV feeder."
+            },
+            "line_z1_ohm_per_kft": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.058
+              },
+              "default": [
+                0.058,
+                0.1206
+              ],
+              "description": "OpenDSS default linecode positive-sequence `[R1, X1]`, matched together with `line_z0_ohm_per_kft` against the recovered sequence impedances."
+            },
+            "line_z0_ohm_per_kft": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.1784
+              },
+              "default": [
+                0.1784,
+                0.4047
+              ],
+              "description": "OpenDSS default linecode zero-sequence `[R0, X0]`."
+            },
+            "source_mvasc3": {
+              "type": "number",
+              "default": 2000.0,
+              "description": "OpenDSS default source short-circuit power; with `source_x1r1` it gives the Thévenin impedance that is fingerprinted."
+            },
+            "source_x1r1": {
+              "type": "number",
+              "default": 4.0,
+              "description": "OpenDSS default source X1/R1 ratio."
+            },
+            "length_normalized_share": {
+              "type": "number",
+              "default": 0.9,
+              "description": "When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths."
+            },
+            "length_leak_share_max": {
+              "type": "number",
+              "default": 0.5,
+              "description": "Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths)."
+            },
+            "emergamps": {
+              "deprecated": true,
+              "description": "Retired: accepted for compatibility, ignored with a warning."
+            }
+          }
+        },
+        "switch_like": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "z_per_m": {
+              "type": "number",
+              "default": 1e-06,
+              "description": "Reports a line whose every linecode diagonal is below this."
+            },
+            "z_total": {
+              "type": "number",
+              "default": 0.0001,
+              "description": "Reports a line whose impedance × length is below this on every diagonal."
+            }
+          }
+        },
+        "grounding": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "earth_solid_ohm": {
+              "deprecated": true,
+              "description": "Retired: accepted for compatibility, ignored with a warning."
+            },
+            "earth_isolated_ohm": {
+              "deprecated": true,
+              "description": "Retired: accepted for compatibility, ignored with a warning."
+            }
+          },
+          "deprecated": true
+        }
+      },
+      "title": "Provenance fingerprints"
+    },
+    "augment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "voltage_snap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "`true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped."
+            },
+            "preset": {
+              "type": "string",
+              "default": "IEC_50Hz",
+              "description": "Standard levels to snap to: `\"IEC_50Hz\"`, `\"ANSI_60Hz\"` or `\"none\"` (only `levels`)."
+            },
+            "tolerance": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+            },
+            "levels": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.0
+              },
+              "default": [],
+              "description": "Extra phase-to-neutral levels merged with the preset."
+            }
+          }
+        },
+        "placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "oversupply_ratio": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing."
+            }
+          }
+        },
+        "smart_ibr": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "`true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten."
+            },
+            "region": {
+              "type": "string",
+              "default": "Aus_A",
+              "description": "Preset to use: a key of `augment.smart_ibr.regions`."
+            },
+            "regions": {
+              "type": "object",
+              "description": "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+            }
+          }
+        }
+      },
+      "title": "Augmentation"
+    },
+    "spatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "`false` skips the whole spatial pass."
+        },
+        "proximity_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "`false` turns off the proximity inventory."
+        },
+        "proximity_radius_m": {
+          "type": "number",
+          "default": 1.0,
+          "description": "Buses within this distance are proximity neighbors."
+        },
+        "max_candidate_pairs": {
+          "type": "integer",
+          "default": 1000000,
+          "description": "Search budget of the proximity inventory; exceeding it makes the check indeterminate."
+        },
+        "witness_limit": {
+          "type": "integer",
+          "default": 20,
+          "description": "Example rows kept per spatial diagnostic."
+        },
+        "discrepancy_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "`false` turns off the geometry–topology discrepancy checks."
+        },
+        "max_topology_pairs": {
+          "type": "integer",
+          "default": 100000,
+          "description": "Search budget of the discrepancy checks; exceeding it makes them indeterminate."
+        },
+        "max_series_hops": {
+          "type": "integer",
+          "default": 8,
+          "description": "Longest line-only series path, in edges (2–64), compared with a direct line."
+        },
+        "route_endpoint_tolerance_m": {
+          "type": "number",
+          "default": 5.0,
+          "description": "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m)."
+        },
+        "long_span_threshold_m": {
+          "type": "number",
+          "default": 10000.0,
+          "description": "Review candidate `S.LONG_BRANCH_SPAN` above this span."
+        },
+        "review_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "`false` turns off the capture of review candidates."
+        },
+        "max_review_candidates": {
+          "type": "integer",
+          "default": 5000,
+          "description": "Review candidates kept."
+        },
+        "length_tolerance_floor_m": {
+          "type": "number",
+          "default": 5.0,
+          "description": "Absolute floor of the line-length tolerance `max(floor, fraction × reference)`: a line shorter than its chord, the route and declared/physical length checks of `length_context`, and the descriptive counters."
+        },
+        "length_tolerance_fraction": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Fraction of the reference length in the line-length tolerance `max(floor, fraction × reference)`."
+        },
+        "chord_excess_factor": {
+          "type": "number",
+          "default": 5.0,
+          "description": "A line is far longer than its chord above `max(factor × chord, chord + margin)` when no route of matching length explains it."
+        },
+        "chord_excess_margin_m": {
+          "type": "number",
+          "default": 100.0,
+          "description": "Absolute margin over the chord in the far-longer rule `max(factor × chord, chord + margin)`."
+        },
+        "route_gap_floor_m": {
+          "type": "number",
+          "default": 20.0,
+          "description": "Absolute floor of the route-endpoint gap above which a declared-WGS84 line is reported: `max(floor, fraction × chord)`."
+        },
+        "route_gap_chord_fraction": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Fraction of the chord in the route-endpoint gap rule `max(floor, fraction × chord)`."
+        },
+        "length_scale_min_lines": {
+          "type": "integer",
+          "default": 10,
+          "description": "Fewest lines (with chord at least `length_scale_min_chord_m`) for the network-wide length-unit check; fewer leaves it indeterminate."
+        },
+        "length_scale_min_chord_m": {
+          "type": "number",
+          "default": 10.0,
+          "description": "Shortest chord of a line counted by the length-unit check."
+        },
+        "length_scale_tolerance": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Relative distance of the median length/chord ratio from a unit factor within which the factor matches."
+        },
+        "length_scale_bulk_tolerance": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Relative distance from the matched unit factor within which a line's ratio counts as agreeing."
+        },
+        "length_scale_min_agreeing_fraction": {
+          "type": "number",
+          "default": 0.6,
+          "description": "Share of the counted lines that must agree with the matched unit factor."
+        },
+        "outlier_min_buses": {
+          "type": "integer",
+          "default": 5,
+          "description": "Fewest placed buses for the far-from-network rule; the geographic (0, 0) rule needs none."
+        },
+        "outlier_min_distance_m": {
+          "type": "number",
+          "default": 100000.0,
+          "description": "Absolute floor of the outlier distance from the median position: `max(floor, factor × p90 distance)`."
+        },
+        "outlier_p90_factor": {
+          "type": "number",
+          "default": 20.0,
+          "description": "Multiple of the 90th-percentile distance from the median position in the outlier rule."
+        }
+      },
+      "title": "Spatial analysis"
+    }
+  }
+}

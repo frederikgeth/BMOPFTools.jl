@@ -48,7 +48,8 @@ result = solve_opf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer,
 always = ["termination_status", "primal_status", "result_count", "feasible", # hide
           "objective", "solve_time", "bus", "line", "switch", "load", "generator", # hide
           "ibr", "transformer", "voltage_source", "ground", "capacitor", "dc_bus", # hide
-          "dc_branch", "modeled_volt_watt", "droop_relaxation", "opt_profile", # hide
+          "dc_branch", "modeled_volt_watt", "droop_relaxation", "droop_law_residual", # hide
+          "complementarity", "opt_profile", # hide
           "initialisation", "losses"] # hide
 @assert sort(collect(keys(result))) == sort(always) # hide
 sort(collect(keys(result)))
@@ -81,8 +82,10 @@ in the next section only from other entry points.
 | `capacitor` | Dict | Per-bank terminal currents and delivered reactive power `q` [var] |
 | `dc_bus` | Dict | `dc_bus => terminal => {v_dc}` [V], signed pole voltage to earth |
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
-| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model; empty without a Volt-watt IBR |
+| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode, or `complementarity` with no smoothing width), for auditing the controller model; empty without a Volt-watt IBR |
 | `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
+| `droop_law_residual` | Dict | Empty unless `droop_encoding=:complementarity`: the same rows as `droop_relaxation`, recomputed from the returned point and the curve as declared, so each deviation is the exact law's residual at the solution (`NaN` without a primal point) [SI] |
+| `complementarity` | Dict | Empty unless `droop_encoding=:complementarity`: `n_pairs`, the pairs biactive at the returned point (`n_biactive`, `biactive_pairs`, `biactive_tolerance`), and `solver_certificate`, the solver's own certificate when it reports one (POUNCE: `certificate` one of `"S"`, `"W"`, `"none"`, `"not_searched"`, `"absent"`; `accepted_by`, `n_solves`, `total_iterations`, `max_abs_product`), else `nothing`. A biactive pair makes duals and marginal prices inapplicable |
 | `opt_profile` | Dict | Optimization fingerprint of the solve: problem dimensions, active-set counts and dimensionless multiplier elasticities that do not depend on the scaling mode (see [`opt_profile`](#opt_profile-—-optimization-profile-screens)) |
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
@@ -502,7 +505,9 @@ model:
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
 at the solution, divided by the objective's magnitude. Unlike a raw dual, it
-is the same in SI and in every per-unit scaling mode. Unavailable evidence is
+is the same in SI and in every per-unit scaling mode, except for an objective
+or a row that is numerically zero at the solution (see
+[`opf_differentiability_report`](@ref)). Unavailable evidence is
 `nothing`; missing active duals or unassessed inequalities leave
 `strict_complementarity` unknown. It does not establish local uniqueness,
 second-order sufficiency or global optimality.

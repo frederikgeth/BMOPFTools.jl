@@ -161,14 +161,15 @@ end
 const _PF_PER_UNIT_CONSTR_VIOL_TOL = 1e-8
 
 # Set before the caller's `solver_options`, which therefore override it.
-# Ipopt-specific: skipped (with a warning) for any other optimizer instead of
-# erroring on an unsupported attribute.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
 function _configure_pf_per_unit!(model)
-    if occursin("Ipopt", JuMP.solver_name(model))
+    if _ipopt_options_reach_solver(model)
         JuMP.set_optimizer_attribute(model, "constr_viol_tol",
                                      _PF_PER_UNIT_CONSTR_VIOL_TOL)
     else
-        @warn "solve_pf: skipping the Ipopt-specific per-unit `constr_viol_tol` " *
+        @warn "solve_pf: skipping the Ipopt-vocabulary per-unit `constr_viol_tol` " *
               "default — solver is $(JuMP.solver_name(model)). On a square " *
               "problem its own absolute feasibility tolerance may accept a " *
               "per-unit residual of physical size; tighten it via " *

@@ -131,7 +131,8 @@ default_ibr_recipe() = IBRRecipe()
 # ── Public entry point ───────────────────────────────────────────────────────
 
 """
-    add_ibrs(net; recipe=default_ibr_recipe(), analysis=nothing)
+    add_ibrs(net; recipe=default_ibr_recipe(), analysis=nothing,
+             config=_DEFAULT_CONFIG)
         -> (net′::Dict{String,Any}, manifest::TransformationManifest)
 
 Place inverter-interfaced DERs into `net` using an explainable, semantics-driven
@@ -150,6 +151,11 @@ this `net`, its `results`, or a dict carrying `"voltage_levels"` and/or
 holding neither is an `ArgumentError`. If `nothing`, both are computed
 internally.
 
+`config` is a threshold configuration (see [`load_config`](@ref)). Its
+`augment.placement.oversupply_ratio` (default 1.5) sets when the manifest
+carries `W.IBR.OVERSUPPLY`: the placed Σ `s_max` exceeds that multiple of the
+total load active power. It changes the warning only, not the sizing.
+
 The placed IBRs are dispatched by [`solve_opf`](@ref) once
 [`augment_case`](@ref) has filled their P/Q box. The OPF engine supports IBRs,
 and PowerIO v0.9 can import IBR/control data where the source carries it.
@@ -164,8 +170,11 @@ net3, _    = augment_case(net2)   # fills p_max/p_min/q_min/q_max on the new IBR
 """
 function add_ibrs(net::Dict{String,Any};
                        recipe::IBRRecipe = default_ibr_recipe(),
-                       analysis = nothing)::Tuple{Dict{String,Any}, TransformationManifest}
+                       analysis = nothing,
+                       config::AbstractDict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
+    _check_config(config)
+    oversupply_ratio = Float64(_placement_cfg(config)["oversupply_ratio"])
     string(recipe.prime_mover) in _PRIME_MOVER_VALUES || throw(ArgumentError(
         "add_ibrs: prime_mover :$(recipe.prime_mover) is not a data-model " *
         "value; use one of $(join(_PRIME_MOVER_VALUES, ", "))."))
@@ -180,7 +189,8 @@ function add_ibrs(net::Dict{String,Any};
 
     inv_findings = Finding[]
     if recipe.apply_placement
-        _apply_ibr_placement!(net′, entries, inv_findings, recipe, analysis)
+        _apply_ibr_placement!(net′, entries, inv_findings, recipe, analysis;
+                              oversupply_ratio)
     end
 
     benchmark_readiness_check(net′, fa)
@@ -292,7 +302,9 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
                                     entries::Vector{TransformEntry},
                                     inv_findings::Vector{Finding},
                                     recipe::IBRRecipe,
-                                    analysis)
+                                    analysis;
+                                    oversupply_ratio::Float64 =
+                                        Float64(_placement_cfg()["oversupply_ratio"]))
     vl   = _resolve_voltage_levels(net′, analysis)
     conn = _resolve_connectivity(net′, analysis)
     bus_v = get(vl, "bus_voltage_map", Dict{String,Float64}())
@@ -389,7 +401,7 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
         total_s  += sum(s_max)
     end
 
-    _emit_ibr_findings!(inv_findings, net′, recipe, n_placed, total_s)
+    _emit_ibr_findings!(inv_findings, net′, recipe, n_placed, total_s; oversupply_ratio)
     return n_placed
 end
 
@@ -487,7 +499,8 @@ end
 
 # ── Findings ──────────────────────────────────────────────────────────────────
 
-function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_placed, total_s)
+function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_placed, total_s;
+                             oversupply_ratio::Float64)
     if n_placed == 0
         push!(inv_findings, Finding(WARNING, "W.IBR.NO_CANDIDATES", :augmentation,
             :network, nothing,
@@ -504,12 +517,14 @@ function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_pl
         Dict{String,Any}("n_placed" => n_placed, "total_s_max_va" => total_s,
                          "rating_load_ratio" => ratio,
                          "strategy" => string(recipe.strategy))))
-    if ratio > 1.5
+    if ratio > oversupply_ratio
         push!(inv_findings, Finding(WARNING, "W.IBR.OVERSUPPLY", :augmentation,
             :ibr, nothing,
-            "IBR-rating/load ratio $(round(ratio*100, digits=1))% exceeds 150% — " *
+            "IBR-rating/load ratio $(round(ratio*100, digits=1))% exceeds " *
+            "$(round(oversupply_ratio*100, digits=1))% (augment.placement.oversupply_ratio) — " *
             "the OPF may be trivially over-supplied; consider lowering s_fraction.",
-            Dict{String,Any}("rating_load_ratio" => ratio)))
+            Dict{String,Any}("rating_load_ratio" => ratio,
+                             "threshold" => oversupply_ratio)))
     end
 end
 

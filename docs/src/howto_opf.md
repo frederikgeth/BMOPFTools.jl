@@ -8,8 +8,8 @@ keys are in the [OPF result dictionary](results.md).
 
 ## Choose the entry point
 
-The OPF extension loads when JuMP is loaded. Ipopt is the default optimizer
-when it is loaded too:
+The OPF extension loads when JuMP is loaded. Without an explicit `optimizer`,
+the first loaded of Ipopt, MadNLP and POUNCE is used:
 
 ```julia
 using BMOPFTools, JuMP, Ipopt
@@ -34,7 +34,7 @@ method signatures in `ext/BMOPFOpfExt/`:
 
 | Keyword | Default | Effect |
 |---|---|---|
-| `optimizer` | Ipopt, when loaded | Any JuMP-compatible optimizer; see the [solver guide](solvers.md) |
+| `optimizer` | the first loaded of Ipopt, MadNLP and POUNCE | Any JuMP-compatible optimizer; see the [solver guide](@ref solvers-choosing) |
 | `solver_options` | `()` | `name => value` pairs applied as raw solver attributes after the engine's own settings, so yours win, e.g. `["max_iter" => 3000, "tol" => 1e-9]` for Ipopt |
 | `verbose` | `false` | Stream the solver log instead of silencing it |
 | `per_unit`, `s_base` | `true`, `1e6` VA | Build the model in per unit on `s_base`; `per_unit=false` builds it in SI. See [Units and scaling](opf.md#Units-and-scaling) |
@@ -49,9 +49,10 @@ method signatures in `ext/BMOPFOpfExt/`:
 (see [Marginal prices](marginal_prices.md)) and `duals`. `solve_pf` and
 `solve_feasibility_opf` alone take the optional study floor `v_floor_pu`.
 
-Ipopt-specific settings that the engine makes are skipped with a warning when
-another optimizer is passed: the per-unit `constr_viol_tol` of `solve_pf`, and
-the acceptable-termination settings of `solve_feasibility_opf` (see
+The engine's settings that use Ipopt's option names apply to Ipopt and POUNCE,
+which shares those names, and are skipped with a warning for any other
+optimizer: the per-unit `constr_viol_tol` of `solve_pf`, and the
+acceptable-termination settings of `solve_feasibility_opf` (see
 [Zero-degree-of-freedom solves](@ref solver-square-termination)).
 
 ## [Add a constraint or a device: hooks](@id extending-the-formulation)

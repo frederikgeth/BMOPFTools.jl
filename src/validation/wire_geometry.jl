@@ -16,18 +16,51 @@
 #       Jensen et al. 2001).
 #   I — worth knowing (atypical current density).
 
-# Metallic resistivity range for the implied-resistivity check [Ω·m]:
-# annealed Cu 1.724e-8 (IEC 60228) … steel ~1.4e-7, widened for stranding /
-# fill factor and temperature. A per-km value typed into a per-m field lands
-# three decades outside this window.
-const _RHO_IMPLIED_RANGE = (8e-9, 3e-7)
-const _EPS_R_RANGE       = (1.5, 10.0)      # XLPE 2.3, EPR ~3, PVC 3–8
-const _GMR_RATIO_MIN     = 0.2              # ACSR 6/1 ≈ 0.35 … 61-strand 0.826
-const _J_RANGE_A_MM2     = (0.5, 10.0)      # typical continuous ratings 1–6
-const _EARTH_RHO_RANGE   = (1.0, 1e4)       # practical soils 10–1000 Ω·m
-const _CARSON_K_MAX      = 0.25             # truncation parameter guard
-const _CLEARANCE_MIN     = 4.0              # [m] distribution statutory order
-const _CLEARANCE_MAX     = 100.0            # [m] beyond any distribution pole
+# The plausibility windows of the W/I checks below are configuration:
+# `[domain_rules.wire_geometry]` in config/default.toml states each default
+# and its rationale. `domain_rules_check` reads them through
+# `_wire_geometry_thresholds`.
+
+# Validity limit of the low-order Carson series truncation, k = √(ωμ₀/ρ)·S ≪ 1
+# (Carson 1926; Kersting & Green 2011). A property of the series, not of the
+# data, so it is not a configuration key; `compile_linecode` warns on it too.
+const _CARSON_K_MAX = 0.25
+
+# `compile_linecode` warns against the packaged default soil window; it takes
+# no configuration.
+const _EARTH_RHO_RANGE = Tuple(Float64.(
+    _PACKAGED_DEFAULTS["domain_rules"]["wire_geometry"]["earth_resistivity_range_ohm_m"]))
+
+const _WIRE_GEOMETRY_RANGE_KEYS = ("implied_resistivity_range_ohm_m", "eps_r_range",
+    "current_density_range_a_mm2", "earth_resistivity_range_ohm_m", "inline_z_per_m_range_ohm")
+const _WIRE_GEOMETRY_SCALAR_KEYS = ("gmr_ratio_min", "clearance_min_m", "clearance_max_m")
+
+"""
+    _wire_geometry_thresholds(thresholds) -> NamedTuple
+
+The `[domain_rules.wire_geometry]` windows from a `[domain_rules]` dict (which
+may be partial), merged over the packaged defaults. Ranges come back as
+`(low, high)` tuples. Throws `ArgumentError` for a range that is not two finite
+numbers with `low <= high`, or a scalar that is not a finite number.
+"""
+function _wire_geometry_thresholds(thresholds::AbstractDict)
+    cfg = _config_section(Dict{String,Any}("domain_rules" => thresholds), "domain_rules", "wire_geometry")
+    vals = Pair{Symbol,Any}[]
+    for key in _WIRE_GEOMETRY_RANGE_KEYS
+        r = cfg[key]
+        (r isa AbstractVector && length(r) == 2 &&
+         all(x -> x isa Real && !(x isa Bool) && isfinite(x), r) && r[1] <= r[2]) ||
+            throw(ArgumentError("domain_rules.wire_geometry.$key must be [low, high] with finite low <= high, got $(repr(r))"))
+        push!(vals, Symbol(key) => (Float64(r[1]), Float64(r[2])))
+    end
+    for key in _WIRE_GEOMETRY_SCALAR_KEYS
+        v = cfg[key]
+        v isa Real && !(v isa Bool) && isfinite(v) ||
+            throw(ArgumentError("domain_rules.wire_geometry.$key must be a finite number, got $(repr(v))"))
+        push!(vals, Symbol(key) => Float64(v))
+    end
+    (; vals...)
+end
 
 "Carson series parameter k = √(ωμ₀/ρ)·S for image distance S [m]."
 _carson_k(S::Float64, f::Float64, rho::Float64)::Float64 =
@@ -60,7 +93,7 @@ end
 # wire_data checks
 # ---------------------------------------------------------------------------
 
-function _check_wire_data(net, findings, n_checks)
+function _check_wire_data(net, findings, n_checks, wg=_wire_geometry_thresholds(_domain_thresholds()))
     for (id, w) in get(net, "wire_data", Dict())
         w isa Dict || continue
         n_checks[] += 1
@@ -76,11 +109,11 @@ function _check_wire_data(net, findings, n_checks)
                     "current distribution (= 0.7788·radius for a solid round " *
                     "conductor, lower for stranded/ACSR).",
                     Dict{String,Any}("gmr" => g, "radius" => r)))
-            elseif g / r < _GMR_RATIO_MIN
+            elseif g / r < wg.gmr_ratio_min
                 push!(findings, Finding(WARNING, "W.DOM.WIRE_GMR_RATIO",
                     :domain_rules, :wire_data, id,
                     "wire_data '$id': gmr/radius = $(round(g / r, sigdigits=3)) " *
-                    "is below $( _GMR_RATIO_MIN) — real conductors span " *
+                    "is below $(wg.gmr_ratio_min) — real conductors span " *
                     "~0.35 (ACSR 6/1) to 0.826 (61-strand); check for a " *
                     "units or transcription error.",
                     Dict{String,Any}("gmr_ratio" => g / r)))
@@ -98,24 +131,24 @@ function _check_wire_data(net, findings, n_checks)
 
         rho_impl = _implied_resistivity(w)
         if rho_impl !== nothing &&
-           !(_RHO_IMPLIED_RANGE[1] <= rho_impl <= _RHO_IMPLIED_RANGE[2])
+           !(wg.implied_resistivity_range_ohm_m[1] <= rho_impl <= wg.implied_resistivity_range_ohm_m[2])
             push!(findings, Finding(WARNING, "W.DOM.WIRE_IMPLIED_RESISTIVITY",
                 :domain_rules, :wire_data, id,
                 "wire_data '$id': implied conductor resistivity " *
                 "r·π·radius² = $(round(rho_impl, sigdigits=3)) Ω·m is outside " *
-                "the metallic range [$(_RHO_IMPLIED_RANGE[1]), " *
-                "$(_RHO_IMPLIED_RANGE[2])] (Cu 1.72e-8 per IEC 60228 … steel " *
+                "the metallic range [$(wg.implied_resistivity_range_ohm_m[1]), " *
+                "$(wg.implied_resistivity_range_ohm_m[2])] (Cu 1.72e-8 per IEC 60228 … steel " *
                 "~1.4e-7, allowing stranding/fill). A factor ~1e3 off usually " *
                 "means an Ω/km value entered in the Ω/m field.",
                 Dict{String,Any}("implied_resistivity" => rho_impl)))
         end
 
         eps_r = get(w, "eps_r", nothing)
-        if eps_r !== nothing && !(_EPS_R_RANGE[1] <= Float64(eps_r) <= _EPS_R_RANGE[2])
+        if eps_r !== nothing && !(wg.eps_r_range[1] <= Float64(eps_r) <= wg.eps_r_range[2])
             push!(findings, Finding(WARNING, "W.DOM.WIRE_EPS_R_RANGE",
                 :domain_rules, :wire_data, id,
                 "wire_data '$id': eps_r = $(eps_r) is outside the usual " *
-                "insulation range [$(_EPS_R_RANGE[1]), $(_EPS_R_RANGE[2])] " *
+                "insulation range [$(wg.eps_r_range[1]), $(wg.eps_r_range[2])] " *
                 "(XLPE 2.3, EPR ~3, PVC 3–8; IEC 60287-1-1).",
                 Dict{String,Any}("eps_r" => Float64(eps_r))))
         end
@@ -124,13 +157,13 @@ function _check_wire_data(net, findings, n_checks)
         radw = _wire_radius(w)
         if imax !== nothing && radw !== nothing && radw > 0
             j = Float64(imax) / (pi * radw^2 * 1e6)   # A/mm²
-            if !(_J_RANGE_A_MM2[1] <= j <= _J_RANGE_A_MM2[2])
+            if !(wg.current_density_range_a_mm2[1] <= j <= wg.current_density_range_a_mm2[2])
                 push!(findings, Finding(INFO, "I.DOM.WIRE_CURRENT_DENSITY",
                     :domain_rules, :wire_data, id,
                     "wire_data '$id': i_max implies a current density of " *
                     "$(round(j, sigdigits=3)) A/mm² — outside the typical " *
                     "continuous-rating range " *
-                    "[$(_J_RANGE_A_MM2[1]), $(_J_RANGE_A_MM2[2])] A/mm².",
+                    "[$(wg.current_density_range_a_mm2[1]), $(wg.current_density_range_a_mm2[2])] A/mm².",
                     Dict{String,Any}("current_density_A_mm2" => j)))
             end
         end
@@ -181,7 +214,7 @@ end
 # line_geometry checks
 # ---------------------------------------------------------------------------
 
-function _check_line_geometry(net, findings, n_checks)
+function _check_line_geometry(net, findings, n_checks, wg=_wire_geometry_thresholds(_domain_thresholds()))
     wire_lib = get(net, "wire_data", Dict())
     for (id, geo) in get(net, "line_geometry", Dict())
         geo isa Dict || continue
@@ -193,11 +226,11 @@ function _check_line_geometry(net, findings, n_checks)
         rho   = Float64(get(geo, "earth_resistivity", 100.0))
         f     = haskey(geo, "frequency") ? Float64(geo["frequency"]) : nothing
 
-        if !(_EARTH_RHO_RANGE[1] <= rho <= _EARTH_RHO_RANGE[2])
+        if !(wg.earth_resistivity_range_ohm_m[1] <= rho <= wg.earth_resistivity_range_ohm_m[2])
             push!(findings, Finding(WARNING, "W.DOM.GEOM_EARTH_RESISTIVITY",
                 :domain_rules, :line_geometry, id,
                 "line_geometry '$id': earth_resistivity = $rho Ω·m is outside " *
-                "[$(_EARTH_RHO_RANGE[1]), $(_EARTH_RHO_RANGE[2])] — practical " *
+                "[$(wg.earth_resistivity_range_ohm_m[1]), $(wg.earth_resistivity_range_ohm_m[2])] — practical " *
                 "soils span ~10–1000 Ω·m.",
                 Dict{String,Any}("earth_resistivity" => rho)))
         end
@@ -253,13 +286,13 @@ function _check_line_geometry(net, findings, n_checks)
         # overhead clearance plausibility (unit-slip catcher: ft as m)
         for i in 1:n
             kinds[i] == "overhead" || continue
-            if 0 < ys[i] < _CLEARANCE_MIN || ys[i] > _CLEARANCE_MAX
+            if 0 < ys[i] < wg.clearance_min_m || ys[i] > wg.clearance_max_m
                 push!(findings, Finding(WARNING, "W.DOM.GEOM_CLEARANCE",
                     :domain_rules, :line_geometry, id,
                     "line_geometry '$id': overhead conductor $i at height " *
                     "$(ys[i]) m — below typical statutory clearance " *
-                    "($( _CLEARANCE_MIN) m) or implausibly high " *
-                    "(> $(_CLEARANCE_MAX) m); check for a feet-as-meters slip.",
+                    "($(wg.clearance_min_m) m) or implausibly high " *
+                    "(> $(wg.clearance_max_m) m); check for a feet-as-meters slip.",
                     Dict{String,Any}("conductor" => i, "y" => ys[i])))
                 break   # one finding per geometry suffices
             end
@@ -423,11 +456,9 @@ end
 # mislabeled as section totals (and vice versa).
 # ---------------------------------------------------------------------------
 
-# Plausible per-meter self-impedance magnitude for distribution conductors
-# [Ω/m]: heavy MV feeders ~1e-4 up to thin SWER/service wire ~5e-3, widened.
-const _Z_PER_M_RANGE = (1e-6, 1e-2)
-
-function _check_inline_line_impedance(net, findings, n_checks)
+# The plausible per-meter self-impedance window is
+# `domain_rules.wire_geometry.inline_z_per_m_range_ohm`.
+function _check_inline_line_impedance(net, findings, n_checks, wg=_wire_geometry_thresholds(_domain_thresholds()))
     for (id, l) in get(net, "line", Dict())
         l isa Dict && _line_has_inline_z(l) || continue
         len = get(l, "length", nothing)
@@ -440,13 +471,13 @@ function _check_inline_line_impedance(net, findings, n_checks)
         Xm = (X isa AbstractMatrix && size(X) == size(R)) ? X : zeros(n, n)
         z_self = maximum(hypot(R[i, i], Xm[i, i]) for i in 1:n)
         z_pm = z_self / Float64(len)
-        if !(_Z_PER_M_RANGE[1] <= z_pm <= _Z_PER_M_RANGE[2])
+        if !(wg.inline_z_per_m_range_ohm[1] <= z_pm <= wg.inline_z_per_m_range_ohm[2])
             push!(findings, Finding(WARNING, "W.DOM.LINE_IMPLIED_PER_LENGTH",
                 :domain_rules, :line, id,
                 "Line '$id' carries inline ABSOLUTE matrices and a length of " *
                 "$(len) m, implying $(round(z_pm, sigdigits=3)) Ω/m self " *
                 "impedance — outside the plausible distribution range " *
-                "$(_Z_PER_M_RANGE) Ω/m. Inline line matrices are section " *
+                "$(wg.inline_z_per_m_range_ohm) Ω/m. Inline line matrices are section " *
                 "totals [Ω], never scaled by length; check the values are " *
                 "not per-meter data mislabeled as totals.",
                 Dict{String,Any}("implied_z_per_m" => z_pm,
