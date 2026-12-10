@@ -283,11 +283,25 @@ function _finalize_solution_checks!(out, findings, solver_feasible; candidate::B
             reasons = String[]
             isempty(open) || push!(reasons, "raised: " * join(sort!(unique!(open)), ", "))
             isempty(absent) || push!(reasons, "$(length(absent)) result field(s) it reads are missing")
+            not_assessed = nothing
             if id == "aggregate_power_balance" && get(out, "power_balance_assessed", true) === false
-                push!(reasons, "the active-power balance was not assessed: a device, capacitor, " *
-                               "loss or DC term is missing from the result")
+                unsupplied = get(out, "derived_not_supplied", String[])
+                if isempty(reasons) && !isempty(unsupplied) &&
+                        !any(m -> any(startswith(m, f * ".") for f in
+                            ("load", "generator", "ibr", "voltage_source", "dc_bus", "dc_branch")), missing)
+                    # Only derived totals are absent: nothing about the
+                    # operating point is missing, the comparison just has
+                    # nothing to compare. Kirchhoff's law is checked per terminal.
+                    not_assessed = "the result does not supply the derived totals it compares " *
+                                   "(" * join(unsupplied, ", ") * ")"
+                else
+                    push!(reasons, "the active-power balance was not assessed: a device, " *
+                                   "capacitor, loss or DC term is missing from the result")
+                end
             end
-            outcome = !isempty(failing) ? "failed" : !isempty(reasons) ? "indeterminate" : "passed"
+            outcome = !isempty(failing) ? "failed" : !isempty(reasons) ? "indeterminate" :
+                      not_assessed !== nothing ? "not_assessed" : "passed"
+            not_assessed !== nothing && isempty(reasons) && push!(reasons, not_assessed)
             push!(records, _check_record(id, "feasibility"; outcome,
                 reason=isempty(reasons) ? nothing : join(reasons, "; "),
                 finding_codes=vcat(failing, open)))
