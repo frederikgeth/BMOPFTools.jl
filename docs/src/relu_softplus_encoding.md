@@ -373,8 +373,8 @@ function, where a parameter is allowed.
 
 Because the operator is a single-argument function, BMOPFTools registers it with
 JuMP's `add_nonlinear_operator` together with **explicit** first and second
-derivatives, avoiding automatic-differentiation overhead and giving Ipopt an
-exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
+derivatives, avoiding automatic-differentiation overhead and giving the NLP
+solver an exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
 ``\sigma(t)=\tfrac{1}{1+e^{-t}}``,
 
 ```math

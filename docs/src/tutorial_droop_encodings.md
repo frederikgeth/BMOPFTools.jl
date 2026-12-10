@@ -20,7 +20,7 @@ with different promises:
 | | **approximate** the curve | **relax** the curve | **keep** the curve |
 |:--|:--|:--|:--|
 | idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it | write each kink as a complementarity pair |
-| encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` | `:complementarity` (POUNCE) |
+| encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` | `:complementarity` (POUNCE, CCOpt) |
 | a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) | exactly, to the solver's tolerance |
 | the optimum is | close to the exact one | its global optimum is a lower bound on the exact one | a local optimum of the exact laws |
 | use it for | solving | bounding, certifying | solving exactly; a feasible point to bound from above |
@@ -284,9 +284,11 @@ relaxation, so it is neither a bound nor a certificate:
 `droop_encoding = :complementarity` keeps every kink. Each knot becomes a
 hinge variable ``t \ge 0`` with the pair ``t - z \ge 0``, ``t\,(t - z) = 0``,
 so ``t = \max(0, z)`` exactly (the derivation is in the tech note's
-[section 2.4](@ref droop-complementarity)). Ipopt cannot take such pairs, and
-the engine refuses the encoding there rather than smoothing silently. POUNCE
-takes them natively and picks a formulation itself. POUNCE is not a
+[section 2.4](@ref droop-complementarity)). Ipopt and MadNLP cannot take such
+pairs, and the engine refuses the encoding there rather than smoothing
+silently. POUNCE takes them natively and picks a formulation itself; CCOpt
+takes them through MathOptComplements' bridges (see
+[Choosing a solver](@ref solvers-choosing)). POUNCE is not a
 dependency of this documentation, so the block below is not run when the
 docs are built; its output is from a local run with POUNCE 0.20:
 
@@ -406,7 +408,7 @@ outside its bands; softplus and swish keep their tails.)
 | Follow deadbands and saturation exactly; gentler curvature at the same accuracy | `:quadratic_spline` | exact outside ``\pm 4\varepsilon\ln 2`` of each breakpoint |
 | Solve on Gurobi with smooth laws | `:swish` | uses Gurobi's native `logistic` |
 | Bound the exact laws; check whether the laws are what limits the optimum | `:convex_hull` | linear rows that contain the exact laws, so its valid lower bounds carry over (OPF only) |
-| Satisfy the laws exactly; a feasible point for an upper bound | `:complementarity` | one complementarity pair per knot; needs a solver with native `MOI.Complements` (POUNCE) |
+| Satisfy the laws exactly; a feasible point for an upper bound | `:complementarity` | one complementarity pair per knot; needs a solver that accepts complementarity pairs (POUNCE, or CCOpt with MathOptComplements) |
 | Differentiate with DiffOpt | any smooth encoding with `softplus = :builtin` | native expressions only |
 
 All five take the same case data: the law lives in the `control_profile`, and
