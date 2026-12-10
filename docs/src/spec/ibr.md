@@ -195,12 +195,12 @@ references an external `dc_bus`, this net power is balanced through DC KCL — s
   generators.
 - **Physical-root warm start.** The bilinear power has a spurious low-voltage /
   high-current root; the code seeds each current at $\textcolor{blue}{I}\approx\overline{S}/\overline{U}$
-  from the seeded nominal voltage (`_warmstart_ibr_current!`) to steer Ipopt onto the
+  from the seeded nominal voltage (`_warmstart_ibr_current!`) to steer the solver onto the
   physical branch (important in per-unit).
 - **Smooth droop encoding.** Volt-VAr and Volt-Watt curves are piecewise-linear;
   BMOPFTools stamps them with a smoothed ReLU/softplus operator
   (`_resolve_volt_var`/`_resolve_volt_watt`, `curve_expr`) so the corners are
-  differentiable for Ipopt. Droop is applied for `SINGLE_PHASE`/`FOUR_LEG` only;
+  differentiable for a gradient-based solver (other encodings: `droop_encoding`). Droop is applied for `SINGLE_PHASE`/`FOUR_LEG` only;
   a `THREE_LEG` (delta) IBR keeps its box bounds, with a warning. Unsupported
   `volt_var`/`volt_watt` variants (see [Control profiles](control-profile.md))
   likewise fall back to the box bounds with a warning.

@@ -15,7 +15,6 @@
     "transformer_winding_convention_preservation",
     "unit_base_serialization_invariance"
   ],
-  "corpus_sha256": "d7ef8d3c1dd6fc5a0b75c61dd3136630889a1b615abd3db192e015e7f518aeb7",
   "knowledge_ids": [
     "PSK-000001",
     "PSK-000002",
@@ -37,1780 +36,453 @@
     "name": "BMOPFTools",
     "version": "0.1.0"
   },
-  "record_count": 107,
-  "record_counts": {
-    "api_operation": 14,
-    "executable_contract": 14,
-    "finding": 57,
-    "fixture": 14,
-    "property_suite": 2,
-    "recipe": 6
-  },
-  "schema_version": "0.6.0",
-  "source_files": [
-    {
-      "path": "Project.toml",
-      "sha256": "54808ca31bf050e7a0bcd2d2d46a23f9cb2a92e339471843a202d8c769ffee66"
-    },
-    {
-      "path": "bench/ipopt_barrier.jl",
-      "sha256": "0786808f48f14734367da86013feb7a4b71ba6ddc99d94383f89db472624bfab"
-    },
-    {
-      "path": "bench/ipopt_barrier.md",
-      "sha256": "953390ba2ac0566dd952dd842306f96f555cdcf32957980410e7dfad1389b0de"
-    },
-    {
-      "path": "bench/sequence_objective_norms.jl",
-      "sha256": "995ea01e5284e2b27e8e30c84c7cd52da2be257a2e4f003e9f063871d184b511"
-    },
-    {
-      "path": "bin/bmopf",
-      "sha256": "011865b6109c680a958120a46670bf1430029e4fab6821e020295a0094492020"
-    },
-    {
-      "path": "bin/bmopf-mcp",
-      "sha256": "51ee85df44b0de0fcde84db4673a08aecfc8ffb7dbf38c02fa1f7750d88144a7"
-    },
-    {
-      "path": "config/default.toml",
-      "sha256": "30578170a887d441cb609b458ac1a97188dc77601c002e5b2e7af696f78170f9"
-    },
-    {
-      "path": "docs/src/analysis.md",
-      "sha256": "cc61c56ae27368bbccf7a7e8a3b871293875a74489ea6be6bbd995cb49ac9108"
-    },
-    {
-      "path": "docs/src/api.md",
-      "sha256": "dd8f956819c0ccc376ba1c113a5e95ca42c0b95a305e0990b62ad458b82196de"
-    },
-    {
-      "path": "docs/src/assets/spatial/direct-series.svg",
-      "sha256": "00ea8c76ed46da613533f887baef0616424607c543027852f9f4a701ef822a8c"
-    },
-    {
-      "path": "docs/src/assets/spatial/length-evidence.svg",
-      "sha256": "2245d50b9600808fc46cc5c18261881eabecf51cedd44724ee32ad9b086f175b"
-    },
-    {
-      "path": "docs/src/assets/spatial/review-workflow.svg",
-      "sha256": "c2ef785214789cc2760dce231d7e1f5056f03a592113c68079a54f6b2dc9dea0"
-    },
-    {
-      "path": "docs/src/assets/spatial/shared-infrastructure.svg",
-      "sha256": "4f423c709ab472aa0e475a0a56efed2ff7af902f1b0223f411ebaae4532334bf"
-    },
-    {
-      "path": "docs/src/connection_maps.md",
-      "sha256": "4fb8b1e27e6cba30c37f792d103630be78b8debef8f17d7b76f12da0c211837b"
-    },
-    {
-      "path": "docs/src/conventions.md",
-      "sha256": "cd43527acdba177981a5eac42ddafee3a8b10387b24b84d7108d49a1b097d426"
-    },
-    {
-      "path": "docs/src/conversion.md",
-      "sha256": "e6d10f1102f569e965ded88d79548470310dcede3e255450fb891bb13804d5e2"
-    },
-    {
-      "path": "docs/src/dev/opf_engine.md",
-      "sha256": "67bd9bf4a5b43d8c1ad3692c1c48f5ec986f0cae4b94dc14e5521fc6a0b24558"
-    },
-    {
-      "path": "docs/src/dev/versioning.md",
-      "sha256": "d02581a140ea8eb39184736900a94dbd75e0bdb8eca8c92a255501156f68d207"
-    },
-    {
-      "path": "docs/src/device_indexing.md",
-      "sha256": "f9802b6fc68e353ba81e8fd0febd42354616ca8683dbc4727c4da4a00a9d44fb"
-    },
-    {
-      "path": "docs/src/differentiable_extensions.md",
-      "sha256": "5260b02263bed4d3146d6d55e26a2f9342d2a50b3ef8d1747083c6a23734370d"
-    },
-    {
-      "path": "docs/src/diffopt_sensitivities.md",
-      "sha256": "953939b759015328c3879986ede441ccea81c453fef20a8bdef75e5a0bbf799a"
-    },
-    {
-      "path": "docs/src/findings.md",
-      "sha256": "1e6709d1f60710aa8e9d156fe203ec01f4177efe5cf2e2d9d589f533fc2d1952"
-    },
-    {
-      "path": "docs/src/first_case.md",
-      "sha256": "1336b6117422d9273888f47256735784674fbfda2c0732b5264e061ffbc91b27"
-    },
-    {
-      "path": "docs/src/formulation_substitutions.md",
-      "sha256": "e3e50e2812909cc9b07a8c1b977d39a4913a015d6834e8aac55b8f4701198f65"
-    },
-    {
-      "path": "docs/src/numerical_workflows.md",
-      "sha256": "677c3fc1c7860b20e3acf675c860f52e9a207ca161383310bd52a9070a9f2f75"
-    },
-    {
-      "path": "docs/src/objectives.md",
-      "sha256": "aaac9d550c3f7094e965a00f3cf0008f49a21176d30cc06884c35032832e6da9"
-    },
-    {
-      "path": "docs/src/opf.md",
-      "sha256": "f63e24d1d2956a4fcbbdb21624819a1ccc528aa86ae3f2a5aaef4988ca9f027c"
-    },
-    {
-      "path": "docs/src/opf_transformers.md",
-      "sha256": "abd09d5123e96bff45d7eedcf8f874c1da2aacefda9fee027bdcfbbb40c80ea2"
-    },
-    {
-      "path": "docs/src/relu_softplus_encoding.md",
-      "sha256": "bec72962616d09691944ff3edd682f50f5b74283df6d6b56d45539d58211c8a3"
-    },
-    {
-      "path": "docs/src/repeated_solves.md",
-      "sha256": "4b0b062596b097851292802ec0e665d24ef9b3c4035e6cd4c4cbfa62fb60dbc3"
-    },
-    {
-      "path": "docs/src/results.md",
-      "sha256": "5f54c608f5b188f82941111e828655fcbfd35f81b7e0d153e359f9bfb516f265"
-    },
-    {
-      "path": "docs/src/solution_projection.md",
-      "sha256": "091a3aa4e805db968f2172f56bdb1dfd3aa51462bec573cf50241ad5cc3d7bee"
-    },
-    {
-      "path": "docs/src/solvers.md",
-      "sha256": "e78a533a058c72a0eb81ea44a7b2e932694f3a562bf95f14a0ad41cc8059c03a"
-    },
-    {
-      "path": "docs/src/spatial_diagnostics.md",
-      "sha256": "d48115b33c490e5e04664ed1486a9c9e42fb3d4235608d3e2c6f83d645688ef5"
-    },
-    {
-      "path": "docs/src/spec/control-profile.md",
-      "sha256": "6daca17e6be0943aa95021e6f81fb20a7085fb9cc480fb5277f71eba7ac57d1c"
-    },
-    {
-      "path": "docs/src/spec/nodal-admittance.md",
-      "sha256": "fab6c21a7195a413162548df3534878aec414fb7175880c8bfd6b7e05990eb6f"
-    },
-    {
-      "path": "docs/src/spec/transformer-admittance.md",
-      "sha256": "302bbee27b129028ed5d35a6c35bbf110bbf4eb20e06cf2ccc54cd90bf163540"
-    },
-    {
-      "path": "docs/src/transformer_models.md",
-      "sha256": "fc74e3bc64cb00eb376645e3e7c25fabfa85fa6c1d3208cc9eee71ff670fd888"
-    },
-    {
-      "path": "docs/src/transformer_phase.md",
-      "sha256": "97638768d2459f9395f00c46bb3975eb0f4251d00f2233c34d8c17d1e785e156"
-    },
-    {
-      "path": "docs/src/tutorial_case_development.md",
-      "sha256": "5ddb4935a0dd6b450135a7845078260fb6e17f8f1d49327cc400b46f01288404"
-    },
-    {
-      "path": "docs/src/tutorial_custom_formulations.md",
-      "sha256": "d796642a4736ab0a24faf394d2113de6948da34468147034616010bf17c1f241"
-    },
-    {
-      "path": "docs/src/tutorial_nameplate.md",
-      "sha256": "baa67eefd7daacf2023630f216a9c2146ece09a5ff65ebdee60e47fd614bf927"
-    },
-    {
-      "path": "docs/src/tutorial_objectives.md",
-      "sha256": "c46050563f0bab0b0817f365bfeea416f55c3e1a45ce5d4c2b06c18657067f3f"
-    },
-    {
-      "path": "docs/src/tutorial_simplify.md",
-      "sha256": "cac15d1aa92d01f24a2cb9da5bb37c4b03486684d5683dfb9513359aa200a705"
-    },
-    {
-      "path": "docs/src/tutorial_triage.md",
-      "sha256": "a4aa027df33fb01e42284184d6d8abff291eb0bd1f1eb0f3e115e090308c1a1b"
-    },
-    {
-      "path": "docs/src/tutorial_trust_but_verify.md",
-      "sha256": "2d411a53bf6e9ccf7c3fb7b4ca20d0c971d4bbd186568e07bb6e04ff585f734a"
-    },
-    {
-      "path": "docs/src/tutorial_units.md",
-      "sha256": "bdc256395187291006d7d9a21cbd72db533bf669c6ebfdeb0fac3693b7f5ef92"
-    },
-    {
-      "path": "docs/src/validation.md",
-      "sha256": "9d61a3bec5900d3fe72ad475c835e7bd0a9991c3e07f59192cab453dd14b3223"
-    },
-    {
-      "path": "docs/src/verification/circuit_equations.md",
-      "sha256": "5fafde4d141ced817c2ee9c2c2d4600be211db7358d33c304bfd7bfc27729f91"
-    },
-    {
-      "path": "docs/src/verification/coverage.md",
-      "sha256": "9b017e1367253649437b92af21d9847d4e80825cb8aeab6f25ab32f816e4e193"
-    },
-    {
-      "path": "docs/src/verification/design.md",
-      "sha256": "571af196a479993225cc838a533affb38908328961ab4c4c6e32cee211c34ba5"
-    },
-    {
-      "path": "docs/src/verification/limits_dispatch.md",
-      "sha256": "3894657963c08dc8603156e1046d80e64630bba35d9daaa252072a1727c64cbe"
-    },
-    {
-      "path": "examples/case_development.jl",
-      "sha256": "02662b247da86ab1f54fabfe5b82df3d9573c73bd65732e1b35f5f074a92f514"
-    },
-    {
-      "path": "examples/diffopt_resistance_sensitivity.jl",
-      "sha256": "7b9e19a55cac966ed542a6602d3ce1c9a4eb927a319906a71b751262308f3fef"
-    },
-    {
-      "path": "examples/spatial_cleanup_review.jl",
-      "sha256": "48772ca88cf8aa5fc824dae41b1ea06394b21c39ed0b3fe9d0a760cd1a43fab0"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
-      "sha256": "916c74ffecbc3a6aedb7c160092c7405cc24c79c12138606856cb290407a51fb"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/branch.jl",
-      "sha256": "0b7db8c28d20f77653a1041b06c264c24a68e8776dac1d585ba6c8326a3ffb3d"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/bus.jl",
-      "sha256": "2010ae0af37e7004dddd9153c0964296723f39f4c6d500a0bda4e16ca223690f"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/core.jl",
-      "sha256": "6d3b0748ef571d18662ce828fc44b4f9c65889d13fb926c587f243b9e74f77ca"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/data_utils.jl",
-      "sha256": "ebbb0c4ef69b82e41bf1f04283f85923e1c1c9c97f8f3724a7912161820ec6da"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/generator.jl",
-      "sha256": "1ce9e5719fc082f8b8cc89f52f69dd5d53f1ae7a50bcbc5a88b9f18bedea6418"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/ibr.jl",
-      "sha256": "89385475490add53a3452663d4ef25de7093b637d179abfc3957883b091bf0d8"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/load.jl",
-      "sha256": "bbd054e5ab6ecc9c7b77bafa8d0a34a9fc00c273b361a5c78c332344911f02a2"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/nwinding.jl",
-      "sha256": "ee57ca4dde5826a1347b3dd4644c5b7f28d41238ca722e63a2865b443005e79e"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/objective.jl",
-      "sha256": "0a1e0f908b85a1e426501c5ba2484444be5ecf41b66676ea81bbab7dc8c61fdc"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/per_unit.jl",
-      "sha256": "a7371c8ad2ba5b0e6049ce5893b671177b50a0cde0f5e68df924752abd3c4e76"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/pf.jl",
-      "sha256": "9729a8960eb2db8fee9649c9d1f3550ca68604129d0e99ee182b911874b6359d"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/profile.jl",
-      "sha256": "c87517c9fdc33950af634897fa69b57c58cc33f2a100837ff6f292c86dd07d64"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/results.jl",
-      "sha256": "b714a3dd445fce9e54dccef871403c661543b55050762da0bb65cca25fbdfe4e"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/source.jl",
-      "sha256": "f9b219e9ce51f1788e7dae85e4285b14055974d14fcc2d2ee7efa91862d29f5d"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/transformer.jl",
-      "sha256": "6687087b1a118bf20ac6f2127db87a315a41e7eb3c72a8ae4693fbabe641c4be"
-    },
-    {
-      "path": "ext/BMOPFOpfExt/variables.jl",
-      "sha256": "84d2490b0298de0b1813224899708ffa978cc0af27c6ccaaf7392b7082fefecc"
-    },
-    {
-      "path": "generated/finding-registry.json",
-      "sha256": "48685f8211f6102ce9228f2336a70ece77b0e4bc56aba0ad7d2c6898983f3e38"
-    },
-    {
-      "path": "knowledge/executable.toml",
-      "sha256": "4560013910d8217550def0462ab0db46d26a92724de9befb2eeee6c8eebc0e30"
-    },
-    {
-      "path": "recipes/README.md",
-      "sha256": "82c5a089cc75214cac960d31f724358b7cb9f6e509230519ad53aaed8b2d308e"
-    },
-    {
-      "path": "recipes/analyze_case/README.md",
-      "sha256": "d7f603fd911773e6cf65078a349fd91aee0514518d36572d0dda8992c617e606"
-    },
-    {
-      "path": "recipes/analyze_case/input.json",
-      "sha256": "d24c1cc2e1c513fb9b6d6f4fd33a7c72ab4d840402b0c5f8a3bb87f8bcad4d9a"
-    },
-    {
-      "path": "recipes/analyze_case/metadata.toml",
-      "sha256": "6016688e9b4074e96ef0e8c2cee88639b423c2d8a834006934fbbe71e0ddb901"
-    },
-    {
-      "path": "recipes/analyze_case/recipe.jl",
-      "sha256": "a6222ba202b2f077549851c20ab6fb492fd2ce5b9b1211951074b45b392be6d9"
-    },
-    {
-      "path": "recipes/explain_finding/README.md",
-      "sha256": "ef74aa99b85fb3777f97c3a123e1e7c9b8a0c227886a06b00d98df5a6eee06ab"
-    },
-    {
-      "path": "recipes/explain_finding/metadata.toml",
-      "sha256": "68000af9f1649b4829543f9f206b847611d3b2d4d22ebe42117cdbafa36c3d65"
-    },
-    {
-      "path": "recipes/explain_finding/recipe.jl",
-      "sha256": "da1e3c2d7b6bc5909fa8801f6c748d45006089af6e19d93d0610d8e2904c951f"
-    },
-    {
-      "path": "recipes/neutral_ground_reference/README.md",
-      "sha256": "fea0d840a4a4d63bb658638373712f1b823201d65aab2b19c949d2087fb6667a"
-    },
-    {
-      "path": "recipes/neutral_ground_reference/metadata.toml",
-      "sha256": "e1f2f17fb9e690aecc897bcae880937e3da1d68596fcf5b09907da3515cabc57"
-    },
-    {
-      "path": "recipes/neutral_ground_reference/recipe.jl",
-      "sha256": "79621b48218a96c5a5107dfd5cd326ca8d771a8f7868ef49fd6d8dfdf12beffa"
-    },
-    {
-      "path": "recipes/parallel_member_limits/README.md",
-      "sha256": "8a5216a7fa5d466532a357ba6d259ad4eb0a0ce768668b62cd02939334483814"
-    },
-    {
-      "path": "recipes/parallel_member_limits/metadata.toml",
-      "sha256": "13fd52da92d1f98a458a6cc5f71821de1fc175a8ac44186cd14f8bf935a64072"
-    },
-    {
-      "path": "recipes/parallel_member_limits/recipe.jl",
-      "sha256": "4e4d38aaeb91094c14ed58421ed8e3c3905e44ee646b82b4747c23d2fe8fe4f9"
-    },
-    {
-      "path": "recipes/parse_case/README.md",
-      "sha256": "c5885ddece244cd47fe4a40d9ca791c1e7239917697ec54a819db93109bc7960"
-    },
-    {
-      "path": "recipes/parse_case/input.json",
-      "sha256": "02dc394764df5006696e85fa2efd25e923b577d77eab8c5f210f937726a74a8d"
-    },
-    {
-      "path": "recipes/parse_case/metadata.toml",
-      "sha256": "8eb1733ecb75ba918792b43cb2aff32bf629230eb7add4e8096f76dfc9d4f21d"
-    },
-    {
-      "path": "recipes/parse_case/recipe.jl",
-      "sha256": "0be186e0e561f506d7ed229e1cb97be42b9752b18122d48a5d617c3a891e3975"
-    },
-    {
-      "path": "recipes/verify_solution/README.md",
-      "sha256": "6b3b029625806ce120e19cbb6f7fb2a9b31a4c474981e2b55b2c87dfd462abf2"
-    },
-    {
-      "path": "recipes/verify_solution/metadata.toml",
-      "sha256": "234339da46ffbfa8e2efb2ae62858c4695ba602a10979f0bed48c7d58acff50c"
-    },
-    {
-      "path": "recipes/verify_solution/recipe.jl",
-      "sha256": "082d885ac6a02e38546009c470de0362736f42dbb04700eebab17d992fa3f65e"
-    },
-    {
-      "path": "schemas/bundled-schema.toml",
-      "sha256": "ce8891e01dd807edf60c1446a1a51ccb036c89d74de41a49e4cef8816757a525"
-    },
-    {
-      "path": "schemas/executable-knowledge.schema.json",
-      "sha256": "b4b9f5f0467a4330a2e8129efcf07fdd202bc7a3da71ebe023be2e9d2a216002"
-    },
-    {
-      "path": "schemas/execution-response.schema.json",
-      "sha256": "ac095957a0f844364a27d1b4e70ef042d65cd9a99ae8d657976af58e52bcbe5f"
-    },
-    {
-      "path": "schemas/finding-registry.schema.json",
-      "sha256": "716d90397678617c919fe654020eea2a751962baf32d7791f2622b2feabfb76d"
-    },
-    {
-      "path": "scripts/bmopf_cli.jl",
-      "sha256": "d56b815509896629c8b8efd10ac6dd4dada9eecd9e743d09943fd14d7695a089"
-    },
-    {
-      "path": "scripts/bmopf_mcp.jl",
-      "sha256": "ee4b34ba23f37cb49c31719cd17df3b9b3ac0ac99d45f783ddd15784bef8e425"
-    },
-    {
-      "path": "scripts/generate_finding_registry.py",
-      "sha256": "acf7aea465d2d23f26670be0cd69df50ee3fb088c9185d0c20d67670b4b74289"
-    },
-    {
-      "path": "scripts/regenerate_geometry_reference.jl",
-      "sha256": "50da2b97c35791e7e07556845cd27e588f9ba00a0ce1076a5870b89ae3c6013e"
-    },
-    {
-      "path": "src/BMOPFTools.jl",
-      "sha256": "23907170721a8ec61fccfade3ec27c1720afbc1290e47ccb331e221ba0572fec"
-    },
-    {
-      "path": "src/analysis/connectivity.jl",
-      "sha256": "d6601eb6d39e37c89a1a5d597b364d30526d9c4a49f8e5f162ac06990214cf65"
-    },
-    {
-      "path": "src/analysis/coordinate_semantics.jl",
-      "sha256": "79ca45f4965e35dc0e5a34d7b06920b9839d0f43505bac4d3cab851c8ec3e365"
-    },
-    {
-      "path": "src/analysis/diversity.jl",
-      "sha256": "11280e87c133d946f8edb4d9ff554d8dafcbc966f95e37871f409781ee23eaae"
-    },
-    {
-      "path": "src/analysis/feeder_reach.jl",
-      "sha256": "d9acdc5af02dd9c585596307b89528610a26ddb50cab588eda0d03d0cc67ca1e"
-    },
-    {
-      "path": "src/analysis/finding_interpretation.jl",
-      "sha256": "1864b947b4e60bbfd2ea889625d8a5b66d2e017fedea97f3182927e64e349b7a"
-    },
-    {
-      "path": "src/analysis/inventory.jl",
-      "sha256": "df01d1feadd12e853ffa26941207f73195e3a0277b23b0074e2a6caa77b1dc51"
-    },
-    {
-      "path": "src/analysis/operational.jl",
-      "sha256": "89a610eb5d46bcc98e079c944342a6e8e680fb28e0c95b52f4966fb41539267f"
-    },
-    {
-      "path": "src/analysis/provenance/data_quality.jl",
-      "sha256": "5dd12b5729b8dc5a8fa0aee69783796d962f4f13e12253ecb4f6189a87ff3ee4"
-    },
-    {
-      "path": "src/analysis/provenance/interpretation.jl",
-      "sha256": "8321c9bb6d5e45980322541fcfa19e40b5df9d2ef478be290d0c8b785e4eabe5"
-    },
-    {
-      "path": "src/analysis/provenance/linecodes.jl",
-      "sha256": "45662cd4745ab7f032cda5878224cc832c2fd54c31761cb78123e65857653254"
-    },
-    {
-      "path": "src/analysis/provenance/wires_grounding.jl",
-      "sha256": "3cb357362854a92df2c150913001240aadaa1c272bd0572f40c968de421a82bd"
-    },
-    {
-      "path": "src/analysis/provenance.jl",
-      "sha256": "a1c96935678fc6395155269f837a73b575ff3eae0ef2c0b9df59411e9dd44c0c"
-    },
-    {
-      "path": "src/analysis/spatial.jl",
-      "sha256": "20c23296e5f026132e8ff7a565892507d9c5dfd32b9ac2cd7aa0f3d7ef203af5"
-    },
-    {
-      "path": "src/analysis/spatial_proximity.jl",
-      "sha256": "d5c57df6244d01305bd2bcfc7c5ecc21560685e100c62cbb88a702f860c5ca04"
-    },
-    {
-      "path": "src/analysis/spatial_review.jl",
-      "sha256": "f04a41a35fbf191976c0e218dc6aab7250dd76cc9d22b008b131125f2d9de668"
-    },
-    {
-      "path": "src/analysis/spatial_review_decisions.jl",
-      "sha256": "dad4fa8426c58bf6ecacabb2d9f86644162601281d572c19fcd4fda7236a668a"
-    },
-    {
-      "path": "src/analysis/spatial_review_evidence.jl",
-      "sha256": "3050bc54aefbadf3a1cf88b01ab007aeba7d4e629dde3537f0076f5b31c9cb85"
-    },
-    {
-      "path": "src/analysis/spatial_routes.jl",
-      "sha256": "ae62b9012b93361a87c9b786e6a3cc65b3ef284905e8f52697b6fe4d4c76d55b"
-    },
-    {
-      "path": "src/analysis/spatial_topology.jl",
-      "sha256": "a31b4b26e8a9e4f5c9fb166808cf6a974fa35e7fe0059ea9b5fab62574e0d089"
-    },
-    {
-      "path": "src/analysis/switch_scenarios.jl",
-      "sha256": "2598ef20548dae4874aba22fe3baf1fdf0e364cd5413f86c5021d3628d867909"
-    },
-    {
-      "path": "src/analysis/transformer_loading.jl",
-      "sha256": "4be5f3af6d86c9a39f1ebff13b2d35270ff4c9aabea5514fbb25585116dcc0e2"
-    },
-    {
-      "path": "src/analysis/transformer_phase.jl",
-      "sha256": "571d442180087adb2ba91a88ed1d1567e295daf638af4367273fa8aa1d9afc52"
-    },
-    {
-      "path": "src/analysis/voltage_levels.jl",
-      "sha256": "42eb043e4dc3cb52f16457b2c9365d32cbd87c182a905feded0997025a831329"
-    },
-    {
-      "path": "src/analysis/winding_limit_coverage.jl",
-      "sha256": "0ec03904f30132c2e1f7d610169caed743f917552f2306a87cc00422df388125"
-    },
-    {
-      "path": "src/augmentation/augment.jl",
-      "sha256": "3fe7b8dac06ecac28a80e00b8f7c0637408ee5953e6454af1348e0feb1584d44"
-    },
-    {
-      "path": "src/augmentation/der_placement.jl",
-      "sha256": "feae629b95bd796b80b37a3e04c283c755266db2890db9685825c8aa852a3570"
-    },
-    {
-      "path": "src/augmentation/fix.jl",
-      "sha256": "344ffee7a16d161378abcf3866cfdce057940ad66e98e0f8f1e9b13ef8debdf7"
-    },
-    {
-      "path": "src/augmentation/ibr_placement.jl",
-      "sha256": "863c88e8c52237b5f764d617eadb6412d3a93700b59cb4970f65694c48b8f89f"
-    },
-    {
-      "path": "src/augmentation/manifest.jl",
-      "sha256": "b75f1198819fe014e79ee846de677bd78bf35cc8568762234161f577ae3bfdae"
-    },
-    {
-      "path": "src/augmentation/recipe.jl",
-      "sha256": "ac418385d061f956e8ce54128bc3c4e1598d9fe2377c7a39908272419d597bfa"
-    },
-    {
-      "path": "src/augmentation/scenarios.jl",
-      "sha256": "d98c6480c25bca7120164f1d013fe7b65b70f3052a9f9fa140f4295659d6a567"
-    },
-    {
-      "path": "src/augmentation/thermal.jl",
-      "sha256": "5bfda2f823ec0559daf96450b861bdd40cc6a37c8f720b0ca732ccb59bb8a9a6"
-    },
-    {
-      "path": "src/augmentation/voltage_bounds.jl",
-      "sha256": "73e8731cb0212c53bbf19b0878a94ba4dffeeb596178e3f5f54f05cae3bf986a"
-    },
-    {
-      "path": "src/execution/interface.jl",
-      "sha256": "d3c62674c17e31ac49fdcdc2c75c9ab783789e57e2d951bfda9a9da5c06ca392"
-    },
-    {
-      "path": "src/infeasibility/preflight.jl",
-      "sha256": "6645e5246aa674506f9a110b941b49c16d5483610c751cd2f3ee040a27172757"
-    },
-    {
-      "path": "src/infeasibility/transformer_headroom.jl",
-      "sha256": "050bcddf4ad7bf696d5cfb3fb61fe76271bf5ce3b6c5224fc2e2f18dac3f7216"
-    },
-    {
-      "path": "src/io/dss_conversion_error.jl",
-      "sha256": "48fbf6570e9442f82b874d2284ad4bc5dd42464e7c57deb8180857aa91c59615"
-    },
-    {
-      "path": "src/io/from_dss.jl",
-      "sha256": "f7550e09e4be1fa991dc5c3dec0dfc744ed15d68b8f52d817df7f3809c41a8e1"
-    },
-    {
-      "path": "src/io/load_geometry.jl",
-      "sha256": "5516a491dcbe33411c2d1c7193d209d3374a6a7c15756b26876a5a8534746408"
-    },
-    {
-      "path": "src/io/migrate.jl",
-      "sha256": "8ddd66dc34838bed2d0741fb93b12975d0dd932eb55c6599fc2ea3a9664b2a49"
-    },
-    {
-      "path": "src/io/nwinding.jl",
-      "sha256": "4f09e83ddfc91ebe5d760e6a21a58d511b1f3ee34917bb9df126c46e8e117681"
-    },
-    {
-      "path": "src/io/parse_bmopf.jl",
-      "sha256": "37289abde6b1e815a99b0e009a0358076c410d86cccae878cd5773a265001e64"
-    },
-    {
-      "path": "src/io/powerio_findings.jl",
-      "sha256": "991b5520af25794c2792c631480d270a1ba1cc1f8eaf9bccca6aa0918b4ee405"
-    },
-    {
-      "path": "src/io/project_solution.jl",
-      "sha256": "023f84e286b5414a114ce4d00ba2c6fc7c9b4defc1224b666767db82399ecd5a"
-    },
-    {
-      "path": "src/io/sideload_coordinates.jl",
-      "sha256": "acafc927ee95314b5d29f48b76233c8eac74624d582a466f3322cbbaa8f38d8b"
-    },
-    {
-      "path": "src/io/to_dss.jl",
-      "sha256": "c065e8d5a5ebf1a2b55e144f184f00928102ff2d9ca0c4e214b225a1dba944e6"
-    },
-    {
-      "path": "src/io/to_pmd.jl",
-      "sha256": "2f4e8681dbd5b4621f7d8278933c0c93cd56890abcc8afb89fd10052506cfc2e"
-    },
-    {
-      "path": "src/io/to_ybus.jl",
-      "sha256": "da2059b0c8b9df314723bcd3abf539fcedbe855f147bf69d9169a6c99167911e"
-    },
-    {
-      "path": "src/io/transformer_leakage.jl",
-      "sha256": "f125f1dc44966a9b5bd46faa8ca16f942382fc33139e3a80518aa8c18a46099d"
-    },
-    {
-      "path": "src/io/ybus.jl",
-      "sha256": "cd2f6b8bf7d89245d0f7e075717a9687ad72e16ee376c135760529745ff3c2c9"
-    },
-    {
-      "path": "src/io/ybus_augmented.jl",
-      "sha256": "d6508e8a948a8132ee8ab2b89f6d7117e65481fca310273cfebe787419902cac"
-    },
-    {
-      "path": "src/io/ybus_linearized.jl",
-      "sha256": "12b3d7bb44c49bc13b1196a69c153f2d1ffa4088d62cf2c4b13266b554349939"
-    },
-    {
-      "path": "src/knowledge/contracts.jl",
-      "sha256": "5a311b8b056d9e811281ca8e34421bd9498d41a3b470adfc46be873522d9c5dd"
-    },
-    {
-      "path": "src/network/simplify.jl",
-      "sha256": "5f4747183008996ac6868052b1f63f1e4eb6ab948750a13a2cc69683a2c9197b"
-    },
-    {
-      "path": "src/report/assessment_coverage.jl",
-      "sha256": "89126ba7b451c5e02128b77f9992ba1c2e002cf8faaf3faa52ae3d26ff344607"
-    },
-    {
-      "path": "src/report/finding_registry.jl",
-      "sha256": "c886f2e36b4d1bd970604f4cfe229c53f614ffb3449902529ef0ddfa59dba5ff"
-    },
-    {
-      "path": "src/report/finding_registry_generated.jl",
-      "sha256": "04542957542ecff03463ca6c8f85b988ab5e78bbb65e8fecf93c987940c9a990"
-    },
-    {
-      "path": "src/report/formatting.jl",
-      "sha256": "3efdcfc91d19e58fc90a5077a2493b9b25be035a1b718938333ff79abd5cfef0"
-    },
-    {
-      "path": "src/report/render_ascii_tree.jl",
-      "sha256": "d3358e7732469b79c7f60f8963669983f7dff1bbcabc28ac96ea67c5e9cea250"
-    },
-    {
-      "path": "src/report/render_markdown.jl",
-      "sha256": "a3789f7a1f01ce5698ef989a0c57cf7f1d766102c67eebfaafa4824028ec9f09"
-    },
-    {
-      "path": "src/report/render_solution_markdown.jl",
-      "sha256": "5bbb56638919a785fe6355d9ef44c947744e84b0d091a02f55d4fd31fa1e1017"
-    },
-    {
-      "path": "src/report/render_terminal.jl",
-      "sha256": "c588a2f2d2c3375e11f7ed173beb9f67093ba0592e38d6e305f3e6be3c227f27"
-    },
-    {
-      "path": "src/report/spatial_review_export.jl",
-      "sha256": "9d9d004a0e27b02beeab9d41b52e79dc3af6da949cffbc8fee5e03cd8a9ef7e3"
-    },
-    {
-      "path": "src/validation/connection_maps.jl",
-      "sha256": "a0fbfd7a652923b1510f7c59af8706dfad94b7216b05cc73e3e24a2488326596"
-    },
-    {
-      "path": "src/validation/device_indexing.jl",
-      "sha256": "7c5dbf76d66acb5ee81bc0b048252a47d3ce8e890583525f42db0517f866a64c"
-    },
-    {
-      "path": "src/validation/domain_rules.jl",
-      "sha256": "89c0e84cb0ecac8fde5254137c8a36bbcb5e12968511c128fb4c4e799a3baf71"
-    },
-    {
-      "path": "src/validation/ideal_topology.jl",
-      "sha256": "f2108d81ab8b5419cfeff8f75111405af376bb5193cd22b03722d0abc6484ef0"
-    },
-    {
-      "path": "src/validation/integrity.jl",
-      "sha256": "a3fa673fa778568bb76684ec3cc05561aa2ef53e9b54aae471a7bb529d9bba87"
-    },
-    {
-      "path": "src/validation/power_factor.jl",
-      "sha256": "4e2e4f108013ba9776b2a92d42a5eceddf8f2d691d8e298c0b8f3bf23dcb9eca"
-    },
-    {
-      "path": "src/validation/redundancy.jl",
-      "sha256": "4d8923484ceee657b343a459c02cad83475b2f15fb00c3e05e063bcaa20ddefa"
-    },
-    {
-      "path": "src/validation/schema.jl",
-      "sha256": "a161ed3feadacdcdb3ee78e11d3a6be7693be44ef02be1351d4f5d7fa1fbd629"
-    },
-    {
-      "path": "src/validation/schemas/draft_bmopf_schema.json",
-      "sha256": "25b0bc7f98b288e64f424b6eb923bfa6c6222230da06f3a7f983bef8bdca802c"
-    },
-    {
-      "path": "src/validation/solution.jl",
-      "sha256": "0c29017c5c78d2f7c5a889b9466b99e191588e541fff814b953b42912c8536ac"
-    },
-    {
-      "path": "src/validation/spec_conformance.jl",
-      "sha256": "fa7117174a459ad722958bbdf67e8d9b7585c5d6e771b3d0b5faa7bca8617ead"
-    },
-    {
-      "path": "src/validation/terminal_conventions.jl",
-      "sha256": "b3d0fcc9c515b1e75055c9e2ca59df18f38f52f212ff2560354cd066c4f09091"
-    },
-    {
-      "path": "src/validation/voltage_reference.jl",
-      "sha256": "37106b4290f01b1e5a363b76fd8178485019bdcf54c7fcdea5ecbb5a8363c6c8"
-    },
-    {
-      "path": "test/Project.toml",
-      "sha256": "049d6e3204da956d355ac32642bba250776ac5b9d23d9b4bc6bcde6e719a19bf"
-    },
-    {
-      "path": "test/admittance_tests.jl",
-      "sha256": "b27d5023f7c52b3634bf3828034660e45cd11148a14712cca3ec8cb9b51c2dc1"
-    },
-    {
-      "path": "test/augmentation_tests.jl",
-      "sha256": "b19f2d5d82e2f05060e76c0d1da88895225eebfe1ea6bfe6b0d3965c5ee673a5"
-    },
-    {
-      "path": "test/case_development_opf_tests.jl",
-      "sha256": "109abc7ad9721a53962c539cb9b8996a0a4a738efe5a12aa3c49adb9121a62e0"
-    },
-    {
-      "path": "test/case_development_tests.jl",
-      "sha256": "8e2500c8bd491c017d5b2f63463674b8cf60ac45dd060c6ec1ebacb85675f147"
-    },
-    {
-      "path": "test/connection_map_tests.jl",
-      "sha256": "9642c9f796969f470caed1cb83c0258cd35dc9d6ed97f368e07ec6464023dd73"
-    },
-    {
-      "path": "test/controller_compliance_tests.jl",
-      "sha256": "3303a2ec4ada1d2fef5bafe3977ca4a458f8dcebc4a4606fb915e0f9ab550e5b"
-    },
-    {
-      "path": "test/coordinate_semantics_tests.jl",
-      "sha256": "303ee7dff3e872dbd16a493e19bd36391a925314d14e39b01cd740f19dfa5e67"
-    },
-    {
-      "path": "test/data/analysis_network/synthetic_feeder.json",
-      "sha256": "37eff7326518624b732d77127808fbdecd52107d8593959ab669132e9c1a85c6"
-    },
-    {
-      "path": "test/data/case_development/README.md",
-      "sha256": "4607c560fa042d97832f62fe973cce3c66235819a40e982292d222eb84ba63f5"
-    },
-    {
-      "path": "test/data/case_development/feeder.json",
-      "sha256": "920e2d8f8ce9a4472824f355b751f0f1c6fa97440edb7c68f8b9307c0c303246"
-    },
-    {
-      "path": "test/data/connection_maps/README.md",
-      "sha256": "0714c5ac4e181a7d78a029aca6ed61025312e743781fd88346f5057d49c4ec8a"
-    },
-    {
-      "path": "test/data/connection_maps/role_swap.json",
-      "sha256": "3937670877e0f5ed6689573be92254cc001c90ec9f940854b6fba90a3dc1f254"
-    },
-    {
-      "path": "test/data/delta_load_geometry.json",
-      "sha256": "0253a647718dd56ec39bec5e545be0d6247f39034a8846bef52f40cc159ac78b"
-    },
-    {
-      "path": "test/data/device_indexing/README.md",
-      "sha256": "a6c5562cf4a6f1900c8e0a72d499624d55196131cb86713fa1780c665aee3255"
-    },
-    {
-      "path": "test/data/device_indexing/roles.json",
-      "sha256": "4c077261a8d2275f08657dd2c0a09e6d00af7c5a756d031ccacdae7ea4267018"
-    },
-    {
-      "path": "test/data/ibr_minimum_pf/README.md",
-      "sha256": "732883e19a2de3157aca9830a95901de280643a15ae6e56ca65851befe17b3b6"
-    },
-    {
-      "path": "test/data/ibr_minimum_pf/curtailed.json",
-      "sha256": "e8c01f9b85d124d3eb9e52295f70d8f08a2e6c7740b4b79b90d3d11558553c1d"
-    },
-    {
-      "path": "test/data/ibr_reactive_limits/README.md",
-      "sha256": "01baca6c7cd00caed9c44bf4b3af86110ca77770cc3b82bf15f8a178e2eed50b"
-    },
-    {
-      "path": "test/data/ibr_reactive_limits/pf_capability.json",
-      "sha256": "5f81ed9a446621eaef61c38cf889434ac927ec2b820c61960ffac862298eea1e"
-    },
-    {
-      "path": "test/data/ideal_center_tap.json",
-      "sha256": "cea87baf6b89825c77cde194e9732681cc5b718c103e7a1056beac03be158ec2"
-    },
-    {
-      "path": "test/data/ideal_nwinding.json",
-      "sha256": "23bb1079eb5f83d619638fffb7976a8707e0ecc5829f8bfb5c8b03dd6b1301e7"
-    },
-    {
-      "path": "test/data/ideal_regulator.json",
-      "sha256": "91dadf30f4f56217c6a9ce17a386d84f1f69ba1924bf2f8590d47b88bff86c20"
-    },
-    {
-      "path": "test/data/ideal_transformer_shunts.json",
-      "sha256": "5e5848a88016ea18ee5ca2cfaa8291be020482090486675e4947a5051077cc3d"
-    },
-    {
-      "path": "test/data/line_geometry/opendss_reference.json",
-      "sha256": "58f0b30f6c7ba8f2cbba1ca99310f4cc2fd69421b1ef4f1f795cb43d1556f15d"
-    },
-    {
-      "path": "test/data/line_geometry/synthetic_cn.dss",
-      "sha256": "cfc6d551b2b62067e02c852da3838534aea7332447793959541959fda7551dec"
-    },
-    {
-      "path": "test/data/line_geometry/synthetic_overhead.dss",
-      "sha256": "23ed3df947ab7d0b347b469bf0d9d91863b2932f67545a3cbf9440b4d5a1a5f4"
-    },
-    {
-      "path": "test/data/line_geometry/synthetic_ts.dss",
-      "sha256": "a8273e29d8c3a879a8cfaf19670affced8c8ed87b125808163ed2fcaf15c8f34"
-    },
-    {
-      "path": "test/data/line_geometry/unresolved_geometry.dss",
-      "sha256": "4ddf00921569d3ce754df9470c4f1ebce8e7d94f19b3f81cdee7d1ed5100077a"
-    },
-    {
-      "path": "test/data/neutral_only_link.json",
-      "sha256": "0581f8a125cdf5da6ec1e869294692556705e6614512b4d723a309931d6957b0"
-    },
-    {
-      "path": "test/data/open_delta_shared_bond.json",
-      "sha256": "8e21ebccd5df3e3487f44494edc84562ac2968cc84574c39d40a0b93872d95ef"
-    },
-    {
-      "path": "test/data/opendss_semantics/Master.dss",
-      "sha256": "e3877a66b7ed9313bfb8204fc788629c314746f725db6c0e6e6f717edd9f7136"
-    },
-    {
-      "path": "test/data/opendss_semantics/README.md",
-      "sha256": "7dbd432968798128baf2f2b2c4eebfe5143268355b2d78ddc6925fd174c016d4"
-    },
-    {
-      "path": "test/data/opf_review_oracles/license.md",
-      "sha256": "8ced53d18d5bd822c5d72e4aaa8fa553cf59ad7460d289f539bdf79bd2a9e9b3"
-    },
-    {
-      "path": "test/data/opf_review_oracles/pf_4w_two_section.dss",
-      "sha256": "86009acf5cf9e40f61c7204a460a5cc3c8dccb26bbe102945062b38477849a60"
-    },
-    {
-      "path": "test/data/opf_review_oracles/pf_delta_gen_1ph.dss",
-      "sha256": "5fe2c0d522091159c13cd5efc4ac59ca5e558229bb9fcfb46c674d5edc6320c6"
-    },
-    {
-      "path": "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
-      "sha256": "6081cd7a987ebe2b939c67027b31cd9472ec8eade4975254a9f2c62273dba787"
-    },
-    {
-      "path": "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
-      "sha256": "d68a3c9106ede428ccf919651de91b14983e0d77c5fd87cec13a80e1205b5e24"
-    },
-    {
-      "path": "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
-      "sha256": "412737fc54ebf59f24891aacd69fb1f276a460ae5d104efdef9563f717294e91"
-    },
-    {
-      "path": "test/data/parameter_updates/stale_evaluation.jl",
-      "sha256": "d79c2598534935915af238fc8bab93dedb78c83acc50c153ac6555fe4a0b4276"
-    },
-    {
-      "path": "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
-      "sha256": "ab2f78ad31e094c84f9070fcc435882644e90d661183926f8bcb12a7d13cb602"
-    },
-    {
-      "path": "test/data/pf_comparison/pf_exp_1ph.dss",
-      "sha256": "ee5124c6021ed478c46e521579d32a0608d384b09b5c8e3e3ae902df9728416c"
-    },
-    {
-      "path": "test/data/pf_comparison/pf_pv_4leg.dss",
-      "sha256": "aa74393e51b505c01ba4575f468fece1d7f14a3fe065a7432f7856e2a6dc9db8"
-    },
-    {
-      "path": "test/data/pf_ibr_droop/README.md",
-      "sha256": "4145ff2305a15b65ea3e342d110dc8e765865dfa2e84ccb47ff8e4007733be8c"
-    },
-    {
-      "path": "test/data/pf_ibr_droop/rating_base.json",
-      "sha256": "bc21248292176ce833655de2924c4cf26187144cf0a5b1d15338882f521b8ded"
-    },
-    {
-      "path": "test/data/powerio_regressions/unrated_source.dss",
-      "sha256": "fc7b4c1ada26f2767e8a5618b4a42112523ce77554a9589975bd235944554db9"
-    },
-    {
-      "path": "test/data/profiler_evidence/README.md",
-      "sha256": "32eea96712408efc2bd36c0937140cb2203e4b0cdc46e6736d726f3eef1174af"
-    },
-    {
-      "path": "test/data/profiler_evidence/balanced_phase_four_wire.json",
-      "sha256": "17491f213dbb7b5eac3ce83af1b5b078a8c2e999cae2797b6f5ab2b08408763a"
-    },
-    {
-      "path": "test/data/profiler_evidence/kron_cancellation_four_wire.json",
-      "sha256": "aa0bf213ce0ead29c925ee09495031692a030a99a4dcd7658379569fde9c9729"
-    },
-    {
-      "path": "test/data/profiler_evidence/provenance_context.json",
-      "sha256": "f07edd61ca3df0f1419d995cc1a8b7f58db78926f87780d9686e9bb5a72c27c5"
-    },
-    {
-      "path": "test/data/profiler_evidence/sequence_four_conductor.dss",
-      "sha256": "8f74e77a5a3f00565c6b3a5ca543bdb922af226102a1b3730f433653f8c80017"
-    },
-    {
-      "path": "test/data/profiler_evidence/two_boundary_chain.json",
-      "sha256": "32c46c2959238f3d758938f8f127292128ebd8cbb881a5c9084f92f93db3cc52"
-    },
-    {
-      "path": "test/data/roundtrip_expectations.md",
-      "sha256": "3d2e49e8b9b32488650a7167227610c274b64fd0539d026cceb6cc9c7c5479fc"
-    },
-    {
-      "path": "test/data/roundtrip_expected_losses.json",
-      "sha256": "67aba30b0595a5ae627be217515677df37f15f39d74de45b0e81c2b039b39e5e"
-    },
-    {
-      "path": "test/data/roundtrip_review.json",
-      "sha256": "6645dc0b5bd4b6d7d4ce841f31085aec14b372c8941dd67724c39d1be9ec6cc6"
-    },
-    {
-      "path": "test/data/schema_alias/powerio_archive.json",
-      "sha256": "627a3007c0ac399beca8a2166cf3d58724e5459c07d8a322aaae68ab8f4b8466"
-    },
-    {
-      "path": "test/data/scientific_review/inconsistent-phasor-result.json",
-      "sha256": "920eff25ca498351adb91d6377701e1d213939175a777cd6af46369788240abf"
-    },
-    {
-      "path": "test/data/scientific_review/pi-chain.json",
-      "sha256": "b4d09e49f4049276ba13ea58347af14e1d3a2a09f5fb0890033f6b46ebfa1efd"
-    },
-    {
-      "path": "test/data/scientific_review/receiving-limit-result.json",
-      "sha256": "8b2bd092e1a32c69d80c225b3907fafe391071742103e2e0db857271b8fd7b7c"
-    },
-    {
-      "path": "test/data/scientific_review/vuf-network.json",
-      "sha256": "27421bb74197e82e3d73bb38696e0efd31b606ba0b289a6e266addfec7bc0bd8"
-    },
-    {
-      "path": "test/data/scientific_review/vuf-result.json",
-      "sha256": "55bfe95d40f522d1a155c67f71de0463f64314b27c5139c3d299cbce636f70fb"
-    },
-    {
-      "path": "test/data/scientific_review/zero-rated-device-result.json",
-      "sha256": "8c0ab4f112d84849707d54cff2cf49b6b3d921267cafaf232d6b74cb94685980"
-    },
-    {
-      "path": "test/data/spatial_capacitor_attachment.json",
-      "sha256": "8bed18d428ad61242413c87269960a27008f8e4e65ce8caad7669f346660253c"
-    },
-    {
-      "path": "test/data/spatial_cartesian.json",
-      "sha256": "c70ec37a431ae961602b7fa88aa6b884f0baf824298035d99bc53b767164c395"
-    },
-    {
-      "path": "test/data/spatial_context.json",
-      "sha256": "b54938b5830ddb7b4d68745a534a6efb512f70caa777aebe3e95e6172ae840de"
-    },
-    {
-      "path": "test/data/spatial_discrepancies.json",
-      "sha256": "12b5ae5457655b4d4249054ea16ac671b6ca2527cfac9baac37dfcf8e097af2d"
-    },
-    {
-      "path": "test/data/spatial_review_calibration.json",
-      "sha256": "d21998692e2820de7acd720733367c1987d40b2cc84793acdf9e5f66013421a9"
-    },
-    {
-      "path": "test/data/spatial_review_identity_triangle.json",
-      "sha256": "82ca4ac0648510e4004ea95841e07246f521ab0f473164897ab79d8e7456eef8"
-    },
-    {
-      "path": "test/data/spatial_shared_infrastructure.json",
-      "sha256": "0433bf218c6cd2d90d9f13b97be6ade2f3fff6122236ba82d4d513b7e445bf94"
-    },
-    {
-      "path": "test/data/spatial_split_lengths.json",
-      "sha256": "70875433df0010d87b86a2fd088741b276b24792d1c30ee0a24b3967406ad6d4"
-    },
-    {
-      "path": "test/data/terminal_usage/README.md",
-      "sha256": "03c703fac449a7d2b0428a32f431da128db41df7dc04e638b51f04ddbccac461"
-    },
-    {
-      "path": "test/data/terminal_usage/malformed_bus.json",
-      "sha256": "e57695ffe1418bd1955fc936000cc950d28229d89df11dde526c67dafa8a6e11"
-    },
-    {
-      "path": "test/data/terminal_usage/usage.json",
-      "sha256": "865293ef8da2b09194c49d3fdd8e0efd07682a7489ef0e8bba421727afcc723e"
-    },
-    {
-      "path": "test/data/three_leg_physics/README.md",
-      "sha256": "6580c980cea7f513fcd86a65cddd5c0adad57d1af6f8eba838ae9fcb55acc0fa"
-    },
-    {
-      "path": "test/data/three_leg_physics/balanced.json",
-      "sha256": "7694f06a6e3693938611e8927eacab9bbe30d3c0a010a731b21b55763ad28c6c"
-    },
-    {
-      "path": "test/data/three_leg_physics/unbalanced.json",
-      "sha256": "e2fcdd89987242582c6d0d473ebaa90b3735f35656c16bbae40c41a9af9e9396"
-    },
-    {
-      "path": "test/data/three_leg_physics/zero_current.json",
-      "sha256": "a10576222e9de0e86563fa77249f7c4bfdc4420d848e67f04edff2cb15a23b95"
-    },
-    {
-      "path": "test/data/transformer_current_ratings/README.md",
-      "sha256": "4f6e3039e55b7e922ea16d1c759e76b5b94a03db78464402d40841c00f7730fd"
-    },
-    {
-      "path": "test/data/transformer_current_ratings/center_tap.json",
-      "sha256": "01fcebca0ed07b76f404cc68bf19bbaa788bc97f03523d8bc899e661ad3997e9"
-    },
-    {
-      "path": "test/data/transformer_interoperability/README.md",
-      "sha256": "cb8d995198df3a0bbf96adf610613161df54e8ebcab0f3e516f0ce222dabf6fd"
-    },
-    {
-      "path": "test/data/transformer_interoperability/center_tap.dss",
-      "sha256": "0e2b06ff5c688ba3adaa80203547bf39962d1771be628e0b829e50fa236d853e"
-    },
-    {
-      "path": "test/data/transformer_interoperability/center_tap.json",
-      "sha256": "fffa1cad6f575f1d9bffb468795ea1d09c924c738d4f97e13c387b71f2281b24"
-    },
-    {
-      "path": "test/data/transformer_interoperability/delta_wye.dss",
-      "sha256": "6cdfba91332469c71bce890112912032015f4149b3fee83364687d801c9837b8"
-    },
-    {
-      "path": "test/data/transformer_interoperability/delta_wye.json",
-      "sha256": "8a4ec197e1f78a53940afaf8aa114f8e41141942f74edc2cdf63f0e72cf9252c"
-    },
-    {
-      "path": "test/data/transformer_interoperability/single_phase.dss",
-      "sha256": "4aa29e5b9423c60c4a00a2738c20cd1f2d45287091885b99676cb9db6feef502"
-    },
-    {
-      "path": "test/data/transformer_interoperability/single_phase.json",
-      "sha256": "be365d98c0f815ad61f552742600cc6cf3801942e7dddcbd1508fd0ecb3fd8a9"
-    },
-    {
-      "path": "test/data/transformer_interoperability/wye_bank.dss",
-      "sha256": "d6bec4a39c79b9402e84c5be8afddae0573e7771500c5067fb3090b243c0af73"
-    },
-    {
-      "path": "test/data/transformer_interoperability/wye_delta.dss",
-      "sha256": "73ca5a56623dd796266c5a392ba085b611eb3910081f58ec39db3935e3f36f4f"
-    },
-    {
-      "path": "test/data/transformer_interoperability/wye_delta.json",
-      "sha256": "17dc7f76b36ed547083acf9ea188f66af744bfe6b990cd13d8f6fcd5b1f20994"
-    },
-    {
-      "path": "test/data/transformer_loading/README.md",
-      "sha256": "afbd2982f6fb740847dd35755b9e9347545ab3a680dcb68e82b979e95f325166"
-    },
-    {
-      "path": "test/data/transformer_loading/integer_voltage_candidate.json",
-      "sha256": "07f28b02874b6f436323cace94b371f499db025c6591835ea6ccf3825cde9aac"
-    },
-    {
-      "path": "test/data/transformer_loading/overloaded_coil.json",
-      "sha256": "a48faeae584ce49c44aa74b4776f2a578bc08235647b502a1050fc5856047def"
-    },
-    {
-      "path": "test/data/transformer_phase/README.md",
-      "sha256": "c24bb75e64a8176f6a3d5b8b22701db60164b663ae7dc83c1682aeb3606bd50e"
-    },
-    {
-      "path": "test/data/transformer_phase/letters.json",
-      "sha256": "6e70e3469f6980a36a720f8ee4051d05cf8c04b414613a0e5285f7b4dfd0d029"
-    },
-    {
-      "path": "test/delta_load_geometry_tests.jl",
-      "sha256": "9e3b94d46b566e649c42b1e5dd54d33306ce7cd7e5dede3e288df014d26af120"
-    },
-    {
-      "path": "test/device_indexing_opf_tests.jl",
-      "sha256": "76999551b1f9ed8132674d9cc4e95f0cc205b4190f786123c2e1573f5a8d5ec2"
-    },
-    {
-      "path": "test/device_indexing_tests.jl",
-      "sha256": "7d85e4f0962043c89a20625432b95d5c11f3e6a96db70603d4bb33731bacc86c"
-    },
-    {
-      "path": "test/diffopt/runtests.jl",
-      "sha256": "f241b1297c28e9c0d87b9a2cbed843f0e4cf4528cacbecbf5240f591447e6902"
-    },
-    {
-      "path": "test/droop_encoding_tests.jl",
-      "sha256": "e7a3f8e1edd65e41578fb164006b75af33ff555a4fba9d48a00c83d008f06ccf"
-    },
-    {
-      "path": "test/dss_conversion_error_tests.jl",
-      "sha256": "49b696be6a9c5c049d017de7e236961e7d2afcd531b69967c1b9a90a264e3438"
-    },
-    {
-      "path": "test/dss_export_guard_tests.jl",
-      "sha256": "5f4af9a5be7ca038f7f7627ef95a5d1267522a799f8a540e4c9b83abb9b349ce"
-    },
-    {
-      "path": "test/execution_interface_tests.jl",
-      "sha256": "73dd86fe14791688223d58dee4e29c318f0c72c4bc3ed23e7f78cd915671d348"
-    },
-    {
-      "path": "test/fixtures/delta_wye_secondary_leakage.json",
-      "sha256": "9ed6e02e1602d7ba3c7d17172c9fbb0af74201dfd83ec631913708445eafefc0"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json",
-      "sha256": "86e2ba0eb942dc71cce5240de3a1c5c79ff225279a6e770df500e7b7a183a82b"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/expected.json",
-      "sha256": "bd59ad667a14b0a0ae9cb60edeb9174816b5b3472fe8c8afd7572205ea2b98fd"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/metadata.toml",
-      "sha256": "16fc1988abe57aebab20bd934acd94aef8f0c7051142d0987d3889bf6b8ec70c"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
-      "sha256": "ddbfda8db55f2a6ba723bfb39980f0b50eabb97827adaddcb06afa941d7ea511"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/reproduce.jl",
-      "sha256": "cd2be355dbda70ecbf2ddb62fd170a9d2c515eef9d42c93f6f6a8fdfeb4235fd"
-    },
-    {
-      "path": "test/fixtures/negative/claimed-feasible-invalid-solution/validated-result.json",
-      "sha256": "3c9dc5c9914625fa6e9060515100a424f580a2c2dc56aae52835ac0225a06269"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/exact-target.json",
-      "sha256": "de1a0de8fcd10fc1680fd562861f8c0ed0ceb484fefe1e27c96ca2f2b022bfe9"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/expected.json",
-      "sha256": "a65bc62c5c5959c52a567787e544861b89bc2f272f4c52d79f3089deaf7f4832"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/metadata.toml",
-      "sha256": "f49d00c5d3aea05a428173f50f63eecefce7976ed273c64c535492f96f4e3c92"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/reproduce.jl",
-      "sha256": "253107694530fe9aba8a8c7a860d95d75187032bb1d31e57af559f53988dcd96"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/source.json",
-      "sha256": "13f70398daf8de279d58837d8dcb325ea31f0a30d13083e1163dbb40b165977b"
-    },
-    {
-      "path": "test/fixtures/negative/decision-manifest-terminal-only/transformed.json",
-      "sha256": "153aef02d763b7ed8e8fcf7b85ccb62966dbb8ede4a36c9cc2496cbe90fc24bf"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/exact-target.json",
-      "sha256": "4be189d4ec87dbe5d36dcf264af1c3cecfdd2695a2d95151cd53a7a24338eae5"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/expected.json",
-      "sha256": "971816f7aa68a4f4b4613d81d33cd8de9bf5ca1db7a2812cf8fe49b98db1ee9a"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/metadata.toml",
-      "sha256": "9d51d6723da4d6c49bf7a00b9e85708632a5d8f799156eb7bf806dbae8c313eb"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/reproduce.jl",
-      "sha256": "3d78ecafc5922fa3523343795de1d9fc2dcc353064d3eada965d202fac0c64dc"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/source.json",
-      "sha256": "b27c203dfadce0a673edb0539f33255f1cecb7a87924936459ab2158a97b3528"
-    },
-    {
-      "path": "test/fixtures/negative/kron-boundary-grounding/transformed.json",
-      "sha256": "4be189d4ec87dbe5d36dcf264af1c3cecfdd2695a2d95151cd53a7a24338eae5"
-    },
-    {
-      "path": "test/fixtures/negative/load-voltage-base-mismatch/expected.json",
-      "sha256": "3338c1478a8f9d89617b6eec5bf5d01db9716eedf95e6862852d8376c11d66d5"
-    },
-    {
-      "path": "test/fixtures/negative/load-voltage-base-mismatch/metadata.toml",
-      "sha256": "4c4dd17de103c36539d0098fbd1194a7a13d85d191a11b0942a8875d78e032db"
-    },
-    {
-      "path": "test/fixtures/negative/load-voltage-base-mismatch/reproduce.jl",
-      "sha256": "90434e7012987f19b7a42ca1af861d8c83689e68904e310f38341a6dc8fe98b5"
-    },
-    {
-      "path": "test/fixtures/negative/load-voltage-base-mismatch/validated-network.json",
-      "sha256": "197c8c6686355b59dccf3ebef5010d20ba119ded5c9849999fd3768e7af8af17"
-    },
-    {
-      "path": "test/fixtures/negative/load-voltage-base-mismatch/wrong-base-network.json",
-      "sha256": "f8efe8e700e02eca36fc56c41551a39196ce65552ed1812605b9914485af22a5"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/exact-target.json",
-      "sha256": "9053f552f478bb63539557ecdf594b469c43c8a81bcb67981ae30d88232be2bd"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/expected.json",
-      "sha256": "e664f75d9666e1ab4f83ce7fb3e8aa200240abbbab9d8e81aa6c6e11b338ed89"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/metadata.toml",
-      "sha256": "07fa99b8aa26b3426ae5434b4a4066b77402d3b10b1551a7437257a40d1c5491"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/reproduce.jl",
-      "sha256": "ad81a8c229306a16c5cf4de992cdc681f3108641921dee55c9da3d0a678315a2"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/source.json",
-      "sha256": "cef7350260d8c2f70423caac90aa877e715e33bfee8a745aaf32acb98708de52"
-    },
-    {
-      "path": "test/fixtures/negative/neutral-ground-reference-conflation/transformed.json",
-      "sha256": "7f450098105e6f61b32791e4a0240e1367e52db2de8068a6623c427f6a0290db"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/exact-target.json",
-      "sha256": "bc89ad8de4cc6a3b2ff4e1ec29425014ee511d6c06651b68cb1af1e5afc52a89"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/expected.json",
-      "sha256": "ae8b8ecac21ac34c5aecd82f56d246230232185567c62bb9a8afd7e7199f765c"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/metadata.toml",
-      "sha256": "2a27473a567375d67430600ffcba9de6caa0a17af7b91a9db0d4299171e1497c"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/reproduce.jl",
-      "sha256": "214636bce3f68db2daadb91691fdf08101d36942f46b6591292bd8913b4381ee"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/source.json",
-      "sha256": "28c3c74235e12a6b0f7f2692ec17e4ab11c9f450351c596f3024b22d7c887940"
-    },
-    {
-      "path": "test/fixtures/negative/parallel-rating-outer-relaxation/transformed.json",
-      "sha256": "b98e114846b2a1caf0e552f4f2d5dfdd2ad8fd936ba13a03951e2a9b2f70c16e"
-    },
-    {
-      "path": "test/fixtures/negative/positive-sequence-collapse/expected.json",
-      "sha256": "e60d5a98023c8e729956dd96e6df873490a8f11d454b7aa9d207f093168e0f46"
-    },
-    {
-      "path": "test/fixtures/negative/positive-sequence-collapse/metadata.toml",
-      "sha256": "a1d721c438ed712a98e286282660ca21323fbf9117b3ca385df95a3688198908"
-    },
-    {
-      "path": "test/fixtures/negative/positive-sequence-collapse/reproduce.jl",
-      "sha256": "5b8093cefc4a0105e59d33ee55ec63934c8e13b22ac0955d893a125507399650"
-    },
-    {
-      "path": "test/fixtures/negative/positive-sequence-collapse/source.json",
-      "sha256": "4803397d1485d950bfe7321650a3143a1006e797e675fb09d6d6b2ccdbbb0818"
-    },
-    {
-      "path": "test/fixtures/negative/positive-sequence-collapse/target.json",
-      "sha256": "7c3da9333e2b29dcfb32a48c79d056abd3688aeef076e0851a48ea95146f4a1a"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/exact-target.json",
-      "sha256": "32300337433de6d5f9b57b73526295b684bb9b7317c4aaa437be5b10e9a56a7f"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/expected.json",
-      "sha256": "baaa2394517e7d8dbab9ffb15e823ad7639526a62234ab91a0e3edd30ec7735f"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/metadata.toml",
-      "sha256": "df89bb290bc8da7b571502308a8b7b33ec2798d74b1c7d67610abc24271ba36c"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/reproduce.jl",
-      "sha256": "7f63b38a01a0b3c851231927ab601065d4fbd6a4aeebfaac27e0eeb45f784326"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/source.json",
-      "sha256": "6b39fd7b8f21c1545b91caa4fe42611db93dfea3035774e5bb0fbae56595c368"
-    },
-    {
-      "path": "test/fixtures/negative/reference-singularity/target.json",
-      "sha256": "506832158ebb267af6028fba2ec25118e73aa5dd49ae7beeee13fc3a795920c8"
-    },
-    {
-      "path": "test/fixtures/negative/solved-network-feasibility/exact-target.json",
-      "sha256": "9f25e1adeb1fbcb0f718a1d6e8ccab21ca2cca81570201b7172ed951bbb1a0b7"
-    },
-    {
-      "path": "test/fixtures/negative/solved-network-feasibility/expected.json",
-      "sha256": "b4d6cc016175124d3705055cb3a406d3fd5aea451a91bf946e3efa3133aef6d1"
-    },
-    {
-      "path": "test/fixtures/negative/solved-network-feasibility/metadata.toml",
-      "sha256": "f3569d0cc46f81f988d88e6d4c56ef9386b890c15fedee7e20f90377464a7c82"
-    },
-    {
-      "path": "test/fixtures/negative/solved-network-feasibility/reproduce.jl",
-      "sha256": "4b9ca8ad7ada520158eae7bb4e2bbc19ff4ca4e9bc4bdd3f11c00fbeb891f17f"
-    },
-    {
-      "path": "test/fixtures/negative/solved-network-feasibility/source.json",
-      "sha256": "f53c62098901fe75e1125bcd7d44ca8b6467e121d58065e98e7448f932b542c1"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/exact-target.json",
-      "sha256": "86c8b1623891425fc058555c47e6906bcab19dacd059ae3a09bece65254ea49f"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/expected.json",
-      "sha256": "5906647176409582bb48b9c75671e0b13dcd635bcda1b9aecb75a17f2f1284e4"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/metadata.toml",
-      "sha256": "1ae84a1333abd46095e2abe814b4a33d3c3effdfa3e8d7b91ce4235f6b98d2d8"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/reproduce.jl",
-      "sha256": "8cdecf9dc04c850e45840dc95c1e64c4568dd4b453e58a8ab55ec614f1974834"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/source.json",
-      "sha256": "634b779e73223c7020d05d0fd98aee2f9bd57f95870e85807ae17f0f0a4a3d50"
-    },
-    {
-      "path": "test/fixtures/negative/state-dependent-equivalent/target.json",
-      "sha256": "1489bbb3d42b84cf2f02f9a4499a6cca993755b4a7a66c8ad77e32e3f9b8e1e9"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/exact-target.json",
-      "sha256": "ff746992c5b13c0f7bf28abebeb1cf4dd62218a71540fec840f8f984b89ece3a"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/expected.json",
-      "sha256": "d4019a3378d9286f8f9d73f2dc408c5dec997db927d5b2b107d09f098e783ca5"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/metadata.toml",
-      "sha256": "b3ad5f53a45ceb373eb3a12c74d0e4c4e6054f9d22656ee7a2fdde8ddc31256c"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/reproduce.jl",
-      "sha256": "5059c73b100346717642cbead5b3974fa4d4e69a9cdde08a5681a1ba5fa0bc45"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/source.json",
-      "sha256": "9e372fdf6bde09911717c8c8ab804f7dd22b9914fcae48fea9d851606b9fbba2"
-    },
-    {
-      "path": "test/fixtures/negative/terminal-permutation/target.json",
-      "sha256": "a61acf0dbcc4a426b868cccdf46880380acf14e663f746922edf3666820d1fa9"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/exact-target.json",
-      "sha256": "e7aeef4c670a668679cd270c78db2d45bc6e759212dcf51eeee74caa62d45cf0"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/expected.json",
-      "sha256": "7a9a5b3d9610acc38a51aeb3dcb9e31f35c014abb014a3c7a02cade49e5d9735"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/metadata.toml",
-      "sha256": "a41355fc5c3fa1f94ca0ea6f49d7edc291bf18f381742e36f0c52a81c0991e2e"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/reproduce.jl",
-      "sha256": "472b31c9f2d679c6daa95ac96515995ba7d151cb6eb293d806e027634ccf6542"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/source.json",
-      "sha256": "bb622b0d464a2cb4e63addb8aee603bae73d46971488e737dde07439b439bd6f"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-tap-domain-loss/transformed.json",
-      "sha256": "eb6412e3a66a6e0f3c64d557906bb297f313f9f114bd5b5d09e4379161e150a7"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/exact-target.json",
-      "sha256": "3504d623367be659a2603a32289b5231238dc73b227bf0330c6e7ee8b0cbcb7c"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/expected.json",
-      "sha256": "320472e52484012ebcd2d1a0e693f83e53856d0642a4d4bc2e5d75bf4bc49f4b"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/metadata.toml",
-      "sha256": "19ba40f59168f51e38bb10b9d745b4a015f2118154e45f1b6d42aac627608010"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/reproduce.jl",
-      "sha256": "74e8808899bf329eaa334692b65c69a0a6c5abe6f36795e82288c75d8a8ff501"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/source.json",
-      "sha256": "31aded10664f1efe6c473452505b2320221018241618ed42a22de318b17b081d"
-    },
-    {
-      "path": "test/fixtures/negative/transformer-winding-role-swap/transformed.json",
-      "sha256": "40264e7b42e09edd74179bc019d200ccd0efcf63ba258e035e776fd736741385"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/exact-target.json",
-      "sha256": "d6ce414f4fa311643dcfe42d4c38e1a374411860e6704d0e7837262e2b0b6db0"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/expected.json",
-      "sha256": "b8830604887419b136bc3e70e339053ea14fe6139bb33436138d2907721a85e6"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/metadata.toml",
-      "sha256": "c29e4fd9e341567bec87bde14a0c79f959ba6e229a065431c4edb54133c2d0db"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/reproduce.jl",
-      "sha256": "128013b0a81d73614780029e6a0e6373901f1df2c1629f9f6adedaa0e8442b48"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/source.json",
-      "sha256": "66f02f6e3d62757c5b9b52f4d42bc6d6ab9016d4403e6c056e3dd7ef203a6c67"
-    },
-    {
-      "path": "test/fixtures/negative/unit-base-serialization/target.json",
-      "sha256": "f787b84accc51bf01b00341a48d023f8d6633c5a2d589b34b79ffac47fb1d101"
-    },
-    {
-      "path": "test/fixtures/parallel_transformer_load.json",
-      "sha256": "22e5ab831a3da8c99028200c69f2ff0cb0fb63e96d964268bb2ebc2518f8508b"
-    },
-    {
-      "path": "test/ibr_minimum_pf_tests.jl",
-      "sha256": "95071807f5480fdf690905b000ccbdf6a62b927d41a70ca90101da02696fefe4"
-    },
-    {
-      "path": "test/ibr_reactive_limits_tests.jl",
-      "sha256": "32a55633fd5532ea7004b0dfd9ad62f956f55fa9d2ed476bb46504896cbd64d1"
-    },
-    {
-      "path": "test/ideal_center_tap_tests.jl",
-      "sha256": "c854995e06082ee96579be004221c1a27b1b0e4e4034c4c1a50a5906bdbc312a"
-    },
-    {
-      "path": "test/ideal_nwinding_tests.jl",
-      "sha256": "b3880034f05fbf004a86f63e034f63135c282a76003c21cc8dc5f39870243c6e"
-    },
-    {
-      "path": "test/ideal_regulator_tests.jl",
-      "sha256": "d78c9cdf99ad546f147b606a7e71cd0b82aeb7f271dc29a29b94d957dc8b7ac0"
-    },
-    {
-      "path": "test/ideal_transformer_shunt_tests.jl",
-      "sha256": "262a759ef929602645e9ec707ad36eea4147aec99a43dc45f5fc01a7806db83f"
-    },
-    {
-      "path": "test/ipopt_barrier_benchmark_tests.jl",
-      "sha256": "6ccef6092cbb4bcc7e50c1a75e2612837b7d02aa600f148a33f2366b38616b96"
-    },
-    {
-      "path": "test/kcl_guard_tests.jl",
-      "sha256": "bcb69bf00d2b154944960cc8699fe44d4927f6d03ef33b8a00831be64dca3d30"
-    },
-    {
-      "path": "test/line_solution_verification_tests.jl",
-      "sha256": "d1a9cfc6d5531d1b4498559b732d1259e180c87a34fcbd09d93b7d6475051469"
-    },
-    {
-      "path": "test/lineconstants_tests.jl",
-      "sha256": "17fbfc8b7b15792d02e3639d0673e75416690120edbfd3ab24444b6366dc8dd8"
-    },
-    {
-      "path": "test/mcp_execution_tests.jl",
-      "sha256": "dd7653b0b1792278783185869f60614093e0f6ffbb90ad62ad78e3ea7522ef0f"
-    },
-    {
-      "path": "test/neutral_only_bus_graph_tests.jl",
-      "sha256": "56aeefa9a540064becbf7be528dba29a34c969409353360856c0217c578f17fd"
-    },
-    {
-      "path": "test/neutral_only_terminal_map_tests.jl",
-      "sha256": "7d297db583ddf8eb4843a15d376bba2bc006e9663c7d513230311d7d0b76e2c0"
-    },
-    {
-      "path": "test/neutral_only_voltage_level_tests.jl",
-      "sha256": "a234c499f605250d8b26c72c460a7732a0ed76b5af9d3d21ed6c2ac490d00f40"
-    },
-    {
-      "path": "test/open_delta_bond_tests.jl",
-      "sha256": "a344d3974eab18b07243aa8c39ba1d44aec991a1c238761f1fcbbe7ba1cd6c96"
-    },
-    {
-      "path": "test/opendss_oracle_helpers.jl",
-      "sha256": "33c15cc72a35a81ae402408b59062515d7829fd9336c57133c8c3ce77c37ffc9"
-    },
-    {
-      "path": "test/opendss_semantics_tests.jl",
-      "sha256": "f7cae85800d9435410e14fc9999e81bc56c6648061117f654fce9117494375d5"
-    },
-    {
-      "path": "test/operational_mesh_applicability_tests.jl",
-      "sha256": "d3525e55cd1723b48275b9c27e0d1e6f484f9d80beb4070e2863c7bffcc322c2"
-    },
-    {
-      "path": "test/opf_device_substitution_tests.jl",
-      "sha256": "f177cbd7c0d18327aed2d208d8df6c4d7e2851f7f717679b5c054a5e8e0112e9"
-    },
-    {
-      "path": "test/opf_domain_tests.jl",
-      "sha256": "d42c3ec33f5a5d6e59d2e9d243dd64377abb98a06669bcc49c221b36a692d476"
-    },
-    {
-      "path": "test/opf_engine_review_tests.jl",
-      "sha256": "59bfde9f51469328bd7812237aad285e60da97cd9a7aab4d587c7cfbade1a1bf"
-    },
-    {
-      "path": "test/opf_final_hardening_tests.jl",
-      "sha256": "4b7f39022b5f88378e9a629fd6611913c449e4e968e8dfac9536c402446767b9"
-    },
-    {
-      "path": "test/opf_optimize_tests.jl",
-      "sha256": "df5e6ae0610957205619ae48fe45ed4061e79a26e21391e8fd4fd61f5d4eea43"
-    },
-    {
-      "path": "test/opf_review_opendss_tests.jl",
-      "sha256": "b5a32cb651284495b3cf24b74f5bd2be48fdf55106dbcbbf9fbee35368fbf4a0"
-    },
-    {
-      "path": "test/opf_review_regression_tests.jl",
-      "sha256": "f645ff2623a3e5f6d9401c75de2070eaa7a69c768f9073f71ddd937b6fbc49c4"
-    },
-    {
-      "path": "test/opf_tests.jl",
-      "sha256": "0d530c0d45a8103ae26fa316cd199ecb55340e5c242e9a04dc6647c8f1e8a44d"
-    },
-    {
-      "path": "test/parameter_resolve_tests.jl",
-      "sha256": "9aee8cdaefd5b514b4957b3c566f65932aca685341a6ca13c9332ddb445d584d"
-    },
-    {
-      "path": "test/pf_ibr_droop_tests.jl",
-      "sha256": "b5bc824f39fe18ef4ab2d9a9f9d2fcba1ccb631be0aefd951ea75969ad29003f"
-    },
-    {
-      "path": "test/pf_nameplate_contract_tests.jl",
-      "sha256": "7aa307686d93e69ef3ba078af554a0022a7ac58fa5f378bec018d4b7703cdf73"
-    },
-    {
-      "path": "test/powerflow_comparison_tests.jl",
-      "sha256": "65184f98ef41462ca19cb3022d080e889894cc45b2eee344273bdfcd30cd6fb4"
-    },
-    {
-      "path": "test/powerio_findings_tests.jl",
-      "sha256": "5f83185e9f21aa9efe294066ba74cfea46dfe471c1ee4d1a9278bc1d00c5b468"
-    },
-    {
-      "path": "test/powerio_numerical_tests.jl",
-      "sha256": "21488808c81bb25e0d5f5f81ac3c73f4acd44c5177f9e3a91435b7db96cb989b"
-    },
-    {
-      "path": "test/powerio_regression_tests.jl",
-      "sha256": "04c8a666edb6e9da74e9c50f38f6c9cefbfdea0fac2a9bf1ad9ef08dd253882d"
-    },
-    {
-      "path": "test/powerio_v09_tests.jl",
-      "sha256": "73c089dd4e0ecc795ad66aad83da0e9cfe9f609e7b9dfee8df81ab633ed39517"
-    },
-    {
-      "path": "test/profiler_evidence_tests.jl",
-      "sha256": "2ada2f2e0dfe81b5250a643182b48f9c5660f21c840c9209bcbfac9c296de585"
-    },
-    {
-      "path": "test/profiler_interpretation_tests.jl",
-      "sha256": "16a21aa7e38ee49a0c495589d79d64fc3deaef9f36ae27f700c5124f8a9add79"
-    },
-    {
-      "path": "test/profiler_limit_builder_tests.jl",
-      "sha256": "daafbfb5a2e67d6343c6c066d22c9c446b873739976fc366d9709b064f5931ae"
-    },
-    {
-      "path": "test/profiler_physics_guidance_tests.jl",
-      "sha256": "36761b7b2813ccfbcce923445cd0d2f2788c889a30987ec8522ac72a6b6f238e"
-    },
-    {
-      "path": "test/profiler_review_tests.jl",
-      "sha256": "b17a9390962957b02683fd76ed11d6633ded3ff4f6ac214ec4e9b40e098a04d8"
-    },
-    {
-      "path": "test/projection_tests.jl",
-      "sha256": "a574044d5473c522a047f77d2b9e9c18e5e428fe38f6842e1aa33883a1faf48d"
-    },
-    {
-      "path": "test/property/terminal-permutation-seed.json",
-      "sha256": "3cd96637a042fe06e119a5c99f7a4dc29fd7258143366ec875cb9a61cd91851a"
-    },
-    {
-      "path": "test/property/unit-base-serialization-seed.json",
-      "sha256": "8b5826b6b484d24e0ee23397b81caaf1d1245b544e7fea91d702dd83e702c633"
-    },
-    {
-      "path": "test/property_based_contract_tests.jl",
-      "sha256": "10b4d714d622877d2ed652db6ff2685edefb2043afd32440f7aa7d2dcad5bfb0"
-    },
-    {
-      "path": "test/roundtrip_fidelity_tests.jl",
-      "sha256": "419e5cc6073dcee9a13a2be9886b8639bc19e4b35e252f2d67ef3dc6726f8ed0"
-    },
-    {
-      "path": "test/roundtrip_review_helpers.jl",
-      "sha256": "467ea3464505fe78958f03566ab719a6c2bda0fb7ec0416d1f456f9f8a536c46"
-    },
-    {
-      "path": "test/schema_alias_tests.jl",
-      "sha256": "befe5988ae9b5a0cdba3d80794c76a46ebc386632a9b64df921b303e2ce78447"
-    },
-    {
-      "path": "test/scientific_contract_tests.jl",
-      "sha256": "fc8d522ba499a599cdd65185df269968ccdfef626631f1aab5455a35e18a50de"
-    },
-    {
-      "path": "test/scientific_review_tests.jl",
-      "sha256": "98d7f2e053d07ec1bf7eb07772862b6596cf9fc88145793fc93e1bb973cdae34"
-    },
-    {
-      "path": "test/sideload_geolayer_tests.jl",
-      "sha256": "9abc9acb3b053f37996cf9bc648920a0bda27fdfff3471283526fef6b1f1bed2"
-    },
-    {
-      "path": "test/solution_candidate_tests.jl",
-      "sha256": "5bf5e7c203cf0e01cf6254d26449e21f6b12cf0d4f608bc544fd8b8aa43c904f"
-    },
-    {
-      "path": "test/solution_profiling_tests.jl",
-      "sha256": "cb0837073dd2683a4b6b6855a8144c7e14d6c9dc65ebd75eb32e93ecfc3b03b4"
-    },
-    {
-      "path": "test/spatial_analysis_tests.jl",
-      "sha256": "a38c68674ce409e0b156115204ad83190bddb39887d5678d9e884e3ba527fda9"
-    },
-    {
-      "path": "test/spatial_proximity_tests.jl",
-      "sha256": "1f1196b331604063419693db961c9d867dfed51052d2d5547a842bc7d5d1ce6a"
-    },
-    {
-      "path": "test/spatial_review_export_tests.jl",
-      "sha256": "cfda5cfe308dfdfa19002967e3caad9da8752146a55c4109c3de8a72c66ad3c9"
-    },
-    {
-      "path": "test/spatial_review_tests.jl",
-      "sha256": "12d8d8752a9e5666911fca44688ec458d1a20c4fe315d66cf5c4c1367c0b42f9"
-    },
-    {
-      "path": "test/spatial_route_tests.jl",
-      "sha256": "4afe4d3e418052cabf377008b35a0ac3fe21f07530c5ac0132637021b51f09c6"
-    },
-    {
-      "path": "test/spatial_shared_infrastructure_tests.jl",
-      "sha256": "50cd2214719729fbc22b92de32bdcb1d962ed84d76432a511ea42a0e66a1ec02"
-    },
-    {
-      "path": "test/spatial_topology_tests.jl",
-      "sha256": "b39a453e4d2c26258f2ea22137844377cd5212e7f8a849779e958b0e39c3535e"
-    },
-    {
-      "path": "test/supply_phase_terminal_roles_tests.jl",
-      "sha256": "25289b2273305c67fda4104d4fa757d06c91852eb3dbcf981648b31ea64dbfd9"
-    },
-    {
-      "path": "test/switch_scenario_tests.jl",
-      "sha256": "c61aa0212ed661eabfafb70fb26a294b5b930d2ce5d300298dbf561dddfc0c15"
-    },
-    {
-      "path": "test/terminal_conventions_tests.jl",
-      "sha256": "84d8ed3366b2d7a3e0e18f8261eb1f434e0d10b2397e351ec53ab26c54bc7730"
-    },
-    {
-      "path": "test/terminal_usage_tests.jl",
-      "sha256": "3aaa869d7b9f02b7525306e946c6b8b4a2daa1c7fb4f76b2fb019411604a3860"
-    },
-    {
-      "path": "test/three_leg_physics_tests.jl",
-      "sha256": "4f95f1e16d3b4f3402d10afb229231fbc23292cb9a6e8fa090bb134d0ac5ebe6"
-    },
-    {
-      "path": "test/topology_structure_tests.jl",
-      "sha256": "43426418423c659ceaad825c73551547c07b44f15d00e537338c1330d0a831b7"
-    },
-    {
-      "path": "test/transformer_current_rating_tests.jl",
-      "sha256": "40129e1bbc227e93792075321b4d2a916cbf55d4eaef2edf43640f6343beffbe"
-    },
-    {
-      "path": "test/transformer_headroom_tests.jl",
-      "sha256": "2f41f302698bff5511d27c6a99d27c5e8e51481a1c734931aa01be75f404a4b0"
-    },
-    {
-      "path": "test/transformer_impedance_basis_tests.jl",
-      "sha256": "5a19513d177a625cd10859fffec95710157d64d0c28825a0b020893c38da865b"
-    },
-    {
-      "path": "test/transformer_interoperability_tests.jl",
-      "sha256": "5a837e47cefe8b87b48658f79ee930eae8e03ee8486782bfbf74250b8b2b156b"
-    },
-    {
-      "path": "test/transformer_leakage_policy_tests.jl",
-      "sha256": "357c19568e91431dda2fc8cdc712a3d15be0436c20bb4b4c1e575c76dc726d85"
-    },
-    {
-      "path": "test/transformer_loading_opf_tests.jl",
-      "sha256": "aa93c3b2e541834125bd41d7a50bcb586043d37f2af6bc4255393868b0b770de"
-    },
-    {
-      "path": "test/transformer_loading_tests.jl",
-      "sha256": "0e813ca32830f01de412294f5da35ded2ff47e6358ea7bcdc9d47c0886ae4f33"
-    },
-    {
-      "path": "test/transformer_opendss_tests.jl",
-      "sha256": "4bcf5603d453a6a812629d2d52d15341fbfa8299f3dcd4f3533525fcecb9ed8a"
-    },
-    {
-      "path": "test/transformer_phase_opf_tests.jl",
-      "sha256": "d4fc528dd8818a55971f4599bae7a18972fb0aa5d90d18b0aa0653e323d1b614"
-    },
-    {
-      "path": "test/transformer_phase_tests.jl",
-      "sha256": "768fa26136b3940bb160d8d572c62abd8d601401049d5090471d2976871f5396"
-    },
-    {
-      "path": "test/voltage_bound_coverage_tests.jl",
-      "sha256": "0764f6dcbf701c562c5018c8e51d33dc0fdc90ef6815b6abe7b7ec806f15cbe6"
-    },
-    {
-      "path": "test/ybus_linearized_tests.jl",
-      "sha256": "2e9a92140c0091acaf053fb3a429751ba5d03ea1953ecb46f64ab53b9da64427"
-    }
+  "schema_version": "0.7.0",
+  "source_paths": [
+    "Project.toml",
+    "bench/ipopt_barrier.jl",
+    "bench/ipopt_barrier.md",
+    "bench/sequence_objective_norms.jl",
+    "bin/bmopf",
+    "bin/bmopf-mcp",
+    "config/default.toml",
+    "docs/src/analysis.md",
+    "docs/src/api.md",
+    "docs/src/assets/spatial/direct-series.svg",
+    "docs/src/assets/spatial/length-evidence.svg",
+    "docs/src/assets/spatial/review-workflow.svg",
+    "docs/src/assets/spatial/shared-infrastructure.svg",
+    "docs/src/connection_maps.md",
+    "docs/src/conventions.md",
+    "docs/src/conversion.md",
+    "docs/src/dev/opf_engine.md",
+    "docs/src/dev/versioning.md",
+    "docs/src/device_indexing.md",
+    "docs/src/differentiable_extensions.md",
+    "docs/src/diffopt_sensitivities.md",
+    "docs/src/findings.md",
+    "docs/src/first_case.md",
+    "docs/src/formulation_substitutions.md",
+    "docs/src/numerical_workflows.md",
+    "docs/src/objectives.md",
+    "docs/src/opf.md",
+    "docs/src/opf_transformers.md",
+    "docs/src/relu_softplus_encoding.md",
+    "docs/src/repeated_solves.md",
+    "docs/src/results.md",
+    "docs/src/solution_projection.md",
+    "docs/src/solvers.md",
+    "docs/src/spatial_diagnostics.md",
+    "docs/src/spec/control-profile.md",
+    "docs/src/spec/nodal-admittance.md",
+    "docs/src/spec/transformer-admittance.md",
+    "docs/src/transformer_models.md",
+    "docs/src/transformer_phase.md",
+    "docs/src/tutorial_case_development.md",
+    "docs/src/tutorial_custom_formulations.md",
+    "docs/src/tutorial_nameplate.md",
+    "docs/src/tutorial_objectives.md",
+    "docs/src/tutorial_simplify.md",
+    "docs/src/tutorial_triage.md",
+    "docs/src/tutorial_trust_but_verify.md",
+    "docs/src/tutorial_units.md",
+    "docs/src/validation.md",
+    "docs/src/verification/circuit_equations.md",
+    "docs/src/verification/coverage.md",
+    "docs/src/verification/design.md",
+    "docs/src/verification/limits_dispatch.md",
+    "examples/case_development.jl",
+    "examples/diffopt_resistance_sensitivity.jl",
+    "examples/spatial_cleanup_review.jl",
+    "ext/BMOPFMathOptComplementsExt.jl",
+    "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
+    "ext/BMOPFOpfExt/branch.jl",
+    "ext/BMOPFOpfExt/bus.jl",
+    "ext/BMOPFOpfExt/core.jl",
+    "ext/BMOPFOpfExt/data_utils.jl",
+    "ext/BMOPFOpfExt/generator.jl",
+    "ext/BMOPFOpfExt/ibr.jl",
+    "ext/BMOPFOpfExt/load.jl",
+    "ext/BMOPFOpfExt/nwinding.jl",
+    "ext/BMOPFOpfExt/objective.jl",
+    "ext/BMOPFOpfExt/per_unit.jl",
+    "ext/BMOPFOpfExt/pf.jl",
+    "ext/BMOPFOpfExt/profile.jl",
+    "ext/BMOPFOpfExt/results.jl",
+    "ext/BMOPFOpfExt/source.jl",
+    "ext/BMOPFOpfExt/transformer.jl",
+    "ext/BMOPFOpfExt/variables.jl",
+    "generated/finding-registry.json",
+    "knowledge/executable.toml",
+    "recipes/README.md",
+    "recipes/analyze_case/README.md",
+    "recipes/analyze_case/input.json",
+    "recipes/analyze_case/metadata.toml",
+    "recipes/analyze_case/recipe.jl",
+    "recipes/explain_finding/README.md",
+    "recipes/explain_finding/metadata.toml",
+    "recipes/explain_finding/recipe.jl",
+    "recipes/neutral_ground_reference/README.md",
+    "recipes/neutral_ground_reference/metadata.toml",
+    "recipes/neutral_ground_reference/recipe.jl",
+    "recipes/parallel_member_limits/README.md",
+    "recipes/parallel_member_limits/metadata.toml",
+    "recipes/parallel_member_limits/recipe.jl",
+    "recipes/parse_case/README.md",
+    "recipes/parse_case/input.json",
+    "recipes/parse_case/metadata.toml",
+    "recipes/parse_case/recipe.jl",
+    "recipes/verify_solution/README.md",
+    "recipes/verify_solution/metadata.toml",
+    "recipes/verify_solution/recipe.jl",
+    "schemas/bundled-schema.toml",
+    "schemas/executable-knowledge.schema.json",
+    "schemas/execution-response.schema.json",
+    "schemas/finding-registry.schema.json",
+    "scripts/bmopf_cli.jl",
+    "scripts/bmopf_mcp.jl",
+    "scripts/generate_finding_registry.py",
+    "scripts/regenerate_geometry_reference.jl",
+    "src/BMOPFTools.jl",
+    "src/analysis/connectivity.jl",
+    "src/analysis/coordinate_semantics.jl",
+    "src/analysis/diversity.jl",
+    "src/analysis/feeder_reach.jl",
+    "src/analysis/finding_interpretation.jl",
+    "src/analysis/inventory.jl",
+    "src/analysis/operational.jl",
+    "src/analysis/provenance.jl",
+    "src/analysis/provenance/data_quality.jl",
+    "src/analysis/provenance/interpretation.jl",
+    "src/analysis/provenance/linecodes.jl",
+    "src/analysis/provenance/wires_grounding.jl",
+    "src/analysis/spatial.jl",
+    "src/analysis/spatial_proximity.jl",
+    "src/analysis/spatial_review.jl",
+    "src/analysis/spatial_review_decisions.jl",
+    "src/analysis/spatial_review_evidence.jl",
+    "src/analysis/spatial_routes.jl",
+    "src/analysis/spatial_topology.jl",
+    "src/analysis/switch_scenarios.jl",
+    "src/analysis/transformer_loading.jl",
+    "src/analysis/transformer_phase.jl",
+    "src/analysis/voltage_levels.jl",
+    "src/analysis/winding_limit_coverage.jl",
+    "src/augmentation/augment.jl",
+    "src/augmentation/der_placement.jl",
+    "src/augmentation/fix.jl",
+    "src/augmentation/ibr_placement.jl",
+    "src/augmentation/manifest.jl",
+    "src/augmentation/recipe.jl",
+    "src/augmentation/scenarios.jl",
+    "src/augmentation/thermal.jl",
+    "src/augmentation/voltage_bounds.jl",
+    "src/execution/interface.jl",
+    "src/infeasibility/preflight.jl",
+    "src/infeasibility/transformer_headroom.jl",
+    "src/io/dss_conversion_error.jl",
+    "src/io/from_dss.jl",
+    "src/io/load_geometry.jl",
+    "src/io/migrate.jl",
+    "src/io/nwinding.jl",
+    "src/io/parse_bmopf.jl",
+    "src/io/powerio_findings.jl",
+    "src/io/project_solution.jl",
+    "src/io/sideload_coordinates.jl",
+    "src/io/to_dss.jl",
+    "src/io/to_pmd.jl",
+    "src/io/to_ybus.jl",
+    "src/io/transformer_leakage.jl",
+    "src/io/ybus.jl",
+    "src/io/ybus_augmented.jl",
+    "src/io/ybus_linearized.jl",
+    "src/knowledge/contracts.jl",
+    "src/network/simplify.jl",
+    "src/report/assessment_coverage.jl",
+    "src/report/finding_registry.jl",
+    "src/report/finding_registry_generated.jl",
+    "src/report/formatting.jl",
+    "src/report/render_ascii_tree.jl",
+    "src/report/render_markdown.jl",
+    "src/report/render_solution_markdown.jl",
+    "src/report/render_terminal.jl",
+    "src/report/spatial_review_export.jl",
+    "src/validation/connection_maps.jl",
+    "src/validation/device_indexing.jl",
+    "src/validation/domain_rules.jl",
+    "src/validation/ideal_topology.jl",
+    "src/validation/integrity.jl",
+    "src/validation/power_factor.jl",
+    "src/validation/redundancy.jl",
+    "src/validation/schema.jl",
+    "src/validation/schemas/draft_bmopf_schema.json",
+    "src/validation/solution.jl",
+    "src/validation/spec_conformance.jl",
+    "src/validation/terminal_conventions.jl",
+    "src/validation/voltage_reference.jl",
+    "test/Project.toml",
+    "test/admittance_tests.jl",
+    "test/augmentation_tests.jl",
+    "test/case_development_opf_tests.jl",
+    "test/case_development_tests.jl",
+    "test/ccopt_engine_tests.jl",
+    "test/connection_map_tests.jl",
+    "test/controller_compliance_tests.jl",
+    "test/coordinate_semantics_tests.jl",
+    "test/data/analysis_network/synthetic_feeder.json",
+    "test/data/case_development/README.md",
+    "test/data/case_development/feeder.json",
+    "test/data/connection_maps/README.md",
+    "test/data/connection_maps/role_swap.json",
+    "test/data/delta_load_geometry.json",
+    "test/data/device_indexing/README.md",
+    "test/data/device_indexing/roles.json",
+    "test/data/ibr_minimum_pf/README.md",
+    "test/data/ibr_minimum_pf/curtailed.json",
+    "test/data/ibr_reactive_limits/README.md",
+    "test/data/ibr_reactive_limits/pf_capability.json",
+    "test/data/ideal_center_tap.json",
+    "test/data/ideal_nwinding.json",
+    "test/data/ideal_regulator.json",
+    "test/data/ideal_transformer_shunts.json",
+    "test/data/line_geometry/opendss_reference.json",
+    "test/data/line_geometry/synthetic_cn.dss",
+    "test/data/line_geometry/synthetic_overhead.dss",
+    "test/data/line_geometry/synthetic_ts.dss",
+    "test/data/line_geometry/unresolved_geometry.dss",
+    "test/data/neutral_only_link.json",
+    "test/data/open_delta_shared_bond.json",
+    "test/data/opendss_semantics/Master.dss",
+    "test/data/opendss_semantics/README.md",
+    "test/data/opf_review_oracles/license.md",
+    "test/data/opf_review_oracles/pf_4w_two_section.dss",
+    "test/data/opf_review_oracles/pf_delta_gen_1ph.dss",
+    "test/data/opf_review_oracles/pf_mesh_unequal_ratio.dss",
+    "test/data/opf_review_oracles/pf_open_delta_neutral.dss",
+    "test/data/opf_review_oracles/pf_open_delta_neutral_jumper.dss",
+    "test/data/parameter_updates/stale_evaluation.jl",
+    "test/data/pf_comparison/pf_3wdg_unequal_kva.dss",
+    "test/data/pf_comparison/pf_exp_1ph.dss",
+    "test/data/pf_comparison/pf_pv_4leg.dss",
+    "test/data/pf_ibr_droop/README.md",
+    "test/data/pf_ibr_droop/rating_base.json",
+    "test/data/powerio_regressions/unrated_source.dss",
+    "test/data/profiler_evidence/README.md",
+    "test/data/profiler_evidence/balanced_phase_four_wire.json",
+    "test/data/profiler_evidence/kron_cancellation_four_wire.json",
+    "test/data/profiler_evidence/provenance_context.json",
+    "test/data/profiler_evidence/sequence_four_conductor.dss",
+    "test/data/profiler_evidence/two_boundary_chain.json",
+    "test/data/roundtrip_expectations.md",
+    "test/data/roundtrip_expected_losses.json",
+    "test/data/roundtrip_review.json",
+    "test/data/schema_alias/powerio_archive.json",
+    "test/data/scientific_review/inconsistent-phasor-result.json",
+    "test/data/scientific_review/pi-chain.json",
+    "test/data/scientific_review/receiving-limit-result.json",
+    "test/data/scientific_review/vuf-network.json",
+    "test/data/scientific_review/vuf-result.json",
+    "test/data/scientific_review/zero-rated-device-result.json",
+    "test/data/spatial_capacitor_attachment.json",
+    "test/data/spatial_cartesian.json",
+    "test/data/spatial_context.json",
+    "test/data/spatial_discrepancies.json",
+    "test/data/spatial_review_calibration.json",
+    "test/data/spatial_review_identity_triangle.json",
+    "test/data/spatial_shared_infrastructure.json",
+    "test/data/spatial_split_lengths.json",
+    "test/data/terminal_usage/README.md",
+    "test/data/terminal_usage/malformed_bus.json",
+    "test/data/terminal_usage/usage.json",
+    "test/data/three_leg_physics/README.md",
+    "test/data/three_leg_physics/balanced.json",
+    "test/data/three_leg_physics/unbalanced.json",
+    "test/data/three_leg_physics/zero_current.json",
+    "test/data/transformer_current_ratings/README.md",
+    "test/data/transformer_current_ratings/center_tap.json",
+    "test/data/transformer_interoperability/README.md",
+    "test/data/transformer_interoperability/center_tap.dss",
+    "test/data/transformer_interoperability/center_tap.json",
+    "test/data/transformer_interoperability/delta_wye.dss",
+    "test/data/transformer_interoperability/delta_wye.json",
+    "test/data/transformer_interoperability/single_phase.dss",
+    "test/data/transformer_interoperability/single_phase.json",
+    "test/data/transformer_interoperability/wye_bank.dss",
+    "test/data/transformer_interoperability/wye_delta.dss",
+    "test/data/transformer_interoperability/wye_delta.json",
+    "test/data/transformer_loading/README.md",
+    "test/data/transformer_loading/integer_voltage_candidate.json",
+    "test/data/transformer_loading/overloaded_coil.json",
+    "test/data/transformer_phase/README.md",
+    "test/data/transformer_phase/letters.json",
+    "test/delta_load_geometry_tests.jl",
+    "test/device_indexing_opf_tests.jl",
+    "test/device_indexing_tests.jl",
+    "test/diffopt/runtests.jl",
+    "test/droop_complementarity_fixtures.jl",
+    "test/droop_encoding_tests.jl",
+    "test/dss_conversion_error_tests.jl",
+    "test/dss_export_guard_tests.jl",
+    "test/execution_interface_tests.jl",
+    "test/fixtures/delta_wye_secondary_leakage.json",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/expected.json",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/metadata.toml",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/reproduce.jl",
+    "test/fixtures/negative/claimed-feasible-invalid-solution/validated-result.json",
+    "test/fixtures/negative/decision-manifest-terminal-only/exact-target.json",
+    "test/fixtures/negative/decision-manifest-terminal-only/expected.json",
+    "test/fixtures/negative/decision-manifest-terminal-only/metadata.toml",
+    "test/fixtures/negative/decision-manifest-terminal-only/reproduce.jl",
+    "test/fixtures/negative/decision-manifest-terminal-only/source.json",
+    "test/fixtures/negative/decision-manifest-terminal-only/transformed.json",
+    "test/fixtures/negative/kron-boundary-grounding/exact-target.json",
+    "test/fixtures/negative/kron-boundary-grounding/expected.json",
+    "test/fixtures/negative/kron-boundary-grounding/metadata.toml",
+    "test/fixtures/negative/kron-boundary-grounding/reproduce.jl",
+    "test/fixtures/negative/kron-boundary-grounding/source.json",
+    "test/fixtures/negative/kron-boundary-grounding/transformed.json",
+    "test/fixtures/negative/load-voltage-base-mismatch/expected.json",
+    "test/fixtures/negative/load-voltage-base-mismatch/metadata.toml",
+    "test/fixtures/negative/load-voltage-base-mismatch/reproduce.jl",
+    "test/fixtures/negative/load-voltage-base-mismatch/validated-network.json",
+    "test/fixtures/negative/load-voltage-base-mismatch/wrong-base-network.json",
+    "test/fixtures/negative/neutral-ground-reference-conflation/exact-target.json",
+    "test/fixtures/negative/neutral-ground-reference-conflation/expected.json",
+    "test/fixtures/negative/neutral-ground-reference-conflation/metadata.toml",
+    "test/fixtures/negative/neutral-ground-reference-conflation/reproduce.jl",
+    "test/fixtures/negative/neutral-ground-reference-conflation/source.json",
+    "test/fixtures/negative/neutral-ground-reference-conflation/transformed.json",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/exact-target.json",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/expected.json",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/metadata.toml",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/reproduce.jl",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/source.json",
+    "test/fixtures/negative/parallel-rating-outer-relaxation/transformed.json",
+    "test/fixtures/negative/positive-sequence-collapse/expected.json",
+    "test/fixtures/negative/positive-sequence-collapse/metadata.toml",
+    "test/fixtures/negative/positive-sequence-collapse/reproduce.jl",
+    "test/fixtures/negative/positive-sequence-collapse/source.json",
+    "test/fixtures/negative/positive-sequence-collapse/target.json",
+    "test/fixtures/negative/reference-singularity/exact-target.json",
+    "test/fixtures/negative/reference-singularity/expected.json",
+    "test/fixtures/negative/reference-singularity/metadata.toml",
+    "test/fixtures/negative/reference-singularity/reproduce.jl",
+    "test/fixtures/negative/reference-singularity/source.json",
+    "test/fixtures/negative/reference-singularity/target.json",
+    "test/fixtures/negative/solved-network-feasibility/exact-target.json",
+    "test/fixtures/negative/solved-network-feasibility/expected.json",
+    "test/fixtures/negative/solved-network-feasibility/metadata.toml",
+    "test/fixtures/negative/solved-network-feasibility/reproduce.jl",
+    "test/fixtures/negative/solved-network-feasibility/source.json",
+    "test/fixtures/negative/state-dependent-equivalent/exact-target.json",
+    "test/fixtures/negative/state-dependent-equivalent/expected.json",
+    "test/fixtures/negative/state-dependent-equivalent/metadata.toml",
+    "test/fixtures/negative/state-dependent-equivalent/reproduce.jl",
+    "test/fixtures/negative/state-dependent-equivalent/source.json",
+    "test/fixtures/negative/state-dependent-equivalent/target.json",
+    "test/fixtures/negative/terminal-permutation/exact-target.json",
+    "test/fixtures/negative/terminal-permutation/expected.json",
+    "test/fixtures/negative/terminal-permutation/metadata.toml",
+    "test/fixtures/negative/terminal-permutation/reproduce.jl",
+    "test/fixtures/negative/terminal-permutation/source.json",
+    "test/fixtures/negative/terminal-permutation/target.json",
+    "test/fixtures/negative/transformer-tap-domain-loss/exact-target.json",
+    "test/fixtures/negative/transformer-tap-domain-loss/expected.json",
+    "test/fixtures/negative/transformer-tap-domain-loss/metadata.toml",
+    "test/fixtures/negative/transformer-tap-domain-loss/reproduce.jl",
+    "test/fixtures/negative/transformer-tap-domain-loss/source.json",
+    "test/fixtures/negative/transformer-tap-domain-loss/transformed.json",
+    "test/fixtures/negative/transformer-winding-role-swap/exact-target.json",
+    "test/fixtures/negative/transformer-winding-role-swap/expected.json",
+    "test/fixtures/negative/transformer-winding-role-swap/metadata.toml",
+    "test/fixtures/negative/transformer-winding-role-swap/reproduce.jl",
+    "test/fixtures/negative/transformer-winding-role-swap/source.json",
+    "test/fixtures/negative/transformer-winding-role-swap/transformed.json",
+    "test/fixtures/negative/unit-base-serialization/exact-target.json",
+    "test/fixtures/negative/unit-base-serialization/expected.json",
+    "test/fixtures/negative/unit-base-serialization/metadata.toml",
+    "test/fixtures/negative/unit-base-serialization/reproduce.jl",
+    "test/fixtures/negative/unit-base-serialization/source.json",
+    "test/fixtures/negative/unit-base-serialization/target.json",
+    "test/fixtures/parallel_transformer_load.json",
+    "test/ibr_minimum_pf_tests.jl",
+    "test/ibr_reactive_limits_tests.jl",
+    "test/ideal_center_tap_tests.jl",
+    "test/ideal_nwinding_tests.jl",
+    "test/ideal_regulator_tests.jl",
+    "test/ideal_transformer_shunt_tests.jl",
+    "test/ipopt_barrier_benchmark_tests.jl",
+    "test/kcl_guard_tests.jl",
+    "test/line_solution_verification_tests.jl",
+    "test/lineconstants_tests.jl",
+    "test/mcp_execution_tests.jl",
+    "test/neutral_only_bus_graph_tests.jl",
+    "test/neutral_only_terminal_map_tests.jl",
+    "test/neutral_only_voltage_level_tests.jl",
+    "test/open_delta_bond_tests.jl",
+    "test/opendss_oracle_helpers.jl",
+    "test/opendss_semantics_tests.jl",
+    "test/operational_mesh_applicability_tests.jl",
+    "test/opf_device_substitution_tests.jl",
+    "test/opf_domain_tests.jl",
+    "test/opf_engine_review_tests.jl",
+    "test/opf_final_hardening_tests.jl",
+    "test/opf_optimize_tests.jl",
+    "test/opf_review_opendss_tests.jl",
+    "test/opf_review_regression_tests.jl",
+    "test/opf_tests.jl",
+    "test/parameter_resolve_tests.jl",
+    "test/pf_ibr_droop_tests.jl",
+    "test/pf_nameplate_contract_tests.jl",
+    "test/pounce_droop_complementarity_tests.jl",
+    "test/pounce_droop_smooth_tests.jl",
+    "test/powerflow_comparison_tests.jl",
+    "test/powerio_findings_tests.jl",
+    "test/powerio_numerical_tests.jl",
+    "test/powerio_regression_tests.jl",
+    "test/powerio_v09_tests.jl",
+    "test/profiler_evidence_tests.jl",
+    "test/profiler_interpretation_tests.jl",
+    "test/profiler_limit_builder_tests.jl",
+    "test/profiler_physics_guidance_tests.jl",
+    "test/profiler_review_tests.jl",
+    "test/projection_tests.jl",
+    "test/property/terminal-permutation-seed.json",
+    "test/property/unit-base-serialization-seed.json",
+    "test/property_based_contract_tests.jl",
+    "test/roundtrip_fidelity_tests.jl",
+    "test/roundtrip_review_helpers.jl",
+    "test/schema_alias_tests.jl",
+    "test/scientific_contract_tests.jl",
+    "test/scientific_review_tests.jl",
+    "test/sideload_geolayer_tests.jl",
+    "test/solution_candidate_tests.jl",
+    "test/solution_profiling_tests.jl",
+    "test/spatial_analysis_tests.jl",
+    "test/spatial_proximity_tests.jl",
+    "test/spatial_review_export_tests.jl",
+    "test/spatial_review_tests.jl",
+    "test/spatial_route_tests.jl",
+    "test/spatial_shared_infrastructure_tests.jl",
+    "test/spatial_topology_tests.jl",
+    "test/supply_phase_terminal_roles_tests.jl",
+    "test/switch_scenario_tests.jl",
+    "test/terminal_conventions_tests.jl",
+    "test/terminal_usage_tests.jl",
+    "test/three_leg_physics_tests.jl",
+    "test/topology_structure_tests.jl",
+    "test/transformer_current_rating_tests.jl",
+    "test/transformer_headroom_tests.jl",
+    "test/transformer_impedance_basis_tests.jl",
+    "test/transformer_interoperability_tests.jl",
+    "test/transformer_leakage_policy_tests.jl",
+    "test/transformer_loading_opf_tests.jl",
+    "test/transformer_loading_tests.jl",
+    "test/transformer_opendss_tests.jl",
+    "test/transformer_phase_opf_tests.jl",
+    "test/transformer_phase_tests.jl",
+    "test/voltage_bound_coverage_tests.jl",
+    "test/ybus_linearized_tests.jl"
   ]
 }

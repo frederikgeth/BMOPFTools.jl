@@ -142,7 +142,9 @@ The rewritten tutorial/documentation build and all metadata gates also passed.
 
 ## Registering the approved release
 
-1. Finalize `Project.toml`, changelog, migration notes, and docs. Stay at 0.1.0
+1. Fold the changelog fragments into `CHANGELOG.md` with
+   `python3 scripts/assemble_changelog.py --write`, then finalize `Project.toml`,
+   changelog, migration notes, and docs. Stay at 0.1.0
    for the first registration; do not claim 1.0 stability prematurely.
 2. Regenerate the executable export after any version change:
    `python3 scripts/generate_executable_knowledge.py --write`. Review the diff

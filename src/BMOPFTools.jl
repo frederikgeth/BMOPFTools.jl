@@ -1476,10 +1476,18 @@ working units before calling this function. Use [`piecewise_linear_value`](@ref)
 for exact numeric evaluation or for the corresponding smooth numeric oracle.
 """
 function opf_piecewise_linear_expression end
+
+# Functions that can make a JuMP model accept the `MOI.Complements` pairs of
+# `droop_encoding = :complementarity` when its solver does not accept them as
+# written but does accept a reformulated pair natively. Each takes the model,
+# adds bridges if it applies, and returns whether it did. Package extensions
+# register here (`BMOPFMathOptComplementsExt`, for CCOpt) so that the OPF
+# extension needs no dependency on them.
+const _COMPLEMENTARITY_BRIDGE_PROVIDERS = Function[]
 export opf_piecewise_linear_expression
 
 """
-    solve_opf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_opf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
               per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
               volt_var_watt_eps::Float64=2e-3,
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
@@ -1489,8 +1497,9 @@ export opf_piecewise_linear_expression
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
-in the calling environment before calling this function; Ipopt is the default
-when loaded.
+in the calling environment before calling this function. Without an explicit
+`optimizer`, the first loaded of Ipopt, MadNLP and POUNCE (`Pounce.jl`) is used,
+in that order; see the [solver guide](@ref solvers-choosing).
 
 When `per_unit=true` (the default) the model is built and solved in per-unit
 (``V_{base}`` propagated from the source bus through transformers; ``S_{base}`` = `s_base`
@@ -1671,7 +1680,7 @@ function solve_feasibility_opf end
 export solve_feasibility_opf
 
 """
-    solve_pf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec()) -> Dict{String,Any}
@@ -3235,7 +3244,9 @@ solve.
 - `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
   normalized row violation of the candidate and, with negative curvature, the
   variables that dominate the most negative direction
-  (`"negative_curvature_direction"`).
+  (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
+  of that curvature each kind of row carries
+  (`"negative_curvature_sources"`).
 - `findings` — stable `GLOBAL` Finding codes.
 - `provenance` — solver statuses, a hash of every stored coefficient, the
   coordinate system and the multipliers used.
@@ -3821,7 +3832,11 @@ per-unit scaling mode; it is the relative change of the objective for a
 relative change of the row's right-hand side of order one. An objective that
 is numerically zero at the solution (magnitude at most `sqrt(eps())`, an
 optimum at zero) has no relative scale; the raw multiplier is then compared
-with `dual_tolerance`. Explicit extension annotations classify graph-invisible nonsmooth
+with `dual_tolerance`. A binding row whose magnitude is itself within
+`active_tolerance` of zero (a limit at zero on a device that carries no
+current) has no relative scale either; its right-hand side is then perturbed
+by one working unit, the floor the primal activity test uses.
+Explicit extension annotations classify graph-invisible nonsmooth
 operators, dynamic branches, and unsupported parameter locations. This function
 computes diagnostics only; JVP/VJP operations remain the responsibility of
 DiffOpt or another downstream package.
@@ -4161,8 +4176,9 @@ function __init__()
         if exc.f in (solve_opf, solve_pf, solve_feasibility_opf)
             print(io, "\n\n`$(nameof(exc.f))` is provided by the BMOPFOpfExt " *
                       "package extension, which activates when JuMP is loaded. " *
-                      "Run `import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` once for " *
-                      "the default, or pass another JuMP optimizer explicitly.")
+                      "Add JuMP and a local NLP solver once, for example " *
+                      "`import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` (or \"MadNLP\"), " *
+                      "and load both; or pass another JuMP optimizer explicitly.")
         end
     end
 end
@@ -4182,8 +4198,8 @@ With `warm_start=true` (the default), the most recent feasible primal point
 from `optimize_opf!` or `resolve_opf!` (or a still-valid solution from a plain
 `JuMP.optimize!`) replaces the variable start values, and its duals become dual
 starts wherever the optimizer supports them. It is captured right after each
-solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt,
-`warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
+solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt
+and POUNCE, which share Ipopt's option names, `warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
 `warm_start_mult_bound_push=1e-6` are set unless the caller already set those
 options. A warm start steers the solver toward the previous operating point; it
 does not certify which local solution is found. `warm_start=false` restores the
