@@ -1039,6 +1039,39 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     model = ctx.model
     register_constraint(family, cref) = BMOPFTools.register_opf_object!(ctx,
         BMOPFTools.OpfModelKey(:constraint, family, (string(inv_id), idx)), cref)
+    # Register the native active/reactive power auxiliaries uniformly, even
+    # when no apparent-power rating is declared. Consumers should not need a
+    # separate s_max precondition just to access the IBR operating point.
+    #
+    # The smooth droop rows below are written on these auxiliaries, not on the
+    # bilinear `p_expr`/`q_expr`. Inside a nonlinear row, JuMP passes a term
+    # such as `-vr·ci` to MOI's ReverseAD as a three-factor product, and the
+    # forward-over-reverse Hessian of a product with three or more factors
+    # divides by each factor. When a coil's current is tiny but not exactly
+    # zero (a unit with no available power in a flat curve region converges to
+    # currents near 1e-46), that division cancels catastrophically and puts
+    # entries near eps/|i| (about 1e30) on the Hessian diagonal, and Ipopt's
+    # step computation fails. The quadratic link rows reach Ipopt with exact
+    # second derivatives, so the nonlinear rows keep no product of variables.
+    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
+    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
+    # Seed the auxiliaries only where a droop row is written on them: there a
+    # start consistent with the bilinear expressions keeps MadNLP from stalling
+    # (madnlp_engine_tests.jl). Elsewhere they start unset, as they did before
+    # the rows moved onto them; seeding them sent the degenerate two-limit DC
+    # reference case (dc_voltage_reference_tests.jl, #522) to Ipopt's
+    # iteration limit.
+    if vv !== nothing || vw !== nothing
+        sv = v -> something(JuMP.start_value(v), 0.0)
+        JuMP.set_start_value(p_aux, JuMP.value(sv, p_expr))
+        JuMP.set_start_value(q_aux, JuMP.value(sv, q_expr))
+    end
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
+    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
+    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # P box bounds (:ibr_p_lower/:ibr_p_upper, or :ibr_p_equality when a static
     # p_min equals p_max). The available-power bound `p_max` always applies — you
     # cannot generate more active power than is available, regardless of any
@@ -1072,7 +1105,7 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus)
         # A cap: under the exact encoding, concave kinks need no pair.
         register_constraint(:ibr_p_volt_watt, @constraint(model,
-            p_expr <= curve_expr(op, U_vw, base * vw.baseline,
+            p_aux <= curve_expr(op, U_vw, base * vw.baseline,
                                  [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
                                  register=_hinge_registrar(ctx, inv_id, idx, :volt_watt))))
         softplus === :complementarity &&
@@ -1174,24 +1207,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         implied = flat && q_pin !== nothing && isapprox(q_pin, base * vv.baseline;
             atol=1e-12 * max(1.0, abs(q_pin)))
         implied || register_constraint(:ibr_q_volt_var, @constraint(model,
-            q_expr == curve_expr(op, U_vv, base * vv.baseline,
+            q_aux == curve_expr(op, U_vv, base * vv.baseline,
                                  [(base*a, x̄) for (a, x̄) in vv.triples];
                                  register=_hinge_registrar(ctx, inv_id, idx, :volt_var))))
         softplus === :complementarity && !implied &&
             _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end
 
-    # Register the native active/reactive power auxiliaries uniformly, even
-    # when no apparent-power rating is declared. Consumers should not need a
-    # separate s_max precondition just to access the IBR operating point.
-    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
-    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
-    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
-    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # PF keeps the rating for droop normalization but omits this operational
     # capability constraint. OPF/feasibility OPF continue to enforce the circle.
     if ctx.manifest.problem != :power_flow && length(smax) >= idx

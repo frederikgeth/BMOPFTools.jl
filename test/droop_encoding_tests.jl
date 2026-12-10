@@ -755,6 +755,73 @@ end
     end
 end
 
+# A unit with no available power whose terminal voltage lies in the Volt-var
+# deadband: under a spline encoding its P and Q are pinned at exactly zero and
+# Ipopt drives its current to tiny nonzero values. The droop rows were once
+# written on the bilinear power expression, and MOI's forward-over-reverse
+# Hessian of the three-factor product `-vr·ci` divides by `ci`; near ci = 1e-46
+# that put entries near 1e30 on the Hessian and Ipopt's step computation
+# failed (538-bus ENWL evening snapshots). See test/data/droop_flat_region.
+const FLAT_REGION_NET = joinpath(@__DIR__, "data", "droop_flat_region",
+                                 "zero_output_ibr.json")
+
+# Sum of the constraint Hessians (σ = 0, every multiplier 1) at `x`, from the
+# solver's own NLP oracle.
+function constraint_hessian_sum(opt, x)
+    rows = maximum(first.(JuMP.MOI.jacobian_structure(opt)))
+    hs = JuMP.MOI.hessian_lagrangian_structure(opt)
+    hv = zeros(length(hs))
+    JuMP.MOI.eval_hessian_lagrangian(opt, hv, x, 0.0, ones(rows))
+    return hv
+end
+
+@testset "Droop encodings: zero-output unit in a flat region (PSK-000013)" begin
+    for encoding in (:quadratic_spline, :cubic_spline), per_unit in (true, false)
+        captured = Ref{Any}()
+        result = solve_opf(parse_bmopf(FLAT_REGION_NET); droop_encoding=encoding,
+                           per_unit, model_hook! = ctx -> (captured[] = ctx),
+                           solver_options=SOLVER_TIGHT_HINGE)
+        @test result["termination_status"] in SOLVED_STATUSES
+        ctx = captured[]
+        model = opf_model(ctx)
+
+        # The droop rows of the dark unit hold no product of two variables.
+        for family in (:ibr_q_volt_var, :ibr_p_volt_watt)
+            key = OpfModelKey(:constraint, family, ("pv_dark", 1))
+            func = JuMP.constraint_object(opf_object(ctx, key)).func
+            products = Any[]
+            # A product of variables appears as a quadratic sub-expression or
+            # as a `*` node with two non-constant factors.
+            function walk(f)
+                if f isa JuMP.GenericQuadExpr
+                    isempty(f.terms) || push!(products, f)
+                elseif f isa JuMP.GenericNonlinearExpr
+                    f.head === :* && count(a -> !(a isa Real), f.args) >= 2 &&
+                        push!(products, f)
+                    foreach(walk, f.args)
+                end
+            end
+            walk(func)
+            @test isempty(products)
+        end
+
+        # Every row is affine or bilinear in the unit's current, so the
+        # constraint Hessian cannot depend on it. Move the current from 1e-3
+        # to 1e-40 (in model units) at the solved voltages and compare.
+        opt = JuMP.unsafe_backend(model)
+        x = zeros(JuMP.num_variables(model))
+        for v in JuMP.all_variables(model)
+            x[JuMP.optimizer_index(v).value] = JuMP.value(v)
+        end
+        current = [JuMP.optimizer_index(opf_object(ctx,
+                       opf_ibr_current_key("pv_dark", 1; component))).value
+                   for component in (:real, :imag)]
+        at(magnitude) = (y = copy(x); y[current] .= magnitude; y)
+        @test constraint_hessian_sum(opt, at(1e-40)) ≈
+              constraint_hessian_sum(opt, at(1e-3)) rtol=RTOL_IDENTITY
+    end
+end
+
 # ─────────────────────────────────────────────────────────────────────────────
 # droop_encoding = :complementarity: the exact law as complementarity pairs.
 # These checks need no complementarity solver; the closed-form solves are in
