@@ -30,6 +30,7 @@ jobs:
       - run: python3 scripts/check_llms_entrypoint.py
       - run: python3 scripts/check_docs_markdown.py
       - run: python3 scripts/generate_finding_registry.py --check
+      - run: python3 scripts/generate_config_reference.py --check
       - run: python3 scripts/generate_executable_knowledge.py --check
       - run: python3 scripts/assemble_changelog.py --check
       - run: python3 scripts/check_release_metadata.py

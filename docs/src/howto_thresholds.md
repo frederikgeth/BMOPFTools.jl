@@ -1,4 +1,4 @@
-# [Tune profiler thresholds](@id howto-thresholds)
+# [Configure thresholds](@id howto-thresholds)
 
 Several checks compare a value with a threshold: a minimum power factor, a
 feeder length that looks implausible, the impedance below which a line looks
@@ -91,49 +91,18 @@ The record is part of the JSON report and of the execution-interface response.
 
 ## Every threshold
 
-The packaged defaults are in
-[`config/default.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/config/default.toml),
-with the reasoning for each value in the comments. All of the sections below
-follow the `config` passed to `analyze`.
+The [configuration reference](@ref config-reference) lists every key with its
+default, kind, unit, what it controls and the Findings it decides, and shows the
+complete packaged `config/default.toml` of this version, with the reasoning for
+each value in its comments. It is generated from that file, so it cannot drift
+from it. The same information is published as a JSON Schema that editors use to
+complete and check a configuration file.
 
-### `[report]`
+## Thresholds worth adapting
 
-| Key | Default | Effect |
-|---|---|---|
-| `rollup_threshold` | 25 | A code raised on more components is rolled up into one Finding ([Report consolidation](analysis.md#Report-consolidation)); `0` disables roll-up |
-
-### `[domain_rules]`
-
-| Key | Default | Finding |
-|---|---|---|
-| `pf_min` | 0.70 | `W.DOM.LOAD_PF_LOW` below this load power factor |
-| `cost_max_per_kwh` | 10.0 | `W.DOM.GEN_COST_HIGH` above this generator cost |
-| `r_series_min` | 1e-9 Ω/m | `W.DOM.LC_ZERO_R` when a linecode resistance diagonal is below this |
-| `xfmr_ratio_max` | 1000 | `W.DOM.XFMR_RATIO_OOB` beyond this transformer step ratio |
-| `xfmr_z_min_ohm` | 1e-6 Ω | at or below this a winding is exactly ideal (`I.DOM.XFMR_IDEAL`) |
-| `xfmr_z_min_pu` | 1e-3 | tiny non-zero leakage, likely a placeholder (`W.DOM.XFMR_LOW_IMPEDANCE`) |
-| `z_line_min_ohm` | 1e-4 Ω | `W.DOM.LINE_LOW_IMPEDANCE` below this total series impedance |
-| `z_spread_info`, `z_spread_warn` | 1e3, 1e5 | `I.` / `W.DOM.LINE_IMPEDANCE_SPREAD` for adjacent-line impedance ratios |
-| `source_v_margin_frac` | 0.05 | `W.DOM.SOURCE_V_NEAR_BOUND` when a source voltage is this close to a bus bound |
-| `terminal_usage_witness_limit` | 20 | Example rows kept in `terminal_conventions.usage_witnesses` (no Finding) |
-| `terminal_usage_ledger` | `false` | Include the full per-reference `terminal_conventions.usage` ledger in the results (no Finding); it has one row per authored terminal reference and can be hundreds of MB on a large feeder |
-
-### `[operational.feeder_length.<band>]`
-
-One table per voltage band (`LV` below 1 kV, `MV` 1–35 kV, `HV` 35–100 kV,
-`EHV` above). The band is chosen from the per-conductor (phase-to-neutral)
-nominal voltage, not the line-to-line rating: a 400 V feeder (230 V per
-conductor) is `LV`, 11 kV and 33 kV feeders (6.35 kV and 19.1 kV) are `MV`, and
-a 66 kV line (38.1 kV) is `HV`.
-
-| Key | Defaults (LV / MV / HV / EHV) | Finding |
-|---|---|---|
-| `reach_short_m` | 30 / 200 / 0 / 0 | `I.OPS.FEEDER_SHORT` when a zone's reach (the farthest bus's declared line length to its nearest supply boundary) is below this; `0` disables |
-| `reach_long_m` | 1000 / 20000 / 100000 / 300000 | `I.OPS.FEEDER_LONG` above this; `0` disables |
-
-These are the thresholds most worth adapting to a region. A North American
-rural 12.47 kV feeder, or an Australian SWER line, runs well beyond 20 km, and
-a service drop is legitimately shorter than 30 m:
+The feeder-length bands are the thresholds most worth adapting to a region. A
+North American rural 12.47 kV feeder, or an Australian SWER line, runs well
+beyond 20 km, and a service drop is legitimately shorter than 30 m:
 
 ```toml
 [operational.feeder_length.MV]
@@ -157,57 +126,16 @@ reach_long_m = 500.0
 The [feeder-length reference](analysis_results.md#Feeder-length-and-supply-boundaries)
 explains how reach is measured.
 
-### `[provenance.dss_defaults]`
-
-Values that OpenDSS substitutes when a field is missing. A match means the
-value probably came from the tool, not from data.
-
-| Key | Default | Finding |
-|---|---|---|
-| `normamps` | 400 A | `I.PROV.DSS_DEFAULT_AMPS` |
-| `xhl_pu`, `rw_pu` | 0.07, 0.004 | `I.PROV.DSS_DEFAULT_XFMR` |
-| `pf` | 0.88 | `I.PROV.DSS_DEFAULT_PF` |
-| `basekv_v`, `kv_v` | 115 kV, 12.47 kV | `I.PROV.DSS_DEFAULT_KV` |
-
 `I.PROV.DSS_DEFAULT_KV` is reported only when the case records an OpenDSS
-import or another fingerprint in this table matched, because 115 kV and
+import or another OpenDSS-default fingerprint matched, because 115 kV and
 12.47 kV are also real North American system voltages. It is still expected on
-a genuine 12.47 kV feeder imported from OpenDSS. Set `kv_v` to a value your
-network does not use to silence it there.
-
-### `[provenance.switch_like]`
-
-| Key | Default | Finding |
-|---|---|---|
-| `z_per_m` | 1e-6 Ω/m | `I.PROV.LINE_SWITCH_LIKE` when every linecode diagonal is below this |
-| `z_total` | 1e-4 Ω | `I.PROV.LINE_SWITCH_LIKE` when impedance × length is below this |
-
-### `[spatial]`
-
-| Key | Default | Effect |
-|---|---|---|
-| `enabled` | true | `false` skips the whole spatial pass |
-| `proximity_enabled`, `discrepancy_enabled`, `review_enabled` | true | `false` turns off the proximity inventory, the discrepancy checks, or the capture of review candidates |
-| `proximity_radius_m` | 1.0 | buses within this distance are proximity neighbors |
-| `long_span_threshold_m` | 10000 | review candidate `S.LONG_BRANCH_SPAN` above this |
-| `route_endpoint_tolerance_m` | 5.0 | tolerance for `S.ROUTE_ENDPOINT_DISAGREEMENT`, the alternative-bus search radius, and the floor of the series-detour rule |
-| `max_candidate_pairs`, `max_topology_pairs` | 1e6, 1e5 | search budgets; exceeding one makes that check indeterminate |
-| `max_series_hops` | 8 | longest line-only series path (in edges, 2–64) compared with a direct line |
-| `witness_limit`, `max_review_candidates` | 20, 5000 | how much evidence is kept |
+a genuine 12.47 kV feeder imported from OpenDSS. Set
+`provenance.dss_defaults.kv_v` to a value your network does not use to silence
+it there.
 
 The length tolerances of the `W.GEO.*` Findings (`max(5 m, 10 %)` for a line
 shorter than its chord, `max(5 × chord, chord + 100 m)` for one far longer) are
 fixed. See the [spatial thresholds](@ref spatial-thresholds).
-
-### Not used by `analyze`
-
-`[thermal]` and `[augment.*]` configure [`augment_case`](@ref) and the IBR
-presets.
-
-Older default files also carried `[provenance.grounding]` (`earth_solid_ohm`,
-`earth_isolated_ohm`) and `provenance.dss_defaults.emergamps`. No report reads
-them; [`load_config`](@ref) drops them with a warning so that a full copy of an
-older file still loads.
 
 ## Thresholds that are fixed in the code
 

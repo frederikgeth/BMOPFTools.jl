@@ -263,6 +263,10 @@ float such as `25.0` where it is an integer; each is stored in the default's
 kind. Keys that earlier releases
 read and this one ignores are dropped with a warning.
 
+Every key, its default, kind, unit and the Findings it decides are listed in
+the [configuration reference](@ref config-reference); the same information is
+in `schemas/config.schema.json`.
+
 The returned dict is sectioned exactly like `config/default.toml`
 (`["domain_rules"]`, `["thermal"]`, `["provenance"]["dss_defaults"]`, …) and is
 suitable to pass to any entry point's `config=` keyword:
@@ -386,6 +390,29 @@ function _config_record(cfg::AbstractDict)
 end
 
 const _CONFIG_DEFAULTS_SHA256 = _config_sha256(_PACKAGED_DEFAULTS)
+
+"""
+    _config_section(cfg, path...) -> Dict{String,Any}
+
+The table at `path` of `cfg`, merged over the same table of the packaged
+defaults. A pass reads its thresholds through this, so a partial dict (a
+`thresholds=` argument naming only the keys a caller changes, or a config that
+predates a section) still finds every key, and each default is written once,
+in `config/default.toml`. The result is a fresh copy: changing it, at any
+depth, leaves the packaged defaults and `cfg` untouched.
+"""
+function _config_section(cfg::AbstractDict, path::AbstractString...)
+    base = _PACKAGED_DEFAULTS
+    for p in path
+        base = base[p]
+    end
+    given = cfg
+    for p in path
+        given = given isa AbstractDict ? get(given, p, nothing) : nothing
+    end
+    # `_deep_merge` shares the tables it does not override, so copy first.
+    deepcopy(given isa AbstractDict ? _deep_merge(base, given) : base)
+end
 
 # Convenience section accessors — used as default keyword values so each pass
 # stays decoupled from the file layout.

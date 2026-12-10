@@ -53,7 +53,7 @@ where to read. Run `explain_finding("CODE")` for the catalog entry of any code.
 | anything else | | the [finding-code reference](findings.md) |
 
 To change when a Finding is raised, see
-[Tune profiler thresholds](howto_thresholds.md). To keep one on record as
+[Configure thresholds](howto_thresholds.md). To keep one on record as
 accepted, see [Accept and track findings](howto_accept_findings.md).
 
 ## Which pages run when the documentation is built

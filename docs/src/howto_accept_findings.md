@@ -177,6 +177,6 @@ print(read("case-decisions.tsv", String))
 - Spatial review candidates have a built-in decision record with evidence
   fingerprints: see the [spatial cleanup tutorial](tutorial_spatial_cleanup.md).
 - To change when a finding fires at all, see
-  [Tune profiler thresholds](howto_thresholds.md).
+  [Configure thresholds](howto_thresholds.md).
 - For deciding *what* to accept, see the
   [findings triage tutorial](tutorial_triage.md).

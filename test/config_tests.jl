@@ -135,6 +135,14 @@ end
     end
 end
 
+@testset "Config — section accessor" begin
+    # A section is a copy at every depth: editing it leaves the defaults alone.
+    before = deepcopy(BMOPFTools._PACKAGED_DEFAULTS)
+    sec = BMOPFTools._config_section(Dict{String,Any}(), "operational")
+    sec["feeder_length"]["LV"]["reach_long_m"] = 1.0
+    @test BMOPFTools._PACKAGED_DEFAULTS == before
+end
+
 @testset "Config — recorded in the report" begin
     net = parse_bmopf(_CONFIG_TEST_NET)
 

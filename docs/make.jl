@@ -138,7 +138,7 @@ makedocs(
                     "Case study: findings triage at scale" => "tutorial_triage.md",
                 ],
                 "How-to" => [
-                    "Tune profiler thresholds" => "howto_thresholds.md",
+                    "Configure thresholds (TOML)" => "howto_thresholds.md",
                     "Accept and track findings" => "howto_accept_findings.md",
                     "Visualizing a case with Tellegen" => "visualization.md",
                 ],
@@ -149,6 +149,7 @@ makedocs(
                     "Spatial diagnostics & cleanup review" => "spatial_diagnostics.md",
                 ],
                 "Reference" => [
+                    "Configuration reference" => "config_reference.md",
                     "Analysis result keys" => "analysis_results.md",
                     "Spatial analysis settings & result keys" => "spatial_reference.md",
                 ],
