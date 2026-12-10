@@ -401,8 +401,13 @@ The optional engine test (`test/pounce_engine_tests.jl`, run alone through
 `test/pounce/`) checks closed-form voltages, the voltage-collapse limit of a
 per-unit power flow, the analytic marginal price from the KCL duals,
 parameter updates, and that each option the engine sets changes what POUNCE
-does. It is a focused compatibility check, not a claim that every device or
-control curve has been verified with POUNCE.
+does. `test/pounce_droop_smooth_tests.jl` solves the Volt-var and Volt-watt
+closed forms with each smooth droop encoding (`:softplus` emitted as a
+registered operator and as built-in expressions, `:quadratic_spline` both
+ways) and with `:convex_hull`. `droop_encoding = :swish` does not build on
+POUNCE: it emits the `logistic` operator, which MOI's nonlinear parser does not
+support (the same holds for Ipopt). These are focused compatibility checks,
+not a claim that every device or control curve has been verified with POUNCE.
 
 POUNCE and Ipopt can be loaded in the same Julia session. Comparing them is a
 comparison of two implementations *and* of two linear solvers (FERAL against

@@ -436,6 +436,7 @@
     "test/pf_ibr_droop_tests.jl",
     "test/pf_nameplate_contract_tests.jl",
     "test/pounce_droop_complementarity_tests.jl",
+    "test/pounce_droop_smooth_tests.jl",
     "test/powerflow_comparison_tests.jl",
     "test/powerio_findings_tests.jl",
     "test/powerio_numerical_tests.jl",

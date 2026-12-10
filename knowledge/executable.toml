@@ -1118,6 +1118,7 @@ source_paths = [
   "test/pf_nameplate_contract_tests.jl",
   "test/pf_ibr_droop_tests.jl",
   "test/droop_encoding_tests.jl",
+  "test/pounce_droop_smooth_tests.jl",
   "test/pounce_droop_complementarity_tests.jl",
   "test/ccopt_engine_tests.jl",
   "test/droop_complementarity_fixtures.jl",
