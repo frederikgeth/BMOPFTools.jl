@@ -461,9 +461,14 @@ Control mode (`dc_control`):
 - `"droop"`: saturated V–P droop — `p_ac == f(v_port)` where `f` is the smooth
   piecewise-linear curve from `_droop_breakpoints` (Volt-watt/Volt-var machinery),
   rising with DC voltage and clamped at the converter power limits ±Σ s_max.
+
+`p_ac_aux` is the same power written without products of variables (the sum
+of the IBR's per-phase power auxiliaries). The smooth droop row uses it: see
+the comment there.
 """
 function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                                   p_min, p_max;
+                                  p_ac_aux=p_ac_expr,
                                   relu_eps::Float64=2e-3,
                                   relu_ops::Dict{Float64,Any}=Dict{Float64,Any}(),
                                   softplus::Symbol=:user_defined,
@@ -548,8 +553,15 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
         _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
+        # Write the nonlinear row on the power auxiliaries, not on the
+        # bilinear Σ v·i. Inside a nonlinear row a term such as `-vr·ci`
+        # reaches MOI's ReverseAD as a three-factor product, whose
+        # forward-over-reverse Hessian divides by each factor. A converter
+        # pinned at zero power in a flat droop region drives its AC current to
+        # tiny nonzero values, and the Hessian entries then grow like eps/|i|
+        # (see `_apply_ibr_phase!`, which does the same for the IBR curves).
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples)))
+            @constraint(model, p_ac_aux == curve_expr(op, Ũ, base, triples)))
     end
 end
 
