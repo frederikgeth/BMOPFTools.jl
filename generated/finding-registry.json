@@ -3096,7 +3096,7 @@
       "namespace": "DER",
       "catalogue_section": "DER",
       "section_title": "distributed-energy-resource augmentation",
-      "meaning": "Added DER active-power capacity exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3126,7 +3126,7 @@
       "namespace": "IBR",
       "catalogue_section": "IBR",
       "section_title": "inverter-based-resource augmentation",
-      "meaning": "Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied.",
+      "meaning": "Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -581,7 +581,7 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 |---|---|---|
 | `W.DER.NO_CANDIDATES` | W | The selected DER placement strategy produced no placements because no candidate load buses passed its filters. |
 | `I.DER.PLACED` | I | DER augmentation placed one or more generators; the Finding records the strategy, count, total active-power capacity, and generation/load ratio. |
-| `W.DER.OVERSUPPLY` | W | Added DER active-power capacity exceeds 150% of total load, so the resulting OPF may be trivially over-supplied. |
+| `W.DER.OVERSUPPLY` | W | Added DER active-power capacity exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied. |
 
 ## IBR — inverter-based-resource augmentation
 
@@ -589,7 +589,7 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 |---|---|---|
 | `W.IBR.NO_CANDIDATES` | W | The selected IBR placement strategy produced no placements because no candidate load buses passed its filters. |
 | `I.IBR.PLACED` | I | IBR augmentation placed one or more devices; the Finding records the strategy, count, total apparent-power rating, and rating/load ratio. |
-| `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds 150% of total load, so the resulting OPF may be trivially over-supplied. |
+| `W.IBR.OVERSUPPLY` | W | Added IBR apparent-power rating exceeds `augment.placement.oversupply_ratio` (default 1.5, i.e. 150%) times the total load active power, so the resulting OPF may be trivially over-supplied. |
 
 ## SCENARIO — scenario edits
 

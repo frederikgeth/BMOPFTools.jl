@@ -575,6 +575,17 @@
             }
           }
         },
+        "placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "oversupply_ratio": {
+              "type": "number",
+              "default": 1.5,
+              "description": "Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing."
+            }
+          }
+        },
         "smart_ibr": {
           "type": "object",
           "additionalProperties": false,

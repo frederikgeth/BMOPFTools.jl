@@ -117,7 +117,8 @@ end
 # ── Public entry point ───────────────────────────────────────────────────────
 
 """
-    add_generators(net; recipe=default_generator_recipe(), analysis=nothing)
+    add_generators(net; recipe=default_generator_recipe(), analysis=nothing,
+                   config=_DEFAULT_CONFIG)
         -> (net′::Dict{String,Any}, manifest::TransformationManifest)
 
 Place dispatchable DERs into `net` using an explainable, semantics-driven
@@ -134,6 +135,11 @@ this `net`, its `results`, or a dict carrying `"voltage_levels"` and/or
 holding neither is an `ArgumentError`. If `nothing`, both are computed
 internally.
 
+`config` is a threshold configuration (see [`load_config`](@ref)). Its
+`augment.placement.oversupply_ratio` (default 1.5) sets when the manifest
+carries `W.DER.OVERSUPPLY`: the placed Σ `p_max` exceeds that multiple of the
+total load active power. It changes the warning only, not the sizing.
+
 # Example
 ```julia
 net1, _    = fix_case(net)
@@ -144,8 +150,11 @@ result     = solve_opf(net3)
 """
 function add_generators(net::Dict{String,Any};
                         recipe::GeneratorRecipe = default_generator_recipe(),
-                        analysis = nothing)::Tuple{Dict{String,Any}, TransformationManifest}
+                        analysis = nothing,
+                        config::AbstractDict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
+    _check_config(config)
+    oversupply_ratio = Float64(_placement_cfg(config)["oversupply_ratio"])
     analysis = _normalize_analysis(analysis, ("voltage_levels", "connectivity"),
                                    "add_generators")
     net′    = deepcopy(net)
@@ -157,7 +166,8 @@ function add_generators(net::Dict{String,Any};
 
     der_findings = Finding[]
     if recipe.apply_placement
-        _apply_der_placement!(net′, entries, der_findings, recipe, analysis)
+        _apply_der_placement!(net′, entries, der_findings, recipe, analysis;
+                              oversupply_ratio)
     end
 
     benchmark_readiness_check(net′, fa)
@@ -173,7 +183,9 @@ function _apply_der_placement!(net′::Dict{String,Any},
                                entries::Vector{TransformEntry},
                                der_findings::Vector{Finding},
                                recipe::GeneratorRecipe,
-                               analysis)
+                               analysis;
+                               oversupply_ratio::Float64 =
+                                   Float64(_placement_cfg()["oversupply_ratio"]))
     vl   = _resolve_voltage_levels(net′, analysis)
     conn = _resolve_connectivity(net′, analysis)
     bus_v = get(vl, "bus_voltage_map", Dict{String,Float64}())
@@ -265,7 +277,7 @@ function _apply_der_placement!(net′::Dict{String,Any},
         total_p  += sum(p_max)
     end
 
-    _emit_der_findings!(der_findings, net′, recipe, n_placed, total_p)
+    _emit_der_findings!(der_findings, net′, recipe, n_placed, total_p; oversupply_ratio)
     return n_placed
 end
 
@@ -361,7 +373,8 @@ end
 
 # ── Findings ─────────────────────────────────────────────────────────────────
 
-function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_placed, total_p)
+function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_placed, total_p;
+                             oversupply_ratio::Float64)
     if n_placed == 0
         push!(der_findings, Finding(WARNING, "W.DER.NO_CANDIDATES", :augmentation,
             :network, nothing,
@@ -378,12 +391,14 @@ function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_pl
         Dict{String,Any}("n_placed" => n_placed, "total_p_max_w" => total_p,
                          "generation_load_ratio" => ratio,
                          "strategy" => string(recipe.strategy))))
-    if ratio > 1.5
+    if ratio > oversupply_ratio
         push!(der_findings, Finding(WARNING, "W.DER.OVERSUPPLY", :augmentation,
             :generator, nothing,
-            "Generation/load ratio $(round(ratio*100, digits=1))% exceeds 150% — " *
+            "Generation/load ratio $(round(ratio*100, digits=1))% exceeds " *
+            "$(round(oversupply_ratio*100, digits=1))% (augment.placement.oversupply_ratio) — " *
             "the OPF may be trivially over-supplied; consider lowering der_p_fraction.",
-            Dict{String,Any}("generation_load_ratio" => ratio)))
+            Dict{String,Any}("generation_load_ratio" => ratio,
+                             "threshold" => oversupply_ratio)))
     end
 end
 

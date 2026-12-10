@@ -74,7 +74,8 @@ match means the value probably came from the tool, not from data.
 [section.augment]
 title = "Augmentation"
 intro = """
-Opt-in passes of `augment_case`. Voltage levels are phase-to-neutral volts.
+Opt-in passes of `augment_case`, and the advisory thresholds of the DER and
+IBR placement functions. Voltage levels are phase-to-neutral volts.
 The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 `Aus_A` has been reviewed for a study."""
 
@@ -410,6 +411,12 @@ findings = ["I.PROV.LINE_SWITCH_LIKE"]
 used_by = ["analyze", "provenance_analysis"]
 
 # ── [augment.*] ─────────────────────────────────────────────────────────────
+["augment.placement.oversupply_ratio"]
+effect = "Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing."
+unit = ""
+findings = ["W.DER.OVERSUPPLY", "W.IBR.OVERSUPPLY"]
+used_by = ["add_generators", "add_ibrs"]
+
 ["augment.voltage_snap.enabled"]
 effect = "`true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped."
 unit = ""

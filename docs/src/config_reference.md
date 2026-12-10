@@ -148,7 +148,8 @@ match means the value probably came from the tool, not from data.
 
 ## `[augment]`: Augmentation
 
-Opt-in passes of `augment_case`. Voltage levels are phase-to-neutral volts.
+Opt-in passes of `augment_case`, and the advisory thresholds of the DER and
+IBR placement functions. Voltage levels are phase-to-neutral volts.
 The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 `Aus_A` has been reviewed for a study.
 
@@ -158,6 +159,7 @@ The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
 | `augment.voltage_snap.preset` | `"IEC_50Hz"` | string | — | Standard levels to snap to: `"IEC_50Hz"`, `"ANSI_60Hz"` or `"none"` (only `levels`). | — | `augment_case` |
 | `augment.voltage_snap.tolerance` | `0.1` | float | — | Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged. | — | `augment_case` |
 | `augment.voltage_snap.levels` | `[]` | array | V | Extra phase-to-neutral levels merged with the preset. | — | `augment_case` |
+| `augment.placement.oversupply_ratio` | `1.5` | float | — | Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing. | `W.DER.OVERSUPPLY`, `W.IBR.OVERSUPPLY` | `add_generators`, `add_ibrs` |
 | `augment.smart_ibr.enabled` | `false` | bool | — | `true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten. | — | `augment_case` |
 | `augment.smart_ibr.region` | `"Aus_A"` | string | — | Preset to use: a key of `augment.smart_ibr.regions`. | — | `augment_case` |
 | `augment.smart_ibr.regions` | `Aus_A`, `Aus_B`, `Aus_C`, `NZ` | table | — | Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`. | — | `augment_case` |
@@ -218,6 +220,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
+| `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
 | `W.DIV.LOAD_SYMMETRIC` | `diversity.min_components` |
 | `W.DOM.GEN_COST_HIGH` | `domain_rules.cost_max_per_kwh` |
 | `W.DOM.GEOM_CLEARANCE` | `domain_rules.wire_geometry.clearance_min_m`, `domain_rules.wire_geometry.clearance_max_m` |
@@ -238,6 +241,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.GEO.LINE_LONGER_THAN_CHORD` | `spatial.chord_excess_factor`, `spatial.chord_excess_margin_m` |
 | `W.GEO.LINE_SHORTER_THAN_CHORD` | `spatial.length_tolerance_floor_m`, `spatial.length_tolerance_fraction` |
 | `W.GEO.ROUTE_ENDPOINT_GAP` | `spatial.route_gap_floor_m`, `spatial.route_gap_chord_fraction` |
+| `W.IBR.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
@@ -517,6 +521,19 @@ enabled = false         # opt-in
 preset = "IEC_50Hz"     # "IEC_50Hz" | "ANSI_60Hz" | "none" (use only `levels`)
 tolerance = 0.10        # snap only if |v / std − 1| ≤ tolerance
 levels = []             # extra phase-to-neutral volts, merged with the preset
+
+# ---------------------------------------------------------------------------
+# Augmentation: DER and IBR placement advisories
+# (augmentation/der_placement.jl, augmentation/ibr_placement.jl)
+#
+# add_generators and add_ibrs warn when the capacity they placed is large
+# compared with the total load: W.DER.OVERSUPPLY when Σ p_max / Σ load P, and
+# W.IBR.OVERSUPPLY when Σ s_max / Σ load P, exceeds `oversupply_ratio`. Such an
+# OPF may be trivially over-supplied. Warning threshold only; the sizing itself
+# is set by the placement recipe.
+# ---------------------------------------------------------------------------
+[augment.placement]
+oversupply_ratio = 1.5   # generation (or IBR rating) / load, dimensionless
 
 # ---------------------------------------------------------------------------
 # Augmentation: smart-IBR (Volt-var / Volt-watt) default characteristics
