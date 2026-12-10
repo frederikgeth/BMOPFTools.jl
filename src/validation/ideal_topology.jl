@@ -337,7 +337,7 @@ two-terminal ports of `V` converters. `status` is
   with a fixed difference, can fix it (790 ≤ V_p ≤ 800, 0 ≤ V_m ≤ 10 and
   V_p − V_m = 800 force V_p = 800 and V_m = 0), which only an interval
   computation would decide. So does a `dc_branch.p_max`, stamped on the first
-  conductor's from-end voltage to earth (issue #522). `depends_on` names them;
+  conductor's from-end voltage to earth. `depends_on` names them;
 - `:floating`: neither. Every equation of the group contains only differences
   of its own voltages, so adding a constant to all of them changes nothing.
 

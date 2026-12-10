@@ -549,8 +549,8 @@ Mirroring HVDC/MVDC practice (master–slave and droop):
   ``P = P^\text{ref} + (v_\text{dc} - v_\text{dc}^\text{set})/k_\text{droop}``
   inside an optional `±dc_deadband`,
   and **clamps to the converter's power limits** outside the droop band (a
-  piecewise-linear P–V curve, implemented with the smooth-ReLU machinery so it is
-  Ipopt-friendly). Higher `dc_droop` = softer droop; `dc_droop → 0` is the stiff
+  piecewise-linear P–V curve, implemented with the smooth-ReLU machinery so a
+  gradient-based solver can take it). Higher `dc_droop` = softer droop; `dc_droop → 0` is the stiff
   (constant-V) limit.
 
 A connected DC island with no `"V"` or `"droop"` converter has nothing that

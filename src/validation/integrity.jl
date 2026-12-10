@@ -35,9 +35,12 @@ Structural integrity checks:
   degeneracy (any split between them is optimal).
 """
 function integrity_check(net::Dict{String,Any},
-                          findings::Vector{Finding})::Dict{String,Any}
+                          findings::Vector{Finding};
+                          config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
     # A direct call builds whole-network indices once, as inside `analyze`.
-    _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings))
+    _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config))
+    icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
+        counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
     buses = get(net, "bus", Dict())
     busset = Set(keys(buses))
@@ -719,17 +722,18 @@ function integrity_check(net::Dict{String,Any},
     result["n_unused_bus_terminals"] = n_unused_bus_terminals
 
     # --- low-impedance lines + spread ---
-    if length(z_tot) >= 3
+    if length(z_tot) >= icfg["low_impedance_min_lines"]
         vals = collect(values(z_tot))
         med = median(vals)
         zmin, zmax = extrema(vals)
         result["impedance_spread"] = zmin > 0 ? zmax / zmin : Inf
-        low = sort([id for (id, z) in z_tot if z < 1e-3 * med])
+        rel = icfg["low_impedance_rel_median"]
+        low = sort([id for (id, z) in z_tot if z < rel * med])
         if !isempty(low)
             push!(findings, Finding(WARNING, "W.INT.LOW_IMPEDANCE_LINE",
                 :integrity, :line, nothing,
                 "$(length(low)) line(s) have total series impedance below " *
-                "10⁻³× the network median — they degrade NLP conditioning; " *
+                "$(rel)× the network median — they degrade NLP conditioning; " *
                 "model them as lossless switches: $(join(low, ", ")).",
                 Dict{String,Any}("lines" => low)))
         end

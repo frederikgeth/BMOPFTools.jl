@@ -8,9 +8,10 @@ engine code reuses.
 BMOPFTools ships one reference optimizer: a nonconvex four-wire rectangular
 current–voltage optimal power flow engine (see its
 [formulation principles](../opf.md#Formulation-principles)), in a package
-extension that activates when JuMP is loaded. Ipopt is the default optimizer
-when it is installed; other JuMP-compatible solvers can be passed explicitly
-for the formulations they support. The engine is not a general OPF framework.
+extension that activates when JuMP is loaded. Without an explicit optimizer
+it takes the first loaded of Ipopt, MadNLP and POUNCE
+(`_DEFAULT_OPTIMIZER_PACKAGES`); other JuMP-compatible solvers can be passed
+explicitly for the formulations they support. The engine is not a general OPF framework.
 As the [positioning page](../positioning.md) puts it, the product is the model
 and the tooling around it, not the solver. The
 [bounds & feasibility](../bounds/index.md) series is formulation-agnostic
@@ -390,8 +391,7 @@ Two known cases are not reduced, for different reasons.
 The first case has no reduction that preserves the model everywhere; the
 second has one that is deliberately not taken.
 
-A systematic diagnostic for dependent rows is tracked in
-[issue 493](https://github.com/frederikgeth/BMOPFTools.jl/issues/493).
+The package has no systematic diagnostic for dependent rows.
 
 ### Smoothing, substitutions, and performance expectations
 
@@ -546,9 +546,9 @@ be scaled by the matching `opf_bases(ctx)` base.
     profiling. To keep that option open:
 
     - Keep the engine behind the existing extension boundary: it lives in
-      `ext/BMOPFOpfExt/`, with JuMP as the activation dependency and Ipopt as
-      the optional default-solver dependency (see the `[weakdeps]` /
-      `[extensions]` blocks in `Project.toml`).
+      `ext/BMOPFOpfExt/`, with JuMP as the activation dependency and no
+      solver dependency (see the `[weakdeps]` / `[extensions]` blocks in
+      `Project.toml`; Ipopt is listed there only for its `[compat]` bound).
     - Do not couple core analysis to the engine. Parsing, validation,
       analysis, reporting, conversion, and augmentation must all work without
       JuMP loaded. Anything that needs the solver belongs in the extension,

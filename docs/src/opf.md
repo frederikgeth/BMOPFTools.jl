@@ -1267,19 +1267,23 @@ ReLU is replaced by the smooth softplus surrogate
 $\operatorname{ReLU}^{\varepsilon}(x) = \varepsilon\,\log(1+e^{x/\varepsilon})$,
 evaluated with the numerically stable `log1pexp`/`logistic` from
 [StatsFuns.jl](https://github.com/JuliaStats/StatsFuns.jl) and registered as a
-JuMP nonlinear operator (analytic derivatives) so Ipopt differentiates it
-exactly. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
+JuMP nonlinear operator (analytic derivatives) so the NLP solver gets exact
+derivatives. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
 the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
 [Droop curve encodings](relu_softplus_encoding.md) tech note derives the
 closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically
 stable `log1pexp`/`logistic` evaluation in full. The `droop_encoding` keyword
-selects the surrogate: `:softplus` (default), `:quadratic_spline`, or `:swish`;
+selects the surrogate: `:softplus` (default), `:quadratic_spline`,
+`:cubic_spline`, or `:swish`;
 `:convex_hull` instead relaxes each law to the convex hull of its curve over the
 bus's voltage window (linear rows, a lower bound on the exact laws; OPF only).
 The quadratic spline is identical to the kinked curve outside a band of
 half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
 error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
-same accuracy under either. The `softplus` keyword selects the implementation:
+same accuracy under either. The cubic spline keeps that peak error, is exact
+outside $\pm 6\varepsilon\ln 2$, and is twice continuously differentiable,
+where the quadratic spline is once. The `softplus` keyword selects the
+implementation:
 `:user_defined` (default, the registered operator above) or `:builtin` (the
 same function written with JuMP's built-in nonlinear primitives, for
 differentiation wrappers that cannot see a registered operator). For a backend
@@ -1573,7 +1577,7 @@ longer holds: the floor can remove valid operating points.
 
 **Start and voltage branch.** Past the nose of a collapse case the problem with
 no lower voltage bound has no preferred voltage branch, and the solver may not
-converge (issue #562): on a two-bus feeder loaded 4 % past its nose it ran to
+converge: on a two-bus feeder loaded 4 % past its nose it ran to
 the iteration limit from the default start. The default start of
 `solve_feasibility_opf` and `solve_pf` is the voltage-level- and topology-aware
 phasor start described under
@@ -1582,7 +1586,7 @@ high-voltage branch but does not guarantee it. Verify the returned point against
 the original equations ([`profile_solution`](@ref), and for the feasibility OPF
 [`diagnose_infeasibility`](@ref)) rather than assuming which branch it is on.
 Continuation (tracing the solution from a light load) would select the branch
-more reliably and is a possible follow-up.
+more reliably; it is not implemented.
 
 **Optional study floor (`v_floor_pu`, off by default).** A caller can add, on a
 bus $b$ that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min`,

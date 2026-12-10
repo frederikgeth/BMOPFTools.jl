@@ -1,0 +1,170 @@
+{
+ "meta": {
+  "title": "Zero-output DC converter in a flat droop region",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "generator": {
+   "tool": "hand-written; see README.md"
+  }
+ },
+ "bus": {
+  "f1": {
+   "terminal_names": [
+    "a",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ],
+   "v_min": [
+    210.0
+   ],
+   "v_max": [
+    250.0
+   ]
+  },
+  "f2": {
+   "terminal_names": [
+    "a",
+    "b",
+    "n"
+   ],
+   "perfectly_grounded_terminals": [
+    "n"
+   ],
+   "vpp_min": [
+    360.0
+   ],
+   "vpp_max": [
+    440.0
+   ]
+  }
+ },
+ "voltage_source": {
+  "s1": {
+   "bus": "f1",
+   "terminal_map": [
+    "a",
+    "n"
+   ],
+   "v_magnitude": [
+    230.0,
+    0.0
+   ],
+   "v_angle": [
+    0.0,
+    0.0
+   ],
+   "cost": [
+    1.0
+   ]
+  },
+  "s2": {
+   "bus": "f2",
+   "terminal_map": [
+    "a",
+    "b",
+    "n"
+   ],
+   "v_magnitude": [
+    230.0,
+    230.0,
+    0.0
+   ],
+   "v_angle": [
+    0.0,
+    -2.0943951023931953,
+    0.0
+   ],
+   "cost": [
+    1.0,
+    1.0
+   ]
+  }
+ },
+ "ibr": {
+  "vM": {
+   "bus": "f1",
+   "terminal_map": [
+    "a",
+    "n"
+   ],
+   "topology": "SINGLE_PHASE",
+   "prime_mover": "GENERIC",
+   "s_max": [
+    20000.0
+   ],
+   "dc_bus": "dcA",
+   "dc_terminal_map": [
+    "p",
+    "m"
+   ],
+   "dc_control": "V",
+   "dc_v_set": 800.0
+  },
+  "vD": {
+   "bus": "f2",
+   "terminal_map": [
+    "a",
+    "b"
+   ],
+   "topology": "SINGLE_PHASE",
+   "prime_mover": "GENERIC",
+   "s_max": [
+    8000.0
+   ],
+   "q_min": [
+    0.0
+   ],
+   "q_max": [
+    0.0
+   ],
+   "dc_bus": "dcA",
+   "dc_terminal_map": [
+    "p",
+    "m"
+   ],
+   "dc_control": "droop",
+   "dc_v_set": 800.0,
+   "dc_droop": 0.001,
+   "dc_p_ref": 0.0,
+   "dc_deadband": 20.0
+  }
+ },
+ "dc_bus": {
+  "dcA": {
+   "terminal_names": [
+    "p",
+    "m"
+   ],
+   "pole": {
+    "p": "POSITIVE",
+    "m": "METALLIC_RETURN"
+   },
+   "v_dc_min": [
+    600.0,
+    0.0
+   ],
+   "v_dc_max": [
+    1000.0,
+    0.0
+   ]
+  }
+ },
+ "dc_grounding": {
+  "g": {
+   "dc_bus": "dcA",
+   "terminal": "m",
+   "r": 0.0
+  }
+ },
+ "dc_load": {
+  "load": {
+   "dc_bus": "dcA",
+   "terminal_map": [
+    "p",
+    "m"
+   ],
+   "p": 2000.0
+  }
+ }
+}

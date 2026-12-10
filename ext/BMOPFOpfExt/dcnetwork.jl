@@ -395,8 +395,12 @@ function _droop_breakpoints(v_set, k, p_ref, deadband, P_lo, P_hi)
     db = max(deadband, 0.0)
     U_lo = (v_set - db) - k * (pr - P_lo)    # P_ac reaches P_lo here
     U_hi = (v_set + db) + k * (P_hi - pr)    # P_ac reaches P_hi here
-    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, v_set, U_hi]
-    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, pr, P_hi]
+    # Without a deadband the line through (v_set, pr) is straight from U_lo to
+    # U_hi (slope 1/k on both sides), so v_set is no knot. Listing it would
+    # leave a rounding-sized slope change there: a spurious hinge, and under
+    # the exact encoding a pair at the very voltage the port regulates to.
+    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, U_hi]
+    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, P_hi]
     # keep only strictly increasing x (drop degenerate coincident breakpoints)
     xk = Float64[xs[1]]; yk = Float64[ys[1]]
     for i in 2:length(xs)
@@ -461,9 +465,14 @@ Control mode (`dc_control`):
 - `"droop"`: saturated V–P droop — `p_ac == f(v_port)` where `f` is the smooth
   piecewise-linear curve from `_droop_breakpoints` (Volt-watt/Volt-var machinery),
   rising with DC voltage and clamped at the converter power limits ±Σ s_max.
+
+`p_ac_aux` is the same power written without products of variables (the sum
+of the IBR's per-phase power auxiliaries). The smooth droop row uses it: see
+the comment there.
 """
 function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                                   p_min, p_max;
+                                  p_ac_aux=p_ac_expr,
                                   relu_eps::Float64=2e-3,
                                   relu_ops::Dict{Float64,Any}=Dict{Float64,Any}(),
                                   softplus::Symbol=:user_defined,
@@ -548,8 +557,29 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
         _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
+        # Exact-encoding hinges: variable `:dc_converter_droop_hinge` and pair
+        # `:dc_converter_droop_hinge`, indexed (ibr, k) in ascending knot order.
+        hinge_keys = constraint_context === nothing ? nothing : (k, t, cref, _) -> begin
+            index = (String(inv_id), k)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:variable, :dc_converter_droop_hinge, index), t)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:constraint, :dc_converter_droop_hinge, index), cref)
+        end
+        # Write the nonlinear row on the power auxiliaries, not on the
+        # bilinear Σ v·i. Inside a nonlinear row a term such as `-vr·ci`
+        # reaches MOI's ReverseAD as a three-factor product, whose
+        # forward-over-reverse Hessian divides by each factor. A converter
+        # pinned at zero power in a flat droop region drives its AC current to
+        # tiny nonzero values, and the Hessian entries then grow like eps/|i|
+        # (see `_apply_ibr_phase!`, which does the same for the IBR curves).
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples)))
+            @constraint(model, p_ac_aux == curve_expr(op, Ũ, base, triples;
+                                                      register=hinge_keys)))
+        softplus === :complementarity && constraint_context !== nothing &&
+            _record_hull_evidence!(constraint_context, inv_id, 0, :dc_droop,
+                                   Float64.(xs), Float64.(ys), 1.0, Ũ, p_ac_expr, nothing;
+                                   dc_bus=b, key=:droop_exact_evidence)
     end
 end
 

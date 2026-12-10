@@ -64,7 +64,7 @@ needed side of the box is infinite. The cost is linear in the terms of `p`.
 
 The box contains every feasible point, so the value is a lower bound on the
 optimum independent of any multipliers: both paths return the larger of it and
-the Lagrangian bound (issue #590; the tech note's first open problem).
+the Lagrangian bound (the tech note's first open problem).
 """
 function _objective_box_bound(p::_QcqpPoly, lo::AbstractVector{Float64},
                               hi::AbstractVector{Float64})
@@ -550,6 +550,24 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
         top = partialsortperm(abs.(dirv), 1:min(8, n); rev=true)
         diag["negative_curvature_direction"] =
             [Dict{String,Any}("variable" => snap.names[j], "weight" => dirv[j]) for j in top]
+        # Which rows carry it: dᵀ∇²L d along d = Z v splits into the objective's
+        # share and −yᵢ dᵀ∇²gᵢ d per dualized row, summed by row name (the id
+        # up to its index). With ‖v‖ = 1 the shares add up to λ_min.
+        qf(p) = sum((i == j ? 2v * dirv[i]^2 : 2v * dirv[i] * dirv[j]
+                     for (i, j, v) in zip(SparseArrays.findnz(p.Q)...)); init=0.0)
+        src = Dict{String,Float64}()
+        co = qf(fobj)
+        co == 0 || (src["objective"] = co)
+        for (q, rw) in enumerate(snap.rows)
+            (rw.id in kept || rw.id in part.eliminated_rows) && continue
+            y, _ = _gb_side(rw, ys[q])
+            y == 0 && continue
+            cq = -y * qf(rw.poly)
+            cq == 0 && continue
+            key = String(first(split(rw.id, '(')))
+            src[key] = get(src, key, 0.0) + cq
+        end
+        diag["negative_curvature_sources"] = src
     end
     diag["curvature_blocks"] = length(blocks)
     εM = εmax

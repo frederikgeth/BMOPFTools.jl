@@ -4,7 +4,7 @@
     This note explains the numerical encoding and its derivatives. For practical
     use, start with the [PV volt-var / volt-watt study](tutorial_vvwo.md) or
     [Power-flow inverter controls](opf.md#Power-flow-inverter-controls). The
-    tutorial [One curve, four encodings](tutorial_droop_encodings.md) compares
+    tutorial [One curve, six encodings](tutorial_droop_encodings.md) compares
     the encodings on one curve and one feeder, with live code.
     Familiarity with piecewise-linear curves and nonlinear optimization helps;
     running the external-data study is not a prerequisite for reading this note.
@@ -16,16 +16,19 @@ are not differentiable at their breakpoints, and primal–dual interior-point
 solvers such as Ipopt inherit Newton's requirement that the constraint functions
 be twice continuously differentiable: a kink makes the Jacobian jump and the
 Hessian a Dirac spike, which degrades the line search near a breakpoint. This
-note shows how BMOPFTools encodes the droop so that the constraints stay twice
-continuously differentiable. Each softplus hinge differs from its kink by at
-most ``\varepsilon \log 2``, where ``\varepsilon`` is the smoothing parameter
+note shows how BMOPFTools smooths each kink, and which encodings keep the
+constraints twice continuously differentiable: softplus and the cubic spline
+do, the quadratic spline is once continuously differentiable. Every smooth
+encoding is calibrated so that a hinge differs from its kink by at most
+``\varepsilon \log 2``, where ``\varepsilon`` is the smoothing parameter
 (§2). The note also writes out the derivatives and the stable evaluation that
 the source only summarizes.
 
 The approach follows Mhanna, Geth, Quiertant & Mancarella [1], §II-C.1. The
 default smoothing is the softplus of Chen & Mangasarian [9], with the error
-bound of Chen & Harker [2]; a quadratic spline with the same peak error is the
-alternative (§2.2). Numbered citations
+bound of Chen & Harker [2]. Two splines with the same peak error are the
+alternatives: a quadratic and a cubic, each exact outside a band around the
+breakpoint (§2.2–2.4). Numbered citations
 refer to the [references](@ref relu-refs) below. The implementation lives in
 [`control_curves.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/control_curves.jl).
 
@@ -44,8 +47,13 @@ Each interior segment ``i`` (between ``\bar x_i`` and ``\bar x_{i+1}``) with slo
 ``s_i`` contributes **two** terms — ``(+s_i,\bar x_i)`` turns the slope on at the
 segment start and ``(-s_i,\bar x_{i+1})`` turns it off at the end — so the slopes
 *telescope*: the running slope below ``\bar x_1`` is ``0``, equals ``s_i`` on segment
-``i``, and returns to ``0`` above ``\bar x_n``. This is the "two-triple per segment"
-form produced by `breakpoints_to_triples`.
+``i``, and returns to ``0`` above ``\bar x_n``. Where two sloped segments meet at
+``\bar x_{i+1}``, their terms ``(-s_i,\bar x_{i+1})`` and ``(+s_{i+1},\bar x_{i+1})``
+share a knot, and `breakpoints_to_triples` merges them into the single triple
+``(s_{i+1}-s_i,\bar x_{i+1})``, dropping it when the slopes are equal. Each knot
+then carries one triple. The merge does not change the curve or its smooth
+surrogate, since ``a\,h(z)+b\,h(z)=(a+b)\,h(z)`` for any surrogate ``h``, and it
+saves one surrogate term per interior knot.
 
 For the canonical Volt-watt curve (100 % below 253 V dropping to 20 % at 260 V)
 the encoding is the two triples ``(-\tfrac{0.8}{7},253)`` and ``(+\tfrac{0.8}{7},260)``
@@ -142,12 +150,57 @@ solver that does not advertise the logistic primitive — those reject the model
 with `MOI.UnsupportedNonlinearOperator` at `optimize!` rather than solving
 something else. Gurobi (12.0 or newer) is the motivating backend, where
 `:logistic` maps to `GRB_OPCODE_LOGISTIC`. Of the smooth encodings, Swish is
-the only one Gurobi accepts; the convex-hull relaxation of §2.3 also runs
+the only one Gurobi accepts; the convex-hull relaxation of §2.5 also runs
 there because its rows are linear. See
 [the solver guide](@ref solvers-gurobi)
 before running a control-curve case there.
 
-## 2.2. The quadratic spline
+## 2.2. Smoothing as averaging
+
+Softplus and the two splines below share one construction. Each replaces the
+hinge by its average over a small neighborhood of the breakpoint, weighted by
+a symmetric probability density ``p``:
+
+```math
+\operatorname{ReLU}_p(z) = \int \max(0, z - t)\, p(t)\, \mathrm{d}t .
+```
+
+This is the class of smoothing functions of Chen & Mangasarian [9]. Three
+properties hold for every such ``p``, and they are why the encodings behave
+alike:
+
+- **Convex and above the hinge.** An average of convex functions is convex, and
+  by Jensen's inequality it lies above ``\max(0, z)``.
+- **Largest error at the knot.** The error peaks at ``z = 0``, where it equals
+  ``\mathbb E[\max(0, -T)] = \tfrac12\mathbb E|T|`` for ``T \sim p``.
+- **The curvature is the kernel.** Since ``\max(0, \cdot)'' = \delta``, the second
+  derivative of ``\operatorname{ReLU}_p`` is ``p`` itself. The encoding is two
+  derivatives smoother than its kernel, and a kernel of bounded support gives an
+  encoding that is exactly the hinge outside that support.
+
+| Kernel ``p`` | Encoding | Kernel smoothness | Encoding smoothness | Exact outside |
+|:--|:--|:--|:--|:--|
+| logistic density, scale ``\varepsilon`` | softplus | ``C^\infty`` | ``C^\infty`` | nowhere |
+| box on ``[-\Delta, \Delta]`` | quadratic spline (§2.3) | discontinuous | ``C^1`` | ``\lvert z\rvert \ge \Delta`` |
+| triangle on ``[-\Delta, \Delta]`` | cubic spline (§2.4) | continuous | ``C^2`` | ``\lvert z\rvert \ge \Delta`` |
+
+**One ``\varepsilon`` for all three.** BMOPFTools sizes each kernel so that the
+peak error ``\tfrac12\mathbb E|T|`` equals softplus' ``\varepsilon\ln 2``. The
+logistic density of scale ``\varepsilon`` has ``\mathbb E|T| = 2\varepsilon\ln 2``.
+The box on ``[-\Delta, \Delta]`` has ``\mathbb E|T| = \Delta/2``, so
+``\Delta = 4\varepsilon\ln 2``. The triangle has ``\mathbb E|T| = \Delta/3``, so
+``\Delta = 6\varepsilon\ln 2``. The same `volt_var_watt_eps` therefore gives the
+same worst-case accuracy, at the same point and on the same side, whichever of
+the three is selected.
+
+The triangle on ``[-\Delta, \Delta]`` is the box on ``[-\Delta/2, \Delta/2]``
+convolved with itself. Each further convolution with a box adds one derivative:
+the kernels are the cardinal B-splines, and the encodings are their integrals,
+written in the truncated-power basis of spline theory [13]. Swish (§2.1) is not
+of this form. Its second derivative changes sign, so no density produces it,
+which is why it is neither convex nor one-sided.
+
+## 2.3. The quadratic spline
 
 `droop_encoding=:quadratic_spline` replaces each hinge by a quadratic
 transition of half-width ``\Delta`` and leaves it exact outside:
@@ -162,7 +215,8 @@ z & z \ge \Delta.
 ```
 
 This is the quadratic Bézier corner of Mhanna et al. [1, §II-C.2], with control
-points at ``\bar x \pm \Delta``. It is also the Moreau envelope of the hinge,
+points at ``\bar x \pm \Delta``, and the box-kernel member of §2.2. It is also
+the Moreau envelope of the hinge,
 ``\min_s \bigl(\max(0,s) + (z+\Delta-s)^2/(4\Delta)\bigr)``, which is why it is
 convex and lies above the hinge. Its derivatives are
 ``\operatorname{clamp}\bigl((z+\Delta)/(2\Delta), 0, 1\bigr)`` and
@@ -171,21 +225,17 @@ second derivative is a step of height ``1/(2\Delta)`` instead of a smooth bump.
 
 **The same ``\varepsilon`` as softplus.** BMOPFTools sets
 ``\Delta = 4\varepsilon\ln 2 \approx 2.77\,\varepsilon``, so the spline's peak
-error ``\Delta/4`` equals softplus' ``\varepsilon\ln 2``. Switching encodings at
-the same `volt_var_watt_eps` keeps the worst-case accuracy:
-
-| Encoding | Peak error | Error elsewhere | Peak curvature | Smoothness |
-|:--|:--|:--|:--|:--|
-| softplus | ``+\varepsilon\ln 2`` at the knot | ``\approx \varepsilon e^{-\lvert z\rvert/\varepsilon}``, never zero | ``1/(4\varepsilon)`` | ``C^\infty`` |
-| quadratic spline | ``+\varepsilon\ln 2`` at the knot | **zero** for ``\lvert z\rvert \ge 4\varepsilon\ln 2`` | ``1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)`` | ``C^1`` |
-| swish | ``-0.2785\varepsilon`` at ``z \approx \pm 1.28\varepsilon`` | ``\approx -\lvert z\rvert e^{-\lvert z\rvert/\varepsilon}`` | sign-changing | ``C^\infty`` |
+error ``\Delta/4`` equals softplus' ``\varepsilon\ln 2`` (§2.2). Switching
+encodings at the same `volt_var_watt_eps` keeps the worst-case accuracy. The
+table at the end of §2.4 compares all the smooth encodings.
 
 What the spline buys:
 
 - **Flats are flat.** A deadband, a saturation limit and the region past the
   last breakpoint follow the kinked curve exactly; softplus leaks an
   exponentially small tail into them, swish a signed one.
-- **Gentler curvature** at the same accuracy, about 70 % of softplus' peak.
+- **Gentler curvature** at the same accuracy: ``1/(8\varepsilon\ln 2)``, about
+  72 % of softplus' peak ``1/(4\varepsilon)``.
 - **Exactness in a voltage window.** In a region of monitored voltages that
   stays clear of every band, the spline *is* the piecewise-linear curve. A
   model restricted to such a window (for instance a node of a branch and bound
@@ -205,9 +255,92 @@ it with `encoding=:quadratic_spline`. Like the other smooth encodings, it is
 a nonlinear row, which the [global lower bound](global_bounds.md) does not
 accept.
 
-## 2.3. Relaxing instead of smoothing: the convex hull
+## 2.4. The cubic spline
 
-The three encodings above *approximate* the curve: every solution follows the
+`droop_encoding=:cubic_spline` keeps what the quadratic spline offers, exact
+flats and an exact curve away from each breakpoint, and restores the
+continuous second derivative that Ipopt's Newton steps assume. It is the
+triangle-kernel member of §2.2:
+
+```math
+\operatorname{ReLU}^{\Delta}_{\mathrm{cubic}}(z) =
+\begin{cases}
+0 & z \le -\Delta,\\
+\dfrac{(z+\Delta)^3}{6\Delta^2} & -\Delta < z \le 0,\\
+z + \dfrac{(\Delta-z)^3}{6\Delta^2} & 0 < z < \Delta,\\
+z & z \ge \Delta,
+\end{cases}
+\qquad
+\Delta = 6\varepsilon\ln 2 \approx 4.16\,\varepsilon .
+```
+
+In the truncated-power basis it is one line, the cubic B-spline combination
+``\bigl[(z+\Delta)^3_+ - 2z^3_+ + (z-\Delta)^3_+\bigr]/(6\Delta^2)``. Its
+derivatives are
+
+```math
+\frac{\mathrm d}{\mathrm dz}\operatorname{ReLU}^{\Delta}_{\mathrm{cubic}} =
+\begin{cases}
+0 & z \le -\Delta,\\
+\dfrac{(z+\Delta)^2}{2\Delta^2} & -\Delta < z \le 0,\\
+1 - \dfrac{(\Delta-z)^2}{2\Delta^2} & 0 < z < \Delta,\\
+1 & z \ge \Delta,
+\end{cases}
+\qquad
+\frac{\mathrm d^2}{\mathrm dz^2}\operatorname{ReLU}^{\Delta}_{\mathrm{cubic}} =
+\frac{\max(0, \Delta - \lvert z\rvert)}{\Delta^2}.
+```
+
+The second derivative is the triangle itself: zero at the band edges, rising
+linearly to ``1/\Delta`` at the breakpoint. It is continuous, so the hinge is
+``C^2``. Only the third derivative jumps, at ``-\Delta``, ``0`` and ``\Delta``,
+which makes the Hessian Lipschitz continuous. The peak error is
+``\Delta/6 = \varepsilon\ln 2`` at the knot, the same as softplus and the
+quadratic spline at the same ``\varepsilon``.
+
+What the cubic spline buys:
+
+- **``C^2`` and exact flats together.** Softplus is ``C^2`` but never exact;
+  the quadratic spline is exact outside its band but only ``C^1``. The cubic
+  spline is both. A Newton step that crosses a band edge sees a continuous
+  Hessian.
+- **Exactness in a voltage window**, as for the quadratic spline, outside
+  ``\pm 6\varepsilon\ln 2`` of every breakpoint.
+- **Cheap evaluation.** The operator is a branch and a few multiplications, with
+  no exponential or logarithm.
+
+What it costs:
+
+- **A wider band.** At the same ``\varepsilon`` the band is 1.5 times the quadratic
+  spline's, so a unit must sit farther from a breakpoint to see the exact
+  curve, and the bands of neighboring breakpoints need
+  ``2\Delta = 12\varepsilon\ln 2`` at most the closest spacing. With the
+  default `volt_var_watt_eps = 2e-3` the AS/NZS curves have
+  ``\Delta \approx 1.9``–``2.1`` V against knot spacings of 7–20 V. The build
+  refuses a smoothing that violates the spacing.
+- **Curvature close to softplus.** The peak ``1/(6\varepsilon\ln 2) \approx
+  0.24/\varepsilon`` is 96 % of softplus' ``0.25/\varepsilon``, against 72 %
+  for the quadratic spline. Smoothness of the second derivative is bought with
+  the quadratic spline's gentler curvature.
+
+`softplus=:user_defined` registers the cubic spline as an operator with the
+derivatives above; `softplus=:builtin` writes it with native `ifelse`
+expressions for DiffOpt workflows. [`piecewise_linear_value`](@ref) evaluates
+it with `encoding=:cubic_spline`. It is a nonlinear row, so the
+[global lower bound](global_bounds.md) does not accept it.
+
+All smooth encodings at one ``\varepsilon``:
+
+| Encoding | Peak error | Error elsewhere | Peak curvature | Smoothness |
+|:--|:--|:--|:--|:--|
+| softplus | ``+\varepsilon\ln 2`` at the knot | ``\approx \varepsilon e^{-\lvert z\rvert/\varepsilon}``, never zero | ``1/(4\varepsilon)`` | ``C^\infty`` |
+| quadratic spline | ``+\varepsilon\ln 2`` at the knot | **zero** for ``\lvert z\rvert \ge 4\varepsilon\ln 2`` | ``1/(8\varepsilon\ln 2) \approx 1/(5.5\varepsilon)`` | ``C^1`` |
+| cubic spline | ``+\varepsilon\ln 2`` at the knot | **zero** for ``\lvert z\rvert \ge 6\varepsilon\ln 2`` | ``1/(6\varepsilon\ln 2) \approx 1/(4.2\varepsilon)`` | ``C^2`` |
+| swish | ``-0.2785\varepsilon`` at ``z \approx \pm 1.28\varepsilon`` | ``\approx -\lvert z\rvert e^{-\lvert z\rvert/\varepsilon}`` | sign-changing | ``C^\infty`` |
+
+## 2.5. Relaxing instead of smoothing: the convex hull
+
+The four encodings above *approximate* the curve: every solution follows the
 law to a known error. `droop_encoding=:convex_hull` instead *relaxes* it. Over
 a voltage window ``[U_\ell, U_h]`` the graph of a piecewise-linear ``f`` is
 replaced by its convex hull,
@@ -300,12 +433,76 @@ the solver status is kept.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
 and are refused under it rather than silently smoothed.
 
+## [2.4. The exact law: complementarity pairs](@id droop-complementarity)
+
+`droop_encoding = :complementarity` keeps every kink. Each distinct knot
+``\bar x`` of a curve becomes a hinge variable ``t \ge 0`` tied to its scaled
+argument ``z = (U - \bar x)/s`` by a complementarity pair,
+
+```math
+t - z \;\ge\; 0, \qquad t \;\ge\; 0, \qquad t\,(t - z) \;=\; 0,
+```
+
+which holds exactly when ``t = \max(0, z)``. The hinge term is ``s\,t``. The scale
+``s = \max(1, |\bar x|)``, fixed when the model is built, makes the pair
+dimensionless, so a solver's absolute complementarity tolerance means the same
+in SI and per-unit models. Hinges that share a knot are merged first (§1), so a
+curve with ``k`` knots needs at most ``k`` pairs.
+
+A Volt-watt law is a cap, ``P \le f(U)``, and needs fewer pairs. A knot where the
+slope falls (a concave kink, negative coefficient) is exact without a pair:
+``t \ge z``, ``t \ge 0``. The cap only loosens as ``t`` shrinks, so the projection of
+the feasible set onto ``(P, U)`` is exactly ``\{P \le f(U)\}``. Only knots where
+the slope rises (convex kinks) are paired. The AS/NZS Volt-watt curve, which
+falls at 253 V and flattens at 260 V, needs one pair and one epigraph row. A
+Volt-var law is an equality and pairs every knot.
+
+The pairs are written as `MOI.Complements` constraints, so the solver must
+accept them natively. POUNCE does: it picks the formulation itself (a Scholtes
+continuation, the exact product, or an ℓ₁ penalty) and certifies the answer as
+strongly or weakly stationary. CCOpt accepts a pair only as two nonnegative
+variables. With MathOptComplements loaded, the engine adds the exact bridges
+that rewrite each hinge into that form, and CCOpt solves it by a Scholtes
+relaxation driven to its tolerance (see
+[CCOpt: the exact droop law on MadNLP](@ref)). Ipopt and MadNLP do not accept
+pairs. The engine never bridges a pair to a smoothed form for them, so it
+refuses the encoding with an `ArgumentError` rather than smoothing silently. The smoothing width
+`volt_var_watt_eps` is ignored.
+
+The point a solver returns satisfies each law to the solver's complementarity
+tolerance, not to a smoothing error. Near a knot that is looser than it sounds:
+a solver that accepts a pair when ``t\,(t - z) \le`` `tol` leaves each side
+of the pair accurate to about ``\sqrt{\texttt{tol}}`` (see
+[POUNCE: an Ipopt-compatible interior-point solver](@ref) for the measured effect and cost). `result["droop_law_residual"]` recomputes
+each law at the returned point, from the curve as declared, whatever status
+the solver reported: rows have the same fields as `droop_relaxation`
+(`deviation_var` for Volt-var, `excess_W` for a Volt-watt cap, `deviation_W`
+for DC droop). `result["complementarity"]` gives the number of pairs, the
+pairs that are biactive at the returned point, and the solver's certificate
+when it reports one (POUNCE: strongly or weakly stationary, which formulation
+answered, how many lowered solves). [`profile_solution`](@ref) reports a weak
+certificate as `W.SOL.COMPLEMENTARITY_WEAK` and a missing or undecided one as
+`W.SOL.COMPLEMENTARITY_UNCERTIFIED`. Where a monitored voltage sits exactly on
+a knot (both sides of the pair within 1e-6 of the knot scale), the pair is
+biactive and its multipliers are not unique: [`opf_physical_duals`](@ref) and
+[`opf_marginal_prices`](@ref) are then `inapplicable`, and
+[`opf_physical_dual`](@ref) throws, rather than report one arbitrary choice.
+
+Each hinge is registered under a model key, indexed by unit, coil and its
+position `k` in ascending knot order: the variable under
+`:ibr_volt_var_hinge` / `:ibr_volt_watt_hinge` and its pair under
+`:ibr_q_volt_var_hinge` / `:ibr_p_volt_watt_hinge` (a Volt-watt epigraph row
+under `:ibr_p_volt_watt_hinge_epigraph`); DC droop hinges under
+`:dc_converter_droop_hinge`, indexed by converter and `k`. Curves with live
+(parameterized) knots keep working, since each knot stays inside its pair's
+function, where a parameter is allowed.
+
 ## 3. Closed-form first and second derivatives
 
 Because the operator is a single-argument function, BMOPFTools registers it with
 JuMP's `add_nonlinear_operator` together with **explicit** first and second
-derivatives, avoiding automatic-differentiation overhead and giving Ipopt an
-exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
+derivatives, avoiding automatic-differentiation overhead and giving the NLP
+solver an exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
 ``\sigma(t)=\tfrac{1}{1+e^{-t}}``,
 
 ```math
@@ -403,7 +600,7 @@ rebuilding the JuMP graph.
 Calls on the same context and `epsilon` share one cached smooth-ReLU operator. This
 keeps large populations of independently controlled devices compact and avoids
 re-registering identical nonlinear functions. The context's encoding is
-honored automatically, including `droop_encoding=:quadratic_spline`,
+honored automatically, including `droop_encoding=:quadratic_spline` and `:cubic_spline`,
 `softplus=:builtin` for DiffOpt workflows and `droop_encoding=:swish` for
 native-logistic backends.
 The function only returns an expression: callers retain control over equality,
@@ -451,8 +648,12 @@ IBRs while preserving reliability; in their normalization ``\varepsilon\le
 be tightened per study. The same paper presents a **quadratic Bézier spline** as
 an alternative smoothing with an equivalent ``\Delta U`` tolerance. BMOPFTools uses
 softplus by default and offers the spline as `droop_encoding=:quadratic_spline`
-(§2.2), with ``\varepsilon`` chosen so that both have the same peak error, and
-swish as a backend-compatibility alternative (§2.1).
+(§2.3) and its ``C^2`` successor as `droop_encoding=:cubic_spline` (§2.4), with
+``\varepsilon`` chosen so that all three have the same peak error (§2.2), and
+swish as a backend-compatibility alternative (§2.1). The splines' bands widen
+with ``\varepsilon`` and must not overlap: with ``s`` the closest breakpoint
+spacing, the build refuses an absolute ``\varepsilon`` above ``s/(8\ln 2)``
+for the quadratic spline and above ``s/(12\ln 2)`` for the cubic.
 
 ### Parameterized curve points
 
@@ -518,6 +719,16 @@ the surrogate is the simplest smooth-max. More recently, the pattern "relax to a
 program, then smooth it" has been systematized under differentiable
 programming [11], where softplus is a running example.
 
+**Compactly supported smoothing.** Averaging the hinge against a box gives the
+piecewise-quadratic smoothing, one of the examples of Chen & Mangasarian [9]
+and the quadratic Bézier corner of [1]. Averaging against a triangle, the box
+convolved with itself, gives the cubic spline of §2.4, another member of the
+same class. Its closed form is the second divided difference of the truncated
+cubic, the standard construction of the cubic B-spline [13]. We have not found
+this particular cubic used for droop smoothing before; its properties follow
+from the class (§2.2) and are checked numerically in
+`test/piecewise_linear_tests.jl`.
+
 **What is specific here.** Neither ingredient is novel in isolation; the
 contribution is their *exact-slope* composition for standardized droop — the
 baseline and triples are placed analytically so the surrogate reproduces the
@@ -562,3 +773,5 @@ AC–DC converter droop with saturation in a companion paper [12].
 12. G. Mohy-ud-din, R. Heidari, F. Geth, H. Ergun, S. M. M. Uddin, "AC-DC Power
     Systems Optimization with Droop Control Smooth Approximation,"
     arXiv:2409.18376, 2024 (companion smooth-droop application).
+13. C. de Boor, *A Practical Guide to Splines*, rev. ed., Springer, 2001
+    (B-splines, truncated powers and divided differences).

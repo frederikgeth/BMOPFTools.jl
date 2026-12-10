@@ -146,9 +146,9 @@ struct DroopCurve{B,T,K}
 end
 
 # Build a fixed-structure ReLU representation from working-unit points. When
-# every point is numeric, retain the historical sparse representation exactly.
-# Parameterized curves retain all segment pairs because a zero nominal slope may
-# become nonzero after an update. The smoothing width and ordering tolerance stay
+# every point is numeric, use the sparse representation, with one hinge per
+# distinct knot. Parameterized curves retain all segment pairs, unmerged, because
+# a zero nominal slope or slope change may become nonzero after an update. The smoothing width and ordering tolerance stay
 # tied to the nominal points, so parameter updates do not alter model structure.
 function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
                             relu_eps::Float64, ref::Symbol,
@@ -190,12 +190,13 @@ function _enforce_curve_order!(model, curve::Union{DroopCurve,Nothing},
                                profile_id, law::Symbol; mode::Symbol=:user_defined)
     curve === nothing && return
     all(x -> x isa Real, curve.knots) && return
-    # Under the quadratic spline, neighboring transition bands must not
+    # Under a spline encoding, neighboring transition bands must not
     # overlap: live breakpoints keep the documented 2Δ spacing, so a parameter
     # update that would break it makes the solve infeasible instead of
     # silently changing the curve.
-    gap = mode in (:spline, :spline_builtin) ?
-        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps)) : curve.min_gap
+    encoding = _spline_encoding(mode)
+    gap = encoding === nothing ? curve.min_gap :
+        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps, encoding))
     for i in 1:(length(curve.knots) - 1)
         @constraint(model,
             curve.knots[i + 1] - curve.knots[i] >= gap,
@@ -745,8 +746,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             # converters/loads/sources through DC KCL. This forms a converter
             # station / back-to-back SOP / MVDC tie.
             p_ac = @expression(model, sum(p_exprs))
+            # The same power as an affine sum of the per-phase auxiliaries,
+            # which `_apply_ibr_phase!` tied to each phase's v·i. The smooth
+            # droop row is written on it so it holds no product of variables.
+            p_ac_aux = @expression(model, sum(BMOPFTools.opf_object(ctx,
+                BMOPFTools.opf_ibr_power_key(string(inv_id), idx))
+                for idx in eachindex(p_exprs)))
             _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac, smax,
-                                     p_min, p_max;
+                                     p_min, p_max; p_ac_aux,
                                      relu_eps=relu_eps, relu_ops=relu_ops,
                                      softplus=softplus, net=net,
                                      constraint_context=ctx)
@@ -998,9 +1005,34 @@ function _record_hull_evidence!(ctx, inv_id, idx, controller, curve, base, U, ex
                            Float64.(curve.ordinates), base, U, expr, window)
 end
 
-function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::Vector{Float64},
-                                ys::Vector{Float64}, base, U, expr, window; dc_bus=nothing)
-    ev = get!(ctx.vars, :droop_hull_evidence, Dict{Tuple{String,Int,Symbol},Any}())
+# Model keys for the exact encoding's hinges (`droop_encoding =
+# :complementarity`), indexed (ibr, coil, k) with k the hinge's position in
+# ascending knot order: the variable under `:ibr_volt_var_hinge` /
+# `:ibr_volt_watt_hinge`, its pair under `:ibr_q_volt_var_hinge` /
+# `:ibr_p_volt_watt_hinge`, and a Volt-watt epigraph row (a concave kink,
+# no pair) under `:ibr_p_volt_watt_hinge_epigraph`.
+function _hinge_registrar(ctx, inv_id, idx, controller::Symbol)
+    vfam = controller === :volt_var ? :ibr_volt_var_hinge : :ibr_volt_watt_hinge
+    cfam = controller === :volt_var ? :ibr_q_volt_var_hinge : :ibr_p_volt_watt_hinge
+    return (k, t, cref, epigraph) -> begin
+        index = (string(inv_id), idx, k)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:variable, vfam, index), t)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+            epigraph ? Symbol(cfam, :_epigraph) : cfam, index), cref)
+    end
+end
+
+# Exact-law evidence for `droop_encoding = :complementarity`: the declared
+# curve (knots and ordinates, possibly live) to re-evaluate at the solution.
+_record_exact_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr) =
+    _record_hull_evidence!(ctx, inv_id, idx, controller, Any[curve.knots...],
+                           Any[curve.ordinates...], base, U, expr, nothing;
+                           key=:droop_exact_evidence)
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::AbstractVector,
+                                ys::AbstractVector, base, U, expr, window; dc_bus=nothing,
+                                key::Symbol=:droop_hull_evidence)
+    ev = get!(ctx.vars, key, Dict{Tuple{String,Int,Symbol},Any}())
     ev[(string(inv_id), idx, controller)] =
         (xs=xs, ys=ys, base=base, U=U, expr=expr, window=window, dc_bus=dc_bus)
     return nothing
@@ -1013,6 +1045,39 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
     model = ctx.model
     register_constraint(family, cref) = BMOPFTools.register_opf_object!(ctx,
         BMOPFTools.OpfModelKey(:constraint, family, (string(inv_id), idx)), cref)
+    # Register the native active/reactive power auxiliaries uniformly, even
+    # when no apparent-power rating is declared. Consumers should not need a
+    # separate s_max precondition just to access the IBR operating point.
+    #
+    # The smooth droop rows below are written on these auxiliaries, not on the
+    # bilinear `p_expr`/`q_expr`. Inside a nonlinear row, JuMP passes a term
+    # such as `-vr·ci` to MOI's ReverseAD as a three-factor product, and the
+    # forward-over-reverse Hessian of a product with three or more factors
+    # divides by each factor. When a coil's current is tiny but not exactly
+    # zero (a unit with no available power in a flat curve region converges to
+    # currents near 1e-46), that division cancels catastrophically and puts
+    # entries near eps/|i| (about 1e30) on the Hessian diagonal, and Ipopt's
+    # step computation fails. The quadratic link rows reach Ipopt with exact
+    # second derivatives, so the nonlinear rows keep no product of variables.
+    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
+    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
+    # Seed the auxiliaries only where a droop row is written on them: there a
+    # start consistent with the bilinear expressions keeps MadNLP from stalling
+    # (madnlp_engine_tests.jl). Elsewhere they start unset, as they did before
+    # the rows moved onto them; seeding them sent the degenerate two-limit DC
+    # reference case (dc_voltage_reference_tests.jl, #522) to Ipopt's
+    # iteration limit.
+    if vv !== nothing || vw !== nothing
+        sv = v -> something(JuMP.start_value(v), 0.0)
+        JuMP.set_start_value(p_aux, JuMP.value(sv, p_expr))
+        JuMP.set_start_value(q_aux, JuMP.value(sv, q_expr))
+    end
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
+    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
+    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # P box bounds (:ibr_p_lower/:ibr_p_upper, or :ibr_p_equality when a static
     # p_min equals p_max). The available-power bound `p_max` always applies — you
     # cannot generate more active power than is available, regardless of any
@@ -1044,9 +1109,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         # Retain live curve coefficients for auditable modeled-cap reporting.
         evidence = get!(ctx.vars, :volt_watt_evidence, Dict{Tuple{String,Int},Any}())
         evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus)
+        # A cap: under the exact encoding, concave kinks need no pair.
         register_constraint(:ibr_p_volt_watt, @constraint(model,
-            p_expr <= curve_expr(op, U_vw, base * vw.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vw.triples])))
+            p_aux <= curve_expr(op, U_vw, base * vw.baseline,
+                                 [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_watt))))
+        softplus === :complementarity &&
+            _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
     end
 
     # Minimum PF is a separate operating envelope, composed with all controls.
@@ -1144,21 +1213,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         implied = flat && q_pin !== nothing && isapprox(q_pin, base * vv.baseline;
             atol=1e-12 * max(1.0, abs(q_pin)))
         implied || register_constraint(:ibr_q_volt_var, @constraint(model,
-            q_expr == curve_expr(op, U_vv, base * vv.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vv.triples])))
+            q_aux == curve_expr(op, U_vv, base * vv.baseline,
+                                 [(base*a, x̄) for (a, x̄) in vv.triples];
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_var))))
+        softplus === :complementarity && !implied &&
+            _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end
 
-    # Register the native active/reactive power auxiliaries uniformly, even
-    # when no apparent-power rating is declared. Consumers should not need a
-    # separate s_max precondition just to access the IBR operating point.
-    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
-    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
-    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
-    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # PF keeps the rating for droop normalization but omits this operational
     # capability constraint. OPF/feasibility OPF continue to enforce the circle.
     if ctx.manifest.problem != :power_flow && length(smax) >= idx

@@ -38,7 +38,7 @@ hard constraints or guarantee convergence of the nonconvex NLP.
 **Start and voltage branch.** The default start is the flat nominal start
 (each bus at its voltage level's nominal magnitude), which favors the
 high-voltage branch near collapse; it does not guarantee it, and past the nose
-the problem without a lower voltage bound may not converge (issue #562).
+the problem without a lower voltage bound may not converge.
 Verify a returned point against the original equations, e.g. with
 [`profile_solution`](@ref) and [`diagnose_infeasibility`](@ref).
 
@@ -69,8 +69,10 @@ to [`BMOPFTools.diagnose_infeasibility`](@ref) for a ranked breakdown.
 `build_spec` follows the same ownership contract as `solve_opf`; custom terminal
 injections participate in the KCL equation relaxed by the elastic current.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
-surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`;
-see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`), or the exact law (`:complementarity`, on solvers
+with native `MOI.Complements` support); see [`build_opf_model`](@ref).
+`softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
 overflow-safe range. `softplus=:swish` is the legacy spelling of
@@ -126,14 +128,15 @@ end
 # problem from being square, but the reported slack norm, not the status, is
 # the evidence that Kirchhoff's current law holds. Both options are set
 # before the caller's `solver_options`, which therefore override them.
-# Ipopt-specific: skipped (with a warning) for any other optimizer instead of
-# erroring on an unsupported attribute.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
 function _configure_feasibility!(model)
-    if occursin("Ipopt", JuMP.solver_name(model))
+    if _ipopt_options_reach_solver(model)
         JuMP.set_optimizer_attribute(model, "acceptable_iter", 0)
         JuMP.set_optimizer_attribute(model, "acceptable_tol", 1e-8)
     else
-        @warn "solve_feasibility_opf: skipping the Ipopt-specific " *
+        @warn "solve_feasibility_opf: skipping the Ipopt-vocabulary " *
               "acceptable-termination settings — solver is $(JuMP.solver_name(model)). " *
               "Consider disabling its own early-acceptance heuristics via " *
               "`solver_options` for accurate residuals."

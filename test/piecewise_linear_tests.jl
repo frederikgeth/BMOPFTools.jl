@@ -124,6 +124,83 @@
             213.5, vv_xs, vv_ys; epsilon=1.01εmax, encoding=:quadratic_spline)
     end
 
+    @testset "cubic-spline numeric evaluation" begin
+        # Two closed forms, independent of the implementation's branches. For
+        # smoothing ε the cubic hinge has half-width Δ = 6ε·ln 2, so that its
+        # peak error Δ/6 equals softplus' ε·ln 2. (1) The cubic B-spline
+        # identity h(z) = [(z+Δ)³₊ − 2z³₊ + (z−Δ)³₊]/(6Δ²), with derivatives
+        # obtained by differentiating it term by term. (2) The convolution of
+        # max(0, ·) with the triangular density (Δ − |t|)/Δ² on [−Δ, Δ],
+        # integrated by Simpson's rule between the integrand's breakpoints:
+        # the integrand is a cubic there, which Simpson integrates exactly.
+        halfwidth(ε) = 6ε * log(2)
+        p(x, k) = max(0.0, x)^k
+        bspline(z, Δ) = (p(z + Δ, 3) - 2p(z, 3) + p(z - Δ, 3)) / (6Δ^2)
+        bspline_d1(z, Δ) = (p(z + Δ, 2) - 2p(z, 2) + p(z - Δ, 2)) / (2Δ^2)
+        bspline_d2(z, Δ) = (p(z + Δ, 1) - 2p(z, 1) + p(z - Δ, 1)) / Δ^2
+        function convolved(z, Δ)
+            g(t) = max(0.0, z - t) * (Δ - abs(t)) / Δ^2
+            cuts = sort!(unique!(vcat([-Δ, 0.0, Δ], filter(t -> -Δ < t < Δ, [z]))))
+            return sum((b - a) / 6 * (g(a) + 4g((a + b) / 2) + g(b))
+                       for (a, b) in zip(cuts[1:end-1], cuts[2:end]))
+        end
+        unit(z, eps) = piecewise_linear_value(z, [0.0, 1.0], [0.0, 1.0];
+                                              epsilon=eps, encoding=:cubic_spline)
+        # One hinge on [0, 1] is max(0,u) − max(0,u−1); with ε = 0.1 the
+        # bands (±0.416) do not overlap, so on [−0.5, 0.5] only the first acts.
+        eps = 0.1
+        Δ = halfwidth(eps)
+        for z in range(-0.5, 0.5; length=201)
+            @test unit(z, eps) ≈ bspline(z, Δ) atol=RTOL_IDENTITY
+            @test unit(z, eps) ≈ convolved(z, Δ) atol=RTOL_IDENTITY
+            # The derivatives used by the registered operator: continuous
+            # through −Δ, 0 and Δ, because the B-spline forms are.
+            @test BMOPFTools._cubic_hinge_d1(z, Δ) ≈ bspline_d1(z, Δ) atol=RTOL_IDENTITY
+            @test BMOPFTools._cubic_hinge_d2(z, Δ) ≈ bspline_d2(z, Δ) atol=RTOL_IDENTITY
+            # One-sided error 0 ≤ h − max(0, z) ≤ ε·ln 2.
+            e = unit(z, eps) - max(0.0, z)
+            @test e >= 0.0
+            @test e <= eps * log(2) * (1 + RTOL_IDENTITY)
+        end
+        # Peak error ε·ln 2 at the knot, the same as softplus and the
+        # quadratic spline; the second derivative peaks there at 1/Δ.
+        @test unit(0.0, eps) ≈ eps * log(2) rtol=RTOL_IDENTITY
+        @test unit(0.0, eps) ≈ piecewise_linear_value(0.0, [0.0, 1.0], [0.0, 1.0];
+            epsilon=eps, encoding=:quadratic_spline) rtol=RTOL_IDENTITY
+        @test BMOPFTools._cubic_hinge_d2(0.0, Δ) ≈ 1 / Δ rtol=RTOL_IDENTITY
+        # At the band edges the hinge, its slope and its curvature meet the
+        # kinked hinge: second derivative zero on both sides.
+        @test unit(-Δ, eps) == 0.0
+        @test unit(Δ, eps) ≈ Δ rtol=RTOL_IDENTITY
+        @test BMOPFTools._cubic_hinge_d2(-Δ, Δ) == 0.0
+        @test BMOPFTools._cubic_hinge_d2(Δ, Δ) == 0.0
+
+        # Exact outside the bands of the volt-var curve (±2.08 V at ε = 0.5 V),
+        # and inside the wider cubic band where the quadratic spline is
+        # already exact (1.5 V from 240 V: quadratic band ±1.39 V).
+        for u in (200.0, 204.0, 210.0, 217.0, 223.0, 230.0, 237.0, 243.0, 255.0, 261.0, 270.0)
+            @test piecewise_linear_value(u, vv_xs, vv_ys; epsilon=eps * 5,
+                                         encoding=:cubic_spline) ==
+                  piecewise_linear_value(u, vv_xs, vv_ys)
+        end
+        @test piecewise_linear_value(241.5, vv_xs, vv_ys; epsilon=0.5,
+                                     encoding=:quadratic_spline) ==
+              piecewise_linear_value(241.5, vv_xs, vv_ys)
+        @test piecewise_linear_value(241.5, vv_xs, vv_ys; epsilon=0.5,
+                                     encoding=:cubic_spline) !=
+              piecewise_linear_value(241.5, vv_xs, vv_ys)
+
+        # Bands must not overlap: 2Δ ≤ 13 V for the volt-var curve, i.e.
+        # ε ≤ 13/(12 ln 2), a tighter limit than the quadratic spline's.
+        εmax = 13 / (12 * log(2))
+        @test isfinite(piecewise_linear_value(213.5, vv_xs, vv_ys; epsilon=0.99εmax,
+                                              encoding=:cubic_spline))
+        @test_throws ArgumentError piecewise_linear_value(
+            213.5, vv_xs, vv_ys; epsilon=1.01εmax, encoding=:cubic_spline)
+        @test isfinite(piecewise_linear_value(213.5, vv_xs, vv_ys; epsilon=1.01εmax,
+                                              encoding=:quadratic_spline))
+    end
+
     @testset "convex hull over a voltage interval" begin
         R = Rational{BigInt}
         f_exact(x) = piecewise_linear_value(x, vv_xs, vv_ys)
@@ -245,8 +322,9 @@
             # `kcl_guard=false`: this context exists to inspect the emitted
             # expression and to hand it to a backend, not to model a network,
             # so the guard would fire before the solver is ever reached.
+            # No optimizer: Ipopt would refuse the `logistic` node at build.
             swish_ctx = initialize_opf_model(
-                net; per_unit=false, softplus=:swish, kcl_guard=false)
+                net; per_unit=false, softplus=:swish, kcl_guard=false, optimizer=nothing)
             opfext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
             swish_input = JuMP.@variable(opf_model(swish_ctx))
             swish_expr = opf_piecewise_linear_expression(

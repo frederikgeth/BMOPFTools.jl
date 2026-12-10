@@ -17,8 +17,8 @@
                     sequence=:positive, law_policy=:reject)
 
 Reconnect selected three-phase WYE loads as DELTA loads across their three
-phase terminals. A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref)
-(issue #415). This changes the study's load connection; it is not an
+phase terminals. A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref).
+This changes the study's load connection; it is not an
 equivalence.
 
 Selection

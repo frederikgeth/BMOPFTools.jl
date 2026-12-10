@@ -78,13 +78,13 @@ On the BMOPF side the optimizer is Ipopt at its defaults (`tol = 1e-8`,
 `max_iter = 3000`, the MUMPS linear solver), with output silenced. The one
 change is in the feasibility variant, which sets `acceptable_iter = 0`, so
 Ipopt cannot stop early at an "acceptable" iterate and report
-`ALMOST_LOCALLY_SOLVED`, and `acceptable_tol = 1e-8` (issue #556). That
+`ALMOST_LOCALLY_SOLVED`, and `acceptable_tol = 1e-8`. That
 removes one early exit, not every one: on a square problem Ipopt also stops
 at `Feasible_Point_Found` once the constraint violation is below
 `constr_viol_tol` (default `1e-4`), and Ipopt.jl reports that as
 `LOCALLY_SOLVED`. The feasibility formulation is not square, because of its
 slack variables, but a determined power flow is, and in per unit Ipopt's
-default admits 1e-4 pu, 100 W at a 1 MVA base (issue #561). `solve_pf`
+default admits 1e-4 pu, 100 W at a 1 MVA base. `solve_pf`
 therefore sets `constr_viol_tol = 1e-8` by default when `per_unit = true`
 (in per-unit coordinates, so 0.01 W at 1 MVA and proportionally more at a
 larger base);
@@ -147,7 +147,7 @@ math, don't tune the answer" claim stays honest:
 
 The voltage comparison (`_cmp_volts`) uses the named tolerances
 `ORACLE_PF_ATOL_V = 0.01 V` and `ORACLE_PF_RTOL = 2e-4`. They were set from a
-measurement of every node of every OpenDSS comparison (issue #555):
+measurement of every node of every OpenDSS comparison:
 
 | Quantity | Largest observed error | Allowed | Margin |
 |---|---:|---:|---:|
@@ -168,56 +168,55 @@ loaded voltage magnitude, against OpenDSS within 1 %. This is a difference of
 magnitudes at two operating points, not the complex voltage across the series
 impedance.
 
-The single-phase step-voltage regulator meets the same tolerances. Until
-December 2026 it was held to a wider envelope (`5e-4`, and 5 % on its
-no-load-to-load change): at tap 1.05 its regulated magnitude fell 3.8 % less
-under load than OpenDSS's. Comparing the primitive admittance with OpenDSS's at
-taps 0.95, 1.0, 1.05 and 1.10 located the cause. The two agreed at tap 1.0 and
-differed by 3.7 %, 3.4 % and 6.4 % at the others, because the regulated
-winding's impedance was referred by $n_\text{eff}^2 = 1/a^2$ with its ohms held
-fixed. OpenDSS holds a winding's per-unit leakage constant on its tapped
+The single-phase step-voltage regulator meets the same tolerances, and its
+primitive admittance is compared with OpenDSS's at taps 0.95, 1.0, 1.05 and
+1.10. The comparison separates two conventions for the leakage. Referring the
+regulated winding's impedance by $n_\text{eff}^2 = 1/a^2$ with its ohms held
+fixed agrees with OpenDSS at tap 1.0 only: the primitives differ by 3.7 %,
+3.4 % and 6.4 % at the other taps, and at tap 1.05 the regulated magnitude
+falls 3.8 % less under load than OpenDSS's. OpenDSS holds a winding's per-unit leakage constant on its tapped
 voltage base, and its equivalent of the regulator is tapped on the regulated
 winding, so the source-referred impedance $Z_\text{from} + Z_\text{to}$ does not
 change with the tap. The package adopts that convention for parity with
 OpenDSS; a physical regulator's impedance varies slightly with the tap. With
 it the primitives agree within 1.4e-8 at every tap, for Type B and for Type A
 (the equivalent tapped at $1/a$), and the no-load-to-load change
-within 1.0e-4 of the change (issue #559). The evidence is agreement with OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding; it says nothing about OpenDSS's physical series/common-winding representation. The open-delta regulator shares the
+within 1.0e-4 of the change. The evidence is agreement with OpenDSS's two-winding equivalent of a regulator, tapped on its regulated winding; it says nothing about OpenDSS's physical series/common-winding representation. The open-delta regulator shares the
 regulating-winding equations, and its primitive (the two OpenDSS units summed)
-agrees at four tap pairs, unequal pairs included; its comparison tightened from 1 V and `2e-3` to
+agrees at four tap pairs, unequal pairs included; its comparison uses
 the defaults, with a largest error of 15 mV on a 2.5 kV node.
 
-Every other OpenDSS node-voltage comparison uses the defaults. The ones that
-used to pass looser tolerances of their own (center-tap, combined, `from_dss`
-transformer, four-winding, tap-optimization, droop and unequal-kVA decks)
-were re-measured under issue #569; the measurements are recorded with the
-constants in `test/tolerances.jl`. The three-phase PV droop decks bonded both
-neutrals to earth through 1 mΩ, where the BMOPF network holds them at 0 V;
-made solid, the droop cases agree within 7.0e-5 relative.
+Every other OpenDSS node-voltage comparison uses the defaults, the
+center-tap, combined, `from_dss` transformer, four-winding, tap-optimization,
+droop and unequal-kVA decks included; the measurements are recorded with the
+constants in `test/tolerances.jl`. The three-phase PV droop decks bond both
+neutrals solidly to earth, as the BMOPF network holds them at 0 V; the droop
+cases agree within 7.0e-5 relative.
 
 A tolerance states what the comparison accepts. Whether it would reject a
 particular wrong model, such as a reversed vector-group rotation or the
 impedance on the wrong side, is a separate question; the primitive-admittance
 gates below address it.
 
-**Two fixture mismatches set the old floor.** Until December 2026 the
-tolerances were 0.3 V and 1e-3, justified by residuals of 0.03–0.09 V on
-neutral nodes and 7e-4 relative on transformer LV nodes. Both were differences
-between the two circuits, not between the two solvers:
+**Two fixture mismatches would raise the floor.** Each is a difference
+between the two circuits, not between the two solvers, and each leaves a
+residual that tolerances of 0.3 V and 1e-3 would hide: 0.03–0.09 V on neutral
+nodes and 7e-4 relative on transformer LV nodes.
 
-- each four-wire deck earthed the source-bus neutral through a 1 mΩ reactor,
-  while a BMOPF voltage source [fixes its bus neutral at 0 V](../spec/source.md);
-  OpenDSS reported the voltage across the reactor (0.047 V on `pf_3ph_line`).
-  The decks now earth that neutral solidly;
-- the hand-built transformer networks computed the no-load branch on the HV
-  base, while the engine reads it on the winding-2 base, so their magnetizing
-  branch was about 2,100 times too small. At no load BMOPF sat exactly at
-  nominal while OpenDSS showed the magnetizing current's drop. The networks
-  now carry the branch their decks declare.
+- A four-wire deck that earths the source-bus neutral through a 1 mΩ reactor
+  differs from a BMOPF voltage source, which
+  [fixes its bus neutral at 0 V](../spec/source.md): OpenDSS reports the
+  voltage across the reactor (0.047 V on `pf_3ph_line`). The decks earth that
+  neutral solidly.
+- A hand-built transformer network that computes the no-load branch on the HV
+  base, while the engine reads it on the winding-2 base, has a magnetizing
+  branch about 2,100 times too small. At no load BMOPF then sits exactly at
+  nominal while OpenDSS shows the magnetizing current's drop. The networks
+  carry the branch their decks declare.
 
 Agreement between per-unit and SI solves (to ~1e-8 V) shows that variable
-scaling does not limit the comparison; on its own it could not have found
-either mismatch.
+scaling does not limit the comparison; on its own it cannot find either
+mismatch.
 
 Two further checks back up the voltage match: the feasibility slack norm
 (`< 1e-3 A`), and total transformer losses, copper and core, against OpenDSS
@@ -246,7 +245,7 @@ concern, so a failure points straight at the responsible component:
 | `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
 | `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
 | `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
-| `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance (#555, #557) |
+| `pf_cable_charging` † | **line capacitance**: an 11 kV, 15 km three-wire cable with a full nodal capacitance matrix, compared with OpenDSS in SI and per unit, in node voltages and in the source's active and reactive power per phase; the same network without its shunts misses OpenDSS by more than ten times the voltage tolerance and by more than 10 kvar per phase, so the deck does test the π-model shunts. Six `pf_comparison` decks also carry line capacitance, but too little to move any voltage beyond the tolerance |
 | `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, compared with OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
 | `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
 

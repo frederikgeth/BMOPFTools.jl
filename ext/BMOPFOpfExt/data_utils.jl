@@ -304,7 +304,7 @@ Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the NORMALI
 per-unit base. Current and power limits become tiny at a large `s_base` (per-unit
 currents ~1e-3, cone values ~1e-6), and Ipopt's absolute `constr_viol_tol`
 (1e-4) then tolerates gross relative violations — a limit that should force
-infeasibility is silently accepted (issue #302). The normalized form is exactly
+infeasibility is silently accepted. The normalized form is exactly
 equivalent (same feasible set) for `lim > 0`. For `lim == 0`, use component
 equalities: the squared inequality has zero gradient at every feasible point.
 The zero-radius result is a scalar equality or a vector equality ConstraintRef

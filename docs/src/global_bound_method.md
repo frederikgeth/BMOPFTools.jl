@@ -27,7 +27,9 @@ them, which certifies points that a test of the full current-voltage Hessian
 rejects (Section 3). Elimination substitutes the currents and so recovers the
 curvature of the power-injection form, which `testGlobalOpt` already tests.
 The argument applies to any quadratic program with affine
-equalities, and rectangular feeder models happen to be a very good fit. When
+equalities. On the ENWL low-voltage feeders it closes the gap for most
+operating points that import power and fails under strong export
+(Section 10). When
 the condition fails, we bound the Lagrangian over a box that contains every
 feasible point, so a failed test still yields a valid, if looser, bound
 (Section 4). Finally, we evaluate everything on the coefficients the solver
@@ -61,9 +63,9 @@ the [bounds references](bounds/references.md)).
 We ask how much of the lower half of the bracket one local solve already
 provides. The computation reuses the solver's multipliers and costs a sparse
 factorization of the circuit equations plus an eigenvalue or factorization
-problem per decoupled block. On the largest reported ENWL feeder (113,000
-variables) the estimate takes 7.4 s against 27 s for the NLP solve, while on
-some mid-sized feeders it takes longer than the NLP solve
+problem per decoupled block. On the reduced ENWL feeders (up to 9,374
+variables) the estimate takes between a quarter of the NLP solve's time
+and about ten times as long, and at most a few seconds
 ([Global lower bounds](global_bounds.md), Performance).
 
 ## 2. Weak duality and the classical condition
@@ -591,7 +593,7 @@ about the anchor, and it can exceed ``z_{\mathrm{Shor}}(\rho)``.
 Proposition 1 has a direct consequence. Where the Shor relaxation of the
 reduced model over this box is not exact, no choice of multipliers or
 diagonal shift closes the gap; only a smaller box, as in branch and bound
-(Section 10), or a stronger relaxation can. Zhang, Kim and Zavala
+(Section 11), or a stronger relaxation can. Zhang, Kim and Zavala
 ([ref. 61](references.md#refs)) order the bounds for AC OPF as
 ``z_{\mathrm{LD}} \ge z_{\mathrm{SDP}} \ge z_{\mathrm{SOC}}``. Their
 Lagrangian dual ``z_{\mathrm{LD}}`` dualizes only the constraints that couple
@@ -728,8 +730,8 @@ rounding (``\gamma_n``-style bounds plus an underflow term per product
 elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. The QR orders unboxed variables first so that they become
 basic where the rows allow. The eigenvalue comes from an eigensolver whose
-own error is covered by a heuristic allowance. This path scales to 113,000
-variables in 7.4 s on an ENWL feeder.
+own error is covered by a heuristic allowance. On the largest
+reduced ENWL feeder (9,374 variables) this path takes under a second.
 
 The `:verified` path evaluates every step in exact rational arithmetic on the
 stored Float64 data. It reduces the affine rows to exact row echelon form, so
@@ -800,7 +802,7 @@ the only feasible point is ``(0, 1)`` and ``\min y^2`` has optimum 1, not 0.
 An upper bound therefore needs a point that satisfies every row exactly, or a
 proof that a feasible point exists near the candidate, for example an
 interval Newton or Krawczyk test on the equality system
-([ref. 45](references.md#refs)). That is planned work.
+([ref. 45](references.md#refs)). The package does not implement such a test.
 
 One conclusion is available already. The candidate's objective is evaluated
 exactly and rounded up, so a negative gap against a verified bound proves the
@@ -941,7 +943,112 @@ form the records `global-bound-closed-form`, `global-bound-box-and-unboxed`,
 `global-bound-gurobi` and
 `global-bound-verified` in [Verification methods & evidence](validation.md).
 
-## 10. Open problems
+## 10. Closure on ENWL feeders
+
+The bound is useful only where its gap is small, and that depends on the
+operating point. We measured how often it is small on the 128 reduced ENWL
+low-voltage feeders of the BMOPF draft benchmark, whose models have 92 to
+9,374 variables. Each feeder is solved in two scenarios. In `base`, the DER
+keep their active-power capacity and get a reactive capability of power
+factor 0.9. In `der2`, the DER active-power capacity is doubled, which pushes
+many feeders into export. The objective is the active power imported at the
+source bus, so the solver uses all the DER power the limits allow. Each case
+is solved by Ipopt at `tol = 1e-6` and at `tol = 1e-10`, and
+`bound_opf_global_optimum` is called with its defaults (the estimate). The
+relative gap is the candidate's objective minus the bound, divided by the
+objective's magnitude.
+
+| Ipopt `tol` | scenario | solves | locally solved | median gap | gap ≤ 1e-6 | gap ≤ 1e-4 | gap ≤ 1e-2 | negative curvature |
+|---|---|---|---|---|---|---|---|---|
+| 1e-6 | `base` | 128 | 127 | 2.1e-2 | 0 | 0 | 13 | 3 |
+| 1e-6 | `der2` | 128 | 128 | 2.6e-3 | 0 | 0 | 105 | 23 |
+| 1e-10 | `base` | 128 | 127 | 2.2e-6 | 13 | 125 | 125 | 3 |
+| 1e-10 | `der2` | 128 | 128 | 2.6e-7 | 104 | 105 | 105 | 23 |
+
+The last column counts the solves with the finding
+`I.GLOBAL.NEGATIVE_CURVATURE`. Every call returned `:bounded`.
+
+The numbers come from `scripts/global_bound/closure_enwl.jl`, run on
+2026-12-10; the feeder data is not part of this repository. They describe
+these feeders, scenarios and this objective, and no others.
+
+Three observations follow.
+
+The solver tolerance decides whether a gap is small. At `tol = 1e-6` no case
+has a gap below ``10^{-4}``. The complementarity term of Section 4 dominates
+there: an interior-point solver leaves a multiplier on every inactive limit,
+and their sum scales with the tolerance. At `tol = 1e-10` the median gap
+falls by about four orders of magnitude. The tighter solve took
+1.13 times as long in the median (timed while several solves shared
+the machine, so indicative only). Setting the small multipliers to zero
+instead is not a substitute. In a trial on six feeders at `tol = 1e-6`, which
+no committed script reproduces, it loosened the bound on four: the reduced
+Hessian of these models is positive semidefinite but singular, so the reduced
+gradient that the change introduces is charged at first order, ``\|g\| R``,
+and that exceeded the complementarity it removed.
+
+Negative curvature decides whether the bound is useful at all. At
+`tol = 1e-10`, the 230 solves without the `I.GLOBAL.NEGATIVE_CURVATURE`
+finding have gaps between ``1.1 \times 10^{-7}`` and
+``2.2 \times 10^{-5}``. The 26 solves with it have gaps of 0.06 or more: 0.06
+to 40 for the 25 that Ipopt solved, and 103 for the one it reported as
+locally infeasible. No case lies in between: on these feeders the method
+either closes the gap or gives a bound too loose to act on. 23 of the 26 are
+`der2` cases.
+
+The negative curvature comes from the constant-power load equations.
+`diagnostics["negative_curvature_sources"]` splits the curvature along the
+most negative direction by row name. Over the 25 locally solved
+cases with negative curvature at `tol = 1e-10`, the share of its negative
+part carried by each kind of row is:
+
+| rows | median share | minimum share |
+|---|---|---|
+| `load_power` (real and imaginary) | 0.914 | 0.791 |
+| `generator_p_upper` | 0.083 | 0.000 |
+| each other kind of row, and the objective | 0.000 | 0.000 |
+
+The load rows are equalities ``\mathrm{Re}(V \bar I) = p``, so their
+multipliers are free in sign, and here they are close to the marginal cost of
+imported power. Voltage and thermal limits, whose multipliers have the sign
+that adds positive curvature, are nearly inactive in these cases. Fixed loads
+under reverse power flow are also where sufficient conditions for exact convex
+relaxations of radial networks stop applying (see the exactness entries of
+the [bounds references](bounds/references.md)); we have not solved a
+relaxation on these feeders, so we report the pattern and do not claim the
+link. By Proposition 1, where the Shor relaxation over the box is not exact,
+no choice of multipliers or shift closes these gaps.
+
+A loose bound does not mean a poor candidate. For the two smallest `der2`
+cases with negative curvature, we handed the engine's own model to Gurobi's
+spatial branch and bound, with the package's implied box as variable bounds
+(`scripts/global_optimality/engine_model_bound.jl`, Gurobi 13.0.3,
+`MIPGap = 1e-6`, `FeasibilityTol = 1e-9`):
+
+| feeder (`der2`) | variables | Ipopt objective | estimate | Gurobi best objective | Gurobi bound | Gurobi status |
+|---|---|---|---|---|---|---|
+| `network_5_Feeder_4` | 1,106 | −0.0302569 | −0.0661636 | −0.0302650 | −0.0302650 | optimal, 63 s |
+| `network_13_Feeder_2` | 1,316 | −0.0459656 | −0.0487459 | −0.0459656 | −0.0462407 | time limit, 600 s |
+
+On the first feeder Gurobi's optimum is 0.027 % below Ipopt's objective,
+against a gap of 119 % from the estimate; we did not check whether that
+difference is a better feasible point or an effect of Gurobi's feasibility
+tolerance. On the second, Gurobi found no better point and its bound, not
+yet converged, places Ipopt's point within 0.6 % of the optimum, against
+6 % from the estimate. So on both feeders the local solver's point is within
+a fraction of a percent of the global optimum, and the estimate cannot show
+that. The Gurobi model is the engine's model, so this comparison checks the
+candidate and not the model. Gurobi needed one minute on the first feeder
+and did not finish in ten on the second, on models that Ipopt solves in a
+fraction of a second, and these are the smallest affected feeders, so a
+global solver is not a routine fallback there.
+
+For practice this gives a simple rule. Solve at a tight tolerance before
+calling the bound. A small gap then supports the candidate. The finding
+`I.GLOBAL.NEGATIVE_CURVATURE` with a large gap says that these multipliers
+cannot certify the point; it does not say that the point is poor.
+
+## 11. Open problems
 
 The method needs a QCQP, so the smooth droop encodings (softplus, quadratic
 spline, swish) are refused as nonlinear rows. The convex-hull encoding is

@@ -203,8 +203,8 @@ optimum of 0 for a problem whose optimum is 1.
 
 An upper bound therefore needs exact feasibility, or a proof that a feasible
 point exists near the candidate, with interval methods on the power-flow
-equations ([ref. 45](references.md#refs)). That is planned work and not in
-the package yet: this tutorial stops at the lower bound.
+equations ([ref. 45](references.md#refs)). The package does not implement
+that: this tutorial stops at the lower bound.
 
 ## 6. When the multipliers cannot certify
 

@@ -87,7 +87,7 @@ In per unit (`per_unit=true`, the default) with Ipopt, `solve_pf` sets
 Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at the default 1 MVA base) instead
 of Ipopt's absolute default `1e-4` (100 W). A power flow is a square problem,
 and when Ipopt stalls on one it stops once the constraint violation is below
-`constr_viol_tol` and reports `LOCALLY_SOLVED` (issue #561). A
+`constr_viol_tol` and reports `LOCALLY_SOLVED`. A
 `"constr_viol_tol"` in `solver_options` overrides this default. The tolerance is in per-unit
 coordinates, so a larger `s_base` admits proportionally more power (10 W at
 1 GVA). SI solves keep Ipopt's default, which is then in watts and amperes.
@@ -97,7 +97,8 @@ The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 Custom ownership follows the same `build_spec` contract, after the private
 power-flow working copy has had operational limit fields removed.
 For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
-surrogate of each kink (`:softplus` by default, `:quadratic_spline`, `:swish`;
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`;
 see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
@@ -123,7 +124,8 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               v_floor_pu::Union{Real,Nothing}=nothing)
     droop_encoding === :convex_hull && throw(ArgumentError(
         "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
-        "does not determine a power flow; use :softplus or :quadratic_spline"))
+        "does not determine a power flow; use :softplus, :quadratic_spline or " *
+        ":cubic_spline"))
     floor_pu = _check_v_floor(v_floor_pu)
     scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
@@ -159,14 +161,15 @@ end
 const _PF_PER_UNIT_CONSTR_VIOL_TOL = 1e-8
 
 # Set before the caller's `solver_options`, which therefore override it.
-# Ipopt-specific: skipped (with a warning) for any other optimizer instead of
-# erroring on an unsupported attribute.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
 function _configure_pf_per_unit!(model)
-    if occursin("Ipopt", JuMP.solver_name(model))
+    if _ipopt_options_reach_solver(model)
         JuMP.set_optimizer_attribute(model, "constr_viol_tol",
                                      _PF_PER_UNIT_CONSTR_VIOL_TOL)
     else
-        @warn "solve_pf: skipping the Ipopt-specific per-unit `constr_viol_tol` " *
+        @warn "solve_pf: skipping the Ipopt-vocabulary per-unit `constr_viol_tol` " *
               "default — solver is $(JuMP.solver_name(model)). On a square " *
               "problem its own absolute feasibility tolerance may accept a " *
               "per-unit residual of physical size; tighten it via " *

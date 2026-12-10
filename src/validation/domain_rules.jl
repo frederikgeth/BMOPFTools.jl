@@ -47,7 +47,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_negative_loads(net, findings, n_checks)
     _check_generator_semantics(net, findings, n_checks)
     _check_generator_capability(net, findings, n_checks)
-    _check_load_models(net, findings, n_checks)
+    _check_load_models(net, findings, n_checks, thresholds)
     _check_low_impedance_lines(net, findings, thresholds, n_checks)
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
@@ -56,10 +56,11 @@ function domain_rules_check(net::Dict{String,Any},
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
-    _check_wire_data(net, findings, n_checks)
-    _check_line_geometry(net, findings, n_checks)
+    wire_geometry = _wire_geometry_thresholds(thresholds)
+    _check_wire_data(net, findings, n_checks, wire_geometry)
+    _check_line_geometry(net, findings, n_checks, wire_geometry)
     _check_frequency_consistency(net, findings, n_checks)
-    _check_inline_line_impedance(net, findings, n_checks)
+    _check_inline_line_impedance(net, findings, n_checks, wire_geometry)
     result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks;
         _terminal_usage_options(thresholds)...)
 
@@ -809,7 +810,13 @@ end
 # Validate voltage-dependent load model fields (ZIP / exponential).
 # (`_n_subloads` and `_as_vec` are defined in analysis/load_models.jl.)
 # Constant-power loads (no `model`, or model="constant_power") are unaffected.
-function _check_load_models(net, findings, n_checks)
+function _check_load_models(net, findings, n_checks,
+                            thresholds::AbstractDict=_domain_thresholds())
+    th = _config_section(Dict{String,Any}("domain_rules" => thresholds), "domain_rules")
+    _config_check_numbers(th, "domain_rules"; nonnegative=("load_vnom_ratio_min", "load_vnom_ratio_max"))
+    vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
+    vnom_lo <= vnom_hi || throw(ArgumentError(
+        "invalid BMOPFTools configuration: `domain_rules.load_vnom_ratio_min` ($vnom_lo) exceeds `load_vnom_ratio_max` ($vnom_hi)"))
     bus_vnom = _assign_nominal_voltages(net)   # phase-to-neutral V, BFS from sources
     case_roles = _index_roles(net)
 
@@ -892,7 +899,7 @@ function _check_load_models(net, findings, n_checks)
 
         for (k, vk) in enumerate(vnom_vals)
             ratio = vk / v_expected
-            if ratio < 0.8 || ratio > 1.25
+            if ratio < vnom_lo || ratio > vnom_hi
                 push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
                     :domain_rules, :load, id,
                     "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
@@ -1000,7 +1007,7 @@ function _check_generator_semantics(net, findings, n_checks)
             !isempty(vals) && all(<=(0.0), vals) && push!(absorbers, id)
         end
         vb = get(vmap, string(get(g, "bus", "")), nothing)
-        vb isa Number && vb > 0 && vb <= 1_000.0 && push!(ibr_like, id)
+        vb isa Real && vb > 0 && _voltage_band(vb) == "LV" && push!(ibr_like, id)
     end
 
     if !isempty(absorbers)

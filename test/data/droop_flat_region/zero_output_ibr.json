@@ -1,0 +1,275 @@
+{
+ "meta": {
+  "title": "Zero-output IBR in a flat droop region",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "generator": {
+   "tool": "hand-written; see README.md"
+  }
+ },
+ "bus": {
+  "sourcebus": {
+   "terminal_names": [
+    "a",
+    "b",
+    "c",
+    "n"
+   ]
+  },
+  "b1": {
+   "terminal_names": [
+    "a",
+    "b",
+    "c",
+    "n"
+   ]
+  }
+ },
+ "voltage_source": {
+  "source": {
+   "bus": "sourcebus",
+   "terminal_map": [
+    "a",
+    "b",
+    "c",
+    "n"
+   ],
+   "v_magnitude": [
+    230.0,
+    230.0,
+    230.0,
+    0.0
+   ],
+   "v_angle": [
+    0,
+    -2.0943951023931953,
+    2.0943951023931953,
+    0
+   ],
+   "cost": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  }
+ },
+ "linecode": {
+  "lc": {
+   "R_series_1_1": 0.0003,
+   "X_series_1_1": 8e-05,
+   "G_from_1_1": 0,
+   "B_from_1_1": 0,
+   "G_to_1_1": 0,
+   "B_to_1_1": 0,
+   "R_series_1_2": 0.0001,
+   "X_series_1_2": 5e-05,
+   "G_from_1_2": 0,
+   "B_from_1_2": 0,
+   "G_to_1_2": 0,
+   "B_to_1_2": 0,
+   "R_series_1_3": 0.0001,
+   "X_series_1_3": 5e-05,
+   "G_from_1_3": 0,
+   "B_from_1_3": 0,
+   "G_to_1_3": 0,
+   "B_to_1_3": 0,
+   "R_series_1_4": 0.0001,
+   "X_series_1_4": 5e-05,
+   "G_from_1_4": 0,
+   "B_from_1_4": 0,
+   "G_to_1_4": 0,
+   "B_to_1_4": 0,
+   "R_series_2_1": 0.0001,
+   "X_series_2_1": 5e-05,
+   "G_from_2_1": 0,
+   "B_from_2_1": 0,
+   "G_to_2_1": 0,
+   "B_to_2_1": 0,
+   "R_series_2_2": 0.0003,
+   "X_series_2_2": 8e-05,
+   "G_from_2_2": 0,
+   "B_from_2_2": 0,
+   "G_to_2_2": 0,
+   "B_to_2_2": 0,
+   "R_series_2_3": 0.0001,
+   "X_series_2_3": 5e-05,
+   "G_from_2_3": 0,
+   "B_from_2_3": 0,
+   "G_to_2_3": 0,
+   "B_to_2_3": 0,
+   "R_series_2_4": 0.0001,
+   "X_series_2_4": 5e-05,
+   "G_from_2_4": 0,
+   "B_from_2_4": 0,
+   "G_to_2_4": 0,
+   "B_to_2_4": 0,
+   "R_series_3_1": 0.0001,
+   "X_series_3_1": 5e-05,
+   "G_from_3_1": 0,
+   "B_from_3_1": 0,
+   "G_to_3_1": 0,
+   "B_to_3_1": 0,
+   "R_series_3_2": 0.0001,
+   "X_series_3_2": 5e-05,
+   "G_from_3_2": 0,
+   "B_from_3_2": 0,
+   "G_to_3_2": 0,
+   "B_to_3_2": 0,
+   "R_series_3_3": 0.0003,
+   "X_series_3_3": 8e-05,
+   "G_from_3_3": 0,
+   "B_from_3_3": 0,
+   "G_to_3_3": 0,
+   "B_to_3_3": 0,
+   "R_series_3_4": 0.0001,
+   "X_series_3_4": 5e-05,
+   "G_from_3_4": 0,
+   "B_from_3_4": 0,
+   "G_to_3_4": 0,
+   "B_to_3_4": 0,
+   "R_series_4_1": 0.0001,
+   "X_series_4_1": 5e-05,
+   "G_from_4_1": 0,
+   "B_from_4_1": 0,
+   "G_to_4_1": 0,
+   "B_to_4_1": 0,
+   "R_series_4_2": 0.0001,
+   "X_series_4_2": 5e-05,
+   "G_from_4_2": 0,
+   "B_from_4_2": 0,
+   "G_to_4_2": 0,
+   "B_to_4_2": 0,
+   "R_series_4_3": 0.0001,
+   "X_series_4_3": 5e-05,
+   "G_from_4_3": 0,
+   "B_from_4_3": 0,
+   "G_to_4_3": 0,
+   "B_to_4_3": 0,
+   "R_series_4_4": 0.0003,
+   "X_series_4_4": 8e-05,
+   "G_from_4_4": 0,
+   "B_from_4_4": 0,
+   "G_to_4_4": 0,
+   "B_to_4_4": 0
+  }
+ },
+ "line": {
+  "l1": {
+   "bus_from": "sourcebus",
+   "bus_to": "b1",
+   "length": 100.0,
+   "linecode": "lc",
+   "terminal_map_from": [
+    "a",
+    "b",
+    "c",
+    "n"
+   ],
+   "terminal_map_to": [
+    "a",
+    "b",
+    "c",
+    "n"
+   ]
+  }
+ },
+ "load": {
+  "ld_a": {
+   "bus": "b1",
+   "terminal_map": [
+    "a",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_nom": [
+    2000.0
+   ],
+   "q_nom": [
+    500.0
+   ]
+  },
+  "ld_b": {
+   "bus": "b1",
+   "terminal_map": [
+    "b",
+    "n"
+   ],
+   "configuration": "SINGLE_PHASE",
+   "p_nom": [
+    1500.0
+   ],
+   "q_nom": [
+    300.0
+   ]
+  }
+ },
+ "control_profile": {
+  "as_nzs_4777_pn": {
+   "volt_var": {
+    "voltage_reference": "PN_PER_PHASE",
+    "breakpoints": [
+     207,
+     220,
+     240,
+     258
+    ],
+    "q_limits": [
+     -0.6,
+     0.44
+    ],
+    "q_unit": "VA_FRACTION",
+    "q_ref": "VAR_MAX"
+   },
+   "volt_watt": {
+    "voltage_reference": "PN_PER_PHASE",
+    "p_limits": [
+     0.2,
+     1.0
+    ],
+    "p_unit": "VA_FRACTION",
+    "p_ref": "S_MAX",
+    "breakpoints": [
+     253,
+     260
+    ]
+   }
+  }
+ },
+ "ibr": {
+  "pv_live": {
+   "bus": "b1",
+   "terminal_map": [
+    "a",
+    "n"
+   ],
+   "topology": "SINGLE_PHASE",
+   "prime_mover": "PV",
+   "control_profile": "as_nzs_4777_pn",
+   "s_max": [
+    5000
+   ],
+   "p_avail": 1000.0,
+   "p_min": 0,
+   "p_max": 1000.0,
+   "q_min": -5000,
+   "q_max": 5000
+  },
+  "pv_dark": {
+   "bus": "b1",
+   "terminal_map": [
+    "b",
+    "n"
+   ],
+   "topology": "SINGLE_PHASE",
+   "prime_mover": "PV",
+   "control_profile": "as_nzs_4777_pn",
+   "s_max": [
+    5000
+   ],
+   "p_avail": 0,
+   "p_min": 0,
+   "p_max": 0,
+   "q_min": -5000,
+   "q_max": 5000
+  }
+ }
+}

@@ -971,8 +971,7 @@ name need not survive as an active electrical record.
 A missing geometry or conductor still rejects canonical BMOPF conversion with
 `BUILD.DIST.ELECTRICAL_INCOMPLETE`; `from_dss` preserves that code in
 `DSSConversionError.cause`. It never fills unresolved lines with default sequence
-impedances. This protects the failure boundary in
-[issue #381](https://github.com/frederikgeth/BMOPFTools.jl/issues/381).
+impedances.
 
 An effective electrical snapshot is not an editable `WireData`/`LineGeometry`
 model. Retain the source DSS or PowerIO module for those definitions.
@@ -1012,7 +1011,7 @@ DSS model-4 CVR exponents in its typed voltage model and emits them directly.
 missing legacy extras. Explicit zero and negative exponents are preserved;
 unsupported time-varying `CVRcurve` remains rejected.
 
-Multi-winding `%R` conversion using winding 1's power base (#356) remains an
+Multi-winding `%R` conversion using winding 1's power base remains an
 intake repair, recorded in `_meta.powerio_intake_repairs`. Ordinary BMOPF JSON
 intake is unchanged. Typed load voltage thresholds are retained separately in
 `_meta.powerio_source_semantics`, with their typed-model origin distinguished

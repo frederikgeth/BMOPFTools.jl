@@ -90,6 +90,16 @@ end
             @test lb <= 1.0                                  # valid: OPT = 1
             @test abs(lb - value) <= dual_margin * max(1.0, abs(value))
         end
+        # Negative curvature is attributed to the rows that carry it. Only the
+        # load row has a Hessian here, so its share is the whole curvature −1;
+        # with positive curvature nothing is attributed.
+        src = get(r.diagnostics, "negative_curvature_sources", nothing)
+        if curvature < 0
+            @test length(src) == 1
+            @test only(values(src)) ≈ curvature rtol=dual_margin
+        else
+            @test src === nothing
+        end
     end
 end
 

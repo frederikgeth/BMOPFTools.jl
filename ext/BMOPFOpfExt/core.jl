@@ -63,9 +63,11 @@ struct OpfContext
     bases
     relu_eps::Float64
     # Internal hinge mode resolved from the public (droop_encoding, softplus)
-    # pair: :user_defined, :builtin, :swish, :spline or :spline_builtin.
+    # pair: :user_defined, :builtin, :swish, :spline, :spline_builtin, :cubic,
+    # :cubic_builtin or :hull.
     softplus::Symbol
-    # Public droop encoding: :softplus, :swish or :quadratic_spline.
+    # Public droop encoding: :softplus, :swish, :quadratic_spline,
+    # :cubic_spline or :convex_hull.
     droop_encoding::Symbol
     relu_ops::Dict{Float64,Any}
     # Stable downstream-extension substrate. `objects` maps public
@@ -1670,7 +1672,8 @@ function _constraint_activity(model; active_tolerance, transition_tolerance,
                     # Dimensionless, so the classification is the same in
                     # every scaling mode (see `_multiplier_elasticity`).
                     elasticity = _multiplier_elasticity(constraint, multiplier,
-                        value, set, objective_scale)
+                        value, set, objective_scale;
+                        zero_row_tolerance=active_tolerance)
                     (isnan(elasticity) || elasticity <= dual_tolerance) &&
                         push!(weak, label(constraint, ordinal))
                 end
@@ -1747,9 +1750,16 @@ function BMOPFTools.opf_differentiability_report(
         haskey(ctx.vars, :droop_hull_evidence) &&
         push!(qualifications,
             "Volt-var/Volt-watt laws are relaxed to the convex hull of each curve over its voltage window: the solution may lie off the curves (see `droop_relaxation` in the result), and sensitivities are those of the relaxation.")
+    ctx.droop_encoding === :complementarity &&
+        any(op -> op.n_pairs > 0, _exact_hinge_emitters(ctx)) &&
+        push!(qualifications,
+            "Droop laws are exact: each hinge is a complementarity pair the solver resolves (see `droop_law_residual` in the result for the law's residual at the solution). Where a pair is biactive (a monitored voltage exactly at a knot) the multipliers are not unique, so duals and marginal prices are refused (see `result[\"complementarity\"]`).")
     ctx.droop_encoding === :quadratic_spline && !isempty(ctx.relu_ops) &&
         push!(qualifications,
             "Smooth droop uses the quadratic-spline encoding: it is once continuously differentiable, and its second derivative jumps where a monitored voltage crosses a transition-band edge, so derivatives there are one-sided.")
+    ctx.droop_encoding === :cubic_spline && !isempty(ctx.relu_ops) &&
+        push!(qualifications,
+            "Smooth droop uses the cubic-spline encoding: it is twice continuously differentiable, so the Hessian, and the sensitivities computed from it, stay continuous where a monitored voltage crosses a transition-band edge; only the third derivative jumps there and at each breakpoint.")
     activity_failures > 0 && push!(qualifications,
         "$activity_failures inequality constraint(s) could not be evaluated by the active-set scan.")
     any(key -> key.category == :physics &&
@@ -2006,10 +2016,12 @@ function BMOPFTools.opf_research_provenance(
             # solver's own name (Ipopt, MadNLP, Gurobi, ...). Reporting a
             # fixed "Ipopt" key here attributed an Ipopt version to solves
             # done with another backend whenever Ipopt merely happened to be
-            # loaded, and recorded nothing at all otherwise.
+            # loaded, and recorded nothing at all otherwise. The package is
+            # found through `_SOLVER_PACKAGE_NAMES` where the solver's name
+            # differs from its package's (POUNCE / Pounce).
             "solver_package" => let name = _safe_provenance(
                     () -> JuMP.solver_name(model))
-                mod = name === nothing ? nothing : _loaded_module(name)
+                mod = name === nothing ? nothing : _solver_package_module(name)
                 version = mod === nothing ? nothing :
                     _safe_provenance(() -> Base.pkgversion(mod))
                 mod === nothing ? nothing : Dict{String,Any}(
@@ -2057,12 +2069,20 @@ function BMOPFTools.opf_research_provenance(
             "semantic_blocks" => semantic_block_records,
         ),
         "smoothing" => Dict{String,Any}(
-            "volt_var_watt_relative_epsilon" => ctx.relu_eps,
-            "softplus_mode" => string(ctx.softplus in (:spline, :spline_builtin) ?
-                (ctx.softplus === :spline_builtin ? :builtin : :user_defined) :
-                ctx.softplus === :hull ? :not_used : ctx.softplus),
+            "volt_var_watt_relative_epsilon" =>
+                ctx.softplus === :complementarity ? nothing : ctx.relu_eps,
+            "softplus_mode" => string(_spline_encoding(ctx.softplus) !== nothing ?
+                (ctx.softplus in (:spline_builtin, :cubic_builtin) ?
+                    :builtin : :user_defined) :
+                ctx.softplus in (:hull, :complementarity) ? :not_used : ctx.softplus),
             "droop_encoding" => string(ctx.droop_encoding),
-            "registered_softplus_operators" => length(ctx.relu_ops),
+            "registered_softplus_operators" =>
+                count(op -> !(op isa ComplementarityHinge), values(ctx.relu_ops)),
+            # One emitter may be cached under several smoothing widths.
+            "complementarity_pairs" => sum((op.n_pairs for op in _exact_hinge_emitters(ctx));
+                                           init=0),
+            "epigraph_hinges" => sum((op.n_epigraph for op in _exact_hinge_emitters(ctx));
+                                     init=0),
             "uses_builtin_softplus" =>
                 any(op -> op isa BuiltinSoftplus, values(ctx.relu_ops)),
             "uses_native_logistic" =>
@@ -2966,7 +2986,7 @@ end
 # ledger dicts, so multiple contexts coexist in one model without collision.
 
 """
-    BMOPFTools.build_opf_model(net; optimizer=_default_optimizer(), t_index=1,
+    BMOPFTools.build_opf_model(net; optimizer=<Ipopt if loaded>, t_index=1,
         per_unit=true, s_base=1e6, model=nothing, add_objective=true,
         build_spec=OpfBuildSpec(), model_hook!=nothing,
         volt_var_watt_eps=2e-3, softplus=:user_defined,
@@ -2997,6 +3017,9 @@ step of the staged API; see the module notes above.
   same model for every snapshot of a multi-period problem so they share one
   optimization. When `nothing`, a new `JuMP.Model(optimizer)` is created (and
   silenced unless `verbose`).
+- `optimizer` — used only when `model` is `nothing`. By default Ipopt, which
+  must then be loaded; pass another optimizer, `nothing` for a model without
+  one, or a `model`.
 - `add_objective` — when `false`, the per-snapshot generation cost is NOT set on
   the model; recover it with [`generation_cost`](@ref) and set one combined
   objective yourself. Setting `@objective` once per snapshot would overwrite, so
@@ -3014,11 +3037,20 @@ step of the staged API; see the module notes above.
   KCL was stamped before the copy was taken. Clear it with
   `JuMP.set_optimize_hook(copy, nothing)` if you meant to solve the copy.
 - `droop_encoding` — the smooth surrogate of each Volt-var/Volt-watt (and DC
-  droop) kink: `:softplus` (default), `:quadratic_spline` or `:swish`. The
-  quadratic spline is exact outside a band of half-width `4·ln2·ε` around each
-  breakpoint and has the same peak error as softplus at the same
-  `volt_var_watt_eps`; the bands of neighboring breakpoints must not overlap.
+  droop) kink: `:softplus` (default), `:quadratic_spline`, `:cubic_spline` or
+  `:swish`. The quadratic spline is exact outside a band of half-width
+  `4·ln2·ε` around each breakpoint, the cubic spline outside `6·ln2·ε`; both
+  have the same peak error as softplus at the same `volt_var_watt_eps`, and
+  the bands of neighboring breakpoints must not overlap. The quadratic spline
+  is once continuously differentiable, the cubic spline twice.
   See [`piecewise_linear_value`](@ref) for the error of each encoding.
+  `:complementarity` writes each law exactly: every distinct knot becomes a
+  hinge variable `t ≥ 0` in a complementarity pair `[t − z, t] ∈
+  MOI.Complements(2)`, so `t = max(0, z)`; a Volt-watt cap pairs only its
+  convex knots (concave ones are exact as epigraph rows). It needs a solver
+  that accepts `MOI.Complements` natively, such as POUNCE, and is refused with
+  an `ArgumentError` otherwise. `volt_var_watt_eps` is ignored, and
+  `result["droop_law_residual"]` reports each law's residual at the solution.
 - `softplus` — how a surrogate is emitted. The stable default is
   `:user_defined` (a registered operator with analytic derivatives). Pass
   `:builtin` explicitly for current DiffOpt nonlinear wrappers, which reject
@@ -3027,7 +3059,9 @@ step of the staged API; see the module notes above.
   `droop_encoding = :swish`, which emits the native `logistic` primitive as
   `z * logistic(z / ε)` for solvers such as Gurobi that support that
   operator. Swish is not a drop-in mathematical replacement for softplus: its
-  local slope can be negative and its curve is not convex.
+  local slope can be negative and its curve is not convex. A solver whose
+  `MOI.ListOfSupportedNonlinearOperators` omits `:logistic` (Ipopt, POUNCE,
+  MadNLP) is refused with an `ArgumentError` when the model is built.
 - `model_hook!` — called as `hook!(ctx)` after the standard build, exactly as in
   `solve_opf`, to add custom devices/constraints for this snapshot.
 
@@ -3037,7 +3071,7 @@ Returns the snapshot's context; use `opf_model`, `opf_object`, `opf_bases`, and
 The manual [`enforce_kcl!`](@ref) plus `JuMP.optimize!` sequence remains supported.
 """
 function BMOPFTools.build_opf_model(net::Dict{String,Any};
-                                    optimizer=_default_optimizer(),
+                                    optimizer=_DefaultOptimizer(),
                                     t_index::Int=1,
                                     per_unit::Bool=true,
                                     s_base::Float64=1e6,
@@ -3063,7 +3097,7 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
 end
 
 function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
-                                         optimizer=_default_optimizer(),
+                                         optimizer=_DefaultOptimizer(),
                                          t_index::Int=1,
                                          per_unit::Bool=true,
                                          s_base::Float64=1e6,
@@ -3079,7 +3113,10 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy)
     if model === nothing
-        model = JuMP.Model(optimizer)
+        # Resolved only here: a caller passing `model` needs no default
+        # optimizer, so Ipopt need not be loaded. An explicit `nothing` is
+        # JuMP's model without an optimizer.
+        model = JuMP.Model(_resolve_optimizer(optimizer))
         _silence_if_supported!(model, verbose)
     end
     effective_s_base = bases === nothing ? s_base : bases.s_base
@@ -3233,8 +3270,9 @@ end
 # `_refresh_parameter_optimizer!`), which discards the solver's own iterate.
 # Copy the previous solution into JuMP's start attributes first so the reload
 # carries it over. Primal starts are portable MOI attributes; dual starts are
-# set only where the optimizer supports them. For Ipopt, the options that make
-# it use those starts are set unless the caller already chose a value.
+# set only where the optimizer supports them. For solvers with Ipopt's option
+# vocabulary (`_IPOPT_OPTION_SOLVERS`), the options that make them use those
+# starts are set unless the caller already chose a value.
 const _WARM_START_STATE_KEY = :BMOPFToolsWarmStart
 const _IPOPT_WARM_START_OPTIONS = (
     "warm_start_init_point" => "yes",
@@ -3317,7 +3355,7 @@ function _transfer_warm_start!(ctx::OpfContext, model)
             continue
         JuMP.set_dual_start_value(c, d)
     end
-    if JuMP.solver_name(model) == "Ipopt"
+    if _uses_ipopt_options(model)
         owned = get!(state, :owned_options, Set{String}())
         for (name, value) in _IPOPT_WARM_START_OPTIONS
             current = _raw_attribute_or_nothing(model, name)

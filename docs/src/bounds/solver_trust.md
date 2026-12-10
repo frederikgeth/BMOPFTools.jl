@@ -1,8 +1,10 @@
 # Trusting the Solver
 
-This page explains how far a status from Ipopt, the local solver BMOPFTools
-uses, can be trusted, and what further evidence each stronger claim needs. It
-is for anyone who validates OPF results or formulations. It assumes you have
+This page explains how far a status from a local NLP solver can be trusted,
+and what further evidence each stronger claim needs. It uses Ipopt, the
+reference solver, for concreteness. POUNCE follows Ipopt's algorithm and
+statuses, and MadNLP reports the same statuses with the same meaning. It is
+for anyone who validates OPF results or formulations. It assumes you have
 worked through the formulation traps of
 [Bounds, Branches, and Feasibility](index.md) and cleared the
 [benchmark-readiness flags](../methodology.md); the traps that remain are
@@ -118,7 +120,7 @@ equations have **no real solution** — genuine infeasibility, not a modeling sl
     current is 39.6 A at 509.9 V. With no lower voltage bound at all,
     [`solve_feasibility_opf`](@ref) reached it only when started at that optimum,
     currents included; from the default start, and from starts at 0.9, 1.1 or
-    1.5 times the optimal voltage, it ran to the iteration limit (issue #562).
+    1.5 times the optimal voltage, it ran to the iteration limit.
     With a loose 100–1,100 V window, or with the optional study floor
     `v_floor_pu = 0.5` (500 V, inactive at the optimum), it reached the optimum
     from the default start.

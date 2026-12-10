@@ -1,8 +1,8 @@
-# One curve, four encodings
+# One curve, six encodings
 
 This tutorial is for readers who run OPF studies with inverter volt-var and
 volt-watt laws and want to choose how those laws reach the solver. Afterward
-you can pick one of the four droop encodings, say what accuracy or guarantee
+you can pick one of the six droop encodings, say what accuracy or guarantee
 it gives, and check which of its results a global lower bound can confirm.
 
 An inverter's volt-var and volt-watt laws are **piecewise-linear** curves:
@@ -12,23 +12,25 @@ is a spike, which upsets Newton's method. So every OPF with these laws
 *encodes* them, and the encoding is a modeling choice with consequences.
 
 This tutorial takes one curve, the AS/NZS 4777.2 volt-var law, through the
-four encodings BMOPFTools offers, and then puts them to work on a small
-feeder. The encodings fall into two families with different promises:
+five encodings BMOPFTools offers on every nonlinear solver, then puts them to
+work on a small feeder, and ends with a sixth, exact encoding for solvers that
+accept complementarity constraints. The encodings fall into three families
+with different promises:
 
-| | **approximate** the curve | **relax** the curve |
-|:--|:--|:--|
-| idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it |
-| encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` |
-| a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) |
-| the optimum is | close to the exact one | its global optimum is a lower bound on the exact one |
-| use it for | solving | bounding, certifying |
+| | **approximate** the curve | **relax** the curve | **keep** the curve |
+|:--|:--|:--|:--|
+| idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it | write each kink as a complementarity pair |
+| encodings | `:softplus` (default), `:quadratic_spline`, `:cubic_spline`, `:swish` | `:convex_hull` | `:complementarity` (POUNCE, CCOpt) |
+| a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) | exactly, to the solver's tolerance |
+| the optimum is | close to the exact one | its global optimum is a lower bound on the exact one | a local optimum of the exact laws |
+| use it for | solving | bounding, certifying | solving exactly; a feasible point to bound from above |
 
 !!! note "Prerequisites"
     A Julia session with BMOPFTools plus **JuMP** and **Ipopt**, or
     `julia --project=docs` from a clone of the repository, and familiarity with
     [Optimal power flow](opf.md). Section 5 builds on
     [Is the local optimum global?](tutorial_global_bounds.md). Building the
-    page runs eight Ipopt solves on a four-bus feeder. The derivations are
+    page runs nine Ipopt solves on a four-bus feeder. The derivations are
     in the tech note [Droop curve encodings](relu_softplus_encoding.md).
 
 ## 1. The law
@@ -54,9 +56,9 @@ A smooth encoding replaces each kink by a corner of width set by the
 smoothing ``\varepsilon`` (the `volt_var_watt_eps` keyword, relative to the
 breakpoint voltages; here we pass an absolute ``\varepsilon`` in volts).
 
-![The volt-var curve near its 240 V breakpoint under the three smooth encodings](assets/droop_encodings/encodings_at_a_knot.svg)
+![The volt-var curve near its 240 V breakpoint under the four smooth encodings](assets/droop_encodings/encodings_at_a_knot.svg)
 
-`ε` means the same for softplus and the quadratic spline: both have the same
+`ε` means the same for softplus and the two splines: all three have the same
 worst-case error ``\varepsilon\ln 2`` at the breakpoint, so switching between
 them keeps the stated accuracy. Where they differ is away from the
 breakpoint. With ``\varepsilon`` = 1 V:
@@ -67,8 +69,9 @@ row(U) = (U = U,
           exact = piecewise_linear_value(U, VV_U, VV_Q),
           softplus = piecewise_linear_value(U, VV_U, VV_Q; epsilon=ε),
           spline = piecewise_linear_value(U, VV_U, VV_Q; epsilon=ε, encoding=:quadratic_spline),
+          cubic = piecewise_linear_value(U, VV_U, VV_Q; epsilon=ε, encoding=:cubic_spline),
           swish = piecewise_linear_value(U, VV_U, VV_Q; epsilon=ε, encoding=:swish))
-[row(U) for U in (230.0, 238.0, 240.0, 244.0, 249.0)]
+[row(U) for U in (230.0, 238.0, 240.0, 243.0, 249.0)]
 ```
 
 ```@setup droopenc
@@ -76,26 +79,40 @@ const ROUNDTOL = 1e-12  # Q/rating; hinge-sum rounding is of order eps(1.0) ≈ 
 @assert abs(row(230.0).exact) < ROUNDTOL
 @assert row(230.0).spline == row(230.0).exact
 @assert row(249.0).spline == row(249.0).exact
+@assert row(230.0).cubic == row(230.0).exact
+@assert row(249.0).cubic == row(249.0).exact
+@assert row(243.0).spline == row(243.0).exact     # 3 V out: outside ±2.77 V
+@assert row(243.0).cubic != row(243.0).exact      # inside the cubic's ±4.16 V
 const TAILTOL = 1e-6  # Q/rating; softplus tails of breakpoints ≥ 18 V away at ε = 1 V are ~exp(-18) ≈ 2e-8
 @assert abs(row(240.0).softplus - row(240.0).spline) < TAILTOL
+@assert abs(row(240.0).cubic - row(240.0).spline) < ROUNDTOL
 ```
 
 Read the table column by column:
 
-- At 240 V, the breakpoint, softplus and the spline are off by the same
+- At 240 V, the breakpoint, softplus and both splines are off by the same
   amount, ``\varepsilon\ln 2`` times the slope change. Swish is nearly exact at
   the knot itself, but errs on the other side just before it (238 V).
 - At 230 V, in the deadband, the exact law says zero (any value of order
   ``10^{-16}`` is floating-point rounding of the hinge sum). Softplus leaks an
-  exponentially small value and swish a slightly larger one. The spline is
+  exponentially small value and swish a slightly larger one. Both splines are
   exactly the kinked curve.
-- At 244 and 249 V, on the ramp, the spline is again exactly the kinked
-  curve: it differs only within ``4\varepsilon\ln 2`` of a breakpoint, about
-  2.8 V for this ``\varepsilon``. Softplus keeps a tail everywhere.
+- At 243 and 249 V, on the ramp, the quadratic spline is again exactly the
+  kinked curve: it differs only within ``4\varepsilon\ln 2`` of a breakpoint,
+  about 2.8 V for this ``\varepsilon``. The cubic spline's band is wider,
+  ``6\varepsilon\ln 2 \approx 4.2`` V, so at 243 V it still rounds the
+  corner; at 249 V it is exact. Softplus keeps a tail everywhere.
 
-The spline pays for this with a second derivative that jumps at the edges of
-its band: it is ``C^1``, where softplus is ``C^\infty``. Ipopt solves the
-feeder in Section 4 with it. Swish is mainly for solvers such as Gurobi that offer the `logistic`
+The quadratic spline pays for its narrow band with a second derivative that
+jumps at the band edges: it is ``C^1``. The cubic spline averages the corner
+once more, which makes the second derivative continuous (``C^2``) at the cost
+of the wider band. Softplus is ``C^\infty`` but never exact. The tech note
+derives all three from one construction, the hinge averaged against a kernel
+([§2.2](relu_softplus_encoding.md)):
+
+![Second derivatives of the three convex smooth encodings at one ε](assets/droop_encodings/second_derivatives.svg)
+
+Ipopt solves the feeder in Section 4 with each of them. Swish is mainly for solvers such as Gurobi that offer the `logistic`
 function natively; it is not convex and can overshoot.
 
 ## 3. Relax: the convex hull
@@ -135,7 +152,7 @@ The volt-watt law is a cap, ``P \le f(U)``, so it needs only the upper
 envelope. Over a window that ends below its 260 V corner the curve is concave
 and the hull is exact.
 
-## 4. One feeder, three solvable encodings
+## 4. One feeder, four solvable encodings
 
 A two-wire LV feeder (phase and an explicit neutral, grounded at both ends)
 runs four 100 m spans from a head held at 247 V. Each bus has a 600 W load and
@@ -194,7 +211,8 @@ nothing # hide
 You solve it under each encoding Ipopt accepts and measure, for every unit, how
 far its reactive power is from the piecewise-linear volt-var law at its solved
 voltage. (Swish emits the `logistic` function, which Ipopt does not provide;
-it is for solvers such as Gurobi.)
+it is for solvers such as Gurobi, and the engine refuses it on Ipopt with an
+`ArgumentError` when the model is built.)
 
 ```@example droopenc
 vpn(r, b) = abs(complex(r["bus"][b]["a"]["vr"] - r["bus"][b]["n"]["vr"],
@@ -208,49 +226,54 @@ function summarize(encoding)
      U_far_V = round(vpn(r, "b4"); digits=2),
      max_deviation_var = round(dev; digits=2))
 end
-rows = [summarize(e) for e in (:softplus, :quadratic_spline, :convex_hull)]
+rows = [summarize(e) for e in (:softplus, :quadratic_spline, :cubic_spline, :convex_hull)]
 ```
 
 The objective is the source's import in kW at unit cost, negative when the
 feeder exports. The solve uses the default `volt_var_watt_eps = 2e-3`, which
 the engine scales by the mean breakpoint voltage of each curve, so the
 smoothing ``\varepsilon`` in volts differs from the 1 V used in Section 2. The
-next block computes it, the spline band ``4\varepsilon\ln 2``, and where the
-units sit relative to the breakpoints:
+next block computes it, the spline bands ``4\varepsilon\ln 2`` (quadratic) and
+``6\varepsilon\ln 2`` (cubic), and where the units sit relative to the
+breakpoints:
 
 ```@example droopenc
 mean_(x) = sum(x) / length(x)
 VW_U = [253.0, 260.0]                                  # volt-watt breakpoints (V)
 ε_vv, ε_vw = 2e-3 * mean_(VV_U), 2e-3 * mean_(VW_U)    # V
-band_vv, band_vw = 4log(2) * ε_vv, 4log(2) * ε_vw      # V
+band_vv, band_vw = 4log(2) * ε_vv, 4log(2) * ε_vw      # V, quadratic spline
+cubic_vv, cubic_vw = 6log(2) * ε_vv, 6log(2) * ε_vw    # V, cubic spline
 rs = solve_opf(net; droop_encoding=:quadratic_spline, solver_options=OPTIONS)
 U = [vpn(rs, "b$k") for k in 1:4]
 gap_vv = minimum(abs(u - b) for u in U for b in VV_U)
-@printf("volt-var : ε = %.3f V, spline band ±%.3f V, nearest unit %.2f V from a breakpoint\n",
-        ε_vv, band_vv, gap_vv)
-@printf("volt-watt: ε = %.3f V, spline band ±%.3f V, far unit %.2f V above 253 V\n",
-        ε_vw, band_vw, U[4] - 253.0)
+@printf("volt-var : ε = %.3f V, bands ±%.3f V / ±%.3f V, nearest unit %.2f V from a breakpoint\n",
+        ε_vv, band_vv, cubic_vv, gap_vv)
+@printf("volt-watt: ε = %.3f V, bands ±%.3f V / ±%.3f V, far unit %.2f V above 253 V\n",
+        ε_vw, band_vw, cubic_vw, U[4] - 253.0)
 @printf("smooth encodings differ by %.1f W (%.2f %% of the import)\n",
         1000abs(rows[1].import_kW - rows[2].import_kW),
         100abs(rows[1].import_kW - rows[2].import_kW) / abs(rows[2].import_kW))
 @assert all(r.status == "LOCALLY_SOLVED" for r in rows)      # hide
-@assert gap_vv > band_vv                                      # hide
+@assert gap_vv > cubic_vv > band_vv                           # hide
 @assert 0 < U[4] - 253.0 < min(band_vw, 0.5)                  # hide
 @assert rows[2].max_deviation_var < 0.01  # var; the display rounds to 0.01 var  # hide
+@assert rows[3].max_deviation_var < 0.01                      # hide
+@assert abs(rows[3].import_kW - rows[2].import_kW) < 2e-3 * abs(rows[2].import_kW) # hide
 @assert abs(rows[1].import_kW - rows[2].import_kW) < 2e-3 * abs(rows[2].import_kW) # "fraction of a percent"  # hide
-@assert rows[3].import_kW < min(rows[1].import_kW, rows[2].import_kW) # hide
-@assert rows[3].max_deviation_var > 1.0                       # hide
+@assert rows[4].import_kW < min(rows[1].import_kW, rows[2].import_kW, rows[3].import_kW) # hide
+@assert rows[4].max_deviation_var > 1.0                       # hide
 nothing # hide
 ```
 
 What the rows say:
 
-- The two smooth encodings differ by a fraction of a percent of the import
-  (printed above). The far unit sits less than half a volt above the 253 V
-  volt-watt breakpoint, inside both smoothing bands, where the two corners have the same peak error but
+- The smooth encodings differ by a fraction of a percent of the import
+  (printed above for softplus against the quadratic spline). The far unit
+  sits less than half a volt above the 253 V volt-watt breakpoint, inside
+  every smoothing band, where the corners have the same peak error but
   different shapes. The softplus volt-var deviation is a smoothing error too;
-  the spline's is zero, because every unit is farther from a volt-var
-  breakpoint than the spline band.
+  the splines' are zero, because every unit is farther from a volt-var
+  breakpoint than either spline band.
 - The hull exports a little more. It is a relaxation: some unit's reactive
   power left its curve, within the hull, because absorbing a bit more lets it
   export more. Its result names the unit:
@@ -275,6 +298,49 @@ relaxation, so it is neither a bound nor a certificate:
   laws. Its import is not a bound either: only the relaxation's global
   optimum, or a valid lower bound on it, bounds the exact laws from below.
   Section 5 computes such a bound.
+
+### The sixth encoding: exact, with complementarity pairs
+
+`droop_encoding = :complementarity` keeps every kink. Each knot becomes a
+hinge variable ``t \ge 0`` with the pair ``t - z \ge 0``, ``t\,(t - z) = 0``,
+so ``t = \max(0, z)`` exactly (the derivation is in the tech note's
+[section 2.4](@ref droop-complementarity)). Ipopt and MadNLP cannot take such
+pairs, and the engine refuses the encoding there rather than smoothing
+silently. POUNCE takes them natively and picks a formulation itself; CCOpt
+takes them through MathOptComplements' bridges (see
+[Choosing a solver](@ref solvers-choosing)). POUNCE is not a
+dependency of this documentation, so the block below is not run when the
+docs are built; its output is from a local run with POUNCE 0.20:
+
+```julia
+import Pounce
+r = solve_opf(net; droop_encoding=:complementarity, optimizer=Pounce.Optimizer,
+              solver_options=("tol" => 1e-9, "constr_viol_tol" => 1e-9))
+r["termination_status"], round(r["objective"]; digits=4)
+# ("LOCALLY_SOLVED", -25.0993)
+c = r["complementarity"]
+c["n_pairs"], c["n_biactive"], c["solver_certificate"]["certificate"]
+# (20, 0, "S")
+```
+
+Measured as in the table above, every unit is on its exact volt-var curve
+(largest deviation below 0.01 var) and under its exact volt-watt cap
+(`r["droop_law_residual"]` reports each law's residual). The import,
+−25.0993 kW, lies between the two smooth encodings' and the hull's: the
+smooth corners cost a little, the hull's relaxation gains a little.
+
+- **20 pairs:** each unit has four volt-var knots and one volt-watt pair. The
+  volt-watt cap pairs only its convex knot (260 V); its concave knot (253 V)
+  is exact as a linear row.
+- **Certificate S:** POUNCE certifies the point *strongly stationary*, a
+  local-minimum candidate in the usual sense. A weaker certificate (W) or
+  none is reported as `W.SOL.COMPLEMENTARITY_WEAK` or
+  `W.SOL.COMPLEMENTARITY_UNCERTIFIED` by [`profile_solution`](@ref).
+- **No biactive pair:** no monitored voltage sits exactly on a knot. Where one
+  does, the multipliers are not unique, and duals and marginal prices are
+  refused rather than reported as one arbitrary choice.
+- **Cost:** POUNCE ran seven lowered NLP solves for this answer, so the exact
+  encoding costs a multiple of a smooth solve.
 
 ## [5. Global lower bounds](@id 5.-What-can-be-proved?)
 
@@ -344,23 +410,27 @@ Three different answers, each a valid statement:
 
 Together: the exact optimum lies between the best valid lower bound (here the
 no-droop one) and the import of any point shown to satisfy
-the exact laws and the rest of the model. Narrowing that bracket means
+the exact laws and the rest of the model. The complementarity solve of
+Section 4 is such a point, at −25.0993 kW, so the exact optimum lies between
+the no-droop bound in the table and −25.10 kW. Narrowing that bracket means
 narrowing the voltage windows, which is where a branch and bound on monitored
 voltages would continue. Within one curve segment the convex hull is exactly
 the segment, so the hull model then carries the piecewise-linear law without
 relaxation. That removes the droop's own nonconvexity, not that of the AC
 equations, so the bound can still be loose. (The spline is also exactly affine there,
-outside its bands; softplus and swish keep their tails.)
+outside its bands, quadratic or cubic; softplus and swish keep their tails.)
 
 ## 6. Choosing an encoding
 
 | Task | Encoding | Why |
 |:--|:--|:--|
 | Solve an OPF or a power flow (default) | `:softplus` | ``C^\infty``; one smoothing parameter |
-| Follow deadbands and saturation exactly; gentler curvature at the same accuracy | `:quadratic_spline` | exact outside ``\pm 4\varepsilon\ln 2`` of each breakpoint |
+| Follow deadbands and saturation exactly; gentler curvature at the same accuracy | `:quadratic_spline` | exact outside ``\pm 4\varepsilon\ln 2`` of each breakpoint; ``C^1`` |
+| Follow deadbands and saturation exactly with a continuous second derivative | `:cubic_spline` | exact outside ``\pm 6\varepsilon\ln 2`` of each breakpoint; ``C^2``, as Ipopt's Newton steps assume |
 | Solve on Gurobi with smooth laws | `:swish` | uses Gurobi's native `logistic` |
 | Bound the exact laws; check whether the laws are what limits the optimum | `:convex_hull` | linear rows that contain the exact laws, so its valid lower bounds carry over (OPF only) |
+| Satisfy the laws exactly; a feasible point for an upper bound | `:complementarity` | one complementarity pair per knot; needs a solver that accepts complementarity pairs (POUNCE, or CCOpt with MathOptComplements) |
 | Differentiate with DiffOpt | any smooth encoding with `softplus = :builtin` | native expressions only |
 
-All four take the same case data: the law lives in the `control_profile`, and
+All six take the same case data: the law lives in the `control_profile`, and
 the encoding is a keyword of the solve.

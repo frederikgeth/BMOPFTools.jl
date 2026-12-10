@@ -42,11 +42,11 @@ function _linecode_use_context(net, voltage_levels)
         end
         lv = all(endpoints) do bus
             v = get(voltages, bus, nothing)
-            v isa Real && !(v isa Bool) && isfinite(v) && 0 < v < 1000
+            v isa Real && !(v isa Bool) && isfinite(v) && v > 0 && _voltage_band(v) == "LV"
         end
         mv_hv = all(endpoints) do bus
             v = get(voltages, bus, nothing)
-            v isa Real && !(v isa Bool) && isfinite(v) && v >= 1000
+            v isa Real && !(v isa Bool) && isfinite(v) && _voltage_band(v) != "LV"
         end
         unambiguous = !any(k -> startswith(k, "R_series_") || startswith(k, "X_series_"), keys(line))
         no_neutral_lv = phase_only && lv && unambiguous && all(b -> !(b in carried), endpoints)

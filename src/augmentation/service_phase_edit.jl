@@ -16,7 +16,7 @@ const _SEQUENCE_BOUND_FIELDS = ("vpos_min", "vpos_max", "vuf_max", "vneg_max", "
     ServicePhaseEdit(; line_ids, operation, phase_by_line=nothing, assign=nothing, seed=nothing)
 
 Single-phase service scenarios on radial end services. A [`ScenarioEdit`](@ref)
-for [`apply_scenario`](@ref) (issue #414).
+for [`apply_scenario`](@ref).
 
 A **service** is a line whose leaf end is a bus with no other branch (line,
 closed switch or transformer) and no voltage source. `line_ids` is required: a
