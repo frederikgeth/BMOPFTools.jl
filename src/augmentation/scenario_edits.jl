@@ -387,7 +387,7 @@ Base.show(io::IO, ::MIME"text/plain", p::ScenarioPreview) = render_scenario(p; i
 
 Change the AC voltage-magnitude setpoint `v_magnitude` of selected
 `voltage_source` elements. A [`ScenarioEdit`](@ref) for
-[`apply_scenario`](@ref) (issue #418).
+[`apply_scenario`](@ref).
 
 Selection
 ---------

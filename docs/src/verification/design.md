@@ -128,9 +128,9 @@ wrong reading as a control and asserts that it lands elsewhere. The [evidence
 records](@ref evidence-records) give examples. One of them shows why the
 control is needed: on the unequal-kVA three-winding transformer the importer's
 reading agrees with OpenDSS within 0.7 mV and the other reading within
-0.14 V. At the 2 V tolerance this comparison carried until December 2026,
-both passed; the voltages could tell the readings apart, but the tolerance
-did not. The control is what showed it. At the current tolerance the voltage
+0.14 V. At a tolerance of 2 V both pass; the voltages can tell the readings
+apart, but that tolerance does not. The control is what shows it. At the
+default tolerance the voltage
 comparison rejects the other reading too, and the primitive-admittance
 comparison misses it by more than 1e-3 relative, against 1e-6 for the
 importer's reading.

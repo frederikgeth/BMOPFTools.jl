@@ -1253,7 +1253,7 @@ drop is taken across (p − q) on each side, so a phase-to-neutral pair gives th
 single-phase regulator and a phase-to-phase pair gives an open-delta winding.
 
 Voltage : (V_fr_p − V_fr_q) − n_eff·(V_to_p − V_to_q) = R·Isr − X·Isi  (+ imag),
-          with R = r_fr + r_to and X = x_fr + x_to independent of the tap (#559)
+          with R = r_fr + r_to and X = x_fr + x_to independent of the tap
 Current : n_eff·Isr + Itr = 0  (+ imag)
 """
 function _add_regulating_winding!(model, refs, n_eff,

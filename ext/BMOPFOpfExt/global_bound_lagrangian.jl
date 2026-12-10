@@ -64,7 +64,7 @@ needed side of the box is infinite. The cost is linear in the terms of `p`.
 
 The box contains every feasible point, so the value is a lower bound on the
 optimum independent of any multipliers: both paths return the larger of it and
-the Lagrangian bound (issue #590; the tech note's first open problem).
+the Lagrangian bound (the tech note's first open problem).
 """
 function _objective_box_bound(p::_QcqpPoly, lo::AbstractVector{Float64},
                               hi::AbstractVector{Float64})

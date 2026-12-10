@@ -210,7 +210,7 @@ CI's metadata job also runs three checks that need only Python 3.11:
 
 ```sh
 python3 scripts/check_llms_entrypoint.py    # llms.txt is present, documented, and published
-python3 scripts/check_docs_markdown.py      # no wrapped line renders as a numbered list
+python3 scripts/check_docs_markdown.py      # no accidental numbered list, no issue or pull request numbers
 python3 scripts/check_release_metadata.py   # bundled-schema fingerprint and dependency bounds
 ```
 

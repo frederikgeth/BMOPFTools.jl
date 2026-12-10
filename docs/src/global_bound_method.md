@@ -802,7 +802,7 @@ the only feasible point is ``(0, 1)`` and ``\min y^2`` has optimum 1, not 0.
 An upper bound therefore needs a point that satisfies every row exactly, or a
 proof that a feasible point exists near the candidate, for example an
 interval Newton or Krawczyk test on the equality system
-([ref. 45](references.md#refs)). That is planned work.
+([ref. 45](references.md#refs)). The package does not implement such a test.
 
 One conclusion is available already. The candidate's objective is evaluated
 exactly and rounded up, so a negative gap against a verified bound proves the

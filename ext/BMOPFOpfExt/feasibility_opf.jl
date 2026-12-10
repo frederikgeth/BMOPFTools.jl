@@ -38,7 +38,7 @@ hard constraints or guarantee convergence of the nonconvex NLP.
 **Start and voltage branch.** The default start is the flat nominal start
 (each bus at its voltage level's nominal magnitude), which favors the
 high-voltage branch near collapse; it does not guarantee it, and past the nose
-the problem without a lower voltage bound may not converge (issue #562).
+the problem without a lower voltage bound may not converge.
 Verify a returned point against the original equations, e.g. with
 [`profile_solution`](@ref) and [`diagnose_infeasibility`](@ref).
 

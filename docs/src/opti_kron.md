@@ -1,7 +1,7 @@
 # [Error-bounded bus reduction (Opti-KRON)](@id opti-kron)
 
 !!! warning "Status"
-    Not yet linked to a scientific-knowledge (`PSK-*`) claim or exposed
+    Not linked to a scientific-knowledge (`PSK-*`) claim or exposed
     through the JSON execution interface. Its behavior is tested and compared
     against the paper's published results
     ([validation against the paper](@ref opti-kron-replication)).
@@ -188,8 +188,7 @@ radii, and `K = 3` worst-case loadings added per iteration. The numbers come
 from `scripts/opti_kron_eulv.jl` with Gurobi as the MILP solver and a 1 h time
 limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s);
 the feeder data come from the IEEE European LV test case. They were recorded
-when the implementation was added (pull request #491, November 2026) and are
-not recomputed by the documentation build or the test suite.
+in November 2026 and are not recomputed by the documentation build or the test suite.
 
 **Structure.** The candidate set has 11,227 pairs and the structural maximum
 (no error bound) is 88.6% of buses removed (103 super-nodes), both as in the

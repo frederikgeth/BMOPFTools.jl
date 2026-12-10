@@ -129,10 +129,10 @@ them to be resolved, not a rule that either wins.
     equality reverses the reactive direction while absorbing active power.
     An alternative is a sign convention fixed in the reactive direction.
 11. **Dividing `P_AVAILABLE` over the coils.** `p_avail` is a device total
-    and the coils may be rated unequally. The pages now share it in proportion
+    and the coils may be rated unequally. The pages share it in proportion
     to the coil ratings `s_max`, with equal shares when the ratings sum to
     zero; BMOPFTools uses this one rule in augmentation, the builder and
-    `solution_check` (issue #524). The Task Force may prefer another weighting,
+    `solution_check`. The Task Force may prefer another weighting,
     or a per-coil `p_avail`.
 12. **Combinations of laws.** The proposed text allows one reactive law per
     profile and lets `volt_watt` combine with either. BMOPFTools reports

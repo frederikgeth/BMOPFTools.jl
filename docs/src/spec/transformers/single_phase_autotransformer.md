@@ -226,4 +226,4 @@ build and solve; their individual bond currents are then not meaningful. The bon
 current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
 `YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
-$1/a$ for type A) at taps 0.95 to 1.10 (issue #559).
+$1/a$ for type A) at taps 0.95 to 1.10.

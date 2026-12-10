@@ -142,8 +142,16 @@ The docs make claims about physics and numerics, and readers act on them.
   a decision, run one case that passes and one that fails, and assert both
   outcomes. A check demonstrated only on the passing side can be wrong
   without anyone noticing.
-- **Mark what is not yet done.** "Not yet supported" or "tracked in issue N"
-  is better than silence, and much better than an implied capability.
+- **Mark what is not done.** "Not supported" is better than silence, and much
+  better than an implied capability.
+- **Describe the package as it is.** A page is read long after it is written,
+  by someone who has not followed the repository. Do not cite this
+  repository's issues or pull requests, and do not narrate how the code used
+  to behave or what is planned: state what the package does and does not do.
+  History belongs in the changelog and the pull request. A dated measurement
+  ("recorded in November 2026 with PowerIO 0.11.12") is provenance and stays,
+  as does a link to an upstream issue next to the affected version.
+  `scripts/check_docs_markdown.py` rejects the references.
 
 ### Equations
 

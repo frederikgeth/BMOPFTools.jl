@@ -33,9 +33,9 @@ nF per unit length, too little to move a node voltage beyond the tolerance.
 
 Two checks were added after the study, each against something the model
 computes rather than something extraction reconstructs. T9 now also asserts
-the source's active power, G·|V|² = 100 kW (PR #575), and a cable deck with a
-realistic capacitance compares the source power with OpenDSS phase by phase
-(PR #563). After, the same fault fails both: T9 reads 0 W against 100 kW, and
+the source's active power, G·|V|² = 100 kW, and a cable deck with a
+realistic capacitance compares the source power with OpenDSS phase by phase.
+After, the same fault fails both: T9 reads 0 W against 100 kW, and
 the cable deck's source power misses OpenDSS's in SI and in per unit, while
 its worst node-voltage error is unchanged at 0.039 V. The lesson generalizes:
 a reported quantity that the extraction recomputes from the case data cannot
@@ -230,11 +230,11 @@ an estimate of how many real errors the suite would catch.
   - the dropped from-end shunt, now also failing T9's source injection and the
     cable deck's source power (the worked example above);
   - ignoring the positive-sequence lower bound, which survived before. After,
-    the rejection test of PR #564 reports the case solved where it must be
+    the rejection test reports the case solved where it must be
     infeasible, and its binding test leaves V₁ at 216.12 V against a 220 V
     floor;
-  - dropped mutual coupling, now also failing the closed-form fixture of
-    PR #576: the induced voltage on the open conductor is 0 V where 125 V is
+  - dropped mutual coupling, now also failing a closed-form fixture:
+    the induced voltage on the open conductor is 0 V where 125 V is
     asserted.
 - **Targeted and untargeted.** All seven targeted faults were detected at
   both commits. Before, four of the five untargeted ones were, and two of

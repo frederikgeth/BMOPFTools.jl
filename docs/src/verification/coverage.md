@@ -74,10 +74,10 @@ accepted, with where each is described:
   the imported networks' node voltages agree with OpenDSS within 5.3e-6 V and
   the hand-built networks' within 0.025 V, the larger error at the source bus.
   That is agreement of node voltages on those decks, not evidence that the
-  conversion is exact (#553). The hand-built networks keep omitting it: they
+  conversion is exact. The hand-built networks keep omitting it: they
   are written from the specification rather than from OpenDSS's internals,
   and the residual (5e-6 relative on the 11 kV source bus) is forty times
-  below the default relative tolerance (#569).
+  below the default relative tolerance.
 - **The open-delta regulator deck `pf_open_delta_reg`.** OpenDSS does not
   converge on it, so it is not compared with OpenDSS; its test checks the
   regulated voltages against the taps. Converged open-delta decks carry the
@@ -115,8 +115,8 @@ sign flipped, two phase voltages swapped at a bus, a self-consistent voltage
 error, a load current inconsistent with its reported power and a
 self-consistent error in a line current are not. That feeder does not exercise
 the load-law, shunt, volt-watt or DC reconstructions. The outcomes are pinned
-in `test/independence_tests.jl`; issue #566 proposes reconstructing device
-power, branch currents and nodal KCL from the raw result.
+in `test/independence_tests.jl`. `solution_check` does not reconstruct device
+power, branch currents or nodal KCL from the raw result.
 
 The load-law reconstruction evaluates each delta coil at its line-to-line
 voltage, between terminal k and terminal k+1 cyclically (across the pair for a

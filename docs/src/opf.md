@@ -1577,7 +1577,7 @@ longer holds: the floor can remove valid operating points.
 
 **Start and voltage branch.** Past the nose of a collapse case the problem with
 no lower voltage bound has no preferred voltage branch, and the solver may not
-converge (issue #562): on a two-bus feeder loaded 4 % past its nose it ran to
+converge: on a two-bus feeder loaded 4 % past its nose it ran to
 the iteration limit from the default start. The default start of
 `solve_feasibility_opf` and `solve_pf` is the voltage-level- and topology-aware
 phasor start described under
@@ -1586,7 +1586,7 @@ high-voltage branch but does not guarantee it. Verify the returned point against
 the original equations ([`profile_solution`](@ref), and for the feasibility OPF
 [`diagnose_infeasibility`](@ref)) rather than assuming which branch it is on.
 Continuation (tracing the solution from a light load) would select the branch
-more reliably and is a possible follow-up.
+more reliably; it is not implemented.
 
 **Optional study floor (`v_floor_pu`, off by default).** A caller can add, on a
 bus $b$ that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min`,
