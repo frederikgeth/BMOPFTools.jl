@@ -8,8 +8,8 @@ keys are in the [OPF result dictionary](results.md).
 
 ## Choose the entry point
 
-The OPF extension loads when JuMP is loaded. Ipopt is the default optimizer
-when it is loaded too:
+The OPF extension loads when JuMP is loaded. Without an explicit `optimizer`,
+the first loaded of Ipopt, MadNLP and POUNCE is used:
 
 ```julia
 using BMOPFTools, JuMP, Ipopt
@@ -34,7 +34,7 @@ method signatures in `ext/BMOPFOpfExt/`:
 
 | Keyword | Default | Effect |
 |---|---|---|
-| `optimizer` | Ipopt, when loaded | Any JuMP-compatible optimizer; see the [solver guide](solvers.md) |
+| `optimizer` | the first loaded of Ipopt, MadNLP and POUNCE | Any JuMP-compatible optimizer; see the [solver guide](@ref solvers-choosing) |
 | `solver_options` | `()` | `name => value` pairs applied as raw solver attributes after the engine's own settings, so yours win, e.g. `["max_iter" => 3000, "tol" => 1e-9]` for Ipopt |
 | `verbose` | `false` | Stream the solver log instead of silencing it |
 | `per_unit`, `s_base` | `true`, `1e6` VA | Build the model in per unit on `s_base`; `per_unit=false` builds it in SI. See [Units and scaling](opf.md#Units-and-scaling) |

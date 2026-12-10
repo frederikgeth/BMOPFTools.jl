@@ -103,15 +103,13 @@ using StatsFuns: log1pexp, logistic
 
 # Look up a currently loaded module by package name, without taking a hard
 # dependency on it. Used to report solver-package versions in provenance and to
-# find Ipopt for the default-optimizer fallback.
+# find the default optimizer (`_default_optimizer`).
 function _loaded_module(name::AbstractString)
     for (pkgid, mod) in Base.loaded_modules
         pkgid.name == name && return mod
     end
     return nothing
 end
-
-_ipopt_module() = _loaded_module("Ipopt")
 
 # Solver identity. `MOI.SolverName` need not equal the Julia package name
 # (POUNCE reports "POUNCE" from the package `Pounce`), and more than one
@@ -176,12 +174,23 @@ struct _DefaultOptimizer end
 _resolve_optimizer(optimizer) =
     optimizer isa _DefaultOptimizer ? _default_optimizer() : optimizer
 
+# Local NLP solvers that can solve every model the engine builds, in the order
+# the default is taken when no optimizer is passed: the first one loaded wins.
+# Each is covered by an engine test (Ipopt throughout, `madnlp_engine_tests.jl`,
+# `pounce_engine_tests.jl`). CCOpt is not here: it adds nothing over MadNLP for
+# a model without complementarity pairs, and is passed explicitly for one with.
+const _DEFAULT_OPTIMIZER_PACKAGES = ("Ipopt", "MadNLP", "Pounce")
+
 function _default_optimizer()
-    ipopt = _ipopt_module()
-    ipopt !== nothing && return getfield(ipopt, :Optimizer)
+    for name in _DEFAULT_OPTIMIZER_PACKAGES
+        mod = _loaded_module(name)
+        mod !== nothing && isdefined(mod, :Optimizer) && return getfield(mod, :Optimizer)
+    end
     throw(ArgumentError(
-        "No default OPF optimizer is available because Ipopt is not loaded. " *
-        "Pass an explicit JuMP optimizer, for example `optimizer=Gurobi.Optimizer`."))
+        "No default OPF optimizer is available: none of Ipopt, MadNLP or " *
+        "POUNCE (Pounce.jl) is loaded. Load one of them (for example " *
+        "`using Ipopt`) or pass an explicit JuMP optimizer, for example " *
+        "`optimizer=MadNLP.Optimizer` or `optimizer=Gurobi.Optimizer`."))
 end
 
 """
