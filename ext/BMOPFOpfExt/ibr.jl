@@ -337,6 +337,8 @@ function _resolve_volt_var(vv, Uscale::Float64, relu_eps::Float64;
         reason === :shape  && @warn "volt_var needs 4 breakpoints and 2 q_limits — skipping"
         reason === :q_unit && @warn "volt_var q_unit ≠ VA_FRACTION not yet supported — skipping"
         reason === :q_ref  && @warn "volt_var q_ref ≠ VAR_MAX not yet supported — skipping"
+        reason === :p_min_for_q &&
+            @warn "volt_var p_min_for_q / p_min_for_q_max not yet supported — skipping"
         return nothing
     end
     bps_si = spec.breakpoints; ql_default = spec.q_limits
@@ -488,6 +490,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
         vv_obj = laws.volt_var
         vw_obj = laws.volt_watt
         cp_id  = get(inv, "control_profile", nothing)
+        # Only reactive power priority is modeled (a reactive law keeps Q and
+        # the rating reduces P); a declared ACTIVE priority is refused rather
+        # than silently modeled as reactive.
+        cp_id isa AbstractString &&
+            BMOPFTools._control_priority(get(profiles, cp_id, nothing)) === :ACTIVE &&
+            throw(ArgumentError("IBR '$inv_id': control_profile '$cp_id' declares " *
+                "priority = \"ACTIVE\", which is not modeled (only reactive power " *
+                "priority is); see E.INT.IBR_PRIORITY_UNSUPPORTED."))
         laws.dropped === :three_leg &&
             @warn "IBR '$inv_id': Volt-var/Volt-watt not supported for THREE_LEG — using box bounds."
         laws.dropped === :constant_pf &&
@@ -950,43 +960,15 @@ function _monitored_window(ctx, bus, t, ref)
     BMOPFTools.opf_stage_completed(ctx, :operational_limits) || return nothing
     b = get(get(ctx.net, "bus", Dict()), bus, nothing)
     b isa AbstractDict || return nothing
-    ((bus, t) in ctx.grounded || (bus, t) in _source_fixed_terminals(ctx.net)) &&
-        return nothing
-    terminals = get(ctx.bus_terminals, bus, String[])
-    earth = BMOPFTools._earth_labels(ctx.net)
-    if ref === nothing
-        # Phase-to-ground rows (`_add_voltage_bounds!`): v_min / v_max.
-        neutral = BMOPFTools._neutral_terminal(terminals, BMOPFTools._neutral_labels(ctx.net))
-        lo_f, hi_f = "v_min", "v_max"
-    else
-        # Phase-to-neutral rows (`_add_bus_limit_constraints!`): vpn_min /
-        # vpn_max; phase-to-phase rows: vpp_min / vpp_max, one per unordered
-        # phase pair in (i < j) order over the full phase list.
-        neutral = BMOPFTools._neutral_terminal(b)
-        if neutral !== nothing && ref == neutral
-            lo_f, hi_f = "vpn_min", "vpn_max"
-        else
-            ((bus, ref) in ctx.grounded || (bus, ref) in _source_fixed_terminals(ctx.net)) &&
-                return nothing
-            lo_f, hi_f = "vpp_min", "vpp_max"
-        end
-    end
-    phases = [x for x in terminals if x != neutral && !(x in earth)]
-    k = findfirst(==(t), phases)
-    k === nothing && return nothing
-    if lo_f == "vpp_min"
-        j = findfirst(==(ref), phases)
-        (j === nothing || j == k) && return nothing
-        i1, i2 = minmax(k, j)
-        n = length(phases)
-        k = (i1 - 1) * n - (i1 - 1) * i1 ÷ 2 + (i2 - i1)   # (i<j) pair index
-    end
-    pick(v) = v isa AbstractVector ? (k <= length(v) ? v[k] : nothing) : v
-    hi = pick(get(b, hi_f, nothing))
-    (hi isa Real && isfinite(hi)) || return nothing
-    lo = pick(get(b, lo_f, nothing))
-    lo = lo isa Real && isfinite(lo) && lo > 0 ? prevfloat(Float64(lo)) : 0.0
-    return (lo, nextfloat(Float64(hi)))
+    fixed(x) = (bus, x) in ctx.grounded || (bus, x) in _source_fixed_terminals(ctx.net)
+    fixed(t) && return nothing
+    # A phase-to-phase reference fixed by a ground or a source pins the pair.
+    ref === nothing || ref == BMOPFTools._neutral_terminal(b) || !fixed(ref) || return nothing
+    w = BMOPFTools._declared_droop_window(ctx.net, bus, t, ref)
+    w === nothing && return nothing
+    # The stored row is U² ≤ fl(hi²), so U can sit one ulp outside [lo, hi].
+    lo = w[1] > 0 ? prevfloat(w[1]) : 0.0
+    return (lo, nextfloat(w[2]))
 end
 
 # Window of an averaged magnitude: the mean of the phase windows, when all

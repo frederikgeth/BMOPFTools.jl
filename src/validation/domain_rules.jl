@@ -52,6 +52,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
     _check_droop_breakpoint_band(net, findings, n_checks)
+    _check_volt_var_capability(net, findings, n_checks)
     _check_cost_phase_uniformity(net, findings, n_checks)
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
@@ -480,6 +481,64 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
                 Dict{String,Any}("breakpoints" => vals, "law" => law,
                     "band_V" => [lo, hi], "side" => side)))
         end
+    end
+end
+
+# Warn where reactive power priority cannot keep a coil on its Volt-var curve
+# over the declared voltage window: the curve asks for reactive power that the
+# reactive box, the rating, the current limit, a minimum power factor or the
+# Volt-watt cap leave no active power for. The builder keeps Q on the curve
+# and has no rule that clips it, so the OPF can only keep the voltage away
+# from that range: an implied voltage limit the device itself does not have.
+# Coils whose status is indeterminate (no window where one is needed, a current
+# limit on another quantity, laws on different voltages) are not reported.
+function _check_volt_var_capability(net, findings, n_checks)
+    profiles = get(net, "control_profile", Dict())
+    profiles isa AbstractDict && !isempty(profiles) || return
+    nl = _neutral_labels(net)
+    minimum_pf = try
+        first(_power_factor_config_check!(net, Finding[]; strict=false))
+    catch
+        nothing
+    end
+    for (inv_id, inv) in get(net, "ibr", Dict())
+        inv isa AbstractDict || continue
+        get(inv, "control_profile", nothing) isa AbstractString || continue
+        rules = try
+            _ibr_control_rules(inv, profiles, nl,
+                minimum_pf isa AbstractDict ? get(minimum_pf, inv_id, nothing) : nothing)
+        catch e
+            e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+            continue
+        end
+        rules.volt_var === nothing && continue
+        n_checks[] += 1
+        ranges = _ibr_power_ranges(rules)
+        coils = Dict{String,Any}[]
+        for k in 1:rules.n_coils
+            w, applies = _ibr_coil_droop_window(net, inv, k, rules.volt_var)
+            st = _ibr_volt_var_capability_status(rules, k, w; current_applies=applies,
+                                                 ranges=ranges)
+            st.status === :implied_voltage_limit || continue
+            push!(coils, Dict{String,Any}("coil" => k, "limit" => String(st.limit),
+                "witness_V" => st.witness, "excess" => st.excess, "excess_unit" => st.unit,
+                "window_V" => w === nothing ? nothing : collect(w),
+                "window_declared" => w !== nothing))
+        end
+        isempty(coils) && continue
+        worst = coils[argmax([c["excess"] for c in coils])]
+        push!(findings, Finding(WARNING, "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY", :domain_rules,
+            :ibr, inv_id,
+            "IBR '$inv_id': at $(round(worst["witness_V"]; digits=2)) V" *
+            (worst["window_declared"] ? "" :
+                " (no limit is declared for the voltage it monitors, so every voltage was assessed)") *
+            " its Volt-var curve " *
+            "asks for reactive power that its $(worst["limit"]) limit leaves no active " *
+            "power for (short by $(round(worst["excess"]; sigdigits=4)) " *
+            "$(worst["excess_unit"])). The OPF keeps reactive power on the curve, so it " *
+            "can only keep the voltage away from that range, a limit the device itself " *
+            "does not have.",
+            Dict{String,Any}("ibr" => String(inv_id), "coils" => coils)))
     end
 end
 

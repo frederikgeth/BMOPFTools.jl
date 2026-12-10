@@ -729,6 +729,11 @@
                             "p_ref": { "$ref": "#/$defs/p_ref_type" }
                         }
                     },
+                    "priority": {
+                        "type": "string",
+                        "enum": ["REACTIVE", "ACTIVE"],
+                        "description": "Which power a unit at its rating keeps when a reactive control law asks for more than the rating allows: REACTIVE (default; active power is reduced, as AS/NZS 4777.2:2020 and IEEE 1547-2018 require) or ACTIVE (reactive power is clipped). Only REACTIVE is modeled; ACTIVE is refused (E.INT.IBR_PRIORITY_UNSUPPORTED)."
+                    },
                     "power_factor": {
                         "type": "object",
                         "description": "Constant power factor operation",

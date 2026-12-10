@@ -125,6 +125,7 @@ function integrity_check(net::Dict{String,Any},
         end
 
         _check_volt_watt_base!(findings, id, inv, profiles)
+        _check_ibr_priority!(findings, id, inv, profiles, net)
     end
 
     # --- control_profile droop-law consistency ---
@@ -807,6 +808,13 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
         end
         _check_droop_options!(findings, cp_id, "volt_var", vv,
             "q_unit", "VA_FRACTION", "q_ref", "VAR_MAX")
+        gates = [f for f in ("p_min_for_q", "p_min_for_q_max") if haskey(vv, f)]
+        isempty(gates) || push!(findings, Finding(ERROR,
+            "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
+            "volt_var in '$cp_id': $(join(gates, " and ")) not yet supported: the " *
+            "active-power gates on reactive output are not modeled, so the OPF skips " *
+            "this Volt-var law and uses the reactive box. Remove the field(s) to model the curve.",
+            Dict{String,Any}("fields" => gates)))
     end
 
     if vw isa Dict
@@ -1043,5 +1051,51 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "configuration"=>loop.parallel ? "parallel" : "ring",
                 "remedy"=>"fix_active_power_on_one_master_or_use_droop")))
     end
+    return nothing
+end
+
+# Only reactive power priority is modeled: a reactive law keeps its Q and the
+# rating reduces P. A profile that declares ACTIVE priority (Q clipped at the
+# rating) is refused, by this check and by the builder. The evidence says,
+# per coil, whether the two priorities would give the same law over the
+# declared voltage window (`_volt_var_capability_status`, `priority_neutral`).
+function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles, net)
+    cp_id = get(inv, "control_profile", nothing)
+    cp_id isa AbstractString || return nothing
+    cp = get(profiles, cp_id, nothing)
+    cp isa AbstractDict || return nothing
+    _control_priority(cp) === :ACTIVE || return nothing
+    neutral = try
+        # The minimum-power-factor policy changes which active powers carry
+        # the curve, so it enters the comparison as it enters the builder.
+        policies = first(_power_factor_config_check!(net, Finding[]))
+        rules = _ibr_control_rules(inv, profiles, _neutral_labels(net),
+                                   get(policies, String(id), nothing))
+        if rules.volt_var === nothing
+            nothing
+        else
+            ranges = _ibr_power_ranges(rules)
+            map(1:rules.n_coils) do k
+                w, applies = _ibr_coil_droop_window(net, inv, k, rules.volt_var)
+                _ibr_volt_var_capability_status(rules, k, w; current_applies=applies,
+                                                ranges=ranges).priority_neutral
+            end
+        end
+    catch e
+        e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+        nothing
+    end
+    equivalent = neutral !== nothing && all(==(true), neutral)
+    push!(findings, Finding(ERROR, "E.INT.IBR_PRIORITY_UNSUPPORTED", :integrity, :ibr, id,
+        "IBR '$id' uses control_profile '$cp_id', which declares priority = \"ACTIVE\" " *
+        "(reactive power clipped at the rating). Only reactive power priority is " *
+        "modeled, and the OPF refuses the case." *
+        (equivalent ? " Over the declared voltage window no admissible active power " *
+                      "conflicts with the Volt-var curve, so declaring \"REACTIVE\" " *
+                      "gives the same law." : ""),
+        Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                         "priority" => "ACTIVE",
+                         "priority_neutral_per_coil" => neutral,
+                         "equivalent_under_reactive" => equivalent)))
     return nothing
 end
