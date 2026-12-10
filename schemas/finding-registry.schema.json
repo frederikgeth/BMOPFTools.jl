@@ -4,20 +4,18 @@
   "title": "BMOPFTools Finding registry",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "registry_id", "source", "finding_count", "findings"],
+  "required": ["schema_version", "registry_id", "source", "findings"],
   "properties": {
-    "schema_version": {"const": "0.1.0"},
+    "schema_version": {"const": "0.2.0"},
     "registry_id": {"const": "bmopftools-findings-0.1.0"},
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
+      "required": ["path"],
       "properties": {
-        "path": {"const": "docs/src/findings.md"},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "path": {"const": "docs/src/findings.md"}
       }
     },
-    "finding_count": {"type": "integer", "minimum": 1},
     "findings": {
       "type": "array",
       "minItems": 1,

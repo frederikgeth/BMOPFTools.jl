@@ -18,7 +18,7 @@ const _FINDING_CODES_WITHOUT_TEST = Dict{String,String}(
     root = normpath(joinpath(@__DIR__, ".."))
     registry = JSON3.read(read(joinpath(root, "generated", "finding-registry.json"), String))
     codes = Set(String(f.code) for f in registry.findings)
-    @test length(codes) == registry.finding_count
+    @test length(codes) == length(registry.findings)
 
     # The registry schema's code grammar: a severity letter and two or more
     # dot-separated segments.

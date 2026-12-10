@@ -1,11 +1,9 @@
 {
-  "schema_version": "0.1.0",
+  "schema_version": "0.2.0",
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
-    "path": "docs/src/findings.md",
-    "sha256": "80c18b7e62b453de3df50fa8b7314b972e3818efd28998088118f8feb7b1ee95"
+    "path": "docs/src/findings.md"
   },
-  "finding_count": 432,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
