@@ -69,12 +69,22 @@ certify physical fidelity, feasibility, or fitness for a particular study.
 - **Prepare reproducible studies.** Apply structural transformations with
   `fix_case`, add explicit study assumptions with `augment_case`, and record
   their `TransformationManifest` audit trails. Build demand/PV sweeps, place
-  generators or inverters with explicit phase choices, and compare controls
+  generators or inverter-based resources (`ibr`) with explicit phase choices,
+  change one physical assumption at a time with
+  [scenario edits](https://frederikgeth.github.io/BMOPFTools.jl/dev/scenario_edits/), and compare controls
   using the [case-family workflow](https://frederikgeth.github.io/BMOPFTools.jl/dev/tutorial_case_development/).
 - **Solve and check supported models.** Run multiconductor power flow or OPF
   through the optional JuMP extension. Use `profile_solution` to inspect bound
   violations, near-active constraints, equation residuals, and solution-quality
   issues for compatible result dictionaries, without accessing solver internals.
+- **Interpret an OPF solution.** Price power at each device's terminals with
+  [`opf_marginal_prices`](https://frederikgeth.github.io/BMOPFTools.jl/dev/marginal_prices/), which reads the
+  current-balance duals the solver already returned, and read constraint
+  multipliers in SI units with `opf_physical_dual`. Inverter volt-var and
+  volt-watt laws enter the OPF through a choice of
+  [droop encodings](https://frederikgeth.github.io/BMOPFTools.jl/dev/tutorial_droop_encodings/). An experimental,
+  unexported [global lower bound](https://frederikgeth.github.io/BMOPFTools.jl/dev/global_bounds/) estimates how far a
+  local optimum can be from the global one.
 - **Develop and integrate methods.** Export to PowerModelsDistribution,
   extend the embedded IVR-EN formulations, or use the curated JSON and MCP
   interfaces for automation. See [Design and integration](#design-and-integration)
@@ -313,6 +323,17 @@ for provenance and [Licensing](#licensing) for the dataset-specific terms.
 [Task Force feedback](docs/taskforce_feedback.md) collects implementation
 feedback on the draft specification.
 
+### Users and publications
+
+We'd like to hear how you use BMOPFTools, whether for research, a utility
+study, or teaching. Say hello in the
+[Who's using BMOPFTools?](https://github.com/frederikgeth/BMOPFTools.jl/discussions/685) discussion, and ask usage questions in
+[Q&A](https://github.com/frederikgeth/BMOPFTools.jl/discussions/categories/q-a). If you can't share your work publicly, which is
+common with network data, contact the maintainer through their
+[GitHub profile](https://github.com/frederikgeth). If BMOPFTools appears in a
+publication, please [cite it](#citation) and post the reference in the
+discussion so we can list it.
+
 ### How to contribute
 
 Contributions of bug reports, network cases, tooling, and documentation are
@@ -440,7 +461,7 @@ section says where and how.
 
 - **Tools.** Anthropic's Claude models through Claude Code, and OpenAI's Codex.
   Commits made with Claude Code carry a `Co-Authored-By` trailer naming the
-  model; about half of the commits on `main` have one.
+  model; most commits on `main` have one.
 - **Scope.** Source code, tests, fixtures, documentation, and CI configuration
   all include agent-written material. Codex assisted with release
   preparation, fixture relocation, tests, and documentation.
