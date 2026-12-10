@@ -117,6 +117,39 @@ vw_fraction(U) = U <= 253 ? 1.0 : U <= 260 ? 1 - 0.8 * (U - 253) / 7 : 0.2
         @test rp_check(net, rp_result(230.0, 0.5RP_S, 0.0)).row === nothing
     end
 
+    @testset "a relaxed law is not a dispatch decision" begin
+        # Under the convex hull P may sit above the exact cap; the solution
+        # reports the relaxation, so the record says so and raises nothing.
+        U = 254.4; Q = -0.48RP_S
+        relax = Dict{String,Any}("pv" => Dict{String,Any}("1" => Dict{String,Any}(
+            "volt_watt" => Dict{String,Any}("units" => "SI", "p_W" => 0.9RP_S,
+                                            "cap_W" => 0.84RP_S, "excess_W" => 0.06RP_S))))
+        r = rp_check(rp_net(), rp_result(U, 0.9RP_S, Q;
+                                         extra=Dict{String,Any}("droop_relaxation" => relax)))
+        @test r.row["status"] == "relaxation"
+        @test r.row["dispatch_gap_W"] ≈ (0.84 - 0.9) * RP_S rtol=RTOL_IDENTITY
+        @test !("W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED" in r.codes)
+        @test !("I.SOL.IBR_BELOW_AUTONOMOUS" in r.codes)
+        # Without the relaxation record the same point is above what a device can do.
+        @test "W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED" in rp_check(rp_net(), rp_result(U, 0.9RP_S, Q)).codes
+    end
+
+    @testset "the current limit reads the coil voltage" begin
+        # Phase to ground monitored (|V_a| = 250 V), but the neutral sits at
+        # 5 V, so the coil voltage is 245 V and a 20 A limit allows 4900 VA.
+        # Q = curve at 250 V = -0.6·10/18 of 6 kVA = -2000 var.
+        net = rp_net(vw=false)
+        net["control_profile"]["aus_a"]["volt_var"]["voltage_reference"] = "PG_PER_PHASE"
+        net["ibr"]["pv"]["i_max"] = [20.0]
+        Q = -0.6RP_S * 10 / 18
+        res = rp_result(250.0, 4000.0, Q)
+        res["bus"]["b"]["n"]["vr"] = 5.0; res["bus"]["b"]["n"]["vm"] = 5.0
+        r = rp_check(net, res)
+        @test r.row["binding"] == "i_max"
+        @test r.row["monitored_voltage_V"] == 250.0
+        @test r.row["p_autonomous_W"] ≈ sqrt((245.0 * 20.0)^2 - Q^2) rtol=RTOL_IDENTITY
+    end
+
     @testset "the record serializes" begin
         r = rp_check(rp_net(), rp_result(207.0, sqrt(RP_S^2 - (0.44RP_S)^2), 0.44RP_S))
         back = JSON3.read(JSON3.write(r.row), Dict{String,Any})
