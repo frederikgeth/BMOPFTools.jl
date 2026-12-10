@@ -33,6 +33,13 @@ write_result(result, "result.json")
 result2 = read_result("result.json")   # result2 == result
 ```
 
+`write_result` keeps `NaN` tokens and is meant for storing results for this
+package. To exchange a solution with other tools, or to check a solution from
+another solver, use the strict-JSON [OPF solution exchange file](solution_file_reference.md)
+([`write_solution`](@ref), [`read_solution`](@ref)), which separates the
+minimal primal point from the derived quantities and binds the solution to its
+case.
+
 To turn the [`SolutionReport`](@ref) from [`profile_solution`](@ref) into a
 Markdown file, pass a path to [`render_solution`](@ref):
 `render_solution(report, "report.md")`.
@@ -686,7 +693,14 @@ checks also read, and a supplied magnitude that disagrees raises
 Reported transformer winding currents and the DC network equations are not
 recomputed; the transformers enter the nodal balance through their admittance.
 The aggregate power balance is not assessed when a device, capacitor or loss
-total is missing from the result, rather than read as zero.
+total is missing from the result, rather than read as zero. A missing device
+current leaves it indeterminate; missing loss totals and capacitor records,
+which are derived quantities, leave it not assessed and are listed under
+`derived_not_supplied`. A device power that the result does not supply, next
+to a reported coil current, is computed as `V · conj(I)` for the setpoint,
+limit and objective checks and listed under `derived_from_primal`; the
+`device_power` check counts that coil as not assessed
+(see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
 
 ### Other fields of `:solution`
 

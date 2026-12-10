@@ -64,7 +64,7 @@ function mcp_tool_definitions()
         ),
         Dict{String,Any}(
             "name" => "bmopf_verify_solution",
-            "description" => "Profile a supplied result independently without invoking a solver.",
+            "description" => "Profile a supplied result independently without invoking a solver. result_path is an OPF solution exchange file (format BMOPFTools.opf_solution/1; a file with only its primal block is accepted) or a result written by write_result.",
             "inputSchema" => Dict{String,Any}(
                 "type" => "object", "additionalProperties" => false,
                 "required" => ["case_path", "result_path"],
@@ -298,7 +298,7 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
             throw(ArgumentError("max_list_items must be an integer of at least 0"))
         return execute_solution_verification(
             parse_bmopf(case_path),
-            read_result(result_path);
+            read_solution_or_result(result_path);
             t_index=_mcp_time_index(arguments),
             max_list_items=max_list_items,
             inputs=[_mcp_input("case", case_path), _mcp_input("result", result_path)],

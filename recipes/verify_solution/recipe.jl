@@ -30,6 +30,20 @@ observed = Set(String(finding["code"]) for finding in response["result"]["findin
 "E.SOL.VOLT_VIOLATION" in observed || error(
     "solution verification omitted E.SOL.VOLT_VIOLATION")
 
+# The same result as an OPF solution exchange file (BMOPFTools.opf_solution/1).
+# The fixture carries no provenance, so the writer binds it to the case. The
+# operation reads the file by path and reaches the same verdict.
+exchange_path = joinpath(mktempdir(), "claimed-solved.sol.json")
+write_solution(read_result(result_path), exchange_path; case=parse_bmopf(case_path))
+exchange_response = execute_solution_verification(parse_bmopf(case_path), exchange_path)
+exchange_verdict = exchange_response["result"]["results"]["verdict"]
+exchange_verdict["status"] == response["result"]["results"]["verdict"]["status"] == "failed" ||
+    error("the exchange file did not reproduce the failed verdict")
+exchange_verdict["case_binding"]["status"] == "matched" ||
+    error("the exchange file is not bound to the case it was written for")
+"E.SOL.VOLT_VIOLATION" in Set(String(f["code"]) for f in exchange_response["result"]["findings"]) ||
+    error("verification of the exchange file omitted E.SOL.VOLT_VIOLATION")
+
 # Minimum-PF policy is checked against supplied dispatched P/Q, with no solve.
 minpf_case = JSON3.read(read(joinpath(root,"test","data","ibr_minimum_pf","curtailed.json"),String),Dict{String,Any})
 minpf_result = Dict{String,Any}("termination_status"=>"LOCALLY_SOLVED",

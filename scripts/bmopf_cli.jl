@@ -23,6 +23,8 @@ Usage:
 
   bmopf verify-solution --case CASE.json --result RESULT.json \
     [--time-index INTEGER] [--max-list-items INTEGER] [--pretty]
+    (RESULT.json is an OPF solution exchange file, format
+    BMOPFTools.opf_solution/1, or a result written by write_result)
 
   bmopf explain-finding FINDING_CODE [--pretty]
 
@@ -393,7 +395,7 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
         elseif parsed.operation == "verify_solution"
             execute_solution_verification(
                 parse_bmopf(parsed.case_path),
-                read_result(parsed.result_path);
+                read_solution_or_result(parsed.result_path);
                 t_index=parsed.t_index,
                 max_list_items=parsed.max_list_items,
                 inputs=inputs,

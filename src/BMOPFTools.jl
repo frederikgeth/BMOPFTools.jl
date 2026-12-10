@@ -938,6 +938,8 @@ include("io/capacitor.jl")
 include("io/transformer_leakage.jl")
 include("io/to_ybus.jl")
 include("io/case_fingerprint.jl")
+include("io/strict_json.jl")
+include("io/solution_exchange.jl")
 include("io/ybus.jl")
 include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
@@ -1168,7 +1170,16 @@ reconstruct electrical loading, or estimate preflight demand.
 
 `net` may be a snapshot or time-series network dict; `t_index` selects the
 snapshot when time-series data is present. `result` is the dict returned by
-[`solve_opf`](@ref) or any compatible solver.
+[`solve_opf`](@ref) or any compatible solver, or the path of a file: an OPF
+solution exchange file ([`write_solution`](@ref)) or a result written by
+[`write_result`](@ref) (see [`read_solution_or_result`](@ref)).
+
+A result may supply only the primal point (voltages and currents), as an
+exchange file with only its `primal` block does. Device powers are then
+computed from the reported voltages and currents for the setpoint, limit and
+objective checks; the `device_power` check, which compares supplied powers
+with V·conj(I), and the aggregate power balance, which compares supplied loss
+totals with the flows, are reported as not assessed, not failed.
 
 Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 [`render_solution`](@ref).
@@ -1195,6 +1206,9 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     )
     SolutionReport(get(net, "name", nothing), now(), meta, results, findings)
 end
+
+profile_solution(net::Dict{String,Any}, path::AbstractString; kwargs...) =
+    profile_solution(net, read_solution_or_result(path); kwargs...)
 
 """
     render_solution(report::SolutionReport, dest; verbose::Bool=true)
@@ -4176,6 +4190,7 @@ export errors, warnings, infos
 export profile_solution, render_solution, solution_check
 export parse_bmopf, write_bmopf
 export write_result, read_result
+export write_solution, read_solution, solution_document, read_solution_or_result
 export to_pmd
 export from_dss, to_dss, powerio_source_behavior_contract
 export powerio_findings

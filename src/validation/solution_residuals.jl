@@ -584,6 +584,9 @@ function _device_power_residuals(net, result, findings, tol)
     rows = Dict{String,Any}[]
     unassessed = Dict{String,Int}()
     n_total = 0
+    # Powers the profiler derived from the primal point (the result did not
+    # supply them) equal V·conj(I) by construction; such a row checks nothing.
+    derived = Set{String}(get(result, "_derived_from_primal", String[]))
     for (family, key, rkey, ikey, _) in _RESID_DEVICE_FIELDS
         pkey, qkey = _RESID_POWER_FIELDS[key]
         res = _record(result, key)
@@ -598,6 +601,9 @@ function _device_power_residuals(net, result, findings, tol)
             for (coil_key, t_pos, t_neg) in coils
                 coil = _record(rec, coil_key)
                 n_total += 1
+                if "$key.$id.$coil_key.$pkey" in derived
+                    _count!(unassessed, "power_not_supplied"); continue
+                end
                 current = _resid_complex(coil, rkey, ikey)
                 reported = _resid_complex(coil, pkey, qkey)
                 dv = _resid_voltage(bus_res, (bus, t_pos)) -

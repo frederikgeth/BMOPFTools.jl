@@ -359,6 +359,10 @@ everything.
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver
 termination, Finding severity, and execution status are deliberately separate.
+
+`result` may also be the path of an OPF solution exchange file
+([`write_solution`](@ref)) or of a result written by [`write_result`](@ref);
+it is read with [`read_solution_or_result`](@ref).
 """
 function execute_solution_verification(
         net::Dict{String,Any},
@@ -391,6 +395,9 @@ function execute_solution_verification(
         "result" => bounded,
     )
 end
+
+execute_solution_verification(net::Dict{String,Any}, path::AbstractString; kwargs...) =
+    execute_solution_verification(net, read_solution_or_result(path); kwargs...)
 
 """
     execute_finding_explanation(code) -> Dict{String,Any}

@@ -132,7 +132,10 @@ bin/bmopf verify-solution \
   --pretty
 ```
 
-Julia callers use `execute_solution_verification(net, result; t_index=1)`.
+`--result` may also be an [OPF solution exchange file](solution_file_reference.md)
+(format `BMOPFTools.opf_solution/1`), including one with only its primal
+block. Julia callers use `execute_solution_verification(net, result; t_index=1)`,
+where `result` is a result dictionary or the path of either kind of file.
 The result keeps the solver metadata in `result_meta`, severity counts in
 `summary`, the solution and optimization summaries in `results`, and complete
 Finding records in `findings`. Read `results.verdict` first: it gives the

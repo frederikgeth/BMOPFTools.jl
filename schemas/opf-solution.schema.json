@@ -1,0 +1,353 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/frederikgeth/BMOPFTools.jl/schemas/opf-solution.schema.json",
+  "title": "BMOPFTools OPF solution exchange file",
+  "description": "One solution of a multiconductor OPF case, as a solver claims it, bound to the case by its fingerprint. Format BMOPFTools.opf_solution/1. All quantities are in SI units (V, A, W, var). Strict JSON: a value that is not available is null, never NaN or Infinity. The file is evidence to be checked against the case at stated tolerances (profile_solution), not a certificate of feasibility or optimality.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "case", "problem", "objective", "producer", "claim", "primal"],
+  "properties": {
+    "format": {
+      "const": "BMOPFTools.opf_solution/1",
+      "description": "Name and major version of this format. A reader rejects a major version it does not know."
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "hash_method", "t_index"],
+      "description": "The case the solution belongs to.",
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Fingerprint of the solved snapshot, as BMOPFTools.case_sha256 computes it."
+        },
+        "hash_method": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Method of the fingerprint, for example BMOPFTools.case_sha256/2."
+        },
+        "t_index": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The snapshot of a time-series case that was solved; 1 for a single snapshot."
+        },
+        "name": {"type": ["string", "null"]}
+      }
+    },
+    "problem": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The problem solved: opf, power_flow, feasibility_opf, or a producer-defined name."
+    },
+    "objective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": {
+          "type": ["string", "null"],
+          "description": "generation_cost when value is the default generation cost rate (sum of cost times active power over the priced coils, divided by 1000); custom or another name otherwise. A checker recomputes only objectives it knows."
+        },
+        "value": {
+          "$ref": "#/$defs/number_or_null",
+          "description": "The objective value the producer claims for the primal point."
+        },
+        "unit": {"type": ["string", "null"]}
+      }
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "solver"],
+      "description": "Who produced the solution and with which settings.",
+      "properties": {
+        "package": {"$ref": "#/$defs/name_version"},
+        "solver": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {"type": ["string", "null"]},
+            "version": {"type": ["string", "null"]},
+            "options": {
+              "type": "object",
+              "description": "Options passed to the solver, by name.",
+              "additionalProperties": {"type": ["string", "number", "boolean", "null"]}
+            }
+          }
+        },
+        "tolerances": {
+          "type": "object",
+          "description": "Tolerances the producer states for the solution, by name (for example the solver's constraint violation tolerance).",
+          "additionalProperties": {"$ref": "#/$defs/number_or_null"}
+        },
+        "solve_time_s": {"$ref": "#/$defs/number_or_null"},
+        "settings": {
+          "type": "object",
+          "description": "Further producer settings, such as the model's scaling mode."
+        }
+      }
+    },
+    "writer": {
+      "$ref": "#/$defs/name_version",
+      "description": "The package that wrote this file, when it differs from the producer."
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["termination_status", "primal_status", "feasible"],
+      "description": "What the solver reported. A claim, not a verified fact.",
+      "properties": {
+        "termination_status": {"type": "string", "minLength": 1},
+        "primal_status": {"type": ["string", "null"]},
+        "result_count": {"type": ["integer", "null"], "minimum": 0},
+        "feasible": {
+          "type": "boolean",
+          "description": "true when the solver reported a feasible or nearly feasible primal point. Every primal value of such a file is a finite number."
+        }
+      }
+    },
+    "primal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bus"],
+      "description": "The minimal primal point: what a checker needs to recompute the circuit equations. Keyed by component id, then by terminal, coil or conductor, as in the BMOPFTools result dictionary (docs: OPF result dictionary).",
+      "properties": {
+        "bus": {
+          "description": "Terminal voltage to earth: bus id, terminal name.",
+          "$ref": "#/$defs/keyed_records_vr_vi"
+        },
+        "line": {
+          "description": "Total end currents leaving each bus into the line, series current plus that end's shunt half-section: line id, from-side terminal name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cr_fr", "ci_fr", "cr_to", "ci_to"],
+              "properties": {
+                "cr_fr": {"$ref": "#/$defs/number_or_null"},
+                "ci_fr": {"$ref": "#/$defs/number_or_null"},
+                "cr_to": {"$ref": "#/$defs/number_or_null"},
+                "ci_to": {"$ref": "#/$defs/number_or_null"}
+              }
+            }
+          }
+        },
+        "switch": {
+          "description": "Current leaving the from-bus into the switch: switch id, from-side terminal name.",
+          "$ref": "#/$defs/keyed_records_cr_ci"
+        },
+        "ground": {
+          "description": "Current from earth into a perfectly grounded terminal: bus id, terminal name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cg_r", "cg_i"],
+              "properties": {
+                "cg_r": {"$ref": "#/$defs/number_or_null"},
+                "cg_i": {"$ref": "#/$defs/number_or_null"}
+              }
+            }
+          }
+        },
+        "load": {
+          "description": "Coil current drawn by the load: load id, coil key.",
+          "$ref": "#/$defs/keyed_records_crd_cid"
+        },
+        "generator": {
+          "description": "Coil current injected by the generator: generator id, coil key.",
+          "$ref": "#/$defs/keyed_records_crg_cig"
+        },
+        "ibr": {
+          "description": "Coil current injected by the IBR (pair current for THREE_LEG): IBR id, coil key.",
+          "$ref": "#/$defs/keyed_records_cri_cii"
+        },
+        "voltage_source": {
+          "description": "Coil current injected by the voltage source: source id, coil key.",
+          "$ref": "#/$defs/keyed_records_cr_ci"
+        },
+        "transformer": {
+          "description": "Winding currents by side (fr, to, or w1 to wN for n_winding) and positional index, and the solved tap where it was a decision variable.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "tap": {"$ref": "#/$defs/number_or_null"},
+              "tap_ratio": {
+                "oneOf": [
+                  {"$ref": "#/$defs/number_or_null"},
+                  {"type": "array", "items": {"$ref": "#/$defs/number_or_null"}}
+                ]
+              }
+            },
+            "patternProperties": {
+              "^(fr|to|w[1-9][0-9]*)$": {
+                "type": "object",
+                "additionalProperties": {"$ref": "#/$defs/current_cr_ci"}
+              }
+            }
+          }
+        },
+        "dc_bus": {
+          "description": "Signed pole voltage to earth: DC bus id, terminal name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["v_dc"],
+              "properties": {"v_dc": {"$ref": "#/$defs/number_or_null"}}
+            }
+          }
+        },
+        "dc_branch": {
+          "description": "Conductor current: DC branch id, conductor index.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["i_dc"],
+              "properties": {"i_dc": {"$ref": "#/$defs/number_or_null"}}
+            }
+          }
+        }
+      }
+    },
+    "derived": {
+      "type": "object",
+      "description": "Optional quantities derived from the primal point or reported by the solver, in the layout of the BMOPFTools result dictionary (magnitudes, device powers, losses, capacitor records, optimization profile). A reader merges them over the primal block. A checker recomputes what it needs from the primal block and compares the supplied derived values with it; a missing value is not assessed, not failed."
+    },
+    "duals": {
+      "type": "object",
+      "description": "Optional constraint duals as the sensitivity of the optimal objective to each row's right-hand side in SI units, in the layout of opf_physical_duals; the sign convention is stated in its convention field.",
+      "required": ["schema", "status"],
+      "properties": {
+        "schema": {"const": "bmopftools.physical_duals/v1"},
+        "status": {"enum": ["assessed", "inapplicable"]},
+        "reason": {"type": ["string", "null"]},
+        "convention": {},
+        "families": {"type": "object"},
+        "unsupported_families": {"type": "object"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional optimality evidence supplied by the producer. It is read and checked against the solution, not re-derived.",
+      "properties": {
+        "global_bound": {
+          "type": "object",
+          "description": "A lower bound on the global optimum in objective units, in the layout of BMOPFTools.global_bound_to_dict.",
+          "required": ["status", "rigor", "lower_bound"],
+          "properties": {
+            "status": {"type": "string"},
+            "rigor": {"type": "string"},
+            "lower_bound": {"$ref": "#/$defs/number_or_null"},
+            "candidate_objective": {"$ref": "#/$defs/number_or_null"},
+            "solver_objective": {"$ref": "#/$defs/number_or_null"},
+            "candidate_gap": {"$ref": "#/$defs/number_or_null"},
+            "case_sha256": {"type": ["string", "null"]}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "number_or_null": {"type": ["number", "null"]},
+    "name_version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"type": ["string", "null"]},
+        "version": {"type": ["string", "null"]}
+      }
+    },
+    "current_cr_ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cr", "ci"],
+      "properties": {
+        "cr": {"$ref": "#/$defs/number_or_null"},
+        "ci": {"$ref": "#/$defs/number_or_null"}
+      }
+    },
+    "keyed_records_vr_vi": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vr", "vi"],
+          "properties": {
+            "vr": {"$ref": "#/$defs/number_or_null"},
+            "vi": {"$ref": "#/$defs/number_or_null"}
+          }
+        }
+      }
+    },
+    "keyed_records_cr_ci": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {"$ref": "#/$defs/current_cr_ci"}
+      }
+    },
+    "keyed_records_crd_cid": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["crd", "cid"],
+          "properties": {
+            "crd": {"$ref": "#/$defs/number_or_null"},
+            "cid": {"$ref": "#/$defs/number_or_null"}
+          }
+        }
+      }
+    },
+    "keyed_records_crg_cig": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["crg", "cig"],
+          "properties": {
+            "crg": {"$ref": "#/$defs/number_or_null"},
+            "cig": {"$ref": "#/$defs/number_or_null"}
+          }
+        }
+      }
+    },
+    "keyed_records_cri_cii": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cri", "cii"],
+          "properties": {
+            "cri": {"$ref": "#/$defs/number_or_null"},
+            "cii": {"$ref": "#/$defs/number_or_null"}
+          }
+        }
+      }
+    }
+  }
+}
