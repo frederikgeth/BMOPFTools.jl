@@ -151,7 +151,7 @@ bin/bmopf explain-finding E.SOL.VOLT_VIOLATION --pretty
 Julia callers use `explain_finding(code)` for the catalog entry alone or
 `execute_finding_explanation(code)` for the versioned execution envelope. The
 result has the canonical `severity`, `namespace`, `catalogue_section`,
-`section_title` and `meaning`, the `documentation` path and hash, and any
+`section_title` and `meaning`, the `documentation` path, and any
 `contract_id` and `knowledge_ids` links to executable contracts and scientific
 references. It does not inspect a case, infer a root cause, or recommend a
 repair.
@@ -320,7 +320,7 @@ outcome changes.
 | `neutral_ground_reference` | The `PSK-000002` contract on its minimized fixture | Status `failed`, `E.CONTRACT.NEUTRAL_CONTINUITY_MISMATCH` and `E.CONTRACT.GROUND_REFERENCE_RELATION_MISMATCH` | The compact companion to the [grounding tutorial](tutorial_grounding.md) |
 
 Recipe records are generated into `generated/executable_knowledge.jsonl`, with
-source hashes, expected status, fixture IDs and the statements of what each
+their source paths, a digest of the record, expected status, fixture IDs and the statements of what each
 recipe does not establish. Tutorials explain modeling choices and
 misconceptions in context; recipes give agents and CI a short operation they
 can repeat.
