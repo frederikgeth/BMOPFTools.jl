@@ -80,6 +80,39 @@ load_vnom_ratio_max = 1.25
 terminal_usage_witness_limit = 20
 terminal_usage_ledger = false
 
+# Plausibility windows of the wire_data / line_geometry / inline-impedance
+# checks (validation/wire_geometry.jl). Ranges are [low, high], both inclusive.
+# Warnings only: compile_linecode does not read them. The Carson truncation
+# guard k <= 0.25 (W.DOM.GEOM_CARSON_VALIDITY) is a validity limit of the series
+# and stays in the code.
+[domain_rules.wire_geometry]
+# gmr/radius below this: ACSR 6/1 is about 0.35, 61-strand 0.826
+# (W.DOM.WIRE_GMR_RATIO).
+gmr_ratio_min = 0.2
+# Implied conductor resistivity r * pi * radius^2 (ohm m): annealed Cu 1.724e-8
+# (IEC 60228) to steel about 1.4e-7, widened for stranding, fill and
+# temperature. A per-km value in a per-m field lands three decades outside
+# (W.DOM.WIRE_IMPLIED_RESISTIVITY).
+implied_resistivity_range_ohm_m = [8e-9, 3e-7]
+# Insulation relative permittivity: XLPE 2.3, EPR about 3, PVC 3-8
+# (W.DOM.WIRE_EPS_R_RANGE).
+eps_r_range = [1.5, 10.0]
+# Current density implied by i_max (A/mm^2); typical continuous ratings 1-6
+# (I.DOM.WIRE_CURRENT_DENSITY).
+current_density_range_a_mm2 = [0.5, 10.0]
+# Earth resistivity (ohm m); practical soils 10-1000
+# (W.DOM.GEOM_EARTH_RESISTIVITY).
+earth_resistivity_range_ohm_m = [1.0, 1e4]
+# Overhead conductor height (m): below the distribution statutory order, or
+# beyond any distribution pole; catches feet entered as meters
+# (W.DOM.GEOM_CLEARANCE).
+clearance_min_m = 4.0
+clearance_max_m = 100.0
+# Self-impedance per meter implied by inline line totals and the length
+# (ohm/m): heavy MV feeders about 1e-4 to thin SWER/service wire about 5e-3,
+# widened (W.DOM.LINE_IMPLIED_PER_LENGTH).
+inline_z_per_m_range_ohm = [1e-6, 1e-2]
+
 # ---------------------------------------------------------------------------
 # Operational: feeder electrical-length plausibility  (analysis/feeder_reach.jl)
 #
@@ -311,9 +344,46 @@ witness_limit = 20
 discrepancy_enabled = true
 max_topology_pairs = 100000
 max_series_hops = 8
+# Also the gap above which a route endpoint is counted in
+# routes.n_endpoint_gaps_over_tolerance.
 route_endpoint_tolerance_m = 5.0
 long_span_threshold_m = 10000.0
 
 # Separate review capture from the short diagnostic witness lists.
 review_enabled = true
 max_review_candidates = 5000
+
+# W.GEO.* line-length comparisons. Two lengths disagree when they differ by more
+# than max(length_tolerance_floor_m, length_tolerance_fraction x reference):
+# a line shorter than its chord (W.GEO.LINE_SHORTER_THAN_CHORD), the route and
+# declared/physical length checks in length_context, and the descriptive
+# counters. The floor absorbs survey and rounding error on short spans, the
+# fraction the sag and routing slack of long ones.
+length_tolerance_floor_m = 5.0
+length_tolerance_fraction = 0.1
+# A line is far longer than its chord (W.GEO.LINE_LONGER_THAN_CHORD) above
+# max(chord_excess_factor x chord, chord + chord_excess_margin_m) when no route
+# of matching length explains it: sag and street routing lengthen a line, but
+# not several times over.
+chord_excess_factor = 5.0
+chord_excess_margin_m = 100.0
+# W.GEO.ROUTE_ENDPOINT_GAP: a WGS84 route endpoint farther from its bus than
+# max(route_gap_floor_m, route_gap_chord_fraction x chord).
+route_gap_floor_m = 20.0
+route_gap_chord_fraction = 0.1
+# W.GEO.LENGTH_SCALE_SUSPECT: with at least length_scale_min_lines lines whose
+# chord is at least length_scale_min_chord_m, the median length/chord ratio is
+# within length_scale_tolerance (relative) of a unit factor and at least
+# length_scale_min_agreeing_fraction of the lines are within
+# length_scale_bulk_tolerance of it.
+length_scale_min_lines = 10
+length_scale_min_chord_m = 10.0
+length_scale_tolerance = 0.05
+length_scale_bulk_tolerance = 0.2
+length_scale_min_agreeing_fraction = 0.6
+# W.GEO.COORDINATE_OUTLIER: with at least outlier_min_buses placed buses, a bus
+# farther from the median position than
+# max(outlier_min_distance_m, outlier_p90_factor x the 90th-percentile distance).
+outlier_min_buses = 5
+outlier_min_distance_m = 100000.0
+outlier_p90_factor = 20.0

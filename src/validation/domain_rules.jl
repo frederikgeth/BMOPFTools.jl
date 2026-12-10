@@ -56,10 +56,11 @@ function domain_rules_check(net::Dict{String,Any},
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
-    _check_wire_data(net, findings, n_checks)
-    _check_line_geometry(net, findings, n_checks)
+    wire_geometry = _wire_geometry_thresholds(thresholds)
+    _check_wire_data(net, findings, n_checks, wire_geometry)
+    _check_line_geometry(net, findings, n_checks, wire_geometry)
     _check_frequency_consistency(net, findings, n_checks)
-    _check_inline_line_impedance(net, findings, n_checks)
+    _check_inline_line_impedance(net, findings, n_checks, wire_geometry)
     result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks;
         _terminal_usage_options(thresholds)...)
 

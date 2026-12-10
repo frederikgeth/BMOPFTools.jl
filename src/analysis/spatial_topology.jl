@@ -154,7 +154,8 @@ function _spatial_nearby_callback(check, topology, coordinates, levels, budget, 
     (observe=observe, checked=checked, exhausted=exhausted)
 end
 
-function _spatial_series_candidates!(check, topology, coordinates, frame, budget, hops, tolerance, limit)
+function _spatial_series_candidates!(check, topology, coordinates, frame, budget, hops, tolerance, limit;
+                                     fraction::Float64=_SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction)
     checked = 0; eligible = 0; missing = 0
     check["n_eligible_direct_lines"] = 0
     check["n_lines_with_unavailable_distance"] = 0
@@ -202,7 +203,7 @@ function _spatial_series_candidates!(check, topology, coordinates, frame, budget
                          for i in 2:length(path)]
             any(isnothing, distances) && continue
             path_length = sum(distances)
-            isfinite(path_length) && path_length <= chord + max(tolerance, 0.1 * chord) || continue
+            isfinite(path_length) && path_length <= chord + max(tolerance, fraction * chord) || continue
             _spatial_candidate!(check, "S.DIRECT_ALONGSIDE_SERIES_PATH", Dict{String,Any}(
                 "direct_branch" => direct, "series_branches" => topology.components[edges],
                 "path_buses" => [topology.bus_context(id) for id in path],
@@ -271,7 +272,7 @@ function _spatial_discrepancies(net, coordinates, frame, levels, config)
         2 <= hops <= 64 && tolerance !== nothing && tolerance > 0 && span !== nothing && span > 0
     checks = Dict{String,Any}(
         "nearby_topology" => _spatial_candidate_check("Metric-eligible bus pairs within the proximity radius, including zero distance, without any direct branch declaration."),
-        "series_paths" => _spatial_candidate_check("Line-only paths of 2 to max_series_hops edges with degree-two interiors and endpoint-chord detour at most max(configured route endpoint tolerance, 10 percent)."),
+        "series_paths" => _spatial_candidate_check("Line-only paths of 2 to max_series_hops edges with degree-two interiors and endpoint-chord detour at most max(configured route endpoint tolerance, spatial.length_tolerance_fraction of the chord)."),
         "branch_spans" => _spatial_candidate_check("All-port metric spans of lines, switches and supported transformer types above the configured absolute threshold."),
         "route_endpoints" => _spatial_candidate_check("Valid WGS84 route endpoints compared with metric-eligible WGS84 buses, orientation independent; nearby alternatives are unassigned candidates."),
         "route_overlaps" => _spatial_candidate_check("Exactly equal nonzero WGS84 vertex-to-vertex segments, allowing reversal; partial collinear overlap and crossings are unassessed."),
@@ -313,7 +314,13 @@ function _spatial_discrepancies(net, coordinates, frame, levels, config)
                 status=frame.status == "declared_other" ? "inapplicable" : "indeterminate")
         end
     else
-        _spatial_series_candidates!(checks["series_paths"], topology, coordinates, frame, budget, hops, tolerance, limit)
+        # The detour fraction is the line-length tolerance fraction (invalid
+        # spatial thresholds normally stop the pass earlier; fall back if not).
+        th, bad = _spatial_thresholds(config)
+        fraction = isempty(bad) ? th.length_tolerance_fraction :
+            _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction
+        _spatial_series_candidates!(checks["series_paths"], topology, coordinates, frame, budget, hops, tolerance, limit;
+            fraction=fraction)
         _spatial_branch_spans!(checks["branch_spans"], topology, coordinates, frame, span, budget, limit)
     end
     _spatial_route_candidates!(checks, net, topology, coordinates, frame, budget, tolerance, span, limit)

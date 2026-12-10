@@ -162,6 +162,55 @@ unit = ""
 findings = []
 used_by = ["analyze", "domain_rules_check"]
 
+# ── [domain_rules.wire_geometry] ────────────────────────────────────────────
+["domain_rules.wire_geometry.gmr_ratio_min"]
+effect = "A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported."
+unit = ""
+findings = ["W.DOM.WIRE_GMR_RATIO"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.implied_resistivity_range_ohm_m"]
+effect = "`[low, high]` window, both inclusive, for the conductor resistivity implied by `r_dc` (else `r_ac`) times π·radius²; outside it the wire is reported."
+unit = "Ω·m"
+findings = ["W.DOM.WIRE_IMPLIED_RESISTIVITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.eps_r_range"]
+effect = "`[low, high]` window, both inclusive, for the insulation relative permittivity `eps_r`."
+unit = ""
+findings = ["W.DOM.WIRE_EPS_R_RANGE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.current_density_range_a_mm2"]
+effect = "`[low, high]` window, both inclusive, for the current density `i_max` implies over the conductor cross-section."
+unit = "A/mm²"
+findings = ["I.DOM.WIRE_CURRENT_DENSITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.earth_resistivity_range_ohm_m"]
+effect = "`[low, high]` window, both inclusive, for a line geometry's `earth_resistivity`. `compile_linecode` warns against the packaged default window, not this key."
+unit = "Ω·m"
+findings = ["W.DOM.GEOM_EARTH_RESISTIVITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.clearance_min_m"]
+effect = "An overhead conductor above ground but lower than this is reported (one Finding per geometry)."
+unit = "m"
+findings = ["W.DOM.GEOM_CLEARANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.clearance_max_m"]
+effect = "An overhead conductor higher than this is reported (one Finding per geometry)."
+unit = "m"
+findings = ["W.DOM.GEOM_CLEARANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.inline_z_per_m_range_ohm"]
+effect = "`[low, high]` window, both inclusive, for the largest self-impedance of inline line totals divided by the line length."
+unit = "Ω/m"
+findings = ["W.DOM.LINE_IMPLIED_PER_LENGTH"]
+used_by = ["analyze", "domain_rules_check"]
+
 # ── [operational.feeder_length.<band>] ──────────────────────────────────────
 ["operational.feeder_length.*.reach_short_m"]
 effect = "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
@@ -453,7 +502,7 @@ findings = []
 used_by = ["analyze"]
 
 ["spatial.route_endpoint_tolerance_m"]
-effect = "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, and the floor of the series-detour rule."
+effect = "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m)."
 unit = "m"
 findings = []
 used_by = ["analyze"]
@@ -474,4 +523,88 @@ used_by = ["analyze"]
 effect = "Review candidates kept."
 unit = ""
 findings = []
+used_by = ["analyze"]
+
+["spatial.length_tolerance_floor_m"]
+effect = "Absolute floor of the line-length tolerance `max(floor, fraction × reference)`: a line shorter than its chord, the route and declared/physical length checks of `length_context`, and the descriptive counters."
+unit = "m"
+findings = ["W.GEO.LINE_SHORTER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.length_tolerance_fraction"]
+effect = "Fraction of the reference length in the line-length tolerance `max(floor, fraction × reference)`."
+unit = ""
+findings = ["W.GEO.LINE_SHORTER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.chord_excess_factor"]
+effect = "A line is far longer than its chord above `max(factor × chord, chord + margin)` when no route of matching length explains it."
+unit = ""
+findings = ["W.GEO.LINE_LONGER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.chord_excess_margin_m"]
+effect = "Absolute margin over the chord in the far-longer rule `max(factor × chord, chord + margin)`."
+unit = "m"
+findings = ["W.GEO.LINE_LONGER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.route_gap_floor_m"]
+effect = "Absolute floor of the route-endpoint gap above which a declared-WGS84 line is reported: `max(floor, fraction × chord)`."
+unit = "m"
+findings = ["W.GEO.ROUTE_ENDPOINT_GAP"]
+used_by = ["analyze"]
+
+["spatial.route_gap_chord_fraction"]
+effect = "Fraction of the chord in the route-endpoint gap rule `max(floor, fraction × chord)`."
+unit = ""
+findings = ["W.GEO.ROUTE_ENDPOINT_GAP"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_lines"]
+effect = "Fewest lines (with chord at least `length_scale_min_chord_m`) for the network-wide length-unit check; fewer leaves it indeterminate."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_chord_m"]
+effect = "Shortest chord of a line counted by the length-unit check."
+unit = "m"
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_tolerance"]
+effect = "Relative distance of the median length/chord ratio from a unit factor within which the factor matches."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_bulk_tolerance"]
+effect = "Relative distance from the matched unit factor within which a line's ratio counts as agreeing."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_agreeing_fraction"]
+effect = "Share of the counted lines that must agree with the matched unit factor."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.outlier_min_buses"]
+effect = "Fewest placed buses for the far-from-network rule; the geographic (0, 0) rule needs none."
+unit = ""
+findings = ["W.GEO.COORDINATE_OUTLIER"]
+used_by = ["analyze"]
+
+["spatial.outlier_min_distance_m"]
+effect = "Absolute floor of the outlier distance from the median position: `max(floor, factor × p90 distance)`."
+unit = "m"
+findings = ["W.GEO.COORDINATE_OUTLIER"]
+used_by = ["analyze"]
+
+["spatial.outlier_p90_factor"]
+effect = "Multiple of the 90th-percentile distance from the median position in the outlier rule."
+unit = ""
+findings = ["W.GEO.COORDINATE_OUTLIER"]
 used_by = ["analyze"]

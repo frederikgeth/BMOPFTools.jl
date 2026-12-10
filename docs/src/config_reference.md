@@ -56,6 +56,14 @@ Plausibility thresholds of `domain_rules_check`, run by `analyze`.
 | `domain_rules.load_vnom_ratio_max` | `1.25` | float | — | Reports a load whose `v_nom` ratio to the bus nominal voltage is above this. | `W.LOAD.VNOM_MISMATCH` | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_witness_limit` | `20` | integer | — | Example rows kept in `terminal_conventions.usage_witnesses` of the results. | — | `analyze`, `domain_rules_check` |
 | `domain_rules.terminal_usage_ledger` | `false` | bool | — | `true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder. | — | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.gmr_ratio_min` | `0.2` | float | — | A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported. | `W.DOM.WIRE_GMR_RATIO` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.implied_resistivity_range_ohm_m` | `[8e-9, 3e-7]` | array | Ω·m | `[low, high]` window, both inclusive, for the conductor resistivity implied by `r_dc` (else `r_ac`) times π·radius²; outside it the wire is reported. | `W.DOM.WIRE_IMPLIED_RESISTIVITY` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.eps_r_range` | `[1.5, 10]` | array | — | `[low, high]` window, both inclusive, for the insulation relative permittivity `eps_r`. | `W.DOM.WIRE_EPS_R_RANGE` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.current_density_range_a_mm2` | `[0.5, 10]` | array | A/mm² | `[low, high]` window, both inclusive, for the current density `i_max` implies over the conductor cross-section. | `I.DOM.WIRE_CURRENT_DENSITY` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.earth_resistivity_range_ohm_m` | `[1, 10000]` | array | Ω·m | `[low, high]` window, both inclusive, for a line geometry's `earth_resistivity`. `compile_linecode` warns against the packaged default window, not this key. | `W.DOM.GEOM_EARTH_RESISTIVITY` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.clearance_min_m` | `4` | float | m | An overhead conductor above ground but lower than this is reported (one Finding per geometry). | `W.DOM.GEOM_CLEARANCE` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.clearance_max_m` | `100` | float | m | An overhead conductor higher than this is reported (one Finding per geometry). | `W.DOM.GEOM_CLEARANCE` | `analyze`, `domain_rules_check` |
+| `domain_rules.wire_geometry.inline_z_per_m_range_ohm` | `[1e-6, 0.01]` | array | Ω/m | `[low, high]` window, both inclusive, for the largest self-impedance of inline line totals divided by the line length. | `W.DOM.LINE_IMPLIED_PER_LENGTH` | `analyze`, `domain_rules_check` |
 
 ## `[operational]`: Feeder electrical length
 
@@ -168,10 +176,24 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `spatial.discrepancy_enabled` | `true` | bool | — | `false` turns off the geometry–topology discrepancy checks. | — | `analyze` |
 | `spatial.max_topology_pairs` | `100000` | integer | — | Search budget of the discrepancy checks; exceeding it makes them indeterminate. | — | `analyze` |
 | `spatial.max_series_hops` | `8` | integer | — | Longest line-only series path, in edges (2–64), compared with a direct line. | — | `analyze` |
-| `spatial.route_endpoint_tolerance_m` | `5` | float | m | Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, and the floor of the series-detour rule. | — | `analyze` |
+| `spatial.route_endpoint_tolerance_m` | `5` | float | m | Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m). | — | `analyze` |
 | `spatial.long_span_threshold_m` | `10000` | float | m | Review candidate `S.LONG_BRANCH_SPAN` above this span. | — | `analyze` |
 | `spatial.review_enabled` | `true` | bool | — | `false` turns off the capture of review candidates. | — | `analyze` |
 | `spatial.max_review_candidates` | `5000` | integer | — | Review candidates kept. | — | `analyze` |
+| `spatial.length_tolerance_floor_m` | `5` | float | m | Absolute floor of the line-length tolerance `max(floor, fraction × reference)`: a line shorter than its chord, the route and declared/physical length checks of `length_context`, and the descriptive counters. | `W.GEO.LINE_SHORTER_THAN_CHORD` | `analyze` |
+| `spatial.length_tolerance_fraction` | `0.1` | float | — | Fraction of the reference length in the line-length tolerance `max(floor, fraction × reference)`. | `W.GEO.LINE_SHORTER_THAN_CHORD` | `analyze` |
+| `spatial.chord_excess_factor` | `5` | float | — | A line is far longer than its chord above `max(factor × chord, chord + margin)` when no route of matching length explains it. | `W.GEO.LINE_LONGER_THAN_CHORD` | `analyze` |
+| `spatial.chord_excess_margin_m` | `100` | float | m | Absolute margin over the chord in the far-longer rule `max(factor × chord, chord + margin)`. | `W.GEO.LINE_LONGER_THAN_CHORD` | `analyze` |
+| `spatial.route_gap_floor_m` | `20` | float | m | Absolute floor of the route-endpoint gap above which a declared-WGS84 line is reported: `max(floor, fraction × chord)`. | `W.GEO.ROUTE_ENDPOINT_GAP` | `analyze` |
+| `spatial.route_gap_chord_fraction` | `0.1` | float | — | Fraction of the chord in the route-endpoint gap rule `max(floor, fraction × chord)`. | `W.GEO.ROUTE_ENDPOINT_GAP` | `analyze` |
+| `spatial.length_scale_min_lines` | `10` | integer | — | Fewest lines (with chord at least `length_scale_min_chord_m`) for the network-wide length-unit check; fewer leaves it indeterminate. | `W.GEO.LENGTH_SCALE_SUSPECT` | `analyze` |
+| `spatial.length_scale_min_chord_m` | `10` | float | m | Shortest chord of a line counted by the length-unit check. | `W.GEO.LENGTH_SCALE_SUSPECT` | `analyze` |
+| `spatial.length_scale_tolerance` | `0.05` | float | — | Relative distance of the median length/chord ratio from a unit factor within which the factor matches. | `W.GEO.LENGTH_SCALE_SUSPECT` | `analyze` |
+| `spatial.length_scale_bulk_tolerance` | `0.2` | float | — | Relative distance from the matched unit factor within which a line's ratio counts as agreeing. | `W.GEO.LENGTH_SCALE_SUSPECT` | `analyze` |
+| `spatial.length_scale_min_agreeing_fraction` | `0.6` | float | — | Share of the counted lines that must agree with the matched unit factor. | `W.GEO.LENGTH_SCALE_SUSPECT` | `analyze` |
+| `spatial.outlier_min_buses` | `5` | integer | — | Fewest placed buses for the far-from-network rule; the geographic (0, 0) rule needs none. | `W.GEO.COORDINATE_OUTLIER` | `analyze` |
+| `spatial.outlier_min_distance_m` | `100000` | float | m | Absolute floor of the outlier distance from the median position: `max(floor, factor × p90 distance)`. | `W.GEO.COORDINATE_OUTLIER` | `analyze` |
+| `spatial.outlier_p90_factor` | `20` | float | — | Multiple of the 90th-percentile distance from the median position in the outlier rule. | `W.GEO.COORDINATE_OUTLIER` | `analyze` |
 
 ## Findings and the keys that decide them
 
@@ -185,6 +207,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.DIV.LOAD_UNIFORM_CONFIG` | `diversity.min_components` |
 | `I.DIV.LOAD_UNIFORM_MODEL` | `diversity.min_components` |
 | `I.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_info` |
+| `I.DOM.WIRE_CURRENT_DENSITY` | `domain_rules.wire_geometry.current_density_range_a_mm2` |
 | `I.DOM.XFMR_IDEAL` | `domain_rules.xfmr_z_min_ohm` |
 | `I.OPS.FEEDER_LONG` | `operational.feeder_length.*.reach_long_m` |
 | `I.OPS.FEEDER_SHORT` | `operational.feeder_length.*.reach_short_m` |
@@ -197,13 +220,24 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
 | `W.DIV.LOAD_SYMMETRIC` | `diversity.min_components` |
 | `W.DOM.GEN_COST_HIGH` | `domain_rules.cost_max_per_kwh` |
+| `W.DOM.GEOM_CLEARANCE` | `domain_rules.wire_geometry.clearance_min_m`, `domain_rules.wire_geometry.clearance_max_m` |
+| `W.DOM.GEOM_EARTH_RESISTIVITY` | `domain_rules.wire_geometry.earth_resistivity_range_ohm_m` |
 | `W.DOM.LC_ZERO_R` | `domain_rules.r_series_min` |
 | `W.DOM.LINE_IMPEDANCE_SPREAD` | `domain_rules.z_spread_warn` |
+| `W.DOM.LINE_IMPLIED_PER_LENGTH` | `domain_rules.wire_geometry.inline_z_per_m_range_ohm` |
 | `W.DOM.LINE_LOW_IMPEDANCE` | `domain_rules.z_line_min_ohm` |
 | `W.DOM.LOAD_PF_LOW` | `domain_rules.pf_min` |
 | `W.DOM.SOURCE_V_NEAR_BOUND` | `domain_rules.source_v_margin_frac` |
+| `W.DOM.WIRE_EPS_R_RANGE` | `domain_rules.wire_geometry.eps_r_range` |
+| `W.DOM.WIRE_GMR_RATIO` | `domain_rules.wire_geometry.gmr_ratio_min` |
+| `W.DOM.WIRE_IMPLIED_RESISTIVITY` | `domain_rules.wire_geometry.implied_resistivity_range_ohm_m` |
 | `W.DOM.XFMR_LOW_IMPEDANCE` | `domain_rules.xfmr_z_min_pu` |
 | `W.DOM.XFMR_RATIO_OOB` | `domain_rules.xfmr_ratio_max` |
+| `W.GEO.COORDINATE_OUTLIER` | `spatial.outlier_min_buses`, `spatial.outlier_min_distance_m`, `spatial.outlier_p90_factor` |
+| `W.GEO.LENGTH_SCALE_SUSPECT` | `spatial.length_scale_min_lines`, `spatial.length_scale_min_chord_m`, `spatial.length_scale_tolerance`, `spatial.length_scale_bulk_tolerance`, `spatial.length_scale_min_agreeing_fraction` |
+| `W.GEO.LINE_LONGER_THAN_CHORD` | `spatial.chord_excess_factor`, `spatial.chord_excess_margin_m` |
+| `W.GEO.LINE_SHORTER_THAN_CHORD` | `spatial.length_tolerance_floor_m`, `spatial.length_tolerance_fraction` |
+| `W.GEO.ROUTE_ENDPOINT_GAP` | `spatial.route_gap_floor_m`, `spatial.route_gap_chord_fraction` |
 | `W.INT.LOW_IMPEDANCE_LINE` | `integrity.low_impedance_rel_median`, `integrity.low_impedance_min_lines` |
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
@@ -307,6 +341,39 @@ load_vnom_ratio_max = 1.25
 # set terminal_usage_ledger = true to include it under `usage`.
 terminal_usage_witness_limit = 20
 terminal_usage_ledger = false
+
+# Plausibility windows of the wire_data / line_geometry / inline-impedance
+# checks (validation/wire_geometry.jl). Ranges are [low, high], both inclusive.
+# Warnings only: compile_linecode does not read them. The Carson truncation
+# guard k <= 0.25 (W.DOM.GEOM_CARSON_VALIDITY) is a validity limit of the series
+# and stays in the code.
+[domain_rules.wire_geometry]
+# gmr/radius below this: ACSR 6/1 is about 0.35, 61-strand 0.826
+# (W.DOM.WIRE_GMR_RATIO).
+gmr_ratio_min = 0.2
+# Implied conductor resistivity r * pi * radius^2 (ohm m): annealed Cu 1.724e-8
+# (IEC 60228) to steel about 1.4e-7, widened for stranding, fill and
+# temperature. A per-km value in a per-m field lands three decades outside
+# (W.DOM.WIRE_IMPLIED_RESISTIVITY).
+implied_resistivity_range_ohm_m = [8e-9, 3e-7]
+# Insulation relative permittivity: XLPE 2.3, EPR about 3, PVC 3-8
+# (W.DOM.WIRE_EPS_R_RANGE).
+eps_r_range = [1.5, 10.0]
+# Current density implied by i_max (A/mm^2); typical continuous ratings 1-6
+# (I.DOM.WIRE_CURRENT_DENSITY).
+current_density_range_a_mm2 = [0.5, 10.0]
+# Earth resistivity (ohm m); practical soils 10-1000
+# (W.DOM.GEOM_EARTH_RESISTIVITY).
+earth_resistivity_range_ohm_m = [1.0, 1e4]
+# Overhead conductor height (m): below the distribution statutory order, or
+# beyond any distribution pole; catches feet entered as meters
+# (W.DOM.GEOM_CLEARANCE).
+clearance_min_m = 4.0
+clearance_max_m = 100.0
+# Self-impedance per meter implied by inline line totals and the length
+# (ohm/m): heavy MV feeders about 1e-4 to thin SWER/service wire about 5e-3,
+# widened (W.DOM.LINE_IMPLIED_PER_LENGTH).
+inline_z_per_m_range_ohm = [1e-6, 1e-2]
 
 # ---------------------------------------------------------------------------
 # Operational: feeder electrical-length plausibility  (analysis/feeder_reach.jl)
@@ -539,10 +606,47 @@ witness_limit = 20
 discrepancy_enabled = true
 max_topology_pairs = 100000
 max_series_hops = 8
+# Also the gap above which a route endpoint is counted in
+# routes.n_endpoint_gaps_over_tolerance.
 route_endpoint_tolerance_m = 5.0
 long_span_threshold_m = 10000.0
 
 # Separate review capture from the short diagnostic witness lists.
 review_enabled = true
 max_review_candidates = 5000
+
+# W.GEO.* line-length comparisons. Two lengths disagree when they differ by more
+# than max(length_tolerance_floor_m, length_tolerance_fraction x reference):
+# a line shorter than its chord (W.GEO.LINE_SHORTER_THAN_CHORD), the route and
+# declared/physical length checks in length_context, and the descriptive
+# counters. The floor absorbs survey and rounding error on short spans, the
+# fraction the sag and routing slack of long ones.
+length_tolerance_floor_m = 5.0
+length_tolerance_fraction = 0.1
+# A line is far longer than its chord (W.GEO.LINE_LONGER_THAN_CHORD) above
+# max(chord_excess_factor x chord, chord + chord_excess_margin_m) when no route
+# of matching length explains it: sag and street routing lengthen a line, but
+# not several times over.
+chord_excess_factor = 5.0
+chord_excess_margin_m = 100.0
+# W.GEO.ROUTE_ENDPOINT_GAP: a WGS84 route endpoint farther from its bus than
+# max(route_gap_floor_m, route_gap_chord_fraction x chord).
+route_gap_floor_m = 20.0
+route_gap_chord_fraction = 0.1
+# W.GEO.LENGTH_SCALE_SUSPECT: with at least length_scale_min_lines lines whose
+# chord is at least length_scale_min_chord_m, the median length/chord ratio is
+# within length_scale_tolerance (relative) of a unit factor and at least
+# length_scale_min_agreeing_fraction of the lines are within
+# length_scale_bulk_tolerance of it.
+length_scale_min_lines = 10
+length_scale_min_chord_m = 10.0
+length_scale_tolerance = 0.05
+length_scale_bulk_tolerance = 0.2
+length_scale_min_agreeing_fraction = 0.6
+# W.GEO.COORDINATE_OUTLIER: with at least outlier_min_buses placed buses, a bus
+# farther from the median position than
+# max(outlier_min_distance_m, outlier_p90_factor x the 90th-percentile distance).
+outlier_min_buses = 5
+outlier_min_distance_m = 100000.0
+outlier_p90_factor = 20.0
 ````

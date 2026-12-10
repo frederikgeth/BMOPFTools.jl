@@ -433,7 +433,8 @@ function _md_spatial(spatial, io::IO)
         xf = transformers["separation_m"]
         println(io, "Metric comparisons: $(lines["n_with_chord_comparison"]) lines with endpoint distances; " *
             "$(something(lines["n_shorter_than_chord_beyond_tolerance"], "unassessed")) declared lengths below their " *
-            "endpoint chord by more than max(5 m, 10% of chord). " *
+            "endpoint chord by more than max($(_spatial_number(get(lines, "length_tolerance_floor_m", _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_floor_m))) m, " *
+            "$(_spatial_percent(get(lines, "length_tolerance_fraction", _SPATIAL_DEFAULT_THRESHOLDS.length_tolerance_fraction)))% of chord). " *
             "Route endpoint gaps over 5 m: " *
             "$(something(routes["n_endpoint_gaps_over_5m"], "unassessed")) " *
             "of $(routes["n_endpoint_comparisons"]) compared; " *

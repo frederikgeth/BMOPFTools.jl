@@ -133,9 +133,19 @@ a genuine 12.47 kV feeder imported from OpenDSS. Set
 `provenance.dss_defaults.kv_v` to a value your network does not use to silence
 it there.
 
-The length tolerances of the `W.GEO.*` Findings (`max(5 m, 10 %)` for a line
-shorter than its chord, `max(5 × chord, chord + 100 m)` for one far longer) are
-fixed. See the [spatial thresholds](@ref spatial-thresholds).
+The length tolerances of the `W.GEO.*` Findings are keys of `[spatial]`:
+`length_tolerance_floor_m` and `length_tolerance_fraction` set
+`max(5 m, 10 %)` for a line shorter than its chord, and `chord_excess_factor`
+and `chord_excess_margin_m` set `max(5 × chord, chord + 100 m)` for one far
+longer. A survey with coarse bus positions may need a larger floor:
+
+```toml
+[spatial]
+length_tolerance_floor_m = 20.0
+```
+
+The route-gap, length-unit and coordinate-outlier rules have keys of their
+own. See the [spatial thresholds](@ref spatial-thresholds).
 
 ## Thresholds that are fixed in the code
 

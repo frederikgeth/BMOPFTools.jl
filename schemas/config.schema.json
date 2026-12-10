@@ -91,6 +91,87 @@
           "type": "boolean",
           "default": false,
           "description": "`true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder."
+        },
+        "wire_geometry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gmr_ratio_min": {
+              "type": "number",
+              "default": 0.2,
+              "description": "A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported."
+            },
+            "implied_resistivity_range_ohm_m": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 8e-09
+              },
+              "default": [
+                8e-09,
+                3e-07
+              ],
+              "description": "`[low, high]` window, both inclusive, for the conductor resistivity implied by `r_dc` (else `r_ac`) times π·radius²; outside it the wire is reported."
+            },
+            "eps_r_range": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.5
+              },
+              "default": [
+                1.5,
+                10.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for the insulation relative permittivity `eps_r`."
+            },
+            "current_density_range_a_mm2": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.5
+              },
+              "default": [
+                0.5,
+                10.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for the current density `i_max` implies over the conductor cross-section."
+            },
+            "earth_resistivity_range_ohm_m": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.0
+              },
+              "default": [
+                1.0,
+                10000.0
+              ],
+              "description": "`[low, high]` window, both inclusive, for a line geometry's `earth_resistivity`. `compile_linecode` warns against the packaged default window, not this key."
+            },
+            "clearance_min_m": {
+              "type": "number",
+              "default": 4.0,
+              "description": "An overhead conductor above ground but lower than this is reported (one Finding per geometry)."
+            },
+            "clearance_max_m": {
+              "type": "number",
+              "default": 100.0,
+              "description": "An overhead conductor higher than this is reported (one Finding per geometry)."
+            },
+            "inline_z_per_m_range_ohm": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1e-06
+              },
+              "default": [
+                1e-06,
+                0.01
+              ],
+              "description": "`[low, high]` window, both inclusive, for the largest self-impedance of inline line totals divided by the line length."
+            }
+          }
         }
       },
       "title": "Domain plausibility checks"
@@ -564,7 +645,7 @@
         "route_endpoint_tolerance_m": {
           "type": "number",
           "default": 5.0,
-          "description": "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, and the floor of the series-detour rule."
+          "description": "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m)."
         },
         "long_span_threshold_m": {
           "type": "number",
@@ -580,6 +661,76 @@
           "type": "integer",
           "default": 5000,
           "description": "Review candidates kept."
+        },
+        "length_tolerance_floor_m": {
+          "type": "number",
+          "default": 5.0,
+          "description": "Absolute floor of the line-length tolerance `max(floor, fraction × reference)`: a line shorter than its chord, the route and declared/physical length checks of `length_context`, and the descriptive counters."
+        },
+        "length_tolerance_fraction": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Fraction of the reference length in the line-length tolerance `max(floor, fraction × reference)`."
+        },
+        "chord_excess_factor": {
+          "type": "number",
+          "default": 5.0,
+          "description": "A line is far longer than its chord above `max(factor × chord, chord + margin)` when no route of matching length explains it."
+        },
+        "chord_excess_margin_m": {
+          "type": "number",
+          "default": 100.0,
+          "description": "Absolute margin over the chord in the far-longer rule `max(factor × chord, chord + margin)`."
+        },
+        "route_gap_floor_m": {
+          "type": "number",
+          "default": 20.0,
+          "description": "Absolute floor of the route-endpoint gap above which a declared-WGS84 line is reported: `max(floor, fraction × chord)`."
+        },
+        "route_gap_chord_fraction": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Fraction of the chord in the route-endpoint gap rule `max(floor, fraction × chord)`."
+        },
+        "length_scale_min_lines": {
+          "type": "integer",
+          "default": 10,
+          "description": "Fewest lines (with chord at least `length_scale_min_chord_m`) for the network-wide length-unit check; fewer leaves it indeterminate."
+        },
+        "length_scale_min_chord_m": {
+          "type": "number",
+          "default": 10.0,
+          "description": "Shortest chord of a line counted by the length-unit check."
+        },
+        "length_scale_tolerance": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Relative distance of the median length/chord ratio from a unit factor within which the factor matches."
+        },
+        "length_scale_bulk_tolerance": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Relative distance from the matched unit factor within which a line's ratio counts as agreeing."
+        },
+        "length_scale_min_agreeing_fraction": {
+          "type": "number",
+          "default": 0.6,
+          "description": "Share of the counted lines that must agree with the matched unit factor."
+        },
+        "outlier_min_buses": {
+          "type": "integer",
+          "default": 5,
+          "description": "Fewest placed buses for the far-from-network rule; the geographic (0, 0) rule needs none."
+        },
+        "outlier_min_distance_m": {
+          "type": "number",
+          "default": 100000.0,
+          "description": "Absolute floor of the outlier distance from the median position: `max(floor, factor × p90 distance)`."
+        },
+        "outlier_p90_factor": {
+          "type": "number",
+          "default": 20.0,
+          "description": "Multiple of the 90th-percentile distance from the median position in the outlier rule."
         }
       },
       "title": "Spatial analysis"
