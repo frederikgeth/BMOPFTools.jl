@@ -322,8 +322,9 @@
             # `kcl_guard=false`: this context exists to inspect the emitted
             # expression and to hand it to a backend, not to model a network,
             # so the guard would fire before the solver is ever reached.
+            # No optimizer: Ipopt would refuse the `logistic` node at build.
             swish_ctx = initialize_opf_model(
-                net; per_unit=false, softplus=:swish, kcl_guard=false)
+                net; per_unit=false, softplus=:swish, kcl_guard=false, optimizer=nothing)
             opfext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
             swish_input = JuMP.@variable(opf_model(swish_ctx))
             swish_expr = opf_piecewise_linear_expression(

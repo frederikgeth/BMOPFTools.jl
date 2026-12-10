@@ -277,6 +277,7 @@ exported = [
     "ybus_augmented",
     "ybus_linearized",
     "ybus_passive",
+    "YbusCutoffs",
 ]
 
 public = [

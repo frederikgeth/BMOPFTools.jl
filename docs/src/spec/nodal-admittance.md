@@ -149,9 +149,15 @@ perfect ground), and the explicit-neutral convention keeps every
 non-perfectly-grounded neutral as its own node. A voltage source is ideal in the
 BMOPF model — it contributes no admittance and sets only the boundary.
 
+These cutoffs belong to the admittance representation, which cannot hold an
+exact zero impedance. They are independent of the `[domain_rules]` thresholds
+of the configuration file (`z_line_min_ohm`, `xfmr_z_min_ohm`), which only
+decide whether a Finding is reported, and the OPF uses no cutoff at all: it
+keeps every impedance, exact zeros included, in its KVL rows.
+
 **Zero-impedance aliasing.** Closed switches and negligible-impedance lines
-(series impedance norm below `config["domain_rules"]["z_line_min_ohm"]`, default
-1e-4 Ω) fuse their terminal pairs. Transformer windings use voltage/current equations:
+(series impedance norm below `cutoffs.line_z_ohm` of [`YbusCutoffs`](@ref),
+default 1e-4 Ω) fuse their terminal pairs. Transformer windings use voltage/current equations:
 a unity nameplate ratio does not identify their terminal-to-earth voltages or
 bond isolated neutrals.
 
@@ -177,7 +183,8 @@ zero, negative, Boolean or nonfinite declarations raise `ArgumentError`; they
 never imply a unity turns ratio. Ratios must also remain finite and nonzero in
 Float64 arithmetic.
 
-`xfmr_z_min_ohm` must be finite and nonnegative. An effective impedance at or
+The cutoff `cutoffs.xfmr_z_ohm` ([`YbusCutoffs`](@ref), default 1e-6 Ω) must be
+finite and nonnegative. An effective impedance at or
 below it selects a bordered representation, **not an approximation to zero**.
 For ordinary two-winding units, the test uses the primitive's effective series
 impedance: tapped from-coil base for single-phase, wye-coil base for Yd/Dy with
@@ -193,15 +200,15 @@ of the winding-1 coil-base `ZB`, including partly singular matrices.
 Unsupported winding configurations raise `ArgumentError`. `ybus_passive`,
 `ybus_linearized`, standalone primitives and `ideal_xfmrs=:stamp` reject such
 couplings rather than omit them or stamp a large inverse. To request a finite
-primitive for a small nonzero impedance, lower
-`config["domain_rules"]["xfmr_z_min_ohm"]` (default 1e-6 Ω).
+primitive for a small nonzero impedance, pass a
+lower `cutoffs=YbusCutoffs(xfmr_z_ohm=...)`.
 `transformer_yprim(...; shunt_only=true)` is an explicit inspection operation,
 not a complete transformer model.
 
 The bordered system is ``K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix}``, with
 ``A=y_0 C``, ``D=y_0^2 Z``, and physical port current ``i=y_0 w``. Its lower
 rows express ``CV=Zi``. Only exactly zero leakage yields ideal constraints.
-There is no universal bound of `1/xfmr_z_min_ohm` on matrix entries: ratios,
+There is no universal bound of `1/xfmr_z_ohm` on matrix entries: ratios,
 incidence and superposed contributions also enter. Network islands and
 redundant ideal cycles may still make the system singular.
 

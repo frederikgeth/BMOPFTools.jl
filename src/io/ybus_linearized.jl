@@ -209,7 +209,7 @@ function _stamp_pair!(I, J, V, pi::Int, ni::Int, y::ComplexF64)
 end
 
 """
-    ybus_linearized(net; config=_DEFAULT_CONFIG, fold=:constant_z, v0=nothing)
+    ybus_linearized(net; cutoffs=YbusCutoffs(), fold=:constant_z, v0=nothing)
         -> LinearizedYbus
 
 Assemble the passive Ybus with the load elements folded in.
@@ -224,12 +224,16 @@ Assemble the passive Ybus with the load elements folded in.
 `v0`, if given, is a `Dict{Tuple{String,String},<:Number}` of node-to-earth
 complex voltages (e.g. from `solve_pf`, a solved OPF, or OpenDSS); it sets the
 folding point for `:all` and yields `i0 = i_comp(v0)`.
+
+`cutoffs` sets the negligible-line and small-leakage cutoffs of the passive
+part, as in [`ybus_passive`](@ref); see [`YbusCutoffs`](@ref).
 """
-function ybus_linearized(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
-                         fold::Symbol=:constant_z, v0=nothing)::LinearizedYbus
+function ybus_linearized(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
+                         config=nothing, fold::Symbol=:constant_z, v0=nothing)::LinearizedYbus
+    cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_linearized)
     fold in (:constant_z, :all) ||
         throw(ArgumentError("fold must be :constant_z or :all, got $(repr(fold))"))
-    idx = _ybus_nodes(net; config)
+    idx = _ybus_nodes(net; cutoffs)
     n = length(idx.nodes)
 
     # v0 as a node-ordered vector (for :all folding and/or i0). Missing nodes → 0.
@@ -246,7 +250,7 @@ function ybus_linearized(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
     end
 
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, config)
+    _stamp_passive!(I, J, V, net, idx, cutoffs)
 
     # collect sub-loads once (reused by the stamp and the closure)
     allsubs = _SubLoad[]

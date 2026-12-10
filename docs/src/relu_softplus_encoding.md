@@ -4,7 +4,7 @@
     This note explains the numerical encoding and its derivatives. For practical
     use, start with the [PV volt-var / volt-watt study](tutorial_vvwo.md) or
     [Power-flow inverter controls](opf.md#Power-flow-inverter-controls). The
-    tutorial [One curve, five encodings](tutorial_droop_encodings.md) compares
+    tutorial [One curve, six encodings](tutorial_droop_encodings.md) compares
     the encodings on one curve and one feeder, with live code.
     Familiarity with piecewise-linear curves and nonlinear optimization helps;
     running the external-data study is not a prerequisite for reading this note.
@@ -433,12 +433,76 @@ the solver status is kept.
 Custom [`opf_piecewise_linear_expression`](@ref) curves have no hull encoding
 and are refused under it rather than silently smoothed.
 
+## [2.4. The exact law: complementarity pairs](@id droop-complementarity)
+
+`droop_encoding = :complementarity` keeps every kink. Each distinct knot
+``\bar x`` of a curve becomes a hinge variable ``t \ge 0`` tied to its scaled
+argument ``z = (U - \bar x)/s`` by a complementarity pair,
+
+```math
+t - z \;\ge\; 0, \qquad t \;\ge\; 0, \qquad t\,(t - z) \;=\; 0,
+```
+
+which holds exactly when ``t = \max(0, z)``. The hinge term is ``s\,t``. The scale
+``s = \max(1, |\bar x|)``, fixed when the model is built, makes the pair
+dimensionless, so a solver's absolute complementarity tolerance means the same
+in SI and per-unit models. Hinges that share a knot are merged first (§1), so a
+curve with ``k`` knots needs at most ``k`` pairs.
+
+A Volt-watt law is a cap, ``P \le f(U)``, and needs fewer pairs. A knot where the
+slope falls (a concave kink, negative coefficient) is exact without a pair:
+``t \ge z``, ``t \ge 0``. The cap only loosens as ``t`` shrinks, so the projection of
+the feasible set onto ``(P, U)`` is exactly ``\{P \le f(U)\}``. Only knots where
+the slope rises (convex kinks) are paired. The AS/NZS Volt-watt curve, which
+falls at 253 V and flattens at 260 V, needs one pair and one epigraph row. A
+Volt-var law is an equality and pairs every knot.
+
+The pairs are written as `MOI.Complements` constraints, so the solver must
+accept them natively. POUNCE does: it picks the formulation itself (a Scholtes
+continuation, the exact product, or an ℓ₁ penalty) and certifies the answer as
+strongly or weakly stationary. CCOpt accepts a pair only as two nonnegative
+variables. With MathOptComplements loaded, the engine adds the exact bridges
+that rewrite each hinge into that form, and CCOpt solves it by a Scholtes
+relaxation driven to its tolerance (see
+[CCOpt: the exact droop law on MadNLP](@ref)). Ipopt and MadNLP do not accept
+pairs. The engine never bridges a pair to a smoothed form for them, so it
+refuses the encoding with an `ArgumentError` rather than smoothing silently. The smoothing width
+`volt_var_watt_eps` is ignored.
+
+The point a solver returns satisfies each law to the solver's complementarity
+tolerance, not to a smoothing error. Near a knot that is looser than it sounds:
+a solver that accepts a pair when ``t\,(t - z) \le`` `tol` leaves each side
+of the pair accurate to about ``\sqrt{\texttt{tol}}`` (see
+[POUNCE: an Ipopt-compatible interior-point solver](@ref) for the measured effect and cost). `result["droop_law_residual"]` recomputes
+each law at the returned point, from the curve as declared, whatever status
+the solver reported: rows have the same fields as `droop_relaxation`
+(`deviation_var` for Volt-var, `excess_W` for a Volt-watt cap, `deviation_W`
+for DC droop). `result["complementarity"]` gives the number of pairs, the
+pairs that are biactive at the returned point, and the solver's certificate
+when it reports one (POUNCE: strongly or weakly stationary, which formulation
+answered, how many lowered solves). [`profile_solution`](@ref) reports a weak
+certificate as `W.SOL.COMPLEMENTARITY_WEAK` and a missing or undecided one as
+`W.SOL.COMPLEMENTARITY_UNCERTIFIED`. Where a monitored voltage sits exactly on
+a knot (both sides of the pair within 1e-6 of the knot scale), the pair is
+biactive and its multipliers are not unique: [`opf_physical_duals`](@ref) and
+[`opf_marginal_prices`](@ref) are then `inapplicable`, and
+[`opf_physical_dual`](@ref) throws, rather than report one arbitrary choice.
+
+Each hinge is registered under a model key, indexed by unit, coil and its
+position `k` in ascending knot order: the variable under
+`:ibr_volt_var_hinge` / `:ibr_volt_watt_hinge` and its pair under
+`:ibr_q_volt_var_hinge` / `:ibr_p_volt_watt_hinge` (a Volt-watt epigraph row
+under `:ibr_p_volt_watt_hinge_epigraph`); DC droop hinges under
+`:dc_converter_droop_hinge`, indexed by converter and `k`. Curves with live
+(parameterized) knots keep working, since each knot stays inside its pair's
+function, where a parameter is allowed.
+
 ## 3. Closed-form first and second derivatives
 
 Because the operator is a single-argument function, BMOPFTools registers it with
 JuMP's `add_nonlinear_operator` together with **explicit** first and second
-derivatives, avoiding automatic-differentiation overhead and giving Ipopt an
-exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
+derivatives, avoiding automatic-differentiation overhead and giving the NLP
+solver an exact Hessian. With ``z=U-\bar x`` and the logistic (sigmoid)
 ``\sigma(t)=\tfrac{1}{1+e^{-t}}``,
 
 ```math

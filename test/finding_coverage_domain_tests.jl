@@ -394,7 +394,7 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
             @test only(_fcd_hits(f, "W.DOM.WIRE_EPS_R_RANGE")).detail["eps_r"] == eps_r
         end
         # Both range ends are inclusive.
-        for eps_r in BMOPFTools._EPS_R_RANGE
+        for eps_r in load_config()["domain_rules"]["wire_geometry"]["eps_r_range"]
             f = _fcd_mut(ac, n -> n["wire_data"]["w"]["eps_r"] = eps_r)
             @test !_fcd_has(f, "W.DOM.WIRE_EPS_R_RANGE")
         end

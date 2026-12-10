@@ -478,6 +478,13 @@ end
 
 # Exploratory candidates remain separate from declared history and applicability.
 # PSK-000008 / PSK-000009 scope the independent scientific checks.
+# Phase-to-neutral transformation pattern (PSK-000008, PSK-000009): self terms
+# uniform within this relative spread, and mutual/self resistance within this of
+# one half. Recorded in each linecode's detail and used by the test, so the two
+# cannot drift apart. A pattern definition, not a user-tunable threshold.
+const _PN_STRUCTURE_RTOL = 0.01
+const _PN_MUTUAL_RATIO_ATOL = 0.06
+
 function _classify_impedance_transformation(net::Dict{String,Any},
                                              findings::Vector{Finding},
                                              lc_result::Dict{String,Any};
@@ -496,7 +503,7 @@ function _classify_impedance_transformation(net::Dict{String,Any},
             "candidate" => nothing, "history_status" => haskey(lc, "derivation") ? "declared_unverified" : "unknown",
             "declared_derivation" => get(lc, "derivation", nothing),
             "verified_transformation" => false, "knowledge_ids" => ["PSK-000008", "PSK-000009"],
-            "structure_rtol" => 0.01, "mutual_ratio_atol" => 0.06,
+            "structure_rtol" => _PN_STRUCTURE_RTOL, "mutual_ratio_atol" => _PN_MUTUAL_RATIO_ATOL,
             "uniformity_measure" => "max_pairwise_spread_over_max_abs_self")
         candidate = "unknown"
         if valid
@@ -515,8 +522,8 @@ function _classify_impedance_transformation(net::Dict{String,Any},
             coupling = maximum(abs(Z3[i,j]) for i in 1:3 for j in 1:3 if i != j) /
                 max(maximum(abs(Z3[i,i]) for i in 1:3), 1e-300)
             detail["phase_coupling_ratio"] = coupling
-            if ratio !== nothing && abs(ratio-0.5) < 0.06 && rspread < 0.01
-                candidate = xspread < 0.01 ? "modified_phase_to_neutral" : "phase_to_neutral"
+            if ratio !== nothing && abs(ratio-0.5) < _PN_MUTUAL_RATIO_ATOL && rspread < _PN_STRUCTURE_RTOL
+                candidate = xspread < _PN_STRUCTURE_RTOL ? "modified_phase_to_neutral" : "phase_to_neutral"
             elseif nonzero && coupling < 1e-6
                 detail["reason"] = "negligible_phase_coupling_origin_unresolved"
             elseif nonzero
