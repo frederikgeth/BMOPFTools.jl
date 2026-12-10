@@ -632,14 +632,14 @@ function _exact_sos(Q, vars::Vector{Int})
     return ds, Ls
 end
 
-# Smallest Float64 r ≥ 0 with r² ≥ x, for a nonnegative rational x (Inf when x
-# is beyond the Float64 range): an upper bound on sqrt(x). The candidate comes
+# Smallest Float64 r ≥ 0 with r² ≥ x, for a nonnegative rational x (Inf when
+# the root, not x, is beyond the Float64 range: x = 2¹²⁰⁰ has the root 2⁶⁰⁰):
+# an upper bound on sqrt(x). The candidate comes
 # from an integer square root; the postcondition r² ≥ x is then enforced in
 # exact rational arithmetic, so nothing depends on BigFloat or on global state.
 function _sqrt_up(x::Rational{BigInt})
     x < 0 && throw(DomainError(x, "square root of a negative rational"))
     iszero(x) && return 0.0
-    isfinite(_float_up(x)) || return Inf
     # A candidate within a few ulps: the integer square root of ⌊x·4^k⌋ with
     # about 64 significant bits, scaled back by 2^k. (A Float64 square root of
     # the rounded radicand can be far off for a subnormal x.)
@@ -648,8 +648,10 @@ function _sqrt_up(x::Rational{BigInt})
     v = k >= 0 ? fld(numerator(x) << (2k), denominator(x)) :
                  fld(numerator(x), denominator(x) << (-2k))
     r = ldexp(Float64(isqrt(v)), -k)
+    isfinite(r) || return Inf
     while Rational{BigInt}(r)^2 < x
         r = nextfloat(r)
+        isfinite(r) || return Inf
     end
     while true
         p = prevfloat(r)
@@ -752,12 +754,18 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                 continue
             end
             proved = true
+            overflow = false
             for (d, L) in zip(ds, Ls)
                 if !all(_exactly_float, L)
                     proved = false
                     continue
                 end
                 radius = _sqrt_up(rhs / d)
+                # A radius beyond the Float64 range bounds nothing.
+                if !isfinite(radius)
+                    overflow = true
+                    continue
+                end
                 nz = findall(!iszero, L)
                 idx = vars[nz]
                 coef = _float_down.(L[nz])            # exact: checked above
@@ -773,7 +781,7 @@ function _qcqp_box(snap::_QcqpSnapshot; max_sweeps::Int=50, exact::Bool=false)
                                   hq=exact ? Rational{BigInt}(radius) : nothing))
                 end
             end
-            key = proved ? :proved : :inexact_form
+            key = overflow ? :radius_overflow : proved ? :proved : :inexact_form
             sos[key] = get(sos, key, 0) + 1
         end
     end
