@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -18,7 +17,7 @@ SCHEMA = ROOT / "schemas/finding-registry.schema.json"
 OUTPUT = ROOT / "generated/finding-registry.json"
 JULIA_OUTPUT = ROOT / "src/report/finding_registry_generated.jl"
 SOURCE_ROOT = ROOT / "src"
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 REGISTRY_ID = "bmopftools-findings-0.1.0"
 HEADING = re.compile(r"^## ([A-Z][A-Z0-9_]*) — (.+)$")
 ROW = re.compile(
@@ -41,10 +40,6 @@ def source_finding_codes() -> set[str]:
 
 def canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def contract_links() -> tuple[dict[str, dict], list[str]]:
@@ -126,11 +121,10 @@ def build_registry() -> tuple[dict, list[str]]:
     return {
         "schema_version": SCHEMA_VERSION,
         "registry_id": REGISTRY_ID,
-        "source": {
-            "path": DOCS.relative_to(ROOT).as_posix(),
-            "sha256": sha256_file(DOCS),
-        },
-        "finding_count": len(findings),
+        # No hash of findings.md and no count: either would change in every
+        # pull request that adds a Finding and make parallel pull requests
+        # conflict. Git pins the bytes; consumers count the list.
+        "source": {"path": DOCS.relative_to(ROOT).as_posix()},
         "findings": findings,
     }, errors
 
@@ -141,8 +135,6 @@ def validate_schema(registry: dict, errors: list[str]) -> None:
         errors.append("Finding registry schema version differs from the generator")
     if schema.get("properties", {}).get("registry_id", {}).get("const") != REGISTRY_ID:
         errors.append("Finding registry ID differs from the generator")
-    if registry["finding_count"] != len(registry["findings"]):
-        errors.append("Finding registry count differs from its records")
 
 
 def julia_string(value: str) -> str:
@@ -161,7 +153,6 @@ def render_julia(registry: dict) -> str:
         f'const _FINDING_REGISTRY_SCHEMA_VERSION = {julia_string(SCHEMA_VERSION)}',
         f'const _FINDING_REGISTRY_ID = {julia_string(REGISTRY_ID)}',
         f'const _FINDING_REGISTRY_SOURCE_PATH = {julia_string(registry["source"]["path"])}',
-        f'const _FINDING_REGISTRY_SOURCE_SHA256 = {julia_string(registry["source"]["sha256"])}',
         "const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(",
     ]
     for item in registry["findings"]:
@@ -220,7 +211,7 @@ def main() -> int:
             print("stale Finding registry outputs: " + ", ".join(stale), file=sys.stderr)
             print("run: python3 scripts/generate_finding_registry.py --write", file=sys.stderr)
             return 1
-    print(f"Finding registry: {registry['finding_count']} documented codes pass")
+    print(f"Finding registry: {len(registry['findings'])} documented codes pass")
     return 0
 
 

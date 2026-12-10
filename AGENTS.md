@@ -47,7 +47,11 @@ For tests and numerical code:
    not add a dependency without a `[compat]` entry.
 
 For Git: work on a branch, never commit to `main`, never force-push or rewrite
-published history, and keep each pull request to one purpose. Planning notes
+published history, and keep each pull request to one purpose. Put changelog
+entries in a new `changelog.d/<topic>.md` file, not in `CHANGELOG.md`, and on
+a merge conflict in generated output regenerate it instead of resolving it by
+hand (see "Parallel pull requests and generated files" in
+`docs/src/dev/contributing.md`). Planning notes
 for multi-session work are temporary; delete them when the work merges.
 
 Where things live:

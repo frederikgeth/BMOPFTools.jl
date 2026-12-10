@@ -18,7 +18,7 @@ SCHEMA = ROOT / "schemas/executable-knowledge.schema.json"
 PROJECT = ROOT / "Project.toml"
 OUTPUT = ROOT / "generated/executable_knowledge.jsonl"
 MANIFEST = ROOT / "generated/executable-knowledge-manifest.json"
-SCHEMA_VERSION = "0.6.0"
+SCHEMA_VERSION = "0.7.0"
 PSK_ID = re.compile(r"^PSK-[0-9]{6}$")
 CONTRACT_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 FINDING_CODE = re.compile(r"^[EWI]\.[A-Z0-9_]+(?:\.[A-Z0-9_]+)+$")
@@ -64,15 +64,28 @@ def require_string_array(record_id: str, field: str, value: object,
 
 
 def source_block(paths: list[Path]) -> dict:
-    entries = [
-        {"path": path.relative_to(ROOT).as_posix(), "sha256": sha256_file(path)}
-        for path in sorted(set(paths))
-    ]
+    # The digest is filled in by seal_record once the record is complete.
     return {
         "repository": "frederikgeth/BMOPFTools.jl",
-        "paths": [entry["path"] for entry in entries],
-        "sha256": sha256_bytes(canonical_json(entries).encode()),
+        "paths": sorted({path.relative_to(ROOT).as_posix() for path in paths}),
     }
+
+
+def seal_record(record: dict) -> dict:
+    """Set source.sha256 to the digest of the record's own content.
+
+    The digest covers every field except source.sha256, so it changes exactly
+    when this record's line changes. Whole-file hashes of shared sources (the
+    registry, findings.md) would change every record whenever any one of them
+    changed, and parallel pull requests would then conflict on every line.
+    """
+    record["source"].pop("sha256", None)
+    record["source"]["sha256"] = sha256_bytes(canonical_json(record).encode())
+    return record
+
+
+def path_entries(paths: list[Path]) -> list[dict]:
+    return [{"path": path.relative_to(ROOT).as_posix()} for path in sorted(set(paths)) if path.is_file()]
 
 
 def record_base(record_id: str, record_type: str, knowledge_ids: list[str], title: str,
@@ -371,11 +384,7 @@ def validate_and_build() -> tuple[list[dict], dict, list[str]]:
             if not path.is_file():
                 errors.append(f"{suite_id}: missing source path {path.relative_to(ROOT)}")
         all_sources.update(path for path in source_paths if path.is_file())
-        files = [
-            {"path": path.relative_to(ROOT).as_posix(), "sha256": sha256_file(path)}
-            for path in sorted(source_paths)
-            if path.is_file()
-        ]
+        files = path_entries(source_paths)
         suite_record = record_base(
             f"property_suite:{suite_id}", "property_suite", knowledge_ids, title,
             f"Seeded property suite {suite_id} for {contract_id}. Scope: {scope} "
@@ -512,10 +521,7 @@ def validate_and_build() -> tuple[list[dict], dict, list[str]]:
             else:
                 recipe_files.append(path)
         all_sources.update([metadata_path, *recipe_files])
-        files = [
-            {"path": path.relative_to(ROOT).as_posix(), "sha256": sha256_file(path)}
-            for path in sorted(recipe_files)
-        ]
+        files = path_entries(recipe_files)
         recipe_record = record_base(
             f"recipe:{recipe_id}", "recipe", knowledge_ids, title,
             f"Executable recipe {recipe_id} for operation {operation}. {purpose} "
@@ -538,27 +544,23 @@ def validate_and_build() -> tuple[list[dict], dict, list[str]]:
             recipe_record["contract_id"] = contract_id
         records.append(recipe_record)
 
+    records = [seal_record(record) for record in records]
     records.sort(key=lambda record: record["record_id"])
     ids = [record["record_id"] for record in records]
     duplicates = sorted(item for item, count in Counter(ids).items() if count > 1)
     if duplicates:
         errors.append(f"duplicate record IDs: {duplicates}")
-    corpus = "\n".join(canonical_json(record) for record in records) + ("\n" if records else "")
     all_sources.update({REGISTRY, SCHEMA, PROJECT})
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "manifest_id": f"bmopftools-executable-knowledge-{package['version']}",
         "package": package,
-        "record_count": len(records),
-        "record_counts": dict(sorted(Counter(record["record_type"] for record in records).items())),
         "knowledge_ids": sorted({value for record in records for value in record["knowledge_ids"]}),
         "contract_ids": sorted({record["contract_id"] for record in records if "contract_id" in record}),
-        "corpus_sha256": sha256_bytes(corpus.encode()),
-        "source_files": [
-            {"path": path.relative_to(ROOT).as_posix(), "sha256": sha256_file(path)}
-            for path in sorted(all_sources)
-            if path.is_file()
-        ],
+        # No aggregate digests or counts: each would change in every pull
+        # request and make parallel pull requests conflict. Consumers derive
+        # them from the corpus; Git pins the bytes.
+        "source_paths": sorted(path.relative_to(ROOT).as_posix() for path in all_sources if path.is_file()),
     }
     return records, manifest, errors
 

@@ -12,16 +12,18 @@ is a spike, which upsets Newton's method. So every OPF with these laws
 *encodes* them, and the encoding is a modeling choice with consequences.
 
 This tutorial takes one curve, the AS/NZS 4777.2 volt-var law, through the
-four encodings BMOPFTools offers, and then puts them to work on a small
-feeder. The encodings fall into two families with different promises:
+four encodings BMOPFTools offers on every nonlinear solver, then puts them to
+work on a small feeder, and ends with a fifth, exact encoding for solvers that
+accept complementarity constraints. The encodings fall into three families
+with different promises:
 
-| | **approximate** the curve | **relax** the curve |
-|:--|:--|:--|
-| idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it |
-| encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` |
-| a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) |
-| the optimum is | close to the exact one | its global optimum is a lower bound on the exact one |
-| use it for | solving | bounding, certifying |
+| | **approximate** the curve | **relax** the curve | **keep** the curve |
+|:--|:--|:--|:--|
+| idea | replace each kink by a smooth corner | replace the curve by a convex set that contains it | write each kink as a complementarity pair |
+| encodings | `:softplus` (default), `:quadratic_spline`, `:swish` | `:convex_hull` | `:complementarity` (POUNCE, CCOpt) |
+| a solution satisfies the law | to a known error, always | only if it lands on the curve (reported) | exactly, to the solver's tolerance |
+| the optimum is | close to the exact one | its global optimum is a lower bound on the exact one | a local optimum of the exact laws |
+| use it for | solving | bounding, certifying | solving exactly; a feasible point to bound from above |
 
 !!! note "Prerequisites"
     A Julia session with BMOPFTools plus **JuMP** and **Ipopt**, or
@@ -194,7 +196,8 @@ nothing # hide
 You solve it under each encoding Ipopt accepts and measure, for every unit, how
 far its reactive power is from the piecewise-linear volt-var law at its solved
 voltage. (Swish emits the `logistic` function, which Ipopt does not provide;
-it is for solvers such as Gurobi.)
+it is for solvers such as Gurobi, and the engine refuses it on Ipopt with an
+`ArgumentError` when the model is built.)
 
 ```@example droopenc
 vpn(r, b) = abs(complex(r["bus"][b]["a"]["vr"] - r["bus"][b]["n"]["vr"],
@@ -276,6 +279,49 @@ relaxation, so it is neither a bound nor a certificate:
   optimum, or a valid lower bound on it, bounds the exact laws from below.
   Section 5 computes such a bound.
 
+### The fifth encoding: exact, with complementarity pairs
+
+`droop_encoding = :complementarity` keeps every kink. Each knot becomes a
+hinge variable ``t \ge 0`` with the pair ``t - z \ge 0``, ``t\,(t - z) = 0``,
+so ``t = \max(0, z)`` exactly (the derivation is in the tech note's
+[section 2.4](@ref droop-complementarity)). Ipopt and MadNLP cannot take such
+pairs, and the engine refuses the encoding there rather than smoothing
+silently. POUNCE takes them natively and picks a formulation itself; CCOpt
+takes them through MathOptComplements' bridges (see
+[Choosing a solver](@ref solvers-choosing)). POUNCE is not a
+dependency of this documentation, so the block below is not run when the
+docs are built; its output is from a local run with POUNCE 0.20:
+
+```julia
+import Pounce
+r = solve_opf(net; droop_encoding=:complementarity, optimizer=Pounce.Optimizer,
+              solver_options=("tol" => 1e-9, "constr_viol_tol" => 1e-9))
+r["termination_status"], round(r["objective"]; digits=4)
+# ("LOCALLY_SOLVED", -25.0993)
+c = r["complementarity"]
+c["n_pairs"], c["n_biactive"], c["solver_certificate"]["certificate"]
+# (20, 0, "S")
+```
+
+Measured as in the table above, every unit is on its exact volt-var curve
+(largest deviation below 0.01 var) and under its exact volt-watt cap
+(`r["droop_law_residual"]` reports each law's residual). The import,
+−25.0993 kW, lies between the two smooth encodings' and the hull's: the
+smooth corners cost a little, the hull's relaxation gains a little.
+
+- **20 pairs:** each unit has four volt-var knots and one volt-watt pair. The
+  volt-watt cap pairs only its convex knot (260 V); its concave knot (253 V)
+  is exact as a linear row.
+- **Certificate S:** POUNCE certifies the point *strongly stationary*, a
+  local-minimum candidate in the usual sense. A weaker certificate (W) or
+  none is reported as `W.SOL.COMPLEMENTARITY_WEAK` or
+  `W.SOL.COMPLEMENTARITY_UNCERTIFIED` by [`profile_solution`](@ref).
+- **No biactive pair:** no monitored voltage sits exactly on a knot. Where one
+  does, the multipliers are not unique, and duals and marginal prices are
+  refused rather than reported as one arbitrary choice.
+- **Cost:** POUNCE ran seven lowered NLP solves for this answer, so the exact
+  encoding costs a multiple of a smooth solve.
+
 ## [5. Global lower bounds](@id 5.-What-can-be-proved?)
 
 The [global lower bound](global_bounds.md) turns one local solve into a number
@@ -344,7 +390,9 @@ Three different answers, each a valid statement:
 
 Together: the exact optimum lies between the best valid lower bound (here the
 no-droop one) and the import of any point shown to satisfy
-the exact laws and the rest of the model. Narrowing that bracket means
+the exact laws and the rest of the model. The complementarity solve of
+Section 4 is such a point, at −25.0993 kW, so the exact optimum lies between
+the no-droop bound in the table and −25.10 kW. Narrowing that bracket means
 narrowing the voltage windows, which is where a branch and bound on monitored
 voltages would continue. Within one curve segment the convex hull is exactly
 the segment, so the hull model then carries the piecewise-linear law without
@@ -360,7 +408,8 @@ outside its bands; softplus and swish keep their tails.)
 | Follow deadbands and saturation exactly; gentler curvature at the same accuracy | `:quadratic_spline` | exact outside ``\pm 4\varepsilon\ln 2`` of each breakpoint |
 | Solve on Gurobi with smooth laws | `:swish` | uses Gurobi's native `logistic` |
 | Bound the exact laws; check whether the laws are what limits the optimum | `:convex_hull` | linear rows that contain the exact laws, so its valid lower bounds carry over (OPF only) |
+| Satisfy the laws exactly; a feasible point for an upper bound | `:complementarity` | one complementarity pair per knot; needs a solver that accepts complementarity pairs (POUNCE, or CCOpt with MathOptComplements) |
 | Differentiate with DiffOpt | any smooth encoding with `softplus = :builtin` | native expressions only |
 
-All four take the same case data: the law lives in the `control_profile`, and
+All five take the same case data: the law lives in the `control_profile`, and
 the encoding is a keyword of the solve.

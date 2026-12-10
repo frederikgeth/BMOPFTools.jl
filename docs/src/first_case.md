@@ -9,8 +9,9 @@ bounds are illustrative study inputs, not measurements from a utility.
 !!! note "Prerequisites"
     Install BMOPFTools as described in
     [Installation & first steps](installation.md). Steps 1 and 2 need only
-    BMOPFTools. Steps 3 and 4 also need JuMP and Ipopt
-    (`using Pkg; Pkg.add(["JuMP", "Ipopt"])`). No external data is needed.
+    BMOPFTools. Steps 3 and 4 also need JuMP and a solver; the blocks use
+    Ipopt (`using Pkg; Pkg.add(["JuMP", "Ipopt"])`), and MadNLP works the same
+    way. No external data is needed.
     Run the blocks in order in one Julia session. The Julia blocks run when
     the documentation is built, so the output shown is what the current code
     produces.
@@ -123,7 +124,7 @@ println("Solver termination: ", result["termination_status"])
 ```
 
 The termination status describes what the solver reports for the problem as
-posed. `LOCALLY_SOLVED` means that Ipopt found a point that satisfies its
+posed. `LOCALLY_SOLVED` means that the solver found a point that satisfies its
 local optimality conditions within its tolerances. It does not show that the
 point is globally optimal, or that the model represents the physical network
 you intended.
