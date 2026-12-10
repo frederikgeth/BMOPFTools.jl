@@ -179,8 +179,8 @@ migration records.
   (`OpfScaling`) takes precedence over both.
 - `volt_var_watt_eps`, `droop_encoding`, `softplus` — relative smoothing width,
   surrogate (`:softplus`, `:quadratic_spline`, `:cubic_spline`, `:swish`) and
-  implementation (`:user_defined`, `:builtin`) of Volt-var/Volt-watt and DC droop curves; see
-  [`build_opf_model`](@ref).
+  implementation (`:user_defined`, `:builtin`) of Volt-var/Volt-watt and DC
+  droop curves; see [`build_opf_model`](@ref).
 - `build_spec` — custom device builders and coefficient providers.
 - `verbose`, `solver_options` — solver log and raw solver attributes
   (`name => value` pairs, applied last).
