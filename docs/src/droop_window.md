@@ -19,9 +19,12 @@ curves.
 !!! note "Prerequisites"
     A Julia session with BMOPFTools. The page runs no solver.
 
-!!! note "Status"
-    [`droop_window_restriction`](@ref) is an analysis function. The OPF builder
-    does not use it yet: every encoding still stamps every knot.
+!!! note "In the OPF"
+    [`droop_window_restriction`](@ref) analyzes a curve. The OPF applies the
+    same restriction when you pass `droop_pruning=true` to
+    [`solve_opf`](@ref), [`build_opf_model`](@ref) or
+    [`solve_feasibility_opf`](@ref); it is off by default. See
+    [Pruning in the OPF](@ref droop-window-opf) below.
 
 ```@setup window
 using BMOPFTools
@@ -211,6 +214,90 @@ kept(ε) = [k.knot for k in droop_window_restriction(VV_U, VV_Q, LO, HI;
 @assert kept(1.5) == [220.0, 240.0, 258.0]
 (ε_1V = kept(1.0), ε_1_5V = kept(1.5))
 ```
+
+## [Pruning in the OPF](@id droop-window-opf)
+
+With `droop_pruning=true`, the OPF builder reads each IBR curve's window from
+the bus limit rows of its monitored quantity, widened by one unit in the last
+place so that it holds at every feasible point, and stamps:
+
+| Law and class on the window | What the builder writes |
+|:--|:--|
+| any knot at or outside the window | its exact value there: a constant, or an affine term in ``U`` |
+| volt-watt cap, affine or convex | the exact linear rows of its hull, with no hinge |
+| volt-watt cap, nonconvex | the encoded hinges of the kept knots only |
+| volt-var equality | one equality row with the encoded hinges of the kept knots only; linear when none is kept |
+
+The builder prunes with margin zero under every encoding. A pruned knot's term
+is then its exact value on the window, so pruning removes that knot's
+smoothing error and adds none. Under a smooth encoding the optimum can
+therefore move slightly toward the exact law. It does not prune a curve
+whose window is unknown (no voltage limit on the quantity), whose knots or
+ordinates are live parameters, or in a power flow, which enforces no voltage
+limits.
+
+The feeder below has four PV units with the Australia A curves and statutory
+phase-to-neutral limits. Building it without an optimizer counts the
+complementarity pairs without solving:
+
+```@example window
+using JuMP
+function window_feeder()
+    lc = Dict{String,Any}("R_series_1_1" => 4e-4, "R_series_2_2" => 4e-4,
+        "R_series_1_2" => 0.0, "R_series_2_1" => 0.0, "X_series_1_1" => 3e-4,
+        "X_series_2_2" => 3e-4, "X_series_1_2" => 1.2e-4, "X_series_2_1" => 1.2e-4)
+    bus = Dict{String,Any}("src" => Dict{String,Any}("terminal_names" => ["a", "n"],
+        "perfectly_grounded_terminals" => ["n"]))
+    line, ibr = Dict{String,Any}(), Dict{String,Any}()
+    for k in 1:4
+        bus["b$k"] = Dict{String,Any}("terminal_names" => ["a", "n"],
+            "vpn_min" => [LO], "vpn_max" => [HI], "vn_max" => 10.0)
+        line["l$k"] = Dict{String,Any}("bus_from" => k == 1 ? "src" : "b$(k-1)",
+            "bus_to" => "b$k", "terminal_map_from" => ["a", "n"],
+            "terminal_map_to" => ["a", "n"], "linecode" => "lc", "length" => 100.0)
+        ibr["pv$k"] = Dict{String,Any}("bus" => "b$k", "terminal_map" => ["a", "n"],
+            "topology" => "SINGLE_PHASE", "prime_mover" => "PV", "s_max" => [8000.0],
+            "p_min" => [0.0], "p_max" => [8000.0], "control_profile" => "asnzs")
+    end
+    bus["b4"]["perfectly_grounded_terminals"] = ["n"]
+    profile = Dict{String,Any}(
+        "volt_var" => Dict{String,Any}("voltage_reference" => "PN_PER_PHASE",
+            "breakpoints" => VV_U, "q_limits" => [-0.6, 0.44],
+            "q_unit" => "VA_FRACTION", "q_ref" => "VAR_MAX"),
+        "volt_watt" => Dict{String,Any}("voltage_reference" => "PN_PER_PHASE",
+            "breakpoints" => VW_U, "p_limits" => [0.2, 1.0],
+            "p_unit" => "VA_FRACTION", "p_ref" => "S_MAX"))
+    return Dict{String,Any}("bus" => bus, "line" => line, "ibr" => ibr,
+        "linecode" => Dict{String,Any}("lc" => lc),
+        "voltage_source" => Dict{String,Any}("source" => Dict{String,Any}(
+            "bus" => "src", "terminal_map" => ["a"], "v_magnitude" => [247.0],
+            "v_angle" => [0.0], "cost" => [1.0])),
+        "control_profile" => Dict{String,Any}("asnzs" => profile))
+end
+function smoothing(prune)
+    ctx = build_opf_model(window_feeder(); model=JuMP.Model(), kcl_guard=false,
+                          droop_encoding=:complementarity, droop_pruning=prune)
+    # The provenance also reads residuals, which JuMP warns about on a model
+    # that was never solved; only the counts are wanted here.
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        opf_research_provenance(ctx)["smoothing"]
+    end
+end
+full, pruned = smoothing(false), smoothing(true)
+@assert full["complementarity_pairs"] == 4 * 5
+@assert pruned["complementarity_pairs"] == 4 * 2
+(pairs = (full["complementarity_pairs"], pruned["complementarity_pairs"]),
+ compilation = pruned["droop_compilation"])
+```
+
+The 253 V volt-watt knot counts as kept: the window is widened by one unit in
+the last place, so the knot lies just inside it. It is concave, so the cap is
+still two exact linear rows (`laws_as_linear_rows` counts the four caps). The
+volt-var laws keep 220 V and 240 V, and the pairs fall from five per unit to
+two. `test/droop_pruning_tests.jl` also solves the feeder: where the dropped
+knots' smoothing misses the window the pruned and unpruned optima agree, and
+on a window reaching the volt-watt ramp each unit exports the exact cap at its
+solved voltage.
 
 ## Active power under reactive power priority
 

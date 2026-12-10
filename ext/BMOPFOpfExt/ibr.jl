@@ -608,7 +608,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
             BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
             single_U(c) = c === nothing ? nothing : (c.quantity == :PG ? U_pg : U_diff)
-            single_window(c) = c === nothing || ctx.droop_encoding !== :convex_hull ? nothing :
+            single_window(c) = c === nothing || !_needs_droop_window(ctx) ? nothing :
                 _monitored_window(ctx, bus, t_ph, c.quantity == :PG ? nothing : t_ref)
             _apply_ibr_phase!(ctx, inv_id, 1, p_expr, q_expr, single_U(vv), single_U(vw),
                 p_min_model, p_max_model, q_min_model, q_max_model,
@@ -677,7 +677,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
 
             # Voltage windows of the monitored quantities (convex-hull encoding).
             function multi_windows(c)
-                (c === nothing || ctx.droop_encoding !== :convex_hull) &&
+                (c === nothing || !_needs_droop_window(ctx)) &&
                     return fill(nothing, length(ph_terms))
                 averaged = override_avg === nothing ? c.averaged : override_avg
                 quantity = c.quantity == :PN && t_n === nothing ? :PG :
@@ -811,6 +811,99 @@ end
 # `U` is the reference voltage-magnitude expression fed into the droop curves. The
 # caller chooses it per the IBR's `voltage_aggregation` field: the per-phase magnitude
 # √(dvr²+dvi²) for PER_PHASE, or the mean of the phase magnitudes for AVERAGE.
+# ── Window compilation of droop curves (`droop_pruning = true`) ─────────────
+#
+# On the voltage window of its monitored quantity a droop curve may have knots
+# that cannot bend it: a knot at or above the window's upper end contributes a
+# zero hinge, a knot at or below its lower end an affine one (see
+# `droop_window_restriction` and the page "Droop curves on the voltage
+# window"). The builder then stamps only the knots inside the window and
+# writes the others as their exact value on the window, under every encoding.
+# That removes the smoothing error of the dropped knots; it adds none.
+#
+# A cap whose remaining knots are all concave (or that has none left) is the
+# region under a concave function on the window: the builder writes it as the
+# exact linear rows of its hull, the rows `:convex_hull` writes, with no hinge.
+# An equality keeps its equality row; with no knot left that row is linear.
+# (Hull rows are not used for an equality: covering the rounded base by an
+# interval would turn it into a band a few ulps wide, which has no interior.)
+#
+# The window must hold at every feasible point, so it is read from the limit
+# rows the OPF enforces (`_monitored_window`, already widened by one ulp), and
+# pruning is off in a power flow. Each side is decided in exact arithmetic on
+# the declared knots. A curve with live (parameterized) knots or ordinates is
+# not pruned: an update could move a knot into the window.
+
+_droop_pruning_active(ctx) = ctx.droop_pruning
+_needs_droop_window(ctx) = ctx.droop_encoding === :convex_hull || _droop_pruning_active(ctx)
+
+"""
+    _droop_compile(ctx, c, window, law) -> NamedTuple | nothing
+
+The window compilation of droop curve `c` (`law` `:cap` or `:equality`), or
+`nothing` when pruning is off or does not apply: no window, or live curve data.
+Returns `(; class, kept, below, above)`: `kept` are the curve's `(a, x̄)` hinges
+inside the window, `below` those at or below it (an affine term `a·(U − x̄)` on
+the window) and `above` those at or above it (zero on the window); `class` is
+`:affine` (no hinge kept), `:convex` (a cap whose kept hinges are all concave,
+`a < 0`) or `:nonconvex`.
+"""
+function _droop_compile(ctx, c::DroopCurve, window, law::Symbol)
+    _droop_pruning_active(ctx) || return nothing
+    window === nothing && return nothing
+    (all(x -> x isa Real, c.knots) && all(y -> y isa Real, c.ordinates) &&
+     all(t -> t[1] isa Real && t[2] isa Real, c.triples)) || return nothing
+    Rq = Rational{BigInt}
+    exact_knots = c.si_knots === nothing ? Rq.(Float64.(c.knots)) :
+                  Rq.(c.si_knots) ./ Rq(c.scale)
+    l, h = Rq(window[1]), Rq(window[2])
+    kept = Tuple{Float64,Float64}[]; below = Tuple{Float64,Float64}[]
+    above = Tuple{Float64,Float64}[]
+    for (a, x̄) in c.triples
+        i = findfirst(==(x̄), c.knots)
+        i === nothing && return nothing          # not a declared knot: do not guess
+        x = exact_knots[i]
+        x <= l ? push!(below, (a, x̄)) : x >= h ? push!(above, (a, x̄)) : push!(kept, (a, x̄))
+    end
+    class = isempty(kept) ? :affine :
+            law === :cap && all(t -> t[1] < 0, kept) ? :convex : :nonconvex
+    return (class=class, kept=kept, below=below, above=above)
+end
+
+# The curve expression on the window: baseline plus the exact affine terms of
+# the knots below the window, plus the encoded hinges of the kept knots.
+function _compiled_curve_expr(op, U, base, c::DroopCurve, comp; cap=false, register=nothing)
+    baseline = base * c.baseline
+    for (a, x̄) in comp.below
+        baseline = baseline + base * a * (U - x̄)
+    end
+    return curve_expr(op, U, baseline, [(base * a, x̄) for (a, x̄) in comp.kept];
+                      cap=cap, register=register)
+end
+
+function _record_compilation_evidence!(ctx, inv_id, idx, controller, comp, as_rows::Bool)
+    ev = get!(ctx.vars, :droop_compilation_evidence, Dict{Tuple{String,Int,Symbol},Any}())
+    ev[(string(inv_id), idx, controller)] = (class=comp.class,
+        kept=[x̄ for (_, x̄) in comp.kept],
+        pruned=vcat([x̄ for (_, x̄) in comp.below], [x̄ for (_, x̄) in comp.above]),
+        linear_rows=as_rows)
+    return nothing
+end
+
+# Provenance summary of the window compilation: how many laws were compiled,
+# how many knots were kept and pruned, and how many caps became linear rows.
+function _droop_compilation_summary(ctx)
+    ev = get(ctx.vars, :droop_compilation_evidence, nothing)
+    ev === nothing && return Dict{String,Any}("laws" => 0, "knots_kept" => 0,
+        "knots_pruned" => 0, "laws_as_linear_rows" => 0)
+    vals = collect(values(ev))
+    return Dict{String,Any}(
+        "laws" => length(vals),
+        "knots_kept" => sum(length(v.kept) for v in vals; init=0),
+        "knots_pruned" => sum(length(v.pruned) for v in vals; init=0),
+        "laws_as_linear_rows" => count(v -> v.linear_rows, vals))
+end
+
 # ── Convex-hull droop encoding ─────────────────────────────────────────────
 #
 # Under `droop_encoding = :convex_hull` a droop law y = base·f(U) is relaxed to
@@ -1103,19 +1196,46 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         end
         _record_hull_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr, vw_window)
     elseif vw !== nothing
-        _check_hinge_width(softplus, vw.triples, vw.eps)
-        op   = relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
         base = _droop_base(vw, idx, smax, p_max, p_avail_per)
+        comp = _droop_compile(ctx, vw, vw_window, :cap)
         # Retain live curve coefficients for auditable modeled-cap reporting.
         evidence = get!(ctx.vars, :volt_watt_evidence, Dict{Tuple{String,Int},Any}())
-        evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus)
-        # A cap: under the exact encoding, concave kinks need no pair.
-        register_constraint(:ibr_p_volt_watt, @constraint(model,
-            p_aux <= curve_expr(op, U_vw, base * vw.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
-                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_watt))))
-        softplus === :complementarity &&
-            _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
+        rows_path = comp !== nothing && comp.class !== :nonconvex && base isa Real
+        # Knots whose modeled term is their exact value on the window: the
+        # pruned ones, or every knot when the cap is written as linear rows.
+        exact_knots = comp === nothing ? Float64[] : rows_path ?
+            [x̄ for (_, x̄) in vw.triples] :
+            vcat([x̄ for (_, x̄) in comp.below], [x̄ for (_, x̄) in comp.above])
+        evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus,
+                                           exact_knots=exact_knots)
+        if rows_path
+            # Concave on the window: its hull rows are the cap itself.
+            rows = _exact_hull_rows(vw, vw_window, base, inv_id, :volt_watt)
+            Uh = _hull_input!(ctx, inv_id, :volt_watt, U_vw)
+            for (k, (α, β)) in enumerate(rows.upper)
+                BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                    :ibr_p_volt_watt_window_row, (string(inv_id), idx, k)),
+                    @constraint(model, p_aux - α * Uh <= β))
+            end
+            _record_compilation_evidence!(ctx, inv_id, idx, :volt_watt, comp, true)
+        else
+            hinges = comp === nothing ? vw.triples : comp.kept
+            _check_hinge_width(softplus, hinges, vw.eps)
+            op = isempty(hinges) ? nothing :
+                 relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
+            registrar = _hinge_registrar(ctx, inv_id, idx, :volt_watt)
+            # A cap: under the exact encoding, concave kinks need no pair.
+            cap_expr = comp === nothing ?
+                curve_expr(op, U_vw, base * vw.baseline,
+                           [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
+                           register=registrar) :
+                _compiled_curve_expr(op, U_vw, base, vw, comp; cap=true, register=registrar)
+            register_constraint(:ibr_p_volt_watt, @constraint(model, p_aux <= cap_expr))
+            comp === nothing ||
+                _record_compilation_evidence!(ctx, inv_id, idx, :volt_watt, comp, false)
+            softplus === :complementarity &&
+                _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
+        end
     end
 
     # Minimum PF is a separate operating envelope, composed with all controls.
@@ -1198,9 +1318,11 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         end
         _record_hull_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr, vv_window)
     elseif vv !== nothing
-        _check_hinge_width(softplus, vv.triples, vv.eps)
+        comp = _droop_compile(ctx, vv, vv_window, :equality)
+        hinges = comp === nothing ? vv.triples : comp.kept
+        _check_hinge_width(softplus, hinges, vv.eps)
         # A flat curve needs no hinge (and the hull encoding has no operator).
-        op   = isempty(vv.triples) ? nothing :
+        op   = isempty(hinges) ? nothing :
                relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         # A FLAT Volt-var curve (all slopes zero) is the constant equality
@@ -1212,10 +1334,16 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         q_pin = _static_pin(q_min, q_max, idx)
         implied = flat && q_pin !== nothing && isapprox(q_pin, base * vv.baseline;
             atol=1e-12 * max(1.0, abs(q_pin)))
-        implied || register_constraint(:ibr_q_volt_var, @constraint(model,
-            q_aux == curve_expr(op, U_vv, base * vv.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vv.triples];
-                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_var))))
+        if !implied
+            registrar = _hinge_registrar(ctx, inv_id, idx, :volt_var)
+            law_expr = comp === nothing ?
+                curve_expr(op, U_vv, base * vv.baseline,
+                           [(base*a, x̄) for (a, x̄) in vv.triples]; register=registrar) :
+                _compiled_curve_expr(op, U_vv, base, vv, comp; register=registrar)
+            register_constraint(:ibr_q_volt_var, @constraint(model, q_aux == law_expr))
+            comp === nothing ||
+                _record_compilation_evidence!(ctx, inv_id, idx, :volt_var, comp, false)
+        end
         softplus === :complementarity && !implied &&
             _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end

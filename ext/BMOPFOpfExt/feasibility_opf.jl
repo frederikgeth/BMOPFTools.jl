@@ -15,8 +15,8 @@
 
 """
     BMOPFTools.solve_feasibility_opf(net; optimizer, t_index,
-        softplus=:user_defined, droop_encoding=:softplus, build_spec=OpfBuildSpec(),
-        v_floor_pu=nothing) -> Dict
+        softplus=:user_defined, droop_encoding=:softplus, droop_pruning=false,
+        build_spec=OpfBuildSpec(), v_floor_pu=nothing) -> Dict
 
 Feasibility-relaxed four-wire IVR-EN OPF. Adds an elastic slack current
 injection (the nodal current residual) at every bus terminal that is not
@@ -72,6 +72,8 @@ For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
 surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
 `:cubic_spline`, `:swish`), or the exact law (`:complementarity`, on solvers
 with native `MOI.Complements` support); see [`build_opf_model`](@ref).
+`droop_pruning=true` restricts the IBR curves to their voltage windows, as in
+`build_opf_model`; the voltage limits stay hard here, so the windows hold.
 `softplus=:user_defined` uses the stable
 registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
 DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
@@ -90,6 +92,7 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                            volt_var_watt_eps::Float64=2e-3,
                                            softplus::Symbol=:user_defined,
                                            droop_encoding::Symbol=:softplus,
+                                           droop_pruning::Bool=false,
                                            build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                            verbose::Bool=false,
                                            solver_options=(),
@@ -104,6 +107,7 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      relu_eps=volt_var_watt_eps,
                      softplus=softplus, droop_encoding=droop_encoding,
+                     droop_pruning=droop_pruning,
                      build_spec=build_spec,
                      problem=:feasibility_opf,
                      configure! = _configure_feasibility!,
