@@ -152,7 +152,7 @@ panel(title, unit, f) = (title = title, unit = unit, data = Dict(
 strip_plot([panel(&quot;Maximum neutral-voltage magnitude&quot;, &quot;V&quot;, o -&gt; o.vn),
             panel(&quot;Maximum voltage-unbalance factor&quot;, &quot;%&quot;, o -&gt; o.vuf),
             panel(&quot;Line active losses&quot;, &quot;W&quot;, o -&gt; o.loss)];
-           rows = first.(strips))</code></pre><img src="ea4217dc.svg" alt="Example block output"/><p>A summary of the seeded spread, as the range and the median:</p><pre><code class="language-julia hljs">median(x) = (y = sort(x); n = length(y); (y[(n + 1) ÷ 2] + y[n ÷ 2 + 1]) / 2)
+           rows = first.(strips))</code></pre><img src="65981a2d.svg" alt="Example block output"/><p>A summary of the seeded spread, as the range and the median:</p><pre><code class="language-julia hljs">median(x) = (y = sort(x); n = length(y); (y[(n + 1) ÷ 2] + y[n ÷ 2 + 1]) / 2)
 for (label, prefix) in strips, (name, f) in ((&quot;max |Vn| [V]&quot;, o -&gt; o.vn),
                                              (&quot;max VUF [%]&quot;, o -&gt; o.vuf),
                                              (&quot;line losses [W]&quot;, o -&gt; o.loss))
