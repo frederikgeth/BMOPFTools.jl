@@ -765,6 +765,32 @@ end
 const FLAT_REGION_NET = joinpath(@__DIR__, "data", "droop_flat_region",
                                  "zero_output_ibr.json")
 
+# The products of variables in a constraint's function: a quadratic
+# sub-expression, or a `*` node with two non-constant factors.
+function variable_products(cref)
+    products = Any[]
+    function walk(f)
+        if f isa JuMP.GenericQuadExpr
+            isempty(f.terms) || push!(products, f)
+        elseif f isa JuMP.GenericNonlinearExpr
+            f.head === :* && count(a -> !(a isa Real), f.args) >= 2 &&
+                push!(products, f)
+            foreach(walk, f.args)
+        end
+    end
+    walk(JuMP.constraint_object(cref).func)
+    return products
+end
+
+# Solver-side values of the model's variables, as the NLP oracle indexes them.
+function solved_point(model)
+    x = zeros(JuMP.num_variables(model))
+    for v in JuMP.all_variables(model)
+        x[JuMP.optimizer_index(v).value] = JuMP.value(v)
+    end
+    return x
+end
+
 # Sum of the constraint Hessians (σ = 0, every multiplier 1) at `x`, from the
 # solver's own NLP oracle.
 function constraint_hessian_sum(opt, x)
@@ -788,33 +814,55 @@ end
         # The droop rows of the dark unit hold no product of two variables.
         for family in (:ibr_q_volt_var, :ibr_p_volt_watt)
             key = OpfModelKey(:constraint, family, ("pv_dark", 1))
-            func = JuMP.constraint_object(opf_object(ctx, key)).func
-            products = Any[]
-            # A product of variables appears as a quadratic sub-expression or
-            # as a `*` node with two non-constant factors.
-            function walk(f)
-                if f isa JuMP.GenericQuadExpr
-                    isempty(f.terms) || push!(products, f)
-                elseif f isa JuMP.GenericNonlinearExpr
-                    f.head === :* && count(a -> !(a isa Real), f.args) >= 2 &&
-                        push!(products, f)
-                    foreach(walk, f.args)
-                end
-            end
-            walk(func)
-            @test isempty(products)
+            @test isempty(variable_products(opf_object(ctx, key)))
         end
 
         # Every row is affine or bilinear in the unit's current, so the
         # constraint Hessian cannot depend on it. Move the current from 1e-3
         # to 1e-40 (in model units) at the solved voltages and compare.
         opt = JuMP.unsafe_backend(model)
-        x = zeros(JuMP.num_variables(model))
-        for v in JuMP.all_variables(model)
-            x[JuMP.optimizer_index(v).value] = JuMP.value(v)
-        end
+        x = solved_point(model)
         current = [JuMP.optimizer_index(opf_object(ctx,
                        opf_ibr_current_key("pv_dark", 1; component))).value
+                   for component in (:real, :imag)]
+        at(magnitude) = (y = copy(x); y[current] .= magnitude; y)
+        @test constraint_hessian_sum(opt, at(1e-40)) ≈
+              constraint_hessian_sum(opt, at(1e-3)) rtol=RTOL_IDENTITY
+    end
+end
+
+# The DC counterpart: a converter under DC droop with p_ref = 0 whose port
+# voltage lies in the droop deadband, so a spline encoding pins its AC power at
+# exactly zero and its AC current goes to zero. The droop row was once written
+# on the bilinear AC power Σ v·i, the same three-factor product as the IBR rows
+# above. See test/data/droop_flat_region.
+const FLAT_REGION_DC_NET = joinpath(@__DIR__, "data", "droop_flat_region",
+                                    "zero_output_dc_converter.json")
+
+@testset "Droop encodings: zero-output DC converter in a flat region (PSK-000013)" begin
+    for encoding in (:quadratic_spline, :cubic_spline), per_unit in (true, false)
+        captured = Ref{Any}()
+        result = solve_opf(parse_bmopf(FLAT_REGION_DC_NET); droop_encoding=encoding,
+                           per_unit, model_hook! = ctx -> (captured[] = ctx),
+                           solver_options=SOLVER_TIGHT_HINGE)
+        @test result["termination_status"] in SOLVED_STATUSES
+        ctx = captured[]
+        model = opf_model(ctx)
+        # The witness holds: the droop converter sits in the deadband at zero
+        # AC power.
+        @test result["ibr"]["vD"]["a"]["pg"] ≈ 0.0 atol=DROOP_ENCODING_ATOL_VA
+
+        # The droop row holds no product of two variables.
+        droop = opf_object(ctx, OpfModelKey(:constraint, :dc_converter_droop, "vD"))
+        @test isempty(variable_products(droop))
+
+        # Every row is affine or bilinear in the converter's AC current, so the
+        # constraint Hessian cannot depend on it. Move the current from 1e-3 to
+        # 1e-40 (in model units) at the solved voltages and compare.
+        opt = JuMP.unsafe_backend(model)
+        x = solved_point(model)
+        current = [JuMP.optimizer_index(opf_object(ctx,
+                       opf_ibr_current_key("vD", 1; component))).value
                    for component in (:real, :imag)]
         at(magnitude) = (y = copy(x); y[current] .= magnitude; y)
         @test constraint_hessian_sum(opt, at(1e-40)) ≈

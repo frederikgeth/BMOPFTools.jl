@@ -465,9 +465,14 @@ Control mode (`dc_control`):
 - `"droop"`: saturated V–P droop — `p_ac == f(v_port)` where `f` is the smooth
   piecewise-linear curve from `_droop_breakpoints` (Volt-watt/Volt-var machinery),
   rising with DC voltage and clamped at the converter power limits ±Σ s_max.
+
+`p_ac_aux` is the same power written without products of variables (the sum
+of the IBR's per-phase power auxiliaries). The smooth droop row uses it: see
+the comment there.
 """
 function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                                   p_min, p_max;
+                                  p_ac_aux=p_ac_expr,
                                   relu_eps::Float64=2e-3,
                                   relu_ops::Dict{Float64,Any}=Dict{Float64,Any}(),
                                   softplus::Symbol=:user_defined,
@@ -561,9 +566,16 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
             BMOPFTools.register_opf_object!(constraint_context,
                 BMOPFTools.OpfModelKey(:constraint, :dc_converter_droop_hinge, index), cref)
         end
+        # Write the nonlinear row on the power auxiliaries, not on the
+        # bilinear Σ v·i. Inside a nonlinear row a term such as `-vr·ci`
+        # reaches MOI's ReverseAD as a three-factor product, whose
+        # forward-over-reverse Hessian divides by each factor. A converter
+        # pinned at zero power in a flat droop region drives its AC current to
+        # tiny nonzero values, and the Hessian entries then grow like eps/|i|
+        # (see `_apply_ibr_phase!`, which does the same for the IBR curves).
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr == curve_expr(op, Ũ, base, triples;
-                                                       register=hinge_keys)))
+            @constraint(model, p_ac_aux == curve_expr(op, Ũ, base, triples;
+                                                      register=hinge_keys)))
         softplus === :complementarity && constraint_context !== nothing &&
             _record_hull_evidence!(constraint_context, inv_id, 0, :dc_droop,
                                    Float64.(xs), Float64.(ys), 1.0, Ũ, p_ac_expr, nothing;

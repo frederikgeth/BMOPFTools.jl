@@ -746,8 +746,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             # converters/loads/sources through DC KCL. This forms a converter
             # station / back-to-back SOP / MVDC tie.
             p_ac = @expression(model, sum(p_exprs))
+            # The same power as an affine sum of the per-phase auxiliaries,
+            # which `_apply_ibr_phase!` tied to each phase's v·i. The smooth
+            # droop row is written on it so it holds no product of variables.
+            p_ac_aux = @expression(model, sum(BMOPFTools.opf_object(ctx,
+                BMOPFTools.opf_ibr_power_key(string(inv_id), idx))
+                for idx in eachindex(p_exprs)))
             _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac, smax,
-                                     p_min, p_max;
+                                     p_min, p_max; p_ac_aux,
                                      relu_eps=relu_eps, relu_ops=relu_ops,
                                      softplus=softplus, net=net,
                                      constraint_context=ctx)
