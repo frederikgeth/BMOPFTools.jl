@@ -33,7 +33,7 @@ const _KR_PASSIVE = ("line", "switch", "shunt", "capacitor")
 
 """
     kron_reduce_buses(net, model, assignment; Ebar=nothing, sym_tol=1e-4,
-                        allow_mesh=false, config=_DEFAULT_CONFIG) -> Dict
+                        allow_mesh=false, cutoffs=YbusCutoffs()) -> Dict
 
 Build the reduced BMOPF case for an Opti-KRON reduction (prototype).
 `assignment[j]` is the super-node bus index of bus `j` in `model.buses` order
@@ -59,12 +59,14 @@ Build the reduced BMOPF case for an Opti-KRON reduction (prototype).
   cannot certify the limits of a bus the slack represents.
 
 The log `reduced["_kron_reduction"]` records the assignment, equivalents,
-asymmetry, dropped current limits and voltage tightening.
+asymmetry, dropped current limits and voltage tightening. `cutoffs` sets the
+admittance cutoffs of the passive Ybus that is reduced; see [`YbusCutoffs`](@ref).
 """
 function kron_reduce_buses(net::Dict{String,Any}, m::OptiKronModel,
                              sup::AbstractVector{Int}; Ebar::Union{Nothing,Real}=nothing,
                              sym_tol::Real=1e-4, allow_mesh::Bool=false,
-                             config=_DEFAULT_CONFIG)
+                             cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :kron_reduce_buses)
     length(sup) == length(m.buses) ||
         throw(ArgumentError("assignment length $(length(sup)) ≠ $(length(m.buses)) model buses"))
     for (j, i) in enumerate(sup)
@@ -166,7 +168,7 @@ function kron_reduce_buses(net::Dict{String,Any}, m::OptiKronModel,
         for b in touched
             sub["bus"][b] = deepcopy(net["bus"][b])
         end
-        y = ybus_passive(sub; config=config)
+        y = ybus_passive(sub; cutoffs=cutoffs)
         n = size(y.Y, 1)
         kept_alias = [Tuple{String,String}[] for _ in 1:n]
         for (bt, r) in y.index
@@ -452,7 +454,7 @@ end
 
 """
     lift_solution(net, reduced, result; model=nothing, method=:linear|:region,
-                  tol=1e-10, max_iter=100) -> Dict
+                  tol=1e-10, max_iter=100, cutoffs=YbusCutoffs()) -> Dict
 
 Map a solution `result` of the reduced case (from [`kron_reduce_buses`](@ref),
 solved with `solve_pf`/`solve_opf`) back onto the full network `net`. Device
@@ -473,12 +475,15 @@ powers are read from `result` (loads `pd`/`qd`, generators and IBRs
   the boundary voltages are exact, but it inherits the relocation error of the
   kept buses, so it is not uniformly better than reading the super-node.
 
-`"_lift"` records the method and (for `:region`) convergence.
+`"_lift"` records the method and (for `:region`) convergence. `cutoffs` sets
+the admittance cutoffs of the region's Ybus; see [`YbusCutoffs`](@ref).
 """
 function lift_solution(net::Dict{String,Any}, reduced::Dict{String,Any},
                        result::Dict{String,Any}; model::Union{Nothing,OptiKronModel}=nothing,
                        method::Symbol=model === nothing ? :region : :linear,
-                       tol::Real=1e-10, max_iter::Int=100, config=_DEFAULT_CONFIG)
+                       tol::Real=1e-10, max_iter::Int=100,
+                       cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :lift_solution)
     log = get(reduced, "_kron_reduction", nothing)
     log === nothing && throw(ArgumentError("`reduced` has no _kron_reduction log"))
     superof = Dict{String,String}(string(k) => string(v) for (k, v) in log["super_node_of"])
@@ -507,7 +512,7 @@ function lift_solution(net::Dict{String,Any}, reduced::Dict{String,Any},
     for b in touched
         sub["bus"][b] = deepcopy(net["bus"][b])
     end
-    y = ybus_passive(sub; config=config)
+    y = ybus_passive(sub; cutoffs=cutoffs)
     n = size(y.Y, 1)
     iskept = falses(n)
     for (bt, r) in y.index

@@ -398,6 +398,9 @@ function BMOPFTools.opf_physical_dual(ctx::OpfContext,
     index = _solution_result_index(result)
     JuMP.has_duals(model; result=index) || throw(ArgumentError(
         "the solver returned no duals for result $index"))
+    nonunique = _nonunique_multiplier_reason(model)
+    nonunique === nothing || throw(ArgumentError(
+        "no physical dual for $key: $nonunique"))
     raw = JuMP.dual(cref; result=index)
     scale = _physical_row_scale(ctx, decl)
     sense_sign = sense == MOI.MIN_SENSE ? 1.0 : -1.0
@@ -485,6 +488,8 @@ function BMOPFTools.opf_physical_duals(ctx::OpfContext; result=1)
     end
     has_duals || return _inapplicable_physical_duals(
         "the solver returned no duals")
+    nonunique = _nonunique_multiplier_reason(model)
+    nonunique === nothing || return _inapplicable_physical_duals(nonunique)
 
     families = Dict{String,Any}()
     unsupported = Dict{String,Any}()

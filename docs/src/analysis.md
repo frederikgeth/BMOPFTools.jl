@@ -18,7 +18,7 @@ is organized by what you are trying to do:
 | Bring an OpenDSS feeder in and clean up what the import invented | [Porting an OpenDSS feeder](tutorial_opendss_port.md) |
 | Work through a large messy import end to end | [Findings triage case study](tutorial_triage.md) |
 | Work through coordinates and line lengths | [Spatial cleanup tutorial](tutorial_spatial_cleanup.md) |
-| Change a threshold | [Tune profiler thresholds](howto_thresholds.md) |
+| Change a threshold | [Configure thresholds](howto_thresholds.md) |
 | Accept a finding and keep a record | [Accept and track findings](howto_accept_findings.md) |
 | Inspect a case visually, geographically or electrically | [Visualizing with Tellegen](visualization.md) |
 | Understand the physics behind a provenance, integrity or readiness check | [How network diagnostics work](methodology.md) |

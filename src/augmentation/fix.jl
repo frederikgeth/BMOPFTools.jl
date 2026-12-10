@@ -23,7 +23,10 @@ Base.@kwdef struct FixRecipe
     # ── Thresholds ────────────────────────────────────────────────────────────
     # Absolute total series impedance (Ω) below which a line is replaced by a
     # closed switch.  Applied per conductor: norm of diagonal Z × length.
-    low_impedance_threshold_ohm     :: Float64 = 1e-4
+    # Defaults to the packaged `domain_rules.z_line_min_ohm`, the threshold of
+    # W.DOM.LINE_LOW_IMPEDANCE, so the value is written once (config/default.toml).
+    low_impedance_threshold_ohm     :: Float64 =
+        Float64(_PACKAGED_DEFAULTS["domain_rules"]["z_line_min_ohm"])
 
     # Grounding resistance (Ω) below which a shunt is promoted to a
     # perfectly_grounded_terminal.  Only used when apply_perfect_grounding=true.
@@ -32,7 +35,10 @@ Base.@kwdef struct FixRecipe
     # Per-unit total series impedance (on the from-side rating base) below which a
     # transformer's non-zero leakage is treated as a placeholder for zero and
     # snapped to exactly 0.  Only used when apply_snap_transformer_impedance=true.
-    snap_transformer_z_min_pu       :: Float64 = 1e-3
+    # Defaults to the packaged `domain_rules.xfmr_z_min_pu`, the threshold of
+    # W.DOM.XFMR_LOW_IMPEDANCE, so the value is written once (config/default.toml).
+    snap_transformer_z_min_pu       :: Float64 =
+        Float64(_PACKAGED_DEFAULTS["domain_rules"]["xfmr_z_min_pu"])
 end
 
 # ── Public entry point ───────────────────────────────────────────────────────
@@ -407,7 +413,7 @@ function _fix_low_impedance!(net′, entries, threshold_ohm)
             :line, id, "(converted_to_switch)",
             Dict("z_max_ohm" => z_max, "threshold_ohm" => threshold_ohm),
             sw_id,
-            "W.INT.LOW_IMPEDANCE_LINE", :heuristic,
+            "W.DOM.LINE_LOW_IMPEDANCE", :heuristic,
             "total |Z|=$(round(z_max, sigdigits=3)) Ω < threshold " *
             "$(threshold_ohm) Ω — approximated by ideal closed switch '$(sw_id)'"))
     end

@@ -1153,7 +1153,7 @@ threshold = "1e-3 var absolute"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic and cubic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail; the cubic's band is chosen inside so that the three smooth encodings are told apart. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve."
+note = "Alternative droop encodings at a stiff source or behind a short line, against hand-derived closed forms. Quadratic and cubic spline: the AS/NZS volt-var curve in the deadband, on the slope beyond the transition bands and inside a band, and the volt-watt cap exactly on its ramp outside both bands while softplus keeps its tail; the cubic's band is chosen inside so that the three smooth encodings are told apart. Convex hull: the volt-watt cap equals the ramp at the solved voltage (the curve is concave on the [207, 258] V window), and maximizing or minimizing reactive power reaches the hand-derived upper and lower envelopes of the volt-var curve. Complementarity: the kinked curves themselves, solved by POUNCE, including a point exactly at a knot."
 
 [[row.evidence.check]]
 test = "test/droop_encoding_tests.jl"
@@ -1185,6 +1185,38 @@ testsets = [
 observable = "active power against the volt-watt ramp and reactive power against the hull envelopes, at the solved monitored voltage"
 unit = "var, W"
 threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/pounce_droop_smooth_tests.jl"
+testsets = [
+  "Volt-var in the power flow, each smooth encoding",
+  "Volt-watt cap in the OPF, each smooth encoding",
+  "Convex hull: Volt-watt exact on its window (concave curve)",
+  "Convex hull: Volt-var envelopes, probed from each side",
+]
+observable = "the same closed forms solved by POUNCE: reactive power against the softplus and quadratic-spline volt-var curves (registered and built-in emission), active power against the smoothed volt-watt caps, and the hull's volt-watt ramp and volt-var envelopes; runs only where POUNCE is installed, not in CI"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/pounce_droop_complementarity_tests.jl"
+testsets = [
+  "Volt-var in the power flow lands on the kinked curve",
+  "Volt-watt cap in the OPF is the kinked curve",
+]
+observable = "reactive power against the kinked volt-var curve (deadband, exactly at a knot, just past a knot, on the slope, beyond the last knot) and active power against the kinked volt-watt cap, with the exact complementarity encoding; runs only where POUNCE is installed, not in CI"
+unit = "var, W"
+threshold = "1e-3 var and 1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/ccopt_engine_tests.jl"
+testsets = [
+  "Volt-var in the power flow lands on the kinked curve",
+  "Volt-watt cap in the OPF is the kinked curve",
+]
+observable = "reactive power and the recomputed volt-var deviation against the kinked volt-var curve (deadband, just past a knot, on the slope, beyond the last knot), and active power against the kinked volt-watt cap, with the exact complementarity encoding on CCOpt through MathOptComplements' bridges"
+unit = "var, W"
+threshold = "2·Σ|Δslope|·S·min(tol·S/|U − x̄|, √tol) over the knots, tol = 1e-8: CCOpt's pair-product termination test, computed per point from the declared curve (0.50 var at 240.5 V, 0.07 var at 250 V)"
 
 [[row.evidence]]
 kind = "opendss"
@@ -1247,7 +1279,7 @@ threshold = "1e-3 relative"
 
 [[row.evidence]]
 kind = "closed_form"
-note = "An operating point fixed by a hand-derived balance, and the convex hull of a converter's V–P droop characteristic: with the DC bus pinned by a voltage master, maximizing and minimizing the droop converter's AC power reach the hand-derived upper and lower envelopes."
+note = "An operating point fixed by a hand-derived balance, and the convex hull of a converter's V–P droop characteristic: with the DC bus pinned by a voltage master, maximizing and minimizing the droop converter's AC power reach the hand-derived upper and lower envelopes. With the exact complementarity encoding, solved by POUNCE, the droop converter's power is the saturated droop line at the pinned voltage, including both knots; solved by CCOpt, it is that line to within CCOpt's pair-product termination bound."
 
 [[row.evidence.check]]
 test = "test/dc_spec_equations_tests.jl"
@@ -1262,6 +1294,20 @@ testsets = ["DC converter droop: hull of the V–P characteristic"]
 observable = "converter AC active power against the hull envelopes at the pinned port voltage"
 unit = "W"
 threshold = "1e-3 W absolute"
+
+[[row.evidence.check]]
+test = "test/pounce_droop_complementarity_tests.jl"
+testsets = ["DC converter droop in the power flow lands on the saturated law"]
+observable = "converter AC active power and the recomputed droop-law deviation against the saturated droop line at the pinned port voltage (both saturations, both knots, the slope), with the exact complementarity encoding; runs only where POUNCE is installed, not in CI"
+unit = "W"
+threshold = "1e-2 W absolute"
+
+[[row.evidence.check]]
+test = "test/ccopt_engine_tests.jl"
+testsets = ["DC converter droop in the power flow lands on the saturated law"]
+observable = "converter AC active power and the recomputed droop-law deviation against the saturated droop line at the pinned port voltage (both saturations, the slope), with the exact complementarity encoding on CCOpt"
+unit = "W"
+threshold = "2·Σ|Δslope|·S·min(tol·S/|U − x̄|, √tol) over the knots, tol = 1e-8: CCOpt's pair-product termination test, computed per point (5.3 W at 802 V)"
 
 [[row.evidence]]
 kind = "invariance"
