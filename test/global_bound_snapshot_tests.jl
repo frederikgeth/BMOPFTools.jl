@@ -392,14 +392,17 @@ end
 
     # A root beyond the range bounds nothing and does not throw:
     # 2⁻¹⁰⁰⁰x² ≤ 2¹⁰²⁰ gives |x| ≤ 2¹⁰¹⁰ (finite), while 2⁻¹⁰⁶⁰x² ≤ 2¹⁰⁰⁰
-    # gives 2¹⁰³⁰, above floatmax (< 2¹⁰²⁴).
-    for (c, r, bound) in ((2.0^-1000, 2.0^1020, 2.0^1010), (2.0^-1060, 2.0^1000, Inf))
+    # gives 2¹⁰³⁰, above floatmax (< 2¹⁰²⁴). Each model has one quadratic
+    # row, so the row statistics hold exactly one count.
+    for (c, r, bound, outcome) in ((2.0^-1000, 2.0^1020, 2.0^1010, :proved),
+                                   (2.0^-1060, 2.0^1000, Inf, :radius_overflow))
         m = Model()
         @variable(m, x)
         @constraint(m, c * x^2 <= r)
         @objective(m, Min, x)
         box = _GBX._qcqp_box(_GBX._qcqp_snapshot(m))
         @test box.lo == [-bound] && box.hi == [bound]
+        @test box.sos == Dict(outcome => 1)
     end
 end
 

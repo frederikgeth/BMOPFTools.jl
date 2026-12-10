@@ -409,11 +409,14 @@ end
     ctx = _gbv_engine("radial3_vmax.json"; model_hook! = hook!)
     g = GBV_GUROBI["radial3_vmax.json"]
     tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
-    # The estimate may decline (a 2⁶⁰⁰ box coordinate overflows its Float64
-    # terms), but it must not throw or overstate.
+    # A 2⁶⁰⁰ box coordinate overflows the Float64 terms of the estimate's
+    # Lagrangian bound, which it reports; the bound it returns is then the
+    # box bound on the objective, and must not overstate.
     e = BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate)
-    @test e.status in (:bounded, :indeterminate)
-    @test e.lower_bound === nothing || e.lower_bound <= g + tol
+    @test e.status == :bounded
+    @test "W.GLOBAL.BOUND_NOT_FINITE" in [f.code for f in e.findings]
+    @test e.diagnostics["bound_source"] == "objective_box"
+    @test e.lower_bound <= g + tol
     v = BMOPFTools.bound_opf_global_optimum(ctx; method=:verified)
     @test v.status == :bounded
     @test v.lower_bound <= g + tol
