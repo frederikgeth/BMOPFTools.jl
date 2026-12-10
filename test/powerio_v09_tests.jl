@@ -39,13 +39,19 @@
     end
 end
 
-@testset "PowerIO 0.11 explicit profile and metadata audit" begin
+@testset "PowerIO 0.12 profile and metadata audit" begin
     module_ = PowerIO.parse(joinpath(@__DIR__, "data", "pf_comparison", "pf_3ph_line.dss"))
     audit = BMOPFTools._powerio_audit_input(module_)
     @test audit.network isa PowerIO.MulticonductorNetwork
     @test audit.data.loads[1].extras isa AbstractDict
-    emitted = PowerIO.emit(module_, "bmopf-json@0.1.0")
-    parsed = parse_bmopf(emitted.text; from_string=true)
+    emitted = PowerIO.emit(module_, "bmopf-json")
+    raw = BMOPFTools.JSON3.read(emitted.text, Dict{String,Any})
+    # PowerIO 0.12 names the 0.2.0 proposal by `meta.schema_version` only, which
+    # intake does not yet recognize (#487); `from_dss` translates and stamps it.
+    @test raw["meta"]["schema_version"] == "0.2.0"
+    @test !haskey(raw["meta"], "\$schema")
+    BMOPFTools._powerio_bmopf_to_draft!(raw)
+    parsed = BMOPFTools._postprocess(raw, BMOPFTools._DEFAULT_TERMINAL_ALIASES)
     @test BMOPFTools._detect_spec_version(parsed) == BMOPFTools._CURRENT_SPEC
     invalid = deepcopy(parsed)
     invalid["meta"]["\$schema"] = "https://example.invalid/unknown-schema"
@@ -274,7 +280,8 @@ end
 @testset "Duplicate New retains its final electrical values" begin
     path = joinpath(@__DIR__, "data", "powerio_duplicate_new", "Master.dss")
     net = from_dss(path)
-    @test "PARSE.DSS.SOURCE_MALFORMED" in getindex.(net["_meta"]["powerio_diagnostic_details"], "code")
+    # PowerIO 0.12.3 reports a redefined linecode as one remark per class.
+    @test "READ.DSS.OBJECT_REDEFINED" in getindex.(net["_meta"]["powerio_diagnostic_details"], "code")
     @test net["linecode"][net["line"]["l"]["linecode"]]["R_series_1_1"] ≈ 0.2 / 1000
     @test net["linecode"][net["line"]["l"]["linecode"]]["X_series_1_1"] ≈ 0.02 / 1000
     if !isnothing(Base.identify_package("OpenDSSDirect"))
