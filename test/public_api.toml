@@ -102,6 +102,7 @@ exported = [
     "diversity_analysis",
     "domain_rules_check",
     "downstream_bus_counts",
+    "droop_window_restriction",
     "dss_conversion_error_to_dict",
     "enforce_kcl!",
     "errors",

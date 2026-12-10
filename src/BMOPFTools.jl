@@ -1537,6 +1537,119 @@ function _outward_pieces(V::AbstractVector{<:Tuple{Rational{BigInt},Rational{Big
 end
 export piecewise_linear_hull
 
+const _DROOP_LAW_KINDS = (:cap, :floor, :equality)
+
+"""
+    droop_window_restriction(breakpoints, values, lo, hi; law=:cap, margin=0.0)
+        -> (; kept, pruned, class, pieces)
+
+Restrict the continuous piecewise-linear function through `breakpoints` and
+`values` (clamped flat outside the breakpoint interval) to the input window
+`[lo, hi]`, and say which of its knots still matter for a control law of kind
+`law`.
+
+A knot is a breakpoint where the slope changes; a breakpoint between collinear
+segments is not one. On the window, a knot at or outside it does not bend the
+function: there the function equals the affine extension of the neighboring
+segment, so the knot's hinge is constant or affine. `class` and `pieces`
+describe this exact law on `[lo, hi]`, whatever the `margin`.
+
+`margin` decides only which knots an encoding keeps: a knot `x̄` is pruned
+when `x̄ ≤ lo - margin` or `x̄ ≥ hi + margin`, and kept otherwise, including a
+knot just outside the window whose smoothing reaches into it. Set `margin` to
+the half-width of an encoding's transition band (``\\Delta`` of the quadratic
+or cubic spline) so that pruning leaves the encoded curve on the window
+unchanged; `margin = 0` keeps exactly the knots inside the window.
+
+Each knot is classified from the exact slope change (rational arithmetic on
+the Float64 data): `:convex` where the slope increases, `:concave` where it
+decreases. Whether a kept knot needs a nonconvex encoding depends on `law`:
+
+| `law` | meaning | knots representable by linear rows |
+|:--|:--|:--|
+| `:cap` | ``y \\le f(u)`` (Volt-watt) | `:concave` |
+| `:floor` | ``y \\ge f(u)`` | `:convex` |
+| `:equality` | ``y = f(u)`` (Volt-var) | none |
+
+Returns:
+
+- `kept`: the knots the encoding keeps under `margin`, in increasing order,
+  as `(; knot, kink, needs_encoding)`;
+- `pruned`: the others, as `(; knot, kink, side, distance)` with `side` one
+  of `:below` or `:above` and `distance ≥ margin` the gap to the window;
+- `class`, of the exact law on `[lo, hi]`: `:affine` when no knot lies
+  strictly inside the window, `:convex` when every such knot is representable
+  for `law`, `:nonconvex` otherwise;
+- `pieces`: for `:affine` and `:convex`, the linear rows that describe the
+  law on the window exactly up to outward rounding, as
+  `(; upper, lower)` vectors of `(slope, intercept)`: `y ≤ a*u + b` for each
+  `upper` piece and `y ≥ a*u + b` for each `lower` piece (`upper` for a cap,
+  `lower` for a floor, one of each for an affine equality). These are the
+  envelopes of [`piecewise_linear_hull`](@ref), which coincide with the
+  function on the window in these classes. `nothing` for `:nonconvex`.
+
+The window must be finite with `lo ≤ hi`, and `margin` finite and
+nonnegative. The restriction is exact only where the window holds at every
+feasible point, for example where it is read from voltage limits that the
+optimization enforces as hard constraints. The page
+[Droop curves on the voltage window](@ref droop-window) explains the method.
+"""
+function droop_window_restriction(breakpoints::AbstractVector{<:Real},
+                                  values::AbstractVector{<:Real},
+                                  lo::Real, hi::Real;
+                                  law::Symbol=:cap, margin::Real=0.0)
+    _piecewise_linear_hinges(breakpoints, values)       # validates the curve
+    law in _DROOP_LAW_KINDS || throw(ArgumentError(
+        "law must be one of $(join(repr.(_DROOP_LAW_KINDS), ", ")), got :$law"))
+    (isfinite(lo) && isfinite(hi)) || throw(ArgumentError(
+        "window must be finite, got [$lo, $hi]"))
+    lo <= hi || throw(ArgumentError("window needs lo <= hi, got [$lo, $hi]"))
+    (isfinite(margin) && margin >= 0) || throw(ArgumentError(
+        "margin must be finite and nonnegative, got $margin"))
+    Rq = Rational{BigInt}
+    xs = Rq.(Float64.(breakpoints))
+    ys = Rq.(Float64.(values))
+    l, h, m = Rq(Float64(lo)), Rq(Float64(hi)), Rq(Float64(margin))
+    # Slopes of the flat left tail, the segments, and the flat right tail.
+    slopes = vcat(zero(Rq), [(ys[i+1] - ys[i]) / (xs[i+1] - xs[i])
+                             for i in 1:length(xs)-1], zero(Rq))
+    representable(kink) = law === :cap ? kink === :concave :
+                          law === :floor ? kink === :convex : false
+    kept = NamedTuple{(:knot, :kink, :needs_encoding),Tuple{Float64,Symbol,Bool}}[]
+    pruned = NamedTuple{(:knot, :kink, :side, :distance),Tuple{Float64,Symbol,Symbol,Float64}}[]
+    for i in eachindex(xs)
+        change = slopes[i+1] - slopes[i]
+        iszero(change) && continue
+        kink = change > 0 ? :convex : :concave
+        x = xs[i]
+        if x <= l - m
+            push!(pruned, (knot=Float64(x), kink=kink, side=:below,
+                           distance=_round_outward(l - x, :lower)))
+        elseif x >= h + m
+            push!(pruned, (knot=Float64(x), kink=kink, side=:above,
+                           distance=_round_outward(x - h, :lower)))
+        else
+            push!(kept, (knot=Float64(x), kink=kink, needs_encoding=!representable(kink)))
+        end
+    end
+    # The class describes the exact law on [lo, hi], whatever the margin: only
+    # knots strictly inside the window bend it there.
+    inside = [k for k in kept if l < Rq(k.knot) < h]
+    class = isempty(inside) ? :affine :
+            any(k -> k.needs_encoding, inside) ? :nonconvex : :convex
+    pieces = if class === :nonconvex
+        nothing
+    else
+        H = piecewise_linear_hull(breakpoints, values, lo, hi)
+        empty = Tuple{Float64,Float64}[]
+        law === :cap ? (upper=H.upper, lower=empty) :
+        law === :floor ? (upper=empty, lower=H.lower) :
+        (upper=H.upper, lower=H.lower)
+    end
+    return (kept=kept, pruned=pruned, class=class, pieces=pieces)
+end
+export droop_window_restriction
+
 """
     opf_piecewise_linear_expression(ctx, input, breakpoints, values;
                                     epsilon) -> expression

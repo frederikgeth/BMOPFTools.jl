@@ -235,6 +235,7 @@ makedocs(
             "Transformer primitive admittance" => "spec/transformer-admittance.md",
             "Exact substitutions & formulation boundaries" => "formulation_substitutions.md",
             "Droop curve encodings" => "relu_softplus_encoding.md",
+            "Droop curves on the voltage window" => "droop_window.md",
             # Numerical behavior and bounds.
             "Scaling, initialization & diagnostics" => "numerical_workflows.md",
             "Global lower bounds" => "global_bounds.md",
