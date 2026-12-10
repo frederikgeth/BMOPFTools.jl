@@ -125,7 +125,8 @@ Pkg.add(url = "https://github.com/frederikgeth/BMOPFTools.jl")
 
 Parsing, validation, analysis, reporting, OpenDSS ingestion through PowerIO.jl,
 and the `to_pmd` exporter work out of the box. For `solve_opf`, `solve_pf`, and
-`solve_feasibility_opf`, install **JuMP** and a solver such as **Ipopt**:
+`solve_feasibility_opf`, install **JuMP** and a local NLP solver, such as
+**Ipopt** or **MadNLP**:
 
 ```julia
 Pkg.add(["JuMP", "Ipopt"])
@@ -169,7 +170,7 @@ prompt. To analyze your own BMOPF case, replace `fixture` with its file path.
 
 ### Solve and profile the same case
 
-After installing JuMP and Ipopt, continue with the `case.json` written above:
+After installing JuMP and a solver, continue with the `case.json` written above:
 
 ```julia
 using BMOPFTools, JuMP, Ipopt
@@ -386,7 +387,9 @@ Task force outputs (`docs/taskforce_feedback.md`) are CC BY 4.0.
 
 Dependencies are declared in `Project.toml`: the core runtime uses `Graphs`,
 `JSON3`, `JSONSchema`, `PowerIO`, `StatsFuns`, and the standard libraries.
-`JuMP`/`Ipopt` are weak dependencies behind the OPF extension. The test suite
+`JuMP` is the weak dependency behind the OPF extension, and no solver is a
+dependency: without an explicit `optimizer`, the first loaded of Ipopt, MadNLP
+and POUNCE is used. The test suite
 skips power-flow comparison tests when `OpenDSSDirect` is absent.
 
 Run the full suite from the package root:

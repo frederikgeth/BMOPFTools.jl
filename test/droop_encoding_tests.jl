@@ -120,8 +120,28 @@ const DROOP_SOLVER = ("tol" => 1e-10, "constr_viol_tol" => 1e-10,
         @test smoothing["softplus_mode"] == "user_defined"
         ctx = build_opf_model(net; kcl_guard=false)
         @test opf_research_provenance(ctx)["smoothing"]["droop_encoding"] == "softplus"
-        ctx = build_opf_model(net; softplus=:swish, kcl_guard=false)
+        ctx = build_opf_model(net; softplus=:swish, kcl_guard=false, optimizer=nothing)
         @test opf_research_provenance(ctx)["smoothing"]["droop_encoding"] == "swish"
+    end
+
+    @testset "Swish is refused up front without a native logistic" begin
+        # Ipopt lists its nonlinear operators, and `:logistic` is not among
+        # them: the build is refused, not left to fail in MOI's parser.
+        net = droop_net(; voltage=250.0, vw=false)
+        @test !(:logistic in JuMP.MOI.get(JuMP.Model(Ipopt.Optimizer),
+                                          JuMP.MOI.ListOfSupportedNonlinearOperators()))
+        for encoding_kw in ((droop_encoding=:swish,), (softplus=:swish,))
+            @test_throws ArgumentError solve_pf(net; encoding_kw...)
+            @test_throws ArgumentError solve_opf(net; encoding_kw...)
+            @test_throws ArgumentError build_opf_model(net; kcl_guard=false, encoding_kw...)
+        end
+        # With no optimizer attached the backend is unknown, so the build is
+        # allowed (the expression keeps its `logistic` node).
+        ctx = build_opf_model(net; droop_encoding=:swish, kcl_guard=false, optimizer=nothing)
+        @test opf_research_provenance(ctx)["smoothing"]["uses_native_logistic"]
+        # Curves without a smooth hinge are unaffected.
+        @test solve_opf(droop_net(; voltage=250.0, vw=false, vv=false);
+                        droop_encoding=:swish)["termination_status"] in SOLVED_STATUSES
     end
 
     @testset "Invalid encodings and overlapping bands are refused" begin
@@ -587,5 +607,150 @@ end
         ctx = build_opf_model(dc_droop_net(); kcl_guard=false)
         @test OpfModelKey(:constraint, :dc_converter_droop, "vD") in
               Set(opf_object_keys(ctx; kind=:constraint))
+    end
+end
+
+# ─────────────────────────────────────────────────────────────────────────────
+# droop_encoding = :complementarity: the exact law as complementarity pairs.
+# These checks need no complementarity solver; the closed-form solves are in
+# test/pounce_droop_complementarity_tests.jl (run with POUNCE).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# A backend that accepts every constraint type (MOI's UniversalFallback), so the
+# model can be built and inspected; it never solves.
+function complements_mock()
+    mock = JuMP.MOI.Utilities.MockOptimizer(
+        JuMP.MOI.Utilities.UniversalFallback(JuMP.MOI.Utilities.Model{Float64}()))
+    JuMP.MOI.Utilities.set_mock_optimize!(mock, m -> begin
+        JuMP.MOI.Utilities.mock_optimize!(m, JuMP.MOI.TIME_LIMIT)
+        JuMP.MOI.set(m, JuMP.MOI.SolveTimeSec(), 0.0)
+    end)
+    return mock
+end
+n_complements(ctx) = JuMP.num_constraints(opf_model(ctx),
+    Vector{JuMP.AffExpr}, JuMP.MOI.Complements)
+
+@testset "Droop encoding: complementarity (PSK-000013)" begin
+    ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+
+    @testset "encoding resolution" begin
+        @test ext._resolve_droop_encoding(:user_defined, :complementarity) ==
+              (:complementarity, :complementarity)
+        @test ext._resolve_droop_encoding(:builtin, :complementarity) ==
+              (:complementarity, :complementarity)
+        @test_throws ArgumentError ext._resolve_droop_encoding(:swish, :complementarity)
+        @test_throws ArgumentError ext._resolve_droop_encoding(:user_defined, :exact)
+    end
+
+    @testset "refused on a backend without native Complements" begin
+        # Ipopt has no Complements support and MOI has no bridge to one.
+        @test_throws ArgumentError solve_pf(droop_net(; voltage=250.0, vw=false);
+                                            droop_encoding=:complementarity)
+        @test_throws ArgumentError solve_opf(droop_net(; voltage=255.0, vv=false);
+                                             droop_encoding=:complementarity)
+    end
+
+    @testset "one pair per distinct knot; a cap pairs only convex knots" begin
+        # Volt-var 207/220/240/258 V: four knots, each a slope change, so four
+        # pairs. Volt-watt 253/260 V: the slope falls at 253 V (concave kink,
+        # an epigraph row) and returns to zero at 260 V (convex kink, a pair).
+        for (vv, vw, pairs, epi) in ((true, false, 4, 0), (false, true, 1, 1),
+                                     (true, true, 5, 1)),
+            topology in ("SINGLE_PHASE", "FOUR_LEG"), per_unit in (false, true)
+            phases = topology == "SINGLE_PHASE" ? 1 : 3
+            ctx = build_opf_model(droop_net(; voltage=230.0, topology, vv, vw);
+                                  droop_encoding=:complementarity, per_unit,
+                                  optimizer=complements_mock)
+            @test n_complements(ctx) == phases * pairs
+            smoothing = opf_research_provenance(ctx)["smoothing"]
+            @test smoothing["complementarity_pairs"] == phases * pairs
+            @test smoothing["epigraph_hinges"] == phases * epi
+            @test smoothing["droop_encoding"] == "complementarity"
+            @test smoothing["volt_var_watt_relative_epsilon"] === nothing
+            @test smoothing["registered_softplus_operators"] == 0
+        end
+        # Smooth encodings emit no pairs.
+        ctx = build_opf_model(droop_net(; voltage=230.0); optimizer=complements_mock)
+        @test n_complements(ctx) == 0
+        # DC converter droop (no deadband): the saturated line has two kinks.
+        ctx = build_opf_model(dc_droop_net(); droop_encoding=:complementarity,
+                              optimizer=complements_mock, kcl_guard=false)
+        @test n_complements(ctx) == 2
+    end
+
+    @testset "hinges are registered under model keys" begin
+        # Volt-var 207/220/240/258 V: pairs k = 1..4. Volt-watt 253/260 V:
+        # k = 1 is the concave kink (epigraph row), k = 2 the convex one (pair).
+        ctx = build_opf_model(droop_net(; voltage=230.0); droop_encoding=:complementarity,
+                              optimizer=complements_mock)
+        keys_c = Set(opf_object_keys(ctx; kind=:constraint))
+        keys_v = Set(opf_object_keys(ctx; kind=:variable))
+        for k in 1:4
+            @test OpfModelKey(:constraint, :ibr_q_volt_var_hinge, ("pv", 1, k)) in keys_c
+            @test OpfModelKey(:variable, :ibr_volt_var_hinge, ("pv", 1, k)) in keys_v
+        end
+        @test OpfModelKey(:constraint, :ibr_p_volt_watt_hinge_epigraph, ("pv", 1, 1)) in keys_c
+        @test OpfModelKey(:constraint, :ibr_p_volt_watt_hinge, ("pv", 1, 2)) in keys_c
+        @test !(OpfModelKey(:constraint, :ibr_p_volt_watt_hinge, ("pv", 1, 1)) in keys_c)
+        @test OpfModelKey(:variable, :ibr_volt_watt_hinge, ("pv", 1, 1)) in keys_v
+        # The registered pair is the model's Complements constraint.
+        pair = opf_object(ctx, OpfModelKey(:constraint, :ibr_q_volt_var_hinge, ("pv", 1, 1)))
+        @test JuMP.constraint_object(pair).set isa JuMP.MOI.Complements
+        ctx = build_opf_model(dc_droop_net(); droop_encoding=:complementarity,
+                              optimizer=complements_mock, kcl_guard=false)
+        @test Set(k.index for k in opf_object_keys(ctx; kind=:constraint)
+                  if k.family === :dc_converter_droop_hinge) == Set([("vD", 1), ("vD", 2)])
+        # Smooth encodings register no hinges.
+        ctx = build_opf_model(droop_net(; voltage=230.0); optimizer=complements_mock)
+        @test !any(k -> occursin("hinge", String(k.family)), opf_object_keys(ctx))
+    end
+
+    @testset "certificate findings" begin
+        check(block) = (f = BMOPFTools.Finding[]; out = Dict{String,Any}();
+                        BMOPFTools._check_complementarity(
+                            Dict{String,Any}("complementarity" => block, "result_count" => 1),
+                            f, out); (Set(x.code for x in f), out))
+        cert(c) = Dict{String,Any}("n_pairs" => 4, "n_biactive" => 0, "biactive_pairs" => Any[],
+            "solver_certificate" => c === nothing ? nothing :
+                Dict{String,Any}("solver" => "POUNCE", "certificate" => c))
+        codes, out = check(cert("S"))
+        @test isempty(codes)
+        @test out["complementarity_certificate"] == "S"
+        @test first(check(cert("W"))) == Set(["W.SOL.COMPLEMENTARITY_WEAK"])
+        for c in ("none", "not_searched", "absent", nothing)
+            @test first(check(cert(c))) == Set(["W.SOL.COMPLEMENTARITY_UNCERTIFIED"])
+        end
+        biactive = cert("S"); biactive["n_biactive"] = 2
+        @test first(check(biactive)) == Set(["I.SOL.COMPLEMENTARITY_BIACTIVE"])
+        # No pairs (any other encoding): nothing to report.
+        @test isempty(first(check(Dict{String,Any}())))
+    end
+
+    @testset "law evidence without a primal point is NaN" begin
+        result = solve_pf(droop_net(; voltage=250.0, vw=false);
+                          droop_encoding=:complementarity, optimizer=complements_mock)
+        @test result["termination_status"] == "TIME_LIMIT"
+        row = result["droop_law_residual"]["pv"]["1"]["volt_var"]
+        @test isnan(row["deviation_var"])
+        @test result["droop_relaxation"] == Dict{String,Any}()
+        # Without a point no pair is judged biactive; the mock gives no certificate.
+        @test result["complementarity"]["n_pairs"] == 4
+        @test result["complementarity"]["n_biactive"] === nothing
+        @test result["complementarity"]["solver_certificate"] === nothing
+    end
+
+    @testset "modeled Volt-watt cap is the kinked curve" begin
+        # 6 kVA, 100 % below 253 V falling to 20 % at 260 V: slope 4800/7 W/V.
+        a = 4800 / 7
+        row = Dict{String,Any}("units" => "SI", "mode" => "complementarity",
+            "epsilon_V" => nothing, "baseline_W" => 6000.0,
+            "hinges" => [Dict("slope_W_per_V" => -a, "breakpoint_V" => 253.0),
+                         Dict("slope_W_per_V" => a, "breakpoint_V" => 260.0)])
+        @test BMOPFTools._modeled_volt_watt_cap(row, 250.0) == 6000.0
+        @test BMOPFTools._modeled_volt_watt_cap(row, 255.0) ≈ 6000 - 2a rtol=RTOL_IDENTITY
+        @test BMOPFTools._modeled_volt_watt_cap(row, 265.0) ≈ 1200.0 rtol=RTOL_IDENTITY
+        # A smooth mode still needs its smoothing width.
+        row["mode"] = "user_defined"
+        @test BMOPFTools._modeled_volt_watt_cap(row, 255.0) === nothing
     end
 end

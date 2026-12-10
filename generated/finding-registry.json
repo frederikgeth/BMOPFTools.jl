@@ -1,11 +1,9 @@
 {
-  "schema_version": "0.1.0",
+  "schema_version": "0.2.0",
   "registry_id": "bmopftools-findings-0.1.0",
   "source": {
-    "path": "docs/src/findings.md",
-    "sha256": "aff6c45e17fc887077c132ed7ce87103ff6197f7442ea1fa4179a6e0a0c731cd"
+    "path": "docs/src/findings.md"
   },
-  "finding_count": 429,
   "findings": [
     {
       "code": "W.EXPORT.DSS_RATING_UNVERIFIED",
@@ -907,7 +905,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "A `generator` sits on an LV bus (≤ 1 kV). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
+      "meaning": "A `generator` sits on an LV bus (below 1 kV per conductor). Distribution-connected DERs are overwhelmingly inverter-interfaced; the `ibr` object models them faithfully (capability curve, no inertia, current limit, volt-var/volt-watt) where a synchronous-`generator` object does not.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -927,7 +925,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The worst adjacent-line ‖Z‖_F ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
+      "meaning": "The worst adjacent-line ``‖Z‖_F`` ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3043,6 +3041,36 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.SOL.COMPLEMENTARITY_WEAK",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Exact droop encoding (`droop_encoding = :complementarity`): the solver certified the returned point only weakly stationary (`result[\"complementarity\"][\"solver_certificate\"][\"certificate\"] == \"W\"`). Every multiplier has the wrong sign on some biactive hinge pair, so a change of which side of a pair is zero may still lower the objective. The point satisfies the laws; whether it is a local minimum is open. Assessed feasibility checks are unaffected.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.COMPLEMENTARITY_UNCERTIFIED",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Exact droop encoding: stationarity of the returned point is unassessed, because the solver reported no complementarity certificate (a solver without one, or no completed solve) or a certificate that is `none` (not a stationary point of the model), `not_searched` (multiplier set too large to search) or `absent` (model not evaluable there). Evidence records the solver, certificate and reason. Assessed feasibility checks are unaffected.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SOL.COMPLEMENTARITY_BIACTIVE",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Exact droop encoding: one or more hinge pairs have both sides within `biactive_tolerance` (1e-6 in the dimensionless knot scale, 0.24 mV at a 240 V knot) at the returned point: a monitored voltage sits on a curve knot. The multipliers are then not unique, so [`opf_physical_duals`](@ref) and [`opf_marginal_prices`](@ref) are refused (`inapplicable`). Evidence lists the pairs.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DER.NO_CANDIDATES",
       "severity": "WARNING",
       "namespace": "DER",
@@ -3568,7 +3596,7 @@
       "namespace": "PRICE",
       "catalogue_section": "PRICE",
       "section_title": "marginal prices",
-      "meaning": "No prices were computed: the model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, or it has discrete variables. A multiplier is a marginal price only at an optimal point of a continuous problem.",
+      "meaning": "No prices were computed: the model is not solved to a locally optimal point, the solver returned no duals, the model has no objective, it has discrete variables, or an exact droop hinge pair is biactive (its multipliers are not unique). A multiplier is a marginal price only at an optimal point of a continuous problem where it is unique.",
       "contract_id": null,
       "knowledge_ids": []
     },

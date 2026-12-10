@@ -998,9 +998,34 @@ function _record_hull_evidence!(ctx, inv_id, idx, controller, curve, base, U, ex
                            Float64.(curve.ordinates), base, U, expr, window)
 end
 
-function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::Vector{Float64},
-                                ys::Vector{Float64}, base, U, expr, window; dc_bus=nothing)
-    ev = get!(ctx.vars, :droop_hull_evidence, Dict{Tuple{String,Int,Symbol},Any}())
+# Model keys for the exact encoding's hinges (`droop_encoding =
+# :complementarity`), indexed (ibr, coil, k) with k the hinge's position in
+# ascending knot order: the variable under `:ibr_volt_var_hinge` /
+# `:ibr_volt_watt_hinge`, its pair under `:ibr_q_volt_var_hinge` /
+# `:ibr_p_volt_watt_hinge`, and a Volt-watt epigraph row (a concave kink,
+# no pair) under `:ibr_p_volt_watt_hinge_epigraph`.
+function _hinge_registrar(ctx, inv_id, idx, controller::Symbol)
+    vfam = controller === :volt_var ? :ibr_volt_var_hinge : :ibr_volt_watt_hinge
+    cfam = controller === :volt_var ? :ibr_q_volt_var_hinge : :ibr_p_volt_watt_hinge
+    return (k, t, cref, epigraph) -> begin
+        index = (string(inv_id), idx, k)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:variable, vfam, index), t)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+            epigraph ? Symbol(cfam, :_epigraph) : cfam, index), cref)
+    end
+end
+
+# Exact-law evidence for `droop_encoding = :complementarity`: the declared
+# curve (knots and ordinates, possibly live) to re-evaluate at the solution.
+_record_exact_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr) =
+    _record_hull_evidence!(ctx, inv_id, idx, controller, Any[curve.knots...],
+                           Any[curve.ordinates...], base, U, expr, nothing;
+                           key=:droop_exact_evidence)
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::AbstractVector,
+                                ys::AbstractVector, base, U, expr, window; dc_bus=nothing,
+                                key::Symbol=:droop_hull_evidence)
+    ev = get!(ctx.vars, key, Dict{Tuple{String,Int,Symbol},Any}())
     ev[(string(inv_id), idx, controller)] =
         (xs=xs, ys=ys, base=base, U=U, expr=expr, window=window, dc_bus=dc_bus)
     return nothing
@@ -1044,9 +1069,13 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         # Retain live curve coefficients for auditable modeled-cap reporting.
         evidence = get!(ctx.vars, :volt_watt_evidence, Dict{Tuple{String,Int},Any}())
         evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus)
+        # A cap: under the exact encoding, concave kinks need no pair.
         register_constraint(:ibr_p_volt_watt, @constraint(model,
             p_expr <= curve_expr(op, U_vw, base * vw.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vw.triples])))
+                                 [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_watt))))
+        softplus === :complementarity &&
+            _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
     end
 
     # Minimum PF is a separate operating envelope, composed with all controls.
@@ -1145,7 +1174,10 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
             atol=1e-12 * max(1.0, abs(q_pin)))
         implied || register_constraint(:ibr_q_volt_var, @constraint(model,
             q_expr == curve_expr(op, U_vv, base * vv.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vv.triples])))
+                                 [(base*a, x̄) for (a, x̄) in vv.triples];
+                                 register=_hinge_registrar(ctx, inv_id, idx, :volt_var))))
+        softplus === :complementarity && !implied &&
+            _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end
 
     # Register the native active/reactive power auxiliaries uniformly, even
