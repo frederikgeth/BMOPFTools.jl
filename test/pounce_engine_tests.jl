@@ -284,3 +284,6 @@ end
 
 # Smooth and relaxed Volt-var / Volt-watt encodings.
 include("pounce_droop_smooth_tests.jl")
+
+# Exact Volt-var / Volt-watt through MOI.Complements.
+include("pounce_droop_complementarity_tests.jl")

@@ -152,6 +152,36 @@ Initial General release candidate. Registration has not yet been requested.
   by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
   estimate is checked. Contradictory affine equalities are reported as proved
   infeasibility with an exact, replayable certificate.
+- `droop_encoding = :complementarity` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf` and `build_opf_model`) writes each Volt-var,
+  Volt-watt and DC droop law exactly, as one `MOI.Complements` pair per
+  distinct knot (`t = max(0, z)` for a dimensionless hinge argument `z`). A
+  Volt-watt cap pairs only its convex knots; concave ones are exact epigraph
+  rows. It needs a solver that accepts complementarity pairs natively, such as
+  POUNCE, and is refused with an `ArgumentError` on Ipopt and MadNLP. The new
+  result block `droop_law_residual` recomputes each law's residual at the
+  returned point; `modeled_volt_watt` reports mode `complementarity` with no
+  smoothing width, and the post-solve controller check evaluates it with exact
+  kinks. Provenance records the number of pairs and epigraph hinges.
+  `result["complementarity"]` reports the pair count, the pairs biactive at the
+  returned point and the solver's certificate (POUNCE: S/W/none, the stage that
+  answered, lowered solves); `profile_solution` raises
+  `W.SOL.COMPLEMENTARITY_WEAK`, `W.SOL.COMPLEMENTARITY_UNCERTIFIED` and
+  `I.SOL.COMPLEMENTARITY_BIACTIVE`. At a biactive pair the multipliers are not
+  unique, so `opf_physical_duals` and `opf_marginal_prices` are `inapplicable`
+  and `opf_physical_dual` throws. Hinge variables and pairs are registered
+  under model keys (`:ibr_volt_var_hinge`, `:ibr_q_volt_var_hinge`,
+  `:ibr_p_volt_watt_hinge`, `:ibr_p_volt_watt_hinge_epigraph`,
+  `:dc_converter_droop_hinge`). The tutorial "One curve, four encodings" gains
+  the exact encoding as a fifth panel. DC converter droop under this encoding
+  is tested on POUNCE against the saturated droop line, at both knots, on the
+  slope and in both saturations. The solver guide reports the encoding's cost
+  from a 150-snapshot ENWL benchmark (about 25 times slower than softplus on
+  Ipopt, objective within 0.05 %) and notes that near a knot the law holds
+  only to about the square root of `tol`.
+- DC converter droop without a deadband no longer lists the set point as a
+  breakpoint: the line through it is straight, and the extra knot left a
+  rounding-sized hinge there.
 - Piecewise-linear curves (Volt-var, Volt-watt, DC droop,
   `piecewise_linear_value`, `opf_piecewise_linear_expression`): where two
   sloped segments meet, their two ReLU terms are merged into one hinge carrying

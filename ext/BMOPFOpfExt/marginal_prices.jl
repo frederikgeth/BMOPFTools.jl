@@ -175,6 +175,9 @@ function BMOPFTools.opf_marginal_prices(ctx::OpfContext;
     any(v -> JuMP.is_binary(v) || JuMP.is_integer(v), JuMP.all_variables(model)) &&
         return _inapplicable_price_report(status, objective_kind,
             "the model has discrete variables")
+    nonunique = _nonunique_multiplier_reason(model)
+    nonunique === nothing ||
+        return _inapplicable_price_report(status, objective_kind, nonunique)
 
     # Every dual is read through the shared physical-dual conversion
     # (`_physical_dual_factor`, see `opf_physical_dual`): ∂objective/∂rhs in SI.
