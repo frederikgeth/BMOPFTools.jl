@@ -96,6 +96,15 @@ const DW_STATUS_REL_THRESHOLD = 1e-9
         @test [k.knot for k in r.kept] == [220.0, 240.0]      # distance == margin prunes
         r = droop_window_restriction(DW_VV_U, DW_VV_Q, DW_LO, DW_HI; law=:equality, margin=6.0)
         @test [k.knot for k in r.kept] == [220.0, 240.0, 258.0]
+        # The class and the rows describe the exact law on the window, not the
+        # knots kept for smoothing: on [250, 252] V the cap is flat at 1, even
+        # when a 2 V band keeps the 253 V knot.
+        r = droop_window_restriction(DW_VW_U, DW_VW_P, 250.0, 252.0; law=:cap, margin=2.0)
+        @test [k.knot for k in r.kept] == [253.0]
+        @test r.class === :affine
+        @test r.pieces.upper == [(0.0, 1.0)]
+        r = droop_window_restriction(DW_VV_U, DW_VV_Q, DW_LO, DW_HI; law=:equality, margin=6.0)
+        @test r.class === :nonconvex                    # 220 and 240 are inside
     end
 
     @testset "affine law and collinear breakpoints" begin
@@ -147,7 +156,8 @@ end
         @test r.status === :implied_voltage_limit
         @test r.limit === :s_max
         @test r.witness == DW_HI
-        @test r.excess ≈ hypot(s, q253) - s rtol=RTOL_IDENTITY
+        # P must be s; the circle leaves at most √(s² − Q²): the gap in W.
+        @test r.excess ≈ s - sqrt(s^2 - q253^2) rtol=RTOL_IDENTITY
         @test r.priority_neutral === false
     end
 
@@ -212,7 +222,91 @@ end
         # THREE_LEG carries no droop.
         tl = ibr(topology="THREE_LEG", terminal_map=["a", "b", "c"], s_max=[s, s, s])
         @test B._ibr_volt_var_capability_status(rules(tl), 1, (DW_LO, DW_HI)).status === :no_volt_var
+        # The volt-watt cap enters the interval. At 258 V the curve asks for
+        # -60 % of s; a minimum power factor of 0.8 then needs P ≥ 0.8 s, but
+        # the cap is 1 - 0.8·5/7 of s.
+        both = deepcopy(profile)
+        both["vv"]["volt_watt"] = Dict("breakpoints" => DW_VW_U, "p_limits" => [0.2, 1.0],
+            "p_unit" => "VA_FRACTION", "p_ref" => "S_MAX")
+        rules2(inv; pf=nothing) = B._ibr_control_rules(inv, both, nl,
+            pf === nothing ? nothing : (pf_min=pf,))
+        r = B._ibr_volt_var_capability_status(rules2(ibr(p_min=[0.0], p_max=[s]); pf=0.8),
+                                              1, (DW_LO, 258.0))
+        @test r.status === :implied_voltage_limit && r.limit === :volt_watt
+        @test r.witness == 258.0
+        @test r.excess ≈ 0.6s / 0.75 - s * (1 - 0.8 * 5 / 7) rtol=RTOL_IDENTITY
+        # A volt-watt law on another voltage leaves its cap at the volt-var
+        # voltage unknown.
+        both["vv"]["volt_watt"]["voltage_reference"] = "PG_PER_PHASE"
+        r = B._ibr_volt_var_capability_status(rules2(ibr(p_min=[0.0], p_max=[s])), 1, (DW_LO, DW_HI))
+        @test r.status === :indeterminate && r.reason === :volt_watt_other_quantity
     end
+end
+
+@testset "Active-power interval: which limit binds" begin
+    B = BMOPFTools
+    s = 1.0                                       # per unit of the rating
+    vvq(U) = B._clamped_pwl(DW_VV_U, [0.44, 0.0, 0.0, -0.60], U)
+    vwp(U) = B._clamped_pwl(DW_VW_U, DW_VW_P, U)
+    F(U; p=(0.0, s), imax=Inf, t=Inf, cap=vwp(U)) =
+        B._volt_var_active_interval(vvq(U), U, p, (-s, s), s, imax, t, cap)
+    # AS/NZS 4777.2:2020 Appendix G.2.2, reactive priority: at 254.4 V the
+    # volt-watt cap (84 %) is below the circle's room √(1 - 0.48²) = 87.7 %;
+    # at 207 V the circle binds, √(1 - 0.44²) = 89.8 %, and the cap is 100 %.
+    r = F(254.4)
+    @test r.hi_kind === :volt_watt
+    @test r.hi ≈ 1 - 0.8 * 1.4 / 7 rtol=RTOL_IDENTITY
+    r = F(207.0)
+    @test r.hi_kind === :s_max
+    @test r.hi ≈ sqrt(1 - 0.44^2) rtol=RTOL_IDENTITY
+    # In the deadband the rating itself (p_max = s) and the circle coincide;
+    # with p_max below the rating the box binds.
+    @test F(230.0; p=(0.0, 0.9)).hi_kind === :p_box
+    # A current limit rated at 230 V binds below 230 V and gives way to the
+    # apparent-power circle above it.
+    i = s / 230
+    @test F(220.0; imax=i).hi_kind === :i_max
+    @test F(220.0; imax=i).hi ≈ 220i rtol=RTOL_IDENTITY          # Q = 0 at 220 V
+    @test F(235.0; imax=i, p=(0.0, 1.1), cap=Inf).hi_kind === :s_max
+    # Charging: the circle bounds P from below.
+    r = F(250.0; p=(-s, 0.0))
+    @test r.lo_kind === :s_max
+    @test r.lo ≈ -sqrt(1 - (0.6 * 10 / 18)^2) rtol=RTOL_IDENTITY
+    # A minimum power factor raises the lower end: |Q|/tanφ.
+    r = F(250.0; t=0.75)
+    @test r.lo_kind === :min_pf
+    @test r.lo ≈ (0.6 * 10 / 18) / 0.75 rtol=RTOL_IDENTITY
+    # Empty: |Q| beyond a current circle at low voltage (excess in var).
+    r = F(207.0; imax=0.3s / 207)
+    @test r.limit === :i_max
+    @test r.excess ≈ 0.44 - 0.3 rtol=RTOL_IDENTITY
+end
+
+@testset "Priority neutrality: both directions" begin
+    B = BMOPFTools
+    s = 100.0
+    qs = B._volt_var_ordinates([-0.60, 0.44], s)
+    st(window, p; minpf=nothing, vw=nothing) =
+        B._volt_var_capability_status(DW_VV_U, qs, window, p, (-s, s), s, Inf, minpf; vw=vw)
+    # Q = 44 var below 207 V. Under a 0.8 minimum power factor P = 0 cannot
+    # carry it (P ≥ 58.7 W is needed), so not every P in [0, 70] W works,
+    # although reactive priority can raise P to 58.7 W.
+    r = st((200.0, 207.0), (0.0, 70.0); minpf=0.8)
+    @test r.status === :reactive_exact && r.priority_neutral === false
+    # Charging between 10 and 70 W: √(70² + 44²) = 82.7 VA < 100 VA, so every
+    # P in the interval carries the curve.
+    r = st((200.0, 207.0), (-70.0, -10.0))
+    @test r.status === :reactive_exact && r.priority_neutral === true
+    # Up to 90 W: √(90² + 44²) = 100.2 VA, just beyond the rating.
+    @test st((200.0, 207.0), (0.0, 90.0)).priority_neutral === false
+    # The volt-watt cap shrinks the dispatch interval. On 255–258 V it allows
+    # at most 77.1 W at 255 V (Q = -50 var, 91.9 VA) down to 42.9 W at 258 V
+    # (Q = -60 var, 73.7 VA): every admissible P carries the curve.
+    vw = (DW_VW_U, [s, 0.2s])
+    @test st((255.0, 258.0), (0.0, s); vw=vw).priority_neutral === true
+    # From 250 V the cap is still 100 W at 253 V, where Q = -43.3 var:
+    # √(100² + 43.3²) = 109 VA.
+    @test st((250.0, 258.0), (0.0, s); vw=vw).priority_neutral === false
 end
 
 @testset "Droop window restriction: edge cases" begin
@@ -302,7 +396,8 @@ end
     @test r.status === :reactive_exact                     # 0.5² + 0.433² < 1
     r = st((-s, -0.95s))
     @test r.status === :implied_voltage_limit && r.limit === :s_max
-    @test r.excess ≈ hypot(0.95s, q253) - s rtol=RTOL_IDENTITY
+    # Charging at least 0.95 s, the circle allows charging at most √(s² − Q²).
+    @test r.excess ≈ 0.95s - sqrt(s^2 - q253^2) rtol=RTOL_IDENTITY
     # Reversed q-limits (absorb at low voltage, W.INT.VOLT_VAR_QLIMITS): the
     # check reads the curve as declared.
     rev = B._volt_var_ordinates([0.44, -0.60], s)
@@ -310,45 +405,71 @@ end
     r = st((s, s); ys=rev)
     # The upper ramp now rises to +44 % at 258 V; at 253 V it gives 13/18 of that.
     @test r.limit === :s_max && r.witness == DW_HI
-    @test r.excess ≈ hypot(s, 0.44s * (253.0 - 240.0) / 18.0) - s rtol=RTOL_IDENTITY
+    @test r.excess ≈ s - sqrt(s^2 - (0.44s * (253.0 - 240.0) / 18.0)^2) rtol=RTOL_IDENTITY
 end
 
-@testset "Volt-var capability status: properties against a voltage grid" begin
-    # Random curves, windows, ranges and limits. The oracle evaluates every
-    # limit on a dense grid with its own code. A grid can only miss a maximum,
-    # never invent one, so the status's excess must be at least the grid's;
-    # and since the grid contains the breakpoints, where the status claims the
-    # maximum is, the two must agree.
+@testset "Volt-var capability status: properties against a brute-force oracle" begin
+    # Random curves, windows, ranges, limits and volt-watt caps. The oracle
+    # samples voltages and active powers and checks every row directly with
+    # its own code: it uses neither the interval formula nor the endpoint
+    # argument. A trial is compared only where the oracle's answer is clear
+    # of its own sampling resolution.
     B = BMOPFTools
     rng = Random.Xoshiro(10122026)
-    for trial in 1:300
-        s = 1000.0
+    s = 1000.0
+    decided = Dict(:followable => 0, :not_followable => 0, :neutral => 0, :not_neutral => 0)
+    for trial in 1:200
         xs = sort!(200.0 .+ 60.0 .* rand(rng, 4))
         ys = s .* (2 .* rand(rng, 4) .- 1) .* 0.8
         lo, hi = minmax(195.0 + 70rand(rng), 195.0 + 70rand(rng))
-        p_lo = rand(rng, (0.0, -s, 0.3s, s)); p_hi = max(p_lo, rand(rng, (0.0, 0.5s, s)))
+        p_lo = rand(rng, (0.0, -s, -0.4s, 0.1s)); p_hi = max(p_lo, rand(rng, (0.0, 0.3s, 0.5s, s)))
         q = rand(rng, ((-s, s), (-0.4s, 0.5s)))
         imax = rand(rng, (Inf, s / 230, 0.6s / 230))
-        minpf = rand(rng, (nothing, 0.9, 0.95))
+        minpf = rand(rng, (nothing, nothing, 0.9))
+        vw = rand(rng, Bool) ? (sort!(240.0 .+ 20.0 .* rand(rng, 2)), [s, 0.2s]) : nothing
         r = B._volt_var_capability_status(xs, ys, (lo, hi), (p_lo, p_hi), q, s, imax,
-                                          minpf; current_applies=true)
+                                          minpf; current_applies=true, vw=vw)
         t = minpf === nothing ? Inf : sqrt(1 - minpf^2) / minpf
-        p0 = clamp(0.0, p_lo, p_hi)
-        function worst(u)
-            Q = B._clamped_pwl(xs, ys, u)
-            P = isfinite(t) ? max(p0, abs(Q) / t) : p0
-            res = [Q - q[2], q[1] - Q, P - p_hi, hypot(P, Q) - s]
-            isfinite(imax) && push!(res, hypot(P, Q) - u * imax)
-            maximum(res)
+        cap(U) = vw === nothing ? Inf : B._clamped_pwl(vw[1], vw[2], U)
+        # Smallest slack of the rows that involve Q (reactive box, circles,
+        # minimum power factor) at (U, P), and of every row.
+        function reactive_slack(U, P)
+            Q = B._clamped_pwl(xs, ys, U)
+            sl = min(q[2] - Q, Q - q[1], s - hypot(P, Q))
+            isfinite(imax) && (sl = min(sl, U * imax - hypot(P, Q)))
+            isfinite(t) && (sl = min(sl, t * P - abs(Q)))
+            sl
         end
-        grid = sort!(vcat(collect(range(lo, hi; length=2001)), filter(x -> lo < x < hi, xs)))
-        oracle = maximum(worst, grid)
-        tol = DW_STATUS_REL_THRESHOLD * s                    # VA
-        if oracle <= tol
+        slack(U, P) = min(reactive_slack(U, P), P - p_lo, p_hi - P, cap(U) - P)
+        Us = range(lo, hi; length=61)
+        Ps(a, b) = range(max(a, -s), min(b, s); length=201)
+        # Followable: at every U some P has all slacks ≥ 0.
+        best(U) = maximum(P -> slack(U, P), Ps(p_lo, p_hi))
+        follow = minimum(best, Us)
+        # Neutral: at every U every P of the dispatch interval [p_lo,
+        # min(p_hi, cap)] has the reactive-side slacks ≥ 0.
+        function worst_dispatch(U)
+            top = min(p_hi, cap(U))
+            top < p_lo && return Inf
+            minimum(P -> reactive_slack(U, P), Ps(p_lo, top))
+        end
+        neutral = minimum(worst_dispatch, Us)
+        resolution = 0.02s
+        if follow > resolution
+            decided[:followable] += 1
             @test r.status === :reactive_exact
-        else
+        elseif follow < -resolution
+            decided[:not_followable] += 1
             @test r.status === :implied_voltage_limit
-            @test r.excess ≈ oracle rtol=RTOL_IDENTITY
+        end
+        if neutral > resolution && follow > resolution
+            decided[:neutral] += 1
+            @test r.priority_neutral === true
+        elseif neutral < -resolution
+            decided[:not_neutral] += 1
+            @test r.priority_neutral === false
         end
     end
+    # Every branch was exercised.
+    @test all(>(0), values(decided))
 end
