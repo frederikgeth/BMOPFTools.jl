@@ -10,14 +10,74 @@
 const _DSS_TERMINAL_MAP = Dict(
     "1" => "a", "2" => "b", "3" => "c", "4" => "n")
 
-# Source-only metadata is inspected through the public generation-2 IR contract.
+# Source-only metadata is inspected through the public PowerIO IR contract.
+# PowerIO 0.12 states the IR version as its release series ("0.12.z").
 function _powerio_audit_input(module_::PowerIO.PioModule{PowerIO.MulticonductorNetwork})
     document = JSON3.read(PowerIO.serialize(module_).text)
-    document.schema == "pio-ir" && document.version == 2 ||
-        throw(ArgumentError("source metadata audit requires PowerIO IR generation 2"))
+    document.schema == "pio-ir" && document.version isa AbstractString &&
+        startswith(document.version, "0.12.") ||
+        throw(ArgumentError("source metadata audit requires a PowerIO 0.12 IR document"))
     document.value.type == "powerio.MulticonductorNetwork" ||
         throw(ArgumentError("source metadata audit requires a multiconductor network"))
     return (module_ = module_, network = module_.value, data = document.value.data)
+end
+
+# PowerIO 0.12 writes only the dsopt-schema BMOPF 0.2.0 proposal; this package
+# reads the draft dialect. Translate the names in which the two differ for
+# OpenDSS-derived output, so the rest of `from_dss` and every downstream pass
+# see the dialect they were written for:
+#   - two-winding transformers state `tap_ratio[_min|_max]`; the draft calls
+#     these `tap[_min|_max]` (n-winding units keep `tap_ratio`);
+#   - the autotransformer and open-delta regulator forms state
+#     `voltage_ratio[_min|_max]`; the draft calls these `tap_ratio[_min|_max]`;
+#   - priced components state `energy_cost_rate`; the draft calls it `cost`;
+#   - `meta.schema_version` replaces `meta.\$schema`. The translated document
+#     follows the draft, so it is stamped with the draft URI and the 0.2.0
+#     identity stays under `meta.provenance` and `_meta`.
+const _POWERIO_REGULATOR_SUBTYPES = ("single_phase_autotransformer",
+                                     "open_delta_regulator")
+const _POWERIO_PRICED_COMPONENTS = ("generator", "voltage_source", "ibr")
+
+function _powerio_bmopf_to_draft!(raw::Dict{String,Any})
+    renamed = String[]
+    transformers = get(raw, "transformer", nothing)
+    if transformers isa AbstractDict
+        for (subtype, table) in transformers
+            subtype == "n_winding" && continue
+            table isa AbstractDict || continue
+            from, to = subtype in _POWERIO_REGULATOR_SUBTYPES ?
+                ("voltage_ratio", "tap_ratio") : ("tap_ratio", "tap")
+            for (id, record) in table
+                record isa AbstractDict || continue
+                for suffix in ("", "_min", "_max")
+                    old, new = from * suffix, to * suffix
+                    haskey(record, old) || continue
+                    haskey(record, new) && throw(ArgumentError(
+                        "PowerIO transformer.$subtype.$id states both $old and $new"))
+                    record[new] = pop!(record, old)
+                    push!(renamed, "transformer.$subtype.$id.$old")
+                end
+            end
+        end
+    end
+    for component in _POWERIO_PRICED_COMPONENTS
+        table = get(raw, component, nothing)
+        table isa AbstractDict || continue
+        for (id, record) in table
+            record isa AbstractDict && haskey(record, "energy_cost_rate") || continue
+            haskey(record, "cost") && throw(ArgumentError(
+                "PowerIO $component.$id states both energy_cost_rate and cost"))
+            record["cost"] = pop!(record, "energy_cost_rate")
+            push!(renamed, "$component.$id.energy_cost_rate")
+        end
+    end
+    meta = get!(raw, "meta", Dict{String,Any}())
+    schema_version = pop!(meta, "schema_version", nothing)
+    haskey(meta, "\$schema") || (meta["\$schema"] = _BMOPF_SCHEMA_URI)
+    internal = get!(raw, "_meta", Dict{String,Any}())
+    internal["powerio_bmopf_dialect"] = Dict{String,Any}(
+        "schema_version" => schema_version, "renamed_fields" => sort!(renamed))
+    return raw
 end
 
 _powerio_diagnostic_line(d) = string(d.code, ": ", d.message)
@@ -881,7 +941,7 @@ function from_dss(path::AbstractString;
         throw(ArgumentError("OpenDSS input must contain a multiconductor network"))
     dn = _powerio_audit_input(module_)
     emission = _with_dss_conversion_evidence(
-        () -> PowerIO.emit(module_, "bmopf-json@0.1.0"), abspath_dss, :emit,
+        () -> PowerIO.emit(module_, "bmopf-json"), abspath_dss, :emit,
         module_.diagnostics; findings)
     json_raw = emission.text
     diagnostics = vcat(module_.diagnostics, emission.diagnostics)
@@ -891,7 +951,9 @@ function from_dss(path::AbstractString;
         throw(ErrorException("PowerIO produced no output for $path"))
     end
 
-    net = parse_bmopf(json_raw; from_string=true)
+    raw = JSON3.read(json_raw, Dict{String,Any})
+    _powerio_bmopf_to_draft!(raw)
+    net = _postprocess(raw, _DEFAULT_TERMINAL_ALIASES)
     _canonicalize_identifiers!(net)
     _remap_opendss_terminals!(net; grounded_references=Dict(
         lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses))

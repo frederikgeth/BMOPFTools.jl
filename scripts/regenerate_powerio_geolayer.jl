@@ -25,7 +25,7 @@ m = PowerIO.parse(IOBuffer(source); format="bmopf-json", name="geolayer.bmopf.js
 # Same-type emission would return the source bytes unchanged; a serialize /
 # deserialize round trip drops them so PowerIO writes its typed geometry.
 typed = PowerIO.deserialize(Vector{UInt8}(PowerIO.serialize(m).text))
-text = PowerIO.emit(typed, "bmopf-json@0.1.0").text
+text = PowerIO.emit(typed, "bmopf-json").text
 doc = JSON3.read(text, Dict{String,Any})
 haskey(get(doc, "extras", Dict()), "geojson") || error("PowerIO wrote no extras.geojson")
 out = joinpath(@__DIR__, "..", "test", "data", "powerio_geolayer_bmopf.json")
