@@ -56,7 +56,7 @@ Initial General release candidate. Registration has not yet been requested.
   candidate's objective as such (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`), and
   labels the rigor as the producer's (`I.SOL.GLOBAL_BOUND`). Off by default.
 - `opt_profile` gains multiplier screens over the scalar inequality rows: the
-  sum of |multiplier × slack|, with an interval row's slack taken on the side
+  sum of the absolute products of multiplier and slack, with an interval row's slack taken on the side
   the multiplier selects, absolute and relative to the objective, and the
   number of duals with the wrong sign (`I.SOL.MULTIPLIER_COMPLEMENTARITY`,
   `W.SOL.MULTIPLIER_SIGN`). It measures complementarity, not stationarity.

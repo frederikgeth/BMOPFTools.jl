@@ -529,7 +529,7 @@ model:
 | `weak_activity_measure`, `tol_active`, `tol_primal` | The measure used for weak activity and its thresholds |
 | `strict_complementarity` | A numerical screen on that measure and on the primal activity threshold |
 | `n_multiplier_rows_screened`, `n_dual_sign_violations` | Scalar inequality rows with a dual, and those whose dual has the sign that contradicts the row above the weak-activity threshold |
-| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of |multiplier × slack|, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
+| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the absolute products of multiplier and slack, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
 | `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
@@ -569,7 +569,7 @@ report and the JSON response say the same thing:
 |---|---|
 | `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when feasibility is indeterminate; `checks_passed` otherwise |
 | `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
-| `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location ("Line `l1` conductor `1`: cm_fr=105.57 A exceeds i_max=50.0 A") |
+| `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location (`Line 'l1' conductor '1': cm_fr=105.57 A exceeds i_max=50.0 A`) |
 | `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
 | `checks` | One record per check (below) |
 | `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
@@ -670,7 +670,7 @@ Each summary has a `status` (`passed`, `failed`, `not_assessed`,
 `location`, `residual`, `scale`, `tolerance` and `tolerance_ratio`.
 
 The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
-sum of the magnitudes of the terms the row adds up: |Y_ij|·|V_j| over the row
+sum of the magnitudes of the terms the row adds up: ``|Y_{ij}|\,|V_j|`` over the row
 and the injected current magnitudes. It measures the cancellation in
 evaluating the sum, not a physical current. On an unloaded 1 kV line of
 1 mΩ, the two admittance terms are 1 MA each while no current flows, and the

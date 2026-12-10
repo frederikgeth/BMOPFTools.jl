@@ -462,7 +462,7 @@
         "kcl_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of |Y_ij|·|V_j| and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
+          "description": "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
         },
         "kcl_abs": {
           "type": "number",
@@ -497,7 +497,7 @@
         "device_power_rtol": {
           "type": "number",
           "default": 1e-06,
-          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of |V|·|I|."
+          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
         },
         "objective_rtol": {
           "type": "number",
