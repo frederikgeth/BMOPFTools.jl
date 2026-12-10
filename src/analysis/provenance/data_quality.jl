@@ -498,7 +498,6 @@ const _DSS_Z1_DEFAULT = (0.058 + im * 0.1206) / 304.8   # Ω/kft → Ω/m
 const _DSS_Z0_DEFAULT = (0.1784 + im * 0.4047) / 304.8
 # Defaults from config/default.toml [provenance.dss_defaults].
 const _DSS_NORMAMPS   = Float64(_dss_defaults_cfg()["normamps"])
-const _DSS_EMERGAMPS  = Float64(_dss_defaults_cfg()["emergamps"])
 const _DSS_XHL_PU     = Float64(_dss_defaults_cfg()["xhl_pu"])   # xhl = 7 %
 const _DSS_RW_PU      = Float64(_dss_defaults_cfg()["rw_pu"])    # %r = 0.2 per winding, two windings
 const _DSS_PF_TAN     = tan(acos(Float64(_dss_defaults_cfg()["pf"])))
