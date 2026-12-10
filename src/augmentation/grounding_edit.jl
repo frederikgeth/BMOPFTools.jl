@@ -10,7 +10,7 @@ const _GROUNDING_RULES = (:load_buses, :leaf_buses, :transformer_secondaries)
                     every=1, id_prefix="gnd_", assumptions=String[])
 
 Ground the neutral of selected buses through a finite impedance, or ideally.
-A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref) (issue #417).
+A [`ScenarioEdit`](@ref) for [`apply_scenario`](@ref).
 
 Where
 -----
@@ -46,7 +46,7 @@ Existing earth paths (`policy`)
   (each removal is recorded) and add the new one. A bus whose neutral is
   grounded inside a transformer (`r/x_neutral_*`) or by a multi-terminal shunt
   is not eligible; the transformer-internal case needs an explicit extraction
-  first (issue #263).
+  first.
 - `:skip_if_grounded` — leave a point that already has an earth path alone.
 
 An existing earth path is a shunt through which the neutral's voltage drives
@@ -96,7 +96,7 @@ _reason_hint(::GroundingEdit, r::AbstractString) =
     r == "no_source_connection" ? "the bus is not connected to a voltage source" :
     r == "perfectly_grounded" ? "the neutral is already ideally grounded and is never edited" :
     r == "already_grounded" ? "use policy = :add to keep the existing path, or :replace" :
-    r == "internal_transformer_grounding" ? "use policy = :add, or extract the transformer grounding first (issue #263)" :
+    r == "internal_transformer_grounding" ? "use policy = :add, or extract the transformer grounding first" :
     r == "multi_terminal_shunt" ? "use policy = :add; a multi-terminal shunt cannot be partly removed" : ""
 
 function _validate_edit(e::GroundingEdit)

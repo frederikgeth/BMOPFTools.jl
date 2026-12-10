@@ -391,8 +391,7 @@ Two known cases are not reduced, for different reasons.
 The first case has no reduction that preserves the model everywhere; the
 second has one that is deliberately not taken.
 
-A systematic diagnostic for dependent rows is tracked in
-[issue 493](https://github.com/frederikgeth/BMOPFTools.jl/issues/493).
+The package has no systematic diagnostic for dependent rows.
 
 ### Smoothing, substitutions, and performance expectations
 

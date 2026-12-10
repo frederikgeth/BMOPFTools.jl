@@ -150,12 +150,11 @@ primitive admittance matrix agrees with OpenDSS's to 1e-6 relative, and the
 other reading misses it by more than 1e-3. Its node voltages agree within
 0.7 mV. Against the same OpenDSS voltages, the other reading misses by 0.14 V
 on the low-voltage phase nodes, 6.2e-4 relative, which is three times the
-relative tolerance of 2e-4 that every OpenDSS voltage comparison now uses. So
+relative tolerance of 2e-4 that every OpenDSS voltage comparison uses. So
 both comparisons reject the other reading.
 
-Until December 2026 this voltage comparison carried a tolerance of its own,
-2 V, and at that tolerance the other reading passed. The voltages differed
-between the readings all along, but by less than the tolerance allowed. A
+At a tolerance of 2 V the other reading passes: the voltages differ between
+the readings, but by less than that tolerance allows. A
 tolerance set loose lets a voltage match on a loaded feeder coexist with the
 wrong model of a device; one set from the observed agreement, as the current
 one is ([Tolerances and their

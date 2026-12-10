@@ -87,7 +87,7 @@ In per unit (`per_unit=true`, the default) with Ipopt, `solve_pf` sets
 Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at the default 1 MVA base) instead
 of Ipopt's absolute default `1e-4` (100 W). A power flow is a square problem,
 and when Ipopt stalls on one it stops once the constraint violation is below
-`constr_viol_tol` and reports `LOCALLY_SOLVED` (issue #561). A
+`constr_viol_tol` and reports `LOCALLY_SOLVED`. A
 `"constr_viol_tol"` in `solver_options` overrides this default. The tolerance is in per-unit
 coordinates, so a larger `s_base` admits proportionally more power (10 W at
 1 GVA). SI solves keep Ipopt's default, which is then in watts and amperes.

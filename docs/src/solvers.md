@@ -813,14 +813,13 @@ With Ipopt in per unit, [`solve_pf`](@ref) therefore sets
 the constant `_PF_PER_UNIT_CONSTR_VIOL_TOL` in `ext/BMOPFOpfExt/pf.jl`: on the
 OpenDSS comparison decks it changed no iteration count, and a load as little
 as 1 W beyond voltage collapse was reported `LOCALLY_INFEASIBLE` instead of
-solved with that power missing (issue #561). A `"constr_viol_tol"` in
+solved with that power missing. A `"constr_viol_tol"` in
 `solver_options` overrides the default, and SI solves keep Ipopt's `1e-4`,
 which is then in watts and amperes. The setting is Ipopt-specific: with any
 other optimizer, including the ExaModels path, `solve_pf` warns and leaves the
 solver's own tolerance in place. The default is in per-unit coordinates, so
 its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
-1 GVA. It narrows the gap; it is not a physical-residual check, which issue
-#561 still tracks. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
+1 GVA. It narrows the gap; it is not a physical-residual check. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
 keep Ipopt's default in per unit: an OPF with every decision pinned is square
 too, and the same residual applies to it. (`solve_feasibility_opf` does
 switch off Ipopt's early "acceptable" termination; with another optimizer it

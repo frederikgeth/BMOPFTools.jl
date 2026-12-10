@@ -1,8 +1,8 @@
 # [Global lower bounds](@id global-bounds)
 
 !!! warning "Experimental, not exported"
-    These functions are held out of the public API while the method is under
-    review (issue #590). The default lower bound is a numerical estimate
+    These functions are not part of the public API, and their contract may
+    change. The default lower bound is a numerical estimate
     (`rigor = :estimate`). `method = :verified` gives a lower bound proved
     in exact arithmetic for small models (`rigor = :verified`). Reach the
     functions as `BMOPFTools.name`. A worked example is in the tutorial
@@ -55,7 +55,7 @@ floating-point point satisfies the equalities only to a residual, and small
 row-by-row residuals do not prove that a feasible point is near. The largest
 normalized residual of the candidate is reported in
 `diagnostics["max_candidate_violation"]`. An upper bound, and with it a
-certificate, needs a point proved feasible; that is planned work (issue #590).
+certificate, needs a point proved feasible, which the package does not compute.
 The tech note gives a counterexample and the conclusive exception: a negative
 gap against a verified bound proves the candidate infeasible.
 

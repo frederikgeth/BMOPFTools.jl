@@ -3259,8 +3259,7 @@ from the local solution and its multipliers without another optimization
 solve.
 
 !!! warning "Experimental, not exported"
-    Held out of the public API while the method is under review
-    (issue #590). Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
+    Not part of the public API. Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
     change.
 
 - `status` — `:bounded` (finite `lower_bound`), `:infeasible` (the stored
@@ -3337,8 +3336,7 @@ made. Use it to judge how much better than the solver's point any feasible
 point could be, as a diagnostic: the result carries `rigor = :estimate`.
 
 !!! warning "Experimental, not exported"
-    Held out of the public API while the method is under review
-    (issue #590). Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
+    Not part of the public API. Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
     change.
 
 The bound is the Lagrangian of the solver's multipliers, minimized over the

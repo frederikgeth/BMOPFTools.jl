@@ -85,8 +85,8 @@ in scenario sweeps, learning loops, and finite-difference sensitivity checks.
     After a parameter update, a reused optimizer can evaluate the nonlinear
     functions at a stale point: exponential-load parameters changed through
     nonzero → zero → nonzero have produced a successful status from both Ipopt and
-    MadNLP while the currents violated the updated load law (issue #386; the
-    regression test is in `test/parameter_resolve_tests.jl`).
+    MadNLP while the currents violated the updated load law (the regression
+    test is in `test/parameter_resolve_tests.jl`).
 
 For an already finalized cached JuMP model, reset the optimizer and check the
 residuals:
