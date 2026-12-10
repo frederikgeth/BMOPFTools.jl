@@ -11,8 +11,10 @@
 # Issue #521 separates DC voltage regulation from the existence of an operating
 # point in the ibr.dc_control description; description text only, validation
 # rules are unchanged.
+# PR #692 adds the optional package extension control_profile.<id>.priority
+# (enum REACTIVE | ACTIVE; only REACTIVE is modeled); no existing rule changes.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "25b0bc7f98b288e64f424b6eb923bfa6c6222230da06f3a7f983bef8bdca802c"
+sha256 = "a87c3e97b13ca8cb5e659444ca1e5c8217df7b87805f6eefc35212172cb395ce"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"
