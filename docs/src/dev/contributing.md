@@ -102,8 +102,9 @@ should include:
   conservation law, never from the output of the code under test. Tolerances
   come from `test/tolerances.jl`; see
   [Test tolerances](style_guide.md#Test-tolerances).
-- **One purpose per pull request**, with a `CHANGELOG.md` entry for
-  user-visible changes.
+- **One purpose per pull request**, with a changelog fragment in
+  `changelog.d/` for user-visible changes (see
+  [Parallel pull requests and generated files](@ref contributing-parallel-prs)).
 - **Understood code**: AI coding tools are welcome, but you must have read
   and be able to explain every line you submit.
 
@@ -240,11 +241,12 @@ the rules on [Verification design](../verification/design.md):
 
 ### Executable discovery export
 
-`knowledge/executable.toml` is the package-owned registry for executable contracts and Findings. The generator validates its source paths, exported API, fixture metadata, Finding definitions, and source hashes, then writes:
+`knowledge/executable.toml` is the package-owned registry for executable contracts and Findings. The generator validates its source paths, exported API, fixture metadata, and Finding definitions, then writes:
 
 - `generated/executable_knowledge.jsonl`, containing contract, API, Finding,
-  fixture, and recipe records; and
-- `generated/executable-knowledge-manifest.json`, containing package identity, record counts, corpus hash, and source hashes.
+  fixture, and recipe records, one per line; and
+- `generated/executable-knowledge-manifest.json`, containing package identity,
+  the PSK and contract identifiers, and the sorted list of source paths.
 
 After changing a Finding, fixture, contract, or a cited documentation page,
 regenerate with `--write` and check with `--check`, as in the gates above.
@@ -253,7 +255,53 @@ The sibling book pins this export in its federated pair manifest. That link lets
 
 The [JSON execution interface and recipes](../execution_interface.md) use these
 same stable identifiers. Recipe metadata is canonical under `recipes/` and is
-validated and source-hash-bound by the executable-knowledge generator.
+validated by the executable-knowledge generator.
+
+### [Parallel pull requests and generated files](@id contributing-parallel-prs)
+
+Most pull requests change the generated exports or the changelog, and several
+are usually open at once. Both are laid out so that two pull requests that
+change different things also change different lines. GitHub can then merge
+the second one after the first without asking you to merge `main` and rerun CI.
+
+The generated files follow two rules:
+
+- **Each output line depends only on its own source item.** A record's
+  `source.sha256` is the SHA-256 of that record's canonical JSON with the
+  digest field removed. It changes only when the record changes. Whole-file
+  hashes of shared sources do not appear: before schema 0.7.0, 101 of 107
+  records hashed `knowledge/executable.toml`, so any two pull requests that
+  touched it conflicted on every one of those lines. Only fixture records keep
+  per-file hashes, because fixture files are frozen evidence.
+- **No aggregates.** The outputs carry no corpus hash, record counts, Finding
+  count, or hash of `docs/src/findings.md`. Each would change in nearly every
+  pull request. When two pull requests each add one Finding, both would write
+  the same new count: Git merges that silently and the result is wrong. Count
+  the records, or hash the file, where you need the number. The sibling book
+  pins the exact Git revision and tree, which already fixes every byte.
+
+The `--check` gates still regenerate everything and compare bytes. If a merge
+of `main` does conflict in `generated/` or in
+`src/report/finding_registry_generated.jl`, for example because both sides
+edited the same Finding, resolve the sources and regenerate rather than
+editing the output:
+
+```bash
+git checkout --theirs generated/ src/report/finding_registry_generated.jl
+python3 scripts/generate_finding_registry.py --write
+python3 scripts/generate_executable_knowledge.py --write
+```
+
+Changelog entries go in a new file, `changelog.d/<topic>.md`, with one or more
+Markdown bullets. Do not edit `CHANGELOG.md` directly. A new file cannot
+conflict. At release, or in a housekeeping pull request, fold the fragments in
+with `python3 scripts/assemble_changelog.py --write`. CI runs `--check`, which
+validates the bullet format.
+
+`.gitattributes` marks the generated files `linguist-generated`, so GitHub
+collapses their diffs in review. We do not use a custom Git merge driver:
+GitHub's server-side merge ignores custom drivers, so a driver would only help
+local merges.
 
 ## Licensing of contributions
 

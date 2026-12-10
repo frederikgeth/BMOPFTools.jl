@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "operation", "status", "package", "request", "inputs"],
   "properties": {
-    "schema_version": {"const": "0.6.0"},
+    "schema_version": {"const": "0.7.0"},
     "operation": {"enum": ["check_contract", "parse_case", "analyze_case", "verify_solution", "explain_finding", null]},
     "status": {"enum": ["passed", "failed", "inapplicable", "indeterminate", "completed", "error"]},
     "package": {
@@ -179,10 +179,9 @@
         "documentation": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["path", "sha256"],
+          "required": ["path"],
           "properties": {
-            "path": {"const": "docs/src/findings.md"},
-            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            "path": {"const": "docs/src/findings.md"}
           }
         },
         "registry": {
