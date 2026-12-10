@@ -1064,7 +1064,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
-    results[:diversity]      = diversity_analysis(working, findings)
+    results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
     results[:load_models]    = load_model_analysis(working, findings)
     results[:provenance]     = provenance_analysis(working, findings; config=config)
@@ -1075,7 +1075,7 @@ function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     results[:completeness]   = completeness_check(working, findings)
     results[:domain_rules]   = domain_rules_check(working, findings; thresholds=_domain_thresholds(config))
     results[:redundancy]     = redundancy_check(working, findings)
-    results[:integrity]      = integrity_check(working, findings)
+    results[:integrity]      = integrity_check(working, findings; config=config)
     results[:spec]           = spec_conformance_check(working, findings)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 
@@ -1157,11 +1157,12 @@ Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 [`render_solution`](@ref).
 """
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
-                           t_index::Int=1)
+                           t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
     working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings)
+    results[:solution] = solution_check(working, result, findings; config=config)
     results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
     results[:voltage_zones] = voltage_zone_summary(working, result)
     results[:optimization] = _optimization_summary(result)

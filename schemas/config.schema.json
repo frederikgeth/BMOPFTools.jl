@@ -72,6 +72,16 @@
           "default": 0.05,
           "description": "Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor."
         },
+        "load_vnom_ratio_min": {
+          "type": "number",
+          "default": 0.8,
+          "description": "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+        },
+        "load_vnom_ratio_max": {
+          "type": "number",
+          "default": 1.25,
+          "description": "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+        },
         "terminal_usage_witness_limit": {
           "type": "integer",
           "default": 20,
@@ -230,6 +240,92 @@
       },
       "title": "Feeder electrical length"
     },
+    "diversity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_components": {
+          "type": "integer",
+          "default": 3,
+          "description": "Fewest loads, or lines sharing a linecode, a uniformity check considers."
+        },
+        "load_imbalance_frac": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Reports a multi-phase load whose active-power setpoint spread across phases exceeds this fraction of its mean setpoint magnitude."
+        },
+        "load_cv_min": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Reports loads whose `p_nom` coefficient of variation is below this."
+        },
+        "load_pf_default_window": {
+          "type": "number",
+          "default": 0.01,
+          "description": "Reports loads whose mean power factor is within this of `provenance.dss_defaults.pf` (and whose variation is below `load_pf_cv_max`)."
+        },
+        "load_pf_cv_max": {
+          "type": "number",
+          "default": 0.05,
+          "description": "Power-factor coefficient of variation below which the default-PF check applies."
+        },
+        "phase_balance_frac": {
+          "type": "number",
+          "default": 0.02,
+          "description": "Reports a galvanic zone whose per-phase load totals are within this fraction of each other."
+        },
+        "line_length_rel_tol": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Lines of one linecode count as similar when their length is within this fraction of the group median."
+        },
+        "line_symmetric_share": {
+          "type": "number",
+          "default": 0.8,
+          "description": "Reports a linecode group when at least this share of its lines is similar in length."
+        }
+      },
+      "title": "Parameter diversity"
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "low_impedance_rel_median": {
+          "type": "number",
+          "default": 0.001,
+          "description": "Reports lines whose total series impedance is below this multiple of the network median."
+        },
+        "low_impedance_min_lines": {
+          "type": "integer",
+          "default": 3,
+          "description": "Fewest lines for which the relative low-impedance check runs."
+        }
+      },
+      "title": "Network integrity"
+    },
+    "solution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "loss_fraction_max": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Reports total losses above this share of the load."
+        },
+        "init_ratio_max": {
+          "type": "number",
+          "default": 10.0,
+          "description": "Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal."
+        },
+        "init_rel_error_max": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
+        }
+      },
+      "title": "Solution profile"
+    },
     "thermal": {
       "type": "object",
       "additionalProperties": false,
@@ -279,6 +375,50 @@
               "type": "number",
               "default": 12470.0,
               "description": "OpenDSS default `kv` (line-to-line). Same gating as `basekv_v`; set it to a voltage your network does not use to silence the Finding on a genuine 12.47 kV feeder."
+            },
+            "line_z1_ohm_per_kft": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.058
+              },
+              "default": [
+                0.058,
+                0.1206
+              ],
+              "description": "OpenDSS default linecode positive-sequence `[R1, X1]`, matched together with `line_z0_ohm_per_kft` against the recovered sequence impedances."
+            },
+            "line_z0_ohm_per_kft": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 0.1784
+              },
+              "default": [
+                0.1784,
+                0.4047
+              ],
+              "description": "OpenDSS default linecode zero-sequence `[R0, X0]`."
+            },
+            "source_mvasc3": {
+              "type": "number",
+              "default": 2000.0,
+              "description": "OpenDSS default source short-circuit power; with `source_x1r1` it gives the Thévenin impedance that is fingerprinted."
+            },
+            "source_x1r1": {
+              "type": "number",
+              "default": 4.0,
+              "description": "OpenDSS default source X1/R1 ratio."
+            },
+            "length_normalized_share": {
+              "type": "number",
+              "default": 0.9,
+              "description": "When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths."
+            },
+            "length_leak_share_max": {
+              "type": "number",
+              "default": 0.5,
+              "description": "Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths)."
             },
             "emergamps": {
               "deprecated": true,
