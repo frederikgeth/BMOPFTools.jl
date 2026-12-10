@@ -165,7 +165,8 @@ const _KNOWN_FIELDS = Dict{String,Set{String}}(
     # so future laws beyond the currently-wired three are not flagged as unknown
     "control_profile" => Set(["volt_var", "volt_watt", "watt_var", "watt_pf",
                               "power_factor", "power_sharing",
-                              "sequence_current_limits", "droop", "gfm_voltage"])
+                              "sequence_current_limits", "droop", "gfm_voltage",
+                              "priority"])
 )
 
 const _KNOWN_TRANSFORMER_FIELDS = Dict{String,Set{String}}(

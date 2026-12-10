@@ -86,7 +86,7 @@ const _OPTIONAL_FIELDS = Dict{String,Vector{String}}(
                     "r_filter", "x_filter", "b_filter_shunt",
                     "grid_forming", "v_ref_internal", "cost", "control_profile",
                     "voltage_aggregation", "dc_bus", "dc_terminal_map"],
-    "control_profile" => ["volt_var", "volt_watt", "power_factor"],
+    "control_profile" => ["volt_var", "volt_watt", "power_factor", "priority"],
     "dc_bus"    => _OPTIONAL_DC_BUS_FIELDS,
     "dc_branch" => ["i_max", "p_max"],
     "dc_grounding" => ["r"],

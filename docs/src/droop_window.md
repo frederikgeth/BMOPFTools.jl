@@ -374,7 +374,9 @@ The grid codes that define the rule mostly choose reactive priority:
 | SunSpec model 705, IEC TR 61850-90-7 | a setting: active, reactive or vendor-defined | a cap |
 | OpenDSS `InvControl` | reactive priority by default (`WattPriority=No`) | a cap |
 
-BMOPFTools models reactive priority and does not model active priority. The
+BMOPFTools models reactive priority and does not model active priority. A
+control profile may say so with `priority = "REACTIVE"` (the default); a profile
+that declares `"ACTIVE"` is refused (`E.INT.IBR_PRIORITY_UNSUPPORTED`). The
 OPF builder writes, per coil,
 
 ```math
@@ -458,7 +460,9 @@ asks for more reactive power than the unit can deliver even after dropping
 its active power as far as its limits allow, a real inverter delivers what it
 can. The builder keeps ``Q`` on the curve, so the only feasible response is a
 voltage outside that range: the OPF behaves as if the unit imposed an extra
-voltage limit. No Finding reports this yet. It happens, for example:
+voltage limit. The profiler reports it as `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY`,
+over the declared voltage window, with the limit, the voltage where it happens
+and how far the device falls short. It happens, for example:
 
 - when ``P`` is pinned (`p_min == p_max`), as in a snapshot that fixes PV
   output: the horizontal move in the P-Q figure above is not allowed. At the

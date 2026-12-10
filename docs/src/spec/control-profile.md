@@ -25,6 +25,19 @@ skipped with a warning and the IBR keeps its P/Q box bounds.
     form and checked equation by equation against solved cases, is staged at
     [Control profiles (staged draft)](ibr/control_profile.md).
 
+## `priority`
+
+A string, `"REACTIVE"` (the default) or `"ACTIVE"`: which power a unit at its
+rating keeps when a reactive control law asks for more than the rating allows.
+Under reactive priority the law keeps its reactive power and the active power is
+reduced, as AS/NZS 4777.2:2020 (clause 3.3.2.3) and IEEE 1547-2018 require; under
+active priority the reactive power would be clipped. Only `"REACTIVE"` is modeled.
+Validation reports `"ACTIVE"` as `E.INT.IBR_PRIORITY_UNSUPPORTED`, with evidence of
+whether the two would give the same law over the declared voltage window, and the
+OPF and power flow refuse it with an `ArgumentError`. See
+[Droop curves on the voltage window](../droop_window.md) for the two rules in the
+P-Q plane.
+
 ## `power_factor`
 
 Constant power-factor operation.
@@ -59,8 +72,8 @@ Reactive power as a piecewise-linear function of a monitored voltage magnitude.
 | `q_limits` | number[] | Exactly two: $[q_{\text{absorb}}\le 0,\ q_{\text{inject}}\ge 0]$, in `q_unit` |
 | `q_unit` | enum | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` (absolute) |
 | `q_ref` | enum | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (scale with remaining apparent power) |
-| `p_min_for_q` | number | Active power below which reactive output is zero (OpenDSS `%PminNoVars`); accepted but not used by the OPF |
-| `p_min_for_q_max` | number | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`); accepted but not used by the OPF |
+| `p_min_for_q` | number | Active power below which reactive output is zero (OpenDSS `%PminNoVars`). Not modeled: validation reports `E.INT.DROOP_UNSUPPORTED` and the OPF skips the law |
+| `p_min_for_q_max` | number | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`). Not modeled, as `p_min_for_q` |
 
 The curve passes through $q_{\text{inject}}$ at $U_1$, zero at $U_2$ and $U_3$, and
 $q_{\text{absorb}}$ at $U_4$, clamped flat outside $[U_1,U_4]$: it injects VAr at low

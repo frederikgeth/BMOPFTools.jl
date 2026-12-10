@@ -112,7 +112,7 @@ function _minimum_pf_configuration(net)
         if constant!==nothing && abs(constant)<pf
             bad(id,"constant_pf_below_minimum"); continue
         end
-        unsupported=setdiff(Set(keys(cp)),Set(["power_factor","volt_var","volt_watt"]))
+        unsupported=setdiff(Set(keys(cp)),Set(["power_factor","volt_var","volt_watt","priority"]))
         droop=haskey(cp,"volt_var") || haskey(cp,"volt_watt")
         if !isempty(unsupported) || (droop && (topo=="THREE_LEG" || constant!==nothing))
             bad(id,"unsupported_control_combination"); continue
