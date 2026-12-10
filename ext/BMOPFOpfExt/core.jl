@@ -69,6 +69,9 @@ struct OpfContext
     # Public droop encoding: :softplus, :swish, :quadratic_spline,
     # :cubic_spline or :convex_hull.
     droop_encoding::Symbol
+    # Restrict IBR droop curves to the voltage window of their monitored
+    # quantity (`droop_pruning=true`); never active in a power flow.
+    droop_pruning::Bool
     relu_ops::Dict{Float64,Any}
     # Stable downstream-extension substrate. `objects` maps public
     # `BMOPFTools.OpfModelKey`s to live JuMP objects; `extension_state` is
@@ -2076,6 +2079,8 @@ function BMOPFTools.opf_research_provenance(
                     :builtin : :user_defined) :
                 ctx.softplus in (:hull, :complementarity) ? :not_used : ctx.softplus),
             "droop_encoding" => string(ctx.droop_encoding),
+            "droop_pruning" => ctx.droop_pruning,
+            "droop_compilation" => _droop_compilation_summary(ctx),
             "registered_softplus_operators" =>
                 count(op -> !(op isa ComplementarityHinge), values(ctx.relu_ops)),
             # One emitter may be cached under several smoothing widths.
@@ -2581,6 +2586,7 @@ function _build_and_solve(net::Dict{String,Any};
                           relu_eps::Float64=2e-3,
                           softplus::Symbol=:user_defined,
                           droop_encoding::Symbol=:softplus,
+                          droop_pruning::Bool=false,
                           verbose::Bool=false,
                           solver_options=(),
                           model_hook!::Union{Function,Nothing}=nothing,
@@ -2606,7 +2612,8 @@ function _build_and_solve(net::Dict{String,Any};
     effective_s_base = bases === nothing ? s_base : bases.s_base
     ctx = _new_context(model, working, bases, relu_eps;
                        problem=problem, s_base=effective_s_base, build_spec=build_spec,
-                       softplus=softplus, droop_encoding=droop_encoding)
+                       softplus=softplus, droop_encoding=droop_encoding,
+                       droop_pruning=droop_pruning)
 
     build!(ctx)
     model_hook! === nothing || model_hook!(ctx)
@@ -2782,6 +2789,7 @@ function _new_context(model, working::Dict{String,Any}, bases, relu_eps::Float64
                       problem::Symbol, s_base::Float64,
                       softplus::Symbol=:user_defined,
                       droop_encoding::Symbol=:softplus,
+                      droop_pruning::Bool=false,
                       build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec())
     hinge_mode, encoding = _resolve_droop_encoding(softplus, droop_encoding)
     bus_terminals = _bus_terminals(working)
@@ -2802,7 +2810,8 @@ function _new_context(model, working::Dict{String,Any}, bases, relu_eps::Float64
         coefficient_providers=copy(build_spec.coefficient_providers))
     ctx = OpfContext(model, working, bus_terminals, grounded, vars,
                      kcl_r, kcl_i, branch_inj, bases, relu_eps, hinge_mode,
-                     encoding, Dict{Float64,Any}(),
+                     encoding, droop_pruning && problem !== :power_flow,
+                     Dict{Float64,Any}(),
                      Dict{BMOPFTools.OpfModelKey,Any}(), Dict{Any,Any}(),
                      Dict{BMOPFTools.OpfModelKey,BMOPFTools.OpfParameterBinding}(),
                      Dict{Symbol,BMOPFTools.OpfModelKey}(),
@@ -3047,7 +3056,8 @@ end
         per_unit=true, s_base=1e6, model=nothing, add_objective=true,
         build_spec=OpfBuildSpec(), model_hook!=nothing,
         volt_var_watt_eps=2e-3, softplus=:user_defined,
-        droop_encoding=:softplus, kcl_guard=true, verbose=false) -> ctx
+        droop_encoding=:softplus, droop_pruning=false, kcl_guard=true,
+        verbose=false) -> ctx
 
 Build the IVR-EN OPF device model, bounds, and (optionally) the generation-cost
 objective for one snapshot, **without enforcing KCL or optimizing**. The first
@@ -3108,6 +3118,21 @@ step of the staged API; see the module notes above.
   that accepts `MOI.Complements` natively, such as POUNCE, and is refused with
   an `ArgumentError` otherwise. `volt_var_watt_eps` is ignored, and
   `result["droop_law_residual"]` reports each law's residual at the solution.
+- `droop_pruning` — when `true`, restrict each IBR Volt-var and Volt-watt
+  curve to the voltage window that the bus's limit rows allow for its
+  monitored quantity (`vpn_min`/`vpn_max` for phase to neutral, and so on).
+  Knots at or outside the window are written as their exact value there (a
+  constant or an affine term) instead of an encoded hinge, under every
+  encoding; a Volt-watt cap that is concave on the window becomes the exact
+  linear rows of its hull. The law on the window is unchanged, and the dropped
+  knots' own smoothing error goes away; under softplus or swish, whose hinge
+  errors overlap, the encoded curve can still move either way. Off by
+  default. A curve without a window (no voltage limit on its quantity, or the
+  operational limits not stamped in a staged build) or with live
+  coefficients is not pruned.
+  `opf_research_provenance(ctx)["smoothing"]["droop_compilation"]` counts the
+  knots kept and pruned. See [Droop curves on the voltage window](@ref
+  droop-window).
 - `softplus` — how a surrogate is emitted. The stable default is
   `:user_defined` (a registered operator with analytic derivatives). Pass
   `:builtin` explicitly for current DiffOpt nonlinear wrappers, which reject
@@ -3141,13 +3166,14 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
                                     volt_var_watt_eps::Float64=2e-3,
                                     softplus::Symbol=:user_defined,
                                     droop_encoding::Symbol=:softplus,
+                                    droop_pruning::Bool=false,
                                     kcl_guard::Bool=true,
                                     verbose::Bool=false)
     ctx = BMOPFTools.initialize_opf_model(net; optimizer, t_index, per_unit,
                                           s_base, scaling_policy, model,
                                           build_spec, volt_var_watt_eps,
-                                          softplus, droop_encoding, kcl_guard,
-                                          verbose)
+                                          softplus, droop_encoding, droop_pruning,
+                                          kcl_guard, verbose)
     build_opf!(ctx; add_objective=add_objective)
     model_hook! === nothing || model_hook!(ctx)
     return ctx
@@ -3165,6 +3191,7 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
                                          volt_var_watt_eps::Float64=2e-3,
                                          softplus::Symbol=:user_defined,
                                          droop_encoding::Symbol=:softplus,
+                                         droop_pruning::Bool=false,
                                          kcl_guard::Bool=true,
                                          verbose::Bool=false)
     working, bases = _prepare_working_net(
@@ -3179,7 +3206,8 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
     effective_s_base = bases === nothing ? s_base : bases.s_base
     ctx = _new_context(model, working, bases, volt_var_watt_eps;
                        problem=:opf, s_base=effective_s_base, build_spec=build_spec,
-                       softplus=softplus, droop_encoding=droop_encoding)
+                       softplus=softplus, droop_encoding=droop_encoding,
+                       droop_pruning=droop_pruning)
     kcl_guard && _install_kcl_guard!(ctx)
     return ctx
 end

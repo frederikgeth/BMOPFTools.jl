@@ -674,7 +674,9 @@ function _modeled_volt_watt_cap(row, voltage)
         a=get(h,"slope_W_per_V",nothing); x=get(h,"breakpoint_V",nothing)
         a isa Real && x isa Real && isfinite(a) && isfinite(x) || return nothing
         z=voltage-x
-        hinge = if exact
+        # A hinge the builder wrote exactly on the voltage window
+        # (`droop_pruning`) is evaluated unsmoothed under every mode.
+        hinge = if exact || get(h,"exact",false) === true
             max(z,0)
         elseif mode=="swish"
             z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
