@@ -165,6 +165,17 @@
 # explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
 # Load-law presets (data/load_law_presets.toml) are literature data with page-level
 # provenance (Bokhari et al. 2014); no PSK claim or contract.
+# Inverter droop curves on the voltage window, priority guards and reactive-
+# priority evidence (PRs #683, #684, #692, #693, #694): the API
+# droop_window_restriction, the droop_pruning build option, the Findings
+# E.INT.IBR_PRIORITY_UNSUPPORTED, W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY,
+# I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT, I.SOL.IBR_BELOW_AUTONOMOUS and
+# W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED (defined in docs/src/findings.md), and the
+# solution_check record reactive_priority. They add IBR sources and tests to
+# the solved-network contract's source list and no new contract, JSON adapter
+# or PSK claim. The reactive-priority semantics and the concavity statement on
+# docs/src/droop_window.md have no PSK identity yet (to be requested from the book);
+# no finding_knowledge link is added until they do.
 # The OPF solution exchange file (BMOPFTools.opf_solution/1) is an input format
 # for profile_solution and verify_solution; a minimal-primal file profiles with
 # derived-value checks reported as not assessed. No new Finding, contract or
@@ -1138,6 +1149,16 @@ source_paths = [
   "ext/BMOPFMathOptComplementsExt.jl",
   "test/data/pf_ibr_droop/rating_base.json",
   "test/data/pf_ibr_droop/README.md",
+  "src/validation/ibr_rules.jl",
+  "docs/src/droop_window.md",
+  "scripts/diagrams/generate_droop_window_diagrams.py",
+  "scripts/bench/droop_pruning_enwl.jl",
+  "ext/BMOPFOpfExt/feasibility_opf.jl",
+  "test/droop_window_tests.jl",
+  "test/droop_pruning_tests.jl",
+  "test/vvwc_priority_guard_tests.jl",
+  "test/vvwc_priority_evidence_tests.jl",
+  "test/vvwc_combination_matrix_tests.jl",
   "src/analysis/transformer_loading.jl",
   "src/BMOPFTools.jl",
   "src/report/render_solution_markdown.jl",
