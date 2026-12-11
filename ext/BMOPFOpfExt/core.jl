@@ -2546,6 +2546,57 @@ function _silence_if_supported!(model, verbose::Bool)
     return model
 end
 
+# Ipopt's `constr_viol_tol` for a per-unit solve (issue #561). Ipopt's
+# default, 1e-4, is absolute and is measured in model coordinates: in per unit
+# at the default 1 MVA base it is 100 W on a power-balance row, and on a KCL
+# row 1e-4 of the bus current base (about 0.4 A at 230 V). On a square problem
+# (as many equality constraints as free variables) whose iteration stalls,
+# Ipopt stops in restoration once the violation is below `constr_viol_tol`,
+# returns Feasible_Point_Found, and Ipopt.jl reports LOCALLY_SOLVED. Two cases
+# measured before this default applied to every solve:
+#
+# - `solve_pf`: a constant-power load up to 100 W beyond the voltage-collapse
+#   limit of its feeder, which has no power-flow solution, was reported solved
+#   with that power missing.
+# - `solve_opf`: an OPF is square too once its limits pin every decision. A
+#   center-tap transformer whose HV current limit sits 1 % below the current
+#   its fixed loads draw (no feasible point; the SI solve reports
+#   LOCALLY_INFEASIBLE) was reported solved in classic, consistent and
+#   zone-local per unit, even with `tol = 1e-10`, at a point that violates KCL
+#   by 1.55 A at an LV terminal (test/opf_per_unit_tolerance_tests.jl).
+#
+# 1e-8 equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base. On the
+# OpenDSS comparison decks it changes no iteration count or status of a
+# solvable power flow, and it turns the beyond-collapse power flows into
+# LOCALLY_INFEASIBLE down to an excess of 1 W. The tolerance is still in model
+# coordinates, so its physical size scales with the power base (10 W at
+# 1 GVA) and, under a zone-local policy, differs between zones. It does not
+# replace a physical-residual check (`profile_solution`). SI solves are left
+# at Ipopt's default: there 1e-4 is in watts and amperes.
+const _PER_UNIT_CONSTR_VIOL_TOL = 1e-8
+
+# Set before the caller's `solver_options`, which therefore override it.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
+function _configure_per_unit_constr_viol!(model, caller::AbstractString)
+    if _ipopt_options_reach_solver(model)
+        JuMP.set_optimizer_attribute(model, "constr_viol_tol",
+                                     _PER_UNIT_CONSTR_VIOL_TOL)
+    else
+        @warn "$caller: skipping the Ipopt-vocabulary per-unit `constr_viol_tol` " *
+              "default — solver is $(JuMP.solver_name(model)). Its own absolute " *
+              "feasibility tolerance is measured in per-unit coordinates and may " *
+              "accept a residual of physical size; tighten it via " *
+              "`solver_options` or solve with `per_unit=false`."
+    end
+end
+
+# Whether a solve's working coordinates are per unit (as `_resolve_scaling_policy`
+# decides it): the condition for `_configure_per_unit_constr_viol!`.
+_is_per_unit_solve(per_unit::Bool, scaling_policy) =
+    per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
+
 """
     _build_and_solve(net; optimizer, t_index, per_unit, s_base, build!, extract!,
                      configure!, verbose, solver_options, model_hook!,

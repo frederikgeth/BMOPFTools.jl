@@ -246,6 +246,18 @@ migration records.
   experimental. [`profile_solution`](@ref) reports it as optimality evidence,
   not as a certificate.
 
+In per unit (`per_unit=true`, the default, or any non-SI `scaling_policy`)
+with Ipopt, `solve_opf` sets Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at
+the default 1 MVA base) instead of Ipopt's absolute default `1e-4` (100 W). An
+OPF whose limits pin every decision is a square problem, and when Ipopt stalls
+on one it stops once the constraint violation is below `constr_viol_tol` and
+reports `LOCALLY_SOLVED`. A `"constr_viol_tol"` in `solver_options` overrides
+this default. The tolerance is in per-unit coordinates, so a larger `s_base`
+admits proportionally more power (10 W at 1 GVA). SI solves keep Ipopt's
+default, which is then in watts and amperes. With an optimizer that does not
+take Ipopt's options, the default is skipped with a warning. See
+[Zero-degree-of-freedom solves](@ref solver-square-termination).
+
 The result also carries `result["provenance"]`: the fingerprint of the solved
 case, the solver and its options, and which objective the `objective` value
 belongs to (see [OPF result dictionary](@ref)).
@@ -296,6 +308,8 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:opf, marginal_prices, duals, global_bound,
                      build_spec=build_spec,
+                     configure! = _is_per_unit_solve(per_unit, scaling_policy) ?
+                         (m -> _configure_per_unit_constr_viol!(m, "solve_opf")) : nothing,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,
                      softplus=softplus, droop_encoding=droop_encoding,

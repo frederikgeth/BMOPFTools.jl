@@ -71,9 +71,9 @@ next to long mains; see the
    `tol`, so this rarely matters there. It matters for a *square* problem — a
    power flow, or an OPF with every decision pinned — which Ipopt may stop as
    soon as the violation is below `constr_viol_tol`, still reporting
-   `LOCALLY_SOLVED`. [`solve_pf`](@ref) therefore tightens the tolerance to
-   `1e-8` in per-unit; [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
-   do not. The physical size of the tolerance grows with the power base, and
+   `LOCALLY_SOLVED`. [`solve_pf`](@ref), [`solve_opf`](@ref) and
+   [`solve_feasibility_opf`](@ref) therefore tighten the tolerance to `1e-8`
+   in per unit when the optimizer takes Ipopt's options. The physical size of the tolerance grows with the power base, and
    under a zone-local policy it differs between zones. For a square or pinned
    solve where the residual matters, solve in SI or pass a tight
    `constr_viol_tol`, and check the physical residual of the result rather than

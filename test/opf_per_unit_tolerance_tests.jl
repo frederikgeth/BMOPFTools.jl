@@ -1,0 +1,156 @@
+# Per-unit OPF and Ipopt's absolute constraint-violation tolerance (issue #561).
+#
+# An OPF whose limits pin every decision is a square problem, like a power
+# flow. When Ipopt's iteration stalls on one it stops once the unscaled
+# constraint violation is below `constr_viol_tol` (Feasible_Point_Found), and
+# Ipopt.jl reports LOCALLY_SOLVED. The default tolerance, 1e-4, is absolute: in
+# per unit it is 1e-4 of each row's base, on a KCL row at a 1 MVA base and a
+# 120 V bus about 0.8 A. `solve_opf` and `solve_feasibility_opf` therefore set
+# it to 1e-8 in per unit, as `solve_pf` does (`pf_square_tolerance_tests.jl`).
+#
+# The witness is the loaded center-tap deck of the OpenDSS comparison set, with
+# its ratings removed and an off-nominal tap. Every decision is fixed by the
+# source and the constant-power loads, so the high-voltage winding current is
+# determined. A limit 1 % below that current leaves no feasible point. Two
+# independent pieces of evidence say so, neither of them the status under test:
+# the SI solve, where Ipopt's default tolerance is in amperes, rejects the case,
+# and any per-unit point reported solved is checked against Kirchhoff's current
+# law by the solution profiler. Before the change the classic, consistent and
+# zone-local per-unit solves reported the case solved at a point that violated
+# KCL by 1.55 A at an LV terminal.
+
+@isdefined(PFSQ_R) || include("pf_square_tolerance_fixture.jl")
+
+# The tap that moves the operating point off the nominal ratio.
+const OPFTOL_TAP = 0.95
+# Relative offset of the current limit from the current the loads draw: the
+# limit is set this far inside (infeasible) or outside (feasible).
+const OPFTOL_LIMIT_OFFSET = 0.01
+const OPFTOL_DECK = joinpath(@__DIR__, "data", "pf_comparison", "pf_center_tap_loaded.dss")
+
+function opftol_net()
+    net = from_dss(OPFTOL_DECK)
+    ct = net["transformer"]["center_tap"]["t1"]
+    # The deck's only rating; the witness constrains the HV current instead.
+    delete!(ct, "s_rating")
+    ct["tap"] = OPFTOL_TAP
+    return net
+end
+
+# The high-voltage winding current the loads draw, from an unconstrained solve.
+function opftol_hv_current(net)
+    res = solve_opf(net; per_unit=false, solver_options=SOLVER_TIGHT)
+    @test res["termination_status"] in SOLVED_STATUSES
+    return res["transformer"]["t1"]["fr"]["1"]["cm"]
+end
+
+function opftol_limited(net, limit)
+    limited = deepcopy(net)
+    limited["transformer"]["center_tap"]["t1"]["i_max_from"] = fill(limit, 2)
+    return limited
+end
+
+# Largest KCL residual over the tolerance the profiler accepts; ≤ 1 holds KCL.
+opftol_kcl_ratio(net, res) = profile_solution(net, res).results[:solution][
+    "equation_residuals"]["nodal_balance"]["max_tolerance_ratio"]
+
+# The per-unit policies of the witness. Voltage bases follow the deck's
+# 7.2 kV / 120 V windings; the zone-local policy uses one power base, the form
+# in which the pre-change default accepted the witness.
+function opftol_policies(net)
+    vb = Dict(b => (b == "lv" ? 120.0 : 7200.0) for b in keys(net["bus"]))
+    pb = Dict(b => 1e6 for b in keys(net["bus"]))
+    return ("classic" => OpfScaling(:classic),
+            "consistent" => OpfScaling(; voltage_bases=vb, power_base=1e6),
+            "zone" => OpfScaling(; voltage_bases=vb, power_bases=pb))
+end
+
+# The raw `constr_viol_tol` on the model as built, or `nothing` if unset.
+function opftol_constr_viol_tol(solve, net; kwargs...)
+    seen = Ref{Any}(nothing)
+    hook(ctx) = (seen[] = try
+        JuMP.get_attribute(ctx.model, "constr_viol_tol")
+    catch err
+        err isa KeyError || err isa MOI.GetAttributeNotAllowed || rethrow()
+        nothing
+    end)
+    solve(net; model_hook! = hook, kwargs...)
+    return seen[]
+end
+
+@testset "Per-unit OPF: absolute constraint-violation tolerance (#561)" begin
+    if !_HAS_JUMP_IPOPT
+        @test_skip "JuMP/Ipopt not in load path"
+    else
+    quiet = ("print_level" => 0,)
+    net = opftol_net()
+
+    @testset "the default is set in per unit only, before solver_options" begin
+        small = pfsq_net(8000.0)
+        for solve in (solve_opf, solve_feasibility_opf)
+            @test opftol_constr_viol_tol(solve, small; solver_options=quiet) ==
+                  PFSQ_DEFAULT_TOL
+            for (_, policy) in opftol_policies(net)[2:end]
+                # Explicit per-unit policies on the witness's own buses.
+                @test opftol_constr_viol_tol(solve, net; scaling_policy=policy,
+                                             solver_options=quiet) == PFSQ_DEFAULT_TOL
+            end
+            @test opftol_constr_viol_tol(solve, small; per_unit=false,
+                                         solver_options=quiet) === nothing
+            @test opftol_constr_viol_tol(solve, small; scaling_policy=OpfScaling(:si),
+                                         solver_options=quiet) === nothing
+            caller = 1e-6
+            @test opftol_constr_viol_tol(solve, small;
+                solver_options=(quiet..., "constr_viol_tol" => caller)) == caller
+        end
+    end
+
+    cm = opftol_hv_current(net)
+    tight = opftol_limited(net, (1 - OPFTOL_LIMIT_OFFSET) * cm)
+    loose = opftol_limited(net, (1 + OPFTOL_LIMIT_OFFSET) * cm)
+
+    @testset "a current limit below the drawn current is rejected" begin
+        # Reference: in SI the default tolerance is in amperes.
+        si = solve_opf(tight; per_unit=false, solver_options=quiet)
+        @test si["termination_status"] in PFSQ_REJECTED
+        for (name, policy) in opftol_policies(net)
+            @testset "$name" begin
+                res = solve_opf(tight; scaling_policy=policy, solver_options=quiet)
+                @test res["termination_status"] in PFSQ_REJECTED
+                # Whatever the status, a solved point must satisfy KCL.
+                res["termination_status"] in SOLVED_STATUSES &&
+                    @test opftol_kcl_ratio(tight, res) <= 1
+            end
+        end
+    end
+
+    @testset "solver_options restore Ipopt's default and the KCL violation" begin
+        # With Ipopt's own default the case is reported solved at a point the
+        # profiler finds in breach of Kirchhoff's current law: the residual
+        # the per-unit default removes.
+        res = solve_opf(tight; solver_options=(quiet...,
+            "constr_viol_tol" => PFSQ_IPOPT_DEFAULT_TOL))
+        @test res["termination_status"] in SOLVED_STATUSES
+        @test opftol_kcl_ratio(tight, res) > 1
+    end
+
+    @testset "a limit above the drawn current still solves and holds KCL" begin
+        for (name, policy) in (opftol_policies(net)..., "SI" => OpfScaling(:si))
+            @testset "$name" begin
+                res = solve_opf(loose; scaling_policy=policy, solver_options=quiet)
+                @test res["termination_status"] in SOLVED_STATUSES
+                @test opftol_kcl_ratio(loose, res) <= 1
+            end
+        end
+    end
+
+    @testset "the feasibility OPF reports the shortfall as slack" begin
+        # Lowering the HV current by δ = OPFTOL_LIMIT_OFFSET · cm takes slack
+        # current at the LV legs of about δ times the 60:1 turns ratio, so
+        # the total slack is at least δ.
+        res = solve_feasibility_opf(tight; solver_options=quiet)
+        @test res["termination_status"] in SOLVED_STATUSES
+        @test res["total_slack_magnitude_A"] > OPFTOL_LIMIT_OFFSET * cm
+    end
+    end
+end

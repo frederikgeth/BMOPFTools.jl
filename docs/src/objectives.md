@@ -348,7 +348,10 @@ closes it: `test/objective_tests.jl` records the per-unit overshoot falling
 from about `2×10⁻³` at the default to `2×10⁻⁵` at `1e-10` and `2×10⁻⁷` at
 `1e-12`, and asserts that it is below `1e-4` relative at `1e-10`. If you need a
 dimensionless bound honored to tight relative precision in per-unit, tighten
-`constr_viol_tol` rather than padding the bound.
+`constr_viol_tol` rather than padding the bound. The figures above are for a
+staged model from [`build_opf_model`](@ref), which keeps Ipopt's default;
+[`solve_opf`](@ref) sets `constr_viol_tol = 1e-8` in per unit (see
+[Zero-degree-of-freedom solves](@ref solver-square-termination)).
 
 ### A feasibility solve cannot tell you whether a bound works
 

@@ -60,6 +60,14 @@ residual measures infeasibility within the floored window, not the distance to
 the nearest power flow, and [`profile_solution`](@ref) raises
 `W.SOL.VOLTAGE_FLOOR_ACTIVE`.
 
+**Solver settings.** With Ipopt, the solve switches off Ipopt's early
+"acceptable" termination (`acceptable_iter = 0`, `acceptable_tol = 1e-8`) and,
+in per unit, sets `constr_viol_tol` to `1e-8` instead of Ipopt's absolute
+`1e-4`, as [`solve_opf`](@ref) does: otherwise a KCL row could be left
+violated by up to `1e-4` of its current base on top of the reported slack.
+`solver_options` override these settings; with an optimizer that does not take
+Ipopt's options they are skipped with a warning.
+
 For a converged solve, non-zero residuals localize and quantify where that local
 relaxed point pays to violate KCL. They do not certify that the original problem
 has no zero-residual solution elsewhere. The raw `"objective"` is the squared
@@ -110,7 +118,8 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                      droop_pruning=droop_pruning,
                      build_spec=build_spec,
                      problem=:feasibility_opf,
-                     configure! = _configure_feasibility!,
+                     configure! = m -> _configure_feasibility!(m;
+                         per_unit=_is_per_unit_solve(per_unit, scaling_policy)),
                      build! = ctx -> build_feasibility!(ctx, slack;
                                                         v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> extract_feasibility!(ctx, result, slack),
@@ -130,20 +139,27 @@ end
 # constraint violation is below `constr_viol_tol` (default 1e-4), and Ipopt.jl
 # reports that as LOCALLY_SOLVED too (#561). The slack variables keep this
 # problem from being square, but the reported slack norm, not the status, is
-# the evidence that Kirchhoff's current law holds. Both options are set
-# before the caller's `solver_options`, which therefore override them.
+# the evidence that Kirchhoff's current law holds. In per unit the absolute
+# `constr_viol_tol` is also tightened, as for `solve_opf` (see
+# `_PER_UNIT_CONSTR_VIOL_TOL`): a KCL row may otherwise be left violated by
+# up to 1e-4 of its current base on top of the reported slack. All options are
+# set before the caller's `solver_options`, which therefore override them.
 # Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
 # a wrapper forwarding raw options to Ipopt); skipped with a warning for any
 # other optimizer instead of erroring on an unsupported attribute.
-function _configure_feasibility!(model)
+function _configure_feasibility!(model; per_unit::Bool=false)
     if _ipopt_options_reach_solver(model)
         JuMP.set_optimizer_attribute(model, "acceptable_iter", 0)
         JuMP.set_optimizer_attribute(model, "acceptable_tol", 1e-8)
+        per_unit && JuMP.set_optimizer_attribute(
+            model, "constr_viol_tol", _PER_UNIT_CONSTR_VIOL_TOL)
     else
         @warn "solve_feasibility_opf: skipping the Ipopt-vocabulary " *
-              "acceptable-termination settings — solver is $(JuMP.solver_name(model)). " *
-              "Consider disabling its own early-acceptance heuristics via " *
-              "`solver_options` for accurate residuals."
+              "acceptable-termination" * (per_unit ? " and per-unit `constr_viol_tol`" : "") *
+              " settings — solver is $(JuMP.solver_name(model)). " *
+              "Consider disabling its own early-acceptance heuristics" *
+              (per_unit ? " and tightening its absolute feasibility tolerance" : "") *
+              " via `solver_options` for accurate residuals."
     end
 end
 
