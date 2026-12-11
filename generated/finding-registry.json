@@ -2976,7 +2976,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Network-wide active power balance error (Σpg − Σpd − Σp_loss) exceeds 1 % of total load — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
+      "meaning": "Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3117,6 +3117,136 @@
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
       "meaning": "Exact droop encoding: one or more hinge pairs have both sides within `biactive_tolerance` (1e-6 in the dimensionless knot scale, 0.24 mV at a 240 V knot) at the returned point: a monitored voltage sits on a curve knot. The multipliers are then not unique, so [`opf_physical_duals`](@ref) and [`opf_marginal_prices`](@ref) are refused (`inapplicable`). Evidence lists the pairs.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.KCL_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Kirchhoff's current law fails at one or more reported bus terminals. The lines, shunts, capacitors and transformers of the case are assembled into a nodal admittance matrix; at the reported voltages, the current it draws from a terminal differs from the reported device, switch and earth currents injected there by more than `kcl_abs + kcl_rtol ×` the numerical scale of the row (the sum of the admittance-voltage products and of the injected current magnitudes, a measure of cancellation rather than a physical current), capped by `current_residual_max_A` when that is positive. Switches are not merged: each side keeps its row. Perfectly grounded terminals keep a row, closed by the reported earth current; terminals bonded to them through a connection whose current is not reported (a regulator's shared neutral) share that row. Elastic slack currents of a feasibility OPF are not part of the physical balance; the balance with them added is reported as `relaxed_model`. One Finding lists the ten worst rows, each with its residual, scale and tolerance. Rows that cannot be assessed are counted in `equation_residuals` by reason; missing evidence makes the check indeterminate.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.BRANCH_CURRENT_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A reported line end current (`cr_fr`/`ci_fr`, `cr_to`/`ci_to`) differs from the current recomputed from the case's line impedance and shunt admittance at the reported end voltages by more than `branch_current_abs + branch_current_rtol ×` the sum of the magnitudes of the terms of that row. One Finding lists the ten worst line ends.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.DEVICE_POWER_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The reported active and reactive power of a load, generator, IBR or voltage-source coil (`pd`/`qd`, `pg`/`qg`, `ps`/`qs`) differs from `V · conj(I)` of the reported coil voltage and current by more than `load_residual_abs` plus `device_power_rtol` times the product of the voltage and current magnitudes. One Finding lists the ten worst coils.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.OPEN_SWITCH_CURRENT",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A current larger than `branch_current_abs` is reported through a switch the case declares open (`open_switch = true`). The nodal balance cannot see it, because both ends of the switch receive the same current with opposite signs.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.CONNECTION_VOLTAGE_RESIDUAL",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The voltages on the two sides of a closed switch, an autotransformer's reference bond, an open-delta bank's common phase or a line of exactly zero impedance differ by more than `connection_voltage_abs + connection_voltage_rtol ×` the larger magnitude. These connections carry no voltage drop in the model. One Finding lists the ten worst connections.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A reported current magnitude (`cm_fr`, `cm_to`, `cm`, `cgm`) of a line, switch, transformer, voltage source or earth connection differs from the magnitude of the rectangular current reported beside it by more than the larger of `bound_violation_rtol` times the current magnitude and `bound_violation_abs`. The limit checks then use the magnitude of the rectangular current, which the equation checks also read; a magnitude supplied without its rectangular parts is used as it is.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.GLOBAL_BOUND_REJECTED",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A supplied global lower bound is not used, because it fails or lacks a check the profiler can make against the result: the block names the result's case (`case_sha256`), its solver and candidate objectives equal the result's objective, and its gap equals its candidate objective minus its lower bound. The verdict lists each check's outcome under `reader_checks`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "A supplied global lower bound that passes the reader checks lies above the candidate's objective by more than `objective_abs + global_gap_rtol ×` its magnitude. If the bound is valid, no feasible point is as cheap as the candidate, so the candidate is not feasible for the stored model; the bound's rigor is as its producer reports it. The tier of optimality evidence is not raised.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.OBJECTIVE_MISMATCH",
+      "severity": "ERROR",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The reported `objective` differs from the generation cost recomputed from the reported coil powers and the case's `cost` vectors (`Σ cost_k · P_k / 1000`) by more than `objective_abs + objective_rtol ×` the larger of the objective and the sum of the magnitudes of its terms. Assessed only when `result[\"provenance\"][\"objective\"]` is `\"generation_cost\"`; a custom objective is not recomputed.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.CASE_MISMATCH",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The case fingerprint recorded in `result[\"provenance\"][\"case_sha256\"]` differs from the fingerprint of the case passed to `profile_solution` ([`BMOPFTools.case_sha256`](@ref)), or the result was solved for another snapshot. The checks still run against the supplied case; the status of the assessed checks is unchanged. A case built in memory and its `write_bmopf` export have different fingerprints, because the export writes terminal roles out.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SOL.MULTIPLIER_SIGN",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The solve's optimization profile counts one or more scalar inequality rows whose multiplier has the sign that contradicts the row (`n_dual_sign_violations`), above the weak-activity threshold. Such a point is not a Karush-Kuhn-Tucker point of the model with these multipliers. Supplied evidence, computed at solve time.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SOL.MULTIPLIER_COMPLEMENTARITY",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The sum over the scalar inequality rows with a multiplier of the absolute products of multiplier and slack, the slack taken on the side the multiplier's sign selects, exceeds `complementarity_rtol` (default 1e-4) of the objective's magnitude. The Finding reports the statistic, its normalization and the number of rows screened. It measures complementarity only: stationarity is not checked, so it does not bound the error of the duals, of marginal prices or of a global lower bound read from them. Supplied evidence, computed at solve time.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.SOL.GLOBAL_BOUND",
+      "severity": "INFO",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The result carries a usable global lower bound (`solve_opf(...; global_bound=true)`, see [Global lower bounds](@ref global-bounds)) that passes the profiler's reader checks (same case, same objective, consistent gap arithmetic): its value, the rigor its producer reports (`estimate` or `verified`; the profiler does not re-derive the bound), the gap to the candidate's objective, and whether that gap is within `global_gap_rtol`. Not a certificate of optimality, because the candidate is not proved feasible. The bound's own `GLOBAL` Findings are copied into the report.",
       "contract_id": null,
       "knowledge_ids": []
     },

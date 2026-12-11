@@ -2593,8 +2593,11 @@ function _build_and_solve(net::Dict{String,Any};
                           solution_hook!::Union{Function,Nothing}=nothing,
                           marginal_prices::Union{Bool,Symbol}=false,
                           duals::Bool=false,
+                          global_bound::Union{Bool,Symbol}=false,
                           v_floor_pu::Union{Float64,Nothing}=nothing)
 
+    global_bound in (false, true, :estimate, :verified) || throw(ArgumentError(
+        "global_bound must be false, true, :estimate or :verified, got $(repr(global_bound))"))
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy;
         v_floor_pu=v_floor_pu)
@@ -2640,7 +2643,61 @@ function _build_and_solve(net::Dict{String,Any};
     result["opt_profile"] = _optimization_profile(
         model; per_unit=bases !== nothing)
 
+    # Optional optimality evidence, in objective units (the same in SI and
+    # per-unit builds): a lower bound on the global optimum from this solve's
+    # multipliers. Supplied evidence for `profile_solution`, not a certificate.
+    solved_case = BMOPFTools.case_sha256(
+        BMOPFTools.is_timeseries(net) ? BMOPFTools.get_snapshot(net, t_index) : net)
+    if global_bound !== false
+        block = BMOPFTools.global_bound_to_dict(
+            BMOPFTools.bound_opf_global_optimum(ctx;
+                method=global_bound === true ? :estimate : global_bound))
+        # Names the case the bound was computed on, for the reader's check.
+        block["case_sha256"] = solved_case
+        result["global_bound"] = block
+    end
+
+    default_objective = problem === :opf && model_hook! === nothing &&
+        isempty(build_spec.coefficient_providers) &&
+        isempty(build_spec.family_builders) && isempty(build_spec.component_builders)
+    result["provenance"] = _result_provenance(model;
+        case_sha256=solved_case, t_index, problem,
+        per_unit=bases !== nothing, solver_options, droop_encoding,
+        objective=problem === :opf ? (default_objective ? "generation_cost" : "custom") :
+                  string(problem))
+
     bases !== nothing ? _from_per_unit(result, bases, ctx.net) : result
+end
+
+# What a result needs to be read apart from the session that produced it: the
+# layout version, the case it was solved on, the snapshot, the solver and the
+# options the caller set, and which objective the `objective` value belongs to
+# (`"generation_cost"` only when no hook or builder could have replaced the
+# default; `"custom"` otherwise).
+function _result_provenance(model; case_sha256, t_index, problem, per_unit,
+                            solver_options, droop_encoding, objective)
+    solver = try
+        JuMP.solver_name(model)
+    catch
+        nothing
+    end
+    options = Dict{String,Any}()
+    for (name, value) in solver_options
+        options[string(name)] = value isa Union{Real,AbstractString,Bool} ? value : string(value)
+    end
+    Dict{String,Any}(
+        "format" => BMOPFTools._RESULT_FORMAT,
+        "package" => Dict{String,Any}("name" => "BMOPFTools",
+                                      "version" => BMOPFTools._BMOPFTOOLS_VERSION),
+        "case_sha256" => case_sha256,
+        "case_hash_method" => BMOPFTools._CASE_FINGERPRINT_METHOD,
+        "t_index" => t_index,
+        "problem" => string(problem),
+        "objective" => objective,
+        "solver" => Dict{String,Any}("name" => solver, "options" => options),
+        "per_unit" => per_unit,
+        "droop_encoding" => string(droop_encoding),
+    )
 end
 
 # ── Shared build sub-steps ─────────────────────────────────────────────────

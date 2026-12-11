@@ -403,6 +403,121 @@
           "type": "number",
           "default": 0.2,
           "description": "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
+        },
+        "bound_violation_rtol": {
+          "type": "number",
+          "default": 0.002,
+          "description": "A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references."
+        },
+        "bound_violation_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the bound-violation slack, in the bound's own unit."
+        },
+        "power_bound_abs": {
+          "type": "number",
+          "default": 1.0,
+          "description": "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero."
+        },
+        "apparent_power_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Relative slack on the apparent-power circles of generators and IBRs."
+        },
+        "apparent_power_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the apparent-power slack."
+        },
+        "active_fraction": {
+          "type": "number",
+          "default": 0.01,
+          "description": "Reports a value within this fraction of a bound as active."
+        },
+        "power_balance_rtol": {
+          "type": "number",
+          "default": 0.01,
+          "description": "Reports a network power-balance error above this fraction of total load (reactive: of load or generation)."
+        },
+        "power_balance_abs": {
+          "type": "number",
+          "default": 1.0,
+          "description": "Absolute floor of the power-balance tolerance."
+        },
+        "load_residual_abs": {
+          "type": "number",
+          "default": 1.0,
+          "description": "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+        },
+        "pf_residual_rtol": {
+          "type": "number",
+          "default": 0.001,
+          "description": "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
+        },
+        "equation_residuals": {
+          "type": "boolean",
+          "default": true,
+          "description": "`false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution."
+        },
+        "kcl_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
+        },
+        "kcl_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the nodal current-balance tolerance."
+        },
+        "branch_current_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms)."
+        },
+        "branch_current_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the line end current tolerance."
+        },
+        "current_residual_max_A": {
+          "type": "number",
+          "default": 0.0,
+          "description": "When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone."
+        },
+        "connection_voltage_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude."
+        },
+        "connection_voltage_abs": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "Absolute floor of the ideal-connection voltage tolerance."
+        },
+        "device_power_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+        },
+        "objective_rtol": {
+          "type": "number",
+          "default": 1e-06,
+          "description": "The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms."
+        },
+        "objective_abs": {
+          "type": "number",
+          "default": 1e-09,
+          "description": "Absolute floor of the objective tolerance, in objective units."
+        },
+        "complementarity_rtol": {
+          "type": "number",
+          "default": 0.0001,
+          "description": "Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective."
+        },
+        "global_gap_rtol": {
+          "type": "number",
+          "default": 0.0001,
+          "description": "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
         }
       },
       "title": "Solution profile"

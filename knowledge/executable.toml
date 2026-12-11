@@ -176,6 +176,10 @@
 # or PSK claim. The reactive-priority semantics and the concavity statement on
 # docs/src/droop_window.md have no PSK identity yet (to be requested from the book);
 # no finding_knowledge link is added until they do.
+# The OPF solution exchange file (BMOPFTools.opf_solution/1) is an input format
+# for profile_solution and verify_solution; a minimal-primal file profiles with
+# derived-value checks reported as not assessed. No new Finding, contract or
+# PSK domain; the PSK-000013 witness lists the reader as a source path.
 schema_version = "0.7.0"
 
 [[contract]]
@@ -384,6 +388,8 @@ fixture_ids = ["claimed-feasible-invalid-solution-001"]
 source_paths = [
   "src/knowledge/contracts.jl",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "src/report/render_solution_markdown.jl",
   "test/scientific_review_tests.jl",
   "test/solution_candidate_tests.jl",
@@ -1003,6 +1009,11 @@ finding_codes = [
 ]
 fixture_ids = ["solved-network-feasibility-001"]
 source_paths = [
+  "src/io/solution_exchange.jl",
+  "src/io/strict_json.jl",
+  "schemas/opf-solution.schema.json",
+  "test/solution_exchange_tests.jl",
+  "docs/src/solution_file_reference.md",
   "examples/case_development.jl",
   "bench/ipopt_barrier.jl",
   "bench/ipopt_barrier.md",
@@ -1077,6 +1088,8 @@ source_paths = [
   "test/ybus_linearized_tests.jl",
   "test/data/pf_comparison/pf_exp_1ph.dss",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "test/line_solution_verification_tests.jl",
   "test/data/scientific_review/receiving-limit-result.json",
   "test/data/scientific_review/zero-rated-device-result.json",

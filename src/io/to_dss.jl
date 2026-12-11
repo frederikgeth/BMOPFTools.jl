@@ -87,7 +87,12 @@ function to_dss(net::Dict{String,Any};
     module_ = PowerIO.parse(IOBuffer(json); format="bmopf", name="network.bmopf.json")
     emission = PowerIO.emit(module_, "dss")
     dss_text = _restore_dss_export_fidelity(emission.text, src)
-    diagnostics = vcat(module_.diagnostics, emission.diagnostics)
+    # `write_bmopf` writes this package's draft dialect, which PowerIO 0.12 reads
+    # through its legacy-draft path and flags once with READ.BMOPF.SCHEMA_LEGACY.
+    # Every export carries it by construction and it names no fidelity loss, so
+    # it is not reported; the OpenDSS cross-checks verify the legacy read.
+    diagnostics = filter(d -> d.code != "READ.BMOPF.SCHEMA_LEGACY",
+                         vcat(module_.diagnostics, emission.diagnostics))
     warnings_list = _powerio_diagnostic_line.(diagnostics)
 
     if isempty(dss_text)

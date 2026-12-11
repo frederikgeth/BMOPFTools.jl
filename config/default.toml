@@ -195,6 +195,70 @@ loss_fraction_max = 0.20        # losses above this share of load (I.SOL.LOSS_FR
 # otherwise a relative error above init_rel_error_max (W.SOL.INIT_LARGE_ERROR).
 init_ratio_max = 10.0
 init_rel_error_max = 0.20
+#
+# Acceptance tolerances. They are engineering screens on a supplied result,
+# not solver tolerances. The values in force are echoed in
+# `report.results[:verdict]["tolerances"]`.
+# A value beyond a bound by less than this fraction of the bound is treated
+# as sitting on the bound, not as a violation (also used for redundant-field
+# consistency, source references and the study voltage floor)
+bound_violation_rtol = 2e-3
+# Absolute floor of that slack, in the bound's own unit
+bound_violation_abs = 1e-6
+# Absolute slack for active/reactive power bounds [W, var]; a relative slack
+# vanishes on a bound of zero
+power_bound_abs = 1.0
+# Apparent-power circles: relative slack and absolute floor [VA]
+apparent_power_rtol = 1e-6
+apparent_power_abs = 1e-6
+# A value within this fraction of a bound is reported as active
+active_fraction = 0.01
+# Network power balance: fraction of total load (reactive: of load or
+# generation), with an absolute floor [W, var]
+power_balance_rtol = 0.01
+power_balance_abs = 1.0
+# Load setpoint and load-model power residual [W, var]
+load_residual_abs = 1.0
+# Fixed-power-factor residual, relative to the device rating
+pf_residual_rtol = 1e-3
+# Recompute the circuit equations (nodal current balance, line end currents,
+# device power against voltage and current) from the case. Set to false for a
+# result that is not meant to be a circuit solution; the checks are then
+# reported as not assessed.
+equation_residuals = true
+# Nodal current balance (Kirchhoff's current law) at each reported terminal:
+# the residual is compared with kcl_abs plus kcl_rtol times the numerical
+# scale of the row, the sum of |Y_ij|·|V_j| and of the injected current
+# magnitudes. That scale measures cancellation in evaluating the sum, not a
+# physical current: on an unloaded 1 mΩ line at 1 kV it is 1 MA, and 1e-6 of
+# it accepts 2 A. Use current_residual_max_A for an engineering threshold.
+kcl_rtol = 1e-6
+kcl_abs = 1e-6
+# Reported line end currents against the currents recomputed from the
+# reported voltages, with the same kind of numerical scale
+branch_current_rtol = 1e-6
+branch_current_abs = 1e-6
+# When positive, an engineering cap on the tolerance of the nodal balance and
+# the line end currents [A]: a residual above it fails whatever the scale.
+# 0 leaves the numerical tolerance alone.
+current_residual_max_A = 0.0
+# Voltages on the two sides of a closed switch, an internal transformer bond
+# or a zero-impedance line: fraction of the larger magnitude, and an absolute
+# floor [V]
+connection_voltage_rtol = 1e-6
+connection_voltage_abs = 1e-6
+# Reported device power against V · conj(I) of the reported coil voltage and
+# current: fraction of |V| · |I|, with the absolute floor load_residual_abs
+device_power_rtol = 1e-6
+# Objective recomputed from the result against the reported objective
+objective_rtol = 1e-6
+objective_abs = 1e-9
+# The sum of |multiplier x slack| over the inequality rows, as a fraction of
+# the objective, above which the multipliers are reported as loosely converged
+complementarity_rtol = 1e-4
+# A supplied global lower bound within this fraction of the objective (or
+# within objective_abs of it) is reported as closing the gap
+global_gap_rtol = 1e-4
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

@@ -25,6 +25,7 @@ function render_solution_markdown(report::SolutionReport, io::IO; verbose::Bool=
     println(io)
     println(io, "---\n")
 
+    _sol_md_verdict(report, io)
     _sol_md_summary(report, io)
     _sol_md_voltage_zones(report, io; verbose)
     _sol_md_voltage(report, io)
@@ -34,6 +35,63 @@ function render_solution_markdown(report::SolutionReport, io::IO; verbose::Bool=
     _sol_md_residuals(report, io)
     _sol_md_optimization(report, io)
     _sol_md_findings(report, io; verbose)
+end
+
+# ── Verdict ───────────────────────────────────────────────────────────────────
+
+# The first section: what was established, by which evidence, at which
+# tolerances, and what was not assessed.
+function _sol_md_verdict(r::SolutionReport, io::IO)
+    v = get(r.results, :verdict, nothing)
+    v isa Dict || return
+    sig(x) = x isa Real ? string(round(x; sigdigits=3)) : "n/a"
+    println(io, "## Verdict\n")
+    println(io, "**", replace(v["status"], "_" => " "), ".** ", v["summary"], "\n")
+    for line in v["headline"]
+        println(io, "- ", line)
+    end
+    isempty(v["headline"]) || println(io)
+    claim = v["solver_claim"]
+    println(io, "Solver's claim: `", claim["termination_status"], "`, primal status `",
+            something(claim["primal_status"], "not reported"), "`.\n")
+    # One row per check; the worst row's residual and tolerance belong to the
+    # same location, so the comparison can be reproduced.
+    println(io, "| Check | Outcome | Rows assessed | Worst location | Residual | Tolerance |")
+    println(io, "|-------|---------|---------------|----------------|---------:|----------:|")
+    for c in v["checks"]
+        outcome = c["applicability"] == "applicable" ? c["outcome"] : c["applicability"]
+        rows = c["rows_expected"] isa Integer ? "$(c["rows_assessed"]) of $(c["rows_expected"])" : ""
+        w = c["worst"]
+        println(io, "| ", replace(c["id"], "_" => " "), " | ", replace(outcome, "_" => " "),
+                isempty(c["finding_codes"]) ? "" : " (" * join(("`$x`" for x in c["finding_codes"]), ", ") * ")",
+                " | ", rows, " | ", w === nothing ? "" : w["location"],
+                " | ", w === nothing ? "" : sig(w["residual"]) * " " * w["unit"],
+                " | ", w === nothing ? "" : sig(w["tolerance"]) * " " * w["unit"], " |")
+    end
+    println(io)
+    reasons = [(c["id"], c["reason"]) for c in v["checks"] if c["reason"] !== nothing]
+    if !isempty(reasons)
+        for (id, reason) in reasons
+            println(io, "- *", replace(id, "_" => " "), "*: ", reason)
+        end
+        println(io)
+    end
+    opt = v["optimality"]; gb = opt["global_bound"]
+    println(io, "Optimality evidence: ", replace(opt["tier"], "_" => " "),
+            gb === nothing ? "." :
+            "; global bound $(gb["outcome"]), lower bound $(sig(gb["lower_bound"])) " *
+            "(rigor reported by its producer: $(gb["producer_rigor"])), gap $(sig(gb["candidate_gap"])).")
+    b = v["case_binding"]
+    println(io, "Case binding: ", b["status"],
+            haskey(b, "reason") ? " ($(b["reason"]))." : ".", "\n")
+    cov = v["coverage"]
+    for (key, label) in (("partial", "Partly assessed"), ("unassessed", "Not assessed"),
+                         ("disabled", "Disabled"), ("not_applicable", "Not applicable"))
+        isempty(cov[key]) || println(io, "**", label, ":** ", join(cov[key], ", "), "  ")
+    end
+    println(io)
+    println(io, "No entry here is a certificate: each check holds at the tolerances of ",
+            "`results[:verdict][\"tolerances\"]`, and the candidate is not proved feasible.\n")
 end
 
 # ── 1. Solution summary ───────────────────────────────────────────────────────
@@ -48,8 +106,6 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     println(io, "| Field | Value |")
     println(io, "|-------|-------|")
     println(io, "| Status | `$status` |")
-    println(io, "| Assessed checks | ", get(d, "verification_status", "indeterminate"), " |")
-    println(io, "| Unassessed dimensions | ", join(get(d, "unassessed_dimensions", String[]), ", "), " |")
 
     p_gen  = get(d, "p_gen",  NaN)
     p_load = get(d, "p_load", NaN)
@@ -65,7 +121,7 @@ function _sol_md_summary(r::SolutionReport, io::IO)
     isfinite(q_loss) && println(io, "| Total network losses (Q) | $(_fmt_mw(q_loss)) var |")
     isfinite(lf)     && println(io, "| Loss fraction | $(_fmt_pct(lf * 100)) |")
     if get(d, "power_balance_assessed", true) === false
-        println(io, "| Active power balance error | not assessed (DC evidence missing) |")
+        println(io, "| Active power balance error | not assessed (evidence missing) |")
     elseif isfinite(bal)
         println(io, "| Active power balance error | $(_fmt_mw(bal)) |")
     end

@@ -279,14 +279,28 @@ end
             module_=PowerIO.parse(path)
             audit=BMOPFTools._powerio_audit_input(module_)
             emission=PowerIO.emit(module_,"bmopf-json")
-            @test emission.fidelity == "exact_same_format"
+            # PowerIO 0.12 reads this draft document through its legacy path
+            # and rewrites it in the 0.2.0 schema rather than echoing bytes.
+            @test emission.fidelity == "canonical"
             diagnostics=vcat(module_.diagnostics,emission.diagnostics)
             codes=[d.code for d in diagnostics]
+            @test "READ.BMOPF.SCHEMA_LEGACY" in codes
             @test ("READ.BMOPF.VALUE_DEFAULTED" in codes) == !rated
             preserved=JSON3.read(emission.text,Dict{String,Any})
-            px=_interop_tx(preserved,"delta_wye")
-            @test px["r_series"]==.1 && px["x_series"]==.08
-            @test !haskey(px,"r_series_to")
+            # The 0.12 writer drops a transformer without a positive rating,
+            # which the 0.2.0 schema requires, instead of echoing the source.
+            @test ("EMIT.BMOPF.RECORD_DROPPED" in codes) == !rated
+            @test haskey(get(preserved["transformer"],"delta_wye",Dict()),"tx") == rated
+            if rated
+                px=_interop_tx(preserved,"delta_wye")
+                @test px["r_series"]==.1 && px["x_series"]==.08
+                @test px["tap_ratio"]==raw["transformer"]["delta_wye"]["tx"]["tap"]
+                @test !haskey(px,"r_series_to")
+                BMOPFTools._powerio_bmopf_to_draft!(preserved)
+                normalized=_interop_parse(preserved)
+                @test _interop_tx(normalized,"delta_wye")["r_series_to"]==.1
+                @test _interop_tx(normalized,"delta_wye")["x_series_to"]==.08
+            end
             typed=only(audit.data.transformers)
             if rated
                 # Wye-side Zbase=200²/10000=4 Ω; total r%=2.5, x%=2.
@@ -296,9 +310,6 @@ end
                 @test all(iszero(w.r_pct) for w in typed.windings)
                 @test all(iszero,typed.xsc_pct)
             end
-            normalized=_interop_parse(preserved)
-            @test _interop_tx(normalized,"delta_wye")["r_series_to"]==.1
-            @test _interop_tx(normalized,"delta_wye")["x_series_to"]==.08
             @info "PowerIO transformer witness" rated codes input_sha256=bytes2hex(SHA.sha256(read(path))) binding=BMOPFTools.powerio_version() binary_version=PowerIO.library_version() binary_sha256=bytes2hex(SHA.sha256(read(module_.handle.lib)))
         end
     end

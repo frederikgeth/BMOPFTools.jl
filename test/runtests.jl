@@ -3500,7 +3500,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     # (PowerIO.jl). PowerIO is a hard dependency, so this always runs.
     # --------------------------------------------------------------------------
     @testset "OpenDSS generator conversion via PowerIO" begin
-        @test startswith(BMOPFTools.powerio_version(), "PowerIO.jl 0.11.")
+        @test startswith(BMOPFTools.powerio_version(), "PowerIO.jl 0.12.")
         net = from_dss(joinpath(@__DIR__, "data", "issue190_generator.dss"))
 
         @test haskey(net, "generator")
@@ -3910,6 +3910,8 @@ include("mcp_execution_tests.jl")
     # Solution profiling — no solver required
     # -----------------------------------------------------------------------
     include("solution_profiling_tests.jl")
+    include("solution_residual_tests.jl")
+    include("solution_exchange_tests.jl")
     include("transformer_loading_tests.jl")
     include("transformer_headroom_tests.jl")
     include("line_solution_verification_tests.jl")
@@ -4015,6 +4017,7 @@ include("mcp_execution_tests.jl")
             include("network_limit_tests.jl")
             include("limit_boundary_tests.jl")
             include("two_bus_feasibility_tests.jl")
+            include("solution_evidence_opf_tests.jl")
             include("global_optimality_tests.jl")
             include("global_bound_snapshot_tests.jl")
             include("global_bound_tests.jl")
