@@ -67,7 +67,9 @@ scientific links. External PowerIO diagnostic namespaces remain PowerIO-owned.
 Other contracts remain available through
 their Julia APIs until each mapping has an explicit reviewed transport shape.
 
-`bin/bmopf-mcp` is the thin execution adapter over this settled surface. Its six
+`BMOPFTools.MCPServer` (launched by `bin/bmopf-mcp`, the `bmopf-mcp` Pkg app,
+or `julia -m BMOPFTools.MCPServer`) is the thin execution adapter over this
+settled surface. Its six
 read-only tools map one-to-one to the parse, analysis, supplied-result
 verification, Finding lookup, and two reviewed contract operations. Successful
 and failed tool calls preserve the existing execution-response schema; MCP does

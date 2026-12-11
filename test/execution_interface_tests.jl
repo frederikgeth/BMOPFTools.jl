@@ -78,7 +78,7 @@ using SHA
     @test analysis["request"]["contract_id"] === nothing
     @test analysis["request"]["parameters"] ==
         Dict("t_index" => 1, "spatial_enabled" => true, "terminal_usage_ledger" => false,
-             "max_list_items" => 100)
+             "result_sections" => nothing, "max_list_items" => 100)
     @test analysis["result"]["summary"]["errors"] == 0
     @test Set(finding["code"] for finding in analysis["result"]["findings"]) >= Set([
         "W.CONN.DANGLING",
@@ -99,6 +99,29 @@ using SHA
     @test JSONSchema.validate(schema, JSON3.read(JSON3.write(suppressed))) === nothing
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled="false")
     @test_throws TypeError execute_analysis(spatial_net; spatial_enabled=0)
+
+    # result_sections trims result.results only; summary and Findings are unchanged.
+    trimmed = execute_analysis(spatial_net; result_sections=["connectivity"])
+    @test collect(keys(trimmed["result"]["results"])) == ["connectivity"]
+    @test trimmed["request"]["parameters"]["result_sections"] == ["connectivity"]
+    @test trimmed["result"]["summary"] == default_spatial["result"]["summary"]
+    @test [f["code"] for f in trimmed["result"]["findings"]] ==
+          [f["code"] for f in default_spatial["result"]["findings"]]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(trimmed))) === nothing
+    findings_only = execute_analysis(spatial_net; result_sections=String[])
+    @test isempty(findings_only["result"]["results"])
+    @test findings_only["request"]["parameters"]["result_sections"] == String[]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(findings_only))) === nothing
+    unknown_section = try
+        execute_analysis(spatial_net; result_sections=["connectivity", "no_such_section"])
+        nothing
+    catch exception
+        exception
+    end
+    @test unknown_section isa ArgumentError
+    @test occursin("no_such_section", unknown_section.msg)
+    @test occursin("available sections:", unknown_section.msg)
+    @test occursin("connectivity", unknown_section.msg)
 
     # The terminal-usage ledger is counts plus witnesses unless requested.
     default_usage = analysis["result"]["results"]["domain_rules"]["terminal_conventions"]
@@ -141,6 +164,36 @@ using SHA
     @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=-1)
     @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=true)
     @test_throws TypeError execute_analysis(spatial_net; max_list_items=1.5)
+
+    # Section selection runs before bounding: the bound applies only to what
+    # was selected, and the ledger points into the selected sections.
+    selected_bounded = execute_analysis(spatial_net; result_sections=["connectivity"], max_list_items=2)
+    @test collect(keys(selected_bounded["result"]["results"])) == ["connectivity"]
+    @test all(entry -> startswith(entry["path"], "/results/connectivity") ||
+                       startswith(entry["path"], "/findings/"),
+              selected_bounded["result"]["truncations"])
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(selected_bounded))) === nothing
+
+    # A configuration file overrides keys of the packaged defaults; the
+    # override is recorded in the config section, and a bad key is refused.
+    config_dir = mktempdir()
+    config_file = joinpath(config_dir, "override.toml")
+    write(config_file, "[domain_rules]\npf_min = 0.5\n")
+    configured = execute_analysis(spatial_net; config_path=config_file, result_sections=["config"],
+        max_list_items=0)
+    @test configured["result"]["results"]["config"] != default_spatial["result"]["results"]["config"]
+    @test configured["request"]["parameters"]["max_list_items"] == 0
+    # The keyword arguments win over the file: spatial_enabled keeps its value.
+    spatial_off = joinpath(config_dir, "spatial_off.toml")
+    write(spatial_off, "[spatial]\nenabled = false\n")
+    spatial_record = execute_analysis(spatial_net; config_path=spatial_off,
+        result_sections=["connectivity"])["result"]["results"]["connectivity"]["spatial"]
+    @test get(spatial_record, "reason", nothing) != "disabled"
+    @test get(spatial_record, "analysis_performed", true) !== false
+    bad_config = joinpath(config_dir, "bad.toml")
+    write(bad_config, "[spatial]\nno_such_key = 1\n")
+    @test_throws ArgumentError execute_analysis(spatial_net; config_path=bad_config)
+    @test_throws ArgumentError execute_analysis(spatial_net; config_path=joinpath(config_dir, "missing.toml"))
 
     solution_fixture = joinpath(root, "test", "fixtures", "negative",
                                 "claimed-feasible-invalid-solution")
@@ -341,6 +394,26 @@ using SHA
         @test_throws ArgumentError cli_module._cli_parse_analysis(vcat(["analyze-case", "--input", analysis_path], bad))
     end
 
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path]).result_sections === nothing
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "full"]).result_sections === nothing
+    @test cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "summary"]).result_sections == String[]
+    @test cli_module._cli_parse_analysis(["analyze-case", "--input", spatial_path,
+        "--section", "connectivity", "--section", "assessment"]).result_sections ==
+          ["connectivity", "assessment"]
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "brief"])
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", spatial_path, "--detail", "full", "--section", "connectivity"])
+    sectioned_out = IOBuffer(); sectioned_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", spatial_path, "--section", "connectivity"];
+        out=sectioned_out, err=sectioned_err) == 0
+    sectioned_cli = JSON3.read(String(take!(sectioned_out)))
+    @test collect(String.(keys(sectioned_cli.result.results))) == ["connectivity"]
+    @test JSONSchema.validate(schema, sectioned_cli) === nothing
+
     parse_cli_out = IOBuffer()
     parse_cli_err = IOBuffer()
     parse_cli_code = cli_module.main([
@@ -373,6 +446,32 @@ using SHA
     @test Set(["E.SOL.VOLT_VIOLATION", "E.SOL.REFERENCE_VIOLATION"]) ⊆
           Set(String(f.code) for f in verification_cli_response.result.findings)
     @test JSONSchema.validate(schema, verification_cli_response) === nothing
+    # The CLI returns every section by default.
+    @test length(verification_cli_response.result.results) > 1
+
+    # --detail summary keeps only the verdict; --section adds sections back;
+    # --config is hashed as role config and reaches the solution tolerances.
+    cli_config_dir = mktempdir()
+    cli_config = joinpath(cli_config_dir, "loose.toml")
+    write(cli_config, "[solution]\nbound_violation_rtol = 0.5\n")
+    compact_out = IOBuffer()
+    @test cli_module.main(["verify-solution", "--case", solution_case_path,
+        "--result", solution_result_path, "--section", "solution", "--config", cli_config];
+        out=compact_out, err=IOBuffer()) == 0
+    compact = JSON3.read(String(take!(compact_out)))
+    @test Set(String.(keys(compact.result.results))) == Set(["verdict", "solution"])
+    @test compact.inputs[end].role == "config"
+    @test compact.inputs[end].sha256 == bytes2hex(sha256(read(cli_config)))
+    @test !("E.SOL.VOLT_VIOLATION" in Set(String(f.code) for f in compact.result.findings))
+    @test JSONSchema.validate(schema, compact) === nothing
+    for bad in (["--detail", "full", "--section", "solution"], ["--section", "solution", "--section", "solution"],
+                ["--detail", "brief"], ["--config", cli_config, "--config", cli_config])
+        @test cli_module.main(["verify-solution", "--case", solution_case_path,
+            "--result", solution_result_path, bad...]; out=IOBuffer(), err=IOBuffer()) == 2
+    end
+    @test cli_module.main(["verify-solution", "--case", solution_case_path,
+        "--result", solution_result_path, "--config", joinpath(cli_config_dir, "missing.toml")];
+        out=IOBuffer(), err=IOBuffer()) == 1
 
     explanation_cli_out = IOBuffer()
     explanation_cli_err = IOBuffer()
@@ -528,4 +627,71 @@ using SHA
     @test parse_recipe_response.status == "completed"
     @test parse_recipe_response.result.component_counts.load == 1
     @test JSONSchema.validate(schema, parse_recipe_response) === nothing
+    @testset "OpenDSS case input" begin
+        references = BMOPFTools._dss_file_references("""
+            Redirect "a b.dss" ! trailing comment
+            New Loadshape.x npts=2 mult=(file=shape.csv)
+            compile (sub/x.dss)
+            /* redirect hidden.dss */
+            Buscoords [coords.csv]
+            New Line.l bus1=a // redirect commented.dss
+            redirect file=named.dss
+            """)
+        @test references == [("a b.dss", true), ("shape.csv", false),
+                             ("sub/x.dss", true), ("coords.csv", false), ("named.dss", true)]
+
+        mktempdir() do dir
+            mkpath(joinpath(dir, "sub"))
+            write(joinpath(dir, "Master.dss"), "Redirect sub/lines.dss\nRedirect missing.dss\n")
+            write(joinpath(dir, "sub", "lines.dss"),
+                  "New Loadshape.s npts=1 mult=(file=shape.csv)\nRedirect ../Master.dss\n")
+            write(joinpath(dir, "sub", "shape.csv"), "1.0\n")
+            # Nested references resolve against the referring file; missing
+            # files and cycles back to the master are skipped.
+            @test BMOPFTools._dss_referenced_files(joinpath(dir, "Master.dss")) ==
+                  realpath.([joinpath(dir, "sub", "lines.dss"), joinpath(dir, "sub", "shape.csv")])
+        end
+
+        # The scan does not follow `cd` or `set datapath`, and neither does the
+        # reader: each include resolves against the file that names it. This
+        # agreement is what keeps the MCP allowlist check complete, so a reader
+        # that started following either command must fail this test.
+        mktempdir() do dir
+            deck = mkpath(joinpath(dir, "deck")); elsewhere = mkpath(joinpath(dir, "elsewhere"))
+            source = read(joinpath(@__DIR__, "data", "SWER", "Master.dss"), String)
+            for file in ("Linecodes.dss", "Lines.dss", "Transformers.dss", "Groundings.dss")
+                cp(joinpath(@__DIR__, "data", "SWER", file), joinpath(deck, file))
+            end
+            cp(joinpath(@__DIR__, "data", "SWER", "Loads.dss"), joinpath(elsewhere, "Loads.dss"))
+            for (name, command) in (("Cd", "cd $elsewhere"), ("Datapath", "set datapath=$elsewhere"))
+                master = joinpath(deck, "Master$name.dss")
+                write(master, replace(source, r"(?mi)^redirect loads\.dss" =>
+                    s -> command * "\n" * s))
+                @test !any(startswith(realpath(elsewhere)),
+                           BMOPFTools._dss_referenced_files(master))
+                net = @test_logs (:warn,) match_mode=:any from_dss(master)
+                @test isempty(get(net, "load", Dict()))
+                warnings = string.(net["_meta"]["powerio_warnings"])
+                @test any(w -> occursin("READ.DSS.INCLUDE_LOAD_FAILED", w) &&
+                               occursin(joinpath(deck, "Loads.dss"), w), warnings)
+            end
+        end
+
+        swer = joinpath(@__DIR__, "data", "SWER", "Master.dss")
+        @test BMOPFTools._execution_case_format(swer) === :dss
+        @test BMOPFTools._execution_case_format(analysis_path) === :bmopf
+        @test isempty(BMOPFTools._execution_case_references(analysis_path))
+        @test basename.(BMOPFTools._execution_case_references(swer)) ==
+              ["Linecodes.dss", "Lines.dss", "Transformers.dss", "Groundings.dss", "Loads.dss"]
+        @test BMOPFTools._execution_load_case(swer)["name"] == "Master"
+
+        dss_out = IOBuffer(); dss_err = IOBuffer()
+        @test cli_module.main(["analyze-case", "--input", swer, "--detail", "summary"];
+            out=dss_out, err=dss_err) == 0
+        dss_cli = JSON3.read(String(take!(dss_out)))
+        @test dss_cli.status == "completed"
+        @test [input.role for input in dss_cli.inputs] == ["case"; fill("case_include", 5)]
+        @test any(f -> startswith(f.code, "EMIT."), dss_cli.result.findings)
+        @test JSONSchema.validate(schema, dss_cli) === nothing
+    end
 end

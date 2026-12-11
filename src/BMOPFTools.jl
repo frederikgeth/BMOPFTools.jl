@@ -1018,6 +1018,7 @@ include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
 include("execution/interface.jl")
+include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
 
@@ -4431,5 +4432,8 @@ VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
         load_law_terms, load_voltage, load_node_indices, stamp_load_admittance!,
         render_terminal, render_markdown, render_json, render_solution_markdown
     """))
+
+include("mcp/server.jl")
+include("precompile.jl")
 
 end # module BMOPFTools

@@ -45,6 +45,30 @@ the [response contract](#Response-contract)).
 All commands on this page run from the repository root, and every input path
 they name is in the repository.
 
+## OpenDSS input
+
+Every case argument (`--input`, `--case`, `--source`, `--target`, and the MCP
+`path`, `case_path`, `source_path` and `target_path`) accepts either a BMOPF
+JSON file or an OpenDSS deck. A file ending in `.dss` is read with
+[`from_dss`](@ref); anything else with [`parse_bmopf`](@ref). Both give the same
+network, so every operation runs unchanged, and `analyze-case` reports the
+conversion diagnostics (`EMIT.*`, `READ.*`) alongside the other Findings:
+
+```sh
+bin/bmopf analyze-case --input test/data/SWER/Master.dss --detail summary --pretty
+```
+
+Files the deck refers to (`redirect` and `compile` scripts, coordinate files,
+and `file=` data such as load shapes) are hashed into the response `inputs`
+with role `case_include` (`source_include`, `target_include`). The scan that
+finds them is lexical. It does not follow `cd` or `set datapath`, and neither
+does PowerIO's reader, which resolves each include against the file that names
+it; a test keeps the two in agreement. PowerIO itself refuses an include that leaves the deck's directory
+(`READ.DSS.INCLUDE_REFUSED`). A failed conversion is an `error` response with
+code `dss_conversion_error` whose message carries PowerIO's code and failure
+diagnostics. Solver results (`--result`, `result_path`) remain JSON: a result
+written by `write_result` or an OPF solution exchange file.
+
 ## Parse and inventory one case
 
 The parse-only route decodes a BMOPF JSON document, applies the same supported
@@ -120,6 +144,40 @@ defaults to `false` and is recorded in the request parameters. The ledger is
 also subject to `max_list_items`, so request `max_list_items=0` as well to get
 every row. The analysis recipe checks both modes.
 
+### Limiting the result sections
+
+The per-section analysis data under `result.results` (connectivity, voltage
+levels, domain rules and so on) is usually much larger than the Findings: tens
+of kilobytes for a toy case, far more for a real feeder. To return only the
+sections you need, use `execute_analysis(net; result_sections=["connectivity"])`,
+CLI `analyze-case --section connectivity` (repeatable), or the MCP
+`result_sections` argument. An empty selection (Julia `String[]`, CLI
+`--detail summary`) returns no sections. The severity summary and the complete
+`findings` array are always returned, and the analysis itself is unchanged.
+An unknown section name is an error that lists the available names. The
+selection is recorded in request parameters as `result_sections`, where `null`
+means all sections.
+
+The Julia API and CLI return every section by default. The MCP tools default
+to `"detail": "summary"` (no sections) because their output enters a model's
+context; pass `"detail": "full"` for every section. Section selection is
+applied first, and `max_list_items` then bounds what remains. Solution
+verification accepts the same options and always returns `results.verdict`.
+
+### Overriding the configuration
+
+`execute_analysis(net; config_path="override.toml")`, CLI `--config
+override.toml`, or the MCP argument `config_path` deep-merges a TOML file over
+the packaged `config/default.toml` with [`load_config`](@ref). The file needs
+only the keys it changes; an unknown key or a value of the wrong kind is an
+error. Solution verification accepts the same option, which is how a caller
+changes the `[solution]` acceptance tolerances. `spatial_enabled` and
+`terminal_usage_ledger` take precedence over the same keys in the file. An
+analysis records the settings that differ from the defaults in
+`results.config`; a verification echoes the tolerances in force in
+`results.verdict.tolerances`. The CLI and MCP adapters hash the file into
+`inputs` with role `config`.
+
 ## Verify one solution
 
 The solution route reads a BMOPF case and a compatible result JSON, then runs
@@ -145,7 +203,8 @@ coverage and the tolerances in force
 ([Verification report fields](@ref results-verification)). The response is
 bounded like an analysis response (`max_list_items`, default 100, CLI
 `--max-list-items`); the Finding list and `results.verdict` are never
-shortened. Solver termination, operation status and
+shortened. `result_sections` (CLI `--section`, `--detail summary`) and
+`config_path` (CLI `--config`) work as for analysis. Solver termination, operation status and
 Finding severity stay separate. In this example, `result_meta.termination_status`
 is `LOCALLY_SOLVED` and the operation status is `completed`, while the
 Findings include the ERROR `E.SOL.VOLT_VIOLATION`.
@@ -298,7 +357,8 @@ An `error` response has `error.code` and `error.message`, and its
 | `error.code` | Raised by | CLI exit code | Cause |
 |---|---|---|---|
 | `invalid_request` | CLI | 2 | Unknown operation or option, or a missing or malformed argument |
-| `input_error` | CLI | 1 | An input file does not exist |
+| `input_error` | CLI | 1 | An input file (case, result or `--config` file) does not exist |
+| `dss_conversion_error` | CLI, MCP | 1 | An OpenDSS deck could not be converted; the message carries PowerIO's code and diagnostics |
 | `execution_error` | CLI | 1 | The file could not be parsed, or the operation threw |
 | `unknown_finding_code` | CLI, MCP | 1 | The code is not in the BMOPFTools registry |
 | `mcp_tool_error` | MCP | not applicable | Any other failure inside an MCP tool call, including a path outside the allowed roots |
@@ -339,60 +399,186 @@ can repeat.
 
 `bin/bmopf-mcp` exposes the same operations to local MCP clients. It is a
 transport adapter, not another execution layer. Every successful tool call
-returns the `0.6.0` execution envelope as `structuredContent`, with the same
+returns the `0.7.0` execution envelope as `structuredContent`, with the same
 JSON as text in `content`. A failed tool call returns a schema-valid execution
 error with MCP `isError = true`. An unknown tool name or malformed request gets
 a JSON-RPC error instead. The server accepts MCP protocol versions
 `2025-11-25` and `2025-06-18`.
 
-The server also exposes `bmopf://execution/manifest` and
-`bmopf://execution/response-schema` as read-only resources.
+Every tool advertises the execution-response schema as its `outputSchema`.
+The server also exposes six read-only resources:
+
+| Resource | Content |
+|---|---|
+| `bmopf://execution/manifest` | The executable-knowledge manifest |
+| `bmopf://execution/response-schema` | The execution-response JSON Schema |
+| `bmopf://examples` | Bundled BMOPF and OpenDSS cases with ready-to-use arguments for every tool |
+| `bmopf://schemas/opf-solution` | The OPF solution exchange schema (`schemas/opf-solution.schema.json`) |
+| `bmopf://schemas/config` | The configuration schema (`schemas/config.schema.json`) |
+| `bmopf://config/default` | The packaged `config/default.toml`, as TOML |
+
+The examples let a new user try each tool without knowing any paths. Case tools accept OpenDSS decks as described in
+[OpenDSS input](#OpenDSS-input); a deck whose files resolve (through symlinks)
+outside the allowed roots is refused before it is read. Every tool is
+annotated `readOnlyHint: true`, `destructiveHint: false` and
+`openWorldHint: false`, carries a human-readable title, and documents each
+argument in its input schema.
 
 | Tool | Required arguments | Optional arguments |
 |---|---|---|
 | `bmopf_parse` | `path` | |
-| `bmopf_analyze` | `path` | `time_index`, `spatial_enabled`, `terminal_usage_ledger`, `max_list_items` |
-| `bmopf_verify_solution` | `case_path`, `result_path` | `time_index`, `max_list_items` |
+| `bmopf_analyze` | `path` | `time_index`, `spatial_enabled`, `terminal_usage_ledger`, `detail`, `result_sections`, `max_list_items`, `config_path` |
+| `bmopf_verify_solution` | `case_path`, `result_path` | `time_index`, `detail`, `result_sections`, `max_list_items`, `config_path` |
 | `bmopf_explain_finding` | `code` | |
 | `bmopf_check_parallel_member_limits` | `source_path`, `target_path`, `member_ids`, `aggregate_id` | `atol`, `rtol` |
 | `bmopf_check_neutral_ground_reference` | `source_path`, `target_path`, `bus_mapping` (object, source bus to target bus) | `atol`, `rtol` |
 
-The server rejects unknown arguments. Pass absolute paths: a relative path is
-resolved against the working directory the client started the server in, not
-against the repository. The `inputs` records hold the resolved absolute path.
+The server rejects unknown arguments. The `inputs` records hold the resolved
+absolute path of every file read, including an OpenDSS deck's referenced files
+(`case_include`) and a configuration file (`config`).
 
-Run the newline-delimited MCP stdio server from any directory with:
+`bmopf_analyze` and `bmopf_verify_solution` return the compact form by
+default: the severity summary and every Finding, without the per-section data
+(see [Limiting the result sections](#Limiting-the-result-sections)). Request
+specific sections with `result_sections`, or all of them with
+`"detail": "full"`; `bmopf_verify_solution` always returns
+`result.results.verdict`. `max_list_items` (default 100) then caps every list
+in what is returned and records each cut in `result.truncations`, as for the
+CLI. `config_path` names a TOML file that overrides keys of
+`config/default.toml`, for example the `[solution]` acceptance tolerances; it
+is allowlisted like a case file. `result_path` may be an OPF solution exchange
+file (`BMOPFTools.opf_solution/1`) or a result written by
+[`write_result`](@ref).
 
-```sh
-/absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp
+The server never runs a power-flow or OPF solver, and its instructions and
+tool descriptions tell the assistant so. `bmopf_verify_solution` therefore
+needs a result file produced elsewhere, for example by [`solve_opf`](@ref) and
+[`write_result`](@ref).
+
+### Start the server
+
+The server is the `BMOPFTools.MCPServer` module, precompiled with the package.
+Three launchers start the same newline-delimited stdio loop:
+
+| Route | Command | Requires |
+|---|---|---|
+| Repository checkout | `/absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp` | an instantiated checkout |
+| Installed Pkg app | `bmopf-mcp` (in `~/.julia/bin`) | Julia 1.12+ |
+| Any environment with BMOPFTools | `julia --project=ENV -m BMOPFTools.MCPServer` | Julia 1.12+ |
+
+To install the app without a checkout, run in the Julia package REPL:
+
+```julia-repl
+pkg> app add https://github.com/frederikgeth/BMOPFTools.jl
 ```
 
-Input paths are read-only and restricted to the repository checkout by
-default. To allow case and result files elsewhere, set
-`BMOPFTOOLS_MCP_ALLOWED_ROOTS` to a list of directories separated by the OS
-path separator (`:` on macOS and Linux, `;` on Windows). Setting it replaces
-the default, so include the checkout if you still need its files. Existing
-files are resolved through symlinks before containment is checked.
+and add `~/.julia/bin` to your `PATH`. The app pins the Julia executable it
+was installed with, so it does not depend on the client's `PATH`. For
+`bin/bmopf-mcp`, set the `JULIA` environment variable to an absolute `julia`
+path if the client cannot find `julia`; desktop apps often do not inherit the
+login shell's `PATH`.
 
-Register it in any MCP client as a stdio server with that command and, if
-needed, the `BMOPFTOOLS_MCP_ALLOWED_ROOTS` environment variable. For example,
-with Claude Code or Codex:
+### Allowed files
+
+Input paths are read-only and restricted to the package directory by default:
+the checkout for `bin/bmopf-mcp`, or the installed package (which contains the
+recipe inputs) for the app. To allow case, result and configuration files
+elsewhere, set `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to a list of directories
+separated by the OS path separator (`:` on macOS and Linux, `;` on Windows).
+Setting it replaces the default, so include the package directory if you still
+need its files. Existing files are resolved through symlinks before
+containment is checked. Prefer absolute paths in tool arguments. A relative
+path is resolved against the first allowed root, never against the server's
+working directory, which the MCP client chooses.
+
+At startup the server writes its version and allowed roots to stderr, which
+most clients show in their MCP logs. A missing or non-directory root stops the
+server with exit code 1 instead of failing every later tool call.
+
+### Startup time
+
+With current precompile caches the server answers `initialize` in about a
+second, and analyzes or verifies the bundled cases, BMOPF or OpenDSS, in well
+under a second from the first call; larger networks take as long as the
+analysis itself. The package's precompile workload runs these requests at
+install time. It adds about 40 seconds to precompiling BMOPFTools; without it,
+the first `initialize` takes about 9 seconds and the first analysis about 20
+more (Apple M-series, Julia 1.12). Users who never start the server can skip it
+with the PrecompileTools preference `precompile_workload = false` under
+`[BMOPFTools]` in `LocalPreferences.toml`. After installing or
+updating the package, the first launch precompiles it, which can take a minute
+and exceed a client's connection timeout. Warm it once from a terminal; the
+server exits as soon as its input closes:
+
+```sh
+/absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp < /dev/null
+```
+
+Claude Code waits 30 seconds for a server to start (`MCP_TIMEOUT`, in
+milliseconds) and Codex 10 seconds (`startup_timeout_sec`); raise these if
+startup still times out.
+
+### Register it with a client
+
+**Claude Code in this repository.** The checkout ships a project-scoped
+`.mcp.json` that registers `bmopftools` through `bin/bmopf-mcp`. Claude Code
+asks once whether to enable project servers; run
+`claude mcp reset-project-choices` to be asked again. To allow cases outside
+the checkout, start Claude Code with `BMOPFTOOLS_MCP_ALLOWED_ROOTS` set; the
+file forwards it, and an unset or empty value means the checkout.
+
+**Claude Code elsewhere:**
 
 ```sh
 claude mcp add --transport stdio \
-  --env BMOPFTOOLS_MCP_ALLOWED_ROOTS=/absolute/path/to/BMOPFTools.jl:/absolute/path/to/cases \
+  --env BMOPFTOOLS_MCP_ALLOWED_ROOTS=/absolute/path/to/cases \
   bmopftools -- /absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp
 ```
 
+**Codex:**
+
 ```sh
 codex mcp add bmopftools \
-  --env BMOPFTOOLS_MCP_ALLOWED_ROOTS=/absolute/path/to/BMOPFTools.jl:/absolute/path/to/cases \
+  --env BMOPFTOOLS_MCP_ALLOWED_ROOTS=/absolute/path/to/cases \
   -- /absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp
 ```
 
-Desktop clients (Claude Desktop, ChatGPT desktop) take the same command and
-environment variable in their MCP server settings; see each client's
-documentation.
+then raise the startup timeout in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.bmopftools]
+command = "/absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp"
+startup_timeout_sec = 60
+
+[mcp_servers.bmopftools.env]
+BMOPFTOOLS_MCP_ALLOWED_ROOTS = "/absolute/path/to/cases"
+```
+
+**Claude Desktop.** Add the server to `claude_desktop_config.json` (Settings >
+Developer > Edit Config; on macOS
+`~/Library/Application Support/Claude/claude_desktop_config.json`, on Windows
+`%APPDATA%\Claude\claude_desktop_config.json`) and restart the app:
+
+```json
+{
+  "mcpServers": {
+    "bmopftools": {
+      "command": "/absolute/path/to/BMOPFTools.jl/bin/bmopf-mcp",
+      "env": {
+        "BMOPFTOOLS_MCP_ALLOWED_ROOTS": "/absolute/path/to/cases",
+        "JULIA": "/absolute/path/to/julia"
+      }
+    }
+  }
+}
+```
+
+With the installed app, use `/Users/you/.julia/bin/bmopf-mcp` as `command`
+and drop `JULIA`.
+
+**ChatGPT.** ChatGPT's custom MCP connectors reach remote servers over HTTP or
+SSE; it does not launch a user-configured local stdio command, so it cannot
+start this server directly. Use Codex or another stdio-capable client.
 
 The adapter follows standard MCP tool and resource conventions and can run
 alongside the power-system servers collected by

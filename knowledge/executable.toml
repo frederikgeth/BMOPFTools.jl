@@ -25,6 +25,19 @@
 # package-local presentation APIs; source declarations do not certify provenance.
 # The curated analysis API, CLI and MCP expose a Boolean spatial opt-out; the
 # analyze_case recipe tests the disabled status without arbitrary config dispatch.
+# execute_analysis and execute_solution_verification result_sections (CLI
+# --detail/--section, MCP detail/result_sections) select sections of result.results
+# before max_list_items bounds them; Findings, summary and the verification verdict
+# are unchanged. MCP defaults to the compact form and resolves relative paths against
+# the first allowed root. config_path (CLI --config) is a TOML data file checked
+# against the strict config schema, not code: unknown keys and wrong kinds are
+# refused, overrides are recorded in results.config and the file is hashed as an
+# input. MCP resources serve the opf-solution and config schemas and default.toml.
+# No new operation, Finding, PSK claim or response-schema change.
+# The MCP server lives in src/mcp/server.jl as BMOPFTools.MCPServer (Pkg app
+# bmopf-mcp, julia -m); scripts/bmopf_mcp.jl is a thin launcher. Same six tools.
+# Adapters accept OpenDSS decks via from_dss (src/execution/case_input.jl); deck
+# includes are hashed as <role>_include inputs; bmopf://examples lists bundled cases.
 # Spatial analysis is automatic with bus coordinates; spatial.enabled=false skips
 # all spatial work and emits explicit inapplicable/disabled report status.
 # Shared-infrastructure context uses voltage labels without inferring poles or circuit identity.

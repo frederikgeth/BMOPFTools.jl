@@ -62,6 +62,28 @@ function _bound_analysis_result(result::AbstractDict, limit::Integer)
     out
 end
 
+_check_max_list_items(n) = (n isa Bool && throw(ArgumentError("max_list_items must be an integer"));
+    n >= 0 || throw(ArgumentError("max_list_items must be at least 0")); nothing)
+
+"""
+    _select_result_sections!(result, sections, label; keep=()) -> result
+
+Keep only the named sections of `result["results"]` (all when `sections` is
+`nothing`). Names in `keep` are always returned. An unknown name throws an
+`ArgumentError` listing every available section.
+"""
+function _select_result_sections!(result::AbstractDict, sections, label::AbstractString; keep=())
+    sections === nothing && return result
+    available = result["results"]
+    unknown = sort!(setdiff(sections, collect(keys(available))))
+    isempty(unknown) || throw(ArgumentError(
+        "unknown $label result section(s): " * join(unknown, ", ") *
+        "; available sections: " * join(sort!(collect(keys(available))), ", ")))
+    wanted = union(sections, [k for k in keep if haskey(available, k)])
+    result["results"] = Dict{String,Any}(name => available[name] for name in wanted)
+    result
+end
+
 function _execution_package_identity()
     Dict{String,Any}(
         "name" => "BMOPFTools",
@@ -287,7 +309,8 @@ end
 
 """
     execute_analysis(net; t_index=1, spatial_enabled=true, terminal_usage_ledger=false,
-                     max_list_items=100, inputs=[])
+                     result_sections=nothing, max_list_items=100, config_path=nothing,
+                     inputs=[])
 
 Run BMOPFTools' standard case analysis through the stable, JSON-ready execution
 interface. A completed operation has status `completed` even when the report
@@ -311,21 +334,42 @@ everything. The Julia `analyze` result is unaffected; this applies only to the
 response. A full terminal-usage ledger needs both `terminal_usage_ledger=true`
 and `max_list_items=0`. Optional input records bind the response to caller-supplied file
 hashes in the same way as [`execute_contract`](@ref).
+
+`result_sections` chooses which sections of `result.results` are returned. The
+default `nothing` returns every analysis section. A vector of section names
+(for example `["connectivity"]`) returns only those sections, and an empty
+vector returns none. The analysis itself, the severity summary, and the
+complete `findings` array are unaffected. An unknown section name throws an
+`ArgumentError` that lists the available names. The request parameters record
+the selection, with `null` meaning all sections. Section selection is applied
+first and `max_list_items` then bounds what remains.
+
+`config_path` names a TOML file deep-merged over the packaged defaults with
+[`load_config`](@ref) (strictly checked: an unknown key or a value of the wrong
+kind throws). `spatial_enabled` and `terminal_usage_ledger` take precedence
+over the same keys in the file. The overrides in force are recorded in
+`result.results.config`;
+pass the file as an input record (role `config`) to bind its hash to the
+response.
 """
 function execute_analysis(
         net::Dict{String,Any};
         t_index::Int=1,
         spatial_enabled::Bool=true,
         terminal_usage_ledger::Bool=false,
+        result_sections::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
         max_list_items::Integer=_DEFAULT_MAX_LIST_ITEMS,
+        config_path::Union{Nothing,AbstractString}=nothing,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
-    max_list_items isa Bool && throw(ArgumentError("max_list_items must be an integer"))
-    max_list_items >= 0 || throw(ArgumentError("max_list_items must be at least 0"))
-    config = load_config()
+    _check_max_list_items(max_list_items)
+    sections = result_sections === nothing ? nothing : unique(String.(result_sections))
+    config = load_config(config_path)
     config["spatial"]["enabled"] = spatial_enabled
     config["domain_rules"]["terminal_usage_ledger"] = terminal_usage_ledger
     report = analyze(net; t_index=t_index, config=config)
+    result = _report_to_json(report)
+    _select_result_sections!(result, sections, "analysis")
     Dict{String,Any}(
         "schema_version" => _EXECUTION_RESPONSE_SCHEMA_VERSION,
         "operation" => "analyze_case",
@@ -333,18 +377,22 @@ function execute_analysis(
         "package" => _execution_package_identity(),
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
-            "parameters" => Dict{String,Any}("t_index" => t_index, "spatial_enabled" => spatial_enabled,
+            "parameters" => Dict{String,Any}(
+                "t_index" => t_index,
+                "spatial_enabled" => spatial_enabled,
                 "terminal_usage_ledger" => terminal_usage_ledger,
-                "max_list_items" => Int(max_list_items)),
+                "result_sections" => sections,
+                "max_list_items" => Int(max_list_items),
+            ),
         ),
         "inputs" => _execution_inputs(inputs),
-        "result" => _bound_analysis_result(_report_to_json(report), max_list_items),
+        "result" => _bound_analysis_result(result, max_list_items),
     )
 end
 
 """
-    execute_solution_verification(net, result; t_index=1, max_list_items=100,
-                                  inputs=[])
+    execute_solution_verification(net, result; t_index=1, result_sections=nothing,
+                                  max_list_items=100, config_path=nothing, inputs=[])
 
 Profile a solver result against its BMOPF case through the stable, JSON-ready
 execution interface. The operation recomputes the package's solution checks and
@@ -352,9 +400,12 @@ returns the structured `SolutionReport`. Read `result.results.verdict` first:
 it states the assessed feasibility, the optimality evidence, the case binding,
 the coverage and the tolerances in force.
 
-`max_list_items` bounds the response as for `execute_analysis`: the Finding
-list is never shortened, `result.truncations` lists what was, and `0` returns
-everything.
+`result_sections`, `max_list_items` and `config_path` act as for
+[`execute_analysis`](@ref): the Finding list is never shortened,
+`result.truncations` lists what was, and `0` returns everything. The verdict is
+always returned whole, whichever sections are selected. `config_path` is the
+place to change the acceptance tolerances of the `[solution]` section; the
+tolerances in force are echoed in `result.results.verdict.tolerances`.
 
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver
@@ -368,13 +419,16 @@ function execute_solution_verification(
         net::Dict{String,Any},
         result::Dict{String,Any};
         t_index::Int=1,
+        result_sections::Union{Nothing,AbstractVector{<:AbstractString}}=nothing,
         max_list_items::Integer=_DEFAULT_MAX_LIST_ITEMS,
+        config_path::Union{Nothing,AbstractString}=nothing,
         inputs::AbstractVector=Dict{String,Any}[])::Dict{String,Any}
     t_index >= 1 || throw(ArgumentError("t_index must be at least 1"))
-    max_list_items isa Bool && throw(ArgumentError("max_list_items must be an integer"))
-    max_list_items >= 0 || throw(ArgumentError("max_list_items must be at least 0"))
-    report = profile_solution(net, result; t_index=t_index)
-    full = _solution_report_to_json(report)
+    _check_max_list_items(max_list_items)
+    sections = result_sections === nothing ? nothing : unique(String.(result_sections))
+    report = profile_solution(net, result; t_index=t_index, config=load_config(config_path))
+    full = _select_result_sections!(_solution_report_to_json(report), sections, "solution";
+        keep=("verdict",))
     bounded = _bound_analysis_result(full, max_list_items)
     if max_list_items != 0
         # The verdict is the summary of the report; it is returned whole.
@@ -389,6 +443,7 @@ function execute_solution_verification(
         "request" => Dict{String,Any}(
             "contract_id" => nothing,
             "parameters" => Dict{String,Any}("t_index" => t_index,
+                "result_sections" => sections,
                 "max_list_items" => Int(max_list_items)),
         ),
         "inputs" => _execution_inputs(inputs),

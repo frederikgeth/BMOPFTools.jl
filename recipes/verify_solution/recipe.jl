@@ -32,9 +32,15 @@ observed = Set(String(finding["code"]) for finding in response["result"]["findin
 
 # The same result as an OPF solution exchange file (BMOPFTools.opf_solution/1).
 # The fixture carries no provenance, so the writer binds it to the case. The
-# operation reads the file by path and reaches the same verdict.
-exchange_path = joinpath(mktempdir(), "claimed-solved.sol.json")
-write_solution(read_result(result_path), exchange_path; case=parse_bmopf(case_path))
+# committed copy beside this recipe (used by the MCP examples resource) must
+# equal a fresh write; delete it and rerun this recipe's write to regenerate.
+# The operation reads the file by path and reaches the same verdict.
+exchange_path = joinpath(@__DIR__, "claimed-solved.sol.json")
+fresh_exchange_path = joinpath(mktempdir(), "claimed-solved.sol.json")
+write_solution(read_result(result_path), fresh_exchange_path; case=parse_bmopf(case_path))
+read(exchange_path, String) == read(fresh_exchange_path, String) || error(
+    "recipes/verify_solution/claimed-solved.sol.json is stale; regenerate it with " *
+    "write_solution(read_result(result_path), exchange_path; case=parse_bmopf(case_path))")
 exchange_response = execute_solution_verification(parse_bmopf(case_path), exchange_path)
 exchange_verdict = exchange_response["result"]["results"]["verdict"]
 exchange_verdict["status"] == response["result"]["results"]["verdict"]["status"] == "failed" ||
