@@ -100,11 +100,18 @@ end
     ctx=build_opf_model(net;per_unit=false)
     @test any(k.family == :nwind_current_thermal for k in opf_object_keys(ctx))
     @test any(k.family == :nwind_apparent_power_circle for k in opf_object_keys(ctx))
-    for tm in (["n"], ["a","b","n"], ["1","n"])
+    for tm in (["n"], ["a","b","n"], ["1","b","n"])
         bad=deepcopy(net)
         bad["bus"]["t"]["terminal_names"]=["a","b","c","1","n"]
         bad["transformer"]["n_winding"]["x"]["windings"][2]["terminal_map"]=tm
         @test_throws ArgumentError build_opf_model(bad;per_unit=false)
+    end
+    # A two-terminal map is one coil, first terminal to second, with any labels.
+    for tm in (["1","n"], ["n","1"], ["a","b"])
+        ok=deepcopy(net)
+        ok["bus"]["t"]["terminal_names"]=["a","b","c","1","n"]
+        ok["transformer"]["n_winding"]["x"]["windings"][2]["terminal_map"]=tm
+        @test build_opf_model(ok;per_unit=false) isa Any
     end
     xf["windings"][1]["i_max"]=-1.0
     @test_throws ArgumentError build_opf_model(net;per_unit=false)

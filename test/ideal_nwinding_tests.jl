@@ -184,8 +184,8 @@ end
     for mutation in (
         x->(x["windings"][2]["configuration"]="ZIGZAG"),
         x->(x["windings"][2]["terminal_map"]=["a","n","n"]),
-        x->(x["windings"][2]["terminal_map"]=["a","b"]),
-        x->(x["windings"][2]["terminal_map"]=["red","n"]),
+        x->(x["windings"][2]["terminal_map"]=["a","b","n"]),
+        x->(x["windings"][2]["terminal_map"]=["red","a","n"]),
         x->(x["windings"][2]["v_nom"]=0.),
         x->(x["windings"][2]["r_neutral"]=1.),
         x->delete!(x["x_sc"],"1_2"),
@@ -193,6 +193,14 @@ end
         net,x,_,_=_nwi_net(3,:ideal;nph=1); mutation(x)
         @test_throws ArgumentError ybus_augmented(net)
         @test_throws ArgumentError BMOPFTools.nwinding_yprim(x;shunt_only=true)
+    end
+    # A two-terminal winding map is one coil with any labels, either way round.
+    for tm in (["red","n"], ["n","a"], ["a","red"])
+        net,x,_,_=_nwi_net(3,:ideal;nph=1)
+        x["windings"][2]["terminal_map"]=tm
+        net["bus"][x["windings"][2]["bus"]]["terminal_names"]=copy(tm)
+        Y=BMOPFTools.nwinding_yprim(x;shunt_only=true)
+        @test Y isa Any
     end
     for roll in (0,2,true)
         net,x,_,_=_nwi_net(3,:ideal;style=:delta); x["windings"][2]["delta_roll"]=roll
