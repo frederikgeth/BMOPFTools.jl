@@ -343,6 +343,97 @@ const _UNEQUAL_LEG_EDITS = [
     end
 end
 
+# Primitive of any imported transformer record, assembled from its coil
+# incidence and impedance blocks (the seam ybus_passive stamps); n_winding has
+# no transformer_yprim.
+function _interop_record_primitive(x, subtype)
+    subtype == "n_winding" || return transformer_yprim(x, subtype)
+    blocks = BMOPFTools._xfmr_port_blocks(x, subtype)
+    nodes = unique(vcat([vcat(e.w1_nodes, e.w2_nodes) for (inc, _) in blocks for e in inc]...))
+    Y = zeros(ComplexF64, length(nodes), length(nodes))
+    for (inc, Z) in blocks
+        R = reduce(vcat, [BMOPFTools._xfmr_core_row(nodes, e)' for e in inc])
+        Y .+= transpose(R) * inv(Z) * R
+    end
+    nodes, Y
+end
+
+const _POLARITY_HEAD = "Clear\nSet DefaultBaseFreq=50\nNew Circuit.c phases=3 bus1=h.1.2.3 basekv=11 pu=1\n"
+const _POLARITY_EXC = "ppm_antifloat=0 %imag=1 %noloadloss=0.3"
+# OpenDSS reverses a coil by listing its nodes in the other order. leadlag=lead
+# gives the clock-11 wye–delta coupling.
+const _POLARITY_DECKS = [
+    "1ph reversed secondary" => "New Transformer.tx phases=1 windings=2 buses=(h.1.4, l.4.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
+    "1ph reversed primary" => "New Transformer.tx phases=1 windings=2 buses=(h.4.1, l.1.4) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
+    "1ph reversed to ground" => "New Transformer.tx phases=1 windings=2 buses=(h.1.0, l.0.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
+    "1ph reversed, grounded return" => "New Transformer.tx phases=1 windings=2 buses=(h.1.4, l.4.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n~ wdg=2 rneut=0.5\n",
+    "3-winding, winding 2 reversed" => "New Transformer.tx phases=1 windings=3 buses=(h.1.4, m.4.1, l.1.4) conns=(wye,wye,wye) kvs=(6.35,0.23,0.23) kvas=(100,50,50) %Rs=(0.5,0.6,0.7) xhl=4 xht=5 xlt=3 $_POLARITY_EXC\n",
+    "3-winding, winding 3 reversed" => "New Transformer.tx phases=1 windings=3 buses=(h.1.4, m.1.4, l.4.1) conns=(wye,wye,wye) kvs=(6.35,0.23,0.23) kvas=(100,50,50) %Rs=(0.5,0.6,0.7) xhl=4 xht=5 xlt=3 $_POLARITY_EXC\n",
+    "Dy11 (leadlag=lead)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+    "Yd11 (leadlag=lead)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+]
+
+@testset "Coil polarity and leadlag clock against OpenDSS" begin
+    aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4","n_ref"=>"0")
+    for (label,deck) in _POLARITY_DECKS
+        mktempdir() do dir
+            p=joinpath(dir,"case.dss"); write(p,_POLARITY_HEAD*deck*"solve\n")
+            OpenDSSDirect.dss("redirect \"$p\"")
+            imported=from_dss(p)
+            subtype,x=only([(st,r) for (st,g) in imported["transformer"] for (_,r) in g])
+            inode,I=_interop_record_primitive(x,subtype)
+            inode=[(b,get(aliases,t,t)) for (b,t) in inode]
+            _interop_add_shunts!(I,inode,imported;aliases)
+            reference=_interop_ods_primitive(inode)
+            scale=norm(reference,Inf)
+            @test norm(I-reference,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*scale
+            # Counterfactual: the unreversed record (phase-first maps, or the
+            # clock-1 coupling PowerIO writes) misses the oracle.
+            plain=deepcopy(x)
+            if subtype=="n_winding"
+                for w in plain["windings"]; sort!(w["terminal_map"]); end
+            else
+                for side in ("from","to")
+                    tm=plain["terminal_map_$side"]
+                    plain["terminal_map_$side"]=length(tm)==2 ? sort(tm) : vcat(sort(tm[1:3]),tm[4:end])
+                end
+            end
+            _,P=_interop_record_primitive(plain,subtype)
+            @test norm(P-I,Inf) > 1e3*ORACLE_YPRIM_TRANSFORMER_RTOL*scale
+        end
+    end
+    # Loaded states: unbalanced loads behind a Dy11 unit and a reversed
+    # single-phase unit, solved by the OPF and compared with OpenDSS.
+    loaded=[
+        "Dy11" => ("New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.0) conns=(delta,wye) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n" *
+            "new load.l1 phases=1 bus1=l.1.0 kv=.23 kw=40 kvar=10 model=1 vminpu=0 vmaxpu=2\n" *
+            "new load.l2 phases=1 bus1=l.2.0 kv=.23 kw=15 kvar=5 model=1 vminpu=0 vmaxpu=2\n" *
+            "new load.l3 phases=1 bus1=l.1.2 kv=.4 kw=20 kvar=2 model=1 vminpu=0 vmaxpu=2\n",
+            "set voltagebases=[11,.4]\n"),
+        "1ph reversed" => ("New Transformer.tx phases=1 windings=2 buses=(h.1.0, l.0.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n" *
+            "new load.l1 phases=1 bus1=l.1.0 kv=.23 kw=30 kvar=8 model=1 vminpu=0 vmaxpu=2\n",
+            "set voltagebases=[11,.4]\n"),
+    ]
+    for (label,(body,bases)) in loaded, per_unit in (true,false)
+        mktempdir() do dir
+            p=joinpath(dir,"loaded.dss")
+            write(p,_POLARITY_HEAD*body*bases*"calcvoltagebases\nset maxiterations=100\nsolve\n")
+            OpenDSSDirect.dss("redirect \"$p\"")
+            @test OpenDSSDirect.Solution.Converged()
+            reference=node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),OpenDSSDirect.Circuit.AllBusVolts();rename=lowercase)
+            result=solve_opf(from_dss(p);optimizer=Ipopt.Optimizer,per_unit,
+                solver_options=("print_level"=>0,"tol"=>1e-10,"constr_viol_tol"=>1e-10,"bound_relax_factor"=>0.))
+            @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
+            candidate=collect_node_voltages("$bus.$(get(aliases,terminal,terminal))"=>complex(v["vr"],v["vi"])
+                for (bus,values) in result["bus"] for (terminal,v) in values)
+            extra=sort!([node for node in keys(candidate) if endswith(node,".n_ref") || endswith(node,".0") || startswith(node,"_pio_")])
+            comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=UNEQUAL_LEG_STATE_RTOL,extra)
+            voltage_comparison_ok(comparison) || @warn "$label per_unit=$per_unit: $(describe(comparison))"
+            @test voltage_comparison_ok(comparison)
+        end
+    end
+end
+
 @testset "Three-phase wye-bank legacy excitation compatibility (#279)" begin
     path=joinpath(@__DIR__,"data","transformer_interoperability","wye_bank.dss")
     for primary_tap in (.95,1.06), secondary_tap in (1.,1.03)

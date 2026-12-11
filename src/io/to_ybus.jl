@@ -246,6 +246,12 @@ function _autotransformer_bond(x)
     pf=_xfmr_winding_pairs(tmf); pt=_xfmr_winding_pairs(tmt)
     length(pf)==length(pt)==1 || throw(ArgumentError("single-phase regulator requires one coil per side"))
     qf=only(pf)[2]; qt=only(pt)[2]
+    # The bond is the shared reference, so it must be each coil's return end.
+    for (tm,q) in ((tmf,qf),(tmt,qt))
+        np=_neutral_pos(tm)
+        np===nothing || q==np || throw(ArgumentError(
+            "single-phase regulator coils must be oriented phase then neutral"))
+    end
     (qf===nothing)==(qt===nothing) || throw(ArgumentError("regulator shared reference must exist on both sides"))
     qf===nothing && return nothing # both references are implicit earth
     ((string(x["bus_from"]),tmf[qf]),(string(x["bus_to"]),tmt[qt]))
@@ -385,8 +391,8 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     # to sides whose windings share a neutral (L-N maps).
     yn_fr = _xfmr_yn(xfmr, "from")
     yn_to = _xfmr_yn(xfmr, "to")
-    use_yn_fr = !iszero(yn_fr) && _neutral_pos(tm_fr) !== nothing
-    use_yn_to = !iszero(yn_to) && _neutral_pos(tm_to) !== nothing
+    use_yn_fr = !iszero(yn_fr) && _xfmr_return_pos(tm_fr) !== nothing
+    use_yn_to = !iszero(yn_to) && _xfmr_return_pos(tm_to) !== nothing
     (!iszero(yn_fr) && !use_yn_fr) &&
         @warn "single_phase transformer: r/x_neutral_from set but the from side has no shared neutral terminal; ignored."
     (!iszero(yn_to) && !use_yn_to) &&
@@ -430,10 +436,10 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     end
 
     # Neutral-grounding branch: diagonal stamp at the shared neutral terminal.
-    use_yn_fr && (Y[nidx!(b_fr, tm_fr[_neutral_pos(tm_fr)]),
-                    nidx!(b_fr, tm_fr[_neutral_pos(tm_fr)])] += yn_fr)
-    use_yn_to && (Y[nidx!(b_to, tm_to[_neutral_pos(tm_to)]),
-                    nidx!(b_to, tm_to[_neutral_pos(tm_to)])] += yn_to)
+    use_yn_fr && (Y[nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)]),
+                    nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)])] += yn_fr)
+    use_yn_to && (Y[nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)]),
+                    nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)])] += yn_to)
 
     nodes, Y
 end

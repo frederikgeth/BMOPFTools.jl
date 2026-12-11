@@ -69,9 +69,9 @@ whose eigenvalues are $X_2$ and $X_2+2X_1/N_0^2$ for equal legs. Both must be
 nonnegative for a passive inductive leakage model. The matrix becomes singular
 when the negative HV arm cancels the two LV arms in parallel. An LV arm is zero
 only when the half-windings have no leakage between them. A unit with unequal
-legs is **not** expressible as an [`n_winding`](n_winding.md) unit: that needs
-the second half-winding as a coil dotted at the shared neutral, and an
-`n_winding` wye coil is always oriented phase minus neutral. Storing the full
+legs keeps its own subtype rather than becoming an [`n_winding`](n_winding.md)
+unit, so that its ratings, taps and the OPF center-tap equations still apply.
+Storing the full
 $X_{HL}$ on the HV side with no LV leakage drops the leg-to-leg leakage.
 
 ## 2. Input symbols

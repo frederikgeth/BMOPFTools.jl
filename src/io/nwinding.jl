@@ -81,8 +81,16 @@ end
 Split a winding terminal map into its ordered phase terminals (`a`/`b`/`c`,
 case-insensitive) and its single neutral terminal (`n`), or `nothing` if absent.
 Self-contained; does not call the shared `_phase_positions` helper.
+
+A two-terminal map is one coil oriented by terminal order: the first terminal is
+its dotted end and the second its return. `["n","a"]` therefore returns
+`(["n"], "a")`, a polarity-reversed coil, as OpenDSS reads `bus.4.1`.
 """
 function _nw_phase_terminals(terminal_map::Vector{String})
+    if length(terminal_map) == 2 && _is_convention_neutral(terminal_map[1]) &&
+       lowercase(terminal_map[2]) in ("a", "b", "c")
+        return ([terminal_map[1]], terminal_map[2])
+    end
     phases  = String[]
     neutral = nothing
     for t in terminal_map

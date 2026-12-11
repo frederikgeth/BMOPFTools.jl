@@ -239,11 +239,71 @@ function _dss_leadlag_source_clock(conns, leadlag)
 end
 
 """
+    _apply_dss_leadlag_clock!(net, dn)
+
+Give a converted two-winding wye–delta unit the clock its OpenDSS `leadlag`
+sets. PowerIO writes every such unit with the clock-1 coupling. With
+`leadlag=lead` (or `euro`) OpenDSS couples wye phase `k` to the delta coil
+between terminals `k` and `k−1`, clock 11. That is the clock-1 coupling with
+the second and third phase terminals exchanged on both sides, so this pass
+exchanges them, together with each per-terminal `i_max` entry, and keeps the
+change only if [`transformer_phase_relation`](@ref) then reports clock 11. The
+repair is recorded in `_meta["powerio_intake_repairs"]`, and the leadlag
+check that follows reports the unit as verified.
+"""
+function _apply_dss_leadlag_clock!(net, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa AbstractDict || return net
+    repairs = get!(get!(net, "_meta", Dict{String,Any}()), "powerio_intake_repairs", Dict{String,Any}[])
+    labels = _neutral_labels(net)
+    for item in dn.data.transformers
+        raw = _powerio_extra(item, "leadlag")
+        raw === nothing && continue
+        leadlag = lowercase(strip(string(raw)))
+        conns = [lowercase(string(get(w, "conn", ""))) for w in item.windings]
+        phases = try Int(item.phases) catch; nothing end
+        phases == 3 && _dss_leadlag_source_clock(conns, leadlag) == 11 || continue
+        name = lowercase(strip(string(item.name)))
+        target = nothing
+        for subtype in ("wye_delta", "delta_wye")
+            x = get(get(xfmr, subtype, Dict()), name, nothing)
+            x isa AbstractDict && (target = (subtype, x))
+        end
+        target === nothing && continue
+        subtype, x = target
+        transformer_phase_relation(net, subtype, x)["clock"] == 1 || continue
+        before = Dict{String,Any}(k => deepcopy(x[k]) for k in
+            ("terminal_map_from", "terminal_map_to", "i_max_from", "i_max_to") if haskey(x, k))
+        for side in ("from", "to")
+            tm = x["terminal_map_$side"]
+            ph = _phase_positions(tm, labels)
+            length(ph) == 3 || throw(ArgumentError(
+                "transformer $name: leadlag=$leadlag needs three phase terminals on each side"))
+            perm = collect(eachindex(tm)); perm[ph[2]], perm[ph[3]] = ph[3], ph[2]
+            x["terminal_map_$side"] = tm[perm]
+            lim = get(x, "i_max_$side", nothing)
+            lim isa AbstractVector && length(lim) == length(tm) && (x["i_max_$side"] = lim[perm])
+        end
+        if transformer_phase_relation(net, subtype, x)["clock"] != 11
+            merge!(x, before)
+            continue
+        end
+        push!(repairs, Dict{String,Any}("component" => "transformer.$subtype.$name",
+            "rule" => "dss_leadlag_clock_11_by_phase_exchange", "leadlag" => leadlag,
+            "before" => before,
+            "after" => Dict{String,Any}(k => deepcopy(x[k]) for k in keys(before))))
+    end
+    isempty(repairs) && delete!(net["_meta"], "powerio_intake_repairs")
+    net
+end
+
+"""
 Compare each authored OpenDSS `leadlag` against the converted transformer's
 ideal phase relation. The source clock comes from the source winding
 connections and `leadlag`; the target clock comes from
-[`transformer_phase_relation`](@ref) on the converted model. Nothing is
-repaired or permuted: a disagreement is recorded as `known_mismatch`.
+[`transformer_phase_relation`](@ref) on the converted model, after
+`_apply_dss_leadlag_clock!` has given clock-11 units their phase exchange. A
+remaining disagreement is recorded as `known_mismatch`.
 """
 function _dss_leadlag_records(dn, net)
     records = Dict{String,Any}[]
@@ -987,6 +1047,7 @@ function from_dss(path::AbstractString;
         _powerio_diagnostic_records(diagnostics; fold_ids=true)
     net["_meta"]["powerio_source"]   = abspath_dss
     net["_meta"]["powerio_source_metadata"] = _powerio_source_metadata(dn)
+    _apply_dss_leadlag_clock!(net, dn)
     leadlag_records = _dss_leadlag_records(dn, net)
     source_mapping = _powerio_bmopf_field_mapping(dn, net; diagnostics=diagnostics,
                                                   leadlag_records=leadlag_records)

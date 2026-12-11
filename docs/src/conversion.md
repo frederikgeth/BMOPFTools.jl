@@ -402,25 +402,32 @@ target alone. Re-import the original DSS input; historical
 ### Source phase relation and report qualification
 
 PowerIO 0.11.6 retains authored `leadlag` in transformer source extras but drops it
-from its BMOPF transformer export, which always encodes the ANSI relation. BMOPFTools
-does not invent a phase mapping or change the target's winding equations to
-compensate. Instead it **checks** each authored value: the source clock follows
-from the source winding connections and `leadlag`, and the target clock from
-[`transformer_phase_relation`](@ref) on the converted model.
+from its BMOPF transformer export, which always encodes the ANSI relation.
+With `leadlag=lead` (or `euro`), OpenDSS couples wye phase `k` to the delta coil
+between terminals `k` and `k−1`, clock 11. That is the clock-1 coupling with the
+second and third phase terminals exchanged on both sides, so `from_dss`
+exchanges them in `terminal_map_from` and `terminal_map_to`, together with any
+per-terminal `i_max` entries. It keeps the exchange only if
+[`transformer_phase_relation`](@ref) then reports clock 11, and records it in
+`_meta.powerio_intake_repairs`. It then **checks** each authored value: the
+source clock follows from the source winding connections and `leadlag`, and
+the target clock from [`transformer_phase_relation`](@ref) on the converted model.
 
 | Source connections | `leadlag` | Source clock (winding 2 vs 1) | Ledger outcome |
 |---|---|---|---|
 | mixed wye/delta, 3-phase, 2 windings | `lag`, `ansi` (OpenDSS default) | 1 | `verified` if the target clock is 1 → mapped, not blocking |
-| mixed wye/delta, 3-phase, 2 windings | `lead`, `euro` | 11 | `known_mismatch` (target clock 1) → blocking |
+| mixed wye/delta, 3-phase, 2 windings | `lead`, `euro` | 11 | `verified` after the phase exchange → mapped, not blocking |
 | equal connections (Yy, Dd) | any | 0 | `not_applicable` → mapped, not blocking |
 | any other shape, or an unrecognized value | — | — | `indeterminate` → blocking |
 
 The source clocks were measured against OpenDSS for both connection orders and
-are re-checked by the test suite whenever OpenDSSDirect is available. A
-`known_mismatch` is a definite 60° error in the converted model's
-phase relation. It does not change magnitudes on a radial feeder fed from one
-side, but it does matter for meshed or parallel transformers and for any
-result compared by angle across the transformer.
+are re-checked by the test suite whenever OpenDSSDirect is available, which also
+checks that the imported model reports the clock OpenDSS measures and that its
+primitive admittance matches OpenDSS's. A `known_mismatch`, a target clock that
+still differs from the source after import, is a definite error in the converted
+model's phase relation. It does not change magnitudes on a radial feeder fed
+from one side, but it does matter for meshed or parallel transformers and for
+any result compared by angle across the transformer.
 
 `_meta.powerio_source_semantics.transformer_phase_relations` records the authored
 value, `source_clock`, `target_clock` and `status` per transformer. The

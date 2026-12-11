@@ -30,7 +30,7 @@ Each winding:
 
 | Field | Type | Unit | Req. | Description |
 |---|---|:--:|:--:|---|
-| `bus`, `terminal_map` | string, string[] | – | ✔ | bus and terminals (phases, then optionally the neutral) |
+| `bus`, `terminal_map` | string, string[] | – | ✔ | bus and terminals (phases, then optionally the neutral); a two-terminal map is one coil from the first terminal to the second, so `["n","a"]` is a reversed coil |
 | `v_nom` | number | V | ✔ | nominal **coil** voltage: phase-to-neutral for `WYE`, phase-to-phase for `DELTA` |
 | `configuration` | string | – | ✔ | `WYE` or `DELTA` |
 | `r_winding` | number | Ω | | coil resistance on the winding's own coil base |

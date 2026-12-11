@@ -322,8 +322,10 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     xn_fr = Float64(get(xfmr, "x_neutral_from", 0.0))
     rn_to = Float64(get(xfmr, "r_neutral_to",   0.0))
     xn_to = Float64(get(xfmr, "x_neutral_to",   0.0))
-    n_pos_fr = BMOPFTools._neutral_pos(tmfr, nlabels)
-    n_pos_to = BMOPFTools._neutral_pos(tmto, nlabels)
+    # The grounded terminal is each side's return end (the second terminal of
+    # a two-terminal coil, so a polarity-reversed coil grounds its phase end).
+    n_pos_fr = BMOPFTools._xfmr_return_pos(tmfr, nlabels)
+    n_pos_to = BMOPFTools._xfmr_return_pos(tmto, nlabels)
     for (side, rn, xn, n_pos) in (("from", rn_fr, xn_fr, n_pos_fr),
                                   ("to",   rn_to, xn_to, n_pos_to))
         b, tm = side == "from" ? (b_fr, tmfr) : (b_to, tmto)

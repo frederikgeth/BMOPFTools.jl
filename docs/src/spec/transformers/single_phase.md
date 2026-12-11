@@ -26,14 +26,16 @@ An entry under `transformer.single_phase`, keyed by its ID $x$.
 | `tap`, `tap_min`, `tap_max` | number | – | | From-side tap multiplier; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | Current limits, indexed by coil pair |
 
-**Coil pairs from the terminal map.** On each side, if the map contains a
-neutral terminal $n$, coil $k$ spans $(p_k,n)$ for every phase terminal $p_k$.
-If the map has exactly two terminals and no neutral, there is one coil across
-them (phase-to-phase). Otherwise each phase terminal $p_k$ has a coil to ground.
-Both sides must give the same number of coils; a case where they differ is
-invalid. Pair $k$ joins the $k$-th coil of each side. A neutral-referenced
-coil is oriented phase minus neutral wherever the neutral stands in the map; a
-two-terminal map without a neutral is oriented first terminal minus second.
+**Coil pairs from the terminal map.** On each side, a map with exactly two
+terminals is one coil from the first terminal to the second: `["a","n"]`,
+`["a","b"]`, and the polarity-reversed `["n","a"]`, dotted at the neutral. A
+longer map that contains a neutral terminal $n$ has a coil $(p_k,n)$ for every
+phase terminal $p_k$, oriented phase minus neutral. Otherwise each phase
+terminal $p_k$ has a coil to ground. Both sides must give the same number of
+coils; a case where they differ is invalid. Pair $k$ joins the $k$-th coil of
+each side. `r/x_neutral` grounds the side's return terminal: the second
+terminal of a two-terminal map, the neutral otherwise. For a reversed coil that
+is the phase terminal, which is where OpenDSS's `rneut` sits for `bus.4.1`.
 
 ## 2. Input symbols
 
