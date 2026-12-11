@@ -381,6 +381,11 @@ inventory; it is not always terminal 5. Intake uses the source IR's grounded
 terminal list, not a fixed numeric substitution. Regression tests in
 `test/opendss_semantics_tests.jl` check that the two returns remain distinct.
 
+Nodes 1–3 become `a`/`b`/`c` and node 4 becomes `n`. A further node that is
+neither grounded nor the materialized reference, such as the midpoint of a
+zig-zag winding, is an internal conductor and keeps its number (`5`, `6`, …);
+the terminal conventions classify it as a phase.
+
 For example, a transformer with `bus=lv conn=wye` and a feeder carrying node 4
 imports with winding map `[a,b,c,n_ref]`, feeder map `[a,b,c,n]`, and
 `perfectly_grounded_terminals=[n_ref]`. A 0.3 Ω shunt on `n` remains finite and

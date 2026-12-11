@@ -46,8 +46,16 @@ function connectivity_analysis(net::Dict{String,Any},
     n_neutral_only = Ref(0)
 
     # Check for branch self-loops (bus_from == bus_to) before adding edges.
-    function check_self_loop!(comp_type, id, bus_a, bus_b)
+    # A transformer whose windings share one bus but use different terminals
+    # (each leg of a zig-zag or earthing unit) is a coupling between conductors
+    # of that bus, not a zero-length branch: only identical terminal sets on
+    # both sides make it a self-loop.
+    function check_self_loop!(comp_type, id, bus_a, bus_b; maps=nothing)
         (bus_a isa AbstractString && bus_b isa AbstractString) || return
+        if maps !== nothing && all(m -> m isa AbstractVector, maps) &&
+           !issetequal(string.(maps[1]), string.(maps[2]))
+            return
+        end
         if bus_a == bus_b
             push!(findings, Finding(ERROR, "E.CONN.SELF_LOOP", :connectivity,
                 Symbol(comp_type), id,
@@ -106,7 +114,8 @@ function connectivity_analysis(net::Dict{String,Any},
             t = sub[id]
             t isa AbstractDict || continue
             bf = get(t, "bus_from", nothing); bt = get(t, "bus_to", nothing)
-            check_self_loop!("transformer ($subtype)", id, bf, bt)
+            check_self_loop!("transformer ($subtype)", id, bf, bt;
+                maps=(get(t, "terminal_map_from", nothing), get(t, "terminal_map_to", nothing)))
             (subtype, string(id)) in banks.merged && continue   # a further leg of a bank
             add_edge_safe!(bf, bt)
         end
@@ -122,7 +131,8 @@ function connectivity_analysis(net::Dict{String,Any},
         b1 = ws[1].bus
         for j in 2:length(ws)
             bj = ws[j].bus
-            check_self_loop!("transformer (n_winding)", id, b1, bj)
+            check_self_loop!("transformer (n_winding)", id, b1, bj;
+                maps=(ws[1].terminal_map, ws[j].terminal_map))
             add_edge_safe!(b1, bj)
         end
     end

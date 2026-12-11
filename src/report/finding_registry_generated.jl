@@ -197,7 +197,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="CONN",
         catalogue_section="CONN",
         section_title="connectivity & topology",
-        meaning="A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error.",
+        meaning="A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error. A transformer whose sides share a bus but use different terminal sets (each leg of a zig-zag unit) couples conductors of that bus and is not a self-loop.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

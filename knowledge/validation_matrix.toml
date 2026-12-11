@@ -530,6 +530,18 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer and Circuit.AllBusVolts() after a snapshot power flow"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the unreversed record, or the clock-1 coupling PowerIO writes, misses the matrix oracle by more than 1e3 times the threshold."
 
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Zig-zag and earthing transformers against OpenDSS"]
+observable = "primitive admittance matrix, with the core shunt, of a zig-zag earthing leg (a coil to an internal node and a reversed coil on one bus); complex node voltages, midpoints and neutral included, of a ZN earthing transformer with a neutral resistor under unbalanced phase-to-ground, phase-to-neutral and phase-to-phase load, in SI and per unit"
+unit = "S; V"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against classic and zone-local per-unit solves across an isolating unit, and across Yd and Dy."
@@ -756,6 +768,18 @@ claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the record with phase-first maps misses the oracle by more than 1e3 times the threshold."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Zig-zag and earthing transformers against OpenDSS"]
+observable = "primitive admittance matrix, with the core shunt, of a single-phase three-winding Dzn leg (a one-phase delta coil, a coil to an internal node, a reversed coil); complex node voltages of a Dzn unit built from three such legs under unbalanced load, in SI and per unit"
+unit = "S; V"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
 
 [[row.evidence]]
 kind = "invariance"

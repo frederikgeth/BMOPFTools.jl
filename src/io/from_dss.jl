@@ -1217,9 +1217,12 @@ A grounded reference may be named 4, 5, or another number in the source IR; it
 must never be identified by a fixed global `5 → n` substitution.
 
 `grounded_references` maps each bus id to the source IR's grounded terminal
-names. When it is omitted, no `n_ref` is created: a perfectly grounded `"4"`
-stays the conductor neutral `n`, and a bus carrying an unexplained terminal
-(such as `"5"`) is left unmapped rather than guessed.
+names. A further numbered node that is neither listed there nor perfectly
+grounded (the midpoint of a zig-zag winding, for example) is an internal
+conductor: it keeps its node number, and the rest of the bus is mapped as
+usual. When `grounded_references` is omitted, no `n_ref` is created: a
+perfectly grounded `"4"` stays the conductor neutral `n`, and a bus carrying an
+unexplained terminal (such as `"5"`) is left unmapped rather than guessed.
 """
 function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=nothing)
     rename_maps = Dict{String,Dict{String,String}}()
@@ -1237,11 +1240,18 @@ function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=no
         # becomes n_ref (a grounded "4" is a grounded conductor neutral).
         refs = grounded_references === nothing ? String[] :
             String.(get(grounded_references,bus_id,String[]))
-        all(n -> haskey(_DSS_TERMINAL_MAP,n) || n in refs, str_names) || continue
+        # With the source IR, a further ungrounded node (5, 6, ...: the
+        # midpoint of a zig-zag winding, a series node) is no reference
+        # candidate: it is an internal conductor and keeps its node number.
+        # Without it, such a node leaves the bus unmapped.
+        internal(n) = grounded_references !== nothing && !(n in refs) &&
+            !(n in string.(get(bus,"perfectly_grounded_terminals",String[]))) &&
+            all(isdigit, n) && n != "0"
+        all(n -> haskey(_DSS_TERMINAL_MAP,n) || n in refs || internal(n), str_names) || continue
         any(n -> n in ("1", "2", "3"), str_names) || continue
         length(refs) <= 1 || throw(ArgumentError("OpenDSS bus '$bus_id' has ambiguous materialized ground references"))
 
-        rmap = Dict(n => n in refs ? _GROUNDED_REFERENCE_LABEL : _DSS_TERMINAL_MAP[n] for n in str_names)
+        rmap = Dict(n => n in refs ? _GROUNDED_REFERENCE_LABEL : get(_DSS_TERMINAL_MAP, n, n) for n in str_names)
         bus["terminal_names"] = unique(rmap[n] for n in str_names)
         delete!(bus,"neutral_terminal")
         "n" in values(rmap) ? (bus["neutral_terminal"]="n") :

@@ -194,6 +194,10 @@ function _check_connection_maps!(net,findings)
             rule=nothing
             if nn>1 || np==0
                 rule="positive_phase_count_single_neutral"
+            elseif subtype=="n_winding" && length(e.map)==2
+                # A two-terminal winding is one coil, first terminal to second,
+                # whatever its roles or configuration.
+                counts[j]=1
             elseif subtype=="center_tap"
                 ok=e.side=="to" ? rs==["phase","neutral","phase"] :
                     rs in (["phase","neutral"],["phase","phase"])

@@ -52,7 +52,11 @@ function _nw_windings(xfmr::Dict{String,Any})
             bus          = string(get(w, "bus", "")),
             terminal_map = Vector{String}(string.(get(w, "terminal_map", String[]))),
             v_nom        = Float64(get(w, "v_nom", 1.0)),        # JSON key: v_nom
-            connection   = uppercase(string(get(w, "configuration", "WYE"))),  # JSON key: configuration
+            # A two-terminal winding is one coil whatever its configuration
+            # (OpenDSS reads a one-phase delta winding as the coil between its
+            # two nodes), so it is handled as a WYE coil.
+            connection   = length(get(w, "terminal_map", String[])) == 2 ? "WYE" :
+                           uppercase(string(get(w, "configuration", "WYE"))),  # JSON key: configuration
             r_winding    = Float64(get(w, "r_winding", 0.0)),
             delta_roll   = Int(get(w, "delta_roll", 1)),
             i_max        = imx isa Real ? Float64(imx) : nothing,  # optional per-winding current limit (A)
@@ -82,15 +86,14 @@ Split a winding terminal map into its ordered phase terminals (`a`/`b`/`c`,
 case-insensitive) and its single neutral terminal (`n`), or `nothing` if absent.
 Self-contained; does not call the shared `_phase_positions` helper.
 
-A two-terminal map is one coil oriented by terminal order: the first terminal is
-its dotted end and the second its return. `["n","a"]` therefore returns
-`(["n"], "a")`, a polarity-reversed coil, as OpenDSS reads `bus.4.1`.
+A two-terminal map, of any labels and either configuration, is one coil
+oriented by terminal order: the first terminal is its dotted end and the
+second its return. `["n","a"]` therefore returns `(["n"], "a")`, a
+polarity-reversed coil, as OpenDSS reads `bus.4.1`, and `["a","5"]` is a coil
+from phase `a` to the internal terminal `5` (one half of a zig-zag leg).
 """
 function _nw_phase_terminals(terminal_map::Vector{String})
-    if length(terminal_map) == 2 && _is_convention_neutral(terminal_map[1]) &&
-       lowercase(terminal_map[2]) in ("a", "b", "c")
-        return ([terminal_map[1]], terminal_map[2])
-    end
+    length(terminal_map) == 2 && return ([terminal_map[1]], terminal_map[2])
     phases  = String[]
     neutral = nothing
     for t in terminal_map

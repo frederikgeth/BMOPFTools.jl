@@ -2135,6 +2135,17 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test net4["bus"]["b"]["perfectly_grounded_terminals"] == ["n"]
         @test net4["bus"]["b"]["neutral_terminal"] == "n"
         @test net4["line"]["l"]["terminal_map_from"] == ["a","b","c","n"]
+        # With the source IR's grounded references, a further ungrounded node
+        # (a zig-zag midpoint) keeps its number and the bus is mapped; without
+        # them the same bus is left unmapped.
+        net6 = Dict{String,Any}("bus"=>Dict{String,Any}("s"=>Dict{String,Any}(
+            "terminal_names"=>["1","2","3","4","5","8"], "perfectly_grounded_terminals"=>["8"])))
+        net7 = deepcopy(net6)
+        BMOPFTools._remap_opendss_terminals!(net6; grounded_references=Dict("s"=>["8"]))
+        @test net6["bus"]["s"]["terminal_names"] == ["a","b","c","n","5","n_ref"]
+        @test net6["bus"]["s"]["neutral_terminal"] == "n"
+        BMOPFTools._remap_opendss_terminals!(net7)
+        @test net7["bus"]["s"]["terminal_names"] == ["1","2","3","4","5","8"]
     end
 
     @testset "Terminal-name conventions" begin
@@ -3197,6 +3208,28 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         findings = Finding[]
         connectivity_analysis(net, findings)
         @test any(f -> f.code == "E.CONN.SELF_LOOP" && f.component_id == "sw_loop", findings)
+    end
+
+    @testset "Connectivity — same-bus transformer legs (zig-zag)" begin
+        # A unit whose two windings share a bus on different terminals couples
+        # conductors of that bus: no self-loop and no level conflict. The same
+        # terminals on both sides remain a self-loop.
+        function zigzag_leg(to_map)
+            net = _spec_net()
+            net["bus"]["b1"]["terminal_names"] = ["a", "b", "c", "n", "5", "6"]
+            net["transformer"] = Dict{String,Any}("single_phase" => Dict{String,Any}(
+                "z" => Dict{String,Any}("bus_from" => "b1", "bus_to" => "b1",
+                    "terminal_map_from" => ["a", "5"], "terminal_map_to" => to_map,
+                    "v_nom_from" => 133.0, "v_nom_to" => 133.0, "s_rating" => 5e4)))
+            findings = Finding[]
+            connectivity_analysis(net, findings)
+            voltage_level_analysis(net, findings)
+            [f.code for f in findings if f.component_id == "z" || f.component_id == "b1"]
+        end
+        codes = zigzag_leg(["n", "6"])
+        @test !("E.CONN.SELF_LOOP" in codes)
+        @test !("E.VOLT.LEVEL_MISMATCH" in codes)
+        @test "E.CONN.SELF_LOOP" in zigzag_leg(["5", "a"])
     end
 
     @testset "Connectivity — no self-loop on normal line" begin
