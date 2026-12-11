@@ -626,6 +626,31 @@ using SHA
                   realpath.([joinpath(dir, "sub", "lines.dss"), joinpath(dir, "sub", "shape.csv")])
         end
 
+        # The scan does not follow `cd` or `set datapath`, and neither does the
+        # reader: each include resolves against the file that names it. This
+        # agreement is what keeps the MCP allowlist check complete, so a reader
+        # that started following either command must fail this test.
+        mktempdir() do dir
+            deck = mkpath(joinpath(dir, "deck")); elsewhere = mkpath(joinpath(dir, "elsewhere"))
+            source = read(joinpath(@__DIR__, "data", "SWER", "Master.dss"), String)
+            for file in ("Linecodes.dss", "Lines.dss", "Transformers.dss", "Groundings.dss")
+                cp(joinpath(@__DIR__, "data", "SWER", file), joinpath(deck, file))
+            end
+            cp(joinpath(@__DIR__, "data", "SWER", "Loads.dss"), joinpath(elsewhere, "Loads.dss"))
+            for (name, command) in (("Cd", "cd $elsewhere"), ("Datapath", "set datapath=$elsewhere"))
+                master = joinpath(deck, "Master$name.dss")
+                write(master, replace(source, r"(?mi)^redirect loads\.dss" =>
+                    s -> command * "\n" * s))
+                @test !any(startswith(realpath(elsewhere)),
+                           BMOPFTools._dss_referenced_files(master))
+                net = @test_logs (:warn,) match_mode=:any from_dss(master)
+                @test isempty(get(net, "load", Dict()))
+                warnings = string.(net["_meta"]["powerio_warnings"])
+                @test any(w -> occursin("READ.DSS.INCLUDE_LOAD_FAILED", w) &&
+                               occursin(joinpath(deck, "Loads.dss"), w), warnings)
+            end
+        end
+
         swer = joinpath(@__DIR__, "data", "SWER", "Master.dss")
         @test BMOPFTools._execution_case_format(swer) === :dss
         @test BMOPFTools._execution_case_format(analysis_path) === :bmopf

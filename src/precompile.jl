@@ -4,8 +4,9 @@
 # twenty more for the first `bmopf_analyze` while Julia compiles the analysis
 # and serialization code. The workload runs the requests a client sends on
 # small bundled cases: a BMOPF network, one with bus coordinates (spatial
-# analysis), and an OpenDSS deck. It is best-effort: a failure here must never
-# stop the package from loading, so it only logs at debug level.
+# analysis), an OpenDSS deck, and an OPF solution exchange file to verify. It
+# is best-effort: a failure here must never stop the package from loading, so
+# it only logs at debug level.
 
 using PrecompileTools: @setup_workload, @compile_workload
 
@@ -13,6 +14,10 @@ using PrecompileTools: @setup_workload, @compile_workload
     _precompile_case = joinpath(pkgdir(BMOPFTools), "recipes", "analyze_case", "input.json")
     _precompile_spatial = joinpath(pkgdir(BMOPFTools), "test", "data", "spatial_shared_infrastructure.json")
     _precompile_deck = joinpath(pkgdir(BMOPFTools), "test", "data", "SWER", "Master.dss")
+    _precompile_solution_case = joinpath(pkgdir(BMOPFTools), "test", "fixtures", "negative",
+        "claimed-feasible-invalid-solution", "network.json")
+    _precompile_solution = joinpath(pkgdir(BMOPFTools), "recipes", "verify_solution",
+        "claimed-solved.sol.json")
     _precompile_request(id, method, params) = Dict{String,Any}(
         "jsonrpc" => "2.0", "id" => id, "method" => method, "params" => params)
     @compile_workload begin
@@ -28,6 +33,14 @@ using PrecompileTools: @setup_workload, @compile_workload
                     isfile(path) || continue
                     response = handle(_precompile_request(id, "tools/call", Dict{String,Any}(
                         "name" => name, "arguments" => Dict{String,Any}("path" => path))))
+                    JSON3.write(response)
+                end
+                # Solution verification of an OPF solution exchange file.
+                if isfile(_precompile_solution_case) && isfile(_precompile_solution)
+                    response = handle(_precompile_request(7, "tools/call", Dict{String,Any}(
+                        "name" => "bmopf_verify_solution", "arguments" => Dict{String,Any}(
+                            "case_path" => _precompile_solution_case,
+                            "result_path" => _precompile_solution))))
                     JSON3.write(response)
                 end
             end

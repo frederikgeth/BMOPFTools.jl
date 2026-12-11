@@ -21,7 +21,7 @@ module MCPServer
 using ..BMOPFTools: BMOPFTools, read_solution_or_result, execute_case_parse,
     execute_analysis, execute_solution_verification, execute_finding_explanation,
     execute_contract, execution_error_response
-using JSON3
+using JSON3: JSON3
 using SHA: sha256
 
 const MCP_PROTOCOL_VERSION = "2025-11-25"

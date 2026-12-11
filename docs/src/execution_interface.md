@@ -61,11 +61,13 @@ bin/bmopf analyze-case --input test/data/SWER/Master.dss --detail summary --pret
 Files the deck refers to (`redirect` and `compile` scripts, coordinate files,
 and `file=` data such as load shapes) are hashed into the response `inputs`
 with role `case_include` (`source_include`, `target_include`). The scan that
-finds them is lexical and best-effort: it does not interpret `set datapath`.
-PowerIO itself refuses an include that leaves the deck's directory
+finds them is lexical. It does not follow `cd` or `set datapath`, and neither
+does PowerIO's reader, which resolves each include against the file that names
+it; a test keeps the two in agreement. PowerIO itself refuses an include that leaves the deck's directory
 (`READ.DSS.INCLUDE_REFUSED`). A failed conversion is an `error` response with
 code `dss_conversion_error` whose message carries PowerIO's code and failure
-diagnostics. Solver results (`--result`, `result_path`) remain JSON.
+diagnostics. Solver results (`--result`, `result_path`) remain JSON: a result
+written by `write_result` or an OPF solution exchange file.
 
 ## Parse and inventory one case
 
@@ -493,9 +495,14 @@ server with exit code 1 instead of failing every later tool call.
 ### Startup time
 
 With current precompile caches the server answers `initialize` in about a
-second, and analyzes the bundled cases, BMOPF or OpenDSS, in well under a
-second from the first call; larger networks take as long as the analysis
-itself. After installing or
+second, and analyzes or verifies the bundled cases, BMOPF or OpenDSS, in well
+under a second from the first call; larger networks take as long as the
+analysis itself. The package's precompile workload runs these requests at
+install time. It adds about 40 seconds to precompiling BMOPFTools; without it,
+the first `initialize` takes about 9 seconds and the first analysis about 20
+more (Apple M-series, Julia 1.12). Users who never start the server can skip it
+with the PrecompileTools preference `precompile_workload = false` under
+`[BMOPFTools]` in `LocalPreferences.toml`. After installing or
 updating the package, the first launch precompiles it, which can take a minute
 and exceed a client's connection timeout. Warm it once from a terminal; the
 server exits as soon as its input closes:

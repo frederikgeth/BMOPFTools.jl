@@ -78,9 +78,11 @@ Real paths of the existing files an OpenDSS deck refers to, in discovery
 order, excluding `master` itself: scripts named by `redirect`/`compile`
 (scanned recursively), coordinate files, and `file=`-style data files.
 Relative references resolve against the directory of the file that contains
-them. This is a best-effort lexical scan, not an OpenDSS interpreter: it does
-not evaluate `set datapath` or other commands that change the working
-directory, and references to files that do not exist are skipped.
+them. This is a lexical scan, not an OpenDSS interpreter. It does not follow
+`cd` or `set datapath`; neither does PowerIO's reader, which resolves each
+include against the file that names it (a test pins this agreement, on which
+the MCP allowlist check relies). References to files that do not exist are
+skipped.
 """
 function _dss_referenced_files(master::AbstractString)::Vector{String}
     root = realpath(master)
