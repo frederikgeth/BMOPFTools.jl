@@ -446,6 +446,32 @@ using SHA
     @test Set(["E.SOL.VOLT_VIOLATION", "E.SOL.REFERENCE_VIOLATION"]) ⊆
           Set(String(f.code) for f in verification_cli_response.result.findings)
     @test JSONSchema.validate(schema, verification_cli_response) === nothing
+    # The CLI returns every section by default.
+    @test length(verification_cli_response.result.results) > 1
+
+    # --detail summary keeps only the verdict; --section adds sections back;
+    # --config is hashed as role config and reaches the solution tolerances.
+    cli_config_dir = mktempdir()
+    cli_config = joinpath(cli_config_dir, "loose.toml")
+    write(cli_config, "[solution]\nbound_violation_rtol = 0.5\n")
+    compact_out = IOBuffer()
+    @test cli_module.main(["verify-solution", "--case", solution_case_path,
+        "--result", solution_result_path, "--section", "solution", "--config", cli_config];
+        out=compact_out, err=IOBuffer()) == 0
+    compact = JSON3.read(String(take!(compact_out)))
+    @test Set(String.(keys(compact.result.results))) == Set(["verdict", "solution"])
+    @test compact.inputs[end].role == "config"
+    @test compact.inputs[end].sha256 == bytes2hex(sha256(read(cli_config)))
+    @test !("E.SOL.VOLT_VIOLATION" in Set(String(f.code) for f in compact.result.findings))
+    @test JSONSchema.validate(schema, compact) === nothing
+    for bad in (["--detail", "full", "--section", "solution"], ["--section", "solution", "--section", "solution"],
+                ["--detail", "brief"], ["--config", cli_config, "--config", cli_config])
+        @test cli_module.main(["verify-solution", "--case", solution_case_path,
+            "--result", solution_result_path, bad...]; out=IOBuffer(), err=IOBuffer()) == 2
+    end
+    @test cli_module.main(["verify-solution", "--case", solution_case_path,
+        "--result", solution_result_path, "--config", joinpath(cli_config_dir, "missing.toml")];
+        out=IOBuffer(), err=IOBuffer()) == 1
 
     explanation_cli_out = IOBuffer()
     explanation_cli_err = IOBuffer()
