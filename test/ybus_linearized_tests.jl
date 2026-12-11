@@ -7,6 +7,8 @@
 #      node) for BOTH fold modes — the strongest end-to-end validation of the
 #      passive Y *and* the load folding against an independent power flow.
 
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+
 @testset "ybus_linearized" begin
     using LinearAlgebra, SparseArrays
 
@@ -148,10 +150,26 @@
                 OpenDSSDirect.dss("Clear")
                 OpenDSSDirect.dss("Redirect \"$path\"")
                 OpenDSSDirect.dss("Solve")
-                names = lowercase.(OpenDSSDirect.Circuit.AllNodeNames())
-                volts = OpenDSSDirect.Circuit.AllBusVolts()
-                odsv = Dict(n => v for (n, v) in zip(names, volts))
+                # The residual is evaluated at the OpenDSS voltages, so they
+                # must be a converged solution.
+                @test OpenDSSDirect.Solution.Converged()
+                odsv = node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),
+                                     OpenDSSDirect.Circuit.AllBusVolts(); rename=lowercase)
                 net = from_dss(path)
+                # Node identity between OpenDSS and the imported network. Each
+                # network terminal names one OpenDSS node, no two terminals
+                # name the same node, and every OpenDSS node other than earth
+                # (node 0, identified by name) is a network terminal. Terminals
+                # OpenDSS does not report are the PowerIO source EMF nodes,
+                # filled with their prescribed phasors below; any other is
+                # caught there, where every linearized node needs a voltage.
+                terminal_nodes = ["$(bid).$(get(_TN, t, t))"
+                                  for (bid, b) in net["bus"] for t in b["terminal_names"]]
+                @test allunique(terminal_nodes)
+                ods_nodes = Set(node for node in keys(odsv) if !is_earth_node(node))
+                @test isempty(setdiff(ods_nodes, terminal_nodes))
+                # The residual is evaluated at these values, so they must be finite.
+                @test all(isfinite, values(odsv))
                 v0 = Dict{Tuple{String,String},ComplexF64}()
                 for (bid, b) in net["bus"], t in b["terminal_names"]
                     k = "$(bid).$(get(_TN, t, t))"

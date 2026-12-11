@@ -19,9 +19,9 @@ distribution transformers along the line step down to 230/240 V for customers, e
 earthed so the load current returns through the ground. By halving the conductor
 count and the pole hardware, SWER electrifies vast, sparsely populated areas at a
 fraction of the cost of a two- or three-wire line. It is the backbone of rural
-electrification in Australia, New Zealand, Brazil and southern Africa — **Ergon
-Energy alone operates ~65,000 km of it in Queensland**, at 12.7 kV (off 22 kV
-feeders) and 19.1 kV (off 33 kV).
+electrification in Australia, New Zealand, Brazil and southern Africa. In
+Queensland, Ergon Energy runs SWER at 12.7 kV (off 22 kV feeders) and 19.1 kV
+(off 33 kV).
 
 The economy comes at a price: **voltage regulation**. A SWER line is long, lightly
 built and high-impedance, so it sits on a knife-edge between two opposite failure
@@ -41,8 +41,8 @@ modes that the literature documents well:
 
 Because **voltage regulation is the capacity-limiting factor**, the cheapest way to
 carry more load or host more PV is not a bigger conductor — it is *better voltage
-control*. The North Jericho study found that replacing **fixed** shunt reactors with
-**controllable** ones raised feeder capacity by ~85 %. That is the thread this case
+control*. The North Jericho study reports that replacing **fixed** shunt reactors
+with **controllable** ones raised feeder capacity substantially. That is the thread this case
 study pulls on: a single fixed setting cannot serve both failure modes, but an
 optimizer dispatching a controllable device per operating point can.
 
@@ -54,7 +54,7 @@ optimizer dispatching a controllable device per operating point can.
     OpenDSS short-circuit set carried by PowerIO's BMOPF export, so
     its two legs track OpenDSS even under heavy, unbalanced loading. See the
     [end-to-end tutorial](tutorial_end_to_end.md) for the general pipeline and
-    [Engine validation evidence](validation.md) for the OpenDSS cross-checks.
+    [Verification methods & evidence](validation.md) for the OpenDSS cross-checks.
 
 ## 1. Load and diagnose
 
@@ -78,7 +78,10 @@ println("lv_1 nominal (V)   : ",
 
 [`analyze`](@ref) recognizes the topology directly: the transformer-isolated
 backbone, whose spans carry one conductor and no neutral, is flagged
-`I.PROV.SWER_ZONE`, and the center-tap-fed section as split-phase. The other
+`I.PROV.SWER_ZONE`, and the center-tap-fed section as split-phase. The Finding
+reads the modeled conductors: here the deck really is an earth-return line, but
+a two-wire line whose metallic neutral was left out of the data would be
+flagged the same way, so it is a prompt to confirm the return path. The other
 customer bus, `lv_1`, is an ordinary two-wire 240 V service behind its own
 transformer: no branch there uses the earth as a return, so it is a
 `single_phase` zone, not SWER.
@@ -171,9 +174,9 @@ scale(K) = (n = deepcopy(net); for (_, ld) in n["load"]
 nothing # hide
 ```
 
-The overvoltage driver is rooftop PV at the `lv_1` tap. **55 kW** — roughly a
-dozen 5 kW rooftop systems behind one tap — pushes ~45 kW *back up* the line
-against the 10 kW trough. The IBR dict pins the unit at full, unity-power-factor
+The overvoltage driver is rooftop PV at the `lv_1` tap. **55 kW**, roughly a
+dozen 5 kW rooftop systems behind one tap, exceeds the 10 kW trough, so power
+flows *back up* the line. The IBR dict pins the unit at full, unity-power-factor
 output, so the power flow sees a fixed injection rather than a dispatchable
 device:
 
@@ -200,11 +203,14 @@ overvoltage comes back inside 253 V. The **controllable compensator** is an IBR 
 `p = 0` and reactive power free in a band, which the OPF dispatches
 (STATCOM-like); its **180 kVAr** band gives headroom in *both* directions so the
 device rating does not bind. Both sit at the SWER end, `swer_2` — the classic
-location for a SWER line reactor. `Vpf` solves a power flow. `Vopf` solves an OPF
+location for a SWER line reactor. `Vpf` solves a power flow and returns the `lv_1` voltage and the result.
+[`solve_pf`](@ref) treats each transformer's `s_rating` as a hard cap, so `Vpf`
+lifts the caps first: a power flow should report the operating point, and the
+loading is checked afterward. `Vopf` solves an OPF
 in which imported power at the source is priced: with the loads and PV fixed,
 that objective minimizes network losses, so the compensator is dispatched to the
 least-loss setting that keeps every customer inside the voltage window. It returns
-the `lv_1` voltage, the compensator dispatch, and the full result, and errors
+the `lv_1` voltage, the compensator dispatch, and the full result. Both error
 readably if the solve fails.
 
 ```@example swer
@@ -221,7 +227,17 @@ add_comp!(n, kvar) = (n["ibr"] = get(n, "ibr", Dict{String,Any}());
 price!(n) = (for (_, vs) in n["voltage_source"]
     vs["cost"] = fill(1.0, length(vs["v_magnitude"])); end; n)
 
-Vpf(n)  = vpn(solve_pf(n; optimizer=OPT), "lv_1", "a")
+function Vpf(n)
+    m = deepcopy(n)       # solve_pf caps transformers at s_rating; lift the caps
+    for (_, sub) in m["transformer"], (_, x) in sub
+        x["s_rating"] = 1e9   # VA; far above any loading here
+    end
+    r = solve_pf(m; optimizer=OPT)
+    st = r["termination_status"]
+    st in ("LOCALLY_SOLVED", "OPTIMAL") || error("PF did not solve: status = ", st)
+    vpn(r, "lv_1", "a"), r
+end
+iso_kva(r) = r["transformer"]["iso"]["fr"]["1"]["s"] / 1000   # isolating-transformer loading
 function Vopf(n)
     r = solve_opf(price!(set_limits!(n)); optimizer=OPT)
     st = r["termination_status"]
@@ -238,28 +254,33 @@ feeder fall out of the AS IEC 60038:2022 supply-voltage window at *both* ends of
 operating range.
 
 ```@example swer
-v_peak_nc = Vpf(scale(16.0))
-v_pv_nc   = Vpf(add_pv!(scale(2.0), 55.0))
+v_peak_nc, _ = Vpf(scale(16.0))
+v_pv_nc,   _ = Vpf(add_pv!(scale(2.0), 55.0))
 
 println("PEAK demand            lv_1 = ", round(v_peak_nc, digits=1),
         " V   (< 207    → UNDERVOLTAGE)")
 println("LIGHT load + 55 kW PV  lv_1 = ", round(v_pv_nc, digits=1),
         " V   (> 253    → OVERVOLTAGE)")
+@assert v_peak_nc < 207 && v_pv_nc > 253  # hide
 ```
 
 ## 4. A fixed reactor cannot serve both
 
 A fixed shunt reactor sized to cure the light-load PV overvoltage *absorbs reactive
-power all the time* — so at peak demand it **deepens** the undervoltage. This is the
+power all the time*, so at peak demand it **deepens** the undervoltage and pushes
+the isolating transformer past its 150 kVA rating. This is the
 exact mechanism the North Jericho study gives for why fixed reactors cap SWER
 capacity.
 
 ```@example swer
-v_peak_fr = Vpf(add_reactor!(scale(16.0), 120.0))
-v_pv_fr   = Vpf(add_reactor!(add_pv!(scale(2.0), 55.0), 120.0))
+v_peak_fr, r_peak_fr = Vpf(add_reactor!(scale(16.0), 120.0))
+v_pv_fr,   _         = Vpf(add_reactor!(add_pv!(scale(2.0), 55.0), 120.0))
 
 println("PEAK  + fixed 120 kVAr reactor  lv_1 = ", round(v_peak_fr, digits=1), " V   (WORSE)")
 println("PV    + fixed 120 kVAr reactor  lv_1 = ", round(v_pv_fr, digits=1), " V   (better)")
+println("PEAK  + fixed reactor: isolating transformer carries ",
+        round(iso_kva(r_peak_fr), digits=1), " kVA (rating 150 kVA)")
+@assert v_peak_fr < v_peak_nc && v_pv_fr <= 253 && iso_kva(r_peak_fr) > 150  # hide
 ```
 
 ## 5. One controllable compensator, optimally dispatched
@@ -282,10 +303,14 @@ customer_v(r) = join(["$b.$t = $(round(vpn(r, b, t), digits=1)) V"
         qp, rp["losses"]["p_loss"]/1e3, customer_v(rp))
 @printf("PV    + compensator: Q = %+5.1f kVAr, losses = %4.1f kW | %s\n",
         ql, rl["losses"]["p_loss"]/1e3, customer_v(rl))
+const VTOL = 0.05  # V; Ipopt constraint-violation tolerance on a ~230 V bus, with margin  # hide
+@assert qp > 0 && ql < 0 && max(abs(qp), abs(ql)) < 180  # hide
+@assert abs(min(vpn(rp, "lv_2", "a"), vpn(rp, "lv_2", "b")) - 207) < VTOL  # hide
+@assert abs(vl - 253) < VTOL  # hide
 ```
 
 Both operating points are now inside the AS IEC 60038:2022 window, served by one
-device. Each dispatch stops exactly where a voltage limit binds: at peak, the
+device. Each dispatch stops where a voltage limit binds: at peak, the
 lowest split-phase leg on `lv_2` sits on the 207 V floor (more injection would
 only raise losses); under PV, `lv_1` sits on the 253 V ceiling (more absorption
 would draw extra reactive current down the line). The compensator never reaches
@@ -317,4 +342,5 @@ dispatches real-power DERs and smart-inverter Volt-var.
     **distributed** smart-IBR Volt-var/Volt-watt control *inside* the OPF, so
     every rooftop PV does autonomously what the lumped compensator did here.
     [`examples/swer_tutorial.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/examples/swer_tutorial.jl)
-    is a standalone script of the same study.
+    is a standalone script of a similar study; it uses a 216.2 V floor instead of
+    207 V and a peak load scale of 12 instead of 16, so its numbers differ.

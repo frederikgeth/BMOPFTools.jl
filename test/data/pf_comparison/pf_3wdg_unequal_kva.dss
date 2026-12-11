@@ -1,7 +1,7 @@
 ! Issue #356: unequal winding ratings distinguish two %R interpretations.
 ! OpenDSS uses winding 1's 20 MVA power base; PowerIO 0.11 uses each
-! winding's own rating for resistance. The primitive-admittance test records
-! this unresolved disagreement; a coarse voltage pass does not settle it.
+! winding's own rating for resistance. from_dss recovers the OpenDSS base, and
+! the primitive-admittance test asserts agreement with OpenDSS to 1e-6.
 ! Explicit neutral terminals and external grounding isolate the leakage model.
 clear
 set defaultbasefreq=60

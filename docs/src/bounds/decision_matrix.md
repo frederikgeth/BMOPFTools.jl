@@ -73,12 +73,12 @@ objective not on the safe list:
 
 | Objective as written | Why it rewards loss / current | Safer reformulation |
 |---|---|---|
-| **Max PV/DER injection**, max renewable dispatch, naive hosting capacity | Surplus injection becomes reverse flow → $I^2 r$, and pushes voltages up until the **upper** bound binds — the regime where SOC/SDP exactness is known to fail | Maximize injection *net of losses*; or fix injection and solve feasibility; or penalize curtailment instead of rewarding injection — then verify exactness |
+| **Max PV/DER injection**, max renewable dispatch, naive hosting capacity | Surplus injection becomes reverse flow → ``I^2 r``, and pushes voltages up until the **upper** bound binds — the regime where SOC/SDP exactness is known to fail | Maximize injection *net of losses*; or fix injection and solve feasibility; or penalize curtailment instead of rewarding injection — then verify exactness |
 | **Max total load served / loadability / demand delivered** | Drives straight to the nose; the loadability limit *is* the collapse point | Parametrize load, minimize cost/loss at each level; for true loadability use the nonconvex model + continuation |
-| **Max power/energy transfer, ATC, interface flow** | Directly maximizes branch current → $I^2 r$ | Bound transfer as a *constraint*; study maximum transfer only in the nonconvex model |
+| **Max power/energy transfer, ATC, interface flow** | Directly maximizes branch current → ``I^2 r`` | Bound transfer as a *constraint*; study maximum transfer only in the nonconvex model |
 | **Max export to grid / feed-in / "self-sufficiency" via export** | Reverse-flow current maximization | Recast as **minimize net cost / minimize net import** |
 | **Max storage throughput / arbitrage volume / EV energy delivered** | Rewards cycling current; the linear charge/discharge constraints add their own documented inexactness | Minimize cost *including losses*; bound throughput as a constraint |
-| **Max reactive support / VAR injection** | Reactive current also dissipates $I^2 r$ | Minimize losses subject to voltage constraints; reward constraint satisfaction, not raw $Q$ |
+| **Max reactive support / VAR injection** | Reactive current also dissipates ``I^2 r`` | Minimize losses subject to voltage constraints; reward constraint satisfaction, not raw ``Q`` |
 | **Min cost with a negative cost coefficient** (subsidy, feed-in tariff as negative cost) | The *form* is the safe one, but a negative coefficient inverts monotonicity, so min-cost silently becomes max-generation → loss-max. The trap is in the **data**, not the objective | Audit the sign of every cost term; if negative prices are real, switch to the nonconvex model and do not trust the relaxation |
 | **Max revenue / profit** (price × output) | Rewards more generation and flow | As above — minimize net cost instead |
 
@@ -89,7 +89,7 @@ objective not on the safe list:
 
 ### Borderline and safe cases
 
-- **Maximize $\sum_i |V_i|$.** Counterintuitively this is usually loss-*reducing* and
+- **Maximize ``\sum_i |V_i|``.** Counterintuitively this is usually loss-*reducing* and
   often favors a high-voltage branch under the cited radial assumptions. It can
   drive into binding **upper** voltage bounds, which is a separate exactness-failure
   mode — the non-binding-upper-voltage-bound hypothesis of the radial exactness theorem
@@ -97,7 +97,7 @@ objective not on the safe list:
   verify the selected sheet and relaxation tightness rather than assuming either.
 
 - **Minimize generation / min slack power / min cost (non-negative coeffs).** The
-  canonical safe family. Because slack power $=$ losses $+$ net load, minimizing it
+  canonical safe family. Because slack power ``=`` losses ``+`` net load, minimizing it
   *is* loss minimization *when the other injections are fixed* — which is exactly why a
   feasibility problem is so often turned into min-slack to make it well posed and
   branch-favorable ([§5](index.md)). With other dispatchable generators free, min-slack

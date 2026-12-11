@@ -149,9 +149,15 @@ perfect ground), and the explicit-neutral convention keeps every
 non-perfectly-grounded neutral as its own node. A voltage source is ideal in the
 BMOPF model — it contributes no admittance and sets only the boundary.
 
+These cutoffs belong to the admittance representation, which cannot hold an
+exact zero impedance. They are independent of the `[domain_rules]` thresholds
+of the configuration file (`z_line_min_ohm`, `xfmr_z_min_ohm`), which only
+decide whether a Finding is reported, and the OPF uses no cutoff at all: it
+keeps every impedance, exact zeros included, in its KVL rows.
+
 **Zero-impedance aliasing.** Closed switches and negligible-impedance lines
-(series impedance norm below `config["domain_rules"]["z_line_min_ohm"]`, default
-1e-4 Ω) fuse their terminal pairs. Transformer windings use voltage/current equations:
+(series impedance norm below `cutoffs.line_z_ohm` of [`YbusCutoffs`](@ref),
+default 1e-4 Ω) fuse their terminal pairs. Transformer windings use voltage/current equations:
 a unity nameplate ratio does not identify their terminal-to-earth voltages or
 bond isolated neutrals.
 
@@ -177,13 +183,15 @@ zero, negative, Boolean or nonfinite declarations raise `ArgumentError`; they
 never imply a unity turns ratio. Ratios must also remain finite and nonzero in
 Float64 arithmetic.
 
-`xfmr_z_min_ohm` must be finite and nonnegative. An effective impedance at or
+The cutoff `cutoffs.xfmr_z_ohm` ([`YbusCutoffs`](@ref), default 1e-6 Ω) must be
+finite and nonnegative. An effective impedance at or
 below it selects a bordered representation, **not an approximation to zero**.
 For ordinary two-winding units, the test uses the primitive's effective series
 impedance: tapped from-coil base for single-phase, wye-coil base for Yd/Dy with
 the delta-base and tap referral of the primitive. Regulators use each from-referred core
-impedance. Center-tap uses each LV-referred star arm (primary tap scaling cancels
-against the effective turns ratio). N-winding uses the smallest singular value
+impedance. Center-tap checks both LV-referred star arms and the common-mode
+impedance $2Z_1/N_0^2+Z_2$. The differential-mode impedance is $Z_2$.
+Primary tap scaling cancels against the effective turns ratio. N-winding uses the smallest singular value
 of the winding-1 coil-base `ZB`, including partly singular matrices.
 
 `ybus_augmented` supports small/zero leakage for `single_phase`,
@@ -192,15 +200,15 @@ of the winding-1 coil-base `ZB`, including partly singular matrices.
 Unsupported winding configurations raise `ArgumentError`. `ybus_passive`,
 `ybus_linearized`, standalone primitives and `ideal_xfmrs=:stamp` reject such
 couplings rather than omit them or stamp a large inverse. To request a finite
-primitive for a small nonzero impedance, lower
-`config["domain_rules"]["xfmr_z_min_ohm"]` (default 1e-6 Ω).
+primitive for a small nonzero impedance, pass a
+lower `cutoffs=YbusCutoffs(xfmr_z_ohm=...)`.
 `transformer_yprim(...; shunt_only=true)` is an explicit inspection operation,
 not a complete transformer model.
 
 The bordered system is ``K=\begin{bmatrix}Y&A^T\\A&-D\end{bmatrix}``, with
 ``A=y_0 C``, ``D=y_0^2 Z``, and physical port current ``i=y_0 w``. Its lower
 rows express ``CV=Zi``. Only exactly zero leakage yields ideal constraints.
-There is no universal bound of `1/xfmr_z_min_ohm` on matrix entries: ratios,
+There is no universal bound of `1/xfmr_z_ohm` on matrix entries: ratios,
 incidence and superposed contributions also enter. Network islands and
 redundant ideal cycles may still make the system singular.
 
@@ -275,17 +283,9 @@ The OpenDSS documentation describes the related compensation-current approach
 - **Screening and initialization.** Combine a matrix, source boundaries and
   compensation currents in an external power-flow or initialization algorithm.
 - **Cross-validation.** Both matrices are checked against OpenDSS — see
-  [Engine validation evidence](@ref) → *System nodal admittance gates*.
+  [System nodal admittance gates](../verification/circuit_equations.md#System-nodal-admittance-gates).
 
-## Validation summary
-
-- `ybus_passive` is compared term-by-term against OpenDSS `getYsparse` on
-  load-free decks (exact to machine precision for lines and capacitors, ``\sim
-  10^{-6}`` for the imported transformer).
-- `ybus_linearized` (both fold modes) satisfies the power-flow residual
-  ``\lVert (\mathbf{Y}\,\mathbf{v}_0 - \mathbf{i}_{\text{comp}}(\mathbf{v}_0))_u\rVert
-  \approx 0`` on non-source nodes at OpenDSS's converged voltage across WYE / DELTA / SINGLE\_PHASE +
-  ZIP / constant-power cases.
+## Bordered transformer ports
 
 ### Regulator ports and shared bushings
 
@@ -345,6 +345,21 @@ declared perfectly grounded terminals continue to map to earth explicitly.
 Floating winding references and ideal delta cycles can leave free voltages or
 circulating currents; callers must supply valid references and handle rank
 limitations. A border does not assert solvability or physical realizability.
+
+## Validation summary
+
+- `ybus_passive` is compared term-by-term against OpenDSS `getYsparse` on
+  load-free decks. The test (`test/ybus_tests.jl`) asserts an absolute
+  difference below ``10^{-9}`` S for a line and capacitor deck and below
+  ``10^{-4}`` S for a Yd transformer deck, whose residual comes from the
+  import of `%r` and `%noloadloss`.
+- `ybus_linearized` (both fold modes) satisfies the power-flow residual
+  ``\lVert (\mathbf{Y}\,\mathbf{v}_0 - \mathbf{i}_{\text{comp}}(\mathbf{v}_0))_u\rVert
+  < \tau`` on non-source nodes at OpenDSS's converged voltage
+  (`test/ybus_linearized_tests.jl`). The decks are a single-phase
+  exponential load (``\tau = 10^{-4}`` A), single-phase and delta ZIP loads
+  and single-phase and delta constant-power loads (``\tau = 10^{-3}`` A),
+  and delta loads behind a Yd transformer (``\tau = 10^{-2}`` A).
 
 ## References and next steps
 

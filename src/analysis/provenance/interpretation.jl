@@ -15,6 +15,9 @@ function _linecode_use_context(net, voltage_levels)
     buses = get(net, "bus", Dict())
     carried = _neutral_branch_buses(net)
     roles = _index_roles(net)
+    # A section that only delta secondaries supply is three-wire by
+    # construction; one whose supply is unresolved supports no conclusion.
+    supply = _section_supply(net)
     for (id, line) in sort!(collect(get(net, "line", Dict())); by=first)
         line isa AbstractDict || continue
         lc = get(line, "linecode", nothing)
@@ -26,6 +29,7 @@ function _linecode_use_context(net, voltage_levels)
                 "n_mv_hv_lines" => 0, "mv_hv_line_ids" => String[],
                 "n_lv_with_neutral_lines" => 0, "lv_with_neutral_line_ids" => String[],
                 "n_unassessed_lines" => 0, "unassessed_line_ids" => String[],
+                "n_lv_delta_fed_lines" => 0, "lv_delta_fed_line_ids" => String[],
                 "witness_limit" => 5)
         end
         context["n_lines"] += 1
@@ -38,19 +42,24 @@ function _linecode_use_context(net, voltage_levels)
         end
         lv = all(endpoints) do bus
             v = get(voltages, bus, nothing)
-            v isa Real && !(v isa Bool) && isfinite(v) && 0 < v < 1000
+            v isa Real && !(v isa Bool) && isfinite(v) && v > 0 && _voltage_band(v) == "LV"
         end
         mv_hv = all(endpoints) do bus
             v = get(voltages, bus, nothing)
-            v isa Real && !(v isa Bool) && isfinite(v) && v >= 1000
+            v isa Real && !(v isa Bool) && isfinite(v) && _voltage_band(v) != "LV"
         end
         unambiguous = !any(k -> startswith(k, "R_series_") || startswith(k, "X_series_"), keys(line))
-        supported = phase_only && lv && unambiguous && all(b -> !(b in carried), endpoints)
+        no_neutral_lv = phase_only && lv && unambiguous && all(b -> !(b in carried), endpoints)
+        statuses = [get(supply, b, :unresolved) for b in endpoints]
+        delta_fed = no_neutral_lv && all(==(:delta_fed), statuses)
+        supply_unresolved = no_neutral_lv && !delta_fed && any(==(:unresolved), statuses)
+        supported = no_neutral_lv && !delta_fed && !supply_unresolved
         context[supported ? "n_lv_without_neutral_lines" : "n_other_or_unassessed_lines"] += 1
         ids = context[supported ? "lv_without_neutral_line_ids" : "other_or_unassessed_line_ids"]
         length(ids) < context["witness_limit"] && push!(ids, id)
         if !supported
-            kind = phase_only && unambiguous && mv_hv ? "mv_hv" :
+            kind = delta_fed ? "lv_delta_fed" : supply_unresolved ? "unassessed" :
+                phase_only && unambiguous && mv_hv ? "mv_hv" :
                 phase_only && unambiguous && lv ? "lv_with_neutral" : "unassessed"
             context["n_$(kind)_lines"] += 1
             ids = context["$(kind)_line_ids"]

@@ -30,6 +30,15 @@
 #   W.SOL.INIT_LEVEL_MISMATCH — init voltage differs from solved by > 10× (wrong voltage level)
 #   W.SOL.INIT_LARGE_ERROR   — init voltage error > 20 % of solved value on a phase terminal
 #   I.SOL.INIT_NEUTRAL_NONZERO — neutral terminal initialized non-zero
+#   W.SOL.VOLTAGE_FLOOR_ACTIVE — a floored magnitude sits on the optional study
+#                              voltage floor (result["voltage_floor"])
+#   E.SOL.VOLTAGE_FLOOR_VIOLATION — a floored magnitude is materially below it
+#   W.SOL.COMPLEMENTARITY_WEAK — exact droop encoding: the solver certified the
+#                              point only weakly stationary
+#   W.SOL.COMPLEMENTARITY_UNCERTIFIED — exact droop encoding: no certificate,
+#                              or one that is not stationary or not decided
+#   I.SOL.COMPLEMENTARITY_BIACTIVE — exact droop encoding: a hinge pair sits on
+#                              its knot, so duals and prices are refused
 
 # Resolve a per-conductor rating at conductor `k` from a field that may be a
 # per-conductor vector OR a scalar (applied to every conductor). Returns nothing
@@ -61,7 +70,7 @@ end
 # Canonical bus phasors for all downstream checks. Never mutate supplied evidence.
 # Keep the same 0.2% engineering tolerance as the existing bound checks; this is
 # a consistency test, not a demand for bitwise-identical serialization.
-function _canonical_solution_voltages(net, result, findings)
+function _canonical_solution_voltages(net, result, findings; tol=_solution_tolerances())
     canonical = deepcopy(result)
     # Callers may construct nested Dict{String,Dict{String,Float64}} containers.
     # Normalize the bus containers before replacing rows: otherwise assignment
@@ -84,7 +93,9 @@ function _canonical_solution_voltages(net, result, findings)
                 vals = Dict{String,Any}(string(k)=>v for (k,v) in vals)
                 canonical["bus"][bid][t] = vals
             end
-            for key in ("vr", "vi", "vm")
+            # The magnitude is derived from the rectangular parts below, so
+            # only the rectangular voltage is required evidence.
+            for key in ("vr", "vi")
                 value = vals isa AbstractDict ? get(vals, key, nothing) : nothing
                 (value isa Real && !(value isa Bool)) || push!(missing, "bus.$bid.$t.$key")
             end
@@ -94,23 +105,35 @@ function _canonical_solution_voltages(net, result, findings)
             vm = hypot(vr, vi)
             reported = get(vals, "vm", nothing)
             if reported isa Real && isfinite(reported) &&
-                    abs(reported - vm) > max(2e-3 * vm, 1e-6)
+                    abs(reported - vm) > max(tol["bound_violation_rtol"] * vm, tol["bound_violation_abs"])
                 push!(findings, Finding(ERROR, "E.SOL.PHASOR_INCONSISTENT", :solution, :bus, bid,
                     "Bus '$bid' terminal '$t': reported magnitude disagrees with the rectangular voltage.",
                     Dict{String,Any}("terminal"=>t, "reported_vm"=>reported,
-                                     "computed_vm"=>vm, "tolerance_V"=>max(2e-3 * vm, 1e-6))))
+                                     "computed_vm"=>vm, "tolerance_V"=>max(tol["bound_violation_rtol"] * vm, tol["bound_violation_abs"]))))
             end
             vals["vm"] = vm
             vals["va"] = atan(vi, vr)
         end
     end
+    _canonical_current_magnitudes!(canonical, findings, tol)
+    derived = _derive_device_powers!(net, canonical)
     # Missing components cannot be interpreted as zero injections or losses.
     for family in ("line", "switch", "load", "generator", "ibr", "voltage_source",
-                   "capacitor", "dc_bus", "dc_branch")
+                   "dc_bus", "dc_branch")
         block = _record(result, family)        # a null block reads as empty
         for id in keys(get(net, family, Dict()))
             get(block, id, nothing) isa AbstractDict || push!(missing, "$family.$id")
         end
+    end
+    # Capacitor records and loss totals are derived quantities: a capacitor's
+    # current follows from its admittance and the bus voltages, and the nodal
+    # balance reads it from the case, not from the result. Without them only
+    # the aggregate power balance, which compares them with the flows, is not
+    # assessed; their absence is not missing evidence of the operating point.
+    not_supplied = String[]
+    for id in keys(get(net, "capacitor", Dict()))
+        get(_record(result, "capacitor"), id, nothing) isa AbstractDict ||
+            push!(not_supplied, "capacitor.$id")
     end
     # The DC limit and loss checks read one voltage per DC terminal and one
     # current per DC branch conductor. A record that is present but lacks those
@@ -141,7 +164,7 @@ function _canonical_solution_voltages(net, result, findings)
             # per non-neutral terminal: a line-to-line unit spans two phase
             # terminals and has a single record.
             for t in _result_coil_terminals(family, device, coil_labels)
-                vals = get(get(get(result, family, Dict()), id, Dict()), t, Dict())
+                vals = get(get(get(canonical, family, Dict()), id, Dict()), t, Dict())
                 for field in fields
                     get(vals, field, nothing) isa Real || push!(missing, "$family.$id.$t.$field")
                 end
@@ -153,7 +176,9 @@ function _canonical_solution_voltages(net, result, findings)
             lc = get(get(net, "linecode", Dict()), get(device, "linecode", ""), Dict())
             any(key -> haskey(device, key) || haskey(lc, key), ("i_max", "s_max")) || continue
             for t in string.(get(device, "terminal_map_from", String[]))
-                vals = get(get(get(result, family, Dict()), id, Dict()), t, Dict())
+                # Read after canonicalization: a magnitude derived from the
+                # rectangular current counts as present.
+                vals = get(get(get(canonical, family, Dict()), id, Dict()), t, Dict())
                 for field in (family == "line" ? ("cm_fr", "cm_to") : ("cm",))
                     get(vals, field, nothing) isa Real || push!(missing, "$family.$id.$t.$field")
                 end
@@ -166,9 +191,12 @@ function _canonical_solution_voltages(net, result, findings)
     end
     if !isempty(get(net, "line", Dict())) || !isempty(get(net, "transformer", Dict()))
         for field in ("p_loss", "q_loss")
-            get(get(result, "losses", Dict()), field, nothing) isa Real || push!(missing, "losses.$field")
+            get(get(result, "losses", Dict()), field, nothing) isa Real ||
+                push!(not_supplied, "losses.$field")
         end
     end
+    canonical["_derived_from_primal"] = derived
+    canonical["_derived_not_supplied"] = sort!(not_supplied)
     if !isempty(missing)
         sort!(unique!(missing))
         push!(findings, Finding(WARNING, "W.SOL.INCOMPLETE_RESULT", :solution, :network, nothing,
@@ -176,6 +204,109 @@ function _canonical_solution_voltages(net, result, findings)
             Dict{String,Any}("missing_fields"=>missing)))
     end
     canonical, missing
+end
+
+# Device coil powers are derived quantities: P + jQ = ΔV · conj(I) of the
+# coil's reported voltage and current, with the sign convention of each
+# family (`_RESID_DEVICE_FIELDS`). A result that supplies the current but not
+# the power, such as an exchange file with only its primal block
+# (`read_solution`), gets the power computed here, so the setpoint, limit and
+# objective checks read a function of the primal point. The paths derived are
+# returned; the device-power check counts those rows as not assessed, since
+# comparing a derived power with V·conj(I) would check nothing.
+function _derive_device_powers!(net, canonical)
+    derived = String[]
+    bus_res = _record(canonical, "bus")
+    labels = _neutral_labels(net); roles = _terminal_roles(net)
+    for (family, key, rkey, ikey, _) in _RESID_DEVICE_FIELDS
+        pkey, qkey = _RESID_POWER_FIELDS[key]
+        block = get(canonical, key, nothing)
+        block isa AbstractDict || continue
+        block = Dict{String,Any}(string(k) => v for (k, v) in block)
+        canonical[key] = block
+        for (id, dev) in get(net, key, Dict())
+            dev isa AbstractDict || continue
+            rec = get(block, string(id), nothing)
+            rec isa AbstractDict || continue
+            coils = _resid_coils(family, dev, net, labels, roles)
+            coils === nothing && continue
+            rec = Dict{String,Any}(string(k) => v for (k, v) in rec)
+            block[string(id)] = rec
+            bus = string(get(dev, "bus", ""))
+            for (coil_key, t_pos, t_neg) in coils
+                coil = get(rec, coil_key, nothing)
+                coil isa AbstractDict || continue
+                (get(coil, pkey, nothing) === nothing && get(coil, qkey, nothing) === nothing) || continue
+                current = _resid_complex(coil, rkey, ikey)
+                dv = _resid_voltage(bus_res, (bus, t_pos)) -
+                     (t_neg === nothing ? 0.0 : _resid_voltage(bus_res, (bus, t_neg)))
+                (isfinite(current) && isfinite(dv)) || continue
+                s = dv * conj(current)
+                coil = Dict{String,Any}(string(k) => v for (k, v) in coil)
+                coil[pkey] = real(s); coil[qkey] = imag(s)
+                rec[coil_key] = coil
+                push!(derived, "$key.$id.$coil_key.$pkey", "$key.$id.$coil_key.$qkey")
+            end
+        end
+    end
+    return sort!(derived)
+end
+
+# Current magnitudes are redundant with the rectangular currents beside them.
+# The limit checks read the magnitude and the equation checks read the
+# rectangular parts, so the two must describe one current: wherever both
+# parts are supplied, the magnitude is derived from them, and a supplied
+# magnitude that disagrees is an error (as for bus voltages). A magnitude
+# supplied without its rectangular parts is kept as it is.
+const _CURRENT_MAGNITUDE_TRIPLES = (("cr_fr", "ci_fr", "cm_fr"), ("cr_to", "ci_to", "cm_to"),
+    ("cr", "ci", "cm"), ("cg_r", "cg_i", "cgm"))
+const _CURRENT_MAGNITUDE_FAMILIES = ("line", "switch", "transformer", "voltage_source", "ground")
+
+function _canonical_current_magnitudes!(canonical, findings, tol)
+    for family in _CURRENT_MAGNITUDE_FAMILIES
+        block = get(canonical, family, nothing)
+        block isa AbstractDict || continue
+        block = Dict{String,Any}(string(k) => v for (k, v) in block)
+        canonical[family] = block
+        for id in collect(keys(block))
+            mismatches = Dict{String,Any}[]
+            block[id] = _canonical_magnitudes_in(block[id], "$family.$id", mismatches, tol, 0)
+            isempty(mismatches) && continue
+            push!(findings, Finding(ERROR, "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", :solution,
+                Symbol(family), id,
+                "$(length(mismatches)) reported current magnitude(s) of $family '$id' disagree " *
+                "with the rectangular current beside them; the limit checks use the " *
+                "magnitude of the rectangular current. First: $(mismatches[1]["path"]) " *
+                "reported $(_fmt_a(mismatches[1]["reported_A"])), computed " *
+                "$(_fmt_a(mismatches[1]["computed_A"])).",
+                Dict{String,Any}("mismatches" => mismatches)))
+        end
+    end
+    return canonical
+end
+
+function _canonical_magnitudes_in(node, path, mismatches, tol, depth)
+    (node isa AbstractDict && depth <= 3) || return node
+    out = Dict{String,Any}(string(k) => v for (k, v) in node)
+    for (rkey, ikey, mkey) in _CURRENT_MAGNITUDE_TRIPLES
+        re = get(out, rkey, nothing); im = get(out, ikey, nothing)
+        (re isa Real && im isa Real && !(re isa Bool) && !(im isa Bool) &&
+         isfinite(re) && isfinite(im)) || continue
+        magnitude = hypot(re, im)
+        reported = get(out, mkey, nothing)
+        limit = max(tol["bound_violation_rtol"] * magnitude, tol["bound_violation_abs"])
+        if reported isa Real && !(reported isa Bool) && isfinite(reported) &&
+                abs(reported - magnitude) > limit
+            push!(mismatches, Dict{String,Any}("path" => "$path.$mkey",
+                "reported_A" => Float64(reported), "computed_A" => magnitude,
+                "tolerance_A" => limit))
+        end
+        out[mkey] = magnitude
+    end
+    for (k, v) in out
+        v isa AbstractDict && (out[k] = _canonical_magnitudes_in(v, "$path.$k", mismatches, tol, depth + 1))
+    end
+    return out
 end
 
 # Native ideal-source references and explicit perfect grounds, in SI volts.
@@ -205,14 +336,115 @@ function _result_coil_terminals(family, device, neutral_labels)
     return phases()
 end
 
-function _check_solution_references(net, result, findings)
+# Optional study voltage floor (issue #562), recorded by solve_pf or
+# solve_feasibility_opf in result["voltage_floor"] when the caller passed
+# v_floor_pu. A floored magnitude is ACTIVE (on the floor) within
+# floor·(1 − _V_FLOOR_VIOLATION_RTOL) ≤ vm ≤ floor·(1 + _V_FLOOR_ACTIVE_RTOL).
+# Interior-point solutions at an active bound land within the solver tolerance
+# (≈1e-8 relative) of it; 1e-3 is far above that and far below the 2 % between
+# the two-bus case's least-residual voltage and a 0.5 pu floor. The solver uses
+# the same constant for its own at-floor list.
+const _V_FLOOR_ACTIVE_RTOL = 1e-3
+# Below floor·(1 − this) the result VIOLATES the floor it claims to satisfy.
+# The same relative acceptance as for declared bounds in solution_check
+# (`viol_frac`), so a floor and a declared v_min are judged alike.
+const _V_FLOOR_VIOLATION_RTOL = 2e-3
+
+# Solved magnitude of one floored quantity of the floor record: |v_t| for
+# "phase_to_earth", |v_t1 − v_t2| otherwise. `nothing` if data are missing.
+function _voltage_floor_magnitude(result, entry)
+    bus = get(get(result, "bus", Dict()), get(entry, "bus", ""), Dict())
+    z = ComplexF64[]
+    for t in get(entry, "terminals", String[])
+        vals = get(bus, t, Dict())
+        vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
+        (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return nothing
+        push!(z, complex(vr, vi))
+    end
+    length(z) == 1 && return abs(z[1])
+    length(z) == 2 && return abs(z[1] - z[2])
+    return nothing
+end
+
+# Check every floored magnitude of a recorded study floor against the result's
+# rectangular voltages (recomputed here, not read from the solver's own list):
+#   E.SOL.VOLTAGE_FLOOR_VIOLATION — materially below the floor (fails the check);
+#   W.SOL.VOLTAGE_FLOOR_ACTIVE    — on the floor (the floor shapes the answer).
+# One Finding per bus and code. Returns (n_active_buses, n_violation_buses).
+function _check_voltage_floor(result, findings)
+    record = get(result, "voltage_floor", nothing)
+    record isa AbstractDict || return (0, 0)
+    floor_pu = get(record, "v_floor_pu", nothing)
+    feasibility = get(result, "is_feasibility_opf", false) === true
+    active = Dict{String,Vector{Dict{String,Any}}}()
+    violated = Dict{String,Vector{Dict{String,Any}}}()
+    for entry in get(record, "floors", Any[])
+        entry isa AbstractDict || continue
+        floor_V = get(entry, "floor_V", nothing)
+        floor_V isa Real || continue
+        vm = _voltage_floor_magnitude(result, entry)
+        vm === nothing && continue
+        fl = Float64(floor_V)
+        hit = Dict{String,Any}("kind" => get(entry, "kind", ""),
+            "terminals" => get(entry, "terminals", String[]),
+            "vm_V" => vm, "floor_V" => fl, "shortfall_V" => max(fl - vm, 0.0))
+        if vm < fl * (1 - _V_FLOOR_VIOLATION_RTOL)
+            push!(get!(violated, String(entry["bus"]), Dict{String,Any}[]), hit)
+        elseif vm <= fl * (1 + _V_FLOOR_ACTIVE_RTOL)
+            push!(get!(active, String(entry["bus"]), Dict{String,Any}[]), hit)
+        end
+    end
+    problem = feasibility ? "feasibility_opf" :
+        (get(result, "is_power_flow", false) === true ? "power_flow" : "unknown")
+    common = Dict{String,Any}(
+        "v_floor_pu" => floor_pu,
+        "definition" => get(record, "definition", nothing),
+        # Phase-to-phase floors on a three-phase wye bus are weaker than the
+        # per-unit value suggests: v_floor_pu / √3 of the line-to-line nominal.
+        "three_phase_wye_effective_floor_pu_of_line_to_line" =>
+            floor_pu isa Real ? floor_pu / sqrt(3) : nothing,
+        "active_rtol" => _V_FLOOR_ACTIVE_RTOL,
+        "violation_rtol" => _V_FLOOR_VIOLATION_RTOL,
+        "problem" => problem)
+    for (bid, hits) in sort!(collect(violated); by=first)
+        push!(findings, Finding(ERROR, "E.SOL.VOLTAGE_FLOOR_VIOLATION",
+            :solution, :bus, bid,
+            "Bus '$bid' is below the study voltage floor ($(floor_pu) pu) recorded " *
+            "with the result in $(length(hits)) floored magnitude(s); the result " *
+            "does not satisfy the problem it claims to solve.",
+            merge(common, Dict{String,Any}("violations" => hits))))
+    end
+    meaning = feasibility ?
+        "The reported residual current measures infeasibility within the " *
+        "window the study floor imposes, not the distance to the nearest " *
+        "power flow." :
+        "The reported state is a power flow only within the window the " *
+        "study floor imposes."
+    for (bid, hits) in sort!(collect(active); by=first)
+        push!(findings, Finding(WARNING, "W.SOL.VOLTAGE_FLOOR_ACTIVE",
+            :solution, :bus, bid,
+            "Bus '$bid' sits on the study voltage floor ($(floor_pu) pu) in " *
+            "$(length(hits)) floored magnitude(s). " * meaning,
+            merge(common, Dict{String,Any}(
+                "at_floor" => hits,
+                "measures" => feasibility ?
+                    "infeasibility_within_floored_window" : "power_flow_within_floored_window",
+                "not_measured" => "distance_to_nearest_power_flow",
+                "remedy" => "the floor is a study assumption: solve without " *
+                    "v_floor_pu, or with a lower value, or declare the intended " *
+                    "lower voltage bound (v_min) on the bus"))))
+    end
+    return (length(active), length(violated))
+end
+
+function _check_solution_references(net, result, findings; cfg=_solution_tolerances())
     buses = get(net, "bus", Dict())
     function check_reference(bid, t, target, owner)
         vals = get(get(get(result, "bus", Dict()), bid, Dict()), t, Dict())
         vr = get(vals, "vr", NaN); vi = get(vals, "vi", NaN)
         (vr isa Real && vi isa Real && isfinite(vr) && isfinite(vi)) || return
         residual = abs(complex(vr, vi) - target)
-        tol = max(2e-3 * abs(target), 1e-6)
+        tol = max(cfg["bound_violation_rtol"] * abs(target), cfg["bound_violation_abs"])
         residual <= tol && return
         push!(findings, Finding(ERROR, "E.SOL.REFERENCE_VIOLATION", :solution, :bus, bid,
             "Bus '$bid' terminal '$t' violates its $owner voltage reference.",
@@ -310,6 +542,21 @@ function _load_model_power(load, component::String, idx::Int,
     nothing
 end
 
+# Magnitude of the neutral return current of a star-connected device, −Σ of its
+# phase-coil currents, from the per-terminal result entries. `nothing` when any
+# phase current is missing or non-finite (the check is then indeterminate).
+function _neutral_return_current(ph_res, phase_terms, cr_key::String, ci_key::String)
+    cr = 0.0; ci = 0.0
+    for t in phase_terms
+        vals = get(ph_res, t, nothing)
+        vals isa AbstractDict || return nothing
+        a = get(vals, cr_key, NaN); b = get(vals, ci_key, NaN)
+        (a isa Real && b isa Real && isfinite(a) && isfinite(b)) || return nothing
+        cr += a; ci += b
+    end
+    hypot(cr, ci)
+end
+
 # ── Volt-watt active-power cap (validator mirror of the OPF) ──────────────────
 #
 # When an IBR references a control_profile with a `volt_watt` sub-object, the OPF
@@ -349,6 +596,140 @@ function _volt_watt_fraction(U::Float64, bps::Vector{Float64}, p_low::Float64, p
     p_high + (p_low - p_high) * (U - v5) / (v6 - v5)
 end
 
+# Solved magnitude (SI volts) that a droop law with `voltage_reference` `vref`
+# monitors for coil `idx` (phase terminal `t_ph`), mirroring the engine's
+# `_monitor_U`: the quantity (PG/PN/PP) and the per-phase or averaged
+# aggregation come from `vref`, the IBR-level `voltage_aggregation` overrides
+# the aggregation, and a SINGLE_PHASE unit reads its coil voltage (or the first
+# terminal to earth for PG). `nothing` when a needed voltage is missing.
+function _ibr_droop_monitor_voltage(inv, vref, topo::String, idx::Int, t_ph, t_res,
+                                    neutral_labels)
+    ref = uppercase(String(vref))
+    quantity = startswith(ref, "PG") ? :PG : startswith(ref, "PP") ? :PP : :PN
+    averaged = endswith(ref, "AVERAGED")
+    agg = get(inv, "voltage_aggregation", nothing)
+    agg isa AbstractString && (averaged = uppercase(String(agg)) == "AVERAGE")
+    tm   = Vector{String}(get(inv, "terminal_map", String[]))
+    isempty(tm) && return nothing
+    np   = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
+    t_n  = np !== nothing ? tm[np] : nothing
+    phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
+                                   _phase_positions(tm, neutral_labels))]
+    t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
+    U = if topo == "SINGLE_PHASE"
+        # One coil across tm[1] → tm[2] (mirrors the engine): PG reads the first
+        # terminal to earth; PN and PP both read the coil voltage, whether the
+        # second terminal is a neutral or another phase. Aggregation is moot.
+        # This must precede the generic missing-neutral fallback below, which
+        # would read a phase-to-phase unit at its phase-to-earth magnitude.
+        quantity == :PG || length(tm) < 2 ? _ibr_monitor_vmag(t_res, tm[1], nothing, nothing, :PG) :
+            _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN)
+    elseif averaged && !isempty(phase_terms)
+        mags = [_ibr_monitor_vmag(t_res, tp, t_n,
+                    length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
+                    quantity) for (k, tp) in enumerate(phase_terms)]
+        all(isfinite, mags) ? sum(mags) / length(mags) : return nothing
+    else
+        _ibr_monitor_vmag(t_res, t_ph, t_n, t_pp, quantity)
+    end
+    return isfinite(U) ? U : nothing
+end
+
+# Reactive power priority at a solution (`out["reactive_priority"]`). At the
+# solved monitored voltage U and reactive power Q, the active power a device
+# under reactive priority can deliver is the top of the interval its rows
+# allow (`_volt_var_active_interval`): min(p_max, Volt-watt cap, the room the
+# apparent-power and current circles leave beside Q). The record compares it
+# with the solved P:
+#   p_autonomous_W   with the exact Volt-watt cap (the declared law);
+#   p_autonomous_modeled_W with the cap the model was given (the
+#                      `modeled_volt_watt` record, smoothed or exact);
+#   p_given_up_W     = min(p_max, cap) - p_autonomous: active power the
+#                      circles took to make room for Q (reactive priority);
+#   dispatch_gap_W   = p_autonomous_modeled - P: positive when the solution
+#                      produces less than its own model allowed (the OPF writes
+#                      P ≤ min(...), a dispatch relaxation of the autonomous
+#                      P = min(...)); negative when it produces more, as a
+#                      power flow can, since it omits the rating;
+#   smoothing_gap_W  = p_autonomous - p_autonomous_modeled: what the
+#                      encoding of the Volt-watt corner moved.
+# Under the convex-hull encoding (`relaxed`) the record's status is
+# "relaxation" and no dispatch Finding is raised.
+# The current circle uses the solved coil voltage, whatever the law monitors.
+function _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
+                                      t_res, pg, qg, vv_rules, vw, modeled_cap, labels, floor;
+                                      relaxed::Bool=false)
+    rules = vv_rules.rules
+    k = idx
+    k <= rules.n_coils || return nothing
+    U = _ibr_droop_monitor_voltage(inv, rules.volt_var.voltage_reference, topo, k, t_ph,
+                                   t_res, labels)
+    U === nothing && return nothing
+    tm = Vector{String}(get(inv, "terminal_map", String[]))
+    np = _neutral_pos(tm, labels)
+    U_coil = topo == "SINGLE_PHASE" && length(tm) >= 2 ?
+        _ibr_monitor_vmag(t_res, tm[1], tm[2], nothing, :PN) :
+        _ibr_monitor_vmag(t_res, t_ph, np === nothing ? nothing : tm[np], nothing, :PN)
+    at(v, default) = k <= length(v) ? v[k] : default
+    imax = isempty(rules.i_max) ? Inf :
+           topo == "SINGLE_PHASE" ? minimum(rules.i_max) : at(rules.i_max, Inf)
+    # The interval function applies the current circle at its voltage
+    # argument; scale the limit so that it reads U_coil·i_max.
+    i_eff = isfinite(imax) && isfinite(U_coil) && U > 0 ? imax * U_coil / U : Inf
+    t = rules.min_pf === nothing ? Inf :
+        sqrt((1 - rules.min_pf) * (1 + rules.min_pf)) / rules.min_pf
+    # The autonomous value is the top of the interval; a device under reactive
+    # priority lowers P whatever the dispatch floor, so p_min does not bound
+    # it from below (a power flow pins p_min = p_max at the setpoint).
+    p_hi = last(vv_rules.ranges[k].p)
+    cap = vw === nothing ? Inf : vw.cap
+    interval(c) = _volt_var_active_interval(qg, U, (-Inf, p_hi), (-Inf, Inf),
+                                            at(rules.s_max, Inf), i_eff, t, c)
+    F = interval(cap)
+    Fm = modeled_cap isa Real ? interval(modeled_cap) : F
+    detail = Dict{String,Any}("ibr" => String(inv_id), "coil" => k, "terminal" => t_ph,
+        "monitored_voltage_V" => U, "q_var" => qg, "p_W" => pg)
+    if F.excess !== nothing
+        merge!(detail, Dict{String,Any}("p_autonomous_W" => nothing, "binding" => String(F.limit),
+            "status" => "no_feasible_active_power", "shortfall" => F.excess,
+            "shortfall_unit" => F.unit))
+    else
+        dispatch_cap = min(p_hi, cap)
+        pm = Fm.excess === nothing ? Fm.hi : nothing
+        merge!(detail, Dict{String,Any}("p_autonomous_W" => F.hi, "binding" => String(F.hi_kind),
+            "status" => relaxed ? "relaxation" : "assessed", "p_autonomous_modeled_W" => pm,
+            "p_given_up_W" => isfinite(dispatch_cap) ? max(0.0, dispatch_cap - F.hi) : nothing,
+            "dispatch_gap_W" => pm === nothing ? nothing : pm - pg,
+            "smoothing_gap_W" => pm === nothing ? nothing : F.hi - pm))
+    end
+    push!(out["reactive_priority"], detail)
+    given = get(detail, "p_given_up_W", nothing)
+    # A relaxed law (convex hull) does not hold P to the curve: the gap is the
+    # relaxation's, reported in `droop_relaxation`, so no dispatch Finding.
+    gap = relaxed ? nothing : get(detail, "dispatch_gap_W", nothing)
+    if given isa Real && given > floor
+        push!(findings, Finding(INFO, "I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT", :solution, :ibr, inv_id,
+            "IBR '$inv_id' coil $k gives up $(round(given; sigdigits=4)) W of active power " *
+            "to deliver its Volt-var reactive power ($(detail["binding"]) binds; " *
+            "reactive power priority).", detail))
+    end
+    if gap isa Real && gap > floor
+        push!(findings, Finding(INFO, "I.SOL.IBR_BELOW_AUTONOMOUS", :solution, :ibr, inv_id,
+            "IBR '$inv_id' coil $k produces $(round(gap; sigdigits=4)) W less than its " *
+            "modeled law allows at this voltage: the dispatch curtails it further. The OPF " *
+            "writes P ≤ min(available, Volt-watt cap, rating room), so this is a dispatch " *
+            "decision, not the autonomous law.", detail))
+    elseif gap isa Real && gap < -floor
+        push!(findings, Finding(WARNING, "W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED", :solution, :ibr,
+            inv_id,
+            "IBR '$inv_id' coil $k produces $(round(-gap; sigdigits=4)) W more than a device " *
+            "under reactive power priority could at this voltage and reactive power; it would " *
+            "reduce active power to $(round(detail["p_autonomous_modeled_W"]; sigdigits=6)) W. A power " *
+            "flow omits the rating, so its result can show this.", detail))
+    end
+    return nothing
+end
+
 # Effective volt-watt P upper bound (SI W) for IBR phase `idx`/terminal `t_ph` at
 # the solution, or `nothing` when no volt_watt curve governs this IBR (in which
 # case the caller keeps the static p_max box bound). `cp` is the resolved
@@ -366,37 +747,15 @@ function _volt_watt_cap(inv, cp, pf_present::Bool, topo::String,
     ref = get(vw, "p_ref", "S_MAX")
     ref in ("S_MAX", "P_MAX", "P_AVAILABLE") || return nothing
 
-    base = if ref == "S_MAX"
-        idx <= length(smax_arr) ? smax_arr[idx] : return nothing
-    elseif ref == "P_MAX"
-        idx <= length(p_max_arr) ? p_max_arr[idx] : return nothing
-    else # P_AVAILABLE
-        pa = get(inv, "p_avail", nothing)
-        pa isa Number ? Float64(pa) / max(n_phase, 1) : return nothing
-    end
+    # Same base rule as the engine, including its split of p_avail over the
+    # coils and its zero base for a selected input the device does not declare
+    # (the cap is then P ≤ 0; integrity reports E.INT.VOLT_WATT_BASE_MISSING).
+    base = _ibr_droop_base(Symbol(ref), idx, smax_arr, p_max_arr,
+                           _ibr_p_avail_per_coil(inv, n_phase))
 
-    # Parse the voltage_reference enum (mirrors ext _split_voltage_reference):
-    # a monitored quantity (PG/PN/PP) and a per-phase-vs-averaged aggregation.
-    vref = uppercase(String(get(vw, "voltage_reference", "PN_PER_PHASE")))
-    quantity = startswith(vref, "PG") ? :PG : startswith(vref, "PP") ? :PP : :PN
-    averaged = endswith(vref, "AVERAGED")
-    # Averaged aggregation feeds every phase the mean magnitude; for the common
-    # SINGLE_PHASE / per-phase cases this is just the phase's own magnitude.
-    tm   = Vector{String}(get(inv, "terminal_map", String[]))
-    np   = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
-    t_n  = np !== nothing ? tm[np] : nothing
-    phase_terms = [tm[p] for p in (neutral_labels === nothing ? _phase_positions(tm) :
-                                   _phase_positions(tm, neutral_labels))]
-    t_pp = length(phase_terms) >= 2 ? phase_terms[mod1(idx + 1, length(phase_terms))] : nothing
-
-    U = if averaged && !isempty(phase_terms)
-        mags = [_ibr_monitor_vmag(t_res, tp, t_n,
-                    length(phase_terms) >= 2 ? phase_terms[mod1(k + 1, length(phase_terms))] : nothing,
-                    quantity) for (k, tp) in enumerate(phase_terms)]
-        all(isfinite, mags) ? sum(mags) / length(mags) : return nothing
-    else
-        _ibr_monitor_vmag(t_res, t_ph, t_n, t_pp, quantity)
-    end
+    U = _ibr_droop_monitor_voltage(inv, get(vw, "voltage_reference", "PN_PER_PHASE"),
+                                   topo, idx, t_ph, t_res, neutral_labels)
+    U === nothing && return nothing
     isfinite(U) || return nothing
     cap = base * _volt_watt_fraction(U, bps, pl[1], pl[2])
     evidence ? (cap=cap, voltage=U) : cap
@@ -408,8 +767,12 @@ function _modeled_volt_watt_cap(row, voltage)
     row isa AbstractDict && get(row,"units",nothing)=="SI" || return nothing
     mode=get(row,"mode",nothing); eps=get(row,"epsilon_V",nothing)
     baseline=get(row,"baseline_W",nothing); hinges=get(row,"hinges",nothing)
-    mode in ("user_defined","builtin","swish") && eps isa Real &&
-        isfinite(eps) && eps>0 && baseline isa Real && isfinite(baseline) &&
+    # The exact (`complementarity`) encoding has no smoothing width.
+    exact = mode == "complementarity"
+    (exact || (mode in ("user_defined","builtin","swish","quadratic_spline",
+                        "cubic_spline") &&
+               eps isa Real && isfinite(eps) && eps>0)) &&
+        baseline isa Real && isfinite(baseline) &&
         hinges isa AbstractVector || return nothing
     cap=Float64(baseline)
     for h in hinges
@@ -417,8 +780,21 @@ function _modeled_volt_watt_cap(row, voltage)
         a=get(h,"slope_W_per_V",nothing); x=get(h,"breakpoint_V",nothing)
         a isa Real && x isa Real && isfinite(a) && isfinite(x) || return nothing
         z=voltage-x
-        hinge = if mode=="swish"
+        # A hinge the builder wrote exactly on the voltage window
+        # (`droop_pruning`) is evaluated unsmoothed under every mode.
+        hinge = if exact || get(h,"exact",false) === true
+            max(z,0)
+        elseif mode=="swish"
             z >= 0 ? z/(1+exp(-z/eps)) : z*exp(z/eps)/(1+exp(z/eps))
+        elseif mode=="quadratic_spline"
+            # Transition half-width 4·ln2·ε (equal peak error with softplus).
+            w = 4*log(2)*eps
+            z <= -w ? 0.0 : (z >= w ? z : (z+w)^2/(4w))
+        elseif mode=="cubic_spline"
+            # Transition half-width 6·ln2·ε (equal peak error with softplus).
+            w = 6*log(2)*eps
+            z <= -w ? 0.0 : z >= w ? z :
+                z <= 0 ? (z+w)^3/(6w^2) : z + (w-z)^3/(6w^2)
         else
             max(z,0)+eps*log1p(exp(-abs(z)/eps))
         end
@@ -427,6 +803,20 @@ function _modeled_volt_watt_cap(row, voltage)
     isfinite(cap) ? cap : nothing
 end
 
+# Residual checks whose Findings keep their historical WARNING severity but
+# are failed assessed checks, unlike a near-active bound or a quality
+# diagnostic. `_fails_verification` is the single definition of "this Finding
+# makes the verification fail".
+const _SOL_RESIDUAL_FAILURE_CODES = ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL",
+    "W.SOL.POWER_BALANCE", "W.SOL.NEG_LOSS", "W.SOL.IBR_PF_DEVIATION",
+    "W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH",
+    "W.SOL.DC_VSET_RESIDUAL", "W.SOL.DC_CONVERTER_BALANCE")
+
+_fails_verification(f::Finding) =
+    f.severity == ERROR || f.code in _SOL_RESIDUAL_FAILURE_CODES
+
+# What the solution checks cover. `residuals` is the output of
+# `_solution_equation_residuals`, or `nothing` before a candidate is read.
 """
     solution_check(net, result, findings) -> Dict{String,Any}
 
@@ -438,9 +828,14 @@ Appends `Finding` objects to `findings` and returns a summary dict.
 """
 function solution_check(net::Dict{String,Any},
                         result::Dict{String,Any},
-                        findings::Vector{Finding})::Dict{String,Any}
+                        findings::Vector{Finding};
+                        config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
+    tolerances = _solution_tolerances(config)
     net = _with_materialized_roles(net)
-    out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[])
+    sol_cfg = _config_check_numbers(_config_section(config, "solution"), "solution";
+        nonnegative=("loss_fraction_max", "init_rel_error_max"), at_least_one=("init_ratio_max",))
+    out = Dict{String,Any}("controller_compliance"=>Dict{String,Any}[],
+                           "reactive_priority"=>Dict{String,Any}[])
     # The case's declared neutral labels, resolved once: device checks below
     # identify phase and neutral terminals exactly as the engine does, never by
     # a naming guess.
@@ -460,9 +855,7 @@ function solution_check(net::Dict{String,Any},
     out["primal_status"] = primal_status
     out["feasible"] = feasible
     out["verification_status"] = "indeterminate"
-    out["unassessed_dimensions"] = ["branch_and_device_equations", "terminal_kcl",
-        "objective_optimality", "independent_loss_reconstruction",
-        "complete_limit_coverage"]
+    out["tolerances"] = tolerances
 
     out["minimum_power_factor"] = _minimum_pf_solution_check(net,result,findings;
         has_candidate=has_candidate && get(result,"result_count",1)!=0)
@@ -476,6 +869,7 @@ function solution_check(net::Dict{String,Any},
         out["n_volt_violations"]    = 0
         out["n_thermal_violations"] = 0
         out["n_gen_violations"]     = 0
+        _finalize_solution_checks!(out, findings, false; candidate=false, net)
         return out
     end
 
@@ -493,13 +887,22 @@ function solution_check(net::Dict{String,Any},
             Dict{String,Any}("locations" => nan_locs)))
     end
     out["n_nan_fields"] = length(nan_locs)
-    result, missing = _canonical_solution_voltages(net, result, findings)
+    result, missing = _canonical_solution_voltages(net, result, findings; tol=tolerances)
     out["missing_result_fields"] = missing
-    _check_solution_references(net, result, findings)
+    _check_solution_references(net, result, findings; cfg=tolerances)
+    out["n_voltage_floor_active"], out["n_voltage_floor_violations"] =
+        _check_voltage_floor(result, findings)
+
+    # ── Circuit equations recomputed from the case ───────────────────────────
+    out["equation_residuals"] = _solution_switch(config, "equation_residuals") ?
+        _solution_equation_residuals(net, result, findings; tolerances) :
+        Dict{String,Any}(key => Dict{String,Any}("status" => "disabled",
+                "reason" => "disabled by configuration (solution.equation_residuals)")
+            for key in ("nodal_balance", "ideal_connections", "open_switches", "line_currents", "device_power"))
 
     # ── Helpers ───────────────────────────────────────────────────────────────
     # Threshold for "active" (near-binding): within this fraction of the bound value.
-    active_frac = 0.01
+    active_frac = tolerances["active_fraction"]
 
     # Tolerance below which an excursion past a bound is treated as the optimizer
     # sitting *at* the bound (active), not violating it. A solved interior-point
@@ -512,24 +915,26 @@ function solution_check(net::Dict{String,Any},
     # would flag every saturated generator/IBR as a violation. 2×10⁻³ relative
     # covers that observed convergence slack. Excursions smaller than this
     # declared acceptance tolerance are not classified as violations.
-    viol_frac = 2e-3
-    viol_tol(bound; abs_floor::Float64=1e-6) = max(viol_frac * abs(bound), abs_floor)
+    viol_frac = tolerances["bound_violation_rtol"]
+    bound_abs = tolerances["bound_violation_abs"]
+    viol_tol(bound; abs_floor::Float64=bound_abs) = max(viol_frac * abs(bound), abs_floor)
 
     # Absolute violation floor for power (W/var) bounds. A pinned-zero bound
     # (p_min=p_max=0, e.g. a STATCOM) gets no relative slack, yet the per-unit ⇄ SI
     # round-trip against the 1 MVA default s_base leaves ≈0.01 W of spurious active
     # power; a 1e-6 W floor would false-flag it. 1 W is negligible against any real
     # device rating (kW–MW) while absorbing that round-trip noise.
-    power_floor = 1.0
+    power_floor = tolerances["power_bound_abs"]
     # Apparent-power circles retain their existing 1e-6 relative tolerance,
     # with a 1 micro-VA floor so zero-rated phases tolerate round-off.
-    apparent_tol(bound) = max(1e-6 * abs(bound), 1e-6)
+    apparent_tol(bound) = max(tolerances["apparent_power_rtol"] * abs(bound),
+                              tolerances["apparent_power_abs"])
 
     # Returns (violated, active) given value v, lower lb, upper ub (either may be nothing).
     # Uses an absolute fallback of 0.01 × |bound| for bounds near zero. `abs_floor`
     # sets the absolute violation slack for quantities whose bound can be exactly
     # zero (powers), where a relative tolerance vanishes.
-    function _bound_status(v::Real, lb, ub; abs_floor::Float64=1e-6)
+    function _bound_status(v::Real, lb, ub; abs_floor::Float64=bound_abs)
         violated = false
         active   = false
         if lb !== nothing
@@ -1169,7 +1574,15 @@ function solution_check(net::Dict{String,Any},
         ph_pos = cfg == "SINGLE_PHASE" && length(tm) == 2 ? [1] :
                  cfg != "DELTA" ? _phase_positions(tm, device_labels) :
                  one_coil_delta ? [1] : collect(eachindex(tm))
-        one_coil_delta && !isempty(imax_arr) && (imax_arr = [minimum(imax_arr)])
+        gen_star  = cfg != "DELTA"
+        gen_np    = gen_star ? _neutral_pos(tm, device_labels) : nothing
+        # Trailing neutral entry of a star unit with ≥2 phases (engine rule).
+        gen_neutral_ilim = gen_star && gen_np !== nothing && length(ph_pos) >= 2 &&
+                           length(imax_arr) == length(ph_pos) + 1 ? imax_arr[end] : nothing
+        # One coil (two-terminal delta, or a star unit with a single phase): its
+        # current flows through both conductors, so the tighter entry governs.
+        (one_coil_delta || (gen_star && length(ph_pos) == 1)) && !isempty(imax_arr) &&
+            (imax_arr = [minimum(imax_arr)])
 
         for (idx, ph) in enumerate(ph_pos)
             t_ph = tm[ph]
@@ -1242,6 +1655,19 @@ function solution_check(net::Dict{String,Any},
                 end
             end
         end
+
+        if gen_neutral_ilim !== nothing
+            imag = _neutral_return_current(ph_res, [tm[ph] for ph in ph_pos], "crg", "cig")
+            if imag !== nothing && imag > gen_neutral_ilim + viol_tol(gen_neutral_ilim)
+                n_gen_viol += 1
+                push!(findings, Finding(ERROR, "E.SOL.GEN_VIOLATION",
+                    :solution, :generator, gid,
+                    "Generator '$gid' neutral '$(tm[gen_np])': |I|=$(_fmt_a(imag)) " *
+                    "exceeds i_max=$(_fmt_a(gen_neutral_ilim)) (neutral current limit violated).",
+                    Dict{String,Any}("generator"=>gid,"terminal"=>tm[gen_np],
+                                     "field"=>"neutral_current","i_mag"=>imag,"i_max"=>gen_neutral_ilim)))
+            end
+        end
     end
 
     out["n_gen_violations"] = n_gen_viol
@@ -1250,9 +1676,17 @@ function solution_check(net::Dict{String,Any},
     # ── IBR dispatch bounds and constant-PF residual ────────────────────
     n_inv_viol   = count(r -> r["status"]=="failed", out["minimum_power_factor"]["coils"])
     n_inv_active = 0
-    pf_resid_tol = 1e-3   # relative tolerance on |sign(pf)·Q + tan_phi·P| / s_max
+    pf_resid_tol = tolerances["pf_residual_rtol"]   # relative tolerance on |sign(pf)·Q + tan_phi·P| / s_max
 
     profiles_net = get(net, "control_profile", Dict())
+    # Minimum-power-factor policies, for the reactive-priority evidence (its
+    # own Findings are emitted by `_minimum_pf_solution_check` above).
+    minimum_pf_policies = try
+        first(_power_factor_config_check!(net, Finding[]))
+    catch e
+        e isa ArgumentError || rethrow()
+        Dict{String,Any}()
+    end
 
     for (inv_id, inv) in get(net, "ibr", Dict())
         inv isa Dict || continue
@@ -1301,6 +1735,17 @@ function solution_check(net::Dict{String,Any},
             [(k, tm[k]) for k in eachindex(tm)]
         end
 
+        # Reactive-priority evidence needs the device's resolved rules and its
+        # voltage-independent power ranges, read once per device.
+        vv_rules = try
+            r = _ibr_control_rules(inv, profiles_net, device_labels,
+                                   get(minimum_pf_policies, inv_id, nothing))
+            r.volt_var === nothing ? nothing : (rules=r, ranges=_ibr_power_ranges(r))
+        catch e
+            e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+            nothing
+        end
+
         for (idx, t_ph) in phase_keys
             tvals = get(ph_res, t_ph, nothing)
             tvals isa Dict || continue
@@ -1340,6 +1785,19 @@ function solution_check(net::Dict{String,Any},
                         "IBR output exceeds its declared modeled Volt-watt cap.",
                         merge(detail,Dict("field"=>"modeled_volt_watt_cap"))))
                 end
+            end
+            if vv_rules !== nothing && vv_rules.ranges !== nothing
+                modeled_cap = vw === nothing ? nothing : _modeled_volt_watt_cap(
+                    get(get(get(result, "modeled_volt_watt", Dict()), inv_id, Dict()),
+                        string(idx), nothing), vw.voltage)
+                # Under the convex-hull encoding the laws are relaxed: the
+                # solution reports them in `droop_relaxation`, and a gap to the
+                # autonomous value measures the relaxation, not the dispatch.
+                relaxed = haskey(get(get(result, "droop_relaxation", Dict()), inv_id, Dict()),
+                                 string(idx))
+                _reactive_priority_evidence!(out, findings, inv, inv_id, idx, t_ph, topo,
+                    t_res, Float64(pg), Float64(qg), vv_rules, vw, modeled_cap,
+                    device_labels, power_floor; relaxed=relaxed)
             end
             if lo !== nothing || hi !== nothing
                 viol, act = _bound_status(pg, lo, hi; abs_floor=power_floor)
@@ -1399,10 +1857,15 @@ function solution_check(net::Dict{String,Any},
             end
 
             # Current-magnitude limit (optional): |I| = √(cri²+cii²) ≤ i_max[k].
-            if idx <= length(imax_arr)
+            # A SINGLE_PHASE unit has one current through both conductors, so
+            # the tighter of its (≤2) entries governs, as in the engine.
+            im_lim = topo == "SINGLE_PHASE" ?
+                     (isempty(imax_arr) ? nothing : minimum(imax_arr)) :
+                     (idx <= length(imax_arr) ? imax_arr[idx] : nothing)
+            if im_lim !== nothing
                 cri = get(tvals, "cri", NaN); cii = get(tvals, "cii", NaN)
                 if isfinite(cri) && isfinite(cii)
-                    im   = imax_arr[idx]
+                    im   = im_lim
                     imag = sqrt(cri^2 + cii^2)
                     # Same per-unit convergence-slack tolerance as the box bounds
                     # (viol_tol); see the generator i_max check above.
@@ -1434,12 +1897,32 @@ function solution_check(net::Dict{String,Any},
                 end
             end
         end
+
+        # Neutral-conductor limit of a FOUR_LEG unit: when i_max carries one
+        # entry beyond the phases, it bounds the return current |Σ_k J_k|
+        # (mirrors the engine's neutral limit).
+        if topo == "FOUR_LEG"
+            np_inv = _neutral_pos(tm, device_labels)
+            n_ph   = length(phase_keys)
+            if np_inv !== nothing && n_ph >= 1 && length(imax_arr) == n_ph + 1
+                im   = imax_arr[n_ph + 1]
+                imag = _neutral_return_current(ph_res, last.(phase_keys), "cri", "cii")
+                if imag !== nothing && imag > im + viol_tol(im)
+                    n_inv_viol += 1
+                    push!(findings, Finding(ERROR, "E.SOL.IBR_VIOLATION", :solution, :ibr, inv_id,
+                        "IBR '$inv_id' neutral '$(tm[np_inv])': |I|=$(round(imag; digits=3)) A " *
+                        "exceeds i_max=$(round(im; digits=3)) A (neutral current limit violated).",
+                        Dict{String,Any}("ibr"=>inv_id,"terminal"=>tm[np_inv],
+                                         "field"=>"neutral_current","i_mag"=>imag,"i_max"=>im)))
+                end
+            end
+        end
     end
     out["n_inv_violations"] = n_inv_viol
     out["n_inv_active"]     = n_inv_active
 
     # ── Load constraint residuals ─────────────────────────────────────────────
-    resid_tol = 1.0   # 1 W / 1 var absolute tolerance
+    resid_tol = tolerances["load_residual_abs"]   # W / var, absolute
     n_load_resid       = 0
     n_load_model_resid = 0
     vd_p_nom_total = 0.0;  vd_p_real_total = 0.0
@@ -1456,8 +1939,10 @@ function solution_check(net::Dict{String,Any},
         bus = get(load, "bus", "")
         tm  = Vector{String}(get(load, "terminal_map", String[]))
         cfg = get(load, "configuration", "WYE")
-        # Coils as the engine builds them: a two-terminal DELTA or SINGLE_PHASE
-        # load is one coil across its two terminals.
+        # Coils as the engine builds them (`_delta_load_coils`): a two-terminal
+        # DELTA or SINGLE_PHASE load is one coil across its two terminals; a
+        # three-terminal DELTA load has coil k from terminal k to terminal k+1,
+        # cyclically. Results are keyed by each coil's first terminal.
         two_terminal = length(tm) == 2 && cfg in ("DELTA", "SINGLE_PHASE")
         ph_pos    = two_terminal ? [1] : cfg == "DELTA" ? collect(eachindex(tm)) :
                     _phase_positions(tm, device_labels)
@@ -1467,9 +1952,12 @@ function solution_check(net::Dict{String,Any},
 
         for (idx, ph) in enumerate(ph_pos)
             t_ph = tm[ph]
+            # Second terminal of this coil: the next terminal (line to line)
+            # for DELTA, the neutral (or ground when absent) otherwise.
+            t_ref = cfg == "DELTA" ? tm[mod1(ph + 1, length(tm))] : t_n
             lvals = get(ph_res, t_ph, nothing)
             lvals isa Dict || continue
-            pd = get(lvals, "pd", NaN); qd = get(lvals, "qd", NaN)
+            pd = _evidence(get(lvals, "pd", nothing)); qd = _evidence(get(lvals, "qd", nothing))
             isfinite(pd) && isfinite(qd) || continue
             p_ref = idx <= length(p_nom) ? p_nom[idx] : 0.0
             q_ref = idx <= length(q_nom) ? q_nom[idx] : 0.0
@@ -1495,11 +1983,19 @@ function solution_check(net::Dict{String,Any},
                 # Reconstruct W from solved bus voltages.
                 b_res = get(bus_res, bus, nothing)
                 b_res isa Dict || continue
-                vr_ph = get(get(b_res, t_ph, Dict()), "vr", NaN)
-                vi_ph = get(get(b_res, t_ph, Dict()), "vi", NaN)
-                vr_n  = t_n !== nothing ? get(get(b_res, t_n, Dict()), "vr", 0.0) : 0.0
-                vi_n  = t_n !== nothing ? get(get(b_res, t_n, Dict()), "vi", 0.0) : 0.0
-                isfinite(vr_ph) && isfinite(vi_ph) || continue
+                # Read both coil endpoints as evidence: a missing, null or
+                # non-numeric value makes this coil indeterminate (skipped; the
+                # incomplete-result check reports it), never an error. A
+                # neutral absent from the result reads as ground, as before;
+                # a delta endpoint has no such default.
+                rec_ph = _record(b_res, t_ph)
+                vr_ph = _evidence(get(rec_ph, "vr", nothing))
+                vi_ph = _evidence(get(rec_ph, "vi", nothing))
+                rec_n = t_ref !== nothing ? _record(b_res, t_ref) : Dict{String,Any}()
+                ref_default = cfg == "DELTA" ? nothing : 0.0
+                vr_n  = t_ref !== nothing ? _evidence(get(rec_n, "vr", ref_default)) : 0.0
+                vi_n  = t_ref !== nothing ? _evidence(get(rec_n, "vi", ref_default)) : 0.0
+                isfinite(vr_ph) && isfinite(vi_ph) && isfinite(vr_n) && isfinite(vi_n) || continue
                 dvr = vr_ph - vr_n; dvi = vi_ph - vi_n
                 # JSON may restore exact phasors as integers. Work in physical
                 # floating-point coordinates before squaring (also avoids
@@ -1677,10 +2173,11 @@ function solution_check(net::Dict{String,Any},
 
     balance_err   = abs(p_gen - p_load - p_shunt - p_loss_ac)
     q_balance_err = abs(q_gen + q_cap - q_load - q_shunt - q_loss)
-    balance_tol   = max(0.01 * abs(p_load), 1.0)   # 1 % of load or 1 W
+    bal_rtol = tolerances["power_balance_rtol"]; bal_abs = tolerances["power_balance_abs"]
+    balance_tol   = max(bal_rtol * abs(p_load), bal_abs)
     # Reactive flows can be near zero while loads are unity-PF; floor on |q_load|
     # plus a small share of |q_gen| keeps the relative test meaningful.
-    q_balance_tol = max(0.01 * abs(q_load), 0.01 * abs(q_gen), 1.0)
+    q_balance_tol = max(bal_rtol * abs(q_load), bal_rtol * abs(q_gen), bal_abs)
     out["p_gen"]             = p_gen
     out["q_gen"]             = q_gen
     out["p_custom_injection"] = p_custom
@@ -1692,28 +2189,41 @@ function solution_check(net::Dict{String,Any},
     out["q_loss"]            = q_loss
     # Not assessed means not reported: with DC evidence missing the residual
     # would be the omitted DC loss, not an imbalance.
-    out["power_balance_err"]  = dc_evidence_complete ? balance_err : NaN
-    out["q_power_balance_err"] = q_balance_err
+    # Likewise a missing injection, load or loss total would be read as zero
+    # and reported as an imbalance; the balance is then not assessed.
+    terms_complete = !any(m -> any(startswith(m, f * ".") for f in
+        ("load", "generator", "ibr", "voltage_source", "capacitor", "losses")), missing)
+    not_supplied = get(result, "_derived_not_supplied", String[])
+    terms_complete = terms_complete && isempty(not_supplied)
+    balance_assessed = dc_evidence_complete && terms_complete
+    out["power_balance_err"]  = balance_assessed ? balance_err : NaN
+    out["power_balance_tolerance"] = balance_tol
+    out["q_power_balance_tolerance"] = q_balance_tol
+    out["q_power_balance_err"] = terms_complete ? q_balance_err : NaN
 
-    out["power_balance_assessed"] = dc_evidence_complete
-    if dc_evidence_complete && balance_err > balance_tol
+    out["power_balance_assessed"] = balance_assessed
+    out["derived_not_supplied"] = collect(String, not_supplied)
+    out["derived_from_primal"] = collect(String, get(result, "_derived_from_primal", String[]))
+    if balance_assessed && balance_err > balance_tol
         push!(findings, Finding(WARNING, "W.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network active-power balance error: |pg − pd − p_shunt − p_loss| = " *
-            "$(_fmt_mw(balance_err)) (>1 % of load). " *
+            "$(_fmt_mw(balance_err)), above the tolerance of $(_fmt_mw(balance_tol)). " *
             "pg=$(round(p_gen/1e3;digits=2)) kW, pd=$(round(p_load/1e3;digits=2)) kW, " *
             "p_shunt=$(round(p_shunt/1e3;digits=2)) kW, p_loss=$(round(p_loss/1e3;digits=2)) kW.",
             Dict{String,Any}("p_gen"=>p_gen,"p_load"=>p_load,"p_shunt"=>p_shunt,
-                             "p_loss"=>p_loss,"balance_err"=>balance_err)))
+                             "p_loss"=>p_loss,"balance_err"=>balance_err,
+                             "tolerance_W"=>balance_tol)))
     end
-    if q_balance_err > q_balance_tol
+    if terms_complete && q_balance_err > q_balance_tol
         push!(findings, Finding(WARNING, "W.SOL.POWER_BALANCE", :solution, :network, nothing,
             "Network reactive-power balance error: |qg + q_cap − qd − q_shunt − q_loss| = " *
-            "$(_fmt_mw(q_balance_err)) var (>1 % of reactive load/gen). " *
+            "$(_fmt_mw(q_balance_err)) var, above the tolerance of $(_fmt_mw(q_balance_tol)) var. " *
             "qg=$(round(q_gen/1e3;digits=2)) kvar, q_cap=$(round(q_cap/1e3;digits=2)) kvar, " *
             "qd=$(round(q_load/1e3;digits=2)) kvar, q_shunt=$(round(q_shunt/1e3;digits=2)) kvar, " *
             "q_loss=$(round(q_loss/1e3;digits=2)) kvar.",
             Dict{String,Any}("q_gen"=>q_gen,"q_cap"=>q_cap,"q_load"=>q_load,"q_shunt"=>q_shunt,
-                             "q_loss"=>q_loss,"balance_err"=>q_balance_err,"flavour"=>"reactive")))
+                             "q_loss"=>q_loss,"balance_err"=>q_balance_err,"flavour"=>"reactive",
+                             "tolerance_var"=>q_balance_tol)))
     end
 
     # ── Initialization quality ────────────────────────────────────────────────
@@ -1755,11 +2265,11 @@ function solution_check(net::Dict{String,Any},
                 isfinite(vm_sol) && vm_sol > 0 || continue
 
                 ratio = vm_init / vm_sol
-                if ratio > 10.0 || ratio < 0.1
+                if ratio > sol_cfg["init_ratio_max"] || ratio < 1 / sol_cfg["init_ratio_max"]
                     n_level_mismatch += 1
                     push!(level_mismatch_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
-                elseif abs(vm_init - vm_sol) / vm_sol > 0.20
+                elseif abs(vm_init - vm_sol) / vm_sol > sol_cfg["init_rel_error_max"]
                     n_large_error += 1
                     push!(large_error_locs,
                           "$bid.$t (vm_init=$(_fmt_v(vm_init)), vm_sol=$(_fmt_v(vm_sol)))")
@@ -1818,7 +2328,7 @@ function solution_check(net::Dict{String,Any},
     if p_load > 0
         loss_frac = p_loss / p_load
         out["loss_fraction"] = loss_frac
-        if loss_frac > 0.20
+        if loss_frac > sol_cfg["loss_fraction_max"]
             push!(findings, Finding(INFO, "I.SOL.LOSS_FRACTION", :solution, :network, nothing,
                 "Line losses are $(round(loss_frac*100; digits=1)) % of total load — " *
                 "unusually high; verify impedance scaling and operating point.",
@@ -1854,26 +2364,21 @@ function solution_check(net::Dict{String,Any},
     # ── DC network post-solve checks ──────────────────────────────────────────
     _check_dc_solution(net, result, findings)
 
-    # Residual warnings are failed assessed checks, unlike near-active bounds
-    # or informational quality diagnostics. Their historical severity is retained.
-    residual_failures = ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL",
-        "W.SOL.POWER_BALANCE", "W.SOL.NEG_LOSS", "W.SOL.IBR_PF_DEVIATION",
-        "W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH",
-        "W.SOL.DC_VSET_RESIDUAL")
-    failed = any(f -> f.section == :solution &&
-        (f.severity == ERROR || f.code in residual_failures), findings)
-    indeterminate = !isempty(missing) || any(f -> f.code in
-        ("W.SOL.VUF_UNDEFINED", "W.SOL.LIMIT_UNASSESSED"), findings)
-    out["verification_status"] = failed ? "failed" : indeterminate ? "indeterminate" : "checks_passed"
-    # Compatibility flag: only the assessed checks, never a full physics certificate.
-    out["feasible"] = feasible && !failed && !indeterminate
+    # ── Exact droop encoding: the solver's complementarity certificate ───────
+    _check_complementarity(result, findings, out)
+
+    # ── Reported objective against the reported dispatch ─────────────────────
+    out["objective_check"] = _check_reported_objective(net, result, findings; tolerances)
+
+    _finalize_solution_checks!(out, findings, feasible; net)
 
     out
 end
 
 # Post-solve DC checks: signed line-to-ground voltages within their bounds,
-# voltage-pair bounds and voltage-master setpoints met, and DC branch conductor
-# currents within their thermal limit.
+# voltage-pair bounds and voltage-master setpoints met, the lossless converter
+# coupling, and DC branch conductor currents and branch power within their
+# limits.
 function _check_dc_solution(net, result, findings)
     dc_bus_res = _record(result, "dc_bus")
     for (b, dcbus) in get(net, "dc_bus", Dict())
@@ -1964,12 +2469,55 @@ function _check_dc_solution(net, result, findings)
                 "residual"=>v_port - v_set)))
     end
 
+    # Lossless converter coupling: the power a converter draws at its DC port,
+    # port voltage (from the solved terminal voltages) times port current,
+    # equals the active power its coils inject on the AC side. The port voltage
+    # is taken from `dc_bus`, not from the converter's own `dc_port.v_dc`, so a
+    # result cannot satisfy the check by restating its own product.
+    ibr_res = _record(result, "ibr")
+    for (id, inv) in get(net, "ibr", Dict())
+        (inv isa Dict && haskey(inv, "dc_bus")) || continue
+        b = _bus_id(inv["dc_bus"]); tm = _terminal_list(get(inv, "dc_terminal_map", String[]))
+        isempty(tm) && continue
+        res = _record(ibr_res, String(id))
+        i_dc = _evidence(get(_record(res, "dc_port"), "i_dc", nothing))
+        v_port = solved((b, tm[1])) - (length(tm) >= 2 ? solved((b, tm[2])) : 0.0)
+        coils = [_evidence(get(v, "pg", nothing)) for (k, v) in res
+                 if k != "dc_port" && v isa AbstractDict && haskey(v, "pg")]
+        (isnan(i_dc) || isnan(v_port) || isempty(coils) || any(isnan, coils)) && continue
+        p_dc = v_port * i_dc; p_ac = sum(coils)
+        residual = p_dc - p_ac
+        abs(residual) > max(1.0, 1e-3 * max(abs(p_dc), abs(p_ac))) || continue
+        push!(findings, Finding(WARNING, "W.SOL.DC_CONVERTER_BALANCE", :solution, :ibr, String(id),
+            "ibr '$id': the power drawn at its DC port on dc_bus '$b', " *
+            "$(round(p_dc; digits=2)) W, does not equal the active power of its " *
+            "AC coils, $(round(p_ac; digits=2)) W (the converter is lossless).",
+            Dict{String,Any}("dc_bus"=>b, "v_port"=>v_port, "i_dc"=>i_dc,
+                "p_dc"=>p_dc, "p_ac"=>p_ac, "residual"=>residual)))
+    end
+
     dc_br_res = _record(result, "dc_branch")
     for (id, br) in get(net, "dc_branch", Dict())
         br isa Dict || continue
+        cres = _record(dc_br_res, id)
+        # Branch power limit, as the OPF stamps it: the first conductor's
+        # current times its from-end voltage to earth.
+        pmax = get(br, "p_max", nothing)
+        tmf  = _terminal_list(get(br, "terminal_map_from", String[]))
+        if pmax isa Real && !(pmax isa Bool) && !isempty(tmf)
+            i1 = _evidence(get(_record(cres, "1"), "i_dc", nothing))
+            v1 = solved((_bus_id(get(br, "dc_bus_from", "")), tmf[1]))
+            if !isnan(i1) && !isnan(v1) && abs(v1 * i1) > pmax + max(1e-3, 1e-6 * abs(pmax))
+                push!(findings, Finding(ERROR, "E.SOL.DC_THERMAL_VIOLATION", :solution,
+                    :dc_branch, id,
+                    "dc_branch '$id': |v·i| of its first conductor at the from end = " *
+                    "$(round(abs(v1 * i1); digits=2)) W > p_max = $(pmax) W.",
+                    Dict{String,Any}("field"=>"p_max", "conductor"=>1, "v_dc"=>v1,
+                        "i_dc"=>i1, "p"=>v1 * i1, "p_max"=>Float64(pmax))))
+            end
+        end
         imax = Float64.(get(br, "i_max", Float64[]))
         isempty(imax) && continue
-        cres = _record(dc_br_res, id)
         for (k, im) in enumerate(imax)
             r = get(cres, string(k), nothing); r isa AbstractDict || continue
             i = _evidence(get(r, "i_dc", nothing)); isnan(i) && continue
@@ -2124,13 +2672,14 @@ voltage to summarize and are left out.
 Returns `Dict("zones" => Vector{Dict}, "n_zones" => Int)`, zones sorted by
 label. Returns empty zones when there is no bus result.
 """
-function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any})
+function voltage_zone_summary(net::Dict{String,Any}, result::Dict{String,Any};
+                              config::AbstractDict=_DEFAULT_CONFIG)
     buses   = get(net, "bus", Dict())
     bus_res = get(result, "bus", Dict())
     out = Dict{String,Any}("zones" => Dict{String,Any}[], "n_zones" => 0)
     (isempty(buses) || !(bus_res isa Dict) || isempty(bus_res)) && return out
 
-    active_frac = 0.01   # same "within 1 %" threshold as the bound checks
+    active_frac = _solution_tolerances(config)["active_fraction"]   # as in the bound checks
 
     # Voltage-source bus → its phase-to-neutral magnitude (for the base).
     src_vbase = Dict{String,Float64}()
@@ -2353,3 +2902,52 @@ _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :
 _fmt_va(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MVA" :
                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kVA" :
                                        "$(round(v; digits=2)) VA"
+
+# The exact droop encoding (`droop_encoding = :complementarity`) reports
+# `result["complementarity"]`: the number of hinge pairs, the pairs found
+# biactive at the returned point, and the solver's certificate when it gives
+# one. A weakly stationary point may have a descent direction that switches a
+# pair's active side; a missing or undecided certificate leaves stationarity
+# unassessed. Neither changes the assessed feasibility checks.
+function _check_complementarity(result, findings, out)
+    block = get(result, "complementarity", nothing)
+    block isa AbstractDict && !isempty(block) || return
+    get(result, "result_count", 1) >= 1 || return
+    n_pairs = get(block, "n_pairs", 0)
+    cert = get(block, "solver_certificate", nothing)
+    class = cert isa AbstractDict ? get(cert, "certificate", nothing) : nothing
+    detail = Dict{String,Any}("n_pairs" => n_pairs, "certificate" => class,
+        "solver" => cert isa AbstractDict ? get(cert, "solver", nothing) : nothing,
+        "accepted_by" => cert isa AbstractDict ? get(cert, "accepted_by", nothing) : nothing,
+        "n_biactive" => get(block, "n_biactive", nothing))
+    out["complementarity_certificate"] = class
+    if class == "W"
+        push!(findings, Finding(WARNING, "W.SOL.COMPLEMENTARITY_WEAK", :solution,
+            :network, nothing,
+            "The solver certified the exact droop laws' point only weakly " *
+            "stationary: a change of which side of a hinge pair is zero may " *
+            "still lower the objective.", detail))
+    elseif class != "S"
+        reason = class === nothing ? "the solver reported no complementarity certificate" :
+            class == "none" ? "the point is not a stationary point of the model" :
+            class == "not_searched" ? "the multiplier set was too large to search" :
+            "the model could not be evaluated at the point"
+        detail["reason"] = reason
+        push!(findings, Finding(WARNING, "W.SOL.COMPLEMENTARITY_UNCERTIFIED",
+            :solution, :network, nothing,
+            "Stationarity of the exact droop laws' point is unassessed: $reason.",
+            detail))
+    end
+    nb = get(block, "n_biactive", nothing)
+    if nb isa Integer && nb > 0
+        push!(findings, Finding(INFO, "I.SOL.COMPLEMENTARITY_BIACTIVE", :solution,
+            :network, nothing,
+            "$nb droop hinge pair(s) are biactive: a monitored voltage sits on " *
+            "a curve knot, so the multipliers are not unique and duals and " *
+            "marginal prices are refused.",
+            merge(detail, Dict{String,Any}(
+                "biactive_pairs" => get(block, "biactive_pairs", Any[]),
+                "biactive_tolerance" => get(block, "biactive_tolerance", nothing)))))
+    end
+    return
+end

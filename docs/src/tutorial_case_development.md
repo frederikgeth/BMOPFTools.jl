@@ -1,17 +1,22 @@
 # Developing a small family of OPF cases
 
-For studies that reuse a parameterized JuMP model, see
-[Repeated solves, parameters and coefficient providers](repeated_solves.md).
+This tutorial is for you if you want a small set of comparable OPF cases from
+one feeder, to ask how it behaves when demand, PV availability, or the
+location of installed PV changes. Afterward you can build operating points
+with [`CaseScenario`](@ref), sweep them with [`run_case_sweep`](@ref), read
+the checks on each solution, and optionally save an author log. It does not
+define submission requirements for the BMOPF benchmark set. For studies that
+reuse one parameterized JuMP model across solves, see
+[Repeated solves, parameters and coefficient providers](repeated_solves.md)
+instead.
 
-Start with a question: **how does this feeder behave when demand, PV availability,
-or the location of installed PV changes?** This tutorial builds a few comparable
-operating points, checks the returned solutions, and optionally saves an author log.
-It does not define submission requirements for the BMOPF benchmark set.
-
-You need the package's `test` environment (JuMP and Ipopt). The example uses an
-original, small synthetic four-wire feeder shipped with the package. Its parameters
-are illustrative, not calibrated to a utility population. The same functions accept
-your own BMOPF network dictionary.
+!!! note "Prerequisites"
+    JuMP and Ipopt, for example the package's `test` environment. The example
+    uses a small synthetic four-wire feeder shipped with the package,
+    `test/data/case_development/feeder.json`, and the recipes in
+    `examples/case_development.jl`. Its parameters are illustrative, not
+    calibrated to a utility population. The same functions accept your own
+    BMOPF network dictionary.
 
 ## 1. Keep equipment and operating conditions separate
 
@@ -20,8 +25,8 @@ phase-to-neutral operating bounds at the customers, per-conductor current rating
 and a priced grid connection. Those are explicit study inputs, not values inferred
 from a successful solve.
 
-Load the worked recipes and build a base with **18 kVA total installed PV inverter
-capacity**, shared according to the two customer aggregates:
+Load the worked recipes and build a base with 18 kVA of installed PV inverter
+capacity in total, shared according to the two customer aggregates:
 
 ```@example case_development
 using BMOPFTools
@@ -29,6 +34,7 @@ include(joinpath(dirname(pathof(BMOPFTools)), "..", "examples", "case_developmen
 base, placement = case_development_base()
 println("Installed capacity: ", sum(sum(inv["s_max"]) for inv in values(base["ibr"])), " VA")
 println("PV availability: ", sum(inv["p_avail"] for inv in values(base["ibr"])), " W")
+@assert sum(sum(inv["s_max"]) for inv in values(base["ibr"])) ≈ 18_000   # hide
 ```
 
 The two quantities happen to have the same numeric value here. They have different
@@ -53,6 +59,7 @@ midday = CaseScenario(name="midday", demand_scale=0.5, pv_scale=1.0)
 case, change_log = materialize_scenario(base, midday)
 println("Base far-bus demand: ", base["load"]["far"]["p_nom"], " W")
 println("Midday demand: ", case["load"]["far"]["p_nom"], " W")
+@assert case["load"]["far"]["p_nom"] ≈ 0.5 .* base["load"]["far"]["p_nom"]   # hide
 @assert case["ibr"]["pv_far"]["s_max"] == base["ibr"]["pv_far"]["s_max"]
 ```
 
@@ -66,6 +73,17 @@ Only IBRs explicitly labeled `prime_mover="PV"` are selected automatically.
 STATCOMs remain unchanged. Missing availability or unknown selected IDs are errors,
 not invitations to invent data. Availability increases do not automatically widen
 hardware or dispatch bounds; inspect those bounds when using factors above one.
+
+A scenario can also change the physics of the case through `edits`, applied after
+the scaling. For example, a low-voltage evening at the substation:
+
+```julia
+CaseScenario(name="evening_low_v", demand_scale=1.4, pv_scale=0.0,
+             edits=[SourceVoltageEdit(factor=0.97)])
+```
+
+See [Scenario edits](@ref scenario-edits) for the available edits and their
+repeat semantics.
 
 For a network with linked time profiles, select the time explicitly:
 
@@ -94,6 +112,7 @@ for row in rows
         println("  ", row["error_stage"], ": ", row["error"])
     end
 end
+@assert all(row -> row["status"] == "completed", rows)   # hide
 ```
 
 The callback is the ordinary solver call. You control optimizer options and can
@@ -102,16 +121,16 @@ passes a fresh copy to the callback and profiles against the unchanged scenario.
 
 Read the output in this order:
 
-1. **Execution:** `completed` means materialization, solver invocation, and profiling
+1. **Execution.** `completed` means materialization, solver invocation, and profiling
    completed. An exception is retained as an `error` row with its stage.
-2. **Solver report:** inspect `termination_status`. Nonconvergence does not prove
+2. **Solver report.** Inspect `termination_status`. Nonconvergence does not prove
    physical infeasibility. A returned unsolved result is still retained and profiled.
-3. **Independent checks:** inspect coded Findings and the verification status
+3. **Independent checks.** Inspect coded Findings and the verification status
    (`row["verification"]["results"]["solution"]["verification_status"]`), including
    unassessed dimensions. Zero ERROR Findings alone is not a global feasibility or
    optimality certificate. Warnings include both near-active limits and residual
    concerns; distinguish them by code.
-4. **Physical comparison:** inspect loss (W), PV dispatch/curtailment (W), limit counts,
+4. **Physical comparison.** Inspect loss (W), PV dispatch/curtailment (W), limit counts,
    and voltage-zone summaries. These are reported quantities, not an automatic
    ranking of how useful the case is. Review missing or non-finite result data first.
 
@@ -170,7 +189,7 @@ dynamics or a claim that any droop settings meet a grid code.
 `reduction_experiment` removes the unloaded joint through the supported series
 reduction. The source and target keep the same two PV device identities and terminal
 maps. The script explicitly maps those IDs, pins the reduced solution's dispatch on
-the full feeder, and runs PF there. It then checks the replay against the **original**
+the full feeder, and runs PF there. It then checks the replay against the original
 operating bounds. PF termination by itself does not check those bounds.
 
 For a different reduction, supply and review the appropriate mapping and recovery
@@ -222,7 +241,7 @@ For a real feeder, first replace the assumptions that most affect your question:
 
 Keep a small comparison table before generating many variants: the changed study
 input, solver termination, verification status, losses, curtailment and the actual
-constraint families that bind. Look for different physical mechanisms—for example,
+constraint families that bind. Look for different physical mechanisms, for example
 evening voltage drop, midday voltage rise, a thermal bottleneck, or phase-specific
 stress. A larger number of files does not necessarily give a more diverse set of
 problems. Include ordinary operating conditions as well as challenging ones, and

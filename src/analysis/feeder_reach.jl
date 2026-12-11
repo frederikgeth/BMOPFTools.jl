@@ -1,5 +1,4 @@
 # Bus-graph distances over declared lengths. Ports do not establish energization.
-_voltage_band(v::Real) = v >= 100000 ? "EHV" : v >= 35000 ? "HV" : v >= 1000 ? "MV" : "LV"
 const _REACH_VOLTAGE_RTOL = 0.05
 const _REACH_CYCLE_RTOL = 1e-9
 _reach_close(a, b) = abs(a - b) <= _REACH_VOLTAGE_RTOL * max(abs(a), abs(b))
@@ -228,66 +227,20 @@ function _reach_boundaries(net, zones, zi)
             end
         end
     end
+    verdict = _reach_source_verdicts(zones, links, roots, uncertain, ports)
     for i in eachindex(zones)
-        # Remove this zone before tracing source-side paths: a candidate must not
-        # bootstrap its own supply through another port in the assessed zone.
-        # Each source-side component has a relative nominal-voltage potential.
-        # Compare every source reference through its min/max envelope, never a
-        # first-arriving source value. Cycle ratios must agree within roundoff.
-        assigned = Dict{Int,Tuple{Float64,Float64}}(); bad = Set{Int}(); seen = Set{Int}()
-        for seed in eachindex(zones)
-            (seed == i || seed in seen || (isempty(roots[seed]) && !uncertain[seed])) && continue
-            weights = Dict(seed => 1.0); component = [seed]; conflict = false
-            for j in component
-                push!(seen, j)
-                for (next, ratio) in links[j]
-                    next == i && continue
-                    w = weights[j] * ratio
-                    if !isfinite(w) || w <= 0
-                        conflict = true
-                    elseif haskey(weights, next)
-                        abs(weights[next]-w) <= _REACH_CYCLE_RTOL*max(weights[next],w) || (conflict = true)
-                    else
-                        weights[next] = w; push!(component, next)
-                    end
-                end
-            end
-            references = [v/weights[j] for j in component for v in roots[j]]
-            conflict |= any(j -> uncertain[j], component)
-            if isempty(references)
-                # Unrooted does not mean known to contain no source: an invalid
-                # source/unsupported relation can hide an additional boundary.
-                conflict && union!(bad, component)
-                continue
-            end
-            lo, hi = extrema(references)
-            conflict |= !isfinite(lo) || lo <= 0 || !isfinite(hi) || !_reach_close(lo, hi)
-            for j in component
-                low, high = lo*weights[j], hi*weights[j]
-                if !isfinite(low) || low <= 0 || !isfinite(high)
-                    conflict = true
-                end
-                assigned[j] = (low, high)
-                # Absolute port nominals are declarations too; compatible ratios
-                # do not make an inconsistent absolute voltage base disappear.
-                for p in ports[j]
-                    if p["kind"] == "transformer" && get(p, "other_zone", nothing) !== nothing
-                        (_reach_close(low, p["v_nom"]) && _reach_close(high, p["v_nom"])) || (conflict = true)
-                    end
-                end
-            end
-            conflict && union!(bad, component)
-        end
+        kind_range = Dict{Int,Any}()
         for p in ports[i]
             p["kind"] == "transformer" && p["qualification"] != "unresolved" || continue
             j = p["other_zone"]
-            if j in bad
+            kind, range = get!(() -> verdict(i, j), kind_range, j)
+            if kind === :bad
                 p["qualification"] = "unresolved"; p["reason"] = "conflicting_or_incomplete_source_side"
-            elseif haskey(assigned, j)
-                if all(v -> _reach_close(v, p["other_v_nom"]), assigned[j])
+            elseif kind === :assigned
+                if all(v -> _reach_close(v, p["other_v_nom"]), range)
                     p["qualification"] = "qualified_source_connected_boundary"
                     p["reason"] = nothing
-                    p["source_side_voltage_range"] = collect(assigned[j])
+                    p["source_side_voltage_range"] = collect(range)
                 else
                     p["qualification"] = "unresolved"; p["reason"] = "source_side_voltage_mismatch"
                 end
@@ -312,6 +265,231 @@ function _reach_boundaries(net, zones, zi)
     ports
 end
 
+# The original per-zone source search (kept verbatim as the reference and as
+# the fallback for zone groups whose voltage ratios are not globally
+# consistent): trace source-side components with zone `i` removed.
+function _reach_source_scan(i, zones, links, roots, uncertain, ports)
+    # Remove this zone before tracing source-side paths: a candidate must not
+    # bootstrap its own supply through another port in the assessed zone.
+    # Each source-side component has a relative nominal-voltage potential.
+    # Compare every source reference through its min/max envelope, never a
+    # first-arriving source value. Cycle ratios must agree within roundoff.
+    assigned = Dict{Int,Tuple{Float64,Float64}}(); bad = Set{Int}(); seen = Set{Int}()
+    for seed in eachindex(zones)
+        (seed == i || seed in seen || (isempty(roots[seed]) && !uncertain[seed])) && continue
+        weights = Dict(seed => 1.0); component = [seed]; conflict = false
+        for j in component
+            push!(seen, j)
+            for (next, ratio) in links[j]
+                next == i && continue
+                w = weights[j] * ratio
+                if !isfinite(w) || w <= 0
+                    conflict = true
+                elseif haskey(weights, next)
+                    abs(weights[next]-w) <= _REACH_CYCLE_RTOL*max(weights[next],w) || (conflict = true)
+                else
+                    weights[next] = w; push!(component, next)
+                end
+            end
+        end
+        references = [v/weights[j] for j in component for v in roots[j]]
+        conflict |= any(j -> uncertain[j], component)
+        if isempty(references)
+            # Unrooted does not mean known to contain no source: an invalid
+            # source/unsupported relation can hide an additional boundary.
+            conflict && union!(bad, component)
+            continue
+        end
+        lo, hi = extrema(references)
+        conflict |= !isfinite(lo) || lo <= 0 || !isfinite(hi) || !_reach_close(lo, hi)
+        for j in component
+            low, high = lo*weights[j], hi*weights[j]
+            if !isfinite(low) || low <= 0 || !isfinite(high)
+                conflict = true
+            end
+            assigned[j] = (low, high)
+            # Absolute port nominals are declarations too; compatible ratios
+            # do not make an inconsistent absolute voltage base disappear.
+            for p in ports[j]
+                if p["kind"] == "transformer" && get(p, "other_zone", nothing) !== nothing
+                    (_reach_close(low, p["v_nom"]) && _reach_close(high, p["v_nom"])) || (conflict = true)
+                end
+            end
+        end
+        conflict && union!(bad, component)
+    end
+    assigned, bad
+end
+
+# ── Source paths with one zone removed, in linear time ─────────────────────────
+#
+# For each zone i and each neighbor j across one of i's transformer ports, the
+# boundary check needs the component of the zone graph without i that holds
+# j: does it contain a source (or an uncertain zone), and if so, what voltage
+# range does it assign to j and is it consistent? `_reach_source_scan` answers
+# this by a fresh traversal per removed zone (quadratic). Here:
+#
+#   * Each connected group of zones gets relative potentials from one
+#     traversal; every link is checked once for cycle consistency
+#     (`_REACH_CYCLE_RTOL`). Removing zones cannot create inconsistency, so a
+#     consistent group stays consistent. A group that is inconsistent, or whose
+#     potentials are not finite and positive, falls back to the scan.
+#   * Per zone k: whether it seeds a search (a source, or uncertain), whether
+#     it is uncertain, and the extremes of source voltages v/pot_k and port
+#     nominals v_nom/pot_k. `_reach_close` is relative, so comparing
+#     lo·pot_k with v_nom equals comparing lo with v_nom/pot_k, and only the
+#     extremes can fail it.
+#   * One DFS gives entry/exit times and low-links. Without i, a child subtree
+#     whose low-link does not reach above i is its own component; everything
+#     else (the outside of i's subtree and the other children) is one
+#     component. Aggregates come from subtree merges and prefix/suffix merges
+#     over DFS order, so each zone costs O(its degree).
+#
+# Results equal the scan's up to floating-point rounding: the scan multiplies
+# ratios along its own traversal from each seed, while potentials come from
+# one traversal per group.
+
+struct _ReachAgg
+    seed::Bool; uncertain::Bool; nroots::Int
+    rmin::Float64; rmax::Float64       # source voltage / potential
+    nq::Int; qmin::Float64; qmax::Float64   # port nominal / potential
+    pmin::Float64; pmax::Float64       # potentials
+end
+const _REACH_EMPTY = _ReachAgg(false, false, 0, Inf, -Inf, 0, Inf, -Inf, Inf, -Inf)
+_merge(a::_ReachAgg, b::_ReachAgg) = _ReachAgg(a.seed | b.seed, a.uncertain | b.uncertain,
+    a.nroots + b.nroots, min(a.rmin, b.rmin), max(a.rmax, b.rmax),
+    a.nq + b.nq, min(a.qmin, b.qmin), max(a.qmax, b.qmax), min(a.pmin, b.pmin), max(a.pmax, b.pmax))
+
+# The scan's outcome for a component with aggregate `a`, for zone j at
+# potential pot_j: (:none, nothing), (:bad, nothing) or (:assigned, (low, high)).
+function _reach_component_verdict(a::_ReachAgg, pot_j)
+    a.seed || return (:none, nothing)
+    conflict = a.uncertain
+    a.nroots == 0 && return (conflict ? :bad : :none, nothing)
+    lo, hi = a.rmin, a.rmax
+    conflict |= !isfinite(lo) || lo <= 0 || !isfinite(hi) || !_reach_close(lo, hi)
+    if a.nq > 0
+        conflict |= !(_reach_close(lo, a.qmin) && _reach_close(lo, a.qmax) &&
+                      _reach_close(hi, a.qmin) && _reach_close(hi, a.qmax))
+    end
+    for pot in (a.pmin, a.pmax)
+        low, high = lo * pot, hi * pot
+        (!isfinite(low) || low <= 0 || !isfinite(high)) && (conflict = true)
+    end
+    conflict ? (:bad, nothing) : (:assigned, (lo * pot_j, hi * pot_j))
+end
+
+function _reach_source_verdicts(zones, links, roots, uncertain, ports)
+    n = length(zones)
+    neighbors = [unique!(Int[next for (next, _) in links[k]]) for k in 1:n]
+    group = zeros(Int, n); pot = fill(NaN, n); consistent = Bool[]
+    for r in 1:n
+        group[r] == 0 || continue
+        push!(consistent, true); g = length(consistent)
+        group[r] = g; pot[r] = 1.0; queue = [r]; head = 1
+        while head <= length(queue)
+            k = queue[head]; head += 1
+            for (next, ratio) in links[k]
+                w = pot[k] * ratio
+                if group[next] == 0
+                    group[next] = g; pot[next] = w; push!(queue, next)
+                elseif !(isfinite(w) && w > 0 &&
+                         abs(pot[next] - w) <= _REACH_CYCLE_RTOL * max(pot[next], w))
+                    consistent[g] = false
+                end
+            end
+        end
+        for k in queue
+            (isfinite(pot[k]) && pot[k] > 0) || (consistent[g] = false)
+        end
+    end
+
+    function agg(k)
+        rs = [v / pot[k] for v in roots[k]]
+        qs = Float64[p["v_nom"] / pot[k] for p in ports[k]
+                     if p["kind"] == "transformer" && get(p, "other_zone", nothing) !== nothing]
+        _ReachAgg(!isempty(roots[k]) || uncertain[k], uncertain[k], length(rs),
+            isempty(rs) ? Inf : minimum(rs), isempty(rs) ? -Inf : maximum(rs),
+            length(qs), isempty(qs) ? Inf : minimum(qs), isempty(qs) ? -Inf : maximum(qs),
+            pot[k], pot[k])
+    end
+    A = [consistent[group[k]] ? agg(k) : _REACH_EMPTY for k in 1:n]
+
+    # Iterative DFS per consistent group: entry time, exit time, low-link,
+    # children, and vertex order by entry time.
+    tin = zeros(Int, n); tout = zeros(Int, n); low = zeros(Int, n)
+    children = [Int[] for _ in 1:n]; order = Int[]; sub = copy(A)
+    for r in 1:n
+        (consistent[group[r]] && tin[r] == 0) || continue
+        stack = [(r, 0, 1)]
+        push!(order, r); tin[r] = length(order); low[r] = tin[r]
+        while !isempty(stack)
+            v, parent, idx = stack[end]
+            if idx <= length(neighbors[v])
+                stack[end] = (v, parent, idx + 1)
+                w = neighbors[v][idx]
+                if tin[w] == 0
+                    push!(children[v], w)
+                    push!(order, w); tin[w] = length(order); low[w] = tin[w]
+                    push!(stack, (w, v, 1))
+                else
+                    low[v] = min(low[v], tin[w])
+                end
+            else
+                pop!(stack); tout[v] = length(order)
+                for c in children[v]
+                    low[v] = min(low[v], low[c]); sub[v] = _merge(sub[v], sub[c])
+                end
+            end
+        end
+    end
+    # Prefix/suffix merges over DFS order, restricted to each group's range.
+    m = length(order)
+    prefix = Vector{_ReachAgg}(undef, m + 1); suffix = Vector{_ReachAgg}(undef, m + 2)
+    prefix[1] = _REACH_EMPTY; suffix[m + 2] = _REACH_EMPTY
+    for t in 1:m
+        prefix[t + 1] = group[order[t]] == (t == 1 ? 0 : group[order[t - 1]]) ?
+            _merge(prefix[t], A[order[t]]) : A[order[t]]
+    end
+    for t in m:-1:1
+        suffix[t + 1] = (t < m && group[order[t + 1]] == group[order[t]]) ?
+            _merge(suffix[t + 2], A[order[t]]) : A[order[t]]
+    end
+
+    # Aggregate of i's group without i and without i's separated children.
+    rest_cache = Dict{Int,_ReachAgg}()
+    function rest(i)
+        get!(rest_cache, i) do
+            a = _REACH_EMPTY
+            ti, to = tin[i], tout[i]
+            ti > 1 && group[order[ti - 1]] == group[i] && (a = _merge(a, prefix[ti]))
+            to < m && group[order[to + 1]] == group[i] && (a = _merge(a, suffix[to + 2]))
+            for c in children[i]
+                low[c] < ti && (a = _merge(a, sub[c]))
+            end
+            a
+        end
+    end
+    fallback = Dict{Int,Any}()
+    function verdict(i, j)
+        if !consistent[group[i]]
+            assigned, bad = get!(() -> _reach_source_scan(i, zones, links, roots, uncertain, ports), fallback, i)
+            j in bad && return (:bad, nothing)
+            haskey(assigned, j) && return (:assigned, assigned[j])
+            return (:none, nothing)
+        end
+        piece = if tin[i] < tin[j] <= tout[i]
+            cs = children[i]
+            c = cs[searchsortedlast(cs, j; by=k -> tin[k])]
+            low[c] >= tin[i] ? sub[c] : rest(i)
+        else
+            rest(i)
+        end
+        _reach_component_verdict(piece, pot[j])
+    end
+    verdict
+end
+
 """Declared-length anchor extent and qualified nearest-boundary distance.
 Legacy `reach_m` remains anchor extent; threshold comparisons name their metric.
 """
@@ -319,6 +497,15 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
     cfg = _feeder_length_cfg(config)
     zones = sort(zones; by=minimum) # stable component seeds without mutating the caller
     graph = _reach_graph(net, zones); ports = _reach_boundaries(net, zones, graph.zi)
+    # Loads per zone, counted once rather than rescanning every load per zone.
+    zones_of_bus = Dict{String,Vector{Int}}()
+    for (k, z) in enumerate(zones), b in z
+        push!(get!(() -> Int[], zones_of_bus, b), k)
+    end
+    n_loads_in = zeros(Int, length(zones))
+    for l in values(get(net, "load", Dict())), k in get(zones_of_bus, get(l, "bus", nothing), Int[])
+        n_loads_in[k] += 1
+    end
     summary = Dict{String,Any}[]
     for i in sort!(collect(eachindex(zones)), by=i -> minimum(zones[i]))
         zone = zones[i]; ps = ports[i]
@@ -342,7 +529,7 @@ function _feeder_length_check(net::Dict{String,Any}, zones::Vector{Set{String}},
         v = consistent ? minimum(voltages) : nothing
         band = v === nothing ? nothing : _voltage_band(v)
         entry = Dict{String,Any}("zone_anchor" => anchor, "n_buses" => length(zone),
-            "n_loads" => count(l -> get(l, "bus", nothing) in zone, values(get(net, "load", Dict()))),
+            "n_loads" => n_loads_in[i],
             "band" => band, "v_nom" => v, "reach_m" => extent, "anchor_extent_m" => extent,
             "metric_version" => "1", "metric" => "max_shortest_declared_length_to_qualified_boundary",
             "boundary_reach_m" => reach, "status" => status, "reason" => reason,

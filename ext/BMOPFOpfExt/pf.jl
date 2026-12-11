@@ -27,8 +27,9 @@
 """
     BMOPFTools.solve_pf(net; optimizer=_default_optimizer(), t_index=1,
                         per_unit=true, s_base=1e6,
-                        softplus=:user_defined,
-                        build_spec=OpfBuildSpec()) -> Dict
+                        softplus=:user_defined, droop_encoding=:softplus,
+                        build_spec=OpfBuildSpec(),
+                        v_floor_pu=nothing) -> Dict
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict.
@@ -47,6 +48,30 @@ to misread as a numerical failure (healthy voltages, no other limits). To
 solve without the nameplate — e.g. to compare against a limit-free OpenDSS
 solve — delete `s_rating` from the transformer dicts in the input net first.
 
+**Start and voltage branch.** A power flow near voltage collapse has a
+high-voltage and a low-voltage root. The default start is the flat nominal start
+(each bus at its voltage level's nominal magnitude), which favors the
+high-voltage root but does not guarantee it; a start near the low root can reach
+it. Verify a returned point against the original equations (e.g.
+[`profile_solution`](@ref)) rather than assuming which root it is.
+
+**Optional study floor (`v_floor_pu`, off by default).** With `v_floor_pu = x`,
+a bus that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min` or
+`vpos_min`) keeps every phase-to-phase magnitude (or, on a single-phase bus, its
+phase-to-neutral or phase-to-earth magnitude) at or above `x · V_base`, with
+`V_base` the bus's classic per-unit voltage base (the same volts in SI and per
+unit; `x/√3` of the line-to-line nominal on a three-phase wye bus). **The floor
+changes the feasible set**: `V_base` is a coordinate scale, not an operating
+limit, so a valid power flow below it (a resistive divider at 0.4 pu, an island
+energized by its own lower-voltage source, a lateral whose base is propagated
+from a winding rating) then returns `LOCALLY_INFEASIBLE`. Nor does it reliably
+select the high root: from a start near the low root the solver can still stop
+there, reporting infeasibility. Declared bounds are still not enforced, so a bus
+that declares one gets no floor. The result's `"voltage_floor"` entry records
+the definition, the floored magnitudes and any that sit on the floor;
+[`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` for those and
+`E.SOL.VOLTAGE_FLOOR_VIOLATION` for a magnitude materially below it.
+
 Generators must be specified as **fixed setpoints** (`p_min == p_max` and
 `q_min == q_max`); a non-degenerate P/Q range is rejected, since a power flow has
 no objective to select a dispatch within the range.
@@ -58,16 +83,29 @@ active-power cap. A Volt-watt cap alone does not determine active dispatch;
 provide fixed active-power setpoints for a determined case, or use `solve_opf`
 with an explicit dispatch objective.
 
+In per unit (`per_unit=true`, the default) with Ipopt, `solve_pf` sets
+Ipopt's `constr_viol_tol` to `1e-8` (0.01 W at the default 1 MVA base) instead
+of Ipopt's absolute default `1e-4` (100 W). A power flow is a square problem,
+and when Ipopt stalls on one it stops once the constraint violation is below
+`constr_viol_tol` and reports `LOCALLY_SOLVED`. A
+`"constr_viol_tol"` in `solver_options` overrides this default. The tolerance is in per-unit
+coordinates, so a larger `s_base` admits proportionally more power (10 W at
+1 GVA). SI solves keep Ipopt's default, which is then in watts and amperes.
+
 The result dict has the same structure as `solve_opf` (`bus`, `line`, `load`,
 `generator`, `transformer`, `voltage_source`, …) plus `is_power_flow == true`.
 Custom ownership follows the same `build_spec` contract, after the private
 power-flow working copy has had operational limit fields removed.
-For cases with Volt-var/Volt-watt profiles, `softplus=:user_defined` uses the
-stable registered nonlinear operator. Pass `softplus=:builtin` explicitly for
-current DiffOpt nonlinear wrappers; the built-in expression has a narrower
-overflow-safe range. Pass `softplus=:swish` for a native `logistic`-based
-encoding on backends that support that primitive; Swish is solver-specific and
-does not preserve softplus's monotonicity or convexity.
+For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`;
+see [`build_opf_model`](@ref)). `softplus=:user_defined` uses the stable
+registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
+DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
+overflow-safe range. `softplus=:swish` is the legacy spelling of
+`droop_encoding=:swish`, a native `logistic`-based encoding on backends that
+support that primitive; Swish is solver-specific and does not preserve
+softplus's monotonicity or convexity.
 """
 function BMOPFTools.solve_pf(net::Dict{String,Any};
                               optimizer=_default_optimizer(),
@@ -77,28 +115,77 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               scaling_policy::Union{
                                   BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                               softplus::Symbol=:user_defined,
+                              droop_encoding::Symbol=:softplus,
                               build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                               verbose::Bool=false,
                               solver_options=(),
                               model_hook!::Union{Function,Nothing}=nothing,
-                              solution_hook!::Union{Function,Nothing}=nothing)
+                              solution_hook!::Union{Function,Nothing}=nothing,
+                              v_floor_pu::Union{Real,Nothing}=nothing)
+    droop_encoding === :convex_hull && throw(ArgumentError(
+        "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
+        "does not determine a power flow; use :softplus, :quadratic_spline or " *
+        ":cubic_spline"))
+    floor_pu = _check_v_floor(v_floor_pu)
+    scaled = per_unit && !(scaling_policy isa BMOPFTools.SIUnitsScaling)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow,
-                     softplus=softplus, build_spec=build_spec,
-                     build! = build_pf!,
+                     softplus=softplus, droop_encoding=droop_encoding,
+                     build_spec=build_spec,
+                     configure! = scaled ? _configure_pf_per_unit! : nothing,
+                     build! = ctx -> build_pf!(ctx; v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
-                     verbose, solver_options, model_hook!, solution_hook!)
+                     verbose, solver_options, model_hook!, solution_hook!,
+                     v_floor_pu=floor_pu)
+end
+
+# Ipopt's `constr_viol_tol` for a per-unit power flow (issue #561). A power
+# flow has as many equality constraints as free variables, a square problem.
+# When Ipopt's iteration stalls on such a problem (it enters restoration), it
+# stops as soon as the unscaled constraint violation is below
+# `constr_viol_tol`, returns Feasible_Point_Found, and Ipopt.jl reports
+# LOCALLY_SOLVED. Ipopt's default, 1e-4, is absolute; in per unit at the
+# default 1 MVA base it is 100 W on a power-balance row. A constant-power
+# load up to 100 W beyond the voltage-collapse limit of its feeder, which has
+# no power-flow solution, was reported solved with that power missing.
+# 1e-8 equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base. Measured
+# on the OpenDSS comparison decks in test/data/pf_comparison, it changes no
+# iteration count or status of a solvable power flow (their final violation is
+# already below it) and turns the beyond-collapse cases into
+# LOCALLY_INFEASIBLE down to an excess of 1 W. The tolerance is in model
+# coordinates, so its physical size scales with the power base: 0.01 W at
+# 1 MVA, 10 W at 1 GVA (where a load 5 W beyond collapse is still reported
+# solved). It does not replace a physical-residual check, which #561 tracks.
+# SI solves are left at the default: there 1e-4 is in watts and amperes.
+const _PF_PER_UNIT_CONSTR_VIOL_TOL = 1e-8
+
+# Set before the caller's `solver_options`, which therefore override it.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
+function _configure_pf_per_unit!(model)
+    if _ipopt_options_reach_solver(model)
+        JuMP.set_optimizer_attribute(model, "constr_viol_tol",
+                                     _PF_PER_UNIT_CONSTR_VIOL_TOL)
+    else
+        @warn "solve_pf: skipping the Ipopt-vocabulary per-unit `constr_viol_tol` " *
+              "default — solver is $(JuMP.solver_name(model)). On a square " *
+              "problem its own absolute feasibility tolerance may accept a " *
+              "per-unit residual of physical size; tighten it via " *
+              "`solver_options` or solve with `per_unit=false`."
+    end
 end
 
 """
-    build_pf!(ctx)
+    build_pf!(ctx; v_floor_pu=nothing)
 
 Build recipe for the determined power flow: strip operational limits, warm-start,
 require fixed generator setpoints, add the device constraints, and set a trivial
-(feasibility) objective. No voltage/bus/current bounds are added.
+(feasibility) objective. No declared voltage/bus/current bounds are added; with
+`v_floor_pu`, the optional study voltage floor is (see `voltage_floor.jl`).
 """
-function build_pf!(ctx::OpfContext)
+function build_pf!(ctx::OpfContext; v_floor_pu::Union{Float64,Nothing}=nothing)
     # ctx.net is the engine's private working copy (snapshot + per-unit already
     # applied), so removing limit fields here cannot affect the caller's dict.
     _strip_operational_limits!(ctx.net)
@@ -109,7 +196,9 @@ function build_pf!(ctx::OpfContext)
     _validate_pf_ibrs(ctx.net)
     _validate_pf_dc_sources(ctx.net)
 
-    # Device constraints only — no _add_voltage_and_bus_bounds!.
+    # Device constraints only — no _add_voltage_and_bus_bounds!. The optional
+    # study floor (#562) is added only when the caller asks for it.
+    _add_voltage_floor!(ctx, v_floor_pu)
     BMOPFTools.add_opf_device_constraints!(ctx)
 
     # The checks above read the case. A coefficient provider can still replace
@@ -383,17 +472,6 @@ function _validate_pf_resolved_dispatch(ctx::OpfContext)
                 fail("Generator '$gid'", label, k)
         end
     end
-    classes = haskey(net, "dc_bus") ?
-        get!(() -> _dc_node_classes(net), ctx.vars, :dc_node_classes) : nothing
-    loops = Dict{Tuple{String,String},Tuple{String,String}}()   # forest of free masters
-    function root(x)
-        get!(loops, x, x)
-        while loops[x] != x
-            loops[x] = loops[loops[x]]
-            x = loops[x]
-        end
-        return x
-    end
     for id in sort!(collect(keys(get(net, "ibr", Dict()))))
         inv = net["ibr"][id]
         (inv isa Dict && native(:ibr, id)) || continue
@@ -404,22 +482,19 @@ function _validate_pf_resolved_dispatch(ctx::OpfContext)
             dc_sets_p || _pf_rows_fix(ctx, :ibr_p, (string(id), k)) || fail("IBR '$id'", :p, k)
             q_law || _pf_rows_fix(ctx, :ibr_q, (string(id), k)) || fail("IBR '$id'", :q, k)
         end
-        # Free voltage masters: one unknown current each, between two DC nodes.
-        (classes !== nothing && dc_sets_p && haskey(inv, "dc_bus") &&
-         String(get(inv, "dc_control", "P")) == "V") || continue
-        _pf_rows_fix(ctx, :ibr_p, (string(id), 1)) && continue
-        terminals = string.(get(inv, "dc_terminal_map", String[]))
-        isempty(terminals) && continue
-        a = root(classes(String(inv["dc_bus"]), terminals[1]))
-        b = root(length(terminals) >= 2 ?
-                 classes(String(inv["dc_bus"]), terminals[2]) : _DC_EARTH)
-        a == b && throw(ArgumentError(
-            "solve_pf: voltage-master IBR '$id' has no fixed active-power " *
-            "setpoint and its DC port closes a loop with other free voltage " *
-            "masters (a shared port, an ideal tie, or a ring of ports). Power " *
-            "can circulate among them, so their dispatch is undetermined. Fix " *
-            "p_min == p_max on one master of the loop, or use solve_opf."))
-        loops[a] = b
     end
+    # Free voltage masters: one unknown current each, between two DC nodes. The
+    # cycle test is the one validation reports as I.INT.DC_DEPENDENT_VOLTAGE_MASTER;
+    # here a master is free unless its active power is a fixed setpoint.
+    free_master(id, inv) = native(:ibr, id) &&
+        _ibr_coil_count(inv, nlabels) == 1 && _dc_side_fixes_active_power(inv) &&
+        !_pf_rows_fix(ctx, :ibr_p, (string(id), 1))
+    loops = BMOPFTools._dc_voltage_master_loops(net; free=free_master)
+    isempty(loops) || throw(ArgumentError(
+        "solve_pf: voltage-master IBR '$(first(loops).ibr)' has no fixed active-power " *
+        "setpoint and its DC port closes a loop with other free voltage " *
+        "masters (a shared port, an ideal tie, or a ring of ports). Power " *
+        "can circulate among them, so their dispatch is undetermined. Fix " *
+        "p_min == p_max on one master of the loop, or use solve_opf."))
     return nothing
 end

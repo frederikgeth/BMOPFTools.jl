@@ -98,8 +98,19 @@ and `W.CONV.TERMINAL_ROLES_INFERRED` is raised.
   `I.TMAP.PERMUTED_ORDER` may describe the ordering; it is informational.
 - An explicit earth conductor is outside these device models and raises
   `E.TMAP.DEVICE_ROLES`. It is never counted as a phase.
-- An implicit-reference `WYE` (no neutral in its map) raises
-  `W.INT.WYE_WITHOUT_NEUTRAL`. No implicit return is inferred.
+- A `WYE` whose terminal map holds no neutral terminal raises
+  `W.INT.WYE_WITHOUT_NEUTRAL`: its coils are applied between each phase
+  terminal and the 0 V reference, and no return conductor is inferred. This
+  follows the map, as the solver does, whether or not the bus has a neutral.
+  What else is raised depends on the map:
+
+  | Bus terminals | `WYE` terminal map | Findings |
+  |---|---|---|
+  | `a, b, c` | `a, b, c` | `W.INT.WYE_WITHOUT_NEUTRAL`, `W.SPEC.CONFIG_ARITY` |
+  | `a, b, c, n` | `a, b, c` | `W.INT.WYE_WITHOUT_NEUTRAL`, `W.SPEC.CONFIG_ARITY` |
+  | `a, b, c, n` | four entries, none the neutral | `W.INT.WYE_WITHOUT_NEUTRAL`, `E.SPEC.WYE_MISSING_NEUTRAL` |
+  | `a, b, c, n` | `a, b, c, n` | none |
+  | `a, b, c, n1, n2` | `a, b, c, n2` | `W.CONV.MULTIPLE_NEUTRALS` on the bus; the device uses `n2` |
 - Duplicate terminals in a map and a neutral in a `DELTA` map have their own
   diagnostics.
 - Load-model coefficient families that the chosen `model` does not read are

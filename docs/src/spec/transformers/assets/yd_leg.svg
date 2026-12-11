@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" width="700" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">Per-leg equivalent circuit of a wye–delta transformer</title>
+  <desc id="desc">One core leg: the wye coil with leakage Z^w, the delta coil with its coil-base leakage Z^d_coil, and for a wye–delta unit the no-load shunt across the delta coil terminals. The delta coil current is minus the wye coil current divided by n_eff.</desc>
+  <rect x="0.5" y="0.5" width="699" height="299" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="346" y="74" width="8" height="172" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 316 80 A 20 20 0 0 1 316 120 A 20 20 0 0 1 316 160 A 20 20 0 0 1 316 200 A 20 20 0 0 1 316 240" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="306" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 384 80 A 20 20 0 0 0 384 120 A 20 20 0 0 0 384 160 A 20 20 0 0 0 384 200 A 20 20 0 0 0 384 240" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="394" cy="87" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="350" y="62" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="15" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="15" font-style="normal">1 : </tspan><tspan font-size="15" font-style="italic">n</tspan><tspan dy="4.50" font-size="10.5" font-style="normal">eff</tspan></text>
+  <line x1="140" y1="80" x2="185" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="231" y1="80" x2="276" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="185" y="72" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="208" y="65" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">w</tspan></text>
+  <line x1="70" y1="80" x2="140" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="276" y1="80" x2="316" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="70" y1="240" x2="316" y2="240" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="70" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">k</tspan></text>
+  <circle cx="70" cy="240" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="60" y="245" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">n</tspan></text>
+  <line x1="384" y1="80" x2="424" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="424" y1="80" x2="444" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="490" y1="80" x2="510" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="444" y="72" width="46" height="16" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="467" y="65" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">Z</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">d</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">coil</tspan></text>
+  <line x1="510" y1="80" x2="630" y2="80" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="384" y1="240" x2="630" y2="240" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="630" cy="80" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="85" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">k</tspan></text>
+  <circle cx="630" cy="240" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="640" y="245" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">k</tspan><tspan font-size="16" font-style="normal">'</tspan></text>
+  <line x1="560" y1="80" x2="560" y2="140" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="560" y1="180" x2="560" y2="240" stroke="#1f2328" stroke-width="1.6"/>
+  <rect x="552" y="140" width="16" height="40" rx="0" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="546" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#8a4b0f" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">Y</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">0</tspan><tspan dy="-4.80" font-size="16" font-style="normal">/3</tspan></text>
+  <circle cx="560" cy="80" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <circle cx="560" cy="240" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polygon points="111.00,80.00 97.00,84.34 97.00,75.66" fill="#1a47c8"/>
+  <text x="104" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">I</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">w</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <polygon points="303.00,80.00 289.00,84.34 289.00,75.66" fill="#1a47c8"/>
+  <text x="296" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">w</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <polygon points="593.00,80.00 607.00,75.66 607.00,84.34" fill="#1a47c8"/>
+  <polygon points="399.00,80.00 413.00,75.66 413.00,84.34" fill="#1a47c8"/>
+  <text x="406" y="70" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">d</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <text x="84" y="107" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="84" y="223" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="92" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">V</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">w</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <text x="616" y="107" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="616" y="223" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="608" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">V</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">d</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <text x="290" y="119" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="290" y="211" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="282" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">w</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <text x="410" y="119" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">+</text>
+  <text x="410" y="211" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#1a47c8" text-anchor="middle" font-weight="normal">−</text>
+  <text x="418" y="165" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="start" xml:space="preserve"><tspan font-size="16" font-style="italic">E</tspan><tspan dy="-6.72" font-size="11.2" font-style="normal">d</tspan><tspan dx="-5.60" dy="11.52" font-size="11.2" font-style="normal">k</tspan></text>
+  <text x="350" y="290" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">Delta terminal k receives J(k) − J(k″) from the series coils plus the excitation current</text>
+</svg>

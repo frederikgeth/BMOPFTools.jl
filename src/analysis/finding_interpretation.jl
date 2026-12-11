@@ -160,12 +160,15 @@ const _LEARN_MORE = Dict{String,Vector{Dict{String,Any}}}(
         _doc("semantic_modeling.md", "The line-impedance fidelity ladder", "impedance-ladder")],
     "I.PROV.DECOUPLED_PHASES" => [_doc("tutorial_grounding.md", "7. The Fortescue transform vs sequence decoupling"),
         _doc("methodology.md", "Impedance matrix invariants vs fingerprints")],
-    "I.PROV.IMPEDANCE_TRANSFORM_KR" => [_doc("tutorial_grounding.md", "5. Kron reduction is an assumption, not a simplification"),
+    "I.PROV.IMPEDANCE_TRANSFORM_KR" => [_doc("tutorial_grounding.md", "5. When Kron reduction is exact",
+            "5.-Kron-reduction-is-an-assumption,-not-a-simplification"),
         _doc("methodology.md", "Kron reduction, grounding and earthing zones")],
-    "I.PROV.KRON_LIKELY" => [_doc("tutorial_grounding.md", "5. Kron reduction is an assumption, not a simplification"),
+    "I.PROV.KRON_LIKELY" => [_doc("tutorial_grounding.md", "5. When Kron reduction is exact",
+            "5.-Kron-reduction-is-an-assumption,-not-a-simplification"),
         _doc("methodology.md", "Kron reduction, grounding and earthing zones")],
     "I.PROV.IMPEDANCE_TRANSFORM_PN" => [_doc("semantic_modeling.md", "The line-impedance fidelity ladder", "impedance-ladder"),
-        _doc("tutorial_grounding.md", "5. Kron reduction is an assumption, not a simplification")],
+        _doc("tutorial_grounding.md", "5. When Kron reduction is exact",
+            "5.-Kron-reduction-is-an-assumption,-not-a-simplification")],
     "I.PROV.IMPEDANCE_TRANSFORM_MPN" => [_doc("semantic_modeling.md", "The line-impedance fidelity ladder", "impedance-ladder"),
         _doc("tutorial_impedance_models.md", "The idealization and its symmetry")],
     "I.OPS.FEEDER_LONG" => [_doc("tutorial_line_geometry.md", "Absolute impedances: matrices on the line itself"),
@@ -187,6 +190,9 @@ function _kron_context_kind(context)
     n == 0 && return "unused"
     get(context, "n_lv_without_neutral_lines", 0) > 0 && return "lv_without_neutral"
     get(context, "n_mv_hv_lines", 0) == n && return "mv_hv_only"
+    n_delta = get(context, "n_lv_delta_fed_lines", 0)
+    n_delta == n && return "lv_delta_fed"
+    n_delta > 0 && n_delta + get(context, "n_mv_hv_lines", 0) == n && return "native_three_wire"
     get(context, "n_lv_with_neutral_lines", 0) == n && return "lv_with_neutral"
     "unassessed"
 end
@@ -236,11 +242,21 @@ function _finding_interpretation(code, observations; supporting_context=Dict{Str
             implications = _hints("known_mv_hv_context" => "All referenced uses are on known MV/HV lines. " *
                 "Three-wire construction is common there; review neutral-related consequences if the original " *
                 "conductor data show an eliminated neutral.")
+        elseif !isempty(kinds) && all(k -> k in ("mv_hv_only", "lv_delta_fed", "native_three_wire", "unused"), kinds)
+            implications = _hints("delta_fed_three_wire_context" => "All referenced LV uses are on levels supplied " *
+                "only by delta secondary windings, which bring out no neutral: three-wire by construction " *
+                "(for example an IT or delta-supplied LV system). Any other use is on known MV/HV lines. " *
+                "A matrix can still hide an eliminated earth wire or sheath; neutral voltage rise is not the concern here.")
         elseif any(==("unassessed"), kinds) || any(c -> get(c, "n_unassessed_lines", 0) > 0, contexts)
             append!(implications, _hints("unassessed_use_context" => "Some uses have incomplete or mixed voltage/map " *
                 "evidence. This does not establish MV/HV use or absence of a physical neutral. Check the nominal " *
                 "voltages and original conductor data before dismissing neutral-related consequences."))
         end
+    end
+    if code == "I.PROV.KRON_LIKELY" && get(observations, "supply_status", nothing) == "unresolved"
+        implications = _hints("supply_unresolved" => "How this level is supplied could not be established " *
+            "from the case. The neutral-related consequences apply only if a wye winding supplies it; a level " *
+            "supplied only by delta windings is three-wire by construction.")
     end
     if code in ("I.OPS.FEEDER_LONG", "I.OPS.FEEDER_SHORT")
         counts = get(observations, "impedance_basis_counts", Dict())

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: >-
+  If you use BMOPFTools in scholarly work, please cite it using the metadata
+  below and include the version you used. Cite the original sources of any
+  network cases as well; case files carry source attribution in their headers.
+title: "BMOPFTools.jl: inspect, prepare, and optimize unbalanced distribution networks"
+type: software
+authors:
+  - family-names: Geth
+    given-names: Frederik
+    affiliation: The University of Queensland
+version: 0.1.0
+license: BSD-3-Clause
+repository-code: "https://github.com/frederikgeth/BMOPFTools.jl"
+url: "https://frederikgeth.github.io/BMOPFTools.jl/"
+keywords:
+  - Julia
+  - power systems
+  - distribution networks
+  - optimal power flow
+  - unbalanced power flow

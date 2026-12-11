@@ -1,104 +1,90 @@
 # Optimal power flow
 
+This page describes the optimal power flow (OPF) model that BMOPFTools builds:
+the formulation choices, the variables, and the constraints each network
+element contributes. Read it to interpret a result or a dual, to compare the
+model with another tool, or before extending the formulation. To run a solve,
+set solver options or add your own constraints, see
+[Run, control and extend an OPF solve](howto_opf.md); for the transformer rows,
+see [Transformer equations in the OPF](opf_transformers.md).
+
 The IEEE PES Task Force on Benchmarking Multiconductor OPF for Distribution
-Systems (BMOPF), whose data model this package implements, targets more than the
-classical OPF problem of minimizing generation cost subject to network
-constraints. The unifying theme of its benchmark problems is
-the need to **accurately represent distribution network physics** rather than
-any particular objective function. Generation cost minimization with explicit
-operational bounds is a convenient starting point: its objective and feasibility
-conditions are straightforward to compare across solvers. With fixed demand and
-one uniform non-negative price on every real-power injection, minimizing total
-injection is equivalent to minimizing real losses. That special case does
-**not** imply uniqueness or global optimality in this
-nonconvex formulation. The same network physics underpins a
-much broader class of distribution-network-constrained optimization problems
-of practical relevance: maximum load delivery, conservation voltage reduction
-(CVR), Dynamic Operating Envelopes (DOEs) for distributed energy resources,
-and distribution system state estimation (DSSE).
+Systems (BMOPF), whose data model this package implements, organizes its
+benchmarks around representing distribution network physics accurately rather
+than around one objective. Generation cost minimization with explicit
+operational bounds is a convenient starting point, because its objective and
+feasibility conditions are easy to compare across solvers. With fixed demand
+and one uniform non-negative price on every real-power injection, minimizing
+total injection is equivalent to minimizing real losses. That special case
+does not imply uniqueness or global optimality in this nonconvex formulation.
+The same network physics underpins other distribution problems: maximum load
+delivery, conservation voltage reduction (CVR), dynamic operating envelopes
+(DOEs) for distributed energy resources, and distribution system state
+estimation (DSSE).
 
-What these problems share is not a common objective but a common requirement:
-a faithful, conductor-level representation of an unbalanced network subject
-to a selectable set of bounds.  Voltage bounds, current limits, and power
-constraints are therefore **optional** in the data model, reflecting the fact
-that different problem formulations will activate different subsets of the
-feasible region.  The intent is a reusable foundation across all such problem
-classes, not merely infrastructure for a single OPF problem definition.
+These problems share a conductor-level representation of an unbalanced
+network, subject to a selectable set of bounds, rather than an objective. So
+voltage bounds, current limits and power constraints are optional in the data
+model: different formulations activate different subsets of the feasible
+region.
 
----
+The engine is a four-wire rectangular current–voltage formulation, shipped as
+a Julia package extension that loads with JuMP. [`solve_opf`](@ref),
+[`solve_pf`](@ref), [`initialize_opf_model`](@ref) and
+[`build_opf_model`](@ref) work on a copy of their input, normalized with the
+same ingest steps as [`parse_bmopf`](@ref): legacy-field migration, terminal
+roles, Yd/Dy leakage assignment, and explicit `no_load_shunt` records. Passing
+an already-parsed case is therefore safe, and the caller's dictionary is never
+modified. A transformer that declares both a combined Yd/Dy impedance and split
+winding impedances raises `ArgumentError`. Normalization is not validation:
+use the validation APIs and independent solution checks for that.
 
-BMOPFTools ships a **four-wire rectangular current–voltage** optimal
-power flow engine as a Julia package extension.  It activates automatically when
-JuMP is loaded; Ipopt is the default optimizer when available:
-
-```julia
-using BMOPFTools, JuMP, Ipopt
-
-net    = parse_bmopf("mynetwork.json")
-result = solve_opf(net)
-```
-
-`solve_opf`, `solve_pf`, `initialize_opf_model`, and `build_opf_model` work on
-a copy of their input, normalized with the same ingest steps as `parse_bmopf`
-(legacy-field migration, terminal roles, Yd/Dy leakage assignment, explicit
-`no_load_shunt` records). Passing an already-parsed case is therefore safe, and
-the caller's dictionary is never modified. A transformer that declares both a
-combined Yd/Dy impedance and split winding impedances raises `ArgumentError`.
-Normalization is not validation: use the validation APIs and independent
-solution checks for that.
-
-A full mathematical derivation is available in `docs/math-model.tex`.
-
----
+A full mathematical derivation is in `docs/math-model.tex` in the repository.
 
 ## Formulation principles
 
-The engine is a **four-wire, rectangular current–voltage** formulation,
-organized around a handful of deliberate, non-obvious choices worth stating
-explicitly:
+The formulation follows thirteen design choices:
 
-1. **Explicit current *and* voltage variables, as needed.** Both terminal
-   voltages and branch currents are first-class variables — which is what lets
-   the model represent parallel lines, meshed networks, and zero-impedance
-   sections **exactly** (each parallel branch carries its own current, loops
-   close through KCL, a jumper collapses to `V_fr = V_to`), with no small-ε
-   impedance to break degeneracy.
+1. **Explicit current and voltage variables, as needed.** Both terminal
+   voltages and branch currents are variables. This lets the model represent
+   parallel lines, meshed networks and zero-impedance sections without a
+   small-ε impedance: each parallel branch carries its own current, loops close
+   through KCL, and a jumper collapses to `V_fr = V_to`.
 2. **Prefer impedance form for series voltage drops.** Lines use `ΔV = Z·I`,
    so exact zero series impedance needs no inverse. Transformer builders also
    retain explicit equations at their supported ideal limits. One deliberate
    exception is a fixed-tap center-tap transformer with nonzero leakage arms:
    its coupled primitive-admittance stamp preserves winding coupling; free taps
    or zero arms use its quadratic T-model branch. Shunts and line π-halves
-   naturally use `I = Y·V`. A lossless line (`R = 0`, nonzero `X`) has finite
+   use `I = Y·V`. A lossless line (`R = 0`, nonzero `X`) has finite
    impedance and admittance; losslessness alone does not make admittance singular.
 3. **Prefer expressions for derived quantities; lift deliberately.** Powers,
    voltage differences, and averages normally remain expressions. An auxiliary
    variable and its defining equality add model size, but do not by themselves
    imply linear dependence. *Deliberate exception:* the
-   two-port transformer builders (YY, Yd/Dy, center_tap) and the DC resistive
+   two-port transformer builders (YY, Yd/Dy, `center_tap`) and the DC resistive
    branch keep explicit per-winding current **variables** pinned by linear
    equalities, so that current limits (`i_max`) and the result writer have a
    first-class handle on each physical winding current. Apparent-power and
    magnitude lifts are further deliberate exceptions, discussed below.
 4. **Idealized components are represented as such.** An ideal switch is
-   `V_fr = V_to`, an ideal transformer is `V_fr = N·V_to`, a lossless shunt is
-   pure susceptance — represented semantically, not approximated with a small ε
-   (see [Zero impedance](dev/opf_engine.md#zero-impedance)).
+   `V_fr = V_to`, an ideal transformer is `V_fr = N·V_to`, and a lossless shunt
+   is a pure susceptance, rather than an approximation with a small ε (see
+   [Zero impedance](dev/opf_engine.md#zero-impedance)).
 5. **A variable number of terminals per bus.** Voltage variables and a KCL
-   equation are declared at *every* terminal a bus actually has — there is no
-   fixed slot count, and buses of different widths interconnect naturally in one
-   model.
+   equation are declared at every terminal a bus has. There is no fixed slot
+   count, and buses of different widths connect in one model.
 6. **Every phasing, mixed freely.** Single-phase, split-phase, three-wire (no
    neutral), and three-phase-plus-neutral are all first-class and coexist in a
    single case study, because state is keyed per `(bus, terminal)` with no
-   global phase count. The engine's modeled scope is **up to three-phase +
-   neutral** (four wire).
-7. **Bounds are optional — use them if present, never synthesize one from
+   global phase count. The engine's modeled scope is up to three phases and a
+   neutral (four wire).
+7. **Bounds are optional: use them if present, never derive one from
    another.** Voltage, current, and apparent-power limits are all optional in the
    data model, and different problem formulations activate different subsets of
    the feasible region. A constraint is stamped only from data that is actually
    present; the engine never derives a current bound from a power bound (or vice
-   versa), because a case may carry one, both, or neither *by design*.
+   versa), because a case may carry one, both, or neither by design.
 8. **Respect evaluation domains and distinguish smoothing from lifting.** The
    exact magnitude `√(x²+y²)` has no unique gradient at the origin. An *implicit
    square root*, `u ≥ 0` with `u² = x²+y²`, has polynomial rows, but its defining
@@ -106,7 +92,7 @@ explicitly:
    not cure that degeneracy; voltage-dependent loads need the domain treatment
    below. Droop and saturation curves
    are encoded with a smooth ReLU/softplus rather than a hard `max`/`min` (see
-   [Smooth droop encoding](relu_softplus_encoding.md)).
+   [Droop curve encodings](relu_softplus_encoding.md)).
 9. **Use low-degree lifts where they help the formulation.** An auxiliary
    variable and its defining equation can replace quartic or rational
    expressions with quadratic rows. This changes sparsity and model size; it
@@ -124,30 +110,30 @@ explicitly:
     The cycle check follows coefficient resolution and native builder ownership;
     it is not a general Jacobian-rank certificate.
 11. **Prefer a hard variable bound; scale the constraint that is left.**
-    Interior-point solvers enforce *variable bounds* far more tightly than general
-    nonlinear constraints — Ipopt holds a bound to its `bound_relax_factor`
-    (effectively exactly), but a constraint only to the absolute `constr_viol_tol`.
-    So wherever a valid — if looser — box bound on a variable exists, it is stamped
-    *in addition to* the exact constraint: it backstops the soft constraint and
-    bounds the search region from the start. A current-magnitude limit `|I| ≤ i_max`
-    is written both as a second-order cone and as a box on each rectangular current
-    component. The magnitude and power cones that have no such backstop — apparent
-    power, sequence voltage, neutral current — are instead written in **normalized**
-    form `(a/lim)² + (b/lim)² ≤ 1` rather than `a² + b² ≤ lim²`, so the constraint
-    value is order ≈ 1 regardless of the per-unit base and the solver's absolute
-    tolerance stays meaningful. (Un-normalized, a current cone at a large `s_base`
-    can sit near `1e-6` — below `constr_viol_tol` — so a limit that ought to force
-    infeasibility is silently accepted.) This is the constraint-scaling companion to
-    the variable scaling in [Units and scaling](#Units-and-scaling).
-12. **The formulation is non-convex — use a deterministic, auditable start.**
+    Interior-point solvers enforce variable bounds more tightly than general
+    nonlinear constraints: Ipopt relaxes a bound only by its
+    `bound_relax_factor`, but holds a constraint only to the absolute
+    `constr_viol_tol`. So where a valid, looser box bound on a current variable
+    exists, it is stamped in addition to the magnitude constraint. Switch,
+    generator and transformer-winding currents get this box; a line's series
+    current gets it only when hard voltage bounds make a valid box available
+    (see [Lines](#Lines)); IBR currents get none. Every magnitude cap is written
+    in normalized form `(a/lim)² + (b/lim)² ≤ 1` rather than
+    `a² + b² ≤ lim²`, so the constraint value is of order one whatever the
+    per-unit base, and the solver's absolute tolerance stays meaningful. A zero
+    cap becomes component equalities instead of a cone. This is the
+    constraint-scaling companion to the variable scaling in
+    [Units and scaling](#Units-and-scaling).
+12. **The formulation is nonconvex; the start is deterministic.**
     AC power-flow equations can have multiple roots, and AC OPF can have multiple
     stationary points and locally optimal solutions. A local interior-point method
     follows a start-dependent trajectory; it is not a nearest-solution algorithm.
     Every variable is therefore initialized from a physically motivated,
     deterministic guess — canonical 120° phase angles, anti-phase split-phase
     legs, delta-loop voltage propagation, and `I = conj(S)/conj(V)` current
-    seeding. This improves reproducibility and avoids obvious phase-mapping and
-    voltage-level mistakes. It does **not** certify which basin was selected, that
+    seeding. The same case and software therefore start from the same point,
+    and the start avoids phase-mapping and voltage-level mistakes. It does not
+    certify which basin was selected, that
     the point is locally or globally optimal, or that it lies on the operational
     voltage sheet. Those are separate validation questions (see
     [Warm-start initialization](#Warm-start-initialisation) and
@@ -157,18 +143,17 @@ explicitly:
     positive in KCL, apparent power is `S = V · conj(I)`. The result writer derives
     every reported quantity (per-element power, losses, terminal currents) from the
     *same* expressions the constraints are built from, never from an independent
-    re-derivation that could drift out of sync with the model. This consistency is a
-    correctness invariant, not a convenience: a quantity reported with the opposite
-    sign to its own constraint is a silent error that a feasible solve will never
-    catch.
+    re-derivation that could drift out of sync with the model. A quantity reported
+    with the opposite sign to its own constraint would be an error that a feasible
+    solve never reveals.
 
 For the implementation choices, supported inputs, and return shapes of the
 shared building blocks, see the [formulation helper guide](@ref opf-formulation-helpers).
 
 These principles were inspired by the IVR-EN formulation in
 [PowerModelsDistribution](positioning.md) and by Claeys et al.'s four-wire OPF
-paper ([ref. 6](references.md#refs)), but the model here has been generalized
-well beyond that starting point.
+paper ([ref. 6](references.md#refs)), and generalize them to the terminal
+counts, phasings and devices listed above.
 
 ---
 
@@ -202,7 +187,7 @@ way, including for a network that was not read through `parse_bmopf`.
 
 Every voltage in the model is measured against one common reference, **earth**
 (remote ground, 0 V). Three rules decide how a conductor relates to it, and
-they are worth reading once because they determine where return current flows.
+so where return current flows.
 
 **1. A perfectly grounded terminal is tied to earth by an ideal conductor.**
 The set of grounded pairs $\mathcal{G}_\text{nd}$ contains
@@ -277,18 +262,21 @@ The data model is always in **SI** units, but by default the OPF is built and
 solved in a **normalized per-unit copy** (`per_unit=true`). It uses a system
 base `s_base` (VA, default `1e6`) with per-bus voltage bases, then converts
 results back to SI. Pass `per_unit=false` to build the numerical model directly
-in volts, amperes, ohms, and watts.
+in volts, amperes, ohms, and watts. This section defines the per-unit model;
+[Choosing a scaling mode](@ref scaling-modes) compares the modes.
 
 **How voltage bases are assigned.** A voltage base is a coordinate scale for a
 *conductor*, so every bus joined by copper must share one:
 
-1. Buses joined by lines, switches, or galvanically continuous transformers
+1. Buses joined by lines, closed switches, or galvanically continuous transformers
    (`single_phase_autotransformer`, `open_delta_regulator`) are grouped into
    **galvanic zones**. A regulator belongs here because its two bus records are
    bonded through a shared bushing, and its model uses the dimensionless
    `tap_ratio`, never a nameplate voltage pair.
 2. The zone containing the first voltage source takes that source's largest
-   phase voltage magnitude as its base.
+   phase voltage magnitude as its base. "First" is the first in dictionary
+   iteration order, so with several sources the choice is unspecified; pass a
+   custom [`OpfScaling`](@ref) policy to fix the bases explicitly.
 3. The base changes only across an **isolating** transformer, by its nominal
    ratio: $V_\text{base,to} = V_\text{base,fr}\cdot
    V^\text{nom}_\text{to}/V^\text{nom}_\text{fr}$. Zones the source cannot
@@ -299,7 +287,7 @@ side, so its per-unit ratio is one exactly when the two zone bases stand in the
 nameplate ratio. That is not always possible. When two transformers of unequal
 ratio feed the same low-voltage zone (a mesh closed across, say, an 11/0.240 kV
 and an 11/0.252 kV unit), the zone keeps the base it received first and the
-second transformer simply carries a per-unit ratio different from one. The
+second transformer carries a per-unit ratio different from one. The
 circulating current that the ratio mismatch drives around the loop is retained,
 and the per-unit and SI models describe the same physics.
 
@@ -308,65 +296,15 @@ $I_\text{base} = S_\text{base}/V_\text{base}$,
 $Z_\text{base} = V_\text{base}^2/S_\text{base}$,
 $Y_\text{base} = S_\text{base}/V_\text{base}^2$.
 
-Both modes exist because **variable scaling affects the conditioning of a
-nonlinear interior-point solve**. Ipopt's initialization, barrier updates and
-stopping tests are scale-sensitive, and it cannot infer good scaling in general,
-so bringing variables to order ≈1 is standard practice for nonlinear programs
-[ref. 18](references.md#refs). In SI, a four-wire LV problem spans many orders
-of magnitude at once (volts, amperes, ohms, watts), which is the regime
-interior-point methods handle least well.
-
-Whether per-unit normalization actually improves convergence **here** is an
-open, instance- and formulation-dependent question, not a settled fact: the
-benefit of scaling a nonlinear program is known to be problem-dependent
-[ref. 19](references.md#refs), and AC-OPF numerical performance is governed
-strongly by the formulation as well [ref. 20](references.md#refs). The two
-modes are provided precisely so this can be **benchmarked** rather than assumed —
-the SI data model (a representation choice, [ref. 16](references.md#refs)) does
-not commit the solver to computing in SI.
-
-The [units, bases & economics tutorial](tutorial_units.md) works both modes on
-one feeder — deriving the bases by hand and demonstrating the SI ≡ per-unit
-equality live.
-
-For reproducible scaling experiments, prefer a typed policy over the legacy
-keywords:
-
-```julia
-classic = OpfScaling(:classic; power_base = 1e6)
-si = OpfScaling(:si)
-reference_bases = opf_bases(build_opf_model(net)).v_base  # bus => V, classic bases
-custom = OpfScaling(
-    name = :voltage_half_power_200kva,
-    power_base = 2e5,
-    voltage_bases = Dict(bus => 0.5 * base for (bus, base) in reference_bases),
-)
-
-ctx = build_opf_model(net; scaling_policy = custom)
-schema = opf_diagnostic_schema(ctx)
-schema.scaling["kind"]  # => "consistent_per_unit"
-```
-
-For an experimental power base that changes across an isolating transformer,
-use `OpfScaling(voltage_bases=..., power_bases=...)`. Every bus must be
-declared, and the power base must be constant within each galvanically
-continuous zone. All isolating subtypes (`single_phase`, `center_tap`,
-`wye_delta`, `delta_wye`, `n_winding`) and native lossless AC/DC converters in
-`P`, `V`, or `droop` mode (with an independent DC power base) support a change
-of power base. The regulators `single_phase_autotransformer` and
-`open_delta_regulator` are galvanically continuous, so they need one voltage
-base and one power base across both sides: their tap is dimensionless and does
-not turn a shared bushing into a scaling boundary. Custom or lossy converter
-builders must handle the base change themselves.
-
-An explicit `scaling_policy` is authoritative over `per_unit` and `s_base`.
-The custom `OpfScaling` form requires every AC bus to be declared and validates
-that lines/switches preserve the voltage base and transformer bases preserve
-the turns ratio. It derives `I_base=S_base/V_base`,
-`Z_base=V_base^2/S_base`, and `Y_base=S_base/V_base^2`. The four bases
-cannot be chosen independently, because the IVR equations assume these
-identities; the constructor rejects incompatible declarations. The effective
-policy is serialized by `opf_research_provenance`.
+This is the classic per-unit mode. SI, custom voltage bases, and power bases
+that change across isolating transformers are selected with
+[`OpfScaling`](@ref) through the `scaling_policy` keyword. Which mode to use,
+what each one gains and risks — in particular that solver tolerances are
+absolute in per-unit coordinates — and the rules a custom or zone-local policy
+must satisfy are collected in
+[Choosing a scaling mode](@ref scaling-modes). The
+[units, bases and economics tutorial](tutorial_units.md) derives these bases by
+hand on one feeder and shows an SI solve and a per-unit solve agreeing.
 
 ---
 
@@ -410,12 +348,14 @@ limit and an apparent-power limit, and both are enforced natively when present:
 | 2-winding transformer (+ regulators) | `i_max_from`/`i_max_to` (per winding) | `s_rating` (nameplate; enforced whenever supplied, in power flow too) | **power** (nameplate); regulators prefer current |
 | n-winding transformer | per-winding `i_max` | per-winding `s_max` rating | power (per winding) |
 
-Declaring **both** on the same element triggers the audit finding
-[`W.RED.DUAL_THERMAL_LIMIT`](findings.md). The pair is not *mathematically*
-redundant — see the warning below — but it is usually redundant in *engineering*
-terms, because a device has one thermal limit and two declared rows normally mean
-one was derived from the other. Which representation is the source of truth is
-physics, not taste:
+Declaring both on a line, switch, generator or IBR triggers the audit finding
+[`W.RED.DUAL_THERMAL_LIMIT`](findings.md). The check reads the element's own
+fields only, so a limit inherited from a linecode is not counted, and
+transformers are not checked. The pair is not mathematically redundant (see
+the warning below), but it is usually redundant in engineering terms: a device
+has one thermal limit, and two declared rows normally mean one was derived
+from the other. The physics of each element decides which representation is
+the source of truth:
 
 - **Lines and cables** are limited by conductor heating, which the manufacturer
   specifies in amperes — current is the physical driver, so `i_max` is preferred.
@@ -483,10 +423,8 @@ transformers are never converted (their nameplate stays canonical).
     formulation bug.
 
     None of this makes keeping both rows the safe default. Two rows impose a
-    voltage-dependent envelope that matches no real rating, so the resolution is
-    an engineering one — decide which row is the device's source of truth and
-    drop the derived one — rather than a license to declare both and let the
-    solver sort it out.
+    voltage-dependent envelope that matches no real rating. Decide which row is
+    the device's source of truth and drop the derived one.
 
 ---
 
@@ -773,9 +711,9 @@ endpoints are required and must lie strictly inside $(-\pi/2,\pi/2)$.
 
 The **neutral conductor is exempt**. An angle window is a statement about the
 power-carrying phasors. A neutral voltage is a small residual set by the return
-current, and on a healthy unbalanced feeder the neutral phasors at the two ends
-of one section routinely differ by tens of degrees while the phase angles move
-by a fraction of a degree. Bounding it would reject ordinary operating points.
+current, and on an unbalanced feeder its angle can change far more along a
+section than the phase angles do. Bounding it would reject ordinary operating
+points.
 Which conductor is a neutral is taken from the case's declared
 `terminal_conventions` when present: a conductor declared as a phase is
 angle-bounded whatever it is called, and the naming convention (`n`, `N`) is
@@ -849,7 +787,7 @@ flag this case. A switch may also carry an `s_max`, enforced as the same
 ground-referenced per-conductor apparent-power cone used for lines (one cone
 suffices — a switch has no shunt, so the from and to magnitudes are equal).
 
-!!! note "Why a dedicated switch object"
+!!! note "A switch is its own object"
     A closed switch could be eliminated by merging its two buses, but keeping
     it as its own object preserves the semantics of a controllable tie — which
     the connectivity, provenance, and thermal-protection passes reason about
@@ -982,16 +920,18 @@ logarithmic path uses nonlinear exponentials even for ZIP/current models.
 
 | `model` | $P_k$ pinned to | $Q_k$ pinned to | Quadratic W/s path? |
 |---|---|---|---|
-| `constant_power` (default) | $P^{\text{nom}}_k$ | $Q^{\text{nom}}_k$ | yes |
+| `constant_power` (default) | $P^{\text{nom}}_k$ | $Q^{\text{nom}}_k$ | not needed: bilinear power rows only, no $W_k$ |
 | `constant_current` | $P^{\text{nom}}_k \cdot s_k / V^{\text{nom}}_k$ | $Q^{\text{nom}}_k \cdot s_k / V^{\text{nom}}_k$ | yes (with $s_k$) |
 | `constant_impedance` | $P^{\text{nom}}_k \cdot \lvert\Delta v_k\rvert^2 / (V^{\text{nom}}_k)^2$ | $Q^{\text{nom}}_k \cdot \lvert\Delta v_k\rvert^2 / (V^{\text{nom}}_k)^2$ | not needed: stamped as the affine current law above, with no $W_k$ |
 | `zip` | $P^{\text{nom}}_k (\alpha^Z_k W_k/(V^{\text{nom}}_k)^2 + \alpha^I_k s_k/V^{\text{nom}}_k + \alpha^P_k)$ | analogous with $\beta$ | yes (with $s_k$ if $\alpha^I_k \neq 0$) |
 | `exponential` | $P^{\text{nom}}_k (W_k/(V^{\text{nom}}_k)^2)^{\gamma^P_k/2}$ | analogous with $\gamma^Q_k$ | only if $\gamma \in \{0,1,2\}$ |
 
-**Integer-exponent routing:** exponential loads with $\gamma \in \{0, 1, 2\}$
-are automatically routed to the constant-power, constant-current, or
-constant-impedance paths respectively. Current equivalents remain quadratic
-when a positive voltage bound is certified.  The data-analysis pass ([`load_model_analysis`](@ref)) flags
+**Integer-exponent routing.** Each integer exponent $\gamma \in \{0, 1, 2\}$
+becomes the matching constant, $s_k$ or $W_k$ term, separately for $P$ and
+$Q$. A load takes the constant-power rows only when both exponents are 0, and
+the affine impedance current law only when both are 2; mixed exponents, such
+as $\gamma^P = 2$ with $\gamma^Q = 0$, stay on the W/s path. Current
+equivalents remain quadratic when a positive voltage bound is certified.  The data-analysis pass ([`load_model_analysis`](@ref)) flags
 these loads with `I.LOAD.EXP_ZIP_EQUIVALENT`.
 
 **v\_nom** must be finite and strictly positive for all models except `constant_power`.  It is the
@@ -1055,8 +995,8 @@ current circle directly on the terminal current variables
 \bigl(I^{\max}_{g,k}\bigr)^2 .
 ```
 
-Both are **optional and opt-in** — omit them and the model is unchanged. As for
-IBRs, the current circle is the physically faithful thermal limit: since
+Both are optional: omit them and the model is unchanged. As for IBRs, the
+current circle represents the converter's thermal limit: since
 $|S_{g,k}| = |\Delta v_k|\,|I_{g,k}|$, a current cap makes the deliverable power
 roll off with voltage rather than staying flat at $S^{\max}$.
 
@@ -1134,7 +1074,7 @@ current variables:
 \bigl(I^{\max}_{n,k}\bigr)^2 .
 ```
 
-This is the physically faithful limit for a voltage-source converter
+This represents the thermal limit of a voltage-source converter
 (D-STATCOM, smart inverter): because $|S_{n,k}| = |\Delta v_k|\,|I_{n,k}|$, a
 current cap makes the reactive capability roll off **≈ linearly** with voltage
 ($Q^{\max} \approx |\Delta v_k|\,I^{\max}$) rather than staying flat at
@@ -1266,14 +1206,16 @@ shunt-connected voltage-source converter with no active-power source. It is
 modeled as an IBR with `prime_mover = "STATCOM"`: there is no separate object
 category, because a STATCOM is physically the same VSC-shunt as any other
 grid-tied inverter, exchanging reactive power bounded by the converter rating.
-The augmentation pass clamps active power to zero
-($P^{\min}_{n,k} = P^{\max}_{n,k} = 0$, converter losses neglected) and exposes
-the full per-phase rating as symmetric reactive capability
-($Q^{\max}_{n,k} = S^{\max}_{n,k}$, $Q^{\min}_{n,k} = -S^{\max}_{n,k}$), after
-which the apparent-power circle, the optional current-magnitude limit `i_max`,
+For an IBR with `prime_mover` `"STATCOM"` or `"DSTATCOM"`, the augmentation
+pass fills absent per-phase active-power bounds with zero
+($P^{\min}_{n,k} = P^{\max}_{n,k} = 0$, converter losses neglected), or with
+$\mp S^{\max}_{n,k}$ when `dc_link_coupled` is set (see below), and fills
+absent reactive bounds with the full per-phase rating
+($Q^{\max}_{n,k} = S^{\max}_{n,k}$, $Q^{\min}_{n,k} = -S^{\max}_{n,k}$).
+Bounds already in the case are kept. After that the apparent-power circle, the optional current-magnitude limit `i_max`,
 and any Volt-var `control_profile` apply unchanged. The
 [`add_statcom!`](@ref) helper writes such an IBR directly. A battery-backed
-D-STATCOM that can also dispatch active power is simply an IBR with a non-zero
+D-STATCOM that can also dispatch active power is an IBR with a non-zero
 `prime_mover` (e.g. `BATTERY`).
 
 ###### Shared DC link: active power circulation between phases
@@ -1281,7 +1223,7 @@ D-STATCOM that can also dispatch active power is simply an IBR with a non-zero
 A four-wire converter's three phase legs share a single DC link, so the
 *per-phase* active powers are not independent — they are coupled by the net
 DC-side power balance. When an IBR sets `dc_link_coupled = true`, the engine adds
-the aggregate constraint
+the aggregate constraint on the band `p_dc_min`/`p_dc_max`
 
 ```math
 P^{dc}_{\min} \;\le\; \sum_{k} P_{n,k} \;\le\; P^{dc}_{\max},
@@ -1297,15 +1239,16 @@ absent band defaults to $[0, 0]$ in the engine. With
 $P^{dc}_{\min} = P^{dc}_{\max} = 0$ — the default the
 augmentation derives for a STATCOM — the converter exchanges **no net active
 power** yet may *circulate* active power between phases: sourcing real power on a
-heavily-loaded phase and sinking it on a lightly-loaded one. Because LV feeders
-are resistive ($R \gg X$), this active redistribution is a far stronger lever on
-per-phase voltage and unbalance than reactive support alone, which is the central
-result of [the D-STATCOM unbalance study](@ref statcom-unbalance). The
+heavily loaded phase and sinking it on a lightly loaded one. On a resistive LV
+feeder this moves per-phase voltages more than reactive support alone; the
+[D-STATCOM unbalance study](@ref statcom-unbalance) shows it on one feeder. The
 constraint is the steady-state DC-link power balance of the four-wire converter
-models in Heidari & Geth (2024) and Deakin, Heidari & Deng (2025); for a
-non-STATCOM source (e.g. PV) the augmentation defaults the band to
-$[0, P^{\text{avail}}]$, so the same coupling lets a curtailable inverter
-redistribute its available power across phases.
+models in Heidari & Geth and Deakin, Heidari & Deng (cited in
+[that study](tutorial_statcom.md)). For a non-STATCOM source such as PV, the
+augmentation defaults the band to $[0, P^{\text{avail}}]$, or to
+$[0, \sum_k P^{\max}_{n,k}]$ when the case gives no `p_avail`, so the same
+coupling lets a curtailable inverter redistribute its available power across
+phases.
 
 ##### Piecewise-linear droop encoding
 
@@ -1324,40 +1267,48 @@ ReLU is replaced by the smooth softplus surrogate
 $\operatorname{ReLU}^{\varepsilon}(x) = \varepsilon\,\log(1+e^{x/\varepsilon})$,
 evaluated with the numerically stable `log1pexp`/`logistic` from
 [StatsFuns.jl](https://github.com/JuliaStats/StatsFuns.jl) and registered as a
-JuMP nonlinear operator (analytic derivatives) so Ipopt differentiates it
-exactly. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
+JuMP nonlinear operator (analytic derivatives) so the NLP solver gets exact
+derivatives. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
 the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
-[Smooth droop encoding](relu_softplus_encoding.md) tech note derives the
+[Droop curve encodings](relu_softplus_encoding.md) tech note derives the
 closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically
-stable `log1pexp`/`logistic` evaluation in full. The `softplus` keyword selects
-the implementation: `:user_defined` (default, the registered operator above),
-`:builtin` (the same function written with JuMP's built-in nonlinear
-primitives, for differentiation wrappers that cannot see a registered
-operator), or `:swish`. For a backend with native
-logistic support, `softplus=:swish` selects the alternative
-$z\,\sigma(z/\varepsilon)$ encoding; it is solver-specific and does not retain
-softplus's monotonicity or convexity.
+stable `log1pexp`/`logistic` evaluation in full. The `droop_encoding` keyword
+selects the surrogate: `:softplus` (default), `:quadratic_spline`,
+`:cubic_spline`, or `:swish`;
+`:convex_hull` instead relaxes each law to the convex hull of its curve over the
+bus's voltage window (linear rows, a lower bound on the exact laws; OPF only).
+The quadratic spline is identical to the kinked curve outside a band of
+half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
+error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
+same accuracy under either. The cubic spline keeps that peak error, is exact
+outside $\pm 6\varepsilon\ln 2$, and is twice continuously differentiable,
+where the quadratic spline is once. The `softplus` keyword selects the
+implementation:
+`:user_defined` (default, the registered operator above) or `:builtin` (the
+same function written with JuMP's built-in nonlinear primitives, for
+differentiation wrappers that cannot see a registered operator). For a backend
+with native logistic support, `droop_encoding=:swish` (also spelled
+`softplus=:swish`) selects the alternative $z\,\sigma(z/\varepsilon)$
+encoding; it is solver-specific and does not retain softplus's monotonicity or
+convexity.
 
 Breakpoint voltages are SI volts of the **monitored quantity** the curve's
 `voltage_reference` selects (phase-to-neutral, phase-to-earth, or
 phase-to-phase) and are scaled into model units at build time, so the droop is
 identical in SI and per-unit mode. The smoothing width is
 $\varepsilon = \texttt{volt\_var\_watt\_eps} \times$ the mean breakpoint
-voltage (see [Smooth droop encoding](relu_softplus_encoding.md)). Droop is
+voltage (see [Droop curve encodings](relu_softplus_encoding.md)). Droop is
 applied for `SINGLE_PHASE` and `FOUR_LEG` only; a `THREE_LEG` (delta) IBR
 has too few degrees of freedom for a per-phase droop, so a profile on it is
 ignored (box bounds retained) with a warning. Regional default characteristics
 (e.g. AS/NZS 4777.2:2020 "Australia A" for Queensland) are injected by
 [`augment_case`](@ref) from the `[augment.smart_ibr]` config section.
 
-By default each phase responds to its own magnitude $U_{n,k}$. Setting the
-IBR field **`voltage_aggregation`** to `"AVERAGE"` (default `"PER_PHASE"`) instead
-feeds every phase the mean of the phase magnitudes,
-$\bar U_n = \tfrac{1}{m}\sum_k U_{n,k}$, as the common reference for both the
-Volt-var and Volt-watt curves — modeling IBRs that regulate on the average
-terminal voltage rather than per phase. The setting only affects multi-phase
-`FOUR_LEG` IBRs; on a `SINGLE_PHASE` IBR it is a no-op and emits a
-warning. The [VVWO tutorial](tutorial_vvwo.md) works a Volt-var-Watt scenario
+Whether each phase responds to its own magnitude $U_{n,k}$ or to the mean
+$\bar U_n = \tfrac{1}{m}\sum_k U_{n,k}$ follows the curve's
+`voltage_reference` (the `*_AVERAGED` values average), as tabulated above. The
+legacy `voltage_aggregation` field overrides that only when present; on a
+`SINGLE_PHASE` IBR it is a no-op and emits a warning. The [VVWO tutorial](tutorial_vvwo.md) works a Volt-var-Watt scenario
 end to end, solving the droop control and the network simultaneously.
 
 The IBR current variables enter KCL with the same sign convention as
@@ -1368,11 +1319,12 @@ current is also added to the neutral terminal.
 
 A transformer is modeled as an **ideal ratio** between coil voltages, a
 **series leakage impedance** carried by the winding currents, and a **no-load
-(core) admittance** across one winding. All of its rows are voltage and current
-equalities that are **linear at a fixed tap**; a free tap makes them bilinear.
+(core) admittance** across one winding. Its coupling and leakage rows are
+voltage and current equalities, linear at a fixed tap; a free tap makes them
+bilinear. The nameplate `s_rating` and the winding `i_max` limits add
+quadratic inequalities.
 
-Three conventions carry over from the rest of this page and are worth holding
-on to before reading the equations:
+Three conventions from the rest of this page apply to the equations:
 
 - every transformer current is the current flowing **from the bus into the
   transformer**, so each terminal contributes $-c^x$ to KCL;
@@ -1401,9 +1353,9 @@ $\kappa^r_{b,t}$ and $\kappa^i_{b,t}$:
 ```
 
 At a grounded terminal $\kappa$ includes the free earth-injection current
-$c^\text{gnd}_{b,t}$, so the row is always satisfiable and simply *defines* the
-current flowing to earth there. At every other terminal KCL is a genuine
-restriction.
+$c^\text{gnd}_{b,t}$, so the row is always satisfiable and defines the
+current flowing to earth there. At every other terminal KCL restricts the
+solution.
 
 Sign conventions:
 
@@ -1542,7 +1494,8 @@ still only an initial guess, subject to the limitations below.
 If the transport solve fails or returns a non-finite value, the level-aware
 nominal starts are kept; the schema below then reports `applied = false`.
 
-Use `opf_diagnostic_schema(ctx).initialization` to inspect the equation counts and maximum
+Use `opf_diagnostic_schema(ctx).initialization`, with a context from
+[`build_opf_model`](@ref) or the one a `model_hook!` receives, to inspect the equation counts and maximum
 normalized transport residual by relation family. That evidence describes the
 generated zero-current phasor transport only. It is not an initial-feasibility,
 loaded-voltage, or convergence certificate. Zigzag is not a BMOPF transformer
@@ -1616,9 +1569,78 @@ slack fields instead.
 
 All device models and non-KCL hard constraints — including voltage, sequence,
 thermal, and angle limits — are built identically to `solve_opf`. The deliberate
-changes are the elastic KCL currents and the slack-norm objective. Thus the
-relaxed feasible set contains the original feasible set; it is not identical to
-it, and contradictory remaining hard constraints can still make it empty.
+changes are the elastic KCL currents and the slack-norm objective. Thus, without
+the optional study floor below, the relaxed feasible set contains the original
+feasible set; it is not identical to it, and contradictory remaining hard
+constraints can still make it empty. With `v_floor_pu` set, the containment no
+longer holds: the floor can remove valid operating points.
+
+**Start and voltage branch.** Past the nose of a collapse case the problem with
+no lower voltage bound has no preferred voltage branch, and the solver may not
+converge: on a two-bus feeder loaded 4 % past its nose it ran to
+the iteration limit from the default start. The default start of
+`solve_feasibility_opf` and `solve_pf` is the voltage-level- and topology-aware
+phasor start described under
+[Warm-start initialization](#Warm-start-initialisation). It favors the
+high-voltage branch but does not guarantee it. Verify the returned point against
+the original equations ([`profile_solution`](@ref), and for the feasibility OPF
+[`diagnose_infeasibility`](@ref)) rather than assuming which branch it is on.
+Continuation (tracing the solution from a light load) would select the branch
+more reliably; it is not implemented.
+
+**Optional study floor (`v_floor_pu`, off by default).** A caller can add, on a
+bus $b$ that declares no lower voltage bound (`v_min`, `vpn_min`, `vpp_min`,
+`vpos_min`),
+
+```math
+|V_{b,s} - V_{b,t}| \ge \underline{v} \, V_{\text{base},b}
+\quad \text{for every pair of phase terminals } s \ne t,
+\qquad \underline{v} = \texttt{v\_floor\_pu},
+```
+
+or, on a bus with a single phase terminal $t$, the same bound on
+$|V_{b,t} - V_{b,n}|$ (its neutral $n$) or on $|V_{b,t}|$ when it has no neutral.
+$V_{\text{base},b}$ is the bus's classic per-unit voltage base (the first
+source's phase-to-neutral magnitude propagated through isolating transformers),
+so the floor is the same number of volts in SI and per unit.
+
+**The floor changes the feasible set.** $V_{\text{base},b}$ is a coordinate
+scale chosen for numerical conditioning, not an operating limit, and a floor on
+it can exclude valid operating points. Each of these is a test in
+`test/two_bus_feasibility_tests.jl`:
+
+- a resistive divider (1,000 V, 0.5 Ω, 3 S to earth) whose unique solution is
+  400 V: with a 0.5 floor the power flow reports infeasibility, and the
+  feasibility OPF returns 500 V with 500 A of slack;
+- a second island energized at 100 V: the bases propagate from one source, so it
+  can inherit a 500 V floor from the 1,000 V island;
+- a single-phase lateral off a 120/240 V high-leg service: its base can be the
+  240 V winding rating, so it is floored at its own 120 V nominal.
+
+Nor does the floor reliably pick the high root: from a 60 V start on the two-bus
+feeder, the floored power flow reached the high root in SI but stopped at the
+low root and reported infeasibility in per unit. When it helps, as for the
+feasibility OPF 4 % past the nose (it converges from the default start with a
+0.5 floor, which is inactive at the 509.9 V optimum), it is a study assumption
+to state with the result.
+
+Phase-to-phase magnitudes are used on multi-phase buses because they do not
+depend on the earth reference: an ungrounded delta has no defined voltage to
+earth, and the legs of a high-leg or split-phase bank sit at half the per-unit
+base, while their phase-to-phase magnitudes are at least $V_{\text{base},b}$.
+On a three-phase wye bus the floor is therefore weaker:
+$\underline{v}/\sqrt{3}$ of the line-to-line nominal, about 0.29 pu at 0.5. A
+pair of grounded or source-fixed terminals is skipped, and a declared bound is
+never tightened. When the solution sits on the floor, the slack measures
+infeasibility within the floored window, not the distance to the nearest power
+flow. The result's `"voltage_floor"` entry records the floor's `definition`, its
+per-unit value and effective three-phase-wye value, the floored magnitudes (bus,
+kind, terminals) with their floor in volts, and those on the floor.
+[`profile_solution`](@ref) raises `W.SOL.VOLTAGE_FLOOR_ACTIVE` for a bus on the
+floor and `E.SOL.VOLTAGE_FLOOR_VIOLATION` (a failed check) for one more than
+0.2 % below it; [`diagnose_infeasibility`](@ref) lists floored magnitudes as
+`at_voltage_floor`. `solve_opf` takes no floor: its declared bounds and cost are
+the problem the caller posed.
 
 A converged, independently residual-checked zero-slack point demonstrates
 numerical feasibility. Non-zero slacks at $(b,t)$ show where that local relaxed
@@ -1649,7 +1671,7 @@ be **determined**, coil by coil, and rejects a case that is not:
 
 Both bounds must be present, with **one entry per coil** (one for
 `SINGLE_PHASE`, one per phase for `FOUR_LEG`, one per phase pair for
-`THREE_LEG`). A missing, short, or one-sided bound is rejected just like a
+`THREE_LEG`). A missing, short, or one-sided bound is rejected like a
 range, because the solver would otherwise return whatever point its starting
 guess led to and report success.
 
@@ -1712,6 +1734,12 @@ are **kept**:
 - voltage-source P/Q bounds;
 - declared IBR `q_min`/`q_max`.
 
+The optional study floor `v_floor_pu` (off by default; see
+[Feasibility relaxation](#Feasibility-relaxation)) adds a lower bound on buses
+that declare none. It changes the feasible set: a valid power flow below the
+floor then returns `LOCALLY_INFEASIBLE`. Buses that declare a bound get no
+floor, because the power flow ignores declared bounds.
+
 An inverter's `s_max` is retained as the normalization base for `S_MAX`
 Volt-watt and `VAR_MAX` Volt-var curves, while its apparent-power constraint is
 omitted. A power flow that returns an infeasible status on an otherwise healthy
@@ -1765,8 +1793,8 @@ At m=1 they force Q=0 while retaining the explicit generation constraint.
 P and Q are positive injections. Both reactive directions are permitted;
 a one-sided `q_min`/`q_max` can restrict the direction further.
 
-For SINGLE_PHASE the requirement applies to its two-terminal coil; for FOUR_LEG
-it applies to each phase-neutral coil; for THREE_LEG it applies to each cyclic
+For `SINGLE_PHASE` the requirement applies to its two-terminal coil; for `FOUR_LEG`
+it applies to each phase-neutral coil; for `THREE_LEG` it applies to each cyclic
 delta pair, not to conductor power or an aggregate ratio. An unbalanced device
 can satisfy aggregate PF while violating one of these per-coil requirements.
 The equations are affine in P/Q, but those powers contain V–I products in IVR,
@@ -1779,7 +1807,7 @@ convention is retained: positive constant PF absorbs Q for P>0; negative injects
 Q. Constant PF plus droop is rejected when this minimum-PF policy is enabled;
 without the policy, constant PF takes precedence over droop with a warning.
 
-SINGLE_PHASE and FOUR_LEG may combine minimum PF with supported Volt-var and/or
+`SINGLE_PHASE` and `FOUR_LEG` may combine minimum PF with supported Volt-var and/or
 Volt-watt curves: `VA_FRACTION`, Volt-var `VAR_MAX`, and Volt-watt `S_MAX`, `P_MAX`
 or scalar `P_AVAILABLE`, with finite ordered breakpoints, valid limits and
 complete normalization bases. Optional control options that the native resolver
@@ -1816,155 +1844,10 @@ stamping/provenance; passing it is not a complete feasibility certificate. The
 curated `verify_solution` recipe exercises the JSON path.
 
 
-## [Solver control and extending the formulation](@id extending-the-formulation)
+## Running and extending a solve
 
-All three entry points (`solve_opf`, `solve_pf`, `solve_feasibility_opf`)
-accept:
-
-- `verbose=true` — stream the solver log instead of silencing it.
-- `solver_options` — an iterable of `name => value` pairs applied as raw
-  solver attributes *after* the problem's own defaults (so yours win), e.g.
-  `solver_options = ["max_iter" => 3000, "tol" => 1e-9]` for Ipopt.
-- `optimizer` — any JuMP-compatible NLP optimizer, e.g.
-  `optimizer = MadNLP.Optimizer` (Ipopt is only the default; the one
-  Ipopt-specific setting in `solve_feasibility_opf` is skipped with a warning
-  for other solvers).
-
-Researchers who need to modify the formulation — add a constraint, swap the
-objective, or stamp a new device — can pass a **`model_hook!`** without
-forking the package. The hook is called as `hook!(ctx)` after the standard
-model is built and *before* Kirchhoff's current law is enforced and the model
-is solved. Use the public extension interface:
-
-| API | contents |
-|---|---|
-| `opf_model(ctx)` | the JuMP model — `@constraint`/`@objective` work directly |
-| `opf_network(ctx)` | the engine's working copy (snapshot + per-unit applied) |
-| `opf_bases(ctx)` | SI↔working-coordinate bases, or `nothing` in SI mode |
-| `opf_object(ctx, key)` | a native or extension-owned object under a semantic key |
-| `opf_diagnostic_schema(ctx)` | versioned scaling, initialization, interface, and semantic-block evidence |
-| `add_terminal_injection!(ctx, …)` | supported KCL contribution seam |
-
-Example — cap one generator's phase active power below its box bound:
-
-```julia
-using JuMP
-result = solve_opf(net; model_hook! = ctx -> begin
-    vr = opf_object(ctx, opf_bus_voltage_key("bus1", "1"))
-    vi = opf_object(ctx, opf_bus_voltage_key("bus1", "1"; component=:imag))
-    crg = opf_object(ctx, opf_generator_current_key("g1", 1))
-    cig = opf_object(ctx,
-        opf_generator_current_key("g1", 1; component=:imag))
-    scale = opf_coordinate_bases(ctx, "bus1").power
-    @constraint(opf_model(ctx), vr*crg + vi*cig <= 150e3 / scale)
-end)
-```
-
-The model is solved in the model's working units: per-unit by default, SI
-when `per_unit=false` — scale hand-written constants accordingly (the example
-above divides by the bus power base).
-
-A `solution_hook!(ctx, result)` runs after the solve and before per-unit
-unwrapping, with the model still live: read `JuMP.value` of the variables a
-`model_hook!` created and append your own keys to `result` (scale to SI via
-`opf_bases(ctx)`). A hook device that writes its net terminal power to
-`result["custom_injection"] = Dict("p"=>…, "q"=>…)` (SI, generator sign) is
-counted by `profile_solution`'s power-balance check; without it, a correct
-solve reports a spurious `W.SOL.POWER_BALANCE`.
-
-### [Multi-period and storage: the staged API](@id staged-api)
-
-`solve_opf` builds, solves, and extracts one snapshot in a single fused call —
-it cannot express constraints that couple one time step to the next, such as a
-battery's state of charge. For that, the same pipeline is exposed as
-composable steps that let you build **several snapshots into one JuMP model**,
-add your own inter-temporal constraints, solve once, and extract each snapshot:
-
-| function | role |
-|---|---|
-| `build_opf_model(net; model, add_objective, model_hook!, …)` | build one snapshot's devices/bounds into a (shared) model; no KCL, no solve |
-| `generation_cost(ctx)` | that snapshot's cost-rate expression (\$/h), unset — duration-weight and sum across snapshots for one monetary objective |
-| `enforce_kcl!(ctx)` | pin KCL for one snapshot (call once per snapshot before solving) |
-| `optimize_opf!(ctxs...; kwargs...)` | validate supplied contexts, finalize missing KCL, and solve their shared model once |
-| `extract_result(ctx; solution_hook!)` | extract one snapshot's SI result after the shared solve |
-
-Pass the same `model` to every `build_opf_model` call and `add_objective=false`
-so the snapshots share one optimization and one objective. Each `ctx` keeps its
-own variable/KCL dicts, so snapshots coexist without collision; couple them
-through the variables a `model_hook!` publishes.
-
-```julia
-using JuMP, Ipopt
-model = JuMP.Model(Ipopt.Optimizer)
-ctxs  = [build_opf_model(nets[t]; model=model, add_objective=false,
-                         model_hook! = battery_port!(t)) for t in 1:T]
-
-# inter-temporal state of charge: SOC[t+1] = SOC[t] − P[t]·Δt, cyclic
-duration_hours = fill(1.0, T)  # use the actual duration of every period
-@variable(model, soc[1:T+1]); @constraint(model, soc[1] == soc[T+1])
-for t in 1:T
-    @constraint(model, soc[t+1] == soc[t] - Pexpr[t]*duration_hours[t])
-    @constraint(model, 0 <= soc[t+1] <= E_max)
-end
-
-@objective(model, Min,
-    sum(duration_hours[t] * generation_cost(ctxs[t]) for t in 1:T))
-optimize_opf!(ctxs...)
-results = [extract_result(c) for c in ctxs]
-```
-
-`generation_cost(ctx)` is a **rate**, not an interval total. A bare sum of rates
-preserves the same optimizer only when all periods have equal duration; it does
-not report a monetary total. Duration weighting is required when periods differ
-or when the objective value will be interpreted as currency.
-
-Everything a snapshot exposes for coupling is the same context object a
-`model_hook!` receives, so custom devices are declared exactly as in the
-single-snapshot case. Downstream packages should prefer the stable accessors
-[`opf_model`](@ref), [`opf_network`](@ref), [`opf_bases`](@ref),
-[`opf_object`](@ref), and [`add_terminal_injection!`](@ref) over depending on the
-raw context dictionaries. See [Model extensions and
-sensitivities](differentiable_extensions.md) for the compatibility contract and
-scientific limitations.
-
-When an extension must intervene before native device physics is stamped, start
-with [`initialize_opf_model`](@ref) and compose the public start-value, limit,
-device, and objective stages explicitly. [`opf_build_manifest`](@ref) records
-the exact stage order and native component ownership; the differentiable-
-extensions guide documents this lower-level path.
-
-### [Beyond OPF: other problem specifications](@id beyond-opf)
-
-The staged API is problem-agnostic — it exposes the network physics, not just
-the dispatch problem. Because `build_opf_model` adds operational limits only
-where the net *declares* them (`v_min`/`v_max`/`i_max`), a net that omits them
-yields a pure physics model with the bus voltages left free. Combined with
-`add_objective=false` and a `model_hook!` that supplies its own objective, this
-hosts estimation and fitting problems that are not dispatch optimization at all.
-
-For example, **weighted-least-squares state estimation** is: build the physics
-of a bounds-free, load-free net (`source` + `line`s), add a free injection
-current at each measured bus via a `model_hook!` (so KCL closes with the
-voltages free to fit the data), and set the objective to the weighted sum of
-squared measurement residuals `∑ wᵢ (zᵢ − hᵢ(state))²` for voltage-magnitude and
-power-injection measurements. The solve returns the state that best explains the
-measurements; with measurement redundancy it filters noise the raw readings
-cannot. The same seam supports parameter estimation and other model-fitting
-formulations — the device physics, per-unit handling, and multi-instance
-coupling are reused unchanged.
-
----
-
-## API reference
-
-```@docs
-solve_opf
-solve_pf
-solve_feasibility_opf
-diagnose_infeasibility
-build_opf_model
-enforce_kcl!
-optimize_opf!
-generation_cost
-extract_result
-```
+The keywords of the three entry points, the `model_hook!` and
+`solution_hook!` extension points, the staged API for coupling several
+snapshots in one model, and the use of the same physics for problems other
+than OPF are on [Run, control and extend an OPF solve](howto_opf.md), together
+with the docstrings of the solve functions.

@@ -69,12 +69,22 @@ certify physical fidelity, feasibility, or fitness for a particular study.
 - **Prepare reproducible studies.** Apply structural transformations with
   `fix_case`, add explicit study assumptions with `augment_case`, and record
   their `TransformationManifest` audit trails. Build demand/PV sweeps, place
-  generators or inverters with explicit phase choices, and compare controls
+  generators or inverter-based resources (`ibr`) with explicit phase choices,
+  change one physical assumption at a time with
+  [scenario edits](https://frederikgeth.github.io/BMOPFTools.jl/dev/scenario_edits/), and compare controls
   using the [case-family workflow](https://frederikgeth.github.io/BMOPFTools.jl/dev/tutorial_case_development/).
 - **Solve and check supported models.** Run multiconductor power flow or OPF
   through the optional JuMP extension. Use `profile_solution` to inspect bound
   violations, near-active constraints, equation residuals, and solution-quality
   issues for compatible result dictionaries, without accessing solver internals.
+- **Interpret an OPF solution.** Price power at each device's terminals with
+  [`opf_marginal_prices`](https://frederikgeth.github.io/BMOPFTools.jl/dev/marginal_prices/), which reads the
+  current-balance duals the solver already returned, and read constraint
+  multipliers in SI units with `opf_physical_dual`. Inverter volt-var and
+  volt-watt laws enter the OPF through a choice of
+  [droop encodings](https://frederikgeth.github.io/BMOPFTools.jl/dev/tutorial_droop_encodings/). An experimental,
+  unexported [global lower bound](https://frederikgeth.github.io/BMOPFTools.jl/dev/global_bounds/) estimates how far a
+  local optimum can be from the global one.
 - **Develop and integrate methods.** Export to PowerModelsDistribution,
   extend the embedded IVR-EN formulations, or use the curated JSON and MCP
   interfaces for automation. See [Design and integration](#design-and-integration)
@@ -125,7 +135,8 @@ Pkg.add(url = "https://github.com/frederikgeth/BMOPFTools.jl")
 
 Parsing, validation, analysis, reporting, OpenDSS ingestion through PowerIO.jl,
 and the `to_pmd` exporter work out of the box. For `solve_opf`, `solve_pf`, and
-`solve_feasibility_opf`, install **JuMP** and a solver such as **Ipopt**:
+`solve_feasibility_opf`, install **JuMP** and a local NLP solver, such as
+**Ipopt** or **MadNLP**:
 
 ```julia
 Pkg.add(["JuMP", "Ipopt"])
@@ -169,7 +180,7 @@ prompt. To analyze your own BMOPF case, replace `fixture` with its file path.
 
 ### Solve and profile the same case
 
-After installing JuMP and Ipopt, continue with the `case.json` written above:
+After installing JuMP and a solver, continue with the `case.json` written above:
 
 ```julia
 using BMOPFTools, JuMP, Ipopt
@@ -224,7 +235,7 @@ retain the returned manifests, and analyze the resulting case again.
 | Extend the model or automate checks | [Extending the OPF model](https://frederikgeth.github.io/BMOPFTools.jl/dev/differentiable_extensions/), [JSON execution & recipes](https://frederikgeth.github.io/BMOPFTools.jl/dev/execution_interface/), [AI-assistant guide](https://frederikgeth.github.io/BMOPFTools.jl/dev/ai_assistants/) |
 | Explore the technical rationale | [Methodology and references](https://frederikgeth.github.io/BMOPFTools.jl/dev/methodology/), [Positioning & ecosystem](https://frederikgeth.github.io/BMOPFTools.jl/dev/positioning/) |
 
-[Choose your tutorial](https://frederikgeth.github.io/BMOPFTools.jl/dev/choose_tutorial/) provides the wider learning
+[Choose your starting point](https://frederikgeth.github.io/BMOPFTools.jl/dev/choose_tutorial/) provides the wider learning
 map, and the [API reference](https://frederikgeth.github.io/BMOPFTools.jl/dev/api/) documents individual functions.
 The [14-bus LV walkthrough](examples/lv1_14bus_walkthrough.jl) demonstrates each
 analysis on a real feeder; it requires the [external dataset setup](#testing-with-external-datasets).
@@ -314,6 +325,17 @@ for provenance and [Licensing](#licensing) for the dataset-specific terms.
 [Task Force feedback](docs/taskforce_feedback.md) collects implementation
 feedback on the draft specification.
 
+### Users and publications
+
+We'd like to hear how you use BMOPFTools, whether for research, a utility
+study, or teaching. Say hello in the
+[Who's using BMOPFTools?](https://github.com/frederikgeth/BMOPFTools.jl/discussions/685) discussion, and ask usage questions in
+[Q&A](https://github.com/frederikgeth/BMOPFTools.jl/discussions/categories/q-a). If you can't share your work publicly, which is
+common with network data, contact the maintainer through their
+[GitHub profile](https://github.com/frederikgeth). If BMOPFTools appears in a
+publication, please [cite it](#citation) and post the reference in the
+discussion so we can list it.
+
 ### How to contribute
 
 Contributions of bug reports, network cases, tooling, and documentation are
@@ -327,9 +349,10 @@ and retain its upstream license; see the [contribution licensing guidance](CONTR
 
 ### Citation
 
-Include the package version when citing BMOPFTools in scholarly work. Case
-files carry original-source attribution in their headers; cite those sources
-when using specific networks.
+Citation metadata is in [`CITATION.cff`](CITATION.cff); GitHub's **Cite this
+repository** button renders it as APA or BibTeX. Include the package version
+when citing BMOPFTools in scholarly work. Case files carry original-source
+attribution in their headers; cite those sources when using specific networks.
 
 ### Special thanks
 
@@ -387,7 +410,9 @@ Task force outputs (`docs/taskforce_feedback.md`) are CC BY 4.0.
 
 Dependencies are declared in `Project.toml`: the core runtime uses `Graphs`,
 `JSON3`, `JSONSchema`, `PowerIO`, `StatsFuns`, and the standard libraries.
-`JuMP`/`Ipopt` are weak dependencies behind the OPF extension. The test suite
+`JuMP` is the weak dependency behind the OPF extension, and no solver is a
+dependency: without an explicit `optimizer`, the first loaded of Ipopt, MadNLP
+and POUNCE is used. The test suite
 skips power-flow comparison tests when `OpenDSSDirect` is absent.
 
 Run the full suite from the package root:
@@ -432,6 +457,23 @@ installation does not install `bin/bmopf` into your shell's PATH; that launcher
 is a tool for an instantiated checkout. The MCP server can be installed without
 a checkout as the `bmopf-mcp` Pkg app (Julia 1.12+, `pkg> app add`).
 
-Codex has assisted with release preparation, fixture relocation, tests, and
-documentation. Maintainers review contributions and own the package's behavior;
-this statement does not certify that the pre-registration human review is complete.
+## Use of generative AI
+
+A substantial part of this package was written with AI coding agents, and this
+section says where and how.
+
+- **Tools.** Anthropic's Claude models through Claude Code, and OpenAI's Codex.
+  Commits made with Claude Code carry a `Co-Authored-By` trailer naming the
+  model; most commits on `main` have one.
+- **Scope.** Source code, tests, fixtures, documentation, and CI configuration
+  all include agent-written material. Codex assisted with release
+  preparation, fixture relocation, tests, and documentation.
+- **Direction.** The maintainers chose the scope, data model, formulations, and
+  public interfaces, and they own the package's behavior.
+- **Verification.** Numerical behavior is checked against evidence the agents
+  did not produce: OpenDSS cross-checks, tests of the specification's
+  equations, and the scientific contracts described in the
+  [validation evidence](https://frederikgeth.github.io/BMOPFTools.jl/dev/validation/).
+- **Review status.** A complete maintainer read-through of the agent-written
+  code is a gate for the first registered release and is not yet finished.
+  This statement does not certify that the review is complete.

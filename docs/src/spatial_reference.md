@@ -22,15 +22,23 @@ keys keep their defaults (from `config/default.toml`).
 | `discrepancy_enabled` | `true` | Boolean | The `S.*` candidate checks (`discrepancy_candidates`). |
 | `max_topology_pairs` | `100000` | integer ≥ 1 | Budget for nearby-pair expansion, series-path steps, branch-span pairs, route-segment processing and route-endpoint bus queries. |
 | `max_series_hops` | `8` | integer 2–64 | Longest line-only series path (edges) compared with a direct line. |
-| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule. |
+| `route_endpoint_tolerance_m` | `5.0` | finite, > 0 | Route-endpoint candidate tolerance and alternative-bus search radius; also the absolute floor of the series-path detour rule and the gap counted in `routes.n_endpoint_gaps_over_tolerance`. |
 | `long_span_threshold_m` | `10000.0` | finite, > 0 | Absolute span above which a branch or route segment becomes a candidate. |
 | `review_enabled` | `true` | Boolean | Capture of the `cleanup_review` queue. |
 | `max_review_candidates` | `5000` | integer 1–100000 | Capture cap per check, then for the combined queue. |
+| `length_tolerance_floor_m`, `length_tolerance_fraction` | `5.0`, `0.1` | finite, ≥ 0 | Line-length tolerance `max(floor, fraction × reference)` of every length comparison in [Thresholds](@ref spatial-thresholds). |
+| `chord_excess_factor`, `chord_excess_margin_m` | `5.0`, `100.0` | finite, ≥ 0 | Far-longer rule `max(factor × chord, chord + margin)`. |
+| `route_gap_floor_m`, `route_gap_chord_fraction` | `20.0`, `0.1` | finite, ≥ 0 | Route endpoint gap Finding above `max(floor, fraction × chord)`. |
+| `length_scale_min_lines`, `length_scale_min_chord_m` | `10`, `10.0` | integer ≥ 1; finite, ≥ 0 | Lines counted by the length-unit check. |
+| `length_scale_tolerance`, `length_scale_bulk_tolerance`, `length_scale_min_agreeing_fraction` | `0.05`, `0.2`, `0.6` | finite, ≥ 0 | Median within `tolerance` of a unit factor, and at least `min_agreeing_fraction` of lines within `bulk_tolerance` of it. |
+| `outlier_min_buses`, `outlier_min_distance_m`, `outlier_p90_factor` | `5`, `100000.0`, `20.0` | integer ≥ 1; finite, ≥ 0 | Coordinate outlier rule `max(min_distance, factor × p90 distance)` with at least `min_buses` placed buses. |
 
 Invalid values make the affected part `indeterminate` with reason
 `invalid_configuration`; a disabled part is `inapplicable` with reason
-`disabled`. A non-Boolean `enabled` or a non-object `[spatial]` section makes the
-whole pass `indeterminate` / `invalid_configuration`.
+`disabled`. A non-Boolean `enabled`, a non-object `[spatial]` section or an
+invalid value of one of the threshold keys from `length_tolerance_floor_m` down
+makes the whole pass `indeterminate` / `invalid_configuration`; the threshold
+case lists the keys under `invalid_keys`.
 
 Outside Julia, the pass is turned off with `execute_analysis(net;
 spatial_enabled=false)`, `bin/bmopf analyze-case --input CASE.json --no-spatial`
@@ -44,20 +52,21 @@ Distances are great-circle lengths (sphere radius 6 371 008.8 m) in a geographic
 frame and Euclidean lengths in a declared local Cartesian frame. "Comparison
 length" is `line.meta.physical_length_m` when that key is present, otherwise the
 declared `line.length` unless `meta.electrical_length_regularized = true` (then
-unavailable). Only `route_endpoint_tolerance_m`, `long_span_threshold_m` and
-`proximity_radius_m` are configurable.
+unavailable). Every number below except the unit factors, the route-frame
+tolerance of 10⁻⁵ degrees and the long-line rank is the default of a
+[`[spatial]` key](@ref spatial-config); the rules are written with the defaults.
 
 | Comparison | Rule | Frames | Reported as |
 |---|---|---|---|
 | Line shorter than chord | comparison length + `max(5 m, 0.1 × chord)` < chord | geographic, Cartesian | `W.GEO.LINE_SHORTER_THAN_CHORD`; `length_context` `chord_check`; tag `shorter_than_chord` |
-| Line shorter than chord (descriptive counter) | same rule on the **declared** length | geographic, Cartesian | `lines.n_shorter_than_chord_beyond_tolerance` |
+| Line shorter than chord (descriptive counter) | same rule on the declared `line.length`, not the comparison length | geographic, Cartesian | `lines.n_shorter_than_chord_beyond_tolerance` |
 | Line far longer than chord | comparison length > `max(5 × chord, chord + 100 m)` and no valid route whose recomputed length matches the comparison length | geographic, Cartesian | `W.GEO.LINE_LONGER_THAN_CHORD`; tag `far_longer_than_chord` |
 | Length-context comparisons | \|a − b\| > `max(5 m, 0.1 × b)`: stored vs recomputed route length, comparison length vs recomputed route length, declared vs physical length | route checks WGS84 only | `length_context` statuses; tags `stored_route_length_mismatch`, `physical_route_length_mismatch`, `declared_physical_length_mismatch` |
 | Declared vs stored route length (descriptive counter) | \|declared − route `length_m`\| > `max(5 m, 0.1 × declared)` | WGS84 | `routes.n_length_mismatches` |
 | Route endpoint gap (descriptive counter) | gap > 5 m | WGS84 | `routes.n_endpoint_gaps_over_5m` |
 | Route endpoint gap (Finding) | gap > `max(20 m, 0.1 × chord)` | declared geographic only | `W.GEO.ROUTE_ENDPOINT_GAP` |
 | Route endpoint candidate | an endpoint farther than `route_endpoint_tolerance_m` from its bus, better of forward/reversed assignment; alternatives searched within the same radius | WGS84 | `S.ROUTE_ENDPOINT_DISAGREEMENT` |
-| Direct alongside series path | series chord sum ≤ direct chord + `max(route_endpoint_tolerance_m, 0.1 × direct chord)` | geographic, Cartesian | `S.DIRECT_ALONGSIDE_SERIES_PATH` |
+| Direct alongside series path | series chord sum ≤ direct chord + `max(route_endpoint_tolerance_m, length_tolerance_fraction × direct chord)` | geographic, Cartesian | `S.DIRECT_ALONGSIDE_SERIES_PATH` |
 | Long span | all-port span of a line, switch or transformer, or one route segment, > `long_span_threshold_m` | span: both; segment: WGS84 | `S.LONG_BRANCH_SPAN`, `S.ROUTE_SEGMENT_DEFECT` |
 | Proximity | separation ≤ `proximity_radius_m` | geographic, Cartesian | `proximity`; `S.NEARBY_WITHOUT_DIRECT_BRANCH` |
 | Length scale | ≥ 10 lines with chord ≥ 10 m; median comparison-length/chord ratio within 5 % of a unit factor, and ≥ 60 % of lines within 20 % of it | geographic, Cartesian | `W.GEO.LENGTH_SCALE_SUSPECT`; `length_scale` |
@@ -110,7 +119,7 @@ unless `extras.geojson` holds a GeoLayer.
 | `coordinate_reference` | `status`, `declared_crs`, `caution`, `n_matching_wgs84_routes`, `n_metric_eligible_buses`, `distance_scope` (`declared_network_frame`, `matched_route_endpoints_only`, `unavailable`), `metric_distances_applicable`, `geodesic_distances_applicable`. |
 | `coordinate_semantics` | Resolved `frame`, `datum`, `units`, `axis_order`, `unit_scale_to_m`, `distance_basis`, `issues`, `declarations`; provenance/accuracy coverage and bounded bus issue witnesses. |
 | `coordinate_coverage` | `n_buses`, `n_with_any_coordinate`, `n_complete_lonlat`, `n_with_xy_fields`, `n_partial`, `n_invalid`, `n_outside_wgs84_range`. |
-| `routes` | `n_lines`, `n_with_route`, `basis_counts`, `n_endpoint_comparisons`, `n_length_comparisons`, `n_endpoint_gaps_over_5m`, `n_length_mismatches` (`null` when nothing was compared), `endpoint_gap_witnesses` (≤ 10). |
+| `routes` | `n_lines`, `n_with_route`, `basis_counts`, `n_endpoint_comparisons`, `n_length_comparisons`, `n_endpoint_gaps_over_5m`, `n_endpoint_gaps_over_tolerance` (over `route_endpoint_tolerance_m`), `endpoint_gap_tolerance_m`, `n_length_mismatches` (`null` when nothing was compared), `endpoint_gap_witnesses` (≤ 10). |
 | `lines` | `length_by_tier_m` (`n`, `p50`, `p95`, `p99`, `max`), `n_with_chord_comparison`, `n_shorter_than_chord_beyond_tolerance`, `longest_witnesses`, `relative_length_witnesses`, `shorter_than_chord_witnesses` (≤ 10 each). |
 | `length_context` | `n_lines`, `comparison_status_counts` per comparison, `context_counts` per tag, `witnesses` (≤ 5 per tag), `tolerance`, `caution`. |
 | `length_scale` | `status` (`passed`, `suspect`, `indeterminate`), `reason`, `median_length_to_chord`, `factor`, `reading`, `fraction_agreeing`, `n_lines`. |
@@ -202,7 +211,7 @@ comparison basis, thresholds, `length_scales_impedance` and source references
 | `status`, `reason` | `assessed` / `completed_within_declared_scope`; `indeterminate` / `incomplete_scan_or_capture` or `invalid_configuration`; `inapplicable` / `disabled`. |
 | `queue_complete` | `false` if any scan or capture is incomplete, the queue was truncated, or a discrepancy scan was disabled. |
 | `queue_truncated`, `n_items`, `n_captured_before_queue_limit`, `max_review_candidates` | Final-queue cap. |
-| `coverage` | Per check (including `length_context`): `status`, `reason`, `n_observed`, `n_captured`, `scan_complete`, `capture_complete`, `scope`, `domain_counts`. |
+| `coverage` | Per candidate check: `status`, `reason`, `n_observed`, `n_captured`, `scan_complete`, `capture_complete`, `scope`, `domain_counts`. The `length_context` entry has the first six only. |
 | `items` | Ranked review items (below). |
 | `locations` | Location groups (below). |
 | `category_counts`, `disposition_counts`, `presentation_counts`, `review_status_counts` | Counts over captured items. |
@@ -369,3 +378,7 @@ the report; disposition replay and GeoJSON export are Julia-only.
 | `test/data/spatial_split_lengths.json` | Parent `physical_length_m` inherited by split child sections. |
 | `test/data/spatial_review_calibration.json` | Expected review categories and priorities. |
 | `test/data/spatial_shared_infrastructure.json` | Shared MV/LV infrastructure classification. |
+| `test/data/spatial_cartesian.json` | Local Cartesian frame declared in feet, with axis order. |
+| `test/data/spatial_context.json` | Exact coincidence context tags and transformer extent. |
+| `test/data/spatial_capacitor_attachment.json` | Capacitor attachment context, coverage banner and candidate navigation in the export. |
+| `test/data/spatial_review_identity_triangle.json` | Direct-alongside-series review identities that keep candidate roles. |

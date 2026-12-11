@@ -1,8 +1,8 @@
 # OpenDSS oracles for the November 2026 OPF engine review.
 #
-# Included from runtests.jl after powerflow_comparison_tests.jl (whose helpers
-# `_ods_volts`, `_cmp_volts`, `_net_3ph_line`, `_net_autotransformer`, and
-# `_net_1ph_xfmr` it reuses). Requires JuMP, Ipopt, and OpenDSSDirect.
+# Included from runtests.jl after `opendss_oracle_helpers.jl`, which provides
+# `_ods_volts`, `_cmp_volts` and the hand-built networks reused here. Requires
+# JuMP, Ipopt, and OpenDSSDirect.
 #
 # `opf_review_regression_tests.jl` pins the same defects with internal
 # oracles (per-unit against SI, power balance). Those cannot catch an error
@@ -13,6 +13,7 @@
 #   * voltage bases around an unequal-ratio mesh  (pf_mesh_unequal_ratio.dss)
 #   * neutral phasors under a line angle window   (pf_4w_two_section.dss)
 #   * a two-terminal line-to-line generator       (pf_delta_gen_1ph.dss)
+#   * line capacitance (π-model shunts)          (pf_cable_charging.dss)
 #
 # The DC-network, IBR-control, and feasibility-slack fixes have no OpenDSS
 # counterpart at snapshot level and stay on internal oracles.
@@ -128,10 +129,9 @@ end
     # neutral voltages included, held to a tolerance fit for a few volts.
     for per_unit in (true, false)
         V_bm, _ = _review_pf_volts(_net_4w_two_section(; window); per_unit, solver=solve_opf)
+        # The neutrals b1.4 and b2.4 are required nodes of this comparison, at
+        # max(ORACLE_PF_ATOL_V, ORACLE_PF_RTOL·|V|), tighter than a few volts need.
         _cmp_volts(V_ods, V_bm; label="4w window pu=$per_unit: ")
-        for node in ("b1.4", "b2.4")
-            @test V_bm[node] ≈ V_ods[node] atol=0.05
-        end
     end
 end
 
@@ -194,13 +194,12 @@ end
         jumper_ohm > 0 && @test abs(V_ods["reg.4"]) > 3.0
         for per_unit in (true, false)
             V_bm, result = _review_pf_volts(_net_open_delta_neutral(; jumper_ohm); per_unit)
-            # Regulator leakage is split differently between windings by the
-            # two tools (see the open-delta comparison above), hence rtol = 2e-3.
-            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ",
-                       atol=1.0, rtol=2e-3)
-            for node in ("reg.4", "lb.4")
-                @test V_bm[node] ≈ V_ods[node] atol=0.5
-            end
+            # The default oracle tolerances hold since the regulator series
+            # impedance is referred as OpenDSS refers it at an off-nominal tap
+            # (#559): the largest error is 15 mV on a 2.5 kV node (6e-6), where
+            # the old referral left 0.44 V. The neutrals, a few volts from
+            # earth, are below 50 V, so the absolute part (0.01 V) binds on them.
+            _cmp_volts(V_ods, V_bm; label="open-delta neutral $(jumper_ohm) Ω pu=$per_unit: ")
             return_current = result["line"]["through_n"]["n"]["cm_fr"]
             @test return_current > 5.0
             # The jumper carries the whole return: its drop is the neutral rise.
@@ -241,4 +240,73 @@ end
     _cmp_volts(V_ods, V_bm; label="delta gen rated: ")
     @test only(values(result["generator"]["g1"]))["crg"]^2 +
           only(values(result["generator"]["g1"]))["cig"]^2 ≈ I_ods^2 rtol=2e-3
+end
+
+# The deck's cable as a BMOPF network. OpenDSS's Cmatrix is the nodal
+# capacitance matrix in nF per km; the π model puts half of ωC at each end. The
+# per-meter susceptance is therefore ω·C·1e-9/1000/2 on each side, including
+# the negative mutual terms.
+function _net_cable_charging(; with_shunt::Bool=true)
+    ω = 2π * 50
+    R = [0.20 0.05 0.05; 0.05 0.20 0.05; 0.05 0.05 0.20] ./ 1000      # Ω/m
+    X = [0.12 0.04 0.04; 0.04 0.12 0.04; 0.04 0.04 0.12] ./ 1000      # Ω/m
+    C = [300 -60 -60; -60 300 -60; -60 -60 300] .* 1e-9 ./ 1000       # F/m
+    code = Dict{String,Any}()
+    for i in 1:3, j in 1:3
+        code["R_series_$(i)_$(j)"] = R[i, j]
+        code["X_series_$(i)_$(j)"] = X[i, j]
+        if with_shunt
+            code["B_from_$(i)_$(j)"] = ω * C[i, j] / 2
+            code["B_to_$(i)_$(j)"] = ω * C[i, j] / 2
+        end
+    end
+    v_ph = 11_000 / sqrt(3)
+    load(t, p, q) = Dict{String,Any}("bus" => "lb", "terminal_map" => [t, "n"],
+        "configuration" => "SINGLE_PHASE", "p_nom" => [p], "q_nom" => [q])
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "src" => Dict{String,Any}("terminal_names" => ["1", "2", "3"]),
+            "lb" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"],
+                                     "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => Dict{String,Any}("source" => Dict{String,Any}(
+            "bus" => "src", "terminal_map" => ["1", "2", "3"],
+            "v_magnitude" => [v_ph, v_ph, v_ph], "v_angle" => [0.0, -2π / 3, 2π / 3])),
+        "linecode" => Dict{String,Any}("cab" => code),
+        "line" => Dict{String,Any}("c1" => Dict{String,Any}(
+            "bus_from" => "src", "bus_to" => "lb", "linecode" => "cab", "length" => 15000.0,
+            "terminal_map_from" => ["1", "2", "3"], "terminal_map_to" => ["1", "2", "3"])),
+        "load" => Dict{String,Any}(
+            "l1" => load("1", 200e3, 50e3), "l2" => load("2", 100e3, 20e3),
+            "l3" => load("3", 50e3, 10e3)))
+end
+
+@testset "OpenDSS oracle — line capacitance of a cable" begin
+    V_ods = _ods_volts(joinpath(_REVIEW_ORACLE_DIR, "pf_cable_charging.dss"))
+    for per_unit in (false, true)
+        V_bm, _ = _review_pf_volts(_net_cable_charging(); per_unit)
+        _cmp_volts(V_ods, V_bm; label="cable pu=$per_unit: ")
+    end
+    # The source power, per phase, against OpenDSS. Voltages alone can agree
+    # while a shunt current is misplaced; the source injection comes from the
+    # model's own currents and carries the cable's charging power (#557).
+    # OpenDSS reports power into the source element, BMOPF power supplied by it.
+    CABLE_POWER_RTOL = 1e-4      # about 20 times the worst observed (4.5e-6)
+    CABLE_CONTROL_VAR = 10e3     # var: the no-shunt control must miss by more
+    OpenDSSDirect.Circuit.SetActiveElement("Vsource.source")
+    S_ods = -1000 .* OpenDSSDirect.CktElement.Powers()[1:3]
+    source_power(r) = [complex(r["voltage_source"]["source"][t]["ps"], r["voltage_source"]["source"][t]["qs"])
+                       for t in ("1", "2", "3")]
+    for per_unit in (false, true)
+        _, r = _review_pf_volts(_net_cable_charging(); per_unit)
+        @test all(isapprox.(source_power(r), S_ods; rtol=CABLE_POWER_RTOL))
+    end
+    # Control: the same network without its shunts misses OpenDSS by far more
+    # than the tolerance, in voltage and in reactive power, so the comparison
+    # does test the line capacitance.
+    V_open, r_open = _review_pf_volts(_net_cable_charging(; with_shunt=false); per_unit=false)
+    @test all(abs.(imag.(source_power(r_open)) .- imag.(S_ods)) .> CABLE_CONTROL_VAR)
+    @test _oracle_rejects(() -> _cmp_volts(V_ods, V_open))
+    miss = compare_node_voltages(V_ods, V_open; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL).worst_error
+    CABLE_CONTROL_MARGIN = 10   # the miss must exceed ten times the allowed error
+    @test miss > CABLE_CONTROL_MARGIN * ORACLE_PF_RTOL * abs(V_ods["lb.1"])
 end

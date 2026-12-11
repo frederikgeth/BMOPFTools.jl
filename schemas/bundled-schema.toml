@@ -2,8 +2,19 @@
 # Issue #464 changes description spelling only; validation rules are unchanged.
 # Issue #503 adds the optional package extension line_geometry.capacitance_model
 # (enum thin_wire | charge_simulation); no existing rule changes.
+# The ibr per-coil array descriptions state one entry per coil, and ibr.i_max
+# states that a THREE_LEG entry bounds a coil current (description text only;
+# validation rules are unchanged).
+# Issue #559 states the regulator series-field convention (OpenDSS's tapped-base
+# rule, the equivalent tapped on the regulated winding) in the regulator descriptions; description
+# text only, validation rules are unchanged.
+# Issue #521 separates DC voltage regulation from the existence of an operating
+# point in the ibr.dc_control description; description text only, validation
+# rules are unchanged.
+# PR #692 adds the optional package extension control_profile.<id>.priority
+# (enum REACTIVE | ACTIVE; only REACTIVE is modeled); no existing rule changes.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "ec44d30c924a105fa3889978d6c86ebe8dc88a6329450ff8d4c6e09b1cfea72c"
+sha256 = "a87c3e97b13ca8cb5e659444ca1e5c8217df7b87805f6eefc35212172cb395ce"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"

@@ -24,7 +24,7 @@ using SHA
     response = execute_contract(
         "parallel_member_limit_preservation", source, target;
         parameters=parameters, inputs=inputs)
-    @test response["schema_version"] == "0.6.0"
+    @test response["schema_version"] == "0.7.0"
     @test response["operation"] == "check_contract"
     @test response["status"] == "failed"
     @test response["request"]["parameters"]["member_ids"] == ["l1", "l2"]
@@ -76,8 +76,9 @@ using SHA
     @test analysis["operation"] == "analyze_case"
     @test analysis["status"] == "completed"
     @test analysis["request"]["contract_id"] === nothing
-    @test analysis["request"]["parameters"] == Dict(
-        "t_index" => 1, "spatial_enabled" => true, "result_sections" => nothing)
+    @test analysis["request"]["parameters"] ==
+        Dict("t_index" => 1, "spatial_enabled" => true, "terminal_usage_ledger" => false,
+             "result_sections" => nothing, "max_list_items" => 100)
     @test analysis["result"]["summary"]["errors"] == 0
     @test Set(finding["code"] for finding in analysis["result"]["findings"]) >= Set([
         "W.CONN.DANGLING",
@@ -121,6 +122,78 @@ using SHA
     @test occursin("no_such_section", unknown_section.msg)
     @test occursin("available sections:", unknown_section.msg)
     @test occursin("connectivity", unknown_section.msg)
+
+    # The terminal-usage ledger is counts plus witnesses unless requested.
+    default_usage = analysis["result"]["results"]["domain_rules"]["terminal_conventions"]
+    @test !haskey(default_usage, "usage")
+    with_ledger = execute_analysis(parse_bmopf(analysis_path); terminal_usage_ledger=true)
+    @test with_ledger["request"]["parameters"]["terminal_usage_ledger"] === true
+    ledger_usage = with_ledger["result"]["results"]["domain_rules"]["terminal_conventions"]
+    @test length(ledger_usage["usage"]) == default_usage["usage_summary"]["n_references"]
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(with_ledger))) === nothing
+    @test_throws TypeError execute_analysis(spatial_net; terminal_usage_ledger="true")
+
+    # Response bounding: every shortened collection is in the ledger, with its
+    # full and kept sizes, and is a prefix of the unbounded one; Findings are
+    # never dropped.
+    resolve(doc, pointer) = foldl(split(pointer, '/')[2:end]; init=doc) do node, token
+        key = replace(replace(token, "~1" => "/"), "~0" => "~")
+        node isa AbstractVector ? node[parse(Int, key) + 1] : node[key]
+    end
+    full = execute_analysis(spatial_net; max_list_items=0)
+    @test full["request"]["parameters"]["max_list_items"] == 0
+    @test !haskey(full["result"], "truncations")
+    bounded = execute_analysis(spatial_net; max_list_items=2)
+    @test bounded["request"]["parameters"]["max_list_items"] == 2
+    ledger = bounded["result"]["truncations"]
+    @test !isempty(ledger)
+    @test length(bounded["result"]["findings"]) == length(full["result"]["findings"])
+    for entry in ledger
+        whole = resolve(full["result"], entry["path"]); kept = resolve(bounded["result"], entry["path"])
+        @test entry["n_kept"] == 2 && length(whole) == entry["n_total"] > 2 && length(kept) == 2
+        if entry["kind"] == "object"
+            @test collect(keys(kept)) ⊆ sort!(string.(collect(keys(whole))))[1:2] && length(keys(kept)) == 2
+        else
+            @test all(kept[i] == whole[i] for i in 1:2 if !(whole[i] isa Union{AbstractVector,AbstractDict}))
+        end
+    end
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(bounded))) === nothing
+    default_bounded = execute_analysis(spatial_net)
+    @test default_bounded["request"]["parameters"]["max_list_items"] == 100
+    @test haskey(default_bounded["result"], "truncations")
+    @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=-1)
+    @test_throws ArgumentError execute_analysis(spatial_net; max_list_items=true)
+    @test_throws TypeError execute_analysis(spatial_net; max_list_items=1.5)
+
+    # Section selection runs before bounding: the bound applies only to what
+    # was selected, and the ledger points into the selected sections.
+    selected_bounded = execute_analysis(spatial_net; result_sections=["connectivity"], max_list_items=2)
+    @test collect(keys(selected_bounded["result"]["results"])) == ["connectivity"]
+    @test all(entry -> startswith(entry["path"], "/results/connectivity") ||
+                       startswith(entry["path"], "/findings/"),
+              selected_bounded["result"]["truncations"])
+    @test JSONSchema.validate(schema, JSON3.read(JSON3.write(selected_bounded))) === nothing
+
+    # A configuration file overrides keys of the packaged defaults; the
+    # override is recorded in the config section, and a bad key is refused.
+    config_dir = mktempdir()
+    config_file = joinpath(config_dir, "override.toml")
+    write(config_file, "[domain_rules]\npf_min = 0.5\n")
+    configured = execute_analysis(spatial_net; config_path=config_file, result_sections=["config"],
+        max_list_items=0)
+    @test configured["result"]["results"]["config"] != default_spatial["result"]["results"]["config"]
+    @test configured["request"]["parameters"]["max_list_items"] == 0
+    # The keyword arguments win over the file: spatial_enabled keeps its value.
+    spatial_off = joinpath(config_dir, "spatial_off.toml")
+    write(spatial_off, "[spatial]\nenabled = false\n")
+    spatial_record = execute_analysis(spatial_net; config_path=spatial_off,
+        result_sections=["connectivity"])["result"]["results"]["connectivity"]["spatial"]
+    @test get(spatial_record, "reason", nothing) != "disabled"
+    @test get(spatial_record, "analysis_performed", true) !== false
+    bad_config = joinpath(config_dir, "bad.toml")
+    write(bad_config, "[spatial]\nno_such_key = 1\n")
+    @test_throws ArgumentError execute_analysis(spatial_net; config_path=bad_config)
+    @test_throws ArgumentError execute_analysis(spatial_net; config_path=joinpath(config_dir, "missing.toml"))
 
     solution_fixture = joinpath(root, "test", "fixtures", "negative",
                                 "claimed-feasible-invalid-solution")
@@ -297,6 +370,29 @@ using SHA
         ["analyze-case", "--input", spatial_path, "--no-spatial", "--no-spatial"])
     @test_throws ArgumentError cli_module._cli_parse_analysis(
         ["analyze-case", "--input", spatial_path, "--no-spatial", "false"])
+    @test analysis_cli_response.request.parameters.terminal_usage_ledger === false
+    @test !haskey(analysis_cli_response.result.results.domain_rules.terminal_conventions, :usage)
+    ledger_out = IOBuffer(); ledger_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", analysis_path, "--terminal-usage-ledger"];
+        out=ledger_out, err=ledger_err) == 0
+    ledger_cli = JSON3.read(String(take!(ledger_out)))
+    @test ledger_cli.request.parameters.terminal_usage_ledger === true
+    @test length(ledger_cli.result.results.domain_rules.terminal_conventions.usage) ==
+        ledger_cli.result.results.domain_rules.terminal_conventions.usage_summary.n_references
+    @test JSONSchema.validate(schema, ledger_cli) === nothing
+    @test_throws ArgumentError cli_module._cli_parse_analysis(
+        ["analyze-case", "--input", analysis_path, "--terminal-usage-ledger", "--terminal-usage-ledger"])
+    @test analysis_cli_response.request.parameters.max_list_items == 100
+    @test cli_module._cli_parse_analysis(["analyze-case", "--input", analysis_path, "--max-list-items", "0"]).max_list_items == 0
+    capped_out = IOBuffer(); capped_err = IOBuffer()
+    @test cli_module.main(["analyze-case", "--input", spatial_path, "--max-list-items", "2"];
+        out=capped_out, err=capped_err) == 0
+    capped_cli = JSON3.read(String(take!(capped_out)))
+    @test capped_cli.request.parameters.max_list_items == 2 && !isempty(capped_cli.result.truncations)
+    @test JSONSchema.validate(schema, capped_cli) === nothing
+    for bad in (["--max-list-items", "-1"], ["--max-list-items", "x"], ["--max-list-items", "1", "--max-list-items", "2"])
+        @test_throws ArgumentError cli_module._cli_parse_analysis(vcat(["analyze-case", "--input", analysis_path], bad))
+    end
 
     @test cli_module._cli_parse_analysis(
         ["analyze-case", "--input", spatial_path]).result_sections === nothing

@@ -112,3 +112,139 @@ function _normalize_single_phase_imax!(net′::Dict{String,Any},
         pad!(:ibr, iid, inv, get(inv, "topology", "") == "SINGLE_PHASE")
     end
 end
+
+# ── Reactive-power boundedness of generators (issue #560) ────────────────────
+#
+# A generator's reactive power Q_k has an explicit bound in the OPF only where
+# it declares one: `q_min[k]` from below, `q_max[k]` from above, and `s_max[k]`
+# on both sides through the apparent-power circle P_k² + Q_k² ≤ s_max[k]²
+# (ext/BMOPFOpfExt/generator.jl). A missing `q_min` or `q_max` adds no row: no
+# explicit bound on that side, not zero. `i_max` is not counted as an explicit
+# Q bound: with voltage limits it can limit Q implicitly, without them not.
+
+# Number of coils of a generator, which is also the number of P/Q/s_max bound
+# entries. Mirrors `_generator_positions` in ext/BMOPFOpfExt/data_utils.jl:
+# a two-terminal SINGLE_PHASE or DELTA unit is one coil, a three-terminal
+# DELTA unit three coils, and a WYE unit one coil per phase terminal.
+function _generator_coil_count(g::AbstractDict, nlabels)::Int
+    tm  = string.(get(g, "terminal_map", String[]))
+    cfg = get(g, "configuration", "WYE")
+    cfg == "SINGLE_PHASE" && length(tm) == 2 && return 1
+    cfg == "DELTA" && return length(tm) == 2 ? 1 : length(tm)
+    return length(_phase_positions(tm, nlabels))
+end
+
+# Finite numeric bound vector of a generator field, or an empty vector when the
+# field is absent or not numeric (JSON has no infinity, so a declared entry is
+# finite in practice; a non-finite entry is treated as absent).
+function _generator_bound_vector(g::AbstractDict, field::AbstractString)::Vector{Float64}
+    v = get(g, field, nothing)
+    v isa AbstractVector || return Float64[]
+    all(x -> x isa Real, v) || return Float64[]
+    return Float64.(v)
+end
+
+_has_bound_entry(v::Vector{Float64}, k::Int) = k <= length(v) && isfinite(v[k])
+
+"""
+    _generator_q_gaps(g, nlabels) -> NamedTuple
+
+Coils of generator `g` without an explicit reactive-power bound on at least one side.
+Fields: `coils` (sorted coil indices), `missing_q_min` and `missing_q_max`
+(coils with that side free), and `n_coils`. A coil with an `s_max` entry is
+bounded on both sides by the apparent-power circle.
+"""
+function _generator_q_gaps(g::AbstractDict, nlabels)
+    q_min = _generator_bound_vector(g, "q_min")
+    q_max = _generator_bound_vector(g, "q_max")
+    s_max = _generator_bound_vector(g, "s_max")
+    n = max(_generator_coil_count(g, nlabels),
+            (length(_generator_bound_vector(g, f))
+             for f in ("p_min", "p_max", "q_min", "q_max", "s_max"))...)
+    lo = [k for k in 1:n if !_has_bound_entry(s_max, k) && !_has_bound_entry(q_min, k)]
+    hi = [k for k in 1:n if !_has_bound_entry(s_max, k) && !_has_bound_entry(q_max, k)]
+    return (coils = sort!(union(lo, hi)), missing_q_min = lo, missing_q_max = hi,
+            n_coils = n)
+end
+
+"""
+    _generator_s_max_proposal(g, coils) -> Union{Vector{Float64},Nothing}
+
+The `s_max` vector that bounds every coil in `coils` (the coils of `g` without
+an explicit reactive-power bound) while keeping any declared `s_max` entries
+and never cutting into the region the declared bounds allow.
+
+For coil `k`, let `p̂ = max(|p_min[k]|, |p_max[k]|)` and `q̂ = max(|q_min[k]|,
+|q_max[k]|)` over the entries `g` declares. An entry for a coil in `coils` is
+`hypot(p̂, q̂)` (just `p̂` when the coil declares no Q bound), so every corner of
+the declared P/Q box stays inside the circle. `s_max` is positional, so a
+coil before the last one in `coils` that already has both Q bounds also needs
+an entry; it gets `hypot(p̂, q̂)` too, which does not bind on its finite box.
+
+Returns `nothing` (no change) when no safe proposal exists: a coil in `coils`
+falls inside the declared `s_max` vector; a coil in `coils` declares no power
+bound, or only zeros (an `s_max` of zero would also pin P); or a coil that
+needs a non-binding fill entry has no finite P box (`p_min` and `p_max` both
+declared), so no finite value is guaranteed not to bind. JSON has no infinity.
+"""
+function _generator_s_max_proposal(g::AbstractDict, coils::Vector{Int})
+    isempty(coils) && return nothing
+    s_old = _generator_bound_vector(g, "s_max")
+    any(k -> k <= length(s_old), coils) && return nothing
+    p_min, p_max, q_min, q_max = (_generator_bound_vector(g, f)
+                                  for f in ("p_min", "p_max", "q_min", "q_max"))
+    peak(vs, k) = (c = [abs(v[k]) for v in vs if _has_bound_entry(v, k)];
+                   isempty(c) ? nothing : maximum(c))
+    s_new = copy(s_old)
+    for k in (length(s_old) + 1):maximum(coils)
+        p̂ = peak((p_min, p_max), k)
+        q̂ = peak((q_min, q_max), k)
+        if k in coils
+            # Rating for a coil without an explicit Q bound.
+            p̂ === nothing && q̂ === nothing && return nothing
+            s_k = hypot(something(p̂, 0.0), something(q̂, 0.0))
+            s_k > 0 || return nothing
+        else
+            # Fill for a coil already bounded by q_min and q_max: must not bind.
+            (_has_bound_entry(p_min, k) && _has_bound_entry(p_max, k)) || return nothing
+            s_k = hypot(p̂, q̂)
+            s_k > 0 || return nothing
+        end
+        push!(s_new, s_k)
+    end
+    return s_new
+end
+
+# Opt-in fix_case pass: set the apparent-power rating `s_max` of every generator
+# with a coil that has no explicit reactive-power bound (see `_generator_q_gaps`),
+# using `_generator_s_max_proposal`. Declared q_min/q_max/s_max entries are never
+# overwritten; the circle contains the finite points used to size it but can
+# cut into the open Q side (see bound_generator_reactive_power). Generators for which no
+# safe proposal exists are left unchanged, and `W.PRE.GENERATOR_Q_BOUND_MISSING`
+# keeps reporting them.
+function _fix_generator_apparent_power!(net′::Dict{String,Any},
+                                        entries::Vector{TransformEntry})
+    gens = get(net′, "generator", nothing)
+    gens isa AbstractDict || return
+    # Without resolvable terminal roles (a malformed `terminal_conventions`
+    # block, reported elsewhere) the coil counts are unknown: change nothing.
+    roles = _terminal_roles_or_nothing(net′)
+    roles === nothing && return
+    nlabels = roles.neutral
+    for gid in sort!(collect(keys(gens)))
+        g = gens[gid]
+        g isa AbstractDict || continue
+        gaps = _generator_q_gaps(g, nlabels)
+        s_new = _generator_s_max_proposal(g, gaps.coils)
+        s_new === nothing && continue
+        old = haskey(g, "s_max") ? deepcopy(g["s_max"]) : nothing
+        g["s_max"] = s_new
+        push!(entries, TransformEntry(
+            :generator, String(gid), "s_max", old, s_new,
+            "s_max_from_declared_power_bounds", :heuristic,
+            "no explicit reactive-power bound on coil(s) $(join(gaps.coils, ", ")); " *
+            "s_max[k] = hypot(max(|p_min[k]|, |p_max[k]|), max(|q_min[k]|, |q_max[k]|)) " *
+            "over the declared entries; the circle contains the finite points used to size it " *
+            "but can remove feasible dispatches on an open Q side or make the case infeasible"))
+    end
+end

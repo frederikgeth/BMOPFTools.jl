@@ -7,11 +7,14 @@ Does not run power flow — all checks are static data inspection.
 Covers:
 - Generation adequacy (local capacity vs load)
 - Voltage bound tightness
-- Constraint conflict detection (v_min > v_max, p_min > p_max)
+- Constraint conflict detection (`v_min > v_max`, `p_min > p_max`)
+- Generators without an explicit reactive-power bound (no `q_min`/`q_max` and no `s_max`)
 - Topological single-point-of-failure risk
 """
 function infeasibility_preflight(net::Dict{String,Any},
                                   findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> infeasibility_preflight(net, findings))
     net = _with_materialized_roles(net)
     result = Dict{String,Any}()
 
@@ -21,6 +24,7 @@ function infeasibility_preflight(net::Dict{String,Any},
     result["constraint_conflicts"]    = _check_constraint_conflicts(net, findings)
     result["source_setpoints"]        = _check_source_setpoints(net, findings)
     result["source_bus_generators"]   = _check_source_bus_generators(net, findings)
+    result["generator_reactive_bounds"] = _check_generator_reactive_bounds(net, findings)
     result["topological_risk"]        = _check_topological_risk(net, findings)
     result["tpia_status"]           = "not_run"   # stub for future TPIA module
 
@@ -279,19 +283,102 @@ function _check_source_bus_generators(net::Dict{String,Any},
     )
 end
 
+function _check_generator_reactive_bounds(net::Dict{String,Any},
+                                          findings::Vector{Finding})::Dict{String,Any}
+    # A missing q_min/q_max adds no constraint (it does not mean zero): without
+    # either bound and without s_max, a generator coil has no explicit bound on
+    # its reactive power (issue #560). Current and voltage limits may still
+    # limit it implicitly; this screen does not try to prove they do. It
+    # applies at every bus; the source-bus degeneracy is the separate
+    # W.PRE.SOURCE_BUS_GENERATOR.
+    # Coil counts need the terminal roles. A malformed `terminal_conventions`
+    # block is reported by the conventions check; without usable roles this
+    # screen is not made.
+    roles = _terminal_roles_or_nothing(net)
+    roles === nothing && return Dict{String,Any}(
+        "status" => "not_assessed", "reason" => "terminal_roles_unresolved",
+        "n_generators_without_q_bound" => nothing, "generators" => Dict{String,Any}[])
+    nlabels = roles.neutral
+    source_buses = Set{String}()
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa Dict || continue
+        b = get(vs, "bus", nothing)
+        b isa AbstractString && push!(source_buses, b)
+    end
+
+    gens = get(net, "generator", Dict())
+    flagged = Dict{String,Any}[]
+    for gid in sort!(collect(keys(gens)))
+        g = gens[gid]
+        g isa Dict || continue
+        gaps = _generator_q_gaps(g, nlabels)
+        isempty(gaps.coils) && continue
+        bus = get(g, "bus", nothing)
+        proposal = _generator_s_max_proposal(g, gaps.coils)
+        detail = Dict{String,Any}(
+            "generator"      => gid,
+            "bus"            => bus,
+            "phases"         => gaps.coils,
+            "missing_q_min"  => gaps.missing_q_min,
+            "missing_q_max"  => gaps.missing_q_max,
+            "at_source_bus"  => bus isa AbstractString && bus in source_buses,
+            "has_i_max"      => !isempty(_generator_bound_vector(g, "i_max")),
+            "suggested_s_max" => proposal,
+            "suggested_fix"  => "set q_min/q_max or s_max on the affected phases, " *
+                                "or run bound_generator_reactive_power (opt-in " *
+                                "fix_case pass 11), which sets s_max[k] = " *
+                                "hypot(max(|p_min[k]|, |p_max[k]|), " *
+                                "max(|q_min[k]|, |q_max[k]|))",
+        )
+        push!(flagged, detail)
+        push!(findings, Finding(WARNING, "W.PRE.GENERATOR_Q_BOUND_MISSING",
+            :preflight, :generator, String(gid),
+            "Generator '$gid' has no explicit reactive-power bound on phase(s) " *
+            "$(join(gaps.coils, ", ")): $(_generator_q_gap_sides(gaps)), and no " *
+            "s_max there (a missing bound adds no constraint; it does not mean zero). " *
+            "Its reactive power may still be limited implicitly by current " *
+            "(i_max) and voltage limits. Set q_min/q_max or s_max, or run " *
+            "bound_generator_reactive_power.",
+            detail))
+    end
+
+    Dict{String,Any}(
+        "status"                   => "assessed",
+        "n_generators_without_q_bound" => length(flagged),
+        "generators"               => flagged,
+    )
+end
+
+# Name the missing side(s) per affected phase for the preflight message, e.g.
+# "phase 1 lacks q_max (upper side), phase 2 lacks both q_min and q_max".
+function _generator_q_gap_sides(gaps)::String
+    parts = String[]
+    for k in gaps.coils
+        lo = k in gaps.missing_q_min
+        hi = k in gaps.missing_q_max
+        side = lo && hi ? "lacks both q_min and q_max" :
+               lo       ? "lacks q_min (lower side; q_max is declared)" :
+                          "lacks q_max (upper side; q_min is declared)"
+        push!(parts, "phase $k $side")
+    end
+    join(parts, ", ")
+end
+
 function _check_topological_risk(net::Dict{String,Any},
                                    findings::Vector{Finding})::Dict{String,Any}
     n_vsrc  = length(get(net, "voltage_source", Dict()))
     n_sw    = length(get(net, "switch", Dict()))
     n_open  = count(sw -> get(sw, "open_switch", false), values(get(net, "switch", Dict())))
 
+    # One source is what the specification requires and what a distribution
+    # feeder normally has, so it is a reported fact, not a Finding. Any other
+    # count is `W.SPEC.N_SOURCES`.
+    #
+    # `single_point_of_failure` is kept for compatibility and is only the count
+    # predicate "at most one modeled source", true for zero sources too. It
+    # says nothing about physical redundancy: one modeled source is often an
+    # upstream equivalent of a supply whose redundancy the case does not carry.
     spof = n_vsrc <= 1
-    if spof
-        push!(findings, Finding(INFO, "I.PRE.SINGLE_SOURCE", :preflight, :network, nothing,
-            "Network has a single voltage source — single point of failure. " *
-            "Infeasibility of the source makes the entire network infeasible.",
-            nothing))
-    end
 
     Dict{String,Any}(
         "n_voltage_sources"     => n_vsrc,

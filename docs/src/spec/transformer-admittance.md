@@ -164,7 +164,10 @@ neutral-grounding branches — $\textcolor{brown}{y_n^{\text{fr}}}$ at the HV ne
 +\textcolor{brown}{y_n^{\text{to}}}\,\mathbf{e}_g\mathbf{e}_g^{\text{T}}.
 ```
 
-This reproduces OpenDSS's own transformer `Yprim` to machine precision. The star arms
+This agrees with OpenDSS's own transformer `Yprim` to about ``10^{-4}``
+relative; the residual comes from the dropped magnetizing `%imag` susceptance
+and the core-loss stamp, and the test in `test/powerflow_comparison_tests.jl`
+gates it at ``10^{-2}``. The star arms
 come from the symmetric short-circuit split
 $\textcolor{red}{X_{1,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{HT}}-\textcolor{red}{X_{LT}})/2$,
 $\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HT}})/2$.
@@ -271,9 +274,9 @@ Both regulator subtypes replace the nameplate ratio with the fixed-tap **effecti
 ratio** $\textcolor{red}{n^{\text{eff}}}$ from `tap_ratio` $\textcolor{red}{a}$ and
 `regulator_type`: $\textcolor{red}{n^{\text{eff}}}=1/\textcolor{red}{a}$ (Type B,
 default) or $\textcolor{red}{a}$ (Type A). Because an autotransformer is not galvanically
-isolated, the leakage is the autotransformer sum
-$\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+(\textcolor{red}{n^{\text{eff}}})^2\textcolor{brown}{Z^{\text{to}}_x}$
-and the no-load shunt sits on the **from** side.
+isolated, the no-load shunt sits on the **from** side. The leakage is
+$\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$,
+independent of the tap. The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
 
 **`single_phase_autotransformer`.** Nodes
 $[\,t^{\text{ph}}_{\text{fr}},\,t^{\text{ph}}_{\text{to}},\,t^{n}_{\text{fr}},\,t^{n}_{\text{to}}\,]$,
@@ -316,9 +319,9 @@ node.
 
 ## 7. Validation and implementation
 
-The blocks are built by [`transformer_yprim`](@ref) (an internal `nwinding_yprim`
-for `n_winding`) and exported node-aligned via `export_yprim` /
-`write_yprim`, for direct comparison with OpenDSS `Export Y`. Four gates hold each block
+The blocks are built by [`transformer_yprim`](@ref)
+([`BMOPFTools.nwinding_yprim`](@ref) for `n_winding`) and exported node-aligned via `export_yprim` /
+`write_yprim`, for direct comparison with OpenDSS `Export Y`. Four gates hold the blocks
 to the physics:
 
 | Gate | Check |
@@ -326,7 +329,7 @@ to the physics:
 | **Symmetry** | $\lVert\textcolor{brown}{\mathbf{Y}_x}-\textcolor{brown}{\mathbf{Y}_x}^{\text{T}}\rVert_\infty<\epsilon$ for every block. |
 | **Closed form** | the `single_phase` $2\times2$ block matches §2 exactly (unit-test oracle). |
 | **Passivity** | $\mathfrak{R}[\textcolor{blue}{\mathbf{U}}^{\text{H}}\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}}]\ge 0$ (non-negative absorbed power) at a set of test excitations, and invariance under a common phase rotation. This is a finite check, not a proof of passivity. |
-| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase-shift, and shunt placement in one shot. |
+| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase-shift, and shunt placement in one shot. Fixtures exist for `single_phase`, `center_tap`, Yd, Dy and the single-phase step-voltage regulator (`test/powerflow_comparison_tests.jl`); `open_delta_regulator` and `n_winding` have no direct `Yprim` comparison. |
 
 A fifth gate ties this export to the [OPF constraints](transformer.md#6.-Implementation-in-BMOPFTools):
 at a solved power-flow setpoint, the nodal currents $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ match the OPF's own winding-current variables node-by-node,

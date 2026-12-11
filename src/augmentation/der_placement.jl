@@ -22,8 +22,9 @@ deliberate, explainable knob — no randomness.
 Placement strategy
 ------------------
 - `strategy` — `:load_following` (one DER per load bus), `:hosting_capacity`
-  (DERs sized to a fraction of the feeding transformer rating), or
-  `:topology_targeted` (DERs at feeder leaves / near the source).
+  (one DER per load bus, sized by default to a fraction of the feeding
+  transformer rating), or `:topology_targeted` (DERs at feeder leaves / near
+  the source).
 - `topology_mode` — `:leaves` or `:near_source` (only for `:topology_targeted`).
 - `bus_ids` — explicit candidate buses; filters still apply and rejected explicit
   selections raise an error. `nothing` uses the strategy.
@@ -42,7 +43,9 @@ Filters (composable over any strategy)
 Sizing
 ------
 - `size_basis` — `:fraction_of_local_load`, `:fraction_of_downstream_load`,
-  `:fraction_of_transformer_rating`, or `:fixed_tiers`.
+  `:fraction_of_transformer_rating`, or `:fixed_tiers`. The default `nothing`
+  resolves per strategy: `:fraction_of_transformer_rating` for
+  `:hosting_capacity`, `:fraction_of_local_load` otherwise.
 - `der_p_fraction` — fraction applied for the `:fraction_of_*` bases.
 - `fixed_tier_w` — voltage-level-family → fixed DER size (W) for `:fixed_tiers`.
 - `p_min_fraction` — `p_min = p_min_fraction × p_max` (0 = curtailable).
@@ -74,7 +77,7 @@ Base.@kwdef struct GeneratorRecipe
     phase_by_bus      :: Dict{String,String} = Dict{String,String}()
     capacity_budget   :: Union{Float64,Nothing} = nothing
     # sizing
-    size_basis        :: Symbol  = :fraction_of_local_load
+    size_basis        :: Union{Symbol,Nothing} = nothing
     der_p_fraction    :: Float64 = 0.8
     fixed_tier_w      :: Dict{Symbol,Float64} = Dict(:LV => 30_000.0, :MV => 1_000_000.0)
     p_min_fraction    :: Float64 = 0.0
@@ -114,7 +117,8 @@ end
 # ── Public entry point ───────────────────────────────────────────────────────
 
 """
-    add_generators(net; recipe=default_generator_recipe(), analysis=nothing)
+    add_generators(net; recipe=default_generator_recipe(), analysis=nothing,
+                   config=_DEFAULT_CONFIG)
         -> (net′::Dict{String,Any}, manifest::TransformationManifest)
 
 Place dispatchable DERs into `net` using an explainable, semantics-driven
@@ -131,6 +135,11 @@ this `net`, its `results`, or a dict carrying `"voltage_levels"` and/or
 holding neither is an `ArgumentError`. If `nothing`, both are computed
 internally.
 
+`config` is a threshold configuration (see [`load_config`](@ref)). Its
+`augment.placement.oversupply_ratio` (default 1.5) sets when the manifest
+carries `W.DER.OVERSUPPLY`: the placed Σ `p_max` exceeds that multiple of the
+total load active power. It changes the warning only, not the sizing.
+
 # Example
 ```julia
 net1, _    = fix_case(net)
@@ -141,8 +150,11 @@ result     = solve_opf(net3)
 """
 function add_generators(net::Dict{String,Any};
                         recipe::GeneratorRecipe = default_generator_recipe(),
-                        analysis = nothing)::Tuple{Dict{String,Any}, TransformationManifest}
+                        analysis = nothing,
+                        config::AbstractDict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
+    _check_config(config)
+    oversupply_ratio = Float64(_placement_cfg(config)["oversupply_ratio"])
     analysis = _normalize_analysis(analysis, ("voltage_levels", "connectivity"),
                                    "add_generators")
     net′    = deepcopy(net)
@@ -154,7 +166,8 @@ function add_generators(net::Dict{String,Any};
 
     der_findings = Finding[]
     if recipe.apply_placement
-        _apply_der_placement!(net′, entries, der_findings, recipe, analysis)
+        _apply_der_placement!(net′, entries, der_findings, recipe, analysis;
+                              oversupply_ratio)
     end
 
     benchmark_readiness_check(net′, fa)
@@ -170,7 +183,9 @@ function _apply_der_placement!(net′::Dict{String,Any},
                                entries::Vector{TransformEntry},
                                der_findings::Vector{Finding},
                                recipe::GeneratorRecipe,
-                               analysis)
+                               analysis;
+                               oversupply_ratio::Float64 =
+                                   Float64(_placement_cfg()["oversupply_ratio"]))
     vl   = _resolve_voltage_levels(net′, analysis)
     conn = _resolve_connectivity(net′, analysis)
     bus_v = get(vl, "bus_voltage_map", Dict{String,Float64}())
@@ -262,7 +277,7 @@ function _apply_der_placement!(net′::Dict{String,Any},
         total_p  += sum(p_max)
     end
 
-    _emit_der_findings!(der_findings, net′, recipe, n_placed, total_p)
+    _emit_der_findings!(der_findings, net′, recipe, n_placed, total_p; oversupply_ratio)
     return n_placed
 end
 
@@ -289,20 +304,27 @@ end
 
 # ── Sizing ───────────────────────────────────────────────────────────────────
 
+# A `size_basis` of `nothing` resolves per strategy, for GeneratorRecipe and
+# IBRRecipe alike: `:hosting_capacity` sizes from the feeding transformer
+# rating, every other strategy from the local load.
+_default_size_basis(strategy::Symbol) =
+    strategy == :hosting_capacity ? :fraction_of_transformer_rating : :fraction_of_local_load
+_size_basis(recipe) = something(recipe.size_basis, _default_size_basis(recipe.strategy))
+
 # Resolve the raw quantity for the chosen size_basis at a bus, plus a note.
 function _basis_total(recipe::GeneratorRecipe, bus::String, agg, xfmr)
     local_total = sum(agg.p_nom)
-    if recipe.size_basis == :fraction_of_local_load
+    if _size_basis(recipe) == :fraction_of_local_load
         return local_total, "p_max = $(recipe.der_p_fraction) × local load $(round(local_total)) VA"
-    elseif recipe.size_basis == :fixed_tiers
+    elseif _size_basis(recipe) == :fixed_tiers
         return local_total, "p_max from fixed voltage-level tier"
-    elseif recipe.size_basis == :fraction_of_transformer_rating
+    elseif _size_basis(recipe) == :fraction_of_transformer_rating
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no feeding transformer found)"
         share = info.down_total > 0 ? local_total / info.down_total : 1.0
         basis = info.s_rating * share
         return basis, "p_max = $(recipe.der_p_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))"
-    elseif recipe.size_basis == :fraction_of_downstream_load
+    elseif _size_basis(recipe) == :fraction_of_downstream_load
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "p_max = $(recipe.der_p_fraction) × local load (no downstream context)"
         # Size from the load DOWNSTREAM of the feeding transformer, not the local
@@ -310,7 +332,7 @@ function _basis_total(recipe::GeneratorRecipe, bus::String, agg, xfmr)
         # :fraction_of_local_load).
         return info.down_total, "p_max = $(recipe.der_p_fraction) × downstream load $(round(info.down_total)) VA"
     else
-        error("unknown GeneratorRecipe.size_basis = $(recipe.size_basis)")
+        error("unknown GeneratorRecipe.size_basis = $(_size_basis(recipe))")
     end
 end
 
@@ -319,7 +341,7 @@ function _size_der(recipe::GeneratorRecipe, p_nom::Vector{Float64},
                    basis_total::Float64, level::Symbol)::Vector{Float64}
     n = length(p_nom)
     n == 0 && return Float64[]
-    total = recipe.size_basis == :fixed_tiers ?
+    total = _size_basis(recipe) == :fixed_tiers ?
         get(recipe.fixed_tier_w, level, 0.0) :
         recipe.der_p_fraction * basis_total
     # Distribute by per-phase load MAGNITUDE and keep the result non-negative:
@@ -351,7 +373,8 @@ end
 
 # ── Findings ─────────────────────────────────────────────────────────────────
 
-function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_placed, total_p)
+function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_placed, total_p;
+                             oversupply_ratio::Float64)
     if n_placed == 0
         push!(der_findings, Finding(WARNING, "W.DER.NO_CANDIDATES", :augmentation,
             :network, nothing,
@@ -368,22 +391,23 @@ function _emit_der_findings!(der_findings::Vector{Finding}, net′, recipe, n_pl
         Dict{String,Any}("n_placed" => n_placed, "total_p_max_w" => total_p,
                          "generation_load_ratio" => ratio,
                          "strategy" => string(recipe.strategy))))
-    if ratio > 1.5
+    if ratio > oversupply_ratio
         push!(der_findings, Finding(WARNING, "W.DER.OVERSUPPLY", :augmentation,
             :generator, nothing,
-            "Generation/load ratio $(round(ratio*100, digits=1))% exceeds 150% — " *
+            "Generation/load ratio $(round(ratio*100, digits=1))% exceeds " *
+            "$(round(oversupply_ratio*100, digits=1))% (augment.placement.oversupply_ratio) — " *
             "the OPF may be trivially over-supplied; consider lowering der_p_fraction.",
-            Dict{String,Any}("generation_load_ratio" => ratio)))
+            Dict{String,Any}("generation_load_ratio" => ratio,
+                             "threshold" => oversupply_ratio)))
     end
 end
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-# Voltage-level family from a nominal voltage (V), matching _voltage_level_label.
+# Voltage-level family from a nominal voltage (V), the band of _voltage_band.
 function _voltage_family(v_volts)::Union{Symbol,Nothing}
     (v_volts isa Real && isfinite(v_volts)) || return nothing
-    kv = v_volts / 1000.0
-    kv >= 100 ? :EHV : kv >= 35 ? :HV : kv >= 1 ? :MV : :LV
+    Symbol(_voltage_band(v_volts))
 end
 
 function _resolve_connectivity(net, analysis)

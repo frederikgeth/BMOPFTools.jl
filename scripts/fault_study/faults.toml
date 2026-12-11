@@ -1,0 +1,207 @@
+# Seeded modeling faults for the fault-detection study (issue #543, phase 6).
+#
+# Each fault is one plausible wrong reading of a multiconductor model,
+# injected as an exact text substitution in the engine source. The study runs
+# the evidence-carrying test files against each fault and records which
+# test groups report it. See scripts/fault_study/README.md.
+#
+# Fields
+#   id           stable identifier
+#   description  the wrong reading, in words
+#   origin       "historical" (a defect this package once had, now fixed) or
+#                "plausible" (a reading the code could have had)
+#   targeted     true when a fixture was written for this kind of fault after
+#                it was known; such faults score the suite on bugs it was
+#                built to catch, and are reported separately
+#   edits        exact substitutions; `old` must occur exactly `count` times
+#                (default 1) in `file`
+
+[[fault]]
+id = "vpn-as-phase-to-ground"
+description = "The phase-to-neutral voltage limit is evaluated phase to ground, as if the neutral were earthed."
+origin = "plausible"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/bus.jl"
+old = """
+                if neutral_grounded
+                    v2 = @expression(model, vr_t^2 + vi_t^2)"""
+new = """
+                if true
+                    v2 = @expression(model, vr_t^2 + vi_t^2)"""
+
+[[fault]]
+id = "line-rating-series-only"
+description = "The from-end current rating of a line bounds the series current only, without the from-side shunt current. The to-end rating is unchanged."
+origin = "historical"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/branch.jl"
+old = """
+                    ilim = Float64(i_max[k])
+                    cfr_r = @expression(model, cr_fr[(lid,k)] + ish_fr_r[k])
+                    cfr_i = @expression(model, ci_fr[(lid,k)] + ish_fr_i[k])"""
+new = """
+                    ilim = Float64(i_max[k])
+                    cfr_r = @expression(model, cr_fr[(lid,k)])
+                    cfr_i = @expression(model, ci_fr[(lid,k)])"""
+
+[[fault]]
+id = "zero-sequence-missing-third"
+description = "The zero-sequence voltage is the sum of the phase voltages, without the factor 1/3."
+origin = "plausible"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/objectives.jl"
+old = "JuMP.@expression(model, (dvr1 + dvr2 + dvr3) / 3)"
+new = "JuMP.@expression(model, (dvr1 + dvr2 + dvr3))"
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/objectives.jl"
+old = "JuMP.@expression(model, (dvi1 + dvi2 + dvi3) / 3)"
+new = "JuMP.@expression(model, (dvi1 + dvi2 + dvi3))"
+
+[[fault]]
+id = "negative-sequence-rotation"
+description = "The negative-sequence voltage uses the positive-sequence rotation (a and a-squared swapped)."
+origin = "plausible"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/objectives.jl"
+old = "JuMP.@expression(model, (dvr1 - 0.5*dvr2 + s3*dvi2 - 0.5*dvr3 - s3*dvi3) / 3)"
+new = "JuMP.@expression(model, (dvr1 - 0.5*dvr2 - s3*dvi2 - 0.5*dvr3 + s3*dvi3) / 3)"
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/objectives.jl"
+old = "JuMP.@expression(model, (dvi1 - s3*dvr2 - 0.5*dvi2 + s3*dvr3 - 0.5*dvi3) / 3)"
+new = "JuMP.@expression(model, (dvi1 + s3*dvr2 - 0.5*dvi2 - s3*dvr3 - 0.5*dvi3) / 3)"
+
+[[fault]]
+id = "shunt-susceptance-sign"
+description = "Shunt susceptance enters with the wrong sign: a capacitive shunt behaves as an inductive one."
+origin = "plausible"
+targeted = false
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/shunt.jl"
+old = "JuMP.add_to_expression!(cr[k], -b_kj, vi[key_j])"
+new = "JuMP.add_to_expression!(cr[k],  b_kj, vi[key_j])"
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/shunt.jl"
+old = "JuMP.add_to_expression!(ci[k],  b_kj, vr[key_j])"
+new = "JuMP.add_to_expression!(ci[k], -b_kj, vr[key_j])"
+
+[[fault]]
+id = "line-from-shunt-dropped"
+description = "The from-side shunt of a line is left out of the model entirely."
+origin = "plausible"
+targeted = false
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/branch.jl"
+old = "        _shunt_current!(ish_fr_r, ish_fr_i, vr, vi, G_fr, B_fr, b_fr, tmfr[1:n_map])\n"
+new = "\n"
+
+[[fault]]
+id = "line-mutual-coupling-dropped"
+description = "Only the diagonal of a linecode's impedance matrix is used; mutual coupling between conductors is dropped. Impedance matrices given inline on a line are unchanged."
+origin = "plausible"
+targeted = false
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/data_utils.jl"
+old = "    R, X = R_pm .* len, X_pm .* len\n"
+new = "    R, X = [i == j ? R_pm[i, j] * len : 0.0 for i in 1:n, j in 1:n], [i == j ? X_pm[i, j] * len : 0.0 for i in 1:n, j in 1:n]\n"
+
+[[fault]]
+id = "delta-roll-reversed"
+description = "The coil rotation of a delta winding in an n-winding transformer is reversed (the 30-degree shift goes the other way)."
+origin = "historical"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/nwinding.jl"
+old = "length(phs), w.delta_roll)"
+new = "length(phs), -w.delta_roll)"
+count = 3
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/nwinding.jl"
+old = "length(phs2), w2.delta_roll)"
+new = "length(phs2), -w2.delta_roll)"
+
+[[fault]]
+id = "delta-load-phase-to-ground"
+description = "A delta load's power is computed from the phase-to-ground voltage of its positive terminal instead of the line-to-line voltage."
+origin = "plausible"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/load.jl"
+old = """
+            for (k, (t_pos, t_neg)) in enumerate(delta_coils)
+                dvr = @expression(model, vr[(bus, t_pos)] - vr[(bus, t_neg)])
+                dvi = @expression(model, vi[(bus, t_pos)] - vi[(bus, t_neg)])"""
+new = """
+            for (k, (t_pos, t_neg)) in enumerate(delta_coils)
+                dvr = @expression(model, vr[(bus, t_pos)] + 0.0)
+                dvi = @expression(model, vi[(bus, t_pos)] + 0.0)"""
+
+[[fault]]
+id = "center-tap-winding3-polarity"
+description = "The second half-winding of a split-phase transformer has the same polarity as the first in the ampere-turn balance."
+origin = "historical"
+targeted = true
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/transformer.jl"
+old = "@constraint(model, N * current_from_factor * Isr + Il1sr - Il2r == 0))"
+new = "@constraint(model, N * current_from_factor * Isr + Il1sr + Il2r == 0))"
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/transformer.jl"
+old = "@constraint(model, N * current_from_factor * Isi + Il1si - Il2i == 0))"
+new = "@constraint(model, N * current_from_factor * Isi + Il1si + Il2i == 0))"
+
+[[fault]]
+id = "bus-angle-sign"
+description = "The cross product of the intra-bus angle window is negated before the nominal centering, so the window constrains -δ - Δ instead of δ - Δ (δ the raw phase difference, Δ the nominal offset). A sign reversal of the centered quantity itself is a different fault, which a symmetric window cannot detect."
+origin = "plausible"
+targeted = false
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/bus.jl"
+old = "s0 = @expression(model, vr[(bid,tk)]*vi[(bid,tj)] - vi[(bid,tk)]*vr[(bid,tj)])"
+new = "s0 = @expression(model, vi[(bid,tk)]*vr[(bid,tj)] - vr[(bid,tk)]*vi[(bid,tj)])"
+
+[[fault]]
+id = "positive-sequence-lower-ignored"
+description = "The lower bound on the positive-sequence voltage is never added to the model."
+origin = "plausible"
+targeted = false
+[[fault.edits]]
+file = "ext/BMOPFOpfExt/bus.jl"
+old = "vpos_min !== nothing && register(:bus_positive_sequence_lower, bid,"
+new = "false && register(:bus_positive_sequence_lower, bid,"
+
+# Test groups: each group is a set of test files, selected by exact name and
+# run in its own process. A group is not one kind of evidence: most files mix
+# closed-form targets, solve-status checks and comparisons, so the study
+# reports which group failed, how (failing assertion, failed solve status,
+# error), and in which test set.
+[groups.opendss]
+description = "Node voltages, losses and primitive-against-solution gates compared with OpenDSS"
+files = ["powerflow_comparison_tests.jl", "opf_review_opendss_tests.jl"]
+
+[groups.xfmr_ybus]
+description = "Transformer excitation bases and loaded imported transformer states against OpenDSS (tight voltage tolerance), and the system admittance matrix against OpenDSS"
+files = ["transformer_opendss_tests.jl", "ybus_tests.jl"]
+
+[groups.spec_equations]
+description = "Specification equations of transformers and IBRs recomputed on solved points"
+files = ["transformer_spec_equations_tests.jl", "ibr_spec_equations_tests.jl"]
+
+[groups.opf_tests]
+description = "Closed-form targets, conservation, sequence and device-limit tests, and the closed-form mutual-coupling fixture"
+files = ["opf_tests.jl", "mutual_coupling_tests.jl"]
+
+[groups.pmd_values]
+description = "Dispatch totals asserted by PowerModelsDistribution's own test suite"
+files = ["pmd_opf_port_tests.jl"]
+
+[groups.bound_binding]
+description = "Limits driven onto their bound and recomputed, and rejected 1 % beyond an operating point; PMD reproductions of bound-binding optima"
+files = ["pmd_opf_bounds_tests.jl", "network_limit_tests.jl", "limit_boundary_tests.jl"]
+
+[groups.scaling]
+description = "SI against per unit, and scaling-policy solves (several assertions are solve-status checks)"
+files = ["scaling_policy_tests.jl"]

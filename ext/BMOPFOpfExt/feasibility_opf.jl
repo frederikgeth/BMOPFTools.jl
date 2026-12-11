@@ -15,7 +15,8 @@
 
 """
     BMOPFTools.solve_feasibility_opf(net; optimizer, t_index,
-        softplus=:user_defined, build_spec=OpfBuildSpec()) -> Dict
+        softplus=:user_defined, droop_encoding=:softplus, droop_pruning=false,
+        build_spec=OpfBuildSpec(), v_floor_pu=nothing) -> Dict
 
 Feasibility-relaxed four-wire IVR-EN OPF. Adds an elastic slack current
 injection (the nodal current residual) at every bus terminal that is not
@@ -29,9 +30,35 @@ depend on `per_unit`.
 
 The model retains [`solve_opf`](@ref)'s **non-KCL hard constraints** — voltage
 bounds, bus/line angle limits, and device limits — while the nodal-current
-variables enlarge the feasible set by relaxing **KCL**. They can absorb residual
+variables enlarge the feasible set by relaxing **KCL** (so the relaxed set
+contains the original one, unless `v_floor_pu` is set; see below). They can absorb residual
 current wherever they are present, but cannot reconcile mutually contradictory
 hard constraints or guarantee convergence of the nonconvex NLP.
+
+**Start and voltage branch.** The default start is the flat nominal start
+(each bus at its voltage level's nominal magnitude), which favors the
+high-voltage branch near collapse; it does not guarantee it, and past the nose
+the problem without a lower voltage bound may not converge.
+Verify a returned point against the original equations, e.g. with
+[`profile_solution`](@ref) and [`diagnose_infeasibility`](@ref).
+
+**Optional study floor (`v_floor_pu`, off by default).** With
+`v_floor_pu = x`, a bus that declares no lower voltage bound (`v_min`,
+`vpn_min`, `vpp_min` or `vpos_min`) gets a floor of `x · V_base` on every
+phase-to-phase magnitude if it has two or more phase terminals, or on the
+phase-to-neutral magnitude (phase-to-earth without a neutral) if it has one.
+`V_base` is the bus's classic per-unit voltage base, so the floor is the same
+number of volts in SI and per unit; on a three-phase wye bus it is `x/√3` of
+the line-to-line nominal. **The floor changes the feasible set**: `V_base` is a
+coordinate scale, not an operating limit, so the floor can exclude valid
+operating points (a divider whose solution is 0.4 pu, an island fed by its own
+lower-voltage source), and the relaxed set then no longer contains the original
+feasible set. A declared bound is never tightened. The result's
+`"voltage_floor"` entry records the definition, the floored magnitudes (in
+volts) and those whose solution sits on the floor; at such a solution the
+residual measures infeasibility within the floored window, not the distance to
+the nearest power flow, and [`profile_solution`](@ref) raises
+`W.SOL.VOLTAGE_FLOOR_ACTIVE`.
 
 For a converged solve, non-zero residuals localize and quantify where that local
 relaxed point pays to violate KCL. They do not certify that the original problem
@@ -41,12 +68,19 @@ slack norm in A² (plus the documented transformer tie-break); use the SI-valued
 to [`BMOPFTools.diagnose_infeasibility`](@ref) for a ranked breakdown.
 `build_spec` follows the same ownership contract as `solve_opf`; custom terminal
 injections participate in the KCL equation relaxed by the elastic current.
-For cases with Volt-var/Volt-watt profiles, `softplus=:user_defined` uses the
-stable registered nonlinear operator. Pass `softplus=:builtin` explicitly for
-current DiffOpt nonlinear wrappers; the built-in expression has a narrower
-overflow-safe range. Pass `softplus=:swish` for a native `logistic`-based
-encoding on backends that support that primitive; Swish is solver-specific and
-does not preserve softplus's monotonicity or convexity.
+For cases with Volt-var/Volt-watt profiles, `droop_encoding` selects the smooth
+surrogate of each kink (`:softplus` by default, `:quadratic_spline`,
+`:cubic_spline`, `:swish`), or the exact law (`:complementarity`, on solvers
+with native `MOI.Complements` support); see [`build_opf_model`](@ref).
+`droop_pruning=true` restricts the IBR curves to their voltage windows, as in
+`build_opf_model`; the voltage limits stay hard here, so the windows hold.
+`softplus=:user_defined` uses the stable
+registered nonlinear operator. Pass `softplus=:builtin` explicitly for current
+DiffOpt nonlinear wrappers; the built-in softplus expression has a narrower
+overflow-safe range. `softplus=:swish` is the legacy spelling of
+`droop_encoding=:swish`, a native `logistic`-based encoding on backends that
+support that primitive; Swish is solver-specific and does not preserve
+softplus's monotonicity or convexity.
 """
 function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                            optimizer=_default_optimizer(),
@@ -57,48 +91,72 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                                BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                                            volt_var_watt_eps::Float64=2e-3,
                                            softplus::Symbol=:user_defined,
+                                           droop_encoding::Symbol=:softplus,
+                                           droop_pruning::Bool=false,
                                            build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                            verbose::Bool=false,
                                            solver_options=(),
                                            model_hook!::Union{Function,Nothing}=nothing,
-                                           solution_hook!::Union{Function,Nothing}=nothing)
+                                           solution_hook!::Union{Function,Nothing}=nothing,
+                                           v_floor_pu::Union{Real,Nothing}=nothing)
+    floor_pu = _check_v_floor(v_floor_pu)
     # cs_r/cs_i are created inside build! and read again in extract!; share them
     # across the two hooks via this closed-over scratch dict.
     slack = Dict{Symbol,Any}()
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      relu_eps=volt_var_watt_eps,
-                     softplus=softplus, build_spec=build_spec,
+                     softplus=softplus, droop_encoding=droop_encoding,
+                     droop_pruning=droop_pruning,
+                     build_spec=build_spec,
                      problem=:feasibility_opf,
                      configure! = _configure_feasibility!,
-                     build! = ctx -> build_feasibility!(ctx, slack),
+                     build! = ctx -> build_feasibility!(ctx, slack;
+                                                        v_floor_pu=floor_pu),
                      extract! = (ctx, result) -> extract_feasibility!(ctx, result, slack),
-                     verbose, solver_options, model_hook!, solution_hook!)
+                     verbose, solver_options, model_hook!, solution_hook!,
+                     v_floor_pu=floor_pu)
 end
 
-# Disable "acceptable level" early stopping so Ipopt must meet the regular
-# tolerance (1e-8) before reporting normal convergence. Without this, problems with bilinear P/Q
-# constraints and active thermal limits can exit prematurely, producing
-# inaccurate voltages. Ipopt-specific: skipped (with a warning) for any other
-# optimizer instead of erroring on an unsupported attribute.
+# Switch off Ipopt's "acceptable level" termination (issue #556). Ipopt stops
+# early after `acceptable_iter` consecutive iterates (default 15) that meet
+# all of its acceptable criteria, and only some of those are tightened by
+# `acceptable_tol`; the unscaled constraint-violation criterion
+# (`acceptable_constr_viol_tol`, default 1e-2) stays loose. `acceptable_iter =
+# 0` disables that path; `acceptable_tol` is kept at the regular tolerance as
+# well. This does not make LOCALLY_SOLVED mean the regular tolerances were met
+# in general: on a square problem (as many equality constraints as free
+# variables) Ipopt has a separate exit, Feasible_Point_Found, taken once the
+# constraint violation is below `constr_viol_tol` (default 1e-4), and Ipopt.jl
+# reports that as LOCALLY_SOLVED too (#561). The slack variables keep this
+# problem from being square, but the reported slack norm, not the status, is
+# the evidence that Kirchhoff's current law holds. Both options are set
+# before the caller's `solver_options`, which therefore override them.
+# Set for solvers with Ipopt's option vocabulary (`_IPOPT_OPTION_SOLVERS`, or
+# a wrapper forwarding raw options to Ipopt); skipped with a warning for any
+# other optimizer instead of erroring on an unsupported attribute.
 function _configure_feasibility!(model)
-    if occursin("Ipopt", JuMP.solver_name(model))
+    if _ipopt_options_reach_solver(model)
+        JuMP.set_optimizer_attribute(model, "acceptable_iter", 0)
         JuMP.set_optimizer_attribute(model, "acceptable_tol", 1e-8)
     else
-        @warn "solve_feasibility_opf: skipping the Ipopt-specific " *
-              "`acceptable_tol` setting — solver is $(JuMP.solver_name(model)). " *
+        @warn "solve_feasibility_opf: skipping the Ipopt-vocabulary " *
+              "acceptable-termination settings — solver is $(JuMP.solver_name(model)). " *
               "Consider disabling its own early-acceptance heuristics via " *
               "`solver_options` for accurate residuals."
     end
 end
 
 """
-    build_feasibility!(ctx, slack)
+    build_feasibility!(ctx, slack; v_floor_pu=nothing)
 
 Build recipe for the elastic slack-current feasibility OPF. Stores the slack
 variable dicts in `slack[:cs_r]` / `slack[:cs_i]` for `extract_feasibility!`.
+`v_floor_pu` adds the optional study voltage floor on the buses the
+working network was stamped with (see `voltage_floor.jl`).
 """
-function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any})
+function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any};
+                            v_floor_pu::Union{Float64,Nothing}=nothing)
     model = ctx.model; working = ctx.net; vars = ctx.vars
     bus_terminals = ctx.bus_terminals; grounded = ctx.grounded
     kcl_r = ctx.kcl_r; kcl_i = ctx.kcl_i
@@ -123,6 +181,8 @@ function build_feasibility!(ctx::OpfContext, slack::Dict{Symbol,Any})
     # residual (cs_r, cs_i) relaxes KCL below. Voltages still respect their hard
     # bounds; contradictory remaining hard constraints can still be infeasible.
     BMOPFTools.add_opf_operational_limits!(ctx)
+    # Optional study floor on buses with no declared lower bound (#562).
+    _add_voltage_floor!(ctx, v_floor_pu)
 
     BMOPFTools.add_opf_device_constraints!(ctx)
 

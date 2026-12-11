@@ -32,15 +32,19 @@ remain qualified by PSK-000002.
 ## Independent OpenDSS comparison
 
 `roundtrip_node_maps.json` retains the reviewed source-to-exported OpenDSS node
-maps for eight fixtures. Single-phase transformer and autotransformer returns
-move from node 4 to 2; center-tap secondary returns move from 4 to 3. These maps
-come from the original and generated terminal declarations. The BMOPF mapping
-also explicitly records `lvsp.n` → `lvsp.c` for `pf_combined_3ph_split`.
+maps for nine fixtures. Single-phase transformer and autotransformer returns
+move from node 4 to 2; center-tap secondary returns move from 4 to 3,
+including `lvsp.4` → `lvsp.3` on the split-phase bus of
+`pf_combined_3ph_split`. These maps come from the original and generated
+terminal declarations. The BMOPF mapping also explicitly records `lvsp.n` →
+`lvsp.c` for `pf_combined_3ph_split`.
 
 Only the named checked-in fixtures select these maps. External inputs use
-identity correspondence or a caller-supplied map; every energized source node
-must have a target. The pre-existing near-zero reference threshold is 1e-4 V;
-the PF tolerances remain 2 V absolute and 2% relative. They do not certify
+identity correspondence or a caller-supplied map. Every source node must have
+a target, whatever its voltage, and no two source nodes may share one: a
+neutral that OpenDSS holds at zero volts is compared in volts against the
+absolute tolerance. Only the earth reference (node 0) is excluded, by its
+name. The PF tolerances remain 2 V absolute and 2% relative. They do not certify
 primitive or limit preservation; the separate assertions above do that narrower
 work. The original `pf_open_delta_reg` deck does not converge and remains an
 explicit skip, never numerical agreement.

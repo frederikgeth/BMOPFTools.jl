@@ -12,1511 +12,49 @@
 #
 # Comparison tolerances (empirically grounded — agreement is already close to the
 # achievable floor, so these are deliberately modest):
-#   · atol=0.3 V, rtol=1e-3 (Yd/Dy keep atol=0.1 V).  For the ~240 V line/load
-#     cases atol binds: lowering it from 1.0→0.3 V tightens those ~3.3x while still
-#     leaving ≈3.4x over the worst observed phase-node error (≈0.088 V, in the
-#     4-wire neutral cases).
-#   · rtol is *not* tightened: the transformer LV side is the binding case
-#     (Yd/Dy ≈7e-4 relative, ≈0.28/0.16 V on the 400/233 V secondary), only ~1.4x
-#     under rtol=1e-3; the 4-wire neutral cases sit at ~2.7x.  At 75% rated load on
-#     a 500 kVA / 0.415 kV unit the series drop is ≈10 V on the LV side, so 1e-3
-#     still resolves <1% model agreement — a wrong sign/factor/impedance-side error
-#     would produce >1 V.
-#   · Per-unit and SI solves give identical voltages, so the floor is the network
-#     model (chiefly the 4-wire / transformer-LV agreement), not solver scaling;
-#     per-unit does not buy tighter agreement (and currently fails on ZIP loads).
+#   · ORACLE_PF_ATOL_V = 0.01 V and ORACLE_PF_RTOL = 2e-4, each with a margin of
+#     3 over the largest observed error (3.3 mV below 300 V; 6.5e-5 relative).
+#     See test/tolerances.jl for the measurement and #555 for the two fixture
+#     mismatches whose removal made this possible (the source-bus neutral
+#     reactor, and the hand-built transformers' missing no-load branch).
+#   · The step-voltage regulator (single_phase_autotransformer) meets the same
+#     tolerances; its primitive admittance is also compared with OpenDSS's at
+#     several taps (#559).
+#   · Every OpenDSS comparison in this file uses the defaults. The ones that
+#     used to pass looser tolerances of their own were re-measured under #569,
+#     with the results recorded next to the constants.
+#   · Per-unit and SI solves give identical voltages, so variable scaling does
+#     not limit the comparison.
 #
 # Parser note: BMOPF network dicts are constructed directly here (no external
 # parser dependency).  When PowerIO.jl is available, replace the hand-crafted
 # dicts with `from_dss(path)` calls and delete the inline dicts.
 
-using OpenDSSDirect
-using BMOPFTools
-using Ipopt
-using JSON3
-import JuMP
+# The readers, the comparison and the network builders used below live in
+# `opendss_oracle_helpers.jl`, which `runtests.jl` includes first.
 
-const _PF_CMP_DIR = joinpath(@__DIR__, "data", "pf_comparison")
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-"""
-    _ods_volts(dss_path) -> Dict{String, ComplexF64}
-
-Load and solve the DSS file with OpenDSS.  Returns a dict mapping every
-non-earth node name (e.g. `"src.1"`, `"lb.4"`) to its complex voltage in V.
-"""
-function _ods_volts(dss_path::String)::Dict{String,ComplexF64}
-    OpenDSSDirect.dss("Clear")
-    OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    # A non-converged OpenDSS iterate is not a reference solution.
-    OpenDSSDirect.Solution.Converged() || error(
-        "OpenDSS did not converge on $(basename(dss_path)) " *
-        "($(OpenDSSDirect.Solution.Iterations()) iterations); not a valid oracle")
-    names = Circuit.AllNodeNames()
-    volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
-end
-
-"""
-    _ods_losses_W(dss_path) -> Float64
-
-Load and solve the DSS file; return total circuit losses in watts.
-"""
-function _ods_losses_W(dss_path::String)::Float64
-    OpenDSSDirect.dss("Clear")
-    OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    return real(Circuit.Losses())
-end
-
-"""
-    _ods_volts_loadmult(dss_path, mult) -> Dict{String, ComplexF64}
-
-Like `_ods_volts` but re-solves with OpenDSS's global `LoadMult` scaling all
-loads by `mult` (constant-P/Q is preserved by the case's `Vminpu=0 Vmaxpu=2`).
-Used by the load-scaling sweep so the OpenDSS reference and the BMOPF net are
-loaded identically.
-"""
-function _ods_volts_loadmult(dss_path::String, mult::Real)::Dict{String,ComplexF64}
-    OpenDSSDirect.dss("Clear")
-    OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    OpenDSSDirect.dss("Set LoadMult=$mult")
-    OpenDSSDirect.dss("Solve")
-    names = Circuit.AllNodeNames()
-    volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
-end
-
-"""
-    _ods_volts_angle(dss_path, deg) -> Dict{String, ComplexF64}
-
-Like `_ods_volts` but re-solves with the slack `Vsource.source` rotated to base
-angle `deg` (degrees). `New Circuit` creates `Vsource.source` whose `angle` is the
-phase-1 base angle (the 3-phase source stays internally balanced), so this offsets
-every source phase by `deg`. Used to validate the BMOPF (radians) ↔ OpenDSS
-(degrees) source-angle convention.
-"""
-function _ods_volts_angle(dss_path::String, deg::Real)::Dict{String,ComplexF64}
-    OpenDSSDirect.dss("Clear")
-    OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    OpenDSSDirect.dss("Edit Vsource.source angle=$deg")
-    OpenDSSDirect.dss("Solve")
-    names = Circuit.AllNodeNames()
-    volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
-end
-
-"""
-    _reangle_source(net, dθ_rad) -> net
-
-Deep-copy a BMOPF network and add `dθ_rad` (radians) to every `voltage_source`
-terminal's `v_angle`, i.e. rotate the slack reference by `dθ_rad`. Neutral entries
-carry `v_magnitude = 0`, so rotating their angle is harmless.
-"""
-function _reangle_source(net::Dict{String,Any}, dθ::Real)
-    n = deepcopy(net)
-    for (_, vs) in get(n, "voltage_source", Dict())
-        haskey(vs, "v_angle") && (vs["v_angle"] = Float64.(vs["v_angle"]) .+ dθ)
+@testset "the voltage comparison rejects an incomplete or wrong result" begin
+    reference = Dict("src.1" => 240.0 + 0im, "lb.1" => 236.0 - 2im,
+                     "lb.4" => 1.5 + 0.5im, "lb.0" => 0.0 + 0im)
+    result = Dict(node => v for (node, v) in reference if node != "lb.0")
+    @test !_oracle_rejects(() -> _cmp_volts(reference, result))
+    # A result that lost a terminal is rejected, whichever terminal it is.
+    for lost in ("lb.1", "lb.4")
+        partial = filter(((node, _),) -> node != lost, result)
+        @test _oracle_rejects(() -> _cmp_volts(reference, partial))
+        # ... unless the call says the network does not model that node.
+        @test !_oracle_rejects(() -> _cmp_volts(reference, partial; absent=[lost]))
     end
-    return n
+    # An exclusion for a node the result does contain is stale, and rejected.
+    @test _oracle_rejects(() -> _cmp_volts(reference, result; absent=["lb.4"]))
+    # A node outside the tolerance is rejected; one inside it is not.
+    off = merge(result, Dict("lb.1" => result["lb.1"] + 1.0))
+    near = merge(result, Dict("lb.1" => result["lb.1"] + ORACLE_PF_RTOL * abs(result["lb.1"]) / 2))
+    @test _oracle_rejects(() -> _cmp_volts(reference, off))
+    @test !_oracle_rejects(() -> _cmp_volts(reference, near))
+    # Nothing to compare is rejected.
+    @test _oracle_rejects(() -> _cmp_volts(Dict("lb.0" => 0.0 + 0im), result))
 end
-
-"""
-    _scale_loads(net, mult) -> net
-
-Deep-copy a BMOPF network and scale every load's `p_nom`/`q_nom` by `mult`,
-mirroring OpenDSS `LoadMult` for the load-scaling sweep.
-"""
-function _scale_loads(net::Dict{String,Any}, mult::Real)
-    n = deepcopy(net)
-    for (_, ld) in get(n, "load", Dict())
-        haskey(ld, "p_nom") && (ld["p_nom"] = Float64.(ld["p_nom"]) .* mult)
-        haskey(ld, "q_nom") && (ld["q_nom"] = Float64.(ld["q_nom"]) .* mult)
-    end
-    return n
-end
-
-"""
-    _bmopf_volts(net) -> (Dict{String, ComplexF64}, Float64)
-
-Run the feasibility OPF on a BMOPF network dict and return `(volts, slack_A)`
-where `volts` maps `"bus.node"` → complex voltage in V and `slack_A` is the
-total elastic-slack magnitude in amperes.
-"""
-function _bmopf_volts(net::Dict{String,Any})
-    res = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer)
-    slack_A = res["total_slack_magnitude_A"]
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node_str = t == "n" ? "4" : t
-            volts[bid * "." * node_str] = tv["vr"] + im * tv["vi"]
-        end
-    end
-    return volts, slack_A
-end
-
-"""
-    _bmopf_volts_pf(net) -> Dict{String, ComplexF64}
-
-Run the determined power flow (`solve_pf`) on a BMOPF network dict and return a
-dict mapping `"bus.node"` → complex voltage in V. Same node-name mapping as
-`_bmopf_volts`. `solve_pf` enforces KCL exactly (no elastic slack), so a valid
-power-flow solution needs no slack check — the comparison against OpenDSS is the
-correctness test.
-"""
-function _bmopf_volts_pf(net::Dict{String,Any})
-    res = solve_pf(net; optimizer=Ipopt.Optimizer)
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node_str = t == "n" ? "4" : t
-            volts[bid * "." * node_str] = tv["vr"] + im * tv["vi"]
-        end
-    end
-    return volts
-end
-
-"""
-    _bmopf_losses_W(res, net) -> Float64
-
-Compute total transformer losses (W) as the sum of complex power flowing into
-every transformer winding terminal on both sides: P_loss = Σ Re(V_t · conj(I_t)).
-This is sign-convention-agnostic and avoids the generator current direction ambiguity.
-"""
-function _bmopf_losses_W(res::Dict, net::Dict)::Float64
-    bus_v = res["bus"]
-    xfmr_res = get(res, "transformer", Dict())
-    p_loss = 0.0
-    for (_, subtypedict) in get(net, "transformer", Dict())
-        for (tid, xfmr) in subtypedict
-            xr = get(xfmr_res, tid, nothing)
-            xr === nothing && continue
-            b_fr = xfmr["bus_from"]; b_to = xfmr["bus_to"]
-            tmfr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
-            tmto = Vector{String}(get(xfmr, "terminal_map_to",   String[]))
-            for (k, t) in enumerate(tmfr)
-                cd = get(get(xr, "fr", Dict()), string(k), nothing)
-                cd === nothing && continue
-                tv = get(get(bus_v, b_fr, Dict()), t, nothing)
-                tv === nothing && continue
-                p_loss += tv["vr"] * cd["cr"] + tv["vi"] * cd["ci"]
-            end
-            for (k, t) in enumerate(tmto)
-                cd = get(get(xr, "to", Dict()), string(k), nothing)
-                cd === nothing && continue
-                tv = get(get(bus_v, b_to, Dict()), t, nothing)
-                tv === nothing && continue
-                p_loss += tv["vr"] * cd["cr"] + tv["vi"] * cd["ci"]
-            end
-
-            # Core-loss (no-load) shunt at the from-side phase terminals. The
-            # winding-current sum above is the copper loss only; the magnetizing
-            # conductance draws G·|V|² per phase that does not appear in cr_xf.
-            G_total = Float64(get(xfmr, "g_no_load", 0.0))
-            if G_total != 0.0
-                ph = BMOPFTools._phase_positions(
-                    Vector{String}(get(xfmr, "terminal_map_from", String[])))
-                Gph = G_total / max(length(ph), 1)
-                for pidx in ph
-                    t = tmfr[pidx]
-                    tv = get(get(bus_v, b_fr, Dict()), t, nothing)
-                    tv === nothing && continue
-                    p_loss += Gph * (tv["vr"]^2 + tv["vi"]^2)
-                end
-            end
-        end
-    end
-    return p_loss
-end
-
-"""
-    _ods_pv(dss_path) -> (volts::Dict{String,ComplexF64}, powers::Vector{ComplexF64})
-
-Solve the DSS file and return node voltages plus the PVSystem element's complex
-power per conductor (kVA, sign convention: power flowing *into* the element from
-the bus). The injected power is therefore `-powers[k]`.
-"""
-function _ods_pv(dss_path::String)
-    OpenDSSDirect.dss("Clear")
-    OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
-    OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
-    powers = OpenDSSDirect.CktElement.Powers()
-    return volts, powers
-end
-
-"""
-    _bmopf_volts_opf(net) -> (volts::Dict{String,ComplexF64}, result::Dict)
-
-Like `_bmopf_volts` but via `solve_opf` rather than `solve_feasibility_opf`,
-because the IBR constraints are only built by `solve_opf`. Buses carry no
-voltage bounds, so this is a pure power flow with the voltage source as slack.
-"""
-function _bmopf_volts_opf(net::Dict{String,Any}; per_unit=true)
-    res = solve_opf(net; optimizer=Ipopt.Optimizer, per_unit)
-    volts = Dict{String,ComplexF64}()
-    for (bid, t_dict) in res["bus"]
-        for (t, tv) in t_dict
-            node = t == "n" ? "4" : t
-            volts[bid * "." * node] = tv["vr"] + im * tv["vi"]
-        end
-    end
-    return volts, res
-end
-
-"""
-    _cmp_volts(V_ods, V_bm; label="", atol=0.3, rtol=1e-3)
-
-Assert that every node present in both dicts agrees within tolerance.
-Nodes with |V_ref| < 1e-4 V (effectively the earth reference) are skipped.
-At least one node must be compared.
-
-Default tolerances are empirically grounded (see the test header). atol=0.3 binds
-the ~240 V line/load nodes and sits ~3.4x above the worst observed phase-node
-error (≈0.088 V, 4-wire neutral cases). rtol=1e-3 is NOT tightened: the binding
-case is the transformer LV side (Yd/Dy ≈7e-4 relative, only ~1.4x of margin), with
-the 4-wire neutral cases at ~2.7x. Per-unit and SI solves give identical voltages,
-so the limiting factor is the network model, not solver scaling.
-"""
-function _cmp_volts(V_ods::Dict, V_bm::Dict;
-                    label::String="", atol::Float64=0.3, rtol::Float64=1e-3)
-    n = 0
-    for (node, V_ref) in V_ods
-        haskey(V_bm, node)   || continue
-        abs(V_ref) < 1e-4    && continue
-        V_calc = V_bm[node]
-        ok = isapprox(V_calc, V_ref; atol=atol, rtol=rtol)
-        if !ok
-            err = abs(V_calc - V_ref)
-            @warn "$(label)node $node: |BMOPF − ODS| = $(round(err, digits=3)) V " *
-                  "(ODS=$(round(abs(V_ref),digits=3)) V, " *
-                  "BMOPF=$(round(abs(V_calc),digits=3)) V)"
-        end
-        @test ok
-        n += 1
-    end
-    @test n > 0
-end
-
-# ── Network constructors ──────────────────────────────────────────────────────
-# Each function returns a BMOPF network dict that mirrors its .dss fixture.
-# TODO: replace these with `from_dss(path)` once PowerIO.jl is available.
-
-function _net_1ph_line()
-    # pf_1ph_line.dss: src ──[1-ph line, 0.5 km, r1=0.5 Ω/km, x1=0.2 Ω/km]── lb
-    # Single conductor, earth return (no explicit neutral).
-    # Total series impedance: R = 0.25 Ω, X = 0.10 Ω
-    # Load: 10 kW + 3 kVAr phase-to-earth
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "src" => Dict{String,Any}(
-                "terminal_names" => ["1"]),
-            "lb"  => Dict{String,Any}(
-                "terminal_names" => ["1"])),
-        "voltage_source" => Dict{String,Any}(
-            "source" => Dict{String,Any}(
-                "bus"          => "src",
-                "terminal_map" => ["1"],
-                "v_magnitude"  => [240.0],
-                "v_angle"      => [0.0])),
-        "linecode" => Dict{String,Any}(
-            "sp1w" => Dict{String,Any}(
-                "R_series_1_1" => 0.500 / 1000.0,
-                "X_series_1_1" => 0.200 / 1000.0)),
-        "line" => Dict{String,Any}(
-            "l1" => Dict{String,Any}(
-                "bus_from"         => "src",
-                "bus_to"           => "lb",
-                "linecode"         => "sp1w",
-                "length"           => 500.0,
-                "terminal_map_from"=> ["1"],
-                "terminal_map_to"  => ["1"])),
-        "load" => Dict{String,Any}(
-            "ld1" => Dict{String,Any}(
-                "bus"           => "lb",
-                "terminal_map"  => ["1"],
-                "configuration" => "WYE",
-                "p_nom"         => [10_000.0],
-                "q_nom"         => [3_000.0])))
-end
-
-function _net_3ph_line()
-    # pf_3ph_line.dss: src ──[4-wire line, 0.5 km]── lb
-    # linecode 4w: phase self 0.5/0.2 Ω/km, neutral self 0.5/0.2, mutual 0.02/0.05 Ω/km
-    # source: 3-phase balanced 0.415 kV (line), i.e. 239.6 V / phase at 0°/−120°/+120°
-    # grounding reactor at src.4: R=0.001 Ω → shunt G=1000 S
-    # loads: unbalanced 15/10/20 kW + 5/3/7 kVAr phase-to-neutral
-    v_ph = 415.0 / sqrt(3)
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "src" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n"),
-            "lb"  => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n")),
-        "voltage_source" => Dict{String,Any}(
-            "source" => Dict{String,Any}(
-                "bus"          => "src",
-                "terminal_map" => ["1", "2", "3"],
-                "v_magnitude"  => [v_ph, v_ph, v_ph],
-                "v_angle"      => [0.0, -2π/3, 2π/3])),
-        "shunt" => Dict{String,Any}(
-            "grnd" => Dict{String,Any}(
-                "bus"          => "src",
-                "terminal_map" => ["n"],
-                "G_1_1"        => 1000.0,
-                "B_1_1"        => 0.0)),
-        "linecode" => Dict{String,Any}(
-            "4w" => Dict{String,Any}(
-                "R_series_1_1" => 0.500 / 1000.0,
-                "R_series_1_2" => 0.020 / 1000.0,
-                "R_series_1_3" => 0.020 / 1000.0,
-                "R_series_1_4" => 0.020 / 1000.0,
-                "R_series_2_1" => 0.020 / 1000.0,
-                "R_series_2_2" => 0.500 / 1000.0,
-                "R_series_2_3" => 0.020 / 1000.0,
-                "R_series_2_4" => 0.020 / 1000.0,
-                "R_series_3_1" => 0.020 / 1000.0,
-                "R_series_3_2" => 0.020 / 1000.0,
-                "R_series_3_3" => 0.500 / 1000.0,
-                "R_series_3_4" => 0.020 / 1000.0,
-                "R_series_4_1" => 0.020 / 1000.0,
-                "R_series_4_2" => 0.020 / 1000.0,
-                "R_series_4_3" => 0.020 / 1000.0,
-                "R_series_4_4" => 0.500 / 1000.0,
-                "X_series_1_1" => 0.200 / 1000.0,
-                "X_series_1_2" => 0.050 / 1000.0,
-                "X_series_1_3" => 0.050 / 1000.0,
-                "X_series_1_4" => 0.050 / 1000.0,
-                "X_series_2_1" => 0.050 / 1000.0,
-                "X_series_2_2" => 0.200 / 1000.0,
-                "X_series_2_3" => 0.050 / 1000.0,
-                "X_series_2_4" => 0.050 / 1000.0,
-                "X_series_3_1" => 0.050 / 1000.0,
-                "X_series_3_2" => 0.050 / 1000.0,
-                "X_series_3_3" => 0.200 / 1000.0,
-                "X_series_3_4" => 0.050 / 1000.0,
-                "X_series_4_1" => 0.050 / 1000.0,
-                "X_series_4_2" => 0.050 / 1000.0,
-                "X_series_4_3" => 0.050 / 1000.0,
-                "X_series_4_4" => 0.200 / 1000.0)),
-        "line" => Dict{String,Any}(
-            "l1" => Dict{String,Any}(
-                "bus_from"         => "src",
-                "bus_to"           => "lb",
-                "linecode"         => "4w",
-                "length"           => 500.0,
-                "terminal_map_from"=> ["1", "2", "3", "n"],
-                "terminal_map_to"  => ["1", "2", "3", "n"])),
-        "load" => Dict{String,Any}(
-            "ld1" => Dict{String,Any}(
-                "bus"           => "lb",
-                "terminal_map"  => ["1", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [15_000.0],
-                "q_nom"         => [5_000.0]),
-            "ld2" => Dict{String,Any}(
-                "bus"           => "lb",
-                "terminal_map"  => ["2", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [10_000.0],
-                "q_nom"         => [3_000.0]),
-            "ld3" => Dict{String,Any}(
-                "bus"           => "lb",
-                "terminal_map"  => ["3", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [20_000.0],
-                "q_nom"         => [7_000.0])))
-end
-
-function _net_1ph_xfmr()
-    # pf_1ph_xfmr.dss: hv ──[1-ph YY xfmr, 11 kV / 0.24 kV, 50 kVA]── lv
-    # %r=1.0 per winding, xhl=4.0%, %noloadloss=0.3, %imag=1.5
-    # load: 30 kW + 10 kVAr on lv
-    #
-    # Impedance conversion (single_phase subtype, WYE-WYE):
-    #   v_nom_from = 11 000 V, v_nom_to = 240 V, s_rating = 50 000 VA
-    #   z_base_from = 11000² / 50000 = 2420 Ω
-    #   z_base_to   =   240² / 50000 = 1.152 Ω
-    #   r_series_from = 0.01 × 2420 = 24.2 Ω
-    #   r_series_to   = 0.01 × 1.152 = 0.01152 Ω
-    #   x_series_from = 0.04 × 2420 = 96.8 Ω  (all xsc on winding 1)
-    #   x_series_to   = 0.0
-    #
-    # No-load branch. This hand-built fixture keeps the no-load admittance tiny
-    # (its purpose is to validate the leakage/voltage behavior; the no-load
-    # branch on the correct winding-2 base is validated end-to-end by the
-    # `from_dss`-based fidelity test, whose fixture carries the real core loss).
-    s   = 50_000.0
-    vf  = 11_000.0
-    vt  =    240.0
-    zbf = vf^2 / s
-    zbt = vt^2 / s
-    yb  = s / vf^2
-    nl  = 0.003
-    cm  = 0.015
-    G_nl = nl * yb
-    Y_nl = cm * yb
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
-
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "hv" => Dict{String,Any}(
-                "terminal_names"  => ["1", "n"],
-                "neutral_terminal"=> "n"),
-            "lv" => Dict{String,Any}(
-                "terminal_names"  => ["1", "n"],
-                "neutral_terminal"=> "n")),
-        "voltage_source" => Dict{String,Any}(
-            "source" => Dict{String,Any}(
-                "bus"          => "hv",
-                "terminal_map" => ["1"],
-                "v_magnitude"  => [11_000.0],
-                "v_angle"      => [0.0])),
-        "shunt" => Dict{String,Any}(
-            "grnd_hv" => Dict{String,Any}(
-                "bus"          => "hv",
-                "terminal_map" => ["n"],
-                "G_1_1"        => 1000.0,
-                "B_1_1"        => 0.0),
-            "grnd_lv" => Dict{String,Any}(
-                "bus"          => "lv",
-                "terminal_map" => ["n"],
-                "G_1_1"        => 1000.0,
-                "B_1_1"        => 0.0)),
-        "transformer" => Dict{String,Any}(
-            "single_phase" => Dict{String,Any}(
-                "t1" => Dict{String,Any}(
-                    "bus_from"         => "hv",
-                    "bus_to"           => "lv",
-                    "terminal_map_from"=> ["1", "n"],
-                    "terminal_map_to"  => ["1", "n"],
-                    "v_nom_from"       => vf,
-                    "v_nom_to"         => vt,
-                    "s_rating"         => s,
-                    "r_series_from"    => 0.01 * zbf,
-                    "r_series_to"      => 0.01 * zbt,
-                    "x_series_from"    => 0.04 * zbf,
-                    "x_series_to"      => 0.0,
-                    "g_no_load"        => G_nl,
-                    "b_no_load"        => B_nl))),
-        "load" => Dict{String,Any}(
-            "ld1" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["1", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [30_000.0],
-                "q_nom"         => [10_000.0])))
-end
-
-function _net_3wdg_nwinding()
-    # pf_3wdg_nwinding.dss: hv ──[3-winding YYY xfmr]── mv, lv
-    #   wdg1 hv 115 kV, wdg2 mv 24.9 kV, wdg3 lv 4.16 kV; 30 MVA; %r = 0.3/0.4/0.4
-    #   XHL=8 XHT=8 XLT=6 (% on winding-1 base)
-    #
-    # Impedance conversion (all on a per-phase basis; v_nom is phase-to-neutral):
-    #   z_base_k     = (kv_k·1000)² / s_rating          [per-phase Ω]
-    #   r_winding[k] = %r_k/100 · z_base_k              [own base]
-    #   x_sc["i_j"]  = X_ij%/100 · z_base_1             [referred to winding 1]
-    s = 30.0e6
-    zb(kv) = (kv * 1e3)^2 / s
-    vpn(kv) = kv * 1e3 / sqrt(3)
-    mkw(bus, kv, pr) = Dict{String,Any}(
-        "bus"          => bus,
-        "terminal_map" => ["a", "b", "c", "n"],
-        "v_nom"        => vpn(kv),
-        "configuration"   => "WYE",
-        "r_winding"    => pr / 100 * zb(kv))
-    grounded(_) = Dict{String,Any}(
-        "terminal_names" => ["a", "b", "c", "n"],
-        "neutral_terminal" => "n",
-        "perfectly_grounded_terminals" => ["n"])
-    wyeload(bus, p, q) = Dict{String,Any}(
-        "bus" => bus, "terminal_map" => ["a", "b", "c", "n"],
-        "configuration" => "WYE", "model" => "constant_power",
-        "p_nom" => [p, p, p], "q_nom" => [q, q, q])
-    Dict{String,Any}(
-        "name" => "pf_3wdg_nwinding",
-        "bus"  => Dict{String,Any}(
-            "hv" => grounded("hv"), "mv" => grounded("mv"), "lv" => grounded("lv")),
-        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}(
-            "bus" => "hv", "terminal_map" => ["a", "b", "c", "n"],
-            "v_magnitude" => [vpn(115), vpn(115), vpn(115), 0.0],
-            "v_angle"     => [0.0, -2.0943951023931953, 2.0943951023931953, 0.0])),
-        "load" => Dict{String,Any}(
-            "ldmv" => wyeload("mv", 1.0e6, 2.0e5),
-            "ldlv" => wyeload("lv", 5.0e5, 1.0e5)),
-        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}(
-            "t1" => Dict{String,Any}(
-                "windings" => [mkw("hv", 115.0, 0.3),
-                               mkw("mv", 24.9, 0.4),
-                               mkw("lv", 4.16, 0.4)],
-                "x_sc" => Dict{String,Any}(
-                    "1_2" => 8 / 100 * zb(115.0),
-                    "1_3" => 8 / 100 * zb(115.0),
-                    "2_3" => 6 / 100 * zb(115.0)),
-                "s_rating" => s))))
-end
-
-function _net_3wdg_nwinding_unbalanced()
-    # pf_3wdg_nwinding_unbalanced.dss: same 3-winding unit, single-phase loads on
-    # different phases (a,b on MV; c on LV) to exercise per-phase star independence.
-    net = _net_3wdg_nwinding()
-    net["name"] = "pf_3wdg_nwinding_unb"
-    net["load"] = Dict{String,Any}(
-        "m1" => Dict{String,Any}("bus"=>"mv","terminal_map"=>["a","n"],
-            "configuration"=>"WYE","model"=>"constant_power","p_nom"=>[2.0e6],"q_nom"=>[4.0e5]),
-        "m2" => Dict{String,Any}("bus"=>"mv","terminal_map"=>["b","n"],
-            "configuration"=>"WYE","model"=>"constant_power","p_nom"=>[5.0e5],"q_nom"=>[5.0e4]),
-        "l3" => Dict{String,Any}("bus"=>"lv","terminal_map"=>["c","n"],
-            "configuration"=>"WYE","model"=>"constant_power","p_nom"=>[1.2e6],"q_nom"=>[3.0e5]))
-    net
-end
-
-function _net_4wdg_nwinding()
-    # pf_4wdg_nwinding.dss: 4-winding HV/MV/LV/TV (115/24.9/4.16/2.4 kV).
-    # Xscarray=[8 8 8 6 6 4] → x_sc pairs (1_2,1_3,1_4,2_3,2_4,3_4). The ZB model
-    # reproduces all six pairwise reactances exactly (no star approximation).
-    s = 30.0e6
-    zb(kv) = (kv * 1e3)^2 / s
-    vpn(kv) = kv * 1e3 / sqrt(3)
-    mkw(bus, kv, pr) = Dict{String,Any}(
-        "bus" => bus, "terminal_map" => ["a","b","c","n"],
-        "v_nom" => vpn(kv), "configuration" => "WYE", "r_winding" => pr / 100 * zb(kv))
-    grounded(_) = Dict{String,Any}(
-        "terminal_names" => ["a","b","c","n"], "neutral_terminal" => "n",
-        "perfectly_grounded_terminals" => ["n"])
-    wyeload(bus, p, q) = Dict{String,Any}(
-        "bus" => bus, "terminal_map" => ["a","b","c","n"],
-        "configuration" => "WYE", "model" => "constant_power",
-        "p_nom" => [p/3, p/3, p/3], "q_nom" => [q/3, q/3, q/3])
-    Dict{String,Any}(
-        "name" => "pf_4wdg_nwinding",
-        "bus" => Dict{String,Any}(
-            "hv"=>grounded("hv"), "mv"=>grounded("mv"),
-            "lv"=>grounded("lv"), "tv"=>grounded("tv")),
-        "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}(
-            "bus" => "hv", "terminal_map" => ["a","b","c","n"],
-            "v_magnitude" => [vpn(115), vpn(115), vpn(115), 0.0],
-            "v_angle" => [0.0, -2.0943951023931953, 2.0943951023931953, 0.0])),
-        "load" => Dict{String,Any}(
-            "lm" => wyeload("mv", 2.0e6, 4.0e5),
-            "ll" => wyeload("lv", 1.0e6, 2.0e5),
-            "lt" => wyeload("tv", 8.0e5, 1.5e5)),
-        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}(
-            "t1" => Dict{String,Any}(
-                "windings" => [mkw("hv",115.0,0.3), mkw("mv",24.9,0.4),
-                               mkw("lv",4.16,0.4), mkw("tv",2.4,0.4)],
-                "x_sc" => Dict{String,Any}(
-                    "1_2" => 8/100*zb(115.0), "1_3" => 8/100*zb(115.0),
-                    "1_4" => 8/100*zb(115.0), "2_3" => 6/100*zb(115.0),
-                    "2_4" => 6/100*zb(115.0), "3_4" => 4/100*zb(115.0)),
-                "s_rating" => s))))
-end
-
-# ── n-winding transformers WITH delta windings ──────────────────────────────────
-# Shared builders for the delta-winding matrix. Every winding's r_winding and the
-# x_sc entries are on the per-winding COIL base z_coil = n_ph·v_nom²/S — which is
-# V_LL²/S for a WYE winding but n_ph·V_LL²/S for a DELTA winding (the √3/coil-base
-# factor lives in v_nom). OpenDSS's standard delta is delta_roll = -1 (the 30°
-# vector-group rotation). See src/io/nwinding.jl for the convention.
-const _NWD_S   = 30.0e6
-const _NWD_NPH = 3
-
-_nwd_zcoil(kv, conn) = conn == "DELTA" ? _NWD_NPH * (kv*1e3)^2 / _NWD_S :
-                                                    (kv*1e3)^2 / _NWD_S
-
-function _nwd_winding(bus, kv, conn, pr; roll=-1)
-    if conn == "DELTA"
-        Dict{String,Any}("bus"=>bus, "terminal_map"=>["a","b","c"],
-            "v_nom"=>kv*1e3, "configuration"=>"DELTA", "delta_roll"=>roll,
-            "r_winding"=>pr/100 * _nwd_zcoil(kv, "DELTA"))
-    else
-        Dict{String,Any}("bus"=>bus, "terminal_map"=>["a","b","c","n"],
-            "v_nom"=>kv*1e3/sqrt(3), "configuration"=>"WYE",
-            "r_winding"=>pr/100 * _nwd_zcoil(kv, "WYE"))
-    end
-end
-
-# x_sc (Ω) from %-values, referred to winding-1's coil base.
-_nwd_xsc(kv1, conn1, xsc_pct) =
-    Dict{String,Any}(k => v/100 * _nwd_zcoil(kv1, conn1) for (k, v) in xsc_pct)
-
-_nwd_grounded() = Dict{String,Any}("terminal_names"=>["a","b","c","n"],
-    "neutral_terminal"=>"n", "perfectly_grounded_terminals"=>["n"])
-# Bus whose neutral is NOT solidly grounded (grounded through a shunt, or floats).
-_nwd_softbus() = Dict{String,Any}("terminal_names"=>["a","b","c","n"],
-    "neutral_terminal"=>"n")
-function _nwd_src(kv)
-    vpn = kv*1e3/sqrt(3)
-    Dict{String,Any}("bus"=>"hv", "terminal_map"=>["a","b","c","n"],
-        "v_magnitude"=>[vpn, vpn, vpn, 0.0],
-        "v_angle"=>[0.0, -2.0943951023931953, 2.0943951023931953, 0.0])
-end
-_nwd_wyeload(bus, p, q) = Dict{String,Any}("bus"=>bus, "terminal_map"=>["a","b","c","n"],
-    "configuration"=>"WYE", "model"=>"constant_power", "p_nom"=>[p,p,p], "q_nom"=>[q,q,q])
-_nwd_1phload(bus, ph, p, q) = Dict{String,Any}("bus"=>bus, "terminal_map"=>[ph,"n"],
-    "configuration"=>"WYE", "model"=>"constant_power", "p_nom"=>[p], "q_nom"=>[q])
-
-# Node-voltage dict from a solve_pf result, keyed "bus.<1|2|3|4>" like _ods_volts.
-function _nwd_bm_volts(res)
-    phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
-    Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
-         for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-end
-
-function _net_3wdg_dyn(; roll=-1)
-    # pf_3wdg_dyn.dss: delta HV primary (source-grounded), grounded-wye MV/LV.
-    Dict{String,Any}(
-        "name" => "pf_3wdg_dyn",
-        "bus"  => Dict{String,Any}(
-            "hv"=>_nwd_grounded(), "mv"=>_nwd_grounded(), "lv"=>_nwd_grounded()),
-        "voltage_source" => Dict{String,Any}("s" => _nwd_src(115.0)),
-        "load" => Dict{String,Any}(
-            "ldmv" => _nwd_wyeload("mv", 1.0e6, 2.0e5),
-            "ldlv" => _nwd_wyeload("lv", 5.0e5, 1.0e5)),
-        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}(
-            "t1" => Dict{String,Any}(
-                "windings" => [_nwd_winding("hv", 115.0, "DELTA", 0.3; roll=roll),
-                               _nwd_winding("mv", 24.9,  "WYE",   0.4),
-                               _nwd_winding("lv", 4.16,  "WYE",   0.4)],
-                "x_sc" => _nwd_xsc(115.0, "DELTA",
-                    Dict("1_2"=>8.0, "1_3"=>8.0, "2_3"=>6.0)),
-                "s_rating" => _NWD_S))))
-end
-
-function _net_3wdg_dyn_unbalanced()
-    # pf_3wdg_dyn_unbalanced.dss: same Dyn unit, single-phase loads on a/b (MV), c (LV).
-    net = _net_3wdg_dyn(); net["name"] = "pf_3wdg_dyn_unb"
-    net["load"] = Dict{String,Any}(
-        "m1" => _nwd_1phload("mv", "a", 2.0e6, 4.0e5),
-        "m2" => _nwd_1phload("mv", "b", 5.0e5, 5.0e4),
-        "l3" => _nwd_1phload("lv", "c", 1.2e6, 3.0e5))
-    net
-end
-
-function _net_4wdg_dyyn()
-    # pf_4wdg_dyyn.dss: delta HV primary + three grounded-wye secondaries (n=4).
-    Dict{String,Any}(
-        "name" => "pf_4wdg_dyyn",
-        "bus"  => Dict{String,Any}(
-            "hv"=>_nwd_grounded(), "mv"=>_nwd_grounded(),
-            "lv"=>_nwd_grounded(), "tv"=>_nwd_grounded()),
-        "voltage_source" => Dict{String,Any}("s" => _nwd_src(115.0)),
-        "load" => Dict{String,Any}(
-            "lm" => _nwd_wyeload("mv", 2.0e6/3, 4.0e5/3),
-            "ll" => _nwd_wyeload("lv", 1.0e6/3, 2.0e5/3),
-            "lt" => _nwd_wyeload("tv", 8.0e5/3, 1.5e5/3)),
-        "transformer" => Dict{String,Any}("n_winding" => Dict{String,Any}(
-            "t1" => Dict{String,Any}(
-                "windings" => [_nwd_winding("hv", 115.0, "DELTA", 0.3),
-                               _nwd_winding("mv", 24.9,  "WYE",   0.4),
-                               _nwd_winding("lv", 4.16,  "WYE",   0.4),
-                               _nwd_winding("tv", 2.4,   "WYE",   0.4)],
-                "x_sc" => _nwd_xsc(115.0, "DELTA",
-                    Dict("1_2"=>8.0, "1_3"=>8.0, "1_4"=>8.0,
-                         "2_3"=>6.0, "2_4"=>6.0, "3_4"=>4.0)),
-                "s_rating" => _NWD_S))))
-end
-
-function _net_3wdg_dyn_zgnd()
-    # pf_3wdg_dyn_zgnd.dss: Dyn with the MV neutral grounded through 0.5 Ω (shunt
-    # G = 2 S on mv.n), unbalanced MV load → neutral current lifts mv.4 off earth.
-    net = _net_3wdg_dyn(); net["name"] = "pf_3wdg_dyn_zgnd"
-    net["bus"]["mv"] = _nwd_softbus()
-    net["shunt"] = Dict{String,Any}("mvgrnd" => Dict{String,Any}(
-        "bus"=>"mv", "terminal_map"=>["n"], "G_1_1"=>2.0, "B_1_1"=>0.0))
-    net["load"] = Dict{String,Any}(
-        "m1"   => _nwd_1phload("mv", "a", 2.5e6, 5.0e5),
-        "m2"   => _nwd_1phload("mv", "b", 8.0e5, 1.5e5),
-        "ldlv" => _nwd_wyeload("lv", 3.0e5, 6.0e4))
-    net
-end
-
-function _net_yd_xfmr()
-    # pf_yd_xfmr.dss: hv ──[Yd xfmr, 11 kV wye / 0.415 kV delta, 500 kVA]── lv
-    # %r=1.0 per winding, xhl=4.0%, %noloadloss=0.3, %imag=1.5
-    # HV neutral earthed via R=0.001 Ω reactor → shunt G=1000 S at hv.n
-    # LV delta: near-solid ground (R=0.001 Ω, G≈1000 S) at lv.1 to anchor
-    #   common mode deterministically — mirrors ODS Reactor.grnd_lv.
-    # loads: unbalanced (3:1:2) delta loads to expose per-phase errors
-    #
-    # Impedance conversion (wye_delta subtype):
-    #   v_nom_from = 11 000 V (wye, line voltage)
-    #   v_nom_to   =    415 V (delta, line voltage)
-    #   s_rating   = 500 000 VA
-    #   zbf = 11000² / 500000 = 242 Ω
-    #   zbt =   415² / 500000 = 0.34445 Ω
-    #
-    #   _add_yd_transformer! variables: Iw = wye line current, Id = delta arm current.
-    #   Current constraint: n_eff·Id = Iw_k - Iw_{k-1}, so at rated load |Id|=|Iw|/√3.
-    #   Power loss matching to OpenDSS (%r per winding on winding kVA base):
-    #     Rw × |Iw|² = %r × (S/3)  →  Rw = %r × zbf       (no √3)
-    #     Rd × |Id|² = %r × (S/3)  →  Rd = %r × zbt × 3   (|Id|=rated_LV_arm_current)
-    #   Wait — for the delta winding (to-side here), |Id| at rated = (S/3)/vt (arm current).
-    #   So Rd × ((S/3)/vt)² = %r × S/3  →  Rd = %r × vt²/S = %r × zbt.
-    #   Result: r_series = %r × z_base, no √3 on either side.
-    #   xhl split 50/50 between windings (a valid T-model choice summing to xhl):
-    #   r_series_from = 0.01 × 242 = 2.42 Ω    (wye winding)
-    #   r_series_to   = 0.01 × 0.34445 = 3.4445e-3 Ω  (delta winding)
-    #   x_series_from = 0.04/2 × 242 = 4.84 Ω  (half xhl on wye side)
-    #   x_series_to   = 0.04/2 × 0.34445 = 6.889e-3 Ω  (half xhl on delta side)
-    s   = 500_000.0
-    vf  = 11_000.0
-    vt  =    415.0
-    zbf = vf^2 / s
-    zbt = vt^2 / s
-    nl  = 0.003
-    cm  = 0.015
-    # No-load branch kept tiny here (this hand-built fixture validates the
-    # leakage/voltage behavior and the near-solid delta-common-mode anchor; the
-    # no-load branch on the correct winding-2 base is validated end-to-end by the
-    # `from_dss` fidelity test). Referred to V_LN = vf/√3 as a small placeholder.
-    yb_nl = s / (vf / sqrt(3))^2   # = 3·s/vf²
-    G_nl = nl * yb_nl
-    Y_nl = cm * yb_nl
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
-
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "hv" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n"),
-            "lv" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3"])),
-        "voltage_source" => Dict{String,Any}(
-            "source" => Dict{String,Any}(
-                "bus"          => "hv",
-                "terminal_map" => ["1", "2", "3"],
-                "v_magnitude"  => [vf/sqrt(3), vf/sqrt(3), vf/sqrt(3)],
-                "v_angle"      => [0.0, -2π/3, 2π/3])),
-        "shunt" => Dict{String,Any}(
-            "grnd_hv" => Dict{String,Any}(
-                "bus"          => "hv",
-                "terminal_map" => ["n"],
-                "G_1_1"        => 1000.0,
-                "B_1_1"        => 0.0),
-            "grnd_lv" => Dict{String,Any}(
-                "bus"          => "lv",
-                "terminal_map" => ["1"],
-                "G_1_1"        => 1000.0,
-                "B_1_1"        => 0.0)),
-        "transformer" => Dict{String,Any}(
-            "wye_delta" => Dict{String,Any}(
-                "t1" => Dict{String,Any}(
-                    "bus_from"         => "hv",
-                    "bus_to"           => "lv",
-                    "terminal_map_from"=> ["1", "2", "3", "n"],
-                    "terminal_map_to"  => ["1", "2", "3"],
-                    "v_nom_from"       => vf,
-                    "v_nom_to"         => vt,
-                    "s_rating"         => s,
-                    "r_series_from"    => 0.01 * zbf,
-                    "r_series_to"      => 0.01 * zbt,
-                    "x_series_from"    => 0.04 / 2 * zbf,
-                    "x_series_to"      => 0.04 / 2 * zbt,
-                    "g_no_load"        => G_nl,
-                    "b_no_load"        => B_nl))),
-        "load" => Dict{String,Any}(
-            "ld1" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["1", "2"],
-                "configuration" => "DELTA",
-                "p_nom"         => [180_000.0],
-                "q_nom"         => [60_000.0]),
-            "ld2" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["2", "3"],
-                "configuration" => "DELTA",
-                "p_nom"         => [60_000.0],
-                "q_nom"         => [20_000.0]),
-            "ld3" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["3", "1"],
-                "configuration" => "DELTA",
-                "p_nom"         => [120_000.0],
-                "q_nom"         => [40_000.0])))
-end
-
-function _net_dy_xfmr()
-    # pf_dy_xfmr.dss: hv ──[Dy xfmr, 11 kV delta / 0.415 kV wye, 500 kVA]── lv
-    # %r=1.0 per winding, xhl=4.0%, %noloadloss=0.3, %imag=1.5
-    # LV neutral earthed via R=0.3 Ω reactor → shunt G=1/0.3 S
-    # loads: unbalanced wye-to-neutral 120 kW + 40 kVAr each phase (3:3:3 here, balanced)
-    #
-    # Impedance conversion (delta_wye subtype):
-    #   v_nom_from = 11 000 V (delta, line voltage)
-    #   v_nom_to   =    415 V (wye, line voltage)
-    #   s_rating   = 500 000 VA
-    #   zbf = 11000² / 500000 = 242 Ω
-    #   zbt =   415² / 500000 = 0.34445 Ω
-    #
-    #   _add_yd_transformer! variables: Id = delta arm current (from-side), Iw = wye line current.
-    #   Current constraint: n_eff·Id = Iw_k - Iw_{k+1}, so |Id| = |Iw|/√3 balanced.
-    #   Power loss matching to OpenDSS (%r per winding on winding kVA base):
-    #     Rd × |Id|² = %r × (S/3)  →  Rd = %r × zbf       (no √3: |Id|_rated = (S/3)/(vf/√3·√3))
-    #     Rw × |Iw|² = %r × (S/3)  →  Rw = %r × zbt       (no √3)
-    #   Result: r_series = %r × z_base, no √3 on either side.
-    #   xhl split 50/50 between windings:
-    #   r_series_from = 0.01 × 242 = 2.42 Ω         (delta winding, from-side)
-    #   r_series_to   = 0.01 × 0.34445 = 3.4445e-3 Ω (wye winding, to-side)
-    #   x_series_from = 0.04/2 × 242 = 4.84 Ω       (half xhl on delta side)
-    #   x_series_to   = 0.04/2 × 0.34445 = 6.889e-3 Ω (half xhl on wye side)
-    s   = 500_000.0
-    vf  = 11_000.0
-    vt  =    415.0
-    zbf = vf^2 / s
-    zbt = vt^2 / s
-    nl  = 0.003
-    cm  = 0.015
-    # No-load branch kept tiny here (this hand-built fixture validates the
-    # leakage/voltage behavior; the no-load branch on the correct winding-2 base
-    # is validated end-to-end by the `from_dss` fidelity test). Small placeholder.
-    yb_nl = s / (vf / sqrt(3))^2   # = 3·s/vf²
-    G_nl = nl * yb_nl
-    Y_nl = cm * yb_nl
-    B_nl = sqrt(max(Y_nl^2 - G_nl^2, 0.0))
-
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "hv" => Dict{String,Any}(
-                "terminal_names" => ["1", "2", "3"]),
-            "lv" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n")),
-        "voltage_source" => Dict{String,Any}(
-            "source" => Dict{String,Any}(
-                "bus"          => "hv",
-                "terminal_map" => ["1", "2", "3"],
-                "v_magnitude"  => [vf/sqrt(3), vf/sqrt(3), vf/sqrt(3)],
-                "v_angle"      => [0.0, -2π/3, 2π/3])),
-        "shunt" => Dict{String,Any}(
-            "grnd_lv" => Dict{String,Any}(
-                "bus"          => "lv",
-                "terminal_map" => ["n"],
-                "G_1_1"        => 1.0 / 0.3,
-                "B_1_1"        => 0.0)),
-        "transformer" => Dict{String,Any}(
-            "delta_wye" => Dict{String,Any}(
-                "t1" => Dict{String,Any}(
-                    "bus_from"         => "hv",
-                    "bus_to"           => "lv",
-                    "terminal_map_from"=> ["1", "2", "3"],
-                    "terminal_map_to"  => ["1", "2", "3", "n"],
-                    "v_nom_from"       => vf,
-                    "v_nom_to"         => vt,
-                    "s_rating"         => s,
-                    "r_series_from"    => 0.01 * zbf,
-                    "r_series_to"      => 0.01 * zbt,
-                    "x_series_from"    => 0.04 / 2 * zbf,
-                    "x_series_to"      => 0.04 / 2 * zbt,
-                    "g_no_load"        => G_nl,
-                    "b_no_load"        => B_nl))),
-        "load" => Dict{String,Any}(
-            "ld1" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["1", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [120_000.0],
-                "q_nom"         => [40_000.0]),
-            "ld2" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["2", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [120_000.0],
-                "q_nom"         => [40_000.0]),
-            "ld3" => Dict{String,Any}(
-                "bus"           => "lv",
-                "terminal_map"  => ["3", "n"],
-                "configuration" => "WYE",
-                "p_nom"         => [120_000.0],
-                "q_nom"         => [40_000.0])))
-end
-
-function _net_autotransformer()
-    # pf_autotransformer.dss: src ──[1-ph regulator, 2.4 kV, 500 kVA, tap 1.05]── reg
-    # ANSI Type B at tap a=1.05 → n_eff = 1/a; lossless boost V_reg = a·V_src.
-    # %r=0.5 per winding, xhl=1.0 (both kv equal → same z_base both sides).
-    #   z_base = 2400² / 500000 = 11.52 Ω
-    #   r_series_from = r_series_to = 0.005 × 11.52   (winding %r on own base)
-    #   x_series_from = 0.01 × 11.52  (all xhl on winding 1, Γ-model)
-    s   = 500_000.0
-    v   = 2400.0
-    zb  = v^2 / s
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "src" => Dict{String,Any}(
-                "terminal_names"  => ["1", "n"],
-                "neutral_terminal"=> "n"),
-            "reg" => Dict{String,Any}(
-                "terminal_names"  => ["1", "n"],
-                "neutral_terminal"=> "n")),
-        "voltage_source" => Dict{String,Any}(
-            "vs" => Dict{String,Any}(
-                "bus"          => "src",
-                "terminal_map" => ["1"],
-                "v_magnitude"  => [2400.0],
-                "v_angle"      => [0.0])),
-        "shunt" => Dict{String,Any}(
-            "g_src" => Dict{String,Any}(
-                "bus" => "src", "terminal_map" => ["n"],
-                "G_1_1" => 1000.0, "B_1_1" => 0.0),
-            "g_reg" => Dict{String,Any}(
-                "bus" => "reg", "terminal_map" => ["n"],
-                "G_1_1" => 1000.0, "B_1_1" => 0.0)),
-        "transformer" => Dict{String,Any}(
-            "single_phase_autotransformer" => Dict{String,Any}(
-                "reg" => Dict{String,Any}(
-                    "bus_from"         => "src",
-                    "bus_to"           => "reg",
-                    "terminal_map_from"=> ["1", "n"],
-                    "terminal_map_to"  => ["1", "n"],
-                    "tap_ratio"        => 1.05,
-                    "regulator_type"   => "B",
-                    "s_rating"         => s,
-                    "r_series_from"    => 0.005 * zb,
-                    "r_series_to"      => 0.005 * zb,
-                    "x_series_from"    => 0.01  * zb))),
-        "load" => Dict{String,Any}(
-            "ld" => Dict{String,Any}(
-                "bus"           => "reg",
-                "terminal_map"  => ["1", "n"],
-                "configuration" => "SINGLE_PHASE",
-                "p_nom"         => [400_000.0],
-                "q_nom"         => [100_000.0])))
-end
-
-function _net_open_delta_reg()
-    # pf_open_delta_reg.dss: src ──[open-delta regulator, ABBC]── reg
-    # Two single-phase line-to-line regulators (reg1 across A-B tap 1.05,
-    # reg2 across B-C tap 1.025), 500 kVA each, 4.157 kV L-L, %r=0.5, xhl=1.0.
-    # The monolithic BMOPF open_delta_regulator reproduces this with two cores.
-    #   v_LL = 2400·√3 = 4156.9 V; z_base = v_LL² / S referred to the L-L coil.
-    s    = 500_000.0
-    vll  = 2400.0 * sqrt(3)
-    zb   = vll^2 / s
-    Dict{String,Any}(
-        "bus" => Dict{String,Any}(
-            "src" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n"),
-            "reg" => Dict{String,Any}(
-                "terminal_names"  => ["1", "2", "3", "n"],
-                "neutral_terminal"=> "n")),
-        "voltage_source" => Dict{String,Any}(
-            "vs" => Dict{String,Any}(
-                "bus"          => "src",
-                "terminal_map" => ["1", "2", "3"],
-                "v_magnitude"  => [2400.0, 2400.0, 2400.0],
-                "v_angle"      => [0.0, -2π/3, 2π/3])),
-        "shunt" => Dict{String,Any}(
-            "g_src" => Dict{String,Any}(
-                "bus" => "src", "terminal_map" => ["n"],
-                "G_1_1" => 1000.0, "B_1_1" => 0.0),
-            "g_reg" => Dict{String,Any}(
-                "bus" => "reg", "terminal_map" => ["n"],
-                "G_1_1" => 1000.0, "B_1_1" => 0.0)),
-        "transformer" => Dict{String,Any}(
-            "open_delta_regulator" => Dict{String,Any}(
-                "od" => Dict{String,Any}(
-                    "bus_from"         => "src",
-                    "bus_to"           => "reg",
-                    "terminal_map_from"=> ["1", "2", "3", "n"],
-                    "terminal_map_to"  => ["1", "2", "3", "n"],
-                    "connection"       => "ABBC",
-                    "tap_ratio"        => [1.05, 1.025],
-                    "regulator_type"   => "B",
-                    "s_rating"         => s,
-                    "r_series_from"    => 0.005 * zb,
-                    "r_series_to"      => 0.005 * zb,
-                    "x_series_from"    => 0.01  * zb))),
-        "load" => Dict{String,Any}(
-            "lda" => Dict{String,Any}(
-                "bus" => "reg", "terminal_map" => ["1", "n"],
-                "configuration" => "SINGLE_PHASE", "p_nom" => [20_000.0], "q_nom" => [0.0]),
-            "ldb" => Dict{String,Any}(
-                "bus" => "reg", "terminal_map" => ["2", "n"],
-                "configuration" => "SINGLE_PHASE", "p_nom" => [20_000.0], "q_nom" => [0.0]),
-            "ldc" => Dict{String,Any}(
-                "bus" => "reg", "terminal_map" => ["3", "n"],
-                "configuration" => "SINGLE_PHASE", "p_nom" => [20_000.0], "q_nom" => [0.0])))
-end
-
-function _net_delta_load()
-    # pf_delta_load.dss: src ──[4-wire line, 0.5 km]── lb
-    # Same source, grounding, and 4-wire linecode as _net_3ph_line, but the load
-    # is a single UNBALANCED three-phase delta bank (line-to-line, no neutral):
-    #   arm 1 (1-2) = 15 kW + 5 kVAr   ↔ ODS Load.d12
-    #   arm 2 (2-3) = 10 kW + 3 kVAr   ↔ ODS Load.d23
-    #   arm 3 (3-1) = 20 kW + 7 kVAr   ↔ ODS Load.d31
-    # The BMOPF DELTA arm convention is tm[k] → tm[(k mod n)+1], i.e. 1-2, 2-3,
-    # 3-1, matching the OpenDSS bus-pair ordering above.
-    net = _net_3ph_line()
-    net["load"] = Dict{String,Any}(
-        "dl" => Dict{String,Any}(
-            "bus"           => "lb",
-            "terminal_map"  => ["1", "2", "3"],
-            "configuration" => "DELTA",
-            "p_nom"         => [15_000.0, 10_000.0, 20_000.0],
-            "q_nom"         => [ 5_000.0,  3_000.0,  7_000.0]))
-    return net
-end
-
-# ── Four-wire grounding study: single-phase load, three load-bus neutral cases ──
-# These exercise the ground-injection current variable at perfectly grounded and
-# source-pinned neutral terminals. A single-phase phase-to-neutral load forces the
-# full return current through the neutral, so the load-bus neutral condition (free
-# / impedance / perfect) directly shapes the neutral-point voltage rise.
-
-function _net_1ph_freeneutral()
-    # pf_1ph_freeneutral.dss: 15 kW + 5 kVAr single-phase load lb.1 → lb.4, with
-    # the load-bus neutral FREE (grounded only via the line neutral back to src).
-    net = _net_3ph_line()
-    net["load"] = Dict{String,Any}(
-        "ld1" => Dict{String,Any}(
-            "bus"           => "lb",
-            "terminal_map"  => ["1", "n"],
-            "configuration" => "WYE",
-            "p_nom"         => [15_000.0],
-            "q_nom"         => [ 5_000.0]))
-    return net
-end
-
-function _net_1ph_perfectneutral()
-    # pf_1ph_perfectneutral.dss: same load, but lb.4 is perfectly grounded
-    # (perfectly_grounded_terminals=["n"], exact vr=vi=0). ODS hard-ties lb.4→lb.0.
-    net = _net_1ph_freeneutral()
-    net["bus"]["lb"]["perfectly_grounded_terminals"] = ["n"]
-    return net
-end
-
-function _net_1ph_impedanceneutral()
-    # pf_1ph_impedanceneutral.dss: same load, lb.4 grounded through Z = 0.2 Ω,
-    # modeled as a shunt G = 1/0.2 = 5 S on the lb neutral terminal. ODS uses a
-    # 0.2 Ω grounding reactor lb.4 → lb.0.
-    net = _net_1ph_freeneutral()
-    net["shunt"]["lbgrnd"] = Dict{String,Any}(
-        "bus" => "lb", "terminal_map" => ["n"], "G_1_1" => 5.0, "B_1_1" => 0.0)
-    return net
-end
-
-function _net_zip_1ph()
-    # pf_zip_1ph.dss: single-phase ZIP load, distinct P and Q coefficients.
-    net = _net_1ph_line()
-    net["load"] = Dict{String,Any}(
-        "ld1" => Dict{String,Any}(
-            "bus"           => "lb",
-            "terminal_map"  => ["1"],
-            "configuration" => "SINGLE_PHASE",
-            "p_nom"         => [15_000.0],
-            "q_nom"         => [ 5_000.0],
-            "model"         => "zip",
-            "v_nom"         => [240.0],
-            "alpha_z" => [0.5], "alpha_i" => [0.2], "alpha_p" => [0.3],
-            "beta_z"  => [0.4], "beta_i"  => [0.3], "beta_p"  => [0.3]))
-    return net
-end
-
-function _net_exp_1ph()
-    # pf_exp_1ph.dss: single-phase exponential load, gamma_p=1.4, gamma_q=2.0.
-    net = _net_1ph_line()
-    net["load"] = Dict{String,Any}(
-        "ld1" => Dict{String,Any}(
-            "bus"           => "lb",
-            "terminal_map"  => ["1"],
-            "configuration" => "SINGLE_PHASE",
-            "p_nom"         => [15_000.0],
-            "q_nom"         => [ 5_000.0],
-            "model"         => "exponential",
-            "v_nom"         => [240.0],
-            "gamma_p"       => [1.4],
-            "gamma_q"       => [2.0]))
-    return net
-end
-
-function _net_zip_3ph()
-    # pf_zip_3ph.dss: unbalanced wye ZIP loads on the 4-wire branch.
-    net = _net_3ph_line()
-    zf() = Dict{String,Any}(
-        "model" => "zip", "v_nom" => [240.0],
-        "alpha_z" => [0.45], "alpha_i" => [0.25], "alpha_p" => [0.30],
-        "beta_z"  => [0.40], "beta_i"  => [0.30], "beta_p"  => [0.30])
-    net["load"] = Dict{String,Any}(
-        "ld1" => merge(Dict{String,Any}("bus"=>"lb","terminal_map"=>["1","n"],
-            "configuration"=>"WYE","p_nom"=>[15_000.0],"q_nom"=>[5_000.0]), zf()),
-        "ld2" => merge(Dict{String,Any}("bus"=>"lb","terminal_map"=>["2","n"],
-            "configuration"=>"WYE","p_nom"=>[10_000.0],"q_nom"=>[3_000.0]), zf()),
-        "ld3" => merge(Dict{String,Any}("bus"=>"lb","terminal_map"=>["3","n"],
-            "configuration"=>"WYE","p_nom"=>[20_000.0],"q_nom"=>[7_000.0]), zf()))
-    return net
-end
-
-function _net_zip_delta()
-    # pf_zip_delta.dss: unbalanced delta ZIP bank (line-to-line, Vnom=415).
-    net = _net_3ph_line()
-    net["load"] = Dict{String,Any}(
-        "dl" => Dict{String,Any}(
-            "bus"           => "lb",
-            "terminal_map"  => ["1", "2", "3"],
-            "configuration" => "DELTA",
-            "p_nom"         => [15_000.0, 10_000.0, 20_000.0],
-            "q_nom"         => [ 5_000.0,  3_000.0,  7_000.0],
-            "model"         => "zip",
-            "v_nom"         => [415.0, 415.0, 415.0],
-            "alpha_z" => [0.45, 0.45, 0.45], "alpha_i" => [0.25, 0.25, 0.25],
-            "alpha_p" => [0.30, 0.30, 0.30], "beta_z"  => [0.40, 0.40, 0.40],
-            "beta_i"  => [0.30, 0.30, 0.30], "beta_p"  => [0.30, 0.30, 0.30]))
-    return net
-end
-
-function _net_pv_4leg(p_ph::Float64, q_ph, pf)
-    # pf_pv_4leg.dss: 3φ wye PVSystem on the 4-wire branch, pinned to (p_ph,q_ph)
-    # per phase, or P-pinned with a power_factor profile when `pf` is given.
-    net = _net_3ph_line()
-    delete!(net, "load")
-    inv = Dict{String,Any}(
-        "bus" => "lb", "terminal_map" => ["1", "2", "3", "n"],
-        "topology" => "FOUR_LEG", "prime_mover" => "PV",
-        "s_max" => fill(1.0e6, 3),
-        "p_min" => fill(p_ph, 3), "p_max" => fill(p_ph, 3))
-    if pf === nothing
-        inv["q_min"] = fill(q_ph, 3); inv["q_max"] = fill(q_ph, 3)
-    else
-        inv["control_profile"] = "cpf"
-        net["control_profile"] = Dict{String,Any}(
-            "cpf" => Dict{String,Any}("power_factor" => Dict{String,Any}("pf" => pf)))
-    end
-    net["ibr"] = Dict{String,Any}("pv" => inv)
-    return net
-end
-
-function _net_pv_1ph(p::Float64, q, pf)
-    # pf_pv_1ph.dss: single-phase earth-return PVSystem. The SINGLE_PHASE IBR
-    # references a grounded neutral terminal at lb (= V=0 ground reference).
-    net = _net_1ph_line()
-    delete!(net, "load")
-    net["bus"]["lb"]["terminal_names"] = ["1", "n"]
-    net["bus"]["lb"]["perfectly_grounded_terminals"] = ["n"]
-    inv = Dict{String,Any}(
-        "bus" => "lb", "terminal_map" => ["1", "n"],
-        "topology" => "SINGLE_PHASE", "prime_mover" => "PV",
-        "s_max" => [1.0e6], "p_min" => [p], "p_max" => [p])
-    if pf === nothing
-        inv["q_min"] = [q]; inv["q_max"] = [q]
-    else
-        inv["control_profile"] = "cpf"
-        net["control_profile"] = Dict{String,Any}(
-            "cpf" => Dict{String,Any}("power_factor" => Dict{String,Any}("pf" => pf)))
-    end
-    net["ibr"] = Dict{String,Any}("pv" => inv)
-    return net
-end
-
-# ── Smart-IBR droop (Volt-var / Volt-watt) validation vs OpenDSS InvControl ─
-#
-# A single-phase, phase-to-perfectly-grounded-neutral PVSystem with a meaningful
-# single-phase load on the same bus. OpenDSS drives the droop with an InvControl
-# element (iterated to a fixed point); BMOPF's smooth-ReLU droop must reproduce
-# the same converged operating point and node voltages, across all three regimes
-# of each characteristic (deadband, slope, saturation).
-#
-# AS/NZS 4777.2:2020 "Australia A" curves on a 240 V (phase-to-neutral) base.
-# Breakpoints below are SI volts (BMOPF) / pu-of-rated (OpenDSS XYcurve x-axis).
-const _AUSA_VV_X = [207.0, 220.0, 240.0, 258.0]   # volt-var breakpoints [V]
-const _AUSA_VV_Q = [-0.60, 0.44]                  # [absorb≤0, inject≥0] frac of s_max
-const _AUSA_VW_X = [253.0, 260.0]                 # volt-watt breakpoints [V]
-const _AUSA_VW_P = [0.20, 1.00]                   # [p_low, p_high] frac of Pmpp
-const _PV_VRATED = 240.0
-
-# Non-obvious OpenDSS settings (validated empirically — see commit message):
-#   · Set DefaultBaseFreq=50 — lock the base frequency (BMOPF models at 50 Hz);
-#     the OpenDSS default otherwise rescales every reactance.
-#   · Set Tolerance=1e-8 / MaxIterations — drive OpenDSS convergence far below the
-#     voltage-comparison tolerance so its iteration error is not a confound.
-#   · Circuit source model=ideal (stiff slack)
-#   · PVSystem & Load Vminpu=0.1 Vmaxpu=2.0 — keep constant-P/Q across the sweep;
-#     the default Vmaxpu≈1.1 silently rescales power above ~1.1 pu.
-#   · kvarMax=kvarMaxAbs=kVA with RefReactivePower=VARMAX → VV y-axis is a
-#     fraction of kVA (matches BMOPF q_ref=VAR_MAX, q_base=s_max).
-#   · voltwattyaxis=PMPPPU → VW y-axis is a fraction of Pmpp (matches p_ref=P_MAX).
-#   · XYcurves carry flat guard points outside [x1,xn] so OpenDSS CLAMPS instead
-#     of extrapolating the end slope (BMOPF's ReLU-sum clamps).
-#   · WattPriority=No → var priority on the kVA circle (Q held, P curtailed).
-#   · Earth return (PV/load wye point → ground node .0): this is OpenDSS's
-#     phase-to-perfectly-grounded-neutral, matching the BMOPF grounded "n"
-#     terminal. (An explicit, separately-grounded neutral node instead shorts the
-#     return around the line, zeroing the line drop.)
-function _ods_pv_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol)
-    vvx = join(vcat(0.5, _AUSA_VV_X ./ _PV_VRATED, 2.0), ",")
-    vvy = "0.44,0.44,0,0,-0.60,-0.60"
-    vwx = join(vcat(0.5, _AUSA_VW_X ./ _PV_VRATED, 2.0), ",")
-    vwy = "1.0,1.0,0.2,0.2"
-    cmds = String[
-        "Clear",
-        "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
-        "New Circuit.c basekv=0.240 pu=$(vsrc/_PV_VRATED) angle=0 phases=1 bus1=src.1 model=ideal",
-        "New Line.l1 bus1=src.1 bus2=lb.1 phases=1 length=0.5 units=km r1=0.5 x1=0.2",
-        "New Load.ld bus1=lb.1 phases=1 kv=0.240 kW=$load_kw kvar=$load_kvar model=1 Vminpu=0.1 Vmaxpu=2.0",
-        "New PVSystem.pv phases=1 conn=wye bus1=lb.1 kv=0.240 kVA=$kVA Pmpp=$Pmpp irradiance=1.0 " *
-            "pf=1 %cutin=0 %cutout=0 VarFollowInverter=yes WattPriority=No " *
-            "kvarMax=$kVA kvarMaxAbs=$kVA Vminpu=0.1 Vmaxpu=2.0",
-        "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[$vvy]",
-        "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[$vwy]"]
-    ic = mode === :vv ?
-        "New InvControl.ic mode=VOLTVAR vvc_curve1=vv voltage_curvex_ref=rated " *
-            "RefReactivePower=VARMAX VarChangeTolerance=0.0005 VoltageChangeTolerance=1e-5" :
-        mode === :vw ?
-        "New InvControl.ic mode=VOLTWATT voltwatt_curve=vw voltage_curvex_ref=rated " *
-            "voltwattyaxis=PMPPPU ActivePChangeTolerance=0.0005 VoltageChangeTolerance=1e-5" :
-        "New InvControl.ic combimode=VV_VW vvc_curve1=vv voltwatt_curve=vw voltage_curvex_ref=rated " *
-            "RefReactivePower=VARMAX voltwattyaxis=PMPPPU VarChangeTolerance=0.0005 " *
-            "ActivePChangeTolerance=0.0005 VoltageChangeTolerance=1e-5"
-    push!(cmds, ic)
-    append!(cmds, ["Set VoltageBases=[0.240]", "CalcVoltageBases",
-                   "Set Tolerance=1e-8", "Set MaxIterations=100",
-                   "Set ControlMode=Static", "Set MaxControlIter=100", "Solve"])
-    OpenDSSDirect.dss("Clear")
-    for c in cmds
-        OpenDSSDirect.dss(c)
-    end
-    volts = Dict(n => v for (n, v) in
-                 zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
-    OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
-    pw = OpenDSSDirect.CktElement.Powers()
-    P = -real(pw[1]) * 1e3
-    Q = -imag(pw[1]) * 1e3
-    return volts, P, Q
-end
-
-# Matching BMOPF network: single-phase PV (phase "1" to perfectly-grounded "n")
-# plus a single-phase load on bus lb, with the Aus A droop control_profile.
-function _net_pv_1ph_droop(; vsrc, kVA, Pmpp, load_kw, load_kvar, mode::Symbol,
-                             p_ref::String="P_MAX")
-    net = _net_1ph_line()
-    delete!(net, "load")
-    net["voltage_source"]["source"]["v_magnitude"] = [vsrc]
-    net["voltage_source"]["source"]["cost"] = [1.0]
-    net["bus"]["lb"]["terminal_names"] = ["1", "n"]
-    net["bus"]["lb"]["perfectly_grounded_terminals"] = ["n"]
-
-    net["load"] = Dict{String,Any}(
-        "ld" => Dict{String,Any}(
-            "bus" => "lb", "terminal_map" => ["1", "n"],
-            "configuration" => "SINGLE_PHASE",
-            "p_nom" => [load_kw * 1e3], "q_nom" => [load_kvar * 1e3]))
-
-    cp = Dict{String,Any}()
-    if mode === :vv || mode === :vvvw
-        cp["volt_var"] = Dict{String,Any}(
-            "voltage_reference" => "PN_PER_PHASE", "breakpoints" => copy(_AUSA_VV_X),
-            "q_limits" => copy(_AUSA_VV_Q), "q_unit" => "VA_FRACTION", "q_ref" => "VAR_MAX")
-    end
-    if mode === :vw || mode === :vvvw
-        cp["volt_watt"] = Dict{String,Any}(
-            "voltage_reference" => "PN_PER_PHASE", "breakpoints" => copy(_AUSA_VW_X),
-            "p_limits" => copy(_AUSA_VW_P), "p_unit" => "VA_FRACTION", "p_ref" => p_ref)
-    end
-    net["control_profile"] = Dict{String,Any}("cp" => cp)
-    inv = Dict{String,Any}(
-        "bus" => "lb", "terminal_map" => ["1", "n"],
-        "topology" => "SINGLE_PHASE", "prime_mover" => "PV",
-        "s_max" => [kVA * 1e3], "p_min" => [0.0], "p_max" => [Pmpp * 1e3],
-        "control_profile" => "cp", "cost" => [0.1])
-    # Volt-watt-only: no volt_var, so pin Q=0 to mirror OpenDSS pf=1 (otherwise the
-    # box-bounded reactive power is unconstrained and the OPF picks an arbitrary Q).
-    if mode === :vw
-        inv["q_min"] = [0.0]
-        inv["q_max"] = [0.0]
-    end
-    net["ibr"] = Dict{String,Any}("pv" => inv)
-    return net
-end
-
-# ── Three-phase per-phase droop under unbalance ─────────────────────────────────
-# A 4-wire unbalanced feeder with a perfectly-grounded load-bus neutral. BMOPF
-# models one FOUR_LEG IBR (per-phase droop on |V_k − V_n|, with V_n = 0).
-# OpenDSS models the per-phase control as THREE independent single-phase PVSystems
-# (one per phase), each with its own InvControl monitoring its own phase voltage —
-# a single 3φ PVSystem would instead average the phases and output balanced power,
-# which is a different control law. The grounded neutral makes phase-to-ground
-# (what InvControl monitors) equal phase-to-neutral (what FOUR_LEG monitors), so
-# under genuine per-phase voltage spread the two models coincide.
-const _LC4_DSS = "New Linecode.4w nphases=4 units=km " *
-    "Rmatrix=[0.5|0.02 0.5|0.02 0.02 0.5|0.02 0.02 0.02 0.5] " *
-    "Xmatrix=[0.2|0.05 0.2|0.05 0.05 0.2|0.05 0.05 0.05 0.2] " *
-    "Cmatrix=[0|0 0|0 0 0|0 0 0 0]"
-
-function _ods_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
-    vvx = join(vcat(0.5, _AUSA_VV_X ./ _PV_VRATED, 2.0), ",")
-    vwx = join(vcat(0.5, _AUSA_VW_X ./ _PV_VRATED, 2.0), ",")
-    cmds = String[
-        "Clear",
-        "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
-        "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
-        _LC4_DSS,
-        "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
-        "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
-        "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
-    for k in 1:3
-        push!(cmds, "New Load.ld$k bus1=lb.$k.4 phases=1 kv=0.240 kW=$(loads[k]) kvar=0 " *
-                    "model=1 Vminpu=0.1 Vmaxpu=2.0")
-        push!(cmds, "New PVSystem.pv$k phases=1 conn=wye bus1=lb.$k.4 kv=0.240 kVA=$kVA Pmpp=$Pmpp " *
-                    "irradiance=1.0 pf=1 %cutin=0 %cutout=0 VarFollowInverter=yes WattPriority=No " *
-                    "kvarMax=$kVA kvarMaxAbs=$kVA Vminpu=0.1 Vmaxpu=2.0")
-    end
-    common = "voltage_curvex_ref=rated VoltageChangeTolerance=1e-5 PVSystemList=[pv1,pv2,pv3]"
-    ic = mode === :vv ?
-        "New InvControl.ic mode=VOLTVAR vvc_curve1=vv RefReactivePower=VARMAX VarChangeTolerance=0.0005 $common" :
-        mode === :vw ?
-        "New InvControl.ic mode=VOLTWATT voltwatt_curve=vw voltwattyaxis=PMPPPU ActivePChangeTolerance=0.0005 $common" :
-        "New InvControl.ic combimode=VV_VW vvc_curve1=vv voltwatt_curve=vw RefReactivePower=VARMAX " *
-            "voltwattyaxis=PMPPPU VarChangeTolerance=0.0005 ActivePChangeTolerance=0.0005 $common"
-    push!(cmds, ic)
-    append!(cmds, ["Set VoltageBases=[0.415]", "CalcVoltageBases",
-                   "Set Tolerance=1e-8", "Set MaxIterations=100",
-                   "Set ControlMode=Static", "Set MaxControlIter=200", "Solve"])
-    OpenDSSDirect.dss("Clear")
-    for c in cmds
-        OpenDSSDirect.dss(c)
-    end
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
-    P = zeros(3); Q = zeros(3)
-    for k in 1:3
-        OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv$k")
-        pw = OpenDSSDirect.CktElement.Powers()
-        P[k] = -real(pw[1]) * 1e3
-        Q[k] = -imag(pw[1]) * 1e3
-    end
-    return d, P, Q
-end
-
-function _net_pv_3ph_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol, vref::String="PER_PHASE")
-    net = _net_3ph_line()
-    delete!(net, "load")
-    for k in 1:3
-        net["voltage_source"]["source"]["v_magnitude"][k] = vsrc
-    end
-    net["voltage_source"]["source"]["cost"] = [1.0, 1.0, 1.0]
-    net["bus"]["lb"]["perfectly_grounded_terminals"] = ["n"]
-
-    net["load"] = Dict{String,Any}(
-        "ld$k" => Dict{String,Any}(
-            "bus" => "lb", "terminal_map" => ["$k", "n"], "configuration" => "WYE",
-            "p_nom" => [loads[k] * 1e3], "q_nom" => [0.0]) for k in 1:3)
-
-    cp = Dict{String,Any}()
-    if mode === :vv || mode === :vvvw
-        cp["volt_var"] = Dict{String,Any}(
-            "voltage_reference" => "PN_PER_PHASE", "breakpoints" => copy(_AUSA_VV_X),
-            "q_limits" => copy(_AUSA_VV_Q), "q_unit" => "VA_FRACTION", "q_ref" => "VAR_MAX")
-    end
-    if mode === :vw || mode === :vvvw
-        cp["volt_watt"] = Dict{String,Any}(
-            "voltage_reference" => "PN_PER_PHASE", "breakpoints" => copy(_AUSA_VW_X),
-            "p_limits" => copy(_AUSA_VW_P), "p_unit" => "VA_FRACTION", "p_ref" => "P_MAX")
-    end
-    net["control_profile"] = Dict{String,Any}("cp" => cp)
-    inv = Dict{String,Any}(
-        "bus" => "lb", "terminal_map" => ["1", "2", "3", "n"],
-        "topology" => "FOUR_LEG", "prime_mover" => "PV", "voltage_aggregation" => vref,
-        "s_max" => fill(kVA * 1e3, 3), "p_min" => fill(0.0, 3), "p_max" => fill(Pmpp * 1e3, 3),
-        "control_profile" => "cp", "cost" => fill(0.1, 3))
-    if mode === :vw
-        inv["q_min"] = fill(0.0, 3)
-        inv["q_max"] = fill(0.0, 3)
-    end
-    net["ibr"] = Dict{String,Any}("pv" => inv)
-    return net
-end
-
-# ── Three-phase AVERAGE-reference droop ─────────────────────────────────────────
-# The averaging counterpart of the per-phase test above. Here OpenDSS models the
-# control as ONE 3φ PVSystem with ONE InvControl whose MonVoltageCalc=AVG averages
-# the monitored phase voltages and injects balanced power — exactly BMOPF's
-# voltage_aggregation=AVERAGE (every phase sees the mean magnitude, equal s_max ⇒ balanced
-# P/Q). The same unbalanced same-bus loads that spread the phases under PER_PHASE
-# now leave the two models on a common operating point: identical balanced
-# injection ⇒ identical node voltages despite the per-phase voltage spread.
-function _ods_pv_3ph_avg_droop(; vsrc, kVA, Pmpp, loads, mode::Symbol)
-    vvx = join(vcat(0.5, _AUSA_VV_X ./ _PV_VRATED, 2.0), ",")
-    vwx = join(vcat(0.5, _AUSA_VW_X ./ _PV_VRATED, 2.0), ",")
-    kVA3, Pmpp3 = 3kVA, 3Pmpp                  # 3φ ratings = 3 × per-phase
-    kv_ll = _PV_VRATED * sqrt(3) / 1000        # rated per-phase = _PV_VRATED exactly
-    cmds = String[
-        "Clear",
-        "Set DefaultBaseFreq=50",   # lock base frequency (BMOPF models at 50 Hz)
-        "New Circuit.c basekv=$(vsrc*sqrt(3)/1000) pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal",
-        "New Reactor.gs bus1=src.4 bus2=src.0 R=0.001 X=0",
-        _LC4_DSS,
-        "New Line.l1 bus1=src.1.2.3.4 bus2=lb.1.2.3.4 linecode=4w length=0.5 units=km",
-        "New Reactor.gl bus1=lb.4 bus2=lb.0 R=0.001 X=0",
-        "New XYcurve.vv npts=6 Xarray=[$vvx] Yarray=[0.44,0.44,0,0,-0.60,-0.60]",
-        "New XYcurve.vw npts=4 Xarray=[$vwx] Yarray=[1.0,1.0,0.2,0.2]"]
-    for k in 1:3
-        push!(cmds, "New Load.ld$k bus1=lb.$k.4 phases=1 kv=0.240 kW=$(loads[k]) kvar=0 " *
-                    "model=1 Vminpu=0.1 Vmaxpu=2.0")
-    end
-    push!(cmds, "New PVSystem.pv phases=3 conn=wye bus1=lb.1.2.3.4 kv=$kv_ll kVA=$kVA3 Pmpp=$Pmpp3 " *
-                "irradiance=1.0 pf=1 %cutin=0 %cutout=0 VarFollowInverter=yes WattPriority=No " *
-                "kvarMax=$kVA3 kvarMaxAbs=$kVA3 Vminpu=0.1 Vmaxpu=2.0")
-    common = "voltage_curvex_ref=rated MonVoltageCalc=AVG VoltageChangeTolerance=1e-5 PVSystemList=[pv]"
-    ic = mode === :vv ?
-        "New InvControl.ic mode=VOLTVAR vvc_curve1=vv RefReactivePower=VARMAX VarChangeTolerance=0.0005 $common" :
-        mode === :vw ?
-        "New InvControl.ic mode=VOLTWATT voltwatt_curve=vw voltwattyaxis=PMPPPU ActivePChangeTolerance=0.0005 $common" :
-        "New InvControl.ic combimode=VV_VW vvc_curve1=vv voltwatt_curve=vw RefReactivePower=VARMAX " *
-            "voltwattyaxis=PMPPPU VarChangeTolerance=0.0005 ActivePChangeTolerance=0.0005 $common"
-    push!(cmds, ic)
-    append!(cmds, ["Set VoltageBases=[0.415]", "CalcVoltageBases",
-                   "Set Tolerance=1e-8", "Set MaxIterations=100",
-                   "Set ControlMode=Static", "Set MaxControlIter=200", "Solve"])
-    OpenDSSDirect.dss("Clear")
-    for c in cmds
-        OpenDSSDirect.dss(c)
-    end
-    d = Dict(n => v for (n, v) in
-             zip(OpenDSSDirect.Circuit.AllNodeNames(), OpenDSSDirect.Circuit.AllBusVolts()))
-    OpenDSSDirect.Circuit.SetActiveElement("PVSystem.pv")
-    pw = OpenDSSDirect.CktElement.Powers()       # per-phase terminal powers, phases 1..3
-    P = [-real(pw[k]) * 1e3 for k in 1:3]
-    Q = [-imag(pw[k]) * 1e3 for k in 1:3]
-    return d, P, Q
-end
-
-# Comparison for the 3φ AVERAGE droop: BMOPF injects balanced P/Q (the averaging
-# signature) and its node voltages and injections match the single 3φ OpenDSS
-# PVSystem + averaging InvControl.
-function _check_pv_3ph_avg_droop(params, label; atolV=1.0, atolPQ=60.0)
-    Vods, Pods, Qods = _ods_pv_3ph_avg_droop(; params...)
-    res = solve_opf(_net_pv_3ph_droop(; params..., vref="AVERAGE"))
-    @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
-    b = res["bus"]["lb"]
-    @test sqrt(b["n"]["vr"]^2 + b["n"]["vi"]^2) < 1e-6
-    Pbm = Float64[]; Qbm = Float64[]
-    for k in 1:3
-        iv = res["ibr"]["pv"]["$k"]
-        push!(Pbm, iv["pg"]); push!(Qbm, iv["qg"])
-        Vbm_k = abs((b["$k"]["vr"] - b["n"]["vr"]) + im * (b["$k"]["vi"] - b["n"]["vi"]))
-        Vods_k = abs(Vods["lb.$k"] - Vods["lb.4"])
-        isapprox(Vbm_k, Vods_k; atol=atolV) ||
-            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=2)) ODS=$(round(Vods_k,digits=2))"
-        @test isapprox(Vbm_k, Vods_k; atol=atolV)
-        @test iv["pg"] ≈ Pods[k]   atol=atolPQ
-        @test iv["qg"] ≈ Qods[k]   atol=atolPQ
-    end
-    # Averaging signature: equal s_max + shared reference ⇒ balanced injection.
-    @test maximum(Pbm) - minimum(Pbm) < 1.0
-    @test maximum(Qbm) - minimum(Qbm) < 1.0
-    return Pbm, Qbm
-end
-
-# ── Test cases ────────────────────────────────────────────────────────────────
 
 @testset "PF comparison — single-phase 2-wire line" begin
     path = joinpath(_PF_CMP_DIR, "pf_1ph_line.dss")
@@ -1539,14 +77,11 @@ end
 end
 
 # A single network solved across a load sweep: agreement must hold from light to
-# heavy loading, and the voltage must sag monotonically with load — so each
-# heavier step is a strictly stronger test of the series-drop physics than the
-# last (a trivially-1pu network would expose no model error).  OpenDSS LoadMult
-# and BMOPF p_nom/q_nom scaling are applied identically.  The range stops at
-# ×1.5 (≈17% drop): this stiff 0.5 km line reaches its power-flow nose near ×2,
-# beyond which the solution is no longer unique (the flat start and OpenDSS can
-# land on different branches) — that is a property of the network, not a model
-# disagreement, so it would make the comparison meaningless rather than stronger.
+# heavy loading, and the most loaded phase must sag further at each step (5.0,
+# 11.0 and 19.4 % below nominal at ×0.5, ×1.0, ×1.5). OpenDSS LoadMult and
+# BMOPF p_nom/q_nom scaling are applied identically. The range stops at ×1.5 by
+# choice: OpenDSS stops converging on this deck between ×1.6 and ×1.7, and where
+# the loadability limit lies has not been established.
 @testset "PF comparison — 3-phase line, load-scaling sweep" begin
     path     = joinpath(_PF_CMP_DIR, "pf_3ph_line.dss")
     base_net = _net_3ph_line()
@@ -1832,7 +367,7 @@ end
 # curve; scenarios target regime interiors so the softplus rounding is negligible.
 
 # Shared assertions: node voltages match, and BMOPF reproduces OpenDSS P/Q.
-function _check_pv_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_droop(params, label; atolV=ORACLE_PF_ATOL_V, atolPQ=60.0)
     V_ods, P, Q = _ods_pv_droop(; params...)
     Vbm, res = _bmopf_volts_opf(_net_pv_1ph_droop(; params...))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -1894,7 +429,7 @@ end
     @test P_bm  ≈ 5_000.0   atol=100.0            # BMOPF must match (was ≈ s_max)
     @test P_bm  ≤ 5_000.0 * (1 + 1e-3)            # never exceeds available power
     @test P_bm  < 0.9 * 20_000.0                  # and is nowhere near rated kVA
-    _cmp_volts(V_ods, Vbm; label="vw-Smax-available: ", atol=1.0)
+    _cmp_volts(V_ods, Vbm; label="vw-Smax-available: ")
 end
 
 @testset "PV droop vs OpenDSS — combined VV+VW (var priority)" begin
@@ -1915,7 +450,7 @@ end
 
 # Per-phase comparison for the 3φ FOUR_LEG droop: every phase's node voltage and
 # injected P/Q must match the corresponding single-phase OpenDSS InvControl.
-function _check_pv_3ph_droop(params, label; atolV=1.0, atolPQ=60.0)
+function _check_pv_3ph_droop(params, label; atolPQ=60.0)
     Vods, Pods, Qods = _ods_pv_3ph_droop(; params...)
     res = solve_opf(_net_pv_3ph_droop(; params...))
     @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -1929,9 +464,9 @@ function _check_pv_3ph_droop(params, label; atolV=1.0, atolPQ=60.0)
         # phase-to-neutral node voltage matches OpenDSS phase-to-ground
         Vbm_k = abs((b["$k"]["vr"] - b["n"]["vr"]) + im * (b["$k"]["vi"] - b["n"]["vi"]))
         Vods_k = abs(Vods["lb.$k"] - Vods["lb.4"])
-        isapprox(Vbm_k, Vods_k; atol=atolV) ||
-            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=2)) ODS=$(round(Vods_k,digits=2))"
-        @test isapprox(Vbm_k, Vods_k; atol=atolV)
+        isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL) ||
+            @warn "$(label)phase $k: V BMOPF=$(round(Vbm_k,digits=4)) ODS=$(round(Vods_k,digits=4))"
+        @test isapprox(Vbm_k, Vods_k; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL)
         @test iv["pg"] ≈ Pods[k]   atol=atolPQ
         @test iv["qg"] ≈ Qods[k]   atol=atolPQ
     end
@@ -2028,15 +563,23 @@ end
 
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "wye_delta")
+    # The ungrounded delta has no defined voltage to earth (a corner solves at
+    # 0 V), so an optional study floor (#562) bounds its phase-to-phase
+    # magnitudes, and a 0.5 pu floor leaves this solution feasible (zero slack).
+    res_fl = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, v_floor_pu=0.5)
+    lv_floors = [e for e in res_fl["voltage_floor"]["floors"] if e["bus"] == "lv"]
+    @test length(lv_floors) == 3
+    @test all(e -> e["kind"] == "phase_to_phase", lv_floors)
+    @test res_fl["total_slack_magnitude_A"] < 1e-3
 
-    _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ", atol=0.1)
+    _cmp_volts(V_ods, V_bm; label="Yd-xfmr: ")
 
     P_ods = _ods_losses_W(path)
     P_bm  = _bmopf_losses_W(res, net)
-    # Total losses (copper-dominated here; the no-load branch is a tiny
-    # placeholder in this hand-built fixture) match OpenDSS. The no-load branch
-    # on the correct winding-2 base is validated by the `from_dss` fidelity test.
-    @test isapprox(P_bm, P_ods; rtol=0.05)
+    # Total losses, copper and core, match OpenDSS. The hand-built network
+    # carries the no-load branch the deck declares (#555); the two agree to
+    # about 2e-4, so 1e-3 leaves a margin of about 5.
+    @test isapprox(P_bm, P_ods; rtol=1e-3)
 end
 
 @testset "PF comparison — delta-wye transformer (delta_wye Dy)" begin
@@ -2052,13 +595,12 @@ end
     @test slack_A < 1e-3
     @test haskey(get(net, "transformer", Dict()), "delta_wye")
 
-    _cmp_volts(V_ods, V_bm; label="Dy-xfmr: ", atol=0.1)
+    _cmp_volts(V_ods, V_bm; label="Dy-xfmr: ")
 
     P_ods = _ods_losses_W(path)
     P_bm  = _bmopf_losses_W(res, net)
-    # Total losses match OpenDSS — the no-load shunt base fix (V_LN-referred) makes
-    # the core loss exact; see the Yd testset above.
-    @test isapprox(P_bm, P_ods; rtol=0.05)
+    # Total losses, copper and core, match OpenDSS; see the Yd testset above.
+    @test isapprox(P_bm, P_ods; rtol=1e-3)
 end
 
 # Step voltage regulator (single_phase_autotransformer) vs OpenDSS. A fixed-tap
@@ -2078,11 +620,165 @@ end
     _cmp_volts(V_ods, V_bm; label="autotrafo: ")
 end
 
+# Primitive admittance of the step-voltage regulator against OpenDSS's
+# `CktElement.YPrim()` at several taps, tap 1.0 included (#559). OpenDSS holds a
+# winding's per-unit leakage constant on its tapped voltage base. The
+# regulator's two-winding equivalent carries the tap on the regulated winding:
+# tap a for Type B (n_eff = 1/a) and tap 1/a for Type A (n_eff = a). Either way
+# the series impedance referred to the source side is Z_from + Z_to at every
+# tap. Referring the to-winding impedance by n_eff² instead left the Type B
+# primitive 3.4 % off at tap 1.05 and 6.4 % at 1.10 while agreeing at 1.0; this
+# test fails on that error.
+@testset "Yprim — single-phase autotransformer against OpenDSS across taps" begin
+    YPRIM_RTOL = ORACLE_YPRIM_REGULATOR_RTOL  # basis in test/tolerances.jl
+    deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
+    @test occursin("tap=1.05", deck)
+    order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
+    for rt in ("B", "A"), tap in (0.95, 1.0, 1.05, 1.10)
+        # The equivalent's winding-2 tap: a for Type B, 1/a for Type A.
+        deck_tap = rt == "B" ? tap : 1 / tap
+        mktempdir() do dir
+            path = joinpath(dir, "pf_autotransformer.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$deck_tap"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
+            ce = OpenDSSDirect.CktElement
+            # OpenDSS orders the nodes src.1, src.4, reg.1, reg.4.
+            @test ce.NodeOrder() == [1, 4, 1, 4]
+            @test lowercase.(first.(split.(ce.BusNames(), '.'))) == ["src", "reg"]
+            Y_ods = reshape(ce.YPrim(), 4, 4)
+            x = _net_autotransformer()["transformer"]["single_phase_autotransformer"]["reg"]
+            x["tap_ratio"] = tap
+            x["regulator_type"] = rt
+            nodes, Y = BMOPFTools.transformer_yprim(x, "single_phase_autotransformer")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            Y_bm = Y[perm, perm]
+            err = maximum(abs.(Y_bm .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= YPRIM_RTOL || @warn "autotransformer Yprim, type $rt at tap $tap: relative error $err"
+            @test err <= YPRIM_RTOL
+            # Control: the alternative referral, to-winding impedance referred by
+            # n_eff², built by hand on the same coil incidence. It coincides with
+            # OpenDSS at tap 1.0 and is rejected at every other tap.
+            n = rt == "B" ? 1 / tap : tap
+            Z_alt = complex(x["r_series_from"] + n^2 * x["r_series_to"],
+                            x["x_series_from"] + n^2 * get(x, "x_series_to", 0.0))
+            c = ComplexF64[1, -1, -n, n]   # src.1, src.n, reg.1, reg.n
+            Y_alt = (c * transpose(c)) / Z_alt
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if tap == 1.0
+                @test err_alt <= YPRIM_RTOL
+            else
+                @test err_alt > 1e3 * YPRIM_RTOL
+            end
+        end
+    end
+end
+
+# Primitive admittance of the open-delta regulator against OpenDSS (#559). The
+# deck models the bank as two single-phase transformers, each tapped on its
+# regulated winding; their YPrim matrices summed on the six phase nodes are the
+# bank's primitive. The two taps are varied together, unequal pairs included.
+@testset "Yprim — open-delta regulator against OpenDSS across taps" begin
+    deck = read(joinpath(@__DIR__, "data", "opf_review_oracles",
+                         "pf_open_delta_neutral.dss"), String)
+    @test occursin("tap=1.05", deck) && occursin("tap=1.025", deck)
+    order = [("src", "1"), ("src", "2"), ("src", "3"), ("reg", "1"), ("reg", "2"), ("reg", "3")]
+    pos = Dict(o => k for (k, o) in enumerate(order))
+    # Ohms from the deck's own kv=4.1569, %r=0.5 and xhl=1.0 on 500 kVA. The
+    # power-flow fixture uses 2400·√3 V, which differs by 1.1e-5 in z_base.
+    zb = 4156.9^2 / 500_000
+    for (a1, a2) in ((0.95, 1.10), (1.0, 1.0), (1.05, 1.025), (1.10, 0.95))
+        mktempdir() do dir
+            path = joinpath(dir, "pf_open_delta_neutral.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$a1", "tap=1.025" => "tap=$a2"))
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            Y_ods = zeros(ComplexF64, 6, 6)
+            for name in ("reg1", "reg2")
+                OpenDSSDirect.Circuit.SetActiveElement("Transformer.$name")
+                ce = OpenDSSDirect.CktElement
+                buses = lowercase.(first.(split.(ce.BusNames(), '.')))
+                no = ce.NodeOrder(); nc = ce.NumConductors()
+                ids = [(buses[cld(i, nc)], string(no[i])) for i in eachindex(no)]
+                @test all(in(keys(pos)), ids)
+                Y = reshape(ce.YPrim(), length(no), length(no))
+                for i in eachindex(ids), j in eachindex(ids)
+                    Y_ods[pos[ids[i]], pos[ids[j]]] += Y[i, j]
+                end
+            end
+            x = first(values(_net_open_delta_reg()["transformer"]["open_delta_regulator"]))
+            x["tap_ratio"] = [a1, a2]
+            x["r_series_from"] = x["r_series_to"] = 0.005 * zb
+            x["x_series_from"] = 0.01 * zb
+            nodes, Y = BMOPFTools.transformer_yprim(x, "open_delta_regulator")
+            perm = [findfirst(==(o), nodes) for o in order]
+            @test !any(isnothing, perm)
+            rest = setdiff(eachindex(nodes), perm)   # the neutrals carry no bank current
+            @test isempty(rest) || iszero(Y[rest, :])
+            err = maximum(abs.(Y[perm, perm] .- Y_ods)) / maximum(abs.(Y_ods))
+            err <= ORACLE_YPRIM_REGULATOR_RTOL ||
+                @warn "open-delta Yprim at taps ($a1, $a2): relative error $err"
+            @test err <= ORACLE_YPRIM_REGULATOR_RTOL
+            # Control: the n_eff² referral, built by hand on the ABBC cores.
+            Y_alt = zeros(ComplexF64, 6, 6)
+            for (a, (p, q)) in ((a1, (1, 2)), (a2, (2, 3)))
+                n = 1 / a
+                c = zeros(ComplexF64, 6)
+                c[p] = 1; c[q] = -1; c[3 + p] = -n; c[3 + q] = n
+                Y_alt .+= (c * transpose(c)) / complex(0.005 * zb * (1 + n^2), 0.01 * zb)
+            end
+            err_alt = maximum(abs.(Y_alt .- Y_ods)) / maximum(abs.(Y_ods))
+            if a1 == a2 == 1.0
+                @test err_alt <= ORACLE_YPRIM_REGULATOR_RTOL
+            else
+                @test err_alt > 1e3 * ORACLE_YPRIM_REGULATOR_RTOL
+            end
+        end
+    end
+end
+
 # Open-delta regulator (open_delta_regulator). OpenDSS does not converge on the
 # `pf_open_delta_reg.dss` deck (it stops at its iteration limit), so there is no
 # OpenDSS reference here; the regulated line-to-line magnitudes are checked
 # against the taps instead. The open-delta cases in test/data/opf_review_oracles do converge
 # and are compared with OpenDSS in opf_review_opendss_tests.jl.
+# How far each transformer deck's voltage magnitude falls from no load to
+# load, against OpenDSS (#555). A node voltage comparison holds this change
+# only as well as its relative tolerance allows on the full node voltage; this
+# compares the change itself, the no-load minus the loaded magnitude, with both
+# operating points solved by both tools. It is a difference of magnitudes, not
+# the complex voltage across the series impedance.
+@testset "PF comparison — transformer magnitude change from no load to load against OpenDSS" begin
+    DROP_RTOL = 0.01                  # of the OpenDSS change; observed agreement is far closer
+    DROP_MIN_V = 1.0                  # V: the deck must load the unit enough to test the change
+    cases = (
+        ("pf_1ph_xfmr", _net_1ph_xfmr, ["lv.1"], DROP_RTOL),
+        ("pf_dy_xfmr", _net_dy_xfmr, ["lv.1", "lv.2", "lv.3"], DROP_RTOL),
+        # lv.1 of the Yd deck is earthed, so lv.2 and lv.3 carry line voltages.
+        ("pf_yd_xfmr", _net_yd_xfmr, ["lv.2", "lv.3"], DROP_RTOL),
+        # Agrees to 1.0e-4 of the change at every tap from 0.95 to 1.10 (#559).
+        ("pf_autotransformer", _net_autotransformer, ["reg.1"], DROP_RTOL),
+    )
+    for (deck, build, nodes, rel) in cases
+        path = joinpath(_PF_CMP_DIR, deck * ".dss")
+        ods_noload = _ods_volts_loadmult(path, 0.0)
+        ods_loaded = _ods_volts_loadmult(path, 1.0)
+        bm_noload, slack0 = _bmopf_volts(_scale_loads(build(), 0.0))
+        bm_loaded, slack1 = _bmopf_volts(build())
+        @test slack0 < 1e-3 && slack1 < 1e-3   # A
+        for node in nodes
+            drop_ods = abs(ods_noload[node]) - abs(ods_loaded[node])
+            drop_bm = abs(bm_noload[node]) - abs(bm_loaded[node])
+            @test drop_ods > DROP_MIN_V
+            ok = abs(drop_bm - drop_ods) <= rel * drop_ods
+            ok || @warn "$deck $node: no-load-to-load change $(round(drop_bm; digits=4)) V against OpenDSS $(round(drop_ods; digits=4)) V"
+            @test ok
+        end
+    end
+end
+
 @testset "PF comparison — open-delta regulator (ABBC)" begin
     net   = _net_open_delta_reg()
     res     = solve_feasibility_opf(net; optimizer=Ipopt.Optimizer)
@@ -2551,7 +1247,90 @@ end
     # The coupled-coil center-tap model (primitive admittance reconstructed from
     # the full XHL/XLT/XHT short-circuit set carried by the BMOPF import path)
     # matches OpenDSS across the whole feeder, including the split-phase legs.
-    _cmp_volts(V_ods, V_bm; label="swer: ", atol=0.3, rtol=3e-3)
+    # Measured agreement: 5e-4 V on the 12.7 kV backbone, under 2e-5 V on LV
+    # (#554), well inside the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="swer: ")
+end
+
+# The same feeder, compared branch by branch (#554). Node voltages alone can
+# agree while currents are misallocated between parallel paths, windings or
+# the earth return. OpenDSS's conductors are the reference: every conductor of
+# terminal 1 of each line and transformer, and of terminal 2 of each line, is
+# identified by element, terminal, bus and node, and must have a BMOPF
+# counterpart, so no conductor can drop out of the comparison unnoticed. Both
+# tools orient a terminal current into the element.
+#
+# For a single-phase or single-phase-to-phase winding the result reports one
+# series current, the coil's: it enters at the coil's first terminal and
+# leaves at its second, so the second conductor carries its negative. The
+# return conductor of dx1 and phase b of the isolating transformer are
+# compared that way.
+#
+# Not compared: transformer terminals 2 and 3. There the result reports the
+# winding's coil current, before the no-load branch, not the terminal current
+# (0.459 A against OpenDSS's 0.418 A on the isolating transformer).
+const FEEDER_CURRENT_RTOL = 1e-4     # 4 times the worst observed (2.5e-5, phase b of the isolating transformer)
+const FEEDER_CURRENT_ATOL_A = 1e-4   # A, for currents near zero
+@testset "PF comparison — Queensland SWER feeder, branch currents" begin
+    path = joinpath(@__DIR__, "data", "SWER", "Master.dss")
+    net = from_dss(path)
+    res = solve_pf(net; optimizer=Ipopt.Optimizer)
+    @test res["termination_status"] in SOLVED_STATUSES
+    OpenDSSDirect.dss("Clear")
+    OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+    _ods_require_converged("the SWER feeder")
+    # from_dss names a bus's nodes 1, 2, 3, 4 as a, b, c, n.
+    node_name = Dict(1 => "a", 2 => "b", 3 => "c", 4 => "n")
+    units = Dict(tid => (family, unit) for (family, us) in net["transformer"] for (tid, unit) in us)
+
+    # The BMOPF current into `element` at `terminal`, on `bus`, conductor `name`.
+    function bmopf_current(kind, id, terminal, bus, name)
+        if kind == "line"
+            line = net["line"][id]
+            side = terminal == 1 ? "fr" : "to"
+            @test line["bus_" * (terminal == 1 ? "from" : "to")] == bus
+            r = res["line"][id][name]
+            return complex(r["cr_" * side], r["ci_" * side])
+        end
+        family, unit = units[id]
+        @test terminal == 1 && unit["bus_from"] == bus
+        tmap = unit["terminal_map_from"]
+        k = findfirst(==(name), tmap)
+        @test k !== nothing
+        fr = res["transformer"][id]["fr"]
+        if family in ("single_phase", "single_phase_autotransformer")
+            @test length(tmap) == 2 && length(fr) == 1    # one coil across two terminals
+            coil = complex(fr["1"]["cr"], fr["1"]["ci"])
+            return k == 1 ? coil : -coil
+        end
+        return complex(fr[string(k)]["cr"], fr[string(k)]["ci"])
+    end
+
+    compared = Tuple{String,Int,String,Int}[]
+    for element in OpenDSSDirect.Circuit.AllElementNames()
+        kind = startswith(element, "Line.") ? "line" :
+               startswith(element, "Transformer.") ? "transformer" : continue
+        id = lowercase(split(element, '.'; limit=2)[2])
+        OpenDSSDirect.Circuit.SetActiveElement(element)
+        nc = OpenDSSDirect.CktElement.NumConductors()
+        currents = OpenDSSDirect.CktElement.Currents()
+        nodes = OpenDSSDirect.CktElement.NodeOrder()
+        buses = [lowercase(split(b, '.')[1]) for b in OpenDSSDirect.CktElement.BusNames()]
+        for terminal in (kind == "line" ? (1, 2) : (1,)), c in 1:nc
+            k = (terminal - 1) * nc + c
+            node = nodes[k]
+            name = node_name[node]
+            I_bm = bmopf_current(kind, id, terminal, buses[terminal], name)
+            ok = isapprox(I_bm, currents[k]; rtol=FEEDER_CURRENT_RTOL, atol=FEEDER_CURRENT_ATOL_A)
+            ok || @warn "$element terminal $terminal $(buses[terminal]).$node: $I_bm against OpenDSS $(currents[k])"
+            @test ok
+            push!(compared, (element, terminal, buses[terminal], node))
+        end
+    end
+    # Two lines at both ends, and terminal 1 of the isolating transformer, dx1
+    # and dx2, two conductors each: ten conductors, each once.
+    @test length(compared) == 10
+    @test allunique(compared)
 end
 
 @testset "PF comparison — loaded center_tap (power-conservation regression)" begin
@@ -2571,18 +1350,23 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
 
     # Load-sensitive HV bus must match OpenDSS (spurious power would inflate it; the
-    # pre-fix model put it hundreds of volts high on a long feeder).
-    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=0.5)
+    # pre-fix model put it hundreds of volts high on a long feeder). Held tighter
+    # than the whole-network comparison below, whose relative part allows 1.4 V on
+    # this 7.19 kV node: the magnitudes agree within 1.39e-5 V, the same in SI and
+    # per unit and with SOLVER_TIGHT, so this is a margin of 3.6 (#569).
+    CT_LOADED_HV_ATOL_V = 5e-5
+    @test isapprox(abs(V_bm["hv.1"]), abs(V_ods["hv.1"]); atol=CT_LOADED_HV_ATOL_V)
     # Power must be conserved: a passive transformer cannot generate active power.
     @test res["losses"]["p_loss"] > 0
-    # Coupled-coil model: legs now match OpenDSS at the default tight band.
-    _cmp_volts(V_ods, V_bm; label="ct-loaded: ", atol=0.5, rtol=2e-3)
+    # Coupled-coil model: every node matches OpenDSS at the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="ct-loaded: ")
 end
 
 # Shared driver for the split-phase center_tap cases below: solve via from_dss +
 # OpenDSS, compare all node voltages and the network loss, and return the BMOPF
 # leg/center voltages for case-specific symmetry assertions.
-function _run_center_tap_case(fname; atol=0.3, rtol=3e-3, ploss_rtol=0.03, label="")
+function _run_center_tap_case(fname; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                              ploss_rtol=0.03, label="")
     path  = joinpath(_PF_CMP_DIR, fname)
     net   = from_dss(path)
     V_ods = _ods_volts(path)
@@ -2812,7 +1596,7 @@ end
         res   = solve_pf(net; optimizer=Ipopt.Optimizer)
         V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                      for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-        _cmp_volts(V_ods, V_bm; label="$sub from_dss: ", atol=0.5, rtol=3e-3)
+        _cmp_volts(V_ods, V_bm; label="$sub from_dss: ")
         @test res["losses"]["p_loss"] > 0                       # passive
         @test isapprox(res["losses"]["p_loss"], P_ods; rtol=0.03)
     end
@@ -2833,7 +1617,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="dy-tap from_dss: ", atol=0.5, rtol=3e-3)
+    _cmp_volts(V_ods, V_bm; label="dy-tap from_dss: ")
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
 
@@ -2862,11 +1646,12 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="dy-rneut: ", atol=0.5, rtol=3e-3)
+    _cmp_volts(V_ods, V_bm; label="dy-rneut: ")
     # The island reference is anchored by the internal branch: lv.4 agrees with
     # OpenDSS at ≈0 V (the star absorbs the zero-sequence load current
-    # metallically, so the grounding branch carries only the residual).
-    @test abs(V_bm["lv.4"] - V_ods["lv.4"]) < 0.5
+    # metallically, so the grounding branch carries only the residual). The
+    # comparison above requires lv.4, and near 0 V its bound is ORACLE_PF_ATOL_V.
+    @test "lv.4" in keys(V_ods) && abs(V_ods["lv.4"]) < 0.5
     @test isapprox(res["losses"]["p_loss"], _ods_losses_W(path); rtol=0.03)
 end
 
@@ -2901,7 +1686,7 @@ end
         required_nodes = [node for (node, voltage) in V_ods4 if abs(voltage) >= 1e-4]
         @test !isempty(required_nodes)
         @test all(haskey(V_bm4, node) for node in required_nodes)
-        _cmp_volts(V_ods4, V_bm4; label="native four-winding: ", atol=2.0, rtol=3e-3)
+        _cmp_volts(V_ods4, V_bm4; label="native four-winding: ")
     end
 end
 
@@ -3020,7 +1805,7 @@ _net_combined_3ph_split() =
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="combined-a0: ", atol=0.5, rtol=2e-3)
+    _cmp_volts(V_ods, V_bm; label="combined-a0: ")
 end
 
 @testset "PF (feasibility) — combined 3φ Dy + split-phase, source angle 17° (convention)" begin
@@ -3036,7 +1821,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "c"=>"3", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(V_ods, V_bm; label="combined-a17: ", atol=0.5, rtol=2e-3)
+    _cmp_volts(V_ods, V_bm; label="combined-a17: ")
 end
 
 @testset "Tagging invariance under source angle offset (vector group, voltage levels)" begin
@@ -3093,9 +1878,10 @@ function _ods_volts_tap(dss_path::String, xfname::String, wdg::Int, tapval::Real
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Edit Transformer.$xfname wdg=$wdg tap=$tapval")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at tap $tapval")
     names = Circuit.AllNodeNames()
     volts = Circuit.AllBusVolts()
-    return Dict(n => v for (n, v) in zip(names, volts))
+    return node_voltages(names, volts)
 end
 
 """
@@ -3109,6 +1895,7 @@ function _ods_losses_tap(dss_path::String, xfname::String, wdg::Int, tapval::Rea
     OpenDSSDirect.dss("Redirect \"$(normpath(dss_path))\"")
     OpenDSSDirect.dss("Edit Transformer.$xfname wdg=$wdg tap=$tapval")
     OpenDSSDirect.dss("Solve")
+    _ods_require_converged("$(basename(dss_path)) at tap $tapval")
     return real(Circuit.Losses())
 end
 
@@ -3131,7 +1918,7 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td)
     V_ods = _ods_volts_tap(path, "t1", 1, tstar)  # winding 1 = HV (from)
     # The YY tap uses the exact tap²-scaled (to-referred) leakage, so it matches the
-    # OpenDSS turns-scaled Yprim at the optimized tap to the usual ~0.3 V floor.
+    # OpenDSS turns-scaled Yprim at the optimized tap within the default tolerances.
     _cmp_volts(V_ods, V_bm; label="1ph-tap-opt: ")
 end
 
@@ -3154,8 +1941,8 @@ end
     V_ods = _ods_volts_tap(path, "t1", 1, tstar)  # winding 1 = delta HV (from)
     # The Dy delta-arm referral uses the EXACT tap² scaling (OpenDSS's winding-1
     # self-impedance scaling), so it agrees with the OpenDSS turns-scaled Yprim
-    # at the optimized tap to the tight node-voltage floor at any tap in the band.
-    _cmp_volts(V_ods, V_bm; label="Dy-tap-opt: ", atol=0.1)
+    # at the optimized tap within the default tolerances.
+    _cmp_volts(V_ods, V_bm; label="Dy-tap-opt: ")
 end
 
 @testset "PF comparison — Yd/Dy fixed tap across the schema band vs OpenDSS" begin
@@ -3167,10 +1954,10 @@ end
     # every tap AND keeps the two paths consistent (see the setpoint gate above).
     #
     # Validated at the ±10 % schema band EDGES directly against OpenDSS's
-    # turns-scaled Yprim (fixed tap → no optimizer variance). Agreement is at the
-    # usual node-voltage floor (~0.3 V), the same as at nominal — the tap no
-    # longer degrades it. (Before the exact referral this was ≈1.1 V/2.0 V off
-    # for Yd at ±5 %/±10 %.)
+    # turns-scaled Yprim (fixed tap → no optimizer variance). Agreement is within
+    # the default tolerances, as at nominal (worst 0.032 V at the 11 kV source
+    # bus, the omitted source impedance; #569). Before the exact referral this
+    # was ≈1.1 V/2.0 V off for Yd at ±5 %/±10 %.
     cases = ((_net_yd_xfmr, "pf_yd_xfmr.dss", "wye_delta"),
              (_net_dy_xfmr, "pf_dy_xfmr.dss", "delta_wye"))
     for (netf, fname, sub) in cases, tapv in (0.90, 0.95, 1.05, 1.10)
@@ -3182,7 +1969,7 @@ end
         V_bm  = Dict(bid * "." * (t == "n" ? "4" : t) => tv["vr"] + im*tv["vi"]
                      for (bid, td) in res["bus"] for (t, tv) in td)
         V_ods = _ods_volts_tap(path, "t1", 1, tapv)   # winding 1 = HV (from)
-        _cmp_volts(V_ods, V_bm; label="$(sub)-tap$(tapv): ", atol=0.5, rtol=3e-3)
+        _cmp_volts(V_ods, V_bm; label="$(sub)-tap$(tapv): ")
     end
 end
 
@@ -3213,7 +2000,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-opt: ", atol=0.5)
+    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-opt: ")
 
     # Losses must be passive and match OpenDSS at the optimized tap — the explicit
     # acceptance bar: correct losses under high drop + unbalance. The core loss
@@ -3257,7 +2044,7 @@ end
     phmap = Dict("a"=>"1", "b"=>"2", "n"=>"4")
     V_bm  = Dict(bid * "." * phmap[t] => tv["vr"] + im*tv["vi"]
                  for (bid, td) in rf["bus"] for (t, tv) in td if haskey(phmap, t))
-    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-wide: ", atol=0.6)
+    _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-wide: ")
 end
 
 @testset "PF comparison — free regulator taps (internal exactness)" begin

@@ -478,6 +478,13 @@ end
 
 # Exploratory candidates remain separate from declared history and applicability.
 # PSK-000008 / PSK-000009 scope the independent scientific checks.
+# Phase-to-neutral transformation pattern (PSK-000008, PSK-000009): self terms
+# uniform within this relative spread, and mutual/self resistance within this of
+# one half. Recorded in each linecode's detail and used by the test, so the two
+# cannot drift apart. A pattern definition, not a user-tunable threshold.
+const _PN_STRUCTURE_RTOL = 0.01
+const _PN_MUTUAL_RATIO_ATOL = 0.06
+
 function _classify_impedance_transformation(net::Dict{String,Any},
                                              findings::Vector{Finding},
                                              lc_result::Dict{String,Any};
@@ -496,7 +503,7 @@ function _classify_impedance_transformation(net::Dict{String,Any},
             "candidate" => nothing, "history_status" => haskey(lc, "derivation") ? "declared_unverified" : "unknown",
             "declared_derivation" => get(lc, "derivation", nothing),
             "verified_transformation" => false, "knowledge_ids" => ["PSK-000008", "PSK-000009"],
-            "structure_rtol" => 0.01, "mutual_ratio_atol" => 0.06,
+            "structure_rtol" => _PN_STRUCTURE_RTOL, "mutual_ratio_atol" => _PN_MUTUAL_RATIO_ATOL,
             "uniformity_measure" => "max_pairwise_spread_over_max_abs_self")
         candidate = "unknown"
         if valid
@@ -515,8 +522,8 @@ function _classify_impedance_transformation(net::Dict{String,Any},
             coupling = maximum(abs(Z3[i,j]) for i in 1:3 for j in 1:3 if i != j) /
                 max(maximum(abs(Z3[i,i]) for i in 1:3), 1e-300)
             detail["phase_coupling_ratio"] = coupling
-            if ratio !== nothing && abs(ratio-0.5) < 0.06 && rspread < 0.01
-                candidate = xspread < 0.01 ? "modified_phase_to_neutral" : "phase_to_neutral"
+            if ratio !== nothing && abs(ratio-0.5) < _PN_MUTUAL_RATIO_ATOL && rspread < _PN_STRUCTURE_RTOL
+                candidate = xspread < _PN_STRUCTURE_RTOL ? "modified_phase_to_neutral" : "phase_to_neutral"
             elseif nonzero && coupling < 1e-6
                 detail["reason"] = "negligible_phase_coupling_origin_unresolved"
             elseif nonzero
@@ -608,6 +615,7 @@ function _transform_message(candidate, ids, context, balanced)
     n_unused = count(==("unused"), kinds)
     n_mv = count(==("mv_hv_only"), kinds)
     n_other_lv = count(==("lv_with_neutral"), kinds)
+    n_delta = count(k -> k in ("lv_delta_fed", "native_three_wire"), kinds)
     n_unknown = count(id -> _kron_context_kind(context[id]) == "unassessed" ||
         get(context[id], "n_unassessed_lines", 0) > 0, ids)
     parts = ["$n three-wire linecode(s) match neither phase-to-neutral pattern: a weak hint of Kron reduction."]
@@ -615,6 +623,9 @@ function _transform_message(candidate, ids, context, balanced)
         push!(parts, "$n_lv of $n are used on LV lines without a represented neutral; review possible neutral rise.")
     elseif n_unknown > 0 || n_other_lv > 0
         push!(parts, "Use is mixed, unassessed or LV with a represented neutral; inspect voltage and conductor data.")
+    elseif n_delta > 0
+        push!(parts, "LV use is on delta-fed levels, which are three-wire by construction (any other use is " *
+            "known MV/HV), so this is context only.")
     elseif n_mv > 0
         push!(parts, "Known MV/HV use only; three-wire is normal there, so this is context only.")
     end
@@ -703,18 +714,48 @@ function _crosscheck_geometry_linecodes(net::Dict{String,Any},
             scale = max(maximum(abs.(Am)), maximum(abs.(Dm)), 1e-300)
             worst = max(worst, maximum(abs.(Am - Dm)) / scale)
         end
-        if worst > 1e-6
+        # The derivation fixes more than the four matrices. It produces no
+        # shunt conductance, and it carries the wire ratings into `i_max`: a
+        # linecode that kept an old rating after its wire was re-rated is
+        # stale in the field the thermal limits are read from.
+        fields = String[]
+        worst > 1e-6 && push!(fields, "matrices")
+        for prefix in ("G_from_", "G_to_")
+            G = _pattern_keys_to_matrix(lc, prefix)
+            if G !== nothing && any(!iszero, G)
+                push!(fields, prefix * "*")
+                worst = max(worst, 1.0)
+            end
+        end
+        rated = get(derived, "i_max", nothing)
+        if rated isa AbstractVector
+            stored = get(lc, "i_max", nothing)
+            same = stored isa AbstractVector && length(stored) == length(rated) &&
+                all(x -> x isa Real, stored) &&
+                all(isapprox(Float64(stored[k]), Float64(rated[k]); rtol=1e-6)
+                    for k in eachindex(rated))
+            if !same
+                push!(fields, "i_max")
+                dev = stored isa AbstractVector && length(stored) == length(rated) &&
+                      all(x -> x isa Real, stored) ?
+                      maximum(abs(Float64(stored[k]) - Float64(rated[k])) /
+                              max(abs(Float64(rated[k])), 1e-300) for k in eachindex(rated)) : Inf
+                worst = max(worst, dev)
+            end
+        end
+        if !isempty(fields)
             push!(mismatched, id)
             push!(findings, Finding(WARNING, "W.PROV.GEOMETRY_MISMATCH",
                 :provenance, :linecode, id,
                 "Linecode '$id' does not match a re-derivation from its " *
-                "line_geometry '$gid' (worst relative deviation " *
-                "$(round(worst, sigdigits=3))) — the stored matrices are " *
+                "line_geometry '$gid' in $(join(fields, ", ")) (worst relative " *
+                "deviation $(round(worst, sigdigits=3))) — the stored values are " *
                 "stale or hand-edited; recompile with " *
                 "compile_linecode(net, \"$gid\"; force=true) or drop the " *
                 "back-reference.",
                 Dict{String,Any}("line_geometry" => gid,
-                                 "relative_deviation" => worst)))
+                                 "relative_deviation" => worst,
+                                 "fields" => fields)))
         end
     end
     Dict{String,Any}("n_checked" => length(checked),

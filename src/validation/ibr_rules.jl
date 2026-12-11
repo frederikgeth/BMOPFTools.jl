@@ -57,7 +57,8 @@ end
 Static reading of a `volt_var` object. `spec` is
 `(breakpoints, q_limits, voltage_reference)` when the builder supports the
 object, else `nothing` with `reason` one of `:not_an_object`, `:shape`,
-`:q_unit`, `:q_ref`: the device then falls back to its box bounds.
+`:q_unit`, `:q_ref`, `:p_min_for_q` (either active-power gate declared): the
+device then falls back to its box bounds.
 """
 function _volt_var_spec(vv)
     vv isa Dict || return (nothing, :not_an_object)
@@ -66,6 +67,10 @@ function _volt_var_spec(vv)
     length(bps) == 4 && length(ql) == 2 || return (nothing, :shape)
     get(vv, "q_unit", "VA_FRACTION") == "VA_FRACTION" || return (nothing, :q_unit)
     get(vv, "q_ref",  "VAR_MAX")     == "VAR_MAX"     || return (nothing, :q_ref)
+    # Active-power gates on the reactive output (OpenDSS %PminNoVars and
+    # %PminkvarMax) make Q depend on P discontinuously; not modeled.
+    (haskey(vv, "p_min_for_q") || haskey(vv, "p_min_for_q_max")) &&
+        return (nothing, :p_min_for_q)
     ((breakpoints=bps, q_limits=ql, ref=:VAR_MAX,
       voltage_reference=get(vv, "voltage_reference", "PN_PER_PHASE")), :ok)
 end
@@ -126,26 +131,68 @@ end
     _ibr_droop_base(ref, idx, s_max, p_max, p_avail_per)
 
 Normalization base of a droop curve for coil `idx`: the coil's `s_max` entry
-for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, the per-coil
-available power for `:P_AVAILABLE`. A missing entry is a zero base.
+for `:VAR_MAX` and `:S_MAX`, its `p_max` entry for `:P_MAX`, its entry of the
+per-coil available power `p_avail_per` ([`_ibr_p_avail_per_coil`](@ref)) for
+`:P_AVAILABLE`. A missing entry is a zero base; the integrity check reports a
+selected base the device does not declare (`E.INT.VOLT_WATT_BASE_MISSING`).
 """
 function _ibr_droop_base(ref::Symbol, idx::Int, s_max, p_max, p_avail_per)
     (ref === :VAR_MAX || ref === :S_MAX) && return idx <= length(s_max) ? s_max[idx] : 0.0
     ref === :P_MAX       && return idx <= length(p_max) ? p_max[idx] : 0.0
-    ref === :P_AVAILABLE && return p_avail_per
+    ref === :P_AVAILABLE && return idx <= length(p_avail_per) ? p_avail_per[idx] : 0.0
     return 0.0
 end
 
 """
-    _ibr_p_avail_per_coil(inv, ncoils) -> Float64
+    _ibr_p_avail_per_coil(inv, ncoils) -> Vector{Float64}
 
-The scalar device `p_avail` divided equally over the coils (SI); zero when the
-field is absent.
+The scalar device `p_avail` divided over its `ncoils` coils (SI), one entry per
+coil. This is the one rule for that split, used by augmentation (to derive a
+missing `p_max`), by the builder and by `solution_check` (the `P_AVAILABLE`
+Volt-Watt base):
+
+- in proportion to the coils' `s_max` ratings when `s_max` has at least
+  `ncoils` finite, nonnegative entries with a positive sum: every coil then
+  gets the same fraction of its rating, and no share exceeds its coil's
+  rating unless `p_avail` exceeds the total rating;
+- otherwise in equal shares.
+
+All entries are zero when `p_avail` is absent or not a number.
 """
 function _ibr_p_avail_per_coil(inv, ncoils::Int)
+    n = max(ncoils, 1)
     pa = get(inv, "p_avail", nothing)
-    pa isa Number ? Float64(pa) / max(ncoils, 1) : 0.0
+    (pa isa Real && !(pa isa Bool)) || return zeros(n)
+    s = get(inv, "s_max", nothing)
+    ratings = s isa AbstractVector && length(s) >= n &&
+              all(x -> x isa Real && !(x isa Bool), @view s[1:n]) ?
+              Float64.(s[1:n]) : Float64[]
+    if !isempty(ratings) && all(x -> isfinite(x) && x >= 0, ratings)
+        total = sum(ratings)
+        isfinite(total) && total > 0 && return Float64(pa) .* (ratings ./ total)
+    end
+    fill(Float64(pa) / n, n)
 end
+
+"""
+    _volt_watt_base_field(ref) -> String
+
+The device field a Volt-Watt `p_ref` selects as its base: `s_max` for
+`S_MAX` (the default), `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`.
+"""
+_volt_watt_base_field(ref) = ref == "P_MAX" ? "p_max" : ref == "P_AVAILABLE" ? "p_avail" : "s_max"
+
+"""
+    _volt_watt_base_admissible(x) -> Bool
+
+Whether one declared Volt-Watt base value is a generation base: finite and
+nonnegative. The curve caps generation, `P ≤ base·f(U)` with `f` nonincreasing
+in the voltage; a negative base inverts it into a ceiling that rises with the
+voltage, so a charging-only device has no meaningful Volt-Watt curtailment.
+Shared by the integrity check (`E.INT.VOLT_WATT_BASE_NEGATIVE`) and the
+minimum-power-factor support check.
+"""
+_volt_watt_base_admissible(x) = x isa Real && !(x isa Bool) && isfinite(x) && x >= 0
 
 """
     _ibr_dc_mode(inv) -> NamedTuple
@@ -185,7 +232,7 @@ fail catch it and treat the device as unconstrained.
 Fields: `topology`, `n_coils`, `coils` (terminal pairs), the bound vectors
 `p_min`, `p_max`, `q_min`, `q_max`, `s_max`, `i_max` (empty when absent),
 `constant_pf`, `min_pf`, `volt_var` and `volt_watt` (specs, or `nothing` when
-inactive), `p_avail_per`, and `dc`.
+inactive), `p_avail_per` (one entry per coil), and `dc`.
 """
 function _ibr_control_rules(inv, profiles, nlabels, minimum_pf)
     topo = String(get(inv, "topology", "FOUR_LEG"))
@@ -354,4 +401,367 @@ function _ibr_coil_states(rules)
         point(x) = isfinite(x[1]) && isfinite(x[2]) && abs(x[2] - x[1]) <= 1e-9 * max(1.0, abs(x[1]), abs(x[2]))
         point(r.p) && point(r.q) ? :fixed : :free
     end
+end
+
+# ── Volt-var demand against the coil's capability ─────────────────────────────
+
+"""
+    _volt_var_ordinates(q_limits, base) -> Vector{Float64}
+
+The Volt-var ordinates in var for the four breakpoints, as the builder forms
+them: `[q_inject, 0, 0, q_absorb] .* base` with `q_limits = [q_absorb,
+q_inject]` as fractions of `base` (the coil's `s_max` for `q_ref = VAR_MAX`).
+"""
+_volt_var_ordinates(q_limits, base::Real) =
+    Float64[q_limits[2] * base, 0.0, 0.0, q_limits[1] * base]
+
+# Clamped piecewise-linear value at `u`; breakpoints non-decreasing (an equal
+# pair is a step of zero width and contributes no interior point).
+function _clamped_pwl(xs, ys, u)
+    u <= xs[1] && return ys[1]
+    u >= xs[end] && return ys[end]
+    k = searchsortedlast(xs, u)
+    k >= length(xs) && return ys[end]
+    xs[k+1] == xs[k] && return ys[k+1]
+    return ys[k] + (ys[k+1] - ys[k]) * (u - xs[k]) / (xs[k+1] - xs[k])
+end
+
+"""
+    _volt_var_active_interval(q, u, p_range, q_range, s_max, i_max, tanφ, vw_cap)
+
+The active powers a coil's rows allow at monitored voltage `u` [V] while it
+delivers reactive power `q` [var] (SI throughout): the reactive box
+`q_range`, the active-power range `p_range`, the apparent-power circle
+`s_max` [VA], the current circle `‖(P, q)‖ ≤ u·i_max` (`i_max = Inf` when it
+does not apply), the minimum power factor `|q| ≤ tanφ·P` (`tanφ = Inf` when
+absent, `0` at unity), and the Volt-watt cap `P ≤ vw_cap` [W] (`Inf` when
+absent).
+
+Returns `(; lo, hi, lo_bound, hi_bound, lo_kind, hi_kind, excess, limit, unit)`.
+When the rows admit some `P`, `excess === nothing` and `[lo, hi]` is the
+interval; `lo_kind`/`hi_kind` name the binding row of each end (`:p_box`,
+`:min_pf`, `:s_max`, `:i_max`, `:volt_watt`). `[lo_bound, hi_bound]` is the
+interval the reactive power alone allows (circles and minimum power factor,
+without the dispatch box and the Volt-watt cap), which priority neutrality
+compares with the dispatch interval. When no `P`
+fits, `excess` is how far the rows miss (in var for the reactive box, for a
+unity minimum power factor, and for `|q|` beyond a circle; in W for a gap
+between the active-power bounds; `unit` says which) and `limit` names the
+row responsible.
+"""
+function _volt_var_active_interval(q::Real, u::Real, p_range, q_range, s_max::Real,
+                                   i_max::Real, tanφ::Real, vw_cap::Real)
+    p_lo, p_hi = p_range; q_lo, q_hi = q_range
+    fail(excess, limit, unit) = (lo=NaN, hi=NaN, lo_bound=NaN, hi_bound=NaN, lo_kind=nothing,
+                                 hi_kind=nothing, excess=excess, limit=limit, unit=unit)
+    q > q_hi && return fail(q - q_hi, :q_max, "var")
+    q < q_lo && return fail(q_lo - q, :q_min, "var")
+    caps = Tuple{Float64,Symbol}[]
+    isfinite(s_max) && push!(caps, (Float64(s_max), :s_max))
+    isfinite(i_max) && push!(caps, (u * i_max, :i_max))
+    r, ckind = Inf, :s_max
+    if !isempty(caps)
+        cap, ckind = minimum(caps)
+        abs(q) > cap && return fail(abs(q) - cap, ckind, "var")
+        r = sqrt((cap - abs(q)) * (cap + abs(q)))
+    end
+    tanφ == 0 && q != 0 && return fail(abs(q), :min_pf, "var")
+    lowers = Tuple{Float64,Symbol}[(-r, ckind)]
+    isfinite(tanφ) && push!(lowers, (tanφ > 0 ? abs(q) / tanφ : 0.0, :min_pf))
+    uppers = Tuple{Float64,Symbol}[(r, ckind)]
+    # The bounds the reactive power alone imposes (circle, minimum power
+    # factor), before the dispatch-side box and Volt-watt cap.
+    lo_bound, hi_bound = first(maximum(lowers)), r
+    isfinite(vw_cap) && push!(uppers, (Float64(vw_cap), :volt_watt))
+    (lo, lo_kind) = maximum(vcat(lowers, [(Float64(p_lo), :p_box)]))
+    (hi, hi_kind) = minimum(vcat(uppers, [(Float64(p_hi), :p_box)]))
+    if lo > hi
+        limit = (lo_kind === ckind || hi_kind === ckind) ? ckind :
+                hi_kind === :volt_watt ? :volt_watt : lo_kind === :min_pf ? :min_pf : :p_box
+        return fail(lo - hi, limit, "W")
+    end
+    return (lo=lo, hi=hi, lo_bound=lo_bound, hi_bound=hi_bound, lo_kind=lo_kind,
+            hi_kind=hi_kind, excess=nothing, limit=nothing, unit=nothing)
+end
+
+"""
+    _volt_var_capability_status(xs, qs, window, p_range, q_range, s_max,
+                                i_max, min_pf; current_applies=false, vw=nothing)
+
+Whether a coil can follow its Volt-var curve at every voltage of the window
+under reactive power priority with the builder's constraints, and whether the
+priority rule matters at all. All quantities are SI: breakpoints `xs` [V],
+curve ordinates `qs` [var], `window = (lo, hi)` [V] of the monitored
+magnitude or `nothing`, `p_range = (lo, hi)` [W] the coil's voltage-independent
+active-power range ([`_ibr_power_ranges`](@ref)), `q_range` [var] its reactive
+box, `s_max` [VA], `i_max` [A] (`Inf` when absent), `min_pf` (or `nothing`),
+and `vw = (xs, ps)` the coil's Volt-watt cap in W on the same monitored
+magnitude (or `nothing`). `current_applies` says whether the monitored
+magnitude is the coil voltage itself, so that the current circle reads
+`‖(P, Q)‖ ≤ U·i_max`.
+
+At each voltage `U`, with `Q = f(U)`, the active powers the builder's rows
+allow form one interval
+
+    F(U) = [max(p_lo, |Q|/tanφ, -r(U)),  min(p_hi, f_VW(U), r(U))],
+    r(U) = sqrt(min(s_max², U²·i_max²) - Q²),
+
+empty when `Q` leaves the reactive box or exceeds the circles. Two questions
+are asked of it:
+
+- **Followable** (`status`): `F(U)` is nonempty at every `U` of the window.
+  Reactive priority keeps `Q` on the curve and picks `P` in `F(U)`. The
+  builder has no rule that clips `Q` instead, so where `F(U)` is empty the OPF
+  can only keep `U` away from that voltage: an implied voltage limit the
+  device itself does not have.
+- **Priority-neutral**: `F(U)` contains the whole dispatch interval
+  `D(U) = [p_lo, min(p_hi, f_VW(U))]` at every `U`. Then no admissible active
+  power conflicts with the curve, and active and reactive priority give the
+  same law.
+
+The check is exact on the window and needs no search. Between consecutive
+candidate voltages (window ends, both curves' breakpoints, and the voltages
+where `f_VW` crosses `p_hi`) `Q`, `f_VW` and `min(p_hi, f_VW)` are affine.
+`r` is concave there: `{(U, P) : ‖(P, Q)‖ ≤ U·i_max}` is a second-order cone
+in `(U, P)` for any slope of `Q`, and so is the apparent-power disk. Each
+measure below is therefore a maximum of convex functions of `U`, which peaks
+at an end point of the interval:
+
+- followability: the reactive-box excess, the circle excess `|Q| - cap`, and
+  the interval gap `max(lower bounds) - min(upper bounds)`;
+- neutrality: the same box and circle excesses, `-r - p_lo`,
+  `min(p_hi, f_VW) - r`, and `|Q|/tanφ - p_lo`.
+
+Returns `(; status, priority_neutral, limit, witness, excess, unit, reason)`:
+
+- `status`: `:reactive_exact`, `:implied_voltage_limit`, or `:indeterminate`;
+- `priority_neutral`: `true`/`false`, or `nothing` when indeterminate;
+- `limit`, for `:implied_voltage_limit`, the limit that empties `F(U)`:
+  `:q_max`, `:q_min` (reactive box, excess in var), `:s_max`, `:i_max` (the
+  circle: in var when `|Q|` alone exceeds it, else in W of missing active
+  range), `:min_pf` (in W; in var for a unity minimum power factor), or
+  `:volt_watt` (in W, the cap below the active power the curve needs);
+- `witness` [V], `excess` and its `unit` (`"var"` or `"W"`) at the worst
+  candidate voltage;
+- `reason` for `:indeterminate`: `:no_window` or `:no_lower_voltage_bound`
+  (a current limit needs the lowest voltage), `:current_limit_other_quantity`
+  (the monitored magnitude is not the coil voltage), `:empty_power_range`.
+"""
+function _volt_var_capability_status(xs::AbstractVector{<:Real}, qs::AbstractVector{<:Real},
+                                     window, p_range, q_range, s_max::Real, i_max::Real,
+                                     min_pf; current_applies::Bool=false, vw=nothing)
+    indeterminate(reason) = (status=:indeterminate, priority_neutral=nothing,
+                             limit=nothing, witness=nothing, excess=nothing, unit=nothing,
+                             reason=reason)
+    xs = Float64.(xs); qs = Float64.(qs)
+    p_lo, p_hi = Float64.(p_range); q_lo, q_hi = Float64.(q_range)
+    S = Float64(s_max); I = Float64(i_max)
+    p_lo <= p_hi || return indeterminate(:empty_power_range)
+    current = isfinite(I)
+    if current && !current_applies
+        return indeterminate(:current_limit_other_quantity)
+    end
+    vxs, vps = vw === nothing ? (Float64[], Float64[]) : (Float64.(vw[1]), Float64.(vw[2]))
+    # Without a window every voltage is possible. Both curves are flat outside
+    # the span of their breakpoints, so that span covers every case.
+    knots = vcat(xs, vxs)
+    lo, hi = window === nothing ? (minimum(knots), maximum(knots)) : Float64.(window)
+    if current
+        window === nothing && return indeterminate(:no_window)
+        lo > 0 || return indeterminate(:no_lower_voltage_bound)
+    end
+    # tanφ of the minimum power factor: |Q| ≤ t·P. Unity gives t = 0.
+    t = min_pf === nothing ? Inf :
+        sqrt((1 - Float64(min_pf)) * (1 + Float64(min_pf))) / Float64(min_pf)
+    f(u) = _clamped_pwl(xs, qs, u)
+    cap_vw(u) = vw === nothing ? Inf : _clamped_pwl(vxs, vps, u)
+    # Candidate voltages: window ends, both curves' breakpoints inside the
+    # window, and where the volt-watt cap crosses p_hi.
+    cands = Float64[lo, hi]
+    append!(cands, filter(x -> lo < x < hi, vcat(xs, vxs)))
+    if vw !== nothing && isfinite(p_hi)
+        for i in 1:length(vxs)-1
+            a, b = vps[i] - p_hi, vps[i+1] - p_hi
+            a * b < 0 || continue
+            u = vxs[i] + a * (vxs[i+1] - vxs[i]) / (a - b)
+            lo < u < hi && push!(cands, u)
+        end
+    end
+    sort!(unique!(cands))
+    interval(u) = _volt_var_active_interval(f(u), u, (p_lo, p_hi), (q_lo, q_hi), S,
+                                            current ? I : Inf, t, cap_vw(u))
+    # Followability measure at one voltage: (excess, limit), positive when
+    # F(U) is empty.
+    function followability(u)
+        F = interval(u)
+        F.excess === nothing && return (F.lo - F.hi, nothing, nothing)
+        return (F.excess, F.limit, F.unit)
+    end
+    # Neutrality measure at one voltage: positive when some P in the dispatch
+    # interval D(U) = [p_lo, min(p_hi, f_VW(U))] cannot carry Q = f(U).
+    function neutrality(u)
+        F = interval(u)
+        F.excess === nothing || return F.excess
+        return max(F.lo_bound - p_lo, min(p_hi, cap_vw(u)) - F.hi_bound)
+    end
+    scale = max(1.0, maximum(abs, qs), isfinite(S) ? S : 0.0)
+    tol = 1e-9 * scale
+    reactive = (excess=-Inf, limit=nothing, witness=lo, unit=nothing)
+    for u in cands
+        e, l, un = followability(u)
+        e > reactive.excess && (reactive = (excess=e, limit=l, witness=u, unit=un))
+    end
+    neutral = maximum(neutrality, cands) <= tol
+    if reactive.excess <= tol
+        return (status=:reactive_exact, priority_neutral=neutral, limit=nothing,
+                witness=nothing, excess=nothing, unit=nothing, reason=nothing)
+    end
+    return (status=:implied_voltage_limit, priority_neutral=false, limit=reactive.limit,
+            witness=reactive.witness, excess=reactive.excess, unit=reactive.unit,
+            reason=nothing)
+end
+
+"""
+    _ibr_volt_var_capability_status(rules, k, window; current_applies=false,
+                                    ranges=_ibr_power_ranges(rules))
+
+[`_volt_var_capability_status`](@ref) for coil `k` of an IBR, read from its
+[`_ibr_control_rules`](@ref): the Volt-var curve in var on the coil's `s_max`
+base, the active Volt-watt cap in W on its own base, the coil's active-power
+range from [`_ibr_power_ranges`](@ref), its reactive box, `s_max`, its current
+limit (the tightest entry for `SINGLE_PHASE`), and the minimum power factor.
+Pass `ranges` to reuse one [`_ibr_power_ranges`](@ref) result across the coils
+of a device. Returns `status = :no_volt_var` when no Volt-var law acts on the
+coil, and `:indeterminate` with reason `:volt_watt_other_quantity` when the
+Volt-watt law monitors a different voltage than the Volt-var law: its cap at
+the Volt-var voltage is then not known.
+"""
+function _ibr_volt_var_capability_status(rules, k::Int, window; current_applies::Bool=false,
+                                         ranges=_ibr_power_ranges(rules))
+    vv = rules.volt_var
+    none(status, reason) = (status=status, priority_neutral=nothing, limit=nothing,
+                            witness=nothing, excess=nothing, unit=nothing, reason=reason)
+    vv === nothing && return none(:no_volt_var, nothing)
+    ranges === nothing && return none(:indeterminate, :empty_power_range)
+    at(v, default) = k <= length(v) ? v[k] : default
+    base = _ibr_droop_base(:VAR_MAX, k, rules.s_max, rules.p_max, rules.p_avail_per)
+    imax = isempty(rules.i_max) ? Inf :
+           rules.topology == "SINGLE_PHASE" ? minimum(rules.i_max) : at(rules.i_max, Inf)
+    vwc = rules.volt_watt
+    vw = nothing
+    if vwc !== nothing
+        uppercase(String(vwc.voltage_reference)) == uppercase(String(vv.voltage_reference)) ||
+            return none(:indeterminate, :volt_watt_other_quantity)
+        pbase = _ibr_droop_base(vwc.ref, k, rules.s_max, rules.p_max, rules.p_avail_per)
+        vw = (vwc.breakpoints, Float64[vwc.p_limits[2] * pbase, vwc.p_limits[1] * pbase])
+    end
+    return _volt_var_capability_status(vv.breakpoints, _volt_var_ordinates(vv.q_limits, base),
+        window, ranges[k].p, (at(rules.q_min, -Inf), at(rules.q_max, Inf)),
+        at(rules.s_max, Inf), imax, rules.min_pf; current_applies=current_applies, vw=vw)
+end
+
+"""
+    _declared_droop_window(net, bus, t, ref) -> Union{Nothing,Tuple{Float64,Float64}}
+
+The voltage range that `bus`'s declared limits give the magnitude a droop
+curve monitors at terminal `t` against `ref` (SI volts): `v_min`/`v_max` for
+phase to ground (`ref === nothing`), `vpn_min`/`vpn_max` when `ref` is the
+bus's neutral, and `vpp_min`/`vpp_max` for a phase pair, read at the entry of
+`t` (or of the pair, in `(i < j)` order over the bus's phases). A missing
+lower limit reads as 0; a missing or nonfinite upper limit gives `nothing`.
+
+This reads declared data only. The OPF builder narrows it to rows it has
+stamped and widens it by one ulp (`_monitored_window` in the extension); the
+profiler uses the declared range as is.
+"""
+function _declared_droop_window(net, bus, t, ref)
+    b = get(get(net, "bus", Dict()), bus, nothing)
+    b isa AbstractDict || return nothing
+    terminals = Vector{String}(get(b, "terminal_names", String[]))
+    earth = _earth_labels(net)
+    if ref === nothing
+        neutral = _neutral_terminal(terminals, _neutral_labels(net))
+        lo_f, hi_f = "v_min", "v_max"
+    else
+        neutral = _neutral_terminal(b)
+        lo_f, hi_f = neutral !== nothing && ref == neutral ? ("vpn_min", "vpn_max") :
+                                                             ("vpp_min", "vpp_max")
+    end
+    phases = [x for x in terminals if x != neutral && !(x in earth)]
+    k = findfirst(==(t), phases)
+    k === nothing && return nothing
+    if lo_f == "vpp_min"
+        j = findfirst(==(ref), phases)
+        (j === nothing || j == k) && return nothing
+        i1, i2 = minmax(k, j)
+        n = length(phases)
+        k = (i1 - 1) * n - (i1 - 1) * i1 ÷ 2 + (i2 - i1)   # (i<j) pair index
+    end
+    pick(v) = v isa AbstractVector ? (k <= length(v) ? v[k] : nothing) : v
+    hi = pick(get(b, hi_f, nothing))
+    (hi isa Real && !(hi isa Bool) && isfinite(hi)) || return nothing
+    lo = pick(get(b, lo_f, nothing))
+    lo = lo isa Real && !(lo isa Bool) && isfinite(lo) && lo > 0 ? Float64(lo) : 0.0
+    return (lo, Float64(hi))
+end
+
+"""
+    _control_priority(cp) -> Union{Symbol,Nothing}
+
+The power priority a control profile declares: `:REACTIVE` (the default, also
+when the field is absent) or `:ACTIVE`; `nothing` for any other value, which
+the schema rejects. Only `:REACTIVE` is modeled: the builder keeps a reactive
+law's `Q` and lets the rating reduce `P`.
+"""
+function _control_priority(cp)
+    cp isa AbstractDict || return :REACTIVE
+    v = get(cp, "priority", "REACTIVE")
+    v isa AbstractString || return nothing
+    s = uppercase(String(v))
+    return s == "REACTIVE" ? :REACTIVE : s == "ACTIVE" ? :ACTIVE : nothing
+end
+
+"""
+    _ibr_coil_droop_window(net, inv, k, vv_spec) -> (window, current_applies)
+
+The declared voltage window of the magnitude that coil `k`'s Volt-var law
+monitors, and whether that magnitude is the coil's own voltage (so a current
+limit reads `‖(P, Q)‖ ≤ U·i_max` against it). Mirrors the builder's choice of
+monitored magnitude (`_monitor_U` in the extension): the quantity and the
+aggregation come from the law's `voltage_reference`, the IBR-level
+`voltage_aggregation` overrides the aggregation, a phase-to-neutral reference
+without a neutral terminal falls back to phase to ground, and an averaged
+magnitude gets the mean of the phase windows. `window` is `nothing` when a
+needed limit is not declared.
+"""
+function _ibr_coil_droop_window(net, inv, k::Int, vv_spec)
+    nl = _neutral_labels(net)
+    topo = get(inv, "topology", "FOUR_LEG")
+    tm = Vector{String}(get(inv, "terminal_map", String[]))
+    bus = get(inv, "bus", "")
+    ref_str = uppercase(String(vv_spec.voltage_reference))
+    quantity = startswith(ref_str, "PG") ? :PG : startswith(ref_str, "PP") ? :PP : :PN
+    averaged = endswith(ref_str, "AVERAGED")
+    agg = get(inv, "voltage_aggregation", nothing)
+    agg isa AbstractString && (averaged = uppercase(String(agg)) == "AVERAGE")
+    if topo == "SINGLE_PHASE"
+        quantity === :PG && return (_declared_droop_window(net, bus, tm[1], nothing), false)
+        return (_declared_droop_window(net, bus, tm[1], tm[2]), true)
+    end
+    topo == "FOUR_LEG" || return (nothing, false)
+    phases = [tm[i] for i in _phase_positions(tm, nl)]
+    npos = _neutral_pos(tm, nl)
+    t_n = npos === nothing ? nothing : tm[npos]
+    quantity === :PN && t_n === nothing && (quantity = :PG)
+    quantity === :PP && length(phases) < 2 && (quantity = :PG)
+    window(i) = quantity === :PG ? _declared_droop_window(net, bus, phases[i], nothing) :
+                quantity === :PN ? _declared_droop_window(net, bus, phases[i], t_n) :
+                _declared_droop_window(net, bus, phases[i], phases[mod1(i + 1, length(phases))])
+    if averaged
+        ws = [window(i) for i in eachindex(phases)]
+        any(isnothing, ws) && return (nothing, false)
+        return ((sum(first, ws) / length(ws), sum(last, ws) / length(ws)), false)
+    end
+    coil_is_monitored = (quantity === :PN) || (quantity === :PG && t_n === nothing)
+    return (window(k), coil_is_monitored)
 end

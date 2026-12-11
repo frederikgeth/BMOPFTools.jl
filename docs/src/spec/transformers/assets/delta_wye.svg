@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">Delta–wye connection on three core legs</title>
+  <desc id="desc">Each core leg k carries one wye coil (phase k to the star point) and one delta coil. The delta coil of leg k spans delta terminals k and k−1. Dots mark the coil ends the EMF and coil current refer to.</desc>
+  <rect x="0.5" y="0.5" width="719" height="439" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <line x1="210" y1="136" x2="210" y2="400" stroke="#1f2328" stroke-width="1.6"/>
+  <polyline points="210,400 60,400" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="60" cy="400" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="50" y="405" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">n</tspan></text>
+  <rect x="326" y="58" width="8" height="84" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 298 64 A 12 12 0 0 1 298 88 A 12 12 0 0 1 298 112 A 12 12 0 0 1 298 136" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="288" cy="71" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 362 64 A 12 12 0 0 0 362 88 A 12 12 0 0 0 362 112 A 12 12 0 0 0 362 136" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="372" cy="71" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="60,64 298,64" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="60" cy="64" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="50" y="69" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">a</tspan></text>
+  <polyline points="298,136 210,136" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="210" cy="136" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polygon points="156.00,64.00 144.00,67.72 144.00,60.28" fill="#1a47c8"/>
+  <text x="150" y="55" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">a</tspan></text>
+  <rect x="326" y="178" width="8" height="84" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 298 184 A 12 12 0 0 1 298 208 A 12 12 0 0 1 298 232 A 12 12 0 0 1 298 256" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="288" cy="191" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 362 184 A 12 12 0 0 0 362 208 A 12 12 0 0 0 362 232 A 12 12 0 0 0 362 256" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="372" cy="191" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="60,184 298,184" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="60" cy="184" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="50" y="189" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">b</tspan></text>
+  <polyline points="298,256 210,256" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="210" cy="256" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polygon points="156.00,184.00 144.00,187.72 144.00,180.28" fill="#1a47c8"/>
+  <text x="150" y="175" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">b</tspan></text>
+  <rect x="326" y="298" width="8" height="84" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
+  <path d="M 298 304 A 12 12 0 0 1 298 328 A 12 12 0 0 1 298 352 A 12 12 0 0 1 298 376" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="288" cy="311" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <path d="M 362 304 A 12 12 0 0 0 362 328 A 12 12 0 0 0 362 352 A 12 12 0 0 0 362 376" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="372" cy="311" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="60,304 298,304" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="60" cy="304" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="50" y="309" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="end" xml:space="preserve"><tspan font-size="16" font-style="italic">c</tspan></text>
+  <polyline points="298,376 210,376" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="210" cy="376" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polygon points="156.00,304.00 144.00,307.72 144.00,300.28" fill="#1a47c8"/>
+  <text x="150" y="295" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">J</tspan><tspan dy="4.80" font-size="11.2" font-style="normal">c</tspan></text>
+  <line x1="470" y1="50" x2="470" y2="400" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="520" y1="50" x2="520" y2="400" stroke="#1f2328" stroke-width="1.6"/>
+  <line x1="570" y1="50" x2="570" y2="400" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="470" cy="46" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="470" y="35" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">a</tspan></text>
+  <circle cx="520" cy="46" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="520" y="35" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">b</tspan></text>
+  <circle cx="570" cy="46" r="4.2" fill="#ffffff" stroke="#1f2328" stroke-width="1.6"/>
+  <text x="570" y="35" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="16" fill="#1a47c8" text-anchor="middle" xml:space="preserve"><tspan font-size="16" font-style="italic">c</tspan></text>
+  <polyline points="362,64 470,64" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="470" cy="64" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="362,136 570,136" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="570" cy="136" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="612" y="105" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">coil a–c</text>
+  <polyline points="362,184 520,184" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="520" cy="184" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="362,256 470,256" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="470" cy="256" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="612" y="225" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">coil b–a</text>
+  <polyline points="362,304 570,304" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="570" cy="304" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <polyline points="362,376 520,376" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="520" cy="376" r="3" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <text x="612" y="345" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">coil c–b</text>
+  <text x="150" y="30" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">wye side</text>
+  <text x="520" y="20" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">delta side</text>
+  <text x="360" y="430" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">delta coil k spans terminals (k, k−1)</text>
+</svg>

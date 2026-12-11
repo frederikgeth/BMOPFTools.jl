@@ -60,6 +60,15 @@ function _add_dc_variables!(model, net)
             v = @variable(model, base_name = "vdc_$(b)_$(t)")
             v_dc[key] = v
             if key in dc_grounded
+                # The grounding states v = 0. A declared interval that excludes
+                # zero contradicts it; fixing first would silently discard the
+                # bound and return a point the case's own limits reject.
+                lo = k <= length(vmin) ? vmin[k] : -Inf
+                hi = k <= length(vmax) ? vmax[k] : Inf
+                (lo <= 0.0 <= hi) || throw(ArgumentError(
+                    "dc_bus '$b' terminal '$t' is perfectly grounded (v_dc = 0), but " *
+                    "its declared bounds [$lo, $hi] exclude zero. Remove the bound or " *
+                    "the grounding (E.DOM.DC_VBOUND_INVALID)."))
                 fix(v, 0.0; force=true)
                 idc_gnd[key] = @variable(model, base_name = "idcgnd_$(b)_$(t)")
             elseif k <= length(vmin) && k <= length(vmax) && vmin[k] == vmax[k]
@@ -224,7 +233,9 @@ function _add_dc_network_constraints!(model, net, vars;
         p = get(l, "p", nothing); p isa Number || continue
         I = vars[:idc_load][id]
         _dc_port_power!(model, kcl, v_dc, b, tm, I, Float64(p); inject=false,
-            register_constraint=cref -> register(:dc_load_power, id, cref))
+            register_constraint=cref -> register(:dc_load_power, id, cref),
+            record=(t_to, sign) -> _record_port!(constraint_context, :dc_load,
+                id, 1, b, tm[1], t_to, I, nothing, sign; domain=:dc))
     end
 
     # ── DC sources: dispatched-power injection across the port ──────────────
@@ -233,7 +244,9 @@ function _add_dc_network_constraints!(model, net, vars;
         b = String(get(s, "dc_bus", "")); tm = string.(get(s, "terminal_map", String[]))
         I = vars[:idc_src][id]; p = vars[:pdc_src][id]
         _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject=true,
-            register_constraint=cref -> register(:dc_source_power, id, cref))
+            register_constraint=cref -> register(:dc_source_power, id, cref),
+            record=(t_to, sign) -> _record_port!(constraint_context, :dc_source,
+                id, 1, b, tm[1], t_to, I, nothing, sign; domain=:dc))
     end
 
     # ── Line-to-neutral / line-to-line magnitude bounds ─────────────────────
@@ -245,7 +258,7 @@ end
 # or a variable) and stamp it into DC KCL. `inject=true` pushes power INTO the
 # dc_bus (source/converter export); `false` draws it (load).
 function _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject::Bool,
-                         register_constraint=nothing)
+                         register_constraint=nothing, record=nothing)
     if length(tm) >= 2
         ka = (b, tm[1]); kb = (b, tm[2])
         (haskey(v_dc, ka) && haskey(v_dc, kb)) || return
@@ -254,12 +267,14 @@ function _dc_port_power!(model, kcl, v_dc, b, tm, I, p; inject::Bool,
         s = inject ? 1.0 : -1.0
         _dc_kcl_add!(kcl, b, tm[1],  s * I)
         _dc_kcl_add!(kcl, b, tm[2], -s * I)
+        record === nothing || record(tm[2], inject ? -1 : 1)
     elseif length(tm) == 1
         ka = (b, tm[1]); haskey(v_dc, ka) || return
         cref = @constraint(model, v_dc[ka] * I == p)          # earth return
         register_constraint === nothing || register_constraint(cref)
         s = inject ? 1.0 : -1.0
         _dc_kcl_add!(kcl, b, tm[1], s * I)
+        record === nothing || record(nothing, inject ? -1 : 1)
     end
 end
 
@@ -380,8 +395,12 @@ function _droop_breakpoints(v_set, k, p_ref, deadband, P_lo, P_hi)
     db = max(deadband, 0.0)
     U_lo = (v_set - db) - k * (pr - P_lo)    # P_ac reaches P_lo here
     U_hi = (v_set + db) + k * (P_hi - pr)    # P_ac reaches P_hi here
-    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, v_set, U_hi]
-    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, pr, P_hi]
+    # Without a deadband the line through (v_set, pr) is straight from U_lo to
+    # U_hi (slope 1/k on both sides), so v_set is no knot. Listing it would
+    # leave a rounding-sized slope change there: a spurious hinge, and under
+    # the exact encoding a pair at the very voltage the port regulates to.
+    xs = db > 0 ? [U_lo, v_set - db, v_set + db, U_hi] : [U_lo, U_hi]
+    ys = db > 0 ? [P_lo, pr, pr, P_hi]               : [P_lo, P_hi]
     # keep only strictly increasing x (drop degenerate coincident breakpoints)
     xk = Float64[xs[1]]; yk = Float64[ys[1]]
     for i in 2:length(xs)
@@ -446,9 +465,14 @@ Control mode (`dc_control`):
 - `"droop"`: saturated V–P droop — `p_ac == f(v_port)` where `f` is the smooth
   piecewise-linear curve from `_droop_breakpoints` (Volt-watt/Volt-var machinery),
   rising with DC voltage and clamped at the converter power limits ±Σ s_max.
+
+`p_ac_aux` is the same power written without products of variables (the sum
+of the IBR's per-phase power auxiliaries). The smooth droop row uses it: see
+the comment there.
 """
 function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                                   p_min, p_max;
+                                  p_ac_aux=p_ac_expr,
                                   relu_eps::Float64=2e-3,
                                   relu_ops::Dict{Float64,Any}=Dict{Float64,Any}(),
                                   softplus::Symbol=:user_defined,
@@ -471,6 +495,8 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
         @constraint(model, Uport * I == ac_to_dc * p_ac_expr))
     _dc_kcl_add!(kcl, b, tm[1], -I)                 # current drawn from pole
     length(tm) >= 2 && _dc_kcl_add!(kcl, b, tm[2], I)   # returned at the return
+    _record_port!(constraint_context, :dc_converter, inv_id, 1, b, tm[1],
+                  length(tm) >= 2 ? tm[2] : nothing, I, nothing, 1; domain=:dc)
 
     mode = String(get(inv, "dc_control", "P"))
     v_set = let s = get(inv, "dc_v_set", nothing)
@@ -521,13 +547,125 @@ function _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac_expr, smax,
                   "s_max for the saturation limits).")
         end
         xs, ys = bp
+        Ũ = polarity == 1.0 ? Uport : -Uport
+        if softplus === :hull
+            _dc_droop_hull!(constraint_context, model, vars, inv_id, inv, b, tm, Ũ,
+                            p_ac_expr, v_set, k, p_ref, db, smax, p_min, p_max, polarity)
+            return
+        end
         base, triples = breakpoints_to_triples(xs, ys)
         ε  = max(relu_eps * (xs[end] - xs[1]), 1e-6)
+        _check_hinge_width(softplus, triples, ε)
         op = relu_operator_for!(relu_ops, model, ε; mode=softplus)
+        # Exact-encoding hinges: variable `:dc_converter_droop_hinge` and pair
+        # `:dc_converter_droop_hinge`, indexed (ibr, k) in ascending knot order.
+        hinge_keys = constraint_context === nothing ? nothing : (k, t, cref, _) -> begin
+            index = (String(inv_id), k)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:variable, :dc_converter_droop_hinge, index), t)
+            BMOPFTools.register_opf_object!(constraint_context,
+                BMOPFTools.OpfModelKey(:constraint, :dc_converter_droop_hinge, index), cref)
+        end
+        # Write the nonlinear row on the power auxiliaries, not on the
+        # bilinear Σ v·i. Inside a nonlinear row a term such as `-vr·ci`
+        # reaches MOI's ReverseAD as a three-factor product, whose
+        # forward-over-reverse Hessian divides by each factor. A converter
+        # pinned at zero power in a flat droop region drives its AC current to
+        # tiny nonzero values, and the Hessian entries then grow like eps/|i|
+        # (see `_apply_ibr_phase!`, which does the same for the IBR curves).
         register(:dc_converter_droop,
-            @constraint(model, p_ac_expr ==
-                curve_expr(op, polarity == 1.0 ? Uport : -Uport, base, triples)))
+            @constraint(model, p_ac_aux == curve_expr(op, Ũ, base, triples;
+                                                      register=hinge_keys)))
+        softplus === :complementarity && constraint_context !== nothing &&
+            _record_hull_evidence!(constraint_context, inv_id, 0, :dc_droop,
+                                   Float64.(xs), Float64.(ys), 1.0, Ũ, p_ac_expr, nothing;
+                                   dc_bus=b, key=:droop_exact_evidence)
     end
+end
+
+# Exact breakpoints of the saturated droop as DECLARED (SI volts and watts,
+# the same law as `_droop_breakpoints`), mapped into working units by the exact
+# quotients U/v_base and P/p_base. Built from the SI data, not from the scaled
+# fields, so the law is the same whatever the scaling. Only exactly coincident
+# knots merge: a tolerance would drop a distinct saturation knot, and the hull
+# would then exclude points that satisfy the declared law.
+function _droop_breakpoints_exact(inv, v_set, k, p_ref, deadband, smax, p_min, p_max)
+    Rq = Rational{BigInt}
+    si = get(inv, "_dc_droop_si", nothing)
+    if si === nothing      # SI build: the fields are the declared data
+        si = Dict{String,Any}("dc_v_set" => v_set, "dc_droop" => k, "dc_p_ref" => p_ref,
+            "dc_deadband" => deadband, "s_max" => smax, "p_min" => p_min,
+            "p_max" => p_max, "v_base" => 1.0, "p_base" => 1.0)
+    end
+    rsum(f) = sum(Rq.(Float64.(get(si, f, Float64[]))); init=Rq(0))
+    nonempty(f) = !isempty(get(si, f, Float64[]))
+    hi = nonempty("p_max") ? rsum("p_max") : rsum("s_max")
+    lo = nonempty("p_min") ? rsum("p_min") : -rsum("s_max")
+    v = abs(Rq(Float64(si["dc_v_set"])))
+    kk = Rq(Float64(si["dc_droop"]))
+    pr = clamp(Rq(Float64(get(si, "dc_p_ref", 0.0))), lo, hi)
+    db = max(Rq(Float64(get(si, "dc_deadband", 0.0))), Rq(0))
+    U_lo = (v - db) - kk * (pr - lo)
+    U_hi = (v + db) + kk * (hi - pr)
+    xs = db > 0 ? [U_lo, v - db, v + db, U_hi] : [U_lo, v, U_hi]
+    ys = db > 0 ? [lo, pr, pr, hi] : [lo, pr, hi]
+    xk = [xs[1]]; yk = [ys[1]]
+    for i in 2:length(xs)
+        xs[i] > xk[end] && (push!(xk, xs[i]); push!(yk, ys[i]))
+    end
+    vb, pb = Rq(Float64(si["v_base"])), Rq(Float64(si["p_base"]))
+    return xk ./ vb, yk ./ pb
+end
+
+# Window of the oriented port voltage Ũ = σ(v_a − v_b) (or σ·v_a) from the DC
+# terminal voltages' stamped bounds and fixings, by exact interval arithmetic,
+# rounded outward; nothing when a side is unbounded.
+function _dc_port_window(vars, b, tm, polarity)
+    v_dc = vars[:v_dc]
+    Rq = Rational{BigInt}
+    function box(v)
+        JuMP.is_fixed(v) && return (Rq(JuMP.fix_value(v)), Rq(JuMP.fix_value(v)))
+        (JuMP.has_lower_bound(v) && JuMP.has_upper_bound(v)) || return nothing
+        return (Rq(JuMP.lower_bound(v)), Rq(JuMP.upper_bound(v)))
+    end
+    a = box(v_dc[(b, tm[1])])
+    a === nothing && return nothing
+    lo, hi = a
+    if length(tm) >= 2
+        c = box(v_dc[(b, tm[2])])
+        c === nothing && return nothing
+        lo, hi = lo - c[2], hi - c[1]
+    end
+    polarity < 0 && ((lo, hi) = (-hi, -lo))
+    return (BMOPFTools._round_outward(lo, :lower), BMOPFTools._round_outward(hi, :upper))
+end
+
+# The convex hull of the droop law P_ac = f(Ũ) over the port's voltage window:
+# rows P_ac − α·Ũ ≤ β and ≥ β, built exactly (see the IBR hull encoding). A
+# window inside one affine segment gives the same line on both sides: that is
+# one equality row, not two dependent inequalities.
+function _dc_droop_hull!(ctx, model, vars, inv_id, inv, b, tm, Ũ, p_ac_expr,
+                         v_set, k, p_ref, db, smax, p_min, p_max, polarity)
+    xs, ys = _droop_breakpoints_exact(inv, v_set, k, p_ref, db, smax, p_min, p_max)
+    window = _dc_port_window(vars, b, tm, polarity)
+    rows = _hull_rows_exact(xs, ys, window, nothing, inv_id, :dc_droop)
+    register(family, j, cref) = BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.OpfModelKey(:constraint, family, (String(inv_id), j)), cref)
+    if _hull_rows_coincide(rows)
+        α, β = only(rows.upper)
+        register(:dc_converter_droop_hull_equality, 1,
+                 @constraint(model, p_ac_expr - α * Ũ == β))
+    else
+        for (j, (α, β)) in enumerate(rows.upper)
+            register(:dc_converter_droop_hull_upper, j, @constraint(model, p_ac_expr - α * Ũ <= β))
+        end
+        for (j, (α, β)) in enumerate(rows.lower)
+            register(:dc_converter_droop_hull_lower, j, @constraint(model, p_ac_expr - α * Ũ >= β))
+        end
+    end
+    _record_hull_evidence!(ctx, inv_id, 0, :dc_droop, Float64.(xs), Float64.(ys), 1.0,
+                           Ũ, p_ac_expr, window; dc_bus=b)
+    return nothing
 end
 
 """

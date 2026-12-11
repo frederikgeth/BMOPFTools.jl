@@ -36,6 +36,26 @@ and the reasoning behind the checks. **Reference** pages list every key, setting
 and pass. Finding codes are listed in the
 [finding-code reference](findings.md).
 
+## [Find the page for a Finding](@id finding-routes)
+
+When a report contains a Finding you do not recognize, its code tells you
+where to read. Run `explain_finding("CODE")` for the catalog entry of any code.
+
+| The code starts with… | It is about | Read |
+|---|---|---|
+| `E.PROV.FLOATING_NEUTRAL`, `E.INT.NO_VOLTAGE_REFERENCE`, `I.PROV.KRON_*`, `W.PROV.IMPLICIT_GROUNDING` | grounding and neutrals | [Grounding & neutral findings explained](grounding_findings.md) |
+| `W.GEO.` | line lengths against coordinates | [Spatial cleanup](tutorial_spatial_cleanup.md) |
+| `I.PROV.DSS_DEFAULT_`, `W.PROV.REGULATOR_PATTERN` | values an OpenDSS import may have filled in | [Porting an OpenDSS feeder](tutorial_opendss_port.md), [How network diagnostics work](methodology.md) |
+| `EMIT.`, `READ.`, `PARSE.` | what an OpenDSS import could not carry | [Ingest warnings](conversion.md#ingest-warnings) |
+| `I.PROV.` on linecodes and impedances | where the impedance data came from | [Impedance provenance hints](methodology.md#Impedance-provenance-hints) |
+| `E.PRE.`, `W.PRE.`, `I.PRE.` | whether an OPF can be feasible | [Infeasibility diagnosis](tutorial_infeasibility.md) |
+| `E.SOL.`, `W.SOL.` | a solved result | [Trust but verify](tutorial_trust_but_verify.md) |
+| anything else | | the [finding-code reference](findings.md) |
+
+To change when a Finding is raised, see
+[Configure thresholds](howto_thresholds.md). To keep one on record as
+accepted, see [Accept and track findings](howto_accept_findings.md).
+
 ## Which pages run when the documentation is built
 
 The profiling tutorials, the grounding explanation, the two how-to pages and the

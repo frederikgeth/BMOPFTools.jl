@@ -99,7 +99,7 @@ function _aug_row(idx::_YbusIndex, nds::Vector{_Node}, cfs::Vector{Float64})
 end
 
 """
-    ybus_augmented(net; config=_DEFAULT_CONFIG,
+    ybus_augmented(net; cutoffs=YbusCutoffs(),
                    switches=:alias, ideal_xfmrs=:constrain) -> AugYbusResult
 
 Assemble the augmented (bordered, MNA-style) system nodal admittance matrix:
@@ -118,7 +118,8 @@ Keywords:
   equations for `single_phase`, `wye_delta`, `delta_wye`,
   `single_phase_autotransformer`, `open_delta_regulator`, `center_tap` and
   `n_winding` at/below
-  `config["domain_rules"]["xfmr_z_min_ohm"]`. Leakage is retained in the
+  `cutoffs.xfmr_z_ohm` (see [`YbusCutoffs`](@ref); lines below
+  `cutoffs.line_z_ohm` are aliased as in `ybus_passive`). Leakage is retained in the
   lower-right block `-scale²*Z`; it is not approximated as zero. Ratios of one
   also use winding equations: isolated neutral references are not fused.
   Unsupported winding configurations raise `ArgumentError`.
@@ -133,18 +134,18 @@ raises an `ArgumentError`.
 Floating references, islands, and redundant ideal coupling cycles can make `K`
 singular; singularity is left to the consuming solver.
 """
-function ybus_augmented(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
-                        switches::Symbol=:alias,
+function ybus_augmented(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
+                        config=nothing, switches::Symbol=:alias,
                         ideal_xfmrs::Symbol=:constrain)::AugYbusResult
     switches in (:alias, :constrain) ||
         throw(ArgumentError("switches must be :alias or :constrain, got $(repr(switches))"))
     ideal_xfmrs in (:constrain, :stamp) ||
         throw(ArgumentError("ideal_xfmrs must be :constrain or :stamp, got $(repr(ideal_xfmrs))"))
 
-    thresh = _domain_thresholds(config)
-    zmin = _ybus_xfmr_z_min(thresh)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :ybus_augmented)
+    zmin = cutoffs.xfmr_z_ohm
 
-    idx = _ybus_nodes(net; config, alias_switches=(switches === :alias))
+    idx = _ybus_nodes(net; cutoffs, alias_switches=(switches === :alias))
 
     # Promote small leakage using the same reference and threshold as primitives.
     promoted = Tuple{String,String,Dict{String,Any}}[]   # (subtype, id, xfmr)
@@ -166,7 +167,7 @@ function ybus_augmented(net::Dict{String,Any}; config=_DEFAULT_CONFIG,
 
     # Passive block (promoted units retain their finite shunts, not series stamps).
     I = Int[]; J = Int[]; V = ComplexF64[]
-    _stamp_passive!(I, J, V, net, idx, config; skip_transformers=skip)
+    _stamp_passive!(I, J, V, net, idx, cutoffs; skip_transformers=skip)
     n = length(idx.nodes)
     Ypass = sparse(I, J, V, n, n)
     y0 = _aug_scale(Ypass)

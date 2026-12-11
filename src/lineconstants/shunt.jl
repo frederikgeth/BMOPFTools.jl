@@ -60,6 +60,9 @@ const _CAPACITANCE_MODELS = ("thin_wire", "charge_simulation")
 # of a four-core square from about 0.7).
 const _THIN_WIRE_RATIO_MAX = 0.5
 
+# Smallest height/radius the charge-simulation discretization resolves.
+const _CSM_MIN_HEIGHT_RATIO = 1.05
+
 """
     _thin_wire_ratio(cap_radius, xs, ys) -> (ratio, (i, j))
 
@@ -90,6 +93,12 @@ function _overhead_shunt_c(cap_radius::AbstractVector{<:Real},
     capacitance_model in _CAPACITANCE_MODELS ||
         throw(ArgumentError("unknown capacitance_model '$capacitance_model' " *
                             "(expected one of $(_CAPACITANCE_MODELS))"))
+    # The earth plane is a boundary too: a conductor must lie wholly above it.
+    for i in 1:n
+        ys[i] > cap_radius[i] || throw(ArgumentError(
+            "conductor $i touches or intersects the earth surface " *
+            "(height $(ys[i]) m, capacitance radius $(cap_radius[i]) m)"))
+    end
     capacitance_model == "charge_simulation" &&
         return _overhead_shunt_c_csm(cap_radius, xs, ys)
 
@@ -131,6 +140,16 @@ function _overhead_shunt_c_csm(cap_radius::AbstractVector{<:Real},
         "capacitance_model 'charge_simulation': conductors $ci and $cj " *
         "(nearly) touch ((r_i + r_j)/d = $(round(ratio, sigdigits=3))); " *
         "bare conductors in contact are one conductor electrically"))
+    # The same limit toward the earth plane, whose image is a second conductor
+    # at distance 2y: with this discretization the single-cylinder capacitance
+    # is exact to 1e-8 at y/r = 1.05, 0.1 % off at 1.01 and 27 % off at 1.001.
+    for c in 1:n
+        ys[c] >= _CSM_MIN_HEIGHT_RATIO * cap_radius[c] || throw(ArgumentError(
+            "capacitance_model 'charge_simulation': conductor $c is too close " *
+            "to the earth surface (height/radius = " *
+            "$(round(Float64(ys[c] / cap_radius[c]), sigdigits=4)) < " *
+            "$(_CSM_MIN_HEIGHT_RATIO)) for the charge resolution used"))
+    end
     T = float(promote_type(eltype(cap_radius), eltype(xs), eltype(ys)))
     k = one(T) / (2 * T(pi) * T(_EPS0))
     sx = Vector{T}(undef, n * m); sy = similar(sx); owner = Vector{Int}(undef, n * m)

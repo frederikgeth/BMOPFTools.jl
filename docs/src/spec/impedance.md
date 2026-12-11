@@ -9,6 +9,13 @@ $\textcolor{brown}{\mathbf{Z}^{\text{s}}_c}$ and $\textcolor{brown}{\mathbf{Y}^{
 matrices the [Lines](line.md) page consumes. Symbols are defined in
 [Notation](notation.md). All quantities are SI (Ω/m, m, S/m, A, °C).
 
+!!! note "Staged specification draft"
+    A draft of this page for the Task Force specification, with every formula
+    written out and checked against the engine and against OpenDSS, is staged
+    at [Wire data](geometry/wire_data.md),
+    [Series impedance](geometry/series_impedance.md) and
+    [Capacitance](geometry/capacitance.md).
+
 ## Wire data
 
 A `wire_data` entry is a reusable conductor/cable construction type, referenced by

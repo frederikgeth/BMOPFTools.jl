@@ -12,7 +12,7 @@
 #             catalogs fields that are present but not in the schema for
 #             dataset-assessment reporting.
 
-using JSONSchema
+import JSONSchema
 
 # ---------------------------------------------------------------------------
 # Schema registry — map spec version tag → loaded JSONSchema.Schema object.
@@ -92,19 +92,26 @@ function _single_issue_to_finding!(findings::Vector{Finding}, issue)
 
     # Extract component_type and component_id from the path string.
     # Format is "[comp_type][comp_id][field]", e.g. "[bus][306][vpn_min]".
+    # The transformer collection has one more level, the subtype:
+    # "[transformer][single_phase][T1][s_rating]".
     comp_type = :network
     comp_id   = nothing
-    segments  = [m.match for m in eachmatch(r"\[([^\]]+)\]", path)]
-    if length(segments) >= 2
+    subtype   = nothing
+    segments  = [String(m.captures[1]) for m in eachmatch(r"\[([^\]]+)\]", path)]
+    if !isempty(segments)
         comp_type = Symbol(segments[1])
-        comp_id   = segments[2]
-    elseif length(segments) == 1
-        comp_type = Symbol(segments[1])
+        if segments[1] == "transformer"
+            length(segments) >= 2 && (subtype = segments[2])
+            length(segments) >= 3 && (comp_id = segments[3])
+        elseif length(segments) >= 2
+            comp_id = segments[2]
+        end
     end
 
-    push!(findings, Finding(sev, code, :schema, comp_type, comp_id, msg,
-        Dict{String,Any}("reason" => reason, "path" => path,
-                         "schema_value" => string(issue.val))))
+    detail = Dict{String,Any}("reason" => reason, "path" => path,
+                              "schema_value" => string(issue.val))
+    subtype === nothing || (detail["subtype"] = subtype)
+    push!(findings, Finding(sev, code, :schema, comp_type, comp_id, msg, detail))
 end
 
 # ---------------------------------------------------------------------------
@@ -158,7 +165,8 @@ const _KNOWN_FIELDS = Dict{String,Set{String}}(
     # so future laws beyond the currently-wired three are not flagged as unknown
     "control_profile" => Set(["volt_var", "volt_watt", "watt_var", "watt_pf",
                               "power_factor", "power_sharing",
-                              "sequence_current_limits", "droop", "gfm_voltage"])
+                              "sequence_current_limits", "droop", "gfm_voltage",
+                              "priority"])
 )
 
 const _KNOWN_TRANSFORMER_FIELDS = Dict{String,Set{String}}(
@@ -333,6 +341,8 @@ them. Use `write_bmopf(...; include_coordinates=false)` to omit the extensions.
 """
 function schema_check(net::Dict{String,Any},
                       findings::Vector{Finding})::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> schema_check(net, findings))
     result = Dict{String,Any}()
 
     # Drop tool-derived, non-spec bus fields (e.g. the materialized

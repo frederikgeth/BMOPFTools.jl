@@ -4,50 +4,628 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
-- MCP adapter (`bin/bmopf-mcp`):
-  - Relative tool paths resolved against the server process's working
-    directory, which the MCP client chooses, so a path such as
-    `recipes/analyze_case/input.json` failed unless the client happened to
-    launch the server in the checkout. They now resolve against the first
-    allowed root, and a missing file reports where it looked.
-  - `bmopf_analyze` returns the severity summary and every Finding without the
-    per-section analysis data by default (`"detail": "summary"`), because that
-    data is tens of kilobytes even for toy cases and enters the model's
-    context. `result_sections` selects sections and `"detail": "full"` restores
-    all of them. The underlying `execute_analysis` gains `result_sections`
-    (default: all) and the CLI `analyze-case --detail full|summary` and
-    repeatable `--section NAME`.
-  - Tools carry titles, read-only/non-destructive annotations, and a
-    description for every argument. Tool error messages keep only their first
-    line (parser errors echoed file contents), batch arrays get JSON-RPC
-    `-32600` instead of a parse error, and a misconfigured
-    `BMOPFTOOLS_MCP_ALLOWED_ROOTS` stops the server at startup with a message
-    on stderr instead of failing every call.
-  - The server moved from `scripts/bmopf_mcp.jl` into the package as
-    `BMOPFTools.MCPServer`, with a PrecompileTools workload over the MCP,
-    analysis, spatial and OpenDSS-import paths. `initialize` now answers in
-    about 1 s instead of 7 s and the first `bmopf_analyze` on the bundled
-    cases in under 0.5 s instead of 20 s; package precompilation takes about
-    30 s longer. `bin/bmopf-mcp` is unchanged for
-    users and honors a `JULIA` override for clients without `julia` on `PATH`.
-  - Installable without a checkout as the `bmopf-mcp` Pkg app (Julia 1.12+,
-    `pkg> app add`), or runnable as `julia -m BMOPFTools.MCPServer`.
-  - Case arguments of the CLI and MCP adapters accept OpenDSS decks (`.dss`,
-    read with `from_dss`) as well as BMOPF JSON, so a user with a `Master.dss`
-    can validate it directly; conversion diagnostics appear as Findings.
-    Files the deck refers to are hashed into the response inputs, the MCP
-    server refuses a deck whose files resolve outside the allowed roots, and a
-    failed conversion reports `dss_conversion_error` with PowerIO's
-    diagnostics instead of a bare "parse failed".
-  - A `bmopf://examples` resource lists the bundled BMOPF and OpenDSS cases
-    with ready tool arguments; the server instructions and tool descriptions
-    state that no tool runs a solver.
-  - A test launches the server as a child process (both through
-    `julia -e` and `bin/bmopf-mcp`) and checks the stdio protocol end to end.
-  - A committed `.mcp.json` registers the server for Claude Code opened in
-    the checkout. The docs give ready-to-paste Claude Desktop and Codex
-    configurations and startup-timeout advice, and no longer claim that the
-    ChatGPT desktop app can launch local stdio servers.
+- `profile_solution` recomputes the circuit equations of a result from its
+  case: Kirchhoff's current law at every reported bus terminal (through the
+  nodal admittance matrix, with each side of a closed switch and each
+  perfectly grounded terminal on its own row, closed by the reported switch
+  and earth currents), equal voltages across closed switches and internal
+  bonds, the end currents of every line, and each device's power from its
+  voltage and current (`E.SOL.KCL_RESIDUAL`,
+  `E.SOL.CONNECTION_VOLTAGE_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`,
+  `E.SOL.DEVICE_POWER_RESIDUAL`), and the default generation-cost objective
+  (`E.SOL.OBJECTIVE_MISMATCH`). A result whose reported currents or voltages
+  do not satisfy the case's equations now fails; before, only bounds, load
+  powers and the aggregate balance were checked. Hand-written results that are
+  not circuit solutions can switch the equation checks off with
+  `config["solution"]["equation_residuals"] = false`.
+- The current reported through an open switch must be zero
+  (`E.SOL.OPEN_SWITCH_CURRENT`). Elastic slack currents of a feasibility OPF
+  are left out of the physical nodal balance and reported beside it as the
+  balance of the relaxed model. A regulator's bonded neutral shares the earth
+  balance of the terminal it is bonded to.
+- Current limits read the magnitude of the rectangular current. A supplied
+  `cm`, `cm_fr` or `cm_to` that disagrees with it raises
+  `E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`; before, a line could pass its rating
+  on a reported magnitude of zero.
+- The report opens with a verdict, `report.results[:verdict]`, built from one
+  record per check (outcome, rows assessed and expected, worst location with
+  its residual and tolerance, failing codes). Primal feasibility, the
+  objective and coverage have separate outcomes; missing input to an enabled
+  check makes feasibility indeterminate. The Markdown report and the
+  `verify_solution` response carry it; the response schema types it, as an
+  optional field of the 0.7.0 envelope, and the MCP tools advertise the
+  envelope as their `outputSchema`. Decide on the verdict, not on
+  `isempty(errors(report))`: the residual warnings fail it.
+- The aggregate power balance is not assessed when a device, capacitor or loss
+  total is missing from the result; before, the missing term was read as zero
+  and reported as an imbalance.
+- The acceptance tolerances of the solution checks are configurable in the
+  `[solution]` section of the threshold configuration
+  (`profile_solution(net, result; config)`), and are echoed in the verdict.
+  The defaults are the former hard-coded values. `current_residual_max_A`
+  adds an optional engineering cap to the numerical current tolerances.
+- Results carry `result["provenance"]`: the result layout version, a
+  fingerprint of the solved case (`BMOPFTools.case_sha256`, taken of the case
+  as `write_bmopf` stores it), the solver and its options, and which objective
+  the value belongs to. `profile_solution` raises `W.SOL.CASE_MISMATCH` for a
+  result profiled against another case.
+- `solve_opf(...; global_bound=true)` stores the experimental global lower
+  bound with the result. The verdict uses it only after checking that it names
+  the case being profiled and the result's objective and that its gap arithmetic holds
+  (`W.SOL.GLOBAL_BOUND_REJECTED` otherwise), reports a bound above the
+  candidate's objective as such (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`), and
+  labels the rigor as the producer's (`I.SOL.GLOBAL_BOUND`). Off by default.
+- `opt_profile` gains multiplier screens over the scalar inequality rows: the
+  sum of the absolute products of multiplier and slack, with an interval row's slack taken on the side
+  the multiplier selects, absolute and relative to the objective, and the
+  number of duals with the wrong sign (`I.SOL.MULTIPLIER_COMPLEMENTARITY`,
+  `W.SOL.MULTIPLIER_SIGN`). It measures complementarity, not stationarity.
+- `verify_solution` responses are bounded by `max_list_items` (default 100)
+  like analysis responses, in the Julia, CLI and MCP adapters.
+
+- Global lower bound: a quadratic row whose radicand is beyond the Float64
+  range while its root is not (for example `2^-600 * x^2 <= 2^600`) no longer
+  makes `bound_opf_global_optimum` throw a `DivideError`; the box gets the
+  finite radius. A row whose radius itself overflows bounds nothing and is
+  counted as `radius_overflow` in the box statistics.
+- Weak-activity screen: a binding limit at zero on a row whose terms all
+  vanish (such as `p_min = 0` on a voltage source that carries no current) is
+  no longer called weakly active when its multiplier is large. The multiplier
+  elasticity scaled the multiplier by the row's magnitude, which there is only
+  the barrier slack, so `opf_marginal_prices` reported `:indeterminate`, and
+  `opt_profile` reported a weakly active row, at a strictly complementary point.
+  The result also differed between SI and per unit. Such a row's right-hand
+  side is now perturbed by one working unit, the floor the primal activity
+  test already uses. The marginal-price kink test now solves with exact bounds
+  (`bound_relax_factor = 0`). Before, its pinned `:assessed` status depended on
+  Ipopt's bound relaxation.
+- No solver is singled out any more. Without an explicit `optimizer`,
+  `solve_opf`, `solve_pf`, `solve_feasibility_opf` and `build_opf_model` take
+  the first loaded of Ipopt, MadNLP and POUNCE, in that order; before, they
+  required Ipopt and refused otherwise. The solver guide gains a "Choosing a
+  solver" section (relative strengths, which solver accepts which
+  `droop_encoding`, and why the exact complementarity encoding is harder to
+  scale) and a section on linear solvers (MUMPS, SPRAL, HSL, Pardiso). Docs that
+  named Ipopt where any local NLP solver is meant now say so.
+- CCOpt support for `droop_encoding = :complementarity`. CCOpt (a Scholtes
+  relaxation solver on MadNLP, registered) accepts a complementarity pair only
+  as two nonnegative variables. A new package extension,
+  `BMOPFMathOptComplementsExt`, loads with JuMP and MathOptComplements and adds
+  MathOptComplements' exact bridges when the attached solver accepts that form
+  natively, so `optimizer = CCOpt.Optimizer` runs the exact Volt-var, Volt-watt
+  and DC droop laws. Smoothing and SOS1 bridges are never added, so Ipopt and
+  MadNLP are still refused. Each law holds to CCOpt's pair-product tolerance:
+  next to a knot that is looser than POUNCE (0.11 var half a volt past the
+  240 V Volt-var knot). CCOpt reports no certificate, so `profile_solution`
+  raises `W.SOL.COMPLEMENTARITY_UNCERTIFIED`. The CCOpt engine tests run in CI.
+- POUNCE support: `Pounce.Optimizer` is an optional JuMP backend, tested in
+  the isolated environment `test/pounce/` (POUNCE is not yet registered).
+  Solvers with Ipopt's option names are now recognized by exact solver name
+  (Ipopt, POUNCE), so POUNCE gets the per-unit `solve_pf` feasibility
+  tolerance (#561), the disabled acceptable termination of
+  `solve_feasibility_opf`, and the `resolve_opf!` warm-start options, which
+  were skipped before. Provenance finds the solver package when its solver
+  name differs from the package name ("POUNCE" from `Pounce`).
+  The solver guide notes that POUNCE 0.20 needs `mu_min` set to at most
+  `tol/11` when `tol` is below about 1e-10 (POUNCE issue 1336).
+- `build_opf_model` and `initialize_opf_model` no longer need Ipopt loaded
+  when a `model` is passed: the default `optimizer` resolves to Ipopt only
+  when a new model is created.
+- DER and IBR placement: `strategy = :hosting_capacity` now sizes units from
+  the feeding transformer rating by default, as its documentation said. It
+  used to share the `:load_following` default, `:fraction_of_local_load`, so
+  without an explicit `size_basis` the two strategies placed and sized the
+  same units. `GeneratorRecipe.size_basis` and `IBRRecipe.size_basis` now
+  default to `nothing`, which resolves to `:fraction_of_transformer_rating`
+  for `:hosting_capacity` and `:fraction_of_local_load` for the other
+  strategies; an explicit `size_basis` is used as given. A manifest records
+  the default as `"size_basis": null`. To keep the old `:hosting_capacity`
+  sizing, pass `size_basis = :fraction_of_local_load`.
+
+- Global lower bound (`BMOPFTools.bound_opf_global_optimum`, experimental):
+  three improvements from the review of the method note. (1) A lower bound
+  on the objective from the box alone (exact per-variable minima, corner
+  bounds on cross terms, in rational arithmetic; exact for an affine or
+  separable objective) is now an independent lower bound, and
+  both methods return the larger of it and the Lagrangian bound. Multipliers
+  from a genuine local optimum can be weaker than the box: on the two-solution
+  line example, the low-voltage point's multipliers give −1.5 and the box 0.
+  `diagnostics["bound_source"]` and `terms["lagrangian_bound"]` /
+  `terms["objective_box_bound"]` record both. (2) A free coordinate without a
+  finite box no longer makes the result `:indeterminate` by itself: its block
+  of the reduced Hessian is accepted when it needs no radius. The verified
+  method proves `M_b ⪰ 0` with the reduced gradient in its range by an exact
+  LDLᵀ that allows zero pivots, with contribution `−½ g_bᵀM_b⁺g_b`; the
+  estimate accepts a block that is positive definite after its allowance and
+  whose unboxed coordinates occur in no retained affine row, and otherwise
+  still refuses (`W.GLOBAL.UNBOXED_COORDINATE`). `min x²` over a free `x` now
+  gives 0 in both. Accepted coordinates are listed in
+  `diagnostics["unboxed_nonbasic_accepted"]`; `diagnostics["radius"]` of the
+  estimate covers the boxed coordinates only. When the Lagrangian bound
+  refuses but the box bound is finite, the box bound is returned as
+  `:bounded` (`diagnostics["lagrangian_refusal"]` keeps the reason); a proved
+  infeasibility keeps precedence. Cross terms of the box bound use
+  sign-aware interval products, so `min xy` over `x, y ≥ 0` gives 0.
+  (3) The verified method also
+  tries the zero-pivot proof on fully boxed blocks and keeps the larger of
+  the unconstrained minimum `−½ g_bᵀM_b⁺g_b` and the proved shift bound, so a
+  singular positive semidefinite block no longer pays `½ Σ Sᵢρᵢ²`: `min
+  (x − y)²` over `[−10⁸, 10⁸]²` gives 0 instead of about −40,000.
+  `diagnostics["boxed_block_treatment"]` records, per boxed block, which
+  treatment won (`"diagonal_shift"` or `"semidefinite_minimum"`), and
+  `diagnostics["semidefinite_boxed_blocks"]` counts the latter.
+
+- Marginal prices: the inventory check behind the `:energy`/`:loss`/`:demand`
+  split now covers every terminal. It used to skip terminals below 10% of the
+  largest voltage at their bus, so a consumption there that the inventory does
+  not list (for example a current added with `add_terminal_injection!`) was
+  reported as `:energy` with `energy_split = true`. The identity is now
+  checked before dividing by the terminal voltage, and
+  `decomposition["inventory_mismatch"]` is that residual divided by the
+  largest voltage at the bus.
+
+- Tutorial "Phase-allocation Monte Carlo" (#135): an executed sweep of 20
+  seeded `ServicePhaseEdit` allocations on a synthetic LV feeder with 12
+  single-phase services, with and without MEN earthing via `GroundingEdit`,
+  compared against `:balance_greedy` and `:round_robin`. Plots the spread of
+  the maximum neutral voltage, maximum VUF and line losses (each solve is
+  required to terminate with a feasible point) with a dependency-free
+  SVG helper (`docs/strip_plot.jl`).
+- Literature load-law presets: `load_law_presets()` / `load_law_preset(name)`
+  provide ZIP laws transcribed from Bokhari et al. (2014) in three fit
+  families: 29 devices with the 100 V cut-off used for CVR (`bokhari2014_cvr_*`),
+  the same devices with their actual cut-off (`bokhari2014_device_*`), and 13
+  customer-class aggregates (`bokhari2014_class_*`), each with table, page,
+  printed values and only the fitted endpoints the paper establishes.
+  `LoadLawEdit(preset = ...)` applies them. The transcription is checked
+  against the paper's own redundancy.
+- `ServicePhaseEdit` (#414): change the phase allocation of radial end
+  services. `:rephase` moves a single-phase service to another parent phase;
+  `:collapse` turns a multi-phase service into a single-phase one, keeping
+  the principal submatrix of the retained conductors (not Kron) in a cloned
+  linecode and summing leaf load phase powers. Services are selected with `line_ids`;
+  phases are explicit (`phase_by_line = Dict(...)`) or chosen by an `assign` rule (round-robin, greedy
+  balancing, or a version-stable seeded draw), recorded as structured choices; `run_case_sweep` over seeds gives a phase-allocation Monte Carlo.
+- `GroundingEdit` (#417): earth bus neutrals through a finite impedance
+  (a `1/Z` shunt) or ideally, at explicit buses or by template (customer
+  points, feeder ends, transformer secondaries). `:add`, `:replace` and
+  `:skip_if_grounded` control existing earth paths; re-applying updates the
+  edit's own shunts. Checked against OpenDSS and by current conservation.
+- `DeltaLoadEdit` (#415): reconnect three-phase WYE loads as DELTA loads.
+  The default sequence-matched allocation keeps the positive- and
+  negative-sequence line currents and the total complex power at the balanced
+  reference (the zero sequence, and with it the neutral current, cannot be
+  kept); `:equal` and `:weights` keep the total only. Negative pair power is
+  reported (`W.SCENARIO.DELTA_PAIR_NEGATIVE_POWER`).
+- `LoadLawEdit` (#416): assign a constant-power/current/impedance, ZIP or
+  exponential law to selected loads at an explicitly resolved reference
+  voltage (`:explicit`, `:existing`, or `:connection_nominal` from the
+  sources' baseline setpoints), keeping `p_nom`/`q_nom` as the power at that
+  reference. Re-anchoring an existing law is opt-in; the PSK-000004
+  voltage-base contract runs on the edited loads. `mix_zip` aggregates ZIP
+  classes exactly. Checked against OpenDSS ZIPV and exponential loads.
+- Scenario edits (#135, #418): `apply_scenario(net, edits)` applies opt-in,
+  previewable physical changes to an independent copy of a case and records
+  them in a manifest; `preview_scenario` reports the same plan without
+  changing anything. Explicitly selected components must be eligible; rule
+  selections skip and report the rest (`I.SCENARIO.EXCLUDED`). Scale edits
+  multiply a baseline kept in `extras.scenario_provenance`, so they do not
+  compound on repeat or after a JSON round trip. First edit:
+  `SourceVoltageEdit` scales or sets voltage-source magnitudes on phase
+  terminals only (`W.SCENARIO.SOURCE_REFERENCE_CHANGED` when an AC island's
+  sources are edited in part). `CaseScenario` gains `edits`, and
+  `TransformationManifest` gains `edit_findings`. The manifest records each
+  edit's selections and choices and the input/output case hashes;
+  `render_scenario` prints a summary (also the REPL display of a preview),
+  and `clear_scenario_provenance` adopts an edited case as a new base.
+- Marginal prices: the settlement now reports whether it is complete.
+  A device port below the `min_port_voltage` cutoff has no price, and its
+  payment or revenue used to be dropped silently, which could show a negative
+  `surplus` in an `:assessed` report. `settlement["status"]` is `"complete"`
+  or `"incomplete"`, `settlement["omitted_ports"]` lists the device ports with
+  power and no price, and `W.PRICE.SETTLEMENT_INCOMPLETE` is raised (new
+  keyword `settlement_tolerance`). `OpfMarginalPriceReport.settlement` is now
+  a `Dict{String,Any}`. The documentation states that `:assessed` means the
+  implemented checks passed, not that a price is a two-sided derivative.
+- `droop_encoding = :swish` (and its legacy spelling `softplus = :swish`) is
+  refused with an `ArgumentError` when the model is built on a solver whose
+  `MOI.ListOfSupportedNonlinearOperators` omits `:logistic` (Ipopt, POUNCE,
+  MadNLP), instead of failing later with MOI's
+  `UnsupportedNonlinearOperator`. A model with no optimizer attached, or a
+  backend that does not list its operators, is built as before.
+- Global lower bounds (#590), **experimental and not exported** (held out of
+  the public API while the method is under review):
+  `BMOPFTools.bound_opf_global_optimum(ctx)` estimates a lower bound on the
+  global optimum of a solved OPF from the local solution's multipliers (weak
+  duality), with no extra solve, and returns an `OpfGlobalBound` with the
+  candidate's gap, the reduced-Hessian curvature and a margin breakdown. The
+  Float64 evaluation carries rounding and underflow allowances but is not a
+  verified enclosure (`rigor = :estimate`). Large models use a sparse LU with a
+  comparison-matrix error bound (`dense_limit`, `max_basic_size`,
+  `max_workspace_bytes`); `scripts/global_bound/benchmark_enwl.jl` benchmarks
+  ENWL feeders outside CI. Impossible row bounds are reported as proved
+  infeasibility (`:infeasible`); backend nonlinear blocks are refused at
+  intake; results serialize without non-finite numbers. New `GLOBAL` Finding
+  codes.
+- `method = :verified` (#590, experimental) adds an exact rational reference
+  path for small models (exact elimination, a diagonal curvature shift proved
+  by exact LDLᵀ, one outward rounding; `rigor = :verified`), against which the
+  estimate is checked. Contradictory affine equalities are reported as proved
+  infeasibility with an exact, replayable certificate.
+- `droop_encoding = :complementarity` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf` and `build_opf_model`) writes each Volt-var,
+  Volt-watt and DC droop law exactly, as one `MOI.Complements` pair per
+  distinct knot (`t = max(0, z)` for a dimensionless hinge argument `z`). A
+  Volt-watt cap pairs only its convex knots; concave ones are exact epigraph
+  rows. It needs a solver that accepts complementarity pairs natively, such as
+  POUNCE, and is refused with an `ArgumentError` on Ipopt and MadNLP. The new
+  result block `droop_law_residual` recomputes each law's residual at the
+  returned point; `modeled_volt_watt` reports mode `complementarity` with no
+  smoothing width, and the post-solve controller check evaluates it with exact
+  kinks. Provenance records the number of pairs and epigraph hinges.
+  `result["complementarity"]` reports the pair count, the pairs biactive at the
+  returned point and the solver's certificate (POUNCE: S/W/none, the stage that
+  answered, lowered solves); `profile_solution` raises
+  `W.SOL.COMPLEMENTARITY_WEAK`, `W.SOL.COMPLEMENTARITY_UNCERTIFIED` and
+  `I.SOL.COMPLEMENTARITY_BIACTIVE`. At a biactive pair the multipliers are not
+  unique, so `opf_physical_duals` and `opf_marginal_prices` are `inapplicable`
+  and `opf_physical_dual` throws. Hinge variables and pairs are registered
+  under model keys (`:ibr_volt_var_hinge`, `:ibr_q_volt_var_hinge`,
+  `:ibr_p_volt_watt_hinge`, `:ibr_p_volt_watt_hinge_epigraph`,
+  `:dc_converter_droop_hinge`). The tutorial "One curve, four encodings" gains
+  the exact encoding as a fifth panel. DC converter droop under this encoding
+  is tested on POUNCE against the saturated droop line, at both knots, on the
+  slope and in both saturations. The solver guide reports the encoding's cost
+  from a 150-snapshot ENWL benchmark (about 25 times slower than softplus on
+  Ipopt, objective within 0.05 %) and notes that near a knot the law holds
+  only to about the square root of `tol`.
+- DC converter droop without a deadband no longer lists the set point as a
+  breakpoint: the line through it is straight, and the extra knot left a
+  rounding-sized hinge there.
+- Piecewise-linear curves (Volt-var, Volt-watt, DC droop,
+  `piecewise_linear_value`, `opf_piecewise_linear_expression`): where two
+  sloped segments meet, their two ReLU terms are merged into one hinge carrying
+  the slope change, and a hinge whose slope change is exactly zero is dropped.
+  The curve and every smooth surrogate are unchanged; a curve without a
+  deadband now emits one smooth term per knot instead of two per segment, and
+  the modeled Volt-watt `hinges` evidence lists one entry per knot. Curves with
+  live (parameterized) points keep the unmerged per-segment form.
+- `droop_encoding = :convex_hull` now covers phase-to-phase inputs, with the
+  window read from the bus's `vpp_min`/`vpp_max` at the monitored pair, and DC
+  converter droop (`dc_control = "droop"`): the V–P characteristic is relaxed
+  to its exact hull over the port's voltage window from the DC terminal
+  bounds, built from the declared SI data so it is the same in every scaling,
+  and reported under `droop_relaxation[id]["dc"]`. Previously the first fell
+  back to the curve's range and the second was refused. A window inside one
+  segment of a volt-var or DC droop law, where the two hull lines coincide,
+  is stamped as one equality (`ibr_q_volt_var_hull_equality`,
+  `dc_converter_droop_hull_equality`), and every stored hull row is checked
+  against the law's vertices in exact arithmetic when it is built.
+- Tutorial "One curve, four encodings": the AS/NZS volt-var law under
+  softplus, quadratic spline, swish and convex hull, on one curve and on a
+  four-bus feeder, and what the global lower bound can prove under each.
+  Figures from `scripts/diagrams/generate_droop_encoding_diagrams.py`.
+- `droop_encoding = :convex_hull` (OPF only): each Volt-var / Volt-watt law is
+  relaxed to the convex hull of its curve over the voltage window that the
+  bus's own limit rows impose on the monitored voltage (`vpn_min`/`vpn_max`,
+  `v_min`/`v_max`): linear rows, so the model stays a QCQP and the global
+  lower bound applies; its global optimum, or any valid lower bound on it,
+  bounds the exact laws from below. The rows are built in exact arithmetic
+  from the declared breakpoints and ordinates and rounded outward, so they
+  contain the declared law for the stored coefficients.
+  Volt-watt is exact on a window where its curve is concave. Results report
+  each unit's distance from its law under `droop_relaxation`. `solve_pf`, DC
+  droop and custom curve expressions refuse it.
+- `droop_encoding = :quadratic_spline` (in `solve_opf`, `solve_pf`,
+  `solve_feasibility_opf`, `build_opf_model`): Volt-var, Volt-watt and DC
+  droop kinks smoothed by the quadratic spline instead of softplus, identical
+  to the kinked curve outside a band of half-width `4 ln2·ε` and with the same
+  peak error at the same `volt_var_watt_eps`. `softplus = :builtin` emits it
+  with native `ifelse` expressions. `droop_encoding = :swish` is the new
+  spelling of `softplus = :swish`, which remains accepted. Provenance reports
+  the encoding, and the solution check reconstructs a spline volt-watt cap.
+- Global lower bounds (#590): the box also bounds monitored voltage
+  magnitudes (`u² = |V_a − V_b|²`) from a matching voltage cap or from the boxes
+  of the voltages, so the bound applies to cases with inverter-based resources
+  instead of reporting their magnitude variables as unboxed.
+- `piecewise_linear_value(...; encoding = :quadratic_spline)` evaluates the
+  quadratic-spline (quadratic Bézier, Moreau-envelope) smoothing of a
+  piecewise-linear control curve. `epsilon` means the same as for softplus:
+  the worst-case hinge error is `epsilon·ln 2` for both. The spline is exact
+  outside ±`4 ln2·epsilon` of each breakpoint. New
+  `piecewise_linear_hull(breakpoints, values, lo, hi)` returns the convex hull
+  of the curve's graph over an input interval as linear pieces (concave upper
+  and convex lower envelopes), computed exactly and rounded outward. These are
+  the numeric building blocks of the planned droop encodings.
+- Global lower bounds (#590): the method page "Global lower bounds" gives
+  the derivation and how to read a result, and a tutorial, "Is the local optimum
+  global?", works through it.
+- The feeder-length boundary check (`operational.feeder_length`) finds,
+  for each zone and transformer port, whether the far side holds an
+  independent source, in linear time instead of one search per zone. Per-zone
+  voltage potentials and a depth-first cut-vertex decomposition give each
+  zone's answer in time proportional to its degree. Zone groups with
+  inconsistent voltage ratios keep the original search. Qualifications and
+  reasons are unchanged; `source_side_voltage_range` values agree with the
+  previous ones to floating-point rounding (relative 1e-12), because ratios
+  are multiplied along a different path. 8,001 zones now take 0.5 s
+  instead of 22 s.
+
+- Analysis responses from `execute_analysis`, the CLI (`analyze-case`) and
+  the MCP `bmopf_analyze` tool are bounded. Every array, and every object
+  with more than `max_list_items` keys (default 100), keeps its first
+  entries (objects in sorted key order). `result.truncations` lists each
+  shortened collection with its JSON Pointer, kind, full length and the
+  number kept. The top-level Finding list is never shortened. The value is
+  recorded in the request parameters, and `max_list_items=0` (`--max-list-items
+  0`, `"max_list_items": 0`) returns everything. The Julia `analyze` result
+  and `render_json` are unchanged. SAPN campbelltown's response drops from
+  31 MB to 3.3 MB. The response schema gains the optional
+  `analysisResult.truncations` property.
+
+- `collapse_closed_switches` and `remove_open_switches` (and so
+  `simplify_network`) no longer scan the whole network per switch. The
+  collapse redirects references through a bus index and re-evaluates only
+  the switches at the two merged buses, in the same walk order. It keeps
+  the same log, including the conflict entries repeated on every walk. The
+  open-switch pass keeps a reference count per bus instead of scanning for
+  each endpoint. Output is unchanged. 8,000 switches now collapse in 0.28 s
+  instead of 6.4 s, and SAPN campbelltown simplifies in 0.5 s instead of
+  3.4 s.
+
+- The public analysis and validation passes (`operational_analysis`,
+  `domain_rules_check`, `connectivity_analysis`, `voltage_level_analysis`,
+  `provenance_analysis` and the other passes `analyze` runs) open the
+  per-run memo themselves when called directly, so a direct call also
+  builds whole-network indices once instead of once per transformer or
+  zone. Results are unchanged; inside `analyze` the existing memo is reused.
+
+- Case-log hashing (`write_case_log`, scenario sweeps) hashes the canonical
+  network's UTF-8 bytes instead of the `String`. SHA.jl's `String` method
+  takes time proportional to the square of the length, so a large network
+  could take hours to hash (2 MB took 8 s, 4 MB took 32 s). Digests are
+  unchanged.
+- The terminal-usage result is capped. `results[:domain_rules]["terminal_conventions"]`
+  no longer carries the per-reference `usage` ledger by default. It reports
+  `usage_summary` (counts by reference status and component type) and up to
+  `[domain_rules] terminal_usage_witness_limit` (default 20) example rows in
+  `usage_witnesses`, problem references first. `W.CONV.TERMINAL_UNCLASSIFIED`
+  caps its `usage` and `buses` evidence to the same limit and adds
+  `n_usage`, `n_buses`, `usage_truncated`, `buses_truncated` and
+  `witness_limit`. Set `terminal_usage_ledger = true` to restore the full
+  ledger and the full Finding evidence. The CLI (`analyze-case
+  --terminal-usage-ledger`), the MCP `bmopf_analyze` argument
+  `"terminal_usage_ledger": true` and `execute_analysis(net;
+  terminal_usage_ledger=true)` expose the same opt-in and record it in the
+  request parameters. On large feeders the ledger was about 90% of the JSON
+  report and of the `analyze-case` response (55 MB for SAPN harrow, 168 MB
+  for campbelltown). Other per-component result lists are not capped, so a
+  large case still yields a large report. `render_json` and
+  `render(report, "x.json")` write compact JSON by default; pass
+  `pretty=true` to indent. Finding codes and severities are unchanged.
+
+- `simplify_network`, `merge_series_lines` and `remove_dangling_lines` no
+  longer rebuild the whole connectivity and rescan every bus after each
+  edit. The two bus-elimination passes update connectivity in place and
+  re-evaluate only the buses an edit touches. They still pick the same bus
+  in the same order and write the same `_simplification_log` entries in the
+  same order, so the output is unchanged; this includes the existing
+  repetition of an inline-shunt `PI_SHUNT_PRESENT` entry once per rescan. A
+  3,200-segment chain now merges in 0.07 s instead of 2.9 s. The
+  closed-switch and open-switch passes still scan the network per switch.
+
+- DC reference and grounding checks follow the OPF builder (#521). Finding-code
+  changes: `E.INT.NO_DC_VOLTAGE_REFERENCE` is assessed per group of tied
+  terminals and counts every voltage anchor the builder stamps
+  (`perfectly_grounded_terminals`, perfect and resistive `dc_grounding`,
+  terminals fixed by equal bounds, one-terminal ports of `V` converters) and
+  fires only where topology proves floating, so it no longer fires on networks
+  referenced without a `dc_grounding` object, and now fires on a conductor
+  that only shares buses with a grounded one. New
+  `W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE` reports groups whose reference
+  depends on the operating point (constant-power ports, droop converters,
+  zero-power ports carrying a forced current).
+  `W.DOM.DC_MULTIPOINT_GROUNDING` is replaced by
+  `I.DOM.DC_MULTIPOINT_GROUNDING` (a valid configuration with earth current),
+  and `E.INT.DC_NO_VOLTAGE_CONTROL` by `W.INT.DC_NO_VOLTAGE_REGULATION` (a
+  network without a `V` or `droop` converter can still have a determined
+  operating point). New `I.INT.DC_DEPENDENT_VOLTAGE_MASTER` reports voltage
+  masters whose power split the DC network leaves open. Code that matched the
+  two retired codes must match the new ones.
+- `analyze` is much faster on networks with many transformers. Whole-network
+  indices (terminal roles, connection records, source phase relations, the
+  downstream-load graph) were rebuilt once per transformer, winding or zone.
+  They are now built once per run in a task-local memo that `analyze` opens.
+  Per-zone and per-island rescans in the earthing-zone, diversity,
+  unloaded-phase and feeder-reach checks are now single passes, and the
+  downstream load of a transformer with a parallel supply path reuses a
+  cached component total. Findings and results are unchanged. On the 22k-bus,
+  7.8k-transformer Texas7k substation, `analyze` takes 18 s instead of 18 min.
+  On synthetic feeders, doubling the network doubles each pass's allocation
+  and the downstream-load work (`test/profiler_scaling_tests.jl` guards
+  both). Two terms are still superlinear in the worst case: the feeder-reach
+  boundary search is quadratic in the number of zones, and the parallel-path
+  downstream load rescans a component once per distinct from bus that itself
+  carries load. A record in `_meta.powerio_source_semantics` that is not an
+  object is now skipped by both the analysis and the direct
+  `transformer_phase_relation` lookup; a malformed record before the match
+  previously made the direct lookup throw. `scripts/bench/profile_scaling.jl`
+  times cases and checks two runs for identical findings and results.
+
+- IBR Volt-Watt inputs (#524): the integrity check reports a device whose
+  active Volt-Watt law selects a base it does not declare (`s_max` for
+  `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`;
+  `E.INT.VOLT_WATT_BASE_MISSING`; the base was
+  silently zero, so the cap was `P ≤ 0`), and `p_limits` outside
+  `0 ≤ p_low ≤ p_high ≤ 1` (`W.INT.VOLT_WATT_PLIMITS`), and a negative selected
+  base, which inverts the curve (`E.INT.VOLT_WATT_BASE_NEGATIVE`; a
+  charging-only device has no meaningful Volt-Watt curtailment). The `P_AVAILABLE` base
+  now splits `p_avail` over the coils in proportion to `s_max` (equal shares
+  when the ratings sum to zero), the rule augmentation already used to derive
+  `p_max`; the builder, `solution_check`, augmentation and the PV scenario
+  pass share one helper. A device with unequal coil ratings and a
+  `P_AVAILABLE` profile gets a different per-coil cap than before.
+- Step-voltage regulators (`single_phase_autotransformer`,
+  `open_delta_regulator`) refer their series impedance as OpenDSS does at an
+  off-nominal tap. OpenDSS holds each winding's per-unit leakage constant on
+  its tapped voltage base; a regulator's two-winding equivalent is tapped on
+  the regulated winding (`a` for Type B, `1/a` for Type A), so the
+  source-referred impedance `Z_from + Z_to` does not change with the tap. This
+  is a convention for OpenDSS parity in the absence of per-tap impedance data;
+  a physical regulator's impedance varies slightly with the tap.
+  The regulated-winding impedance was previously referred by `n_eff² = 1/tap²`,
+  which left a Type B regulator at tap 1.05 with a 3.8 % smaller no-load-to-load
+  voltage change than OpenDSS. The OPF builder, the `transformer_yprim` export
+  and network Ybus assembly change together; the primitive now agrees with
+  OpenDSS's within 1.4e-8 at taps 0.95 to 1.10, Type B and Type A, and both regulator comparisons
+  meet the default OpenDSS tolerances (#559). The reference is OpenDSS's
+  two-winding equivalent of a regulator, tapped on its regulated winding, not
+  its physical series/common-winding representation. The schema descriptions
+  of the regulator series fields now state their base.
+- Marginal prices: `opf_marginal_prices(ctx)` reads the marginal price of
+  active and reactive power across every load, generator, IBR and
+  voltage-source coil of a solved OPF, and across any terminal pair named as a
+  probe port, from the duals of the Kirchhoff current law rows. The price of a
+  port between terminals `a` and `b` is `conj((μ_a − μ_b)/(U_a − U_b))`, which
+  covers phase-to-neutral, phase-to-phase, delta and phase-to-earth
+  connections with one expression and needs no extra solve.
+  `solve_opf(net; marginal_prices=true)` and
+  `extract_result(ctx; marginal_prices=true)` write the same content to
+  `result["marginal_prices"]`. The report is `inapplicable` without a locally
+  optimal solution, duals, an objective, or with discrete variables, and
+  `indeterminate` when multipliers are not unique or a self-check against the
+  device power rows fails; a port whose voltage is near zero has no price. New
+  `PRICE` Finding codes. Load, source and converter ports of the DC network
+  are priced from the DC KCL duals (`dc_node_duals`; `component_type`
+  `:dc_load`, `:dc_source`, `:dc_converter`). Each load coil also carries the
+  price of its nominal demand (`nominal_active_price`,
+  `nominal_reactive_price`), which for a voltage-dependent load is the
+  delivered-power price times the share of the nominal power drawn at the
+  solved voltage. `opf_marginal_prices(ctx; decompose=true)` and
+  `solve_opf(net; marginal_prices=:decomposed)` split every price into
+  `:energy`, `:loss`, `:demand`, `:voltage`, `:congestion`, `:device` and
+  `:other` parts
+  that sum to it, by the response of the network to a withdrawal with the
+  dispatch held; the parts of the published 15-bus case agree with the paper's
+  decomposition. The energy, loss and demand parts are given only when the
+  solved objective is the generation cost, the sources share one tariff, and
+  an inventory of losses and consumption accounts for the objective part;
+  otherwise that part is given whole as `:objective`. New code `W.PRICE.DECOMPOSITION_INDETERMINATE`. The prices reproduce the published 15-bus case of Papavasiliou
+  (2018), with and without a binding line limit, to the last printed digit.
+- Load decomposition: `BMOPFTools.load_components(net)` returns the coils of
+  every load as `LoadComponent` values, each with its terminal pair, nominal
+  power and voltage, and a `LoadVoltageLaw` for active and reactive power
+  (constant, linear and quadratic terms in the voltage magnitude, or an
+  exponential term). `load_power(component, voltage)` evaluates the power and
+  `load_admittance(component)` gives the constant-impedance part as an
+  admittance; `load_law_terms(law)` reads any law as a list of power-law
+  terms; `load_voltage` gives the voltage across a component from a
+  dictionary of node voltages; `load_node_indices` and `stamp_load_admittance!` place a component
+  in a nodal matrix. These are the components `ybus_linearized` and
+  the OPF load constraints already use; downstream tools no longer need the
+  internal sub-load helpers. The nine names are public and not exported.
+- Public API surface: 21 documented names that are supported but not exported
+  are now declared `public` (Julia 1.11 and later) and listed on the API
+  reference with the `BMOPFTools.` prefix: the OPF scaling policies
+  (`SIUnitsScaling`, `ClassicPerUnitScaling`, `ConsistentPerUnitScaling`,
+  `ZonePerUnitScaling`, `AbstractOpfScalingPolicy`) and their accessors
+  (`opf_scaling_policy`, `opf_scaling_policy_data`, `opf_ac_coordinate_bases`,
+  `opf_dc_coordinate_bases`), `register_opf_constraint!`, the semantic-block
+  registry, `nwinding_yprim` (which gains a docstring), `migrate`,
+  `powerio_version`, `voltage_zone_summary`, and the `render_*` backends. No
+  export was added or removed. `test/public_api.toml` records the exported and
+  public names and a test compares it with the module; the documentation build
+  now requires every public name, not only every export, to be in the manual.
+- Line geometry, realizability and provenance: `compile_linecode` and
+  validation now judge overlap by the outside radius of a construction, so
+  two cables whose assemblies interpenetrate are rejected although their
+  cores do not touch (`E.DOM.GEOM_CONDUCTOR_OVERLAP`). A cable with
+  `t_insulation = 0` is rejected (`E.DOM.WIRE_CABLE_LAYERS`); it used to
+  compile to an infinite `B_from`, and matrices that are not finite are no
+  longer written. A bare conductor that touches or cuts the earth surface
+  (`0 < y ≤ cap_radius`) is rejected by the compiler, by
+  `overhead_line_constants` and by validation (the thin-wire capacitance was
+  negative below `y = radius/2`), and `charge_simulation` refuses a conductor
+  closer to the plane than `y/radius = 1.05`, below which its resolution fails
+  (27 % error at 1.001). The equivalent radius of a concentric neutral is
+  computed without the power `R^(k−1)`, which underflowed for a dense strand
+  ring. The geometry provenance check (`W.PROV.GEOMETRY_MISMATCH`) also
+  compares the `i_max` ratings carried from `wire_data` and reports a shunt
+  conductance the derivation never produces; `detail["fields"]` names what
+  differs.
+- DC networks, post-solve checks and grounded bounds: `solution_check` now
+  assesses a `dc_branch` `p_max` (`E.SOL.DC_THERMAL_VIOLATION` with
+  `detail["field"] == "p_max"`), which a power flow does not enforce, and the
+  lossless converter coupling: the DC port power, from the reported `dc_bus`
+  voltages and the port current, against the sum of the AC coil powers (new
+  `W.SOL.DC_CONVERTER_BALANCE`, a failed check). A perfectly grounded DC
+  terminal whose `v_dc_min`/`v_dc_max` interval excludes zero is reported as
+  `E.DOM.DC_VBOUND_INVALID` (`detail["grounded"]`) and rejected when the OPF
+  model is built; the builder used to fix the terminal at 0 V and drop the
+  bound, returning a point outside the case's own limits.
+- Solution check, IBR and generator ratings: `solution_check` now reads a
+  solved point the way the OPF builds it. The Volt-Watt cap of a
+  `SINGLE_PHASE` IBR is evaluated on its coil voltage for a phase-to-neutral
+  or phase-to-phase reference (a phase-to-phase unit was read at its
+  phase-to-earth magnitude, so a dispatch far above the cap passed), and a
+  Volt-Watt base the device does not declare is a zero base, as in the solve.
+  The smaller `i_max` entry bounds the one current of a single-coil unit, and
+  the trailing `i_max` entry bounds the neutral return current of a
+  `FOUR_LEG` IBR or `WYE` generator (`E.SOL.IBR_VIOLATION` /
+  `E.SOL.GEN_VIOLATION` with `detail["field"] == "neutral_current"`); both
+  limits were unchecked. The schema description of `ibr.i_max` states that a
+  `THREE_LEG` entry bounds a coil current, not a conductor current.
+- Findings, regional practice: three triggers no longer report a standard
+  practice as suspect. `I.PROV.DSS_DEFAULT_KV` needs a recorded OpenDSS import
+  or another OpenDSS default fingerprint, because 115 kV and 12.47 kV are also
+  real North American system voltages (`detail["corroboration"]`; unreported
+  matches stay in `opendss_defaults["default_voltage_matches"]`), and its
+  message and `detail["matched_voltage_v"]` give the configured fingerprint
+  voltage that matched. `W.DOM.XFMR_STEP_UP` skips a transformer whose
+  downstream side is modeled as a single-wire zone consistent with SWER.
+  `I.PROV.IMPEDANCE_TRANSFORM_KR` reads LV use in a delta-fed section as
+  three-wire by construction (`delta_fed_three_wire_context`,
+  `n_lv_delta_fed_lines`) instead of advising a neutral-rise review.
+  Delta-fed is now decided per electrically connected section from the
+  connection of the winding that lands there, including `n_winding`
+  secondaries, for this hint and for `I.PROV.KRON_LIKELY`; it was decided per
+  nominal voltage from `wye_delta` units only, so a separately sourced feeder
+  could inherit a neighbor's delta supply. The `W.INT.WYE_WITHOUT_NEUTRAL`
+  message states the reference the solver uses and asks which connection was
+  intended, and `detail` carries `modeled_reference`.
+- Findings, second review of the regional, noise and contract changes:
+  - The supply side of an isolating transformer is the side nearer a voltage
+    source, not winding 1 or `bus_from`, so reordering an `n_winding` record
+    no longer changes whether a section is delta-fed. `I.PROV.KRON_LIKELY`
+    uses the same section evidence as `I.PROV.IMPEDANCE_TRANSFORM_KR` and is
+    worded conditionally when the supply is unresolved
+    (`detail["supply_status"]`).
+  - `W.INT.WYE_WITHOUT_NEUTRAL` is decided from the device's terminal map with
+    the helper the solver uses. It now also covers a three-entry map on a
+    four-wire bus, and no longer fires for a map that names one of several
+    neutral terminals. `detail["bus_neutral_terminals"]` lists what the bus
+    has.
+  - The Kron, positive-sequence and permutation contracts return
+    indeterminate for a line or linecode whose series resistance and reactance
+    blocks differ in size; a 1×1 block was broadcast and passed, a 2×2 block
+    threw.
+  - The aggregated `I.PRE.XFMR_COIL_UNASSESSED` Finding keys its records by
+    `subtype/id` and lists `detail["transformers"]` as subtype and id pairs, so
+    two subtypes reusing an id stay distinct through `expand_findings`. The
+    per-transformer headroom Findings carry `subtype` in `detail`.
+  - `I.PROV.SWER_ZONE` says the modeled topology is consistent with SWER; a
+    metallic neutral left out of the data gives the same signature.
+- Findings, report noise: `I.PRE.SINGLE_SOURCE` is removed. It fired on the
+  one-source condition the specification requires; the fact stays in
+  `results[:preflight]["topological_risk"]`, and any other source count is
+  `W.SPEC.N_SOURCES`. `I.PRE.XFMR_COIL_UNASSESSED` is raised once per reason,
+  listing the transformers in `detail["transformers"]`, when they are outside
+  the coil-headroom screen's domain by subtype or bank count, instead of once
+  per transformer; it has the roll-up shape, so `expand_findings` restores the
+  per-transformer Findings. Missing or invalid data is still reported per
+  transformer. The reports show the modeled voltage-source count instead of a
+  "Single point of failure" row; the `single_point_of_failure` result key
+  stays as a count predicate.
 - Terminal roles: with declared `terminal_conventions`, a conductor declared as
   a phase is no longer treated as a bus neutral because it is named `n` (#494).
   Ingest now stamps every bus with its declared neutral, or with an explicit
@@ -70,6 +648,30 @@ Initial General release candidate. Registration has not yet been requested.
     before). Near-bound phases in a bus's `voltage_violations` are labeled
     `at_lower_bound:`/`at_upper_bound:` with the bound, instead of
     `undervoltage:`/`overvoltage:` with a `<`/`>` that held at equality.
+- Finding checks, four defects found by new code-coverage tests:
+  - JSON Schema Findings (`E.SCHEMA.*`, `I.SCHEMA.OTHER`) carried the path
+    brackets in `component_type` and `component_id` (`Symbol("[load]")`,
+    `"[l]"`); they are now `:load` and `"l"`. For a transformer the id is the
+    unit, with its subtype in `detail["subtype"]`, not the subtype itself.
+  - `I.DIV.LOAD_IMBALANCE` was never raised on a case with a single load, and
+    diverged when a load's phases mixed import and export. The spread is now
+    referred to the mean setpoint magnitude, `(max − min) / mean(|p|)`, which
+    equals the previous value for setpoints of one sign; `detail` adds
+    `spread_w`, `mean_abs_setpoint_w`, `p_nom` and `mixed_sign`.
+  - `W.DOM.DC_VBOUND_INCONSISTENT` compared `vdc_ll_max` with twice the largest
+    `|v_dc_min|`, which is the negative pole's ceiling, and so reported
+    feasible bipoles. It now compares the line-to-line band with the
+    pole-to-pole interval the line-to-ground bounds allow, in both directions,
+    and `detail` carries `ll_reachable_min`/`ll_reachable_max` in place of
+    `lg_floor`.
+  - `check_terminal_permutation_invariance` threw a `BoundsError` when a source
+    line's terminal map was missing or shorter than its matrix, reported a
+    missing target map as `E.CONTRACT.TERMINAL_ORDER_MISMATCH`, and returned
+    `:passed` when both sides repeated a label or named a terminal their bus
+    does not declare. Each endpoint map is now resolved against its own bus
+    (one distinct, declared terminal per matrix coordinate); anything else
+    returns `W.CONTRACT.PERMUTATION_INDETERMINATE`. Inputs therefore need a
+    `bus` table with `terminal_names`.
 - Objectives: the smoothing scale of a `:magnitude` voltage or current term at
   a bus with no `v_max`/`v_min` was 1 V in an SI model (`per_unit=false`) but
   the bus voltage base in per-unit, so one `eps_rel` smoothed differently in

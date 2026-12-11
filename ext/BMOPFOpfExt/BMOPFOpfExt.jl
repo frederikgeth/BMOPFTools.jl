@@ -92,16 +92,18 @@ slack currents, and minimizes their squared magnitude in amperes.
 """
 module BMOPFOpfExt
 
-using BMOPFTools
-using JuMP
-using LinearAlgebra
-using SparseArrays
-using SHA
+# Imports are explicit, as in the parent package.
+import BMOPFTools
+using JuMP: JuMP, MOI, @constraint, @expression, @objective, @variable, coefficient,
+    fix, name, register, set_lower_bound, set_upper_bound, value
+using LinearAlgebra: LinearAlgebra, norm
+using SparseArrays: SparseArrays, sparse
+import SHA
 using StatsFuns: log1pexp, logistic
 
 # Look up a currently loaded module by package name, without taking a hard
 # dependency on it. Used to report solver-package versions in provenance and to
-# find Ipopt for the default-optimizer fallback.
+# find the default optimizer (`_default_optimizer`).
 function _loaded_module(name::AbstractString)
     for (pkgid, mod) in Base.loaded_modules
         pkgid.name == name && return mod
@@ -109,7 +111,31 @@ function _loaded_module(name::AbstractString)
     return nothing
 end
 
-_ipopt_module() = _loaded_module("Ipopt")
+# Solver identity. `MOI.SolverName` need not equal the Julia package name
+# (POUNCE reports "POUNCE" from the package `Pounce`), and more than one
+# solver uses Ipopt's option vocabulary. Branch on these tables, not on
+# substrings of the solver name, so a new backend is one entry here.
+const _SOLVER_PACKAGE_NAMES = Dict{String,String}("POUNCE" => "Pounce")
+
+# Exact `MOI.SolverName`s whose raw options include Ipopt's termination and
+# warm-start options with Ipopt's meaning. Each entry is checked by a test
+# that the options change the solver's behavior, not only that they are
+# accepted (`test/pounce_engine_tests.jl` for POUNCE).
+const _IPOPT_OPTION_SOLVERS = ("Ipopt", "POUNCE")
+
+_solver_package_name(solver_name::AbstractString) =
+    get(_SOLVER_PACKAGE_NAMES, solver_name, solver_name)
+
+_solver_package_module(solver_name::AbstractString) =
+    _loaded_module(_solver_package_name(solver_name))
+
+# Ipopt-vocabulary solver, by exact name.
+_uses_ipopt_options(model) = JuMP.solver_name(model) in _IPOPT_OPTION_SOLVERS
+
+# Raw options also reach Ipopt through wrappers that forward them, such as
+# ExaModels with NLPModelsIpopt ("… Ipopt … running with ExaModels").
+_ipopt_options_reach_solver(model) =
+    _uses_ipopt_options(model) || occursin("Ipopt", JuMP.solver_name(model))
 
 include("data_utils.jl")
 include("control_curves.jl")
@@ -131,24 +157,49 @@ include("profile.jl")
 include("per_unit.jl")
 include("core.jl")
 include("objectives.jl")   # needs OpfContext from core.jl
+include("marginal_prices.jl")
+include("physical_duals.jl")
+include("marginal_price_decomposition.jl")
+include("voltage_floor.jl")
 include("feasibility_opf.jl")
 include("pf.jl")
 include("opti_kron.jl")
+include("global_bound.jl")
+include("global_bound_lagrangian.jl")
+include("global_bound_verified.jl")
+
+# Default for an `optimizer` keyword that is resolved only when the engine
+# creates a model. Distinct from `nothing`, which JuMP accepts as "no optimizer".
+struct _DefaultOptimizer end
+_resolve_optimizer(optimizer) =
+    optimizer isa _DefaultOptimizer ? _default_optimizer() : optimizer
+
+# Local NLP solvers that can solve every model the engine builds, in the order
+# the default is taken when no optimizer is passed: the first one loaded wins.
+# Each is covered by an engine test (Ipopt throughout, `madnlp_engine_tests.jl`,
+# `pounce_engine_tests.jl`). CCOpt is not here: it adds nothing over MadNLP for
+# a model without complementarity pairs, and is passed explicitly for one with.
+const _DEFAULT_OPTIMIZER_PACKAGES = ("Ipopt", "MadNLP", "Pounce")
 
 function _default_optimizer()
-    ipopt = _ipopt_module()
-    ipopt !== nothing && return getfield(ipopt, :Optimizer)
+    for name in _DEFAULT_OPTIMIZER_PACKAGES
+        mod = _loaded_module(name)
+        mod !== nothing && isdefined(mod, :Optimizer) && return getfield(mod, :Optimizer)
+    end
     throw(ArgumentError(
-        "No default OPF optimizer is available because Ipopt is not loaded. " *
-        "Pass an explicit JuMP optimizer, for example `optimizer=Gurobi.Optimizer`."))
+        "No default OPF optimizer is available: none of Ipopt, MadNLP or " *
+        "POUNCE (Pounce.jl) is loaded. Load one of them (for example " *
+        "`using Ipopt`) or pass an explicit JuMP optimizer, for example " *
+        "`optimizer=MadNLP.Optimizer` or `optimizer=Gurobi.Optimizer`."))
 end
 
 """
     BMOPFTools.solve_opf(net; optimizer=_default_optimizer(), t_index=1,
         per_unit=true, s_base=1e6, scaling_policy=nothing,
-        volt_var_watt_eps=2e-3, softplus=:user_defined,
-        build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
-        model_hook!=nothing, solution_hook!=nothing) -> Dict
+        volt_var_watt_eps=2e-3, softplus=:user_defined, droop_encoding=:softplus,
+        droop_pruning=false, build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
+        model_hook!=nothing, solution_hook!=nothing,
+        marginal_prices=false, duals=false) -> Dict
 
 Four-wire rectangular current-voltage (IVR-EN) OPF on a BMOPF network dict.
 Minimizes the generation-cost rate subject to the network physics and every
@@ -167,14 +218,37 @@ migration records.
   builds the model in per-unit on `s_base` with one voltage base per galvanic
   zone; `per_unit=false` builds it in SI. An explicit `scaling_policy`
   (`OpfScaling`) takes precedence over both.
-- `volt_var_watt_eps`, `softplus` — relative smoothing width and implementation
-  (`:user_defined`, `:builtin`, `:swish`) of Volt-var/Volt-watt and DC droop curves.
+- `volt_var_watt_eps`, `droop_encoding`, `softplus` — relative smoothing width,
+  encoding (`:softplus`, `:quadratic_spline`, `:cubic_spline`, `:swish`,
+  `:convex_hull`, or the exact `:complementarity` on solvers with native
+  `MOI.Complements` support) and implementation (`:user_defined`, `:builtin`)
+  of Volt-var/Volt-watt and DC
+  droop curves; see [`build_opf_model`](@ref).
+- `droop_pruning` — when `true`, restrict IBR Volt-var/Volt-watt curves to the
+  voltage window their monitored quantity's limits allow (exact; off by
+  default); see [`build_opf_model`](@ref).
 - `build_spec` — custom device builders and coefficient providers.
 - `verbose`, `solver_options` — solver log and raw solver attributes
   (`name => value` pairs, applied last).
 - `model_hook!(ctx)` — called after the standard model is built and before KCL
   is enforced; `solution_hook!(ctx, result)` — called after the solve, before
   results are converted to SI.
+- `marginal_prices` — when `true`, write the marginal prices of power across
+  every device coil to `result["marginal_prices"]`, read from the KCL duals as
+  in [`opf_marginal_prices`](@ref). `:decomposed` also splits each price into
+  its energy, loss, voltage, congestion and device parts.
+- `duals` — when `true`, write every supported constraint dual in physical
+  units to `result["duals"]`, as [`opf_physical_duals`](@ref) returns them.
+- `global_bound` — `true` or `:estimate` writes an estimate of a lower bound
+  on the global optimum to `result["global_bound"]`, read from this solve's
+  multipliers as in [`BMOPFTools.bound_opf_global_optimum`](@ref); `:verified`
+  asks for the exact-arithmetic path (small models). Off by default and
+  experimental. [`profile_solution`](@ref) reports it as optimality evidence,
+  not as a certificate.
+
+The result also carries `result["provenance"]`: the fingerprint of the solved
+case, the solver and its options, and which objective the `objective` value
+belongs to (see [OPF result dictionary](@ref)).
 
 # Formulation
 - Voltage variables `vr`/`vi` at every bus terminal, neutral included. A neutral
@@ -208,18 +282,24 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                    BMOPFTools.AbstractOpfScalingPolicy,Nothing}=nothing,
                                volt_var_watt_eps::Float64=2e-3,
                                softplus::Symbol=:user_defined,
+                               droop_encoding::Symbol=:softplus,
+                               droop_pruning::Bool=false,
                                build_spec::BMOPFTools.OpfBuildSpec=BMOPFTools.OpfBuildSpec(),
                                verbose::Bool=false,
                                solver_options=(),
                                model_hook!::Union{Function,Nothing}=nothing,
-                               solution_hook!::Union{Function,Nothing}=nothing)
+                               solution_hook!::Union{Function,Nothing}=nothing,
+                               marginal_prices::Union{Bool,Symbol}=false,
+                               duals::Bool=false,
+                               global_bound::Union{Bool,Symbol}=false)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
-                     problem=:opf,
+                     problem=:opf, marginal_prices, duals, global_bound,
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,
-                     softplus=softplus,
+                     softplus=softplus, droop_encoding=droop_encoding,
+                     droop_pruning=droop_pruning,
                      verbose, solver_options, model_hook!, solution_hook!)
 end
 

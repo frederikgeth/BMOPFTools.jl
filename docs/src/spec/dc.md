@@ -13,6 +13,12 @@ Symbols are defined in
 The DC subsystem is a BMOPFTools extension with no counterpart in the Task Force PDF
 (see the [reconciliation note](#Reconciliation-note)).
 
+!!! note "Staged specification draft"
+    A draft of this subsystem in the Task Force's section layout, with the
+    sign conventions and boundary cases written out, is staged at
+    [DC networks (staged draft)](dc/dc_network.md) and
+    [AC/DC converters (staged draft)](dc/converter.md).
+
 ## DC buses
 
 ### Data model (`dc_bus`)
@@ -86,9 +92,13 @@ Sets the signed-voltage reference of a DC island: fields `dc_bus`, `terminal`
 (required) and `r` [Ω]. `r = 0` (or omitted) is **perfect**
 grounding ($v^{\text{dc}}=0$ with a free earth current); `r > 0` is grounding through
 a resistance, drawing $i^{\text{earth}} = v^{\text{dc}}/\textcolor{red}{r}$ from the
-node. Each connected DC island needs at least one grounding
-(`E.INT.NO_DC_VOLTAGE_REFERENCE`); more than one warns
-(`W.DOM.DC_MULTIPOINT_GROUNDING`).
+node. Each group of tied DC terminals needs a voltage reference: a grounding,
+a `perfectly_grounded_terminals` entry, a terminal fixed by equal bounds, or a
+one-terminal port of a `V` converter (`E.INT.NO_DC_VOLTAGE_REFERENCE`). A
+reference that depends on a constant-power port's current or a droop slope is
+indeterminate
+(`W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE`). Two or more earth connections are valid;
+earth is then a current path (`I.DOM.DC_MULTIPOINT_GROUNDING`).
 
 ### `dc_load` and `dc_source`
 
@@ -138,11 +148,13 @@ through DC KCL.
   clamped at $\sum_k$`p_min`/$\sum_k$`p_max` (or $\mp\sum_k$`s_max` when those are
   absent).
 
-Each connected DC island needs at least one `V` or `droop` converter, else the DC
-voltage is underdetermined (`E.INT.DC_NO_VOLTAGE_CONTROL`). Two exact voltage
+A connected DC island with no `V` or `droop` converter has nothing that regulates
+its voltage (`W.INT.DC_NO_VOLTAGE_REGULATION`); a resistive network of
+constant-power devices can still have a determined operating point. Two exact voltage
 statements that disagree (for example two masters on one port with different
 setpoints) are a data error (`E.INT.DC_REFERENCE_CONFLICT`); statements that agree
-are stamped once.
+are stamped once. Masters that agree but leave their power split open, such as two
+on one port, are reported for information (`I.INT.DC_DEPENDENT_VOLTAGE_MASTER`).
 
 ## Implementation in BMOPFTools
 

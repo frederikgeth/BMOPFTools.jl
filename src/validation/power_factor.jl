@@ -30,11 +30,13 @@ function _minimum_pf_droop_supported(cp,inv,n)
             ("PN_PER_PHASE","PG_PER_PHASE","PP_PER_PHASE","PN_AVERAGED","PG_AVERAGED","PP_AVERAGED") || return false
         ref=get(obj,refkey,defaultref)
         ref in (law=="volt_var" ? ("VAR_MAX",) : ("S_MAX","P_MAX","P_AVAILABLE")) || return false
-        if ref=="P_AVAILABLE"
-            pa=get(inv,"p_avail",nothing)
-            _pf_finite(pa) && pa>=0 || return false
+        if law=="volt_watt"
+            base=get(inv,_volt_watt_base_field(ref),nothing)
+            ref=="P_AVAILABLE" ? (_volt_watt_base_admissible(base) || return false) :
+                (base isa AbstractVector && length(base)==n &&
+                 all(_volt_watt_base_admissible,base) || return false)
         else
-            values=get(inv,ref=="P_MAX" ? "p_max" : "s_max",nothing)
+            values=get(inv,"s_max",nothing)
             values isa AbstractVector && length(values)==n && all(x->_pf_finite(x) && x>=0,values) || return false
         end
     end
@@ -110,7 +112,7 @@ function _minimum_pf_configuration(net)
         if constant!==nothing && abs(constant)<pf
             bad(id,"constant_pf_below_minimum"); continue
         end
-        unsupported=setdiff(Set(keys(cp)),Set(["power_factor","volt_var","volt_watt"]))
+        unsupported=setdiff(Set(keys(cp)),Set(["power_factor","volt_var","volt_watt","priority"]))
         droop=haskey(cp,"volt_var") || haskey(cp,"volt_watt")
         if !isempty(unsupported) || (droop && (topo=="THREE_LEG" || constant!==nothing))
             bad(id,"unsupported_control_combination"); continue

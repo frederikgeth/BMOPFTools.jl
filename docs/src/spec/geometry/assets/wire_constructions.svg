@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 300" width="780" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">Wire constructions</title>
+  <desc id="desc">A bare overhead conductor with its radius a and geometric mean radius g. A concentric-neutral cable: core, insulation, and k neutral strands on a circle of radius R cn. A tape-shielded cable: core, insulation, and a thin tape shield of mean radius g ts.</desc>
+  <rect x="0.5" y="0.5" width="779" height="299" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="120" y="30" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle" font-weight="bold">overhead</text>
+  <circle cx="120" cy="150" r="46" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="120" cy="150" r="36" fill="none" stroke="#57606a" stroke-width="1"/>
+  <circle cx="120" cy="150" r="2.5" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="120" y1="150" x2="166" y2="150" stroke="#57606a" stroke-width="1"/>
+  <text x="172" y="155" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">a</tspan></text>
+  <line x1="120" y1="150" x2="94.5" y2="124.5" stroke="#57606a" stroke-width="1"/>
+  <text x="114" y="134" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">g</tspan></text>
+  <text x="120" y="232" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">radius and geometric</text>
+  <text x="120" y="248" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">mean radius</text>
+  <text x="385" y="30" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle" font-weight="bold">cn_cable</text>
+  <circle cx="385" cy="150" r="62" fill="#ffffff" stroke="#1f2328" stroke-width="1.4"/>
+  <circle cx="385" cy="150" r="24" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="455" cy="150" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="445.622" cy="185" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="420" cy="210.622" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="385" cy="220" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="350" cy="210.622" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="324.378" cy="185" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="315" cy="150" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="324.378" cy="115" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="350" cy="89.3782" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="385" cy="80" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="420" cy="89.3782" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="445.622" cy="115" r="7" fill="#d9dee7" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="385" cy="150" r="2.5" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="385" y1="150" x2="445.622" y2="115" stroke="#57606a" stroke-width="1"/>
+  <text x="471" y="110" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">R</tspan><tspan dy="-5.88" font-size="9.8" font-style="normal">cn</tspan></text>
+  <line x1="323" y1="242" x2="447" y2="242" stroke="#57606a" stroke-width="1"/>
+  <text x="385" y="258" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">d</tspan><tspan dy="-5.88" font-size="9.8" font-style="normal">ins</tspan></text>
+  <line x1="323" y1="234" x2="323" y2="246" stroke="#57606a" stroke-width="1"/>
+  <line x1="447" y1="234" x2="447" y2="246" stroke="#57606a" stroke-width="1"/>
+  <text x="289" y="88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">k strands</text>
+  <text x="650" y="30" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328" text-anchor="middle" font-weight="bold">ts_cable</text>
+  <circle cx="650" cy="150" r="70" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="650" cy="150" r="64" fill="#ffffff" stroke="#1f2328" stroke-width="1.3"/>
+  <circle cx="650" cy="150" r="24" fill="#d9dee7" stroke="#1f2328" stroke-width="1.6"/>
+  <circle cx="650" cy="150" r="2.5" fill="#1f2328" stroke="none" stroke-width="1.4"/>
+  <line x1="650" y1="150" x2="708.024" y2="116.5" stroke="#57606a" stroke-width="1"/>
+  <text x="730" y="110" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="14" font-style="italic">g</tspan><tspan dy="-5.88" font-size="9.8" font-style="normal">ts</tspan></text>
+  <line x1="586" y1="150" x2="626" y2="150" stroke="#57606a" stroke-width="1"/>
+  <text x="606" y="138" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#b3261e" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">t</tspan><tspan dy="-5.88" font-size="9.8" font-style="normal">ins</tspan></text>
+  <text x="650" y="248" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">tape of thickness</text>
+  <text x="712" y="248" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="13" fill="#b3261e" text-anchor="start" xml:space="preserve"><tspan font-size="13" font-style="italic">t</tspan><tspan dy="-5.46" font-size="9.1" font-style="normal">tp</tspan></text>
+  <text x="385" y="284" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">the screen of a cable is one equivalent conductor, coaxial with its core</text>
+</svg>

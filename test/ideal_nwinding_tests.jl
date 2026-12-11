@@ -68,7 +68,7 @@ end
 @testset "N-winding singular and finite port modes (#452, PSK-000002)" begin
     for nw in 2:4, mode in (:ideal,:partial,:near,:finite),style in (:wye,:mixed,:delta),roll in (-1,1)
         net,x,N,zs=_nwi_net(nw,mode;style,roll); before=deepcopy(net)
-        r=ybus_augmented(net;config=_leakage_config(1.)); K=Matrix(r.K); n=length(r.nodes)
+        r=ybus_augmented(net;cutoffs=_leakage_config(1.)); K=Matrix(r.K); n=length(r.nodes)
         Z=Matrix(Diagonal(zs[2:end]))+fill(zs[1],nw-1,nw-1)
         @test length(r.couplings)==3*(nw-1)
         @test K ≈ transpose(K)
@@ -145,7 +145,7 @@ end
         end
         @test net==before
         rt=JSON3.read(JSON3.write(net),Dict{String,Any})
-        @test ybus_augmented(rt;config=_leakage_config(1.)).K==r.K
+        @test ybus_augmented(rt;cutoffs=_leakage_config(1.)).K==r.K
     end
     # A boundary-value solve exercises a rank-deficient ZB under unequal loads.
     # Its analytic common star voltage follows from the total referred current.
@@ -153,7 +153,7 @@ end
         net,x,N,zs=_nwi_net(3,mode;nph=1)
         for bus in values(net["bus"]); bus["perfectly_grounded_terminals"]=["n"]; end
         function solve_loaded(net)
-            r=ybus_augmented(net;config=_leakage_config(1.)); K=Matrix(r.K)
+            r=ybus_augmented(net;cutoffs=_leakage_config(1.)); K=Matrix(r.K)
             fixed=r.index[("w1","a")]; free=setdiff(axes(K,1),[fixed])
             v=zeros(ComplexF64,size(K,1)); v[fixed]=230.
             rhs=zeros(ComplexF64,size(K,1)); rhs[r.index[("w2","a")]]=-1.; rhs[r.index[("w3","a")]]=-2.
@@ -176,10 +176,10 @@ end
     # One-phase, partly singular witness also works at a zero cutoff: choose
     # the border by numerical rank, but preserve the supplied finite block.
     witness=JSON3.read(read(joinpath(@__DIR__,"data","ideal_nwinding.json"),String),Dict{String,Any})
-    r=ybus_augmented(witness;config=_leakage_config(0.)); n=length(r.nodes)
+    r=ybus_augmented(witness;cutoffs=_leakage_config(0.)); n=length(r.nodes)
     @test length(r.couplings)==2
     @test rank(Matrix(r.K[n+1:end,n+1:end]))==1
-    @test_throws ArgumentError ybus_passive(witness;config=_leakage_config(0.))
+    @test_throws ArgumentError ybus_passive(witness;cutoffs=_leakage_config(0.))
     # Unsupported domains are explicit for primitive and augmented paths.
     for mutation in (
         x->(x["windings"][2]["configuration"]="ZIGZAG"),

@@ -643,6 +643,16 @@ function _pu_scale_ibrs!(net, bases)
         bus = get(inv, "bus", "")
         sb  = _ac_power_base(bases, bus)
         ib  = get(bases.i_base, bus, 1.0)
+        # A DC droop's convex-hull rows are built from the law as declared (SI)
+        # and mapped exactly into working units, so keep its SI power limits
+        # and AC power base here; `_pu_scale_dc!` adds the voltage-side data.
+        if haskey(inv, "dc_bus") && String(get(inv, "dc_control", "P")) == "droop"
+            si = Dict{String,Any}("p_base" => Float64(sb))
+            for f in ("p_min", "p_max", "s_max")
+                haskey(inv, f) && (si[f] = Float64.(inv[f]))
+            end
+            inv["_dc_droop_si"] = si
+        end
         for f in ("p_min", "p_max", "q_min", "q_max", "s_max")
             haskey(inv, f) && (inv[f] = Float64.(inv[f]) ./ sb)
         end
@@ -696,7 +706,9 @@ function _pu_scale_transformers!(net, bases)
             xfmr["_s_base_from"] = sb_fr
             xfmr["_s_base_to"] = sb_to
             xfmr["_current_coupling_from_factor"] = sb_fr / sb_to
-            if subtype == "wye_delta"
+            if subtype == "center_tap"
+                xfmr["_exact_star_cancellation"] = BMOPFTools._center_tap_exact_cancellation(xfmr)
+            elseif subtype == "wye_delta"
                 xfmr["_delta_to_wye_power_factor"] = sb_to / sb_fr
                 xfmr["_wye_to_delta_power_factor"] = sb_fr / sb_to
             elseif subtype == "delta_wye"
@@ -771,6 +783,7 @@ function _pu_scale_nwinding!(net, bases)
         ]
         ZB  = BMOPFTools._nw_zb_matrix(xfmr)                     # SI, ref-1 base
         zb1 = get(bases.z_base, ws[1].bus, 1.0)
+        xfmr["_ideal_modes"] = BMOPFTools._nw_ideal_modes(xfmr, ZB)
         ZBpu = ZB ./ zb1
         m = size(ZBpu, 1)
         xfmr["_zb_re"] = [[real(ZBpu[i, j]) for j in 1:m] for i in 1:m]
@@ -825,6 +838,21 @@ function _pu_scale_dc!(net, bases)
     haskey(net, "dc_bus") || return
     sb  = _dc_power_base(bases)
     vdb = bases.v_dc_base; zdb = bases.z_dc_base; idb = bases.i_dc_base
+
+    # The declared (SI) voltage side of each DC droop, read before the dc_bus
+    # nominals are scaled (see `_pu_scale_ibrs!`).
+    for (_, inv) in get(net, "ibr", Dict())
+        inv isa Dict && haskey(inv, "_dc_droop_si") || continue
+        si = inv["_dc_droop_si"]
+        b = String(inv["dc_bus"])
+        tm = string.(get(inv, "dc_terminal_map", String[]))
+        vs = get(inv, "dc_v_set", nothing)
+        si["dc_v_set"] = vs isa Number ? Float64(vs) : BMOPFTools._dc_v_nom_port(net, b, tm)
+        for f in ("dc_droop", "dc_p_ref", "dc_deadband")
+            haskey(inv, f) && (si[f] = Float64(inv[f]))
+        end
+        si["v_base"] = Float64(get(vdb, b, 1.0))
+    end
 
     # dc_bus voltage fields (per-terminal vectors v_dc_*, scalar pair bounds).
     for (b, dcbus) in get(net, "dc_bus", Dict())

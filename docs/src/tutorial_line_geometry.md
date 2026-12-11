@@ -1,8 +1,13 @@
 # [Line geometry: wires → impedances](@id line-geometry)
 
-*Defining overhead lines and cables from physical construction data — wire
-types placed at coordinates — and compiling them into linecode impedance
-matrices, OpenDSS-style but with the full multi-conductor matrix retained.*
+*Defining overhead lines and cables from physical construction data (wire
+types placed at coordinates) and compiling them into linecode impedance
+matrices, as OpenDSS does but with the full multi-conductor matrix retained.*
+
+This page is for readers who have conductor data and coordinates for a line
+or cable and want impedance matrices they can audit. You will compile an
+overhead line and a cable, apply an operating temperature, and check a
+compiled linecode against its geometry.
 
 A linecode's `R_series`/`X_series` and shunt (`B_from`/`B_to`) matrices are usually the *output* of a
 physics calculation over the line's cross-section: which conductors, made of
@@ -19,20 +24,20 @@ in two library objects, and derives linecodes from them:
 (compiled from geometry, or from finite elements, a datasheet, or an import); a
 line may alternatively carry its own inline absolute matrices (see
 [conventions](conventions.md#Lines,-linecodes-and-matrices)). Either way the
-compiled matrices are what the OPF/PF stack consumes — geometry is an *input*
-to the linecode, never a second solve-time pathway.
+compiled matrices are what the OPF and power flow consume: geometry is an
+input to the linecode, never a second solve-time pathway.
 
-Geometry is the **top of the impedance fidelity ladder** (geometry > per-length
-linecode > inline total matrices): prefer it when the construction data exists,
-because it is the only rung whose physical realizability is checkable directly
-(no inverse-Carson problem), the only one that carries the data a
-*frequency-dependent* (harmonic) impedance method would need, and the one that
-keeps a live provenance link back to the matrices it produced. (This engine's
+Geometry is the top of the impedance fidelity ladder (geometry, then
+per-length linecode, then inline total matrices). Prefer it when the
+construction data exists: it is the only level whose physical realizability
+can be checked directly (no inverse-Carson problem), the only one that carries
+the data a frequency-dependent (harmonic) impedance method would need, and the
+one that keeps a provenance link back to the matrices it produced. (This engine's
 modified-Carson path is fundamental-frequency; see the
 [validity-domain note](#Validity-domain-of-the-analytical-models) below.)
 The full rationale is in [object identity](semantic_modeling.md#impedance-ladder).
-For *why the impedance model changes OPF feasibility and decisions* — the
-symmetry-breaking argument, with worked examples — see
+For why the impedance model changes OPF feasibility and decisions (the
+symmetry-breaking argument, with worked examples), see
 [Impedance models & OPF decisions](tutorial_impedance_models.md).
 
 Everything is SI: Ω/m, meters, amps. Convert imperial datasheet values at
@@ -41,21 +46,22 @@ construction (as below) rather than carrying unit fields around.
 ## Design decisions worth knowing
 
 - **Every conductor maps to a terminal.** The compiled matrix is the full
-  primitive matrix of the circuit conductors, in listing order —
-  `compile_linecode` performs no Kron elimination of circuit conductors. Grounding is a *bus* property
+  primitive matrix of the circuit conductors, in listing order;
+  `compile_linecode` performs no Kron elimination of circuit conductors. Grounding is a bus property
   (`perfectly_grounded_terminals`), not something baked into impedance data.
   This is deliberate: the four-wire OPF retains the neutral, and eliminating
-  it presumes the very `V_n = 0` the model is there to question.
-  The one exception is *sub-terminal* structure: concentric-neutral strands
+  it presumes the `V_n = 0` the model is there to question.
+  The one exception is sub-terminal structure: concentric-neutral strands
   and tape shields sit at earth potential by construction and are reduced
   into the cable's equivalent conductors internally (Kersting's treatment),
   recorded under `derivation.shields_reduced`.
 - **Earth model is data, not a constant.** `modified_carson` (default),
   `full_carson`, or `deri`, with `earth_resistivity` (default 100 Ω·m) and
-  `frequency` (**required** — no ambient default, so every case is
-  self-contained) on the geometry object. At power frequency the three agree
-  to well under 1 % — but note **OpenDSS defaults to `deri`**, so set that
-  when cross-validating against OpenDSS geometry lines.
+  `frequency` (required, with no ambient default, so every case is
+  self-contained) on the geometry object. On the overhead test geometry the
+  three agree to within 1 % of the largest matrix entry
+  (`test/lineconstants_tests.jl`). OpenDSS defaults to Deri, so set `deri`
+  when comparing against OpenDSS geometry lines.
 - **Cross-defaults are recorded.** As in OpenDSS: `r_ac = 1.02·r_dc`,
   `gmr = 0.7788·radius` (solid round), and `radius` from `gmr` when only the
   latter is given. For cables, `eps_r`, `gmr_strand` and `tape_lap` also have
@@ -63,29 +69,30 @@ construction (as below) rather than carrying unit fields around.
   audit can see which numbers were assumed rather than supplied. `cap_radius`
   silently defaults to `radius` and is not listed there; the earth model and
   resistivity used are recorded as values in `derivation`.
-- **GMR vs radii.** `gmr` enters the series (magnetic) terms — using it there
-  incorporates the internal inductance implicitly (`gmr = e^{-μᵣ/4}·radius` for
-  a solid round conductor), so the engine adds **no separate internal-reactance
-  term**; adding one on top of GMR would double-count it. (In the 40–1000 Hz
-  power band this is exactly OpenDSS's convention too, which is why the
-  OpenDSS comparison in the test suite agrees closely; the double-counting
-  critique in the impedance-modeling literature concerns a different,
-  higher-frequency code path.) `cap_radius` (default `radius`) enters the
+- **GMR and radii.** `gmr` enters the series (magnetic) terms. Using it there
+  includes the internal inductance implicitly (`gmr = e^{-μᵣ/4}·radius` for
+  a solid round conductor), so the engine adds no separate internal-reactance
+  term; adding one on top of GMR would count it twice. OpenDSS follows the
+  same convention in the 40–1000 Hz band, which is the band of the OpenDSS
+  comparison in the test suite; the double-counting critique in the
+  impedance-modeling literature concerns a different, higher-frequency code
+  path. `cap_radius` (default `radius`) enters the
   electrostatic terms; mixing GMR into capacitance is the classic implementation
   bug. The electrostatic terms treat each conductor as a line charge at its
   center (the thin-wire approximation, the geometry's default
   `capacitance_model = "thin_wire"`), which is accurate while conductor radii
-  are small against their spacing: the mutual capacitance is off by about 5 %
-  at (r_i + r_j)/d = 0.5. For touching insulated cores, as in an aerial
+  are small against their spacing. The error grows as ``(r_i + r_j)/d``
+  approaches 1; it has not been quantified here beyond the tested cases
+  below. For touching insulated cores, as in an aerial
   bundled cable, the mutual between diagonally opposite cores comes out small
   and positive rather than small and negative. The compiler warns and the
   profiler reports `W.DOM.GEOM_THIN_WIRE` above 0.5 (and `I.PROV.B_OFFDIAG`
   when the sign flips; see [the Maxwell sign pattern](@ref Methodology-notes)).
   Set `capacitance_model = "charge_simulation"` on such a geometry: it places a
   ring of line charges inside each conductor and matches equal potential on
-  its surface, which keeps the sign pattern and agrees with `thin_wire` to
-  about 10⁻⁵ at wide spacing. The default stays `thin_wire` for parity with
-  OpenDSS.
+  its surface, which keeps the sign pattern. At 1 m spacing the two kernels
+  agree to within 10⁻⁴ relative in the tests. The default stays `thin_wire`
+  for parity with OpenDSS.
 
 ## Overhead example: original synthetic four-wire line
 
@@ -110,10 +117,11 @@ net = Dict{String,Any}(
                               ("phase",1.1,10.0,"c"),("neutral",0.45,8.8,"n"))])))
 compile_linecode(net, "synthetic_overhead")
 lc = net["linecode"]["synthetic_overhead"]
+@assert haskey(lc, "R_series_4_4") && !haskey(lc, "R_series_5_5") # hide
 lc["derivation"]
 ```
 
-The compiled linecode is the full **4×4** (a, b, c, n) per-meter matrix.
+The compiled linecode is the full 4×4 (a, b, c, n) per-meter matrix.
 Circuit neutral elimination is not performed. Phase-a self impedance in Ω/km:
 
 ```@example geom
@@ -130,6 +138,7 @@ net["line"] = Dict{String,Any}("supply" => Dict{String,Any}(
     "terminal_map_to"=>["a","b","c","n"],
     "linecode"=>"synthetic_overhead", "length"=>450.0))
 net["line"]["supply"]
+@assert Float64.(lc["i_max"]) == [450.0, 450.0, 450.0, 180.0] # hide
 ```
 
 The illustrative conductor ratings flow into the linecode as
@@ -153,11 +162,12 @@ net["line_geometry"]["synthetic_cn"] = Dict{String,Any}(
         Dict{String,Any}("wire_data"=>"cn", "x"=>x, "y"=>-1.1, "terminal"=>t)
         for (x,t) in ((-0.22,"a"),(0.03,"b"),(0.31,"c"))])
 compile_linecode(net, "synthetic_cn")
+@assert sort(net["linecode"]["synthetic_cn"]["derivation"]["shields_reduced"]) == ["cn:1", "cn:2", "cn:3"] # hide
 net["linecode"]["synthetic_cn"]["derivation"]["shields_reduced"]
 ```
 
 Negative `y` is burial depth (CIM convention). At 50/60 Hz the earth-return
-depth (~850 m) dwarfs any burial depth, so the same formulations apply
+depth (about 850 m at 60 Hz and 100 Ω·m) is far larger than any burial depth, so the same formulations apply
 above and below ground; `modified_carson` ignores height entirely.
 
 ## Operating temperature
@@ -176,6 +186,7 @@ net["line_geometry"]["synthetic_overhead_75c"] = hot
 compile_linecode(net, "synthetic_overhead_75c")
 r20 = net["linecode"]["synthetic_overhead"]["R_series_1_1"]
 r75 = net["linecode"]["synthetic_overhead_75c"]["R_series_1_1"]
+@assert 1 < r75 / r20 < 1 + 0.00403 * (75 - 20) # hide
 round(r75 / r20, digits=3)
 ```
 
@@ -213,9 +224,9 @@ hand (or by the exporting tool) otherwise.
 
 ### Absolute impedances: matrices on the line itself
 
-When the data is the total impedance of one *specific* section — a FEM run
-of an exact cable route, a measured section, a utility-GIS record — there is
-no per-length quantity to share. Put the matrices **on the line**, in Ω/S:
+When the data is the total impedance of one specific section (a FEM run
+of an exact cable route, a measured section, a utility GIS record), there is
+no per-length quantity to share. Put the matrices on the line, in Ω and S:
 
 ```julia
 net["line"]["service_7"] = Dict{String,Any}(
@@ -225,20 +236,20 @@ net["line"]["service_7"] = Dict{String,Any}(
     "R_series_1_2" => 0.009, "X_series_1_2" => 0.0031,
     "R_series_2_1" => 0.009, "X_series_2_1" => 0.0031,
     "R_series_2_2" => 0.033, "X_series_2_2" => 0.0044,
-    "length" => 28.0)   # descriptive only — NEVER scales the impedance
+    "length" => 28.0)   # descriptive only; never scales the impedance
 ```
 
-Units are unambiguous **by location**: linecode matrices are Ω/m and scale
+Units are unambiguous by location: linecode matrices are Ω/m and scale
 with `length`; line matrices are totals and never scale. There is no units
 enum and no conversion pathway. Consistency rules:
 
-- exactly one impedance source per line (`linecode`+`length` XOR inline
-  matrices) — `E.INT.LINE_IMPEDANCE_SOURCE`;
+- exactly one impedance source per line (`linecode` and `length`, or inline
+  matrices, not both): `E.INT.LINE_IMPEDANCE_SOURCE`;
 - inline matrices pass the same physics gates as linecodes (reciprocity,
   passivity, inductive X), reported on the line;
 - a descriptive `length` triggers a plausibility check on the implied Ω/m
-  (`W.DOM.LINE_IMPLIED_PER_LENGTH`) — catching per-meter data mislabeled as
-  totals;
+  (`W.DOM.LINE_IMPLIED_PER_LENGTH`), which catches per-meter data mislabeled
+  as totals;
 - exports re-express inline lines as a 1 m section carrying the totals
   (numerically exact for PMD/OpenDSS, whose lines are per-length × length).
 
@@ -250,7 +261,7 @@ migrating.
 
 The engine is fundamental-frequency (50/60 Hz) circuit-parameter
 calculation; every closed-form step has an assumption, and each assumption
-has a guard (a `W.DOM.*` finding + compile-time warning — see the
+has a guard (a `W.DOM.*` finding and a compile-time warning; see the
 [finding-code reference](findings.md)):
 
 | Assumption | Holds when | Guard |
@@ -259,11 +270,11 @@ has a guard (a `W.DOM.*` finding + compile-time warning — see the
 | Height-independence of `modified_carson` | equivalent return depth Dₑ = 658.87·√(ρ/f) m (≈ 850 m at 60 Hz/100 Ω·m) dwarfs conductor heights and burial depths | implicit in the above |
 | Buried conductors treated at the surface (`modified_carson` has no guard: it ignores height) | burial depth ≪ earth skin depth (δ = √(2ρ/(ωμ₀)) ≈ 650 m at 60 Hz/100 Ω·m; the Deri complex-depth magnitude \|p\| = √(ρ/(ωμ₀)) ≈ 459 m is the same scale); the rigorous theory is Pollaczek (1926)/Saad et al. (1996), needed only beyond power frequency | `W.DOM.GEOM_BURIED_EARTH_MODEL` for buried conductors with `full_carson` |
 | Deri complex-depth images | \|y\| ≪ \|p\|, p = √(ρ/jωμ₀) (Deri et al. 1981) | `W.DOM.GEOM_BURIED_EARTH_MODEL` (depth > 0.1·\|p\|) |
-| Constant r_ac, GMR-based internal inductance | f below the critical skin frequency f_crit = ρ_c/(π r² μ₀) (Jensen et al. 2001) | `W.DOM.WIRE_SKIN_FREQUENCY` |
+| Constant `r_ac`, GMR-based internal inductance | f below the critical skin frequency ``f_\mathrm{crit} = \rho_c/(\pi r^2 \mu_0)`` (Jensen et al. 2001) | `W.DOM.WIRE_SKIN_FREQUENCY` |
 | Perfect-earth electrostatics (capacitance) | always at power frequency (no Carson analogue exists electrostatically) | — |
 
-Both 50 and 60 Hz are computed exactly from ω — no constant in the engine is
-frequency-specific, `frequency` is a **required** field on every geometry,
+Both 50 and 60 Hz are computed from ω: no constant in the engine is
+frequency-specific, `frequency` is a required field on every geometry,
 and nothing is ever rescaled between frequencies (there is no analogue of
 OpenDSS's `DefaultBaseFreq`). `meta.frequency`, when present, is check-only:
 mismatching objects raise `W.DOM.FREQUENCY_MISMATCH`. When `meta.frequency`
@@ -273,11 +284,12 @@ id raises `E.INT.UNKNOWN_WIRE_DATA`, a linecode whose `line_geometry`
 back-reference is missing raises `E.INT.UNKNOWN_LINE_GEOMETRY`, and a geometry
 that cannot be re-derived raises `W.PROV.GEOMETRY_UNCOMPILABLE`.
 
-Realizability of the construction data is validated separately (impossible:
-GMR > radius, overlapping conductor circles, non-nesting cable layers →
-compile errors + `E.DOM.*`; implausible: implied resistivity outside the
-metallic range — the Ω/km-as-Ω/m catcher — r_ac < r_dc, εᵣ and soil-ρ
-ranges, clearances, current density → `W`/`I` findings).
+Realizability of the construction data is validated separately. Impossible
+data (GMR above the radius, overlapping conductor circles, non-nesting cable
+layers) gives compile errors and `E.DOM.*` findings. Implausible data (implied
+resistivity outside the metallic range, which catches Ω/km typed as Ω/m;
+`r_ac < r_dc`; εᵣ and soil resistivity ranges; clearances; current density)
+gives `W` or `I` findings.
 
 ### References
 
@@ -295,13 +307,14 @@ ranges, clearances, current density → `W`/`I` findings).
 ## Provenance: the compile is checkable
 
 A compiled linecode carries a `line_geometry` back-reference. The provenance
-analyzer re-derives such linecodes and flags divergence — a stale hand-edit,
-or a geometry changed without recompiling:
+analyzer re-derives such linecodes and flags divergence, such as a stale
+hand edit or a geometry changed without recompiling:
 
 ```@example geom
 net["linecode"]["synthetic_overhead"]["R_series_1_1"] *= 1.5   # simulate a hand-edit
 findings = BMOPFTools.Finding[]
 BMOPFTools.provenance_analysis(net, findings)
+@assert any(f.code == "W.PROV.GEOMETRY_MISMATCH" for f in findings) # hide
 [f.code for f in findings if f.code == "W.PROV.GEOMETRY_MISMATCH"]
 ```
 
@@ -309,13 +322,15 @@ BMOPFTools.provenance_analysis(net, findings)
 compile_linecode(net, "synthetic_overhead"; force = true)      # recompile to fix
 findings = BMOPFTools.Finding[]
 BMOPFTools.provenance_analysis(net, findings)
+@assert !any(f.code == "W.PROV.GEOMETRY_MISMATCH" for f in findings) # hide
 any(f.code == "W.PROV.GEOMETRY_MISMATCH" for f in findings)
 ```
 
 Both libraries serialize with the network (`write_bmopf`/`parse_bmopf`), so a
 BMOPF JSON file can carry its construction data alongside the compiled
-matrices — reviewable, re-derivable, and perturbable for sensitivity studies
-(edit the geometry, recompile with `force=true`, re-solve).
+matrices. The geometry can be reviewed, re-derived, and perturbed for
+sensitivity studies (edit the geometry, recompile with `force=true`,
+re-solve).
 
 ## Validation status
 

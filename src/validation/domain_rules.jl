@@ -3,6 +3,17 @@
 # Domain-level plausibility checks — things the JSON Schema cannot express.
 # Thresholds are configurable per network voltage class (MV/LV mixed).
 
+# `[domain_rules]` keys that bound the terminal-usage result; defaults apply when
+# a caller's threshold dict predates them.
+function _terminal_usage_options(thresholds)
+    ledger = get(thresholds, "terminal_usage_ledger", false)
+    limit = get(thresholds, "terminal_usage_witness_limit", 20)
+    ledger isa Bool || throw(ArgumentError("domain_rules.terminal_usage_ledger must be true or false"))
+    limit isa Integer && !(limit isa Bool) && limit >= 0 ||
+        throw(ArgumentError("domain_rules.terminal_usage_witness_limit must be a non-negative integer"))
+    (; ledger, witness_limit=Int(limit))
+end
+
 """
     domain_rules_check(net, findings) -> Dict{String,Any}
 
@@ -14,6 +25,8 @@ including reference status, source paths, and explicit inventory completeness.
 function domain_rules_check(net::Dict{String,Any},
                              findings::Vector{Finding};
                              thresholds::Dict=_domain_thresholds())::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> domain_rules_check(net, findings; thresholds=thresholds))
     result = Dict{String,Any}()
     n_checks = Ref(0)
 
@@ -34,20 +47,23 @@ function domain_rules_check(net::Dict{String,Any},
     _check_negative_loads(net, findings, n_checks)
     _check_generator_semantics(net, findings, n_checks)
     _check_generator_capability(net, findings, n_checks)
-    _check_load_models(net, findings, n_checks)
+    _check_load_models(net, findings, n_checks, thresholds)
     _check_low_impedance_lines(net, findings, thresholds, n_checks)
     _check_adjacent_line_impedance_spread(net, findings, thresholds, n_checks, result)
     _check_ibr_capability(net, findings, n_checks)
     _check_droop_breakpoint_band(net, findings, n_checks)
+    _check_volt_var_capability(net, findings, n_checks)
     _check_cost_phase_uniformity(net, findings, n_checks)
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
-    _check_wire_data(net, findings, n_checks)
-    _check_line_geometry(net, findings, n_checks)
+    wire_geometry = _wire_geometry_thresholds(thresholds)
+    _check_wire_data(net, findings, n_checks, wire_geometry)
+    _check_line_geometry(net, findings, n_checks, wire_geometry)
     _check_frequency_consistency(net, findings, n_checks)
-    _check_inline_line_impedance(net, findings, n_checks)
-    result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks)
+    _check_inline_line_impedance(net, findings, n_checks, wire_geometry)
+    result["terminal_conventions"] = _check_terminal_conventions(net, findings, n_checks;
+        _terminal_usage_options(thresholds)...)
 
     result["n_checks_run"] = n_checks[]
     result
@@ -173,6 +189,24 @@ function _check_dc_network(net, findings, n_checks)
             end
         end
 
+        # A perfectly grounded terminal is at 0 V. A declared interval that
+        # excludes zero contradicts the grounding; one that contains zero is
+        # redundant. (The OPF builder rejects the same data.)
+        grounded = net isa Dict{String,Any} ? _dc_grounded_terminals(net) :
+                   Set{Tuple{String,String}}()
+        for (k, t) in enumerate(terms)
+            (String(id), t) in grounded || continue
+            lo = vmin isa AbstractVector && k <= length(vmin) && vmin[k] isa Real ? Float64(vmin[k]) : -Inf
+            hi = vmax isa AbstractVector && k <= length(vmax) && vmax[k] isa Real ? Float64(vmax[k]) : Inf
+            (lo > 0 || hi < 0) || continue
+            push!(findings, Finding(ERROR, "E.DOM.DC_VBOUND_INVALID",
+                :domain_rules, :dc_bus, id,
+                "dc_bus '$id': terminal '$t' is perfectly grounded (0 V), but its " *
+                "declared line-to-ground bounds [$(lo), $(hi)] V exclude zero.",
+                Dict{String,Any}("terminal" => t, "grounded" => true,
+                                 "v_dc_min" => lo, "v_dc_max" => hi)))
+        end
+
         # line-to-neutral / line-to-line family ordering + topology validity
         lnlo = get(b, "vdc_ln_min", nothing); lnhi = get(b, "vdc_ln_max", nothing)
         lllo = get(b, "vdc_ll_min", nothing); llhi = get(b, "vdc_ll_max", nothing)
@@ -234,17 +268,30 @@ function _check_dc_network(net, findings, n_checks)
                 "no return/neutral conductor.",
                 Dict{String,Any}("wires" => nwire)))
         end
-        # families that cannot hold simultaneously: a symmetric bipole has
-        # V_ll ≈ 2·V_lg, so an L-L ceiling below twice the L-G floor is infeasible.
-        if has_ll && llhi !== nothing && vmin isa AbstractVector && !isempty(vmin)
-            lg_floor = maximum(abs.(Float64.(vmin)))
-            if Float64(llhi) < 2 * lg_floor - 1e-6
-                push!(findings, Finding(WARNING, "W.DOM.DC_VBOUND_INCONSISTENT",
-                    :domain_rules, :dc_bus, id,
-                    "dc_bus '$id': vdc_ll_max ($llhi V) < 2 × line-to-ground floor " *
-                    "($(round(lg_floor; digits=1)) V); line-to-line and " *
-                    "line-to-ground bounds cannot hold simultaneously for a bipole.",
-                    Dict{String,Any}("vdc_ll_max" => llhi, "lg_floor" => lg_floor)))
+        # Families that cannot hold simultaneously. The pole-to-pole voltage is
+        # v(POSITIVE) - v(NEGATIVE), so the line-to-ground bounds confine it to
+        # [min(pos) - max(neg), max(pos) - min(neg)]. A line-to-line band that
+        # misses that interval leaves no operating point.
+        if has_ll && pole isa Dict && vmin isa AbstractVector && vmax isa AbstractVector &&
+           length(vmin) == length(vmax)
+            kp = findall(k -> get(pole, terms[k], nothing) == "POSITIVE", 1:min(nwire, length(vmin)))
+            kn = findall(k -> get(pole, terms[k], nothing) == "NEGATIVE", 1:min(nwire, length(vmin)))
+            if length(kp) == 1 && length(kn) == 1
+                p, n = kp[1], kn[1]
+                reach_lo = Float64(vmin[p]) - Float64(vmax[n])
+                reach_hi = Float64(vmax[p]) - Float64(vmin[n])
+                above = llhi !== nothing && Float64(llhi) < reach_lo - 1e-6
+                below = lllo !== nothing && Float64(lllo) > reach_hi + 1e-6
+                if reach_lo <= reach_hi && (above || below)
+                    push!(findings, Finding(WARNING, "W.DOM.DC_VBOUND_INCONSISTENT",
+                        :domain_rules, :dc_bus, id,
+                        "dc_bus '$id': the line-to-ground bounds allow a pole-to-pole voltage of " *
+                        "$(round(reach_lo; digits=1)) to $(round(reach_hi; digits=1)) V, which the " *
+                        "line-to-line band ($(something(lllo, "-")) to $(something(llhi, "-")) V) " *
+                        "does not overlap; the two bound families cannot hold together.",
+                        Dict{String,Any}("vdc_ll_min" => lllo, "vdc_ll_max" => llhi,
+                            "ll_reachable_min" => reach_lo, "ll_reachable_max" => reach_hi)))
+                end
             end
         end
     end
@@ -276,7 +323,7 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # --- dc_grounding: r ≥ 0; multi-point grounding heads-up per DC island ---
+    # --- dc_grounding: r ≥ 0 ---
     groundings = get(net, "dc_grounding", Dict())
     for (id, g) in groundings
         g isa Dict || continue
@@ -290,31 +337,33 @@ function _check_dc_network(net, findings, n_checks)
         end
     end
 
-    # multi-point grounding: union-find dc_buses over dc_branches, count groundings
-    if !isempty(dc_buses) && length(groundings) > 1
-        dc_busset = Set(keys(dc_buses))
-        parent = Dict(b => b for b in dc_busset)
-        find(x) = (parent[x] == x ? x : (parent[x] = find(parent[x])))
-        for (_, br) in get(net, "dc_branch", Dict())
-            br isa Dict || continue
-            a = get(br, "dc_bus_from", nothing); c = get(br, "dc_bus_to", nothing)
-            (a in dc_busset && c in dc_busset) && (parent[find(a)] = find(c))
-        end
-        per_island = Dict{String,Int}()
-        for (_, g) in groundings
-            g isa Dict || continue
-            b = get(g, "dc_bus", nothing)
-            b in dc_busset || continue
-            per_island[find(b)] = get(per_island, find(b), 0) + 1
-        end
-        for (_, cnt) in per_island
-            cnt > 1 || continue
-            push!(findings, Finding(WARNING, "W.DOM.DC_MULTIPOINT_GROUNDING",
-                :domain_rules, :dc_grounding, nothing,
-                "A connected DC island has $cnt grounding points — this closes an " *
-                "earth loop and permits circulating earth-return current " *
-                "(often intentional for bipoles; verify it is deliberate).",
-                Dict{String,Any}("groundings" => cnt)))
+    # Several earth connections in one group of tied DC terminals: a valid
+    # configuration in which earth is a current path. Reported for
+    # information, with the earth connections the OPF builder stamps.
+    if !isempty(dc_buses)
+        connections = _dc_earth_connections(net)
+        for terminals in _dc_current_groups(net)
+            members = Set(terminals)
+            inside = [c for c in connections if c.node in members]
+            nodes = unique(c.node for c in inside)
+            length(nodes) > 1 || continue
+            resistive = any(c -> c.kind == :resistive_grounding, inside)
+            group_buses = sort!(unique(first.(terminals)))
+            push!(findings, Finding(INFO, "I.DOM.DC_MULTIPOINT_GROUNDING",
+                :domain_rules, :network, nothing,
+                "DC terminals tied together on dc_bus(es) $(join(group_buses, ", ")) are " *
+                "connected to earth at $(length(nodes)) terminals " *
+                "($(join(sort!(unique(c.owner for c in inside)), ", "))). Earth is " *
+                "then a current path between them: an earth current is possible, " *
+                "and its value depends on the operating point (it can be zero, for " *
+                "example in balanced operation)." *
+                (resistive ? " losses.p_loss_dc reports the conductor loss only; " *
+                    "the loss in the grounding resistances is not included." : ""),
+                Dict{String,Any}("dc_buses" => group_buses,
+                    "n_earth_terminals" => length(nodes),
+                    "earth_connections" => [Dict{String,Any}("kind" => String(c.kind),
+                        "owner" => c.owner, "dc_bus" => c.node[1],
+                        "terminal" => c.node[2]) for c in inside])))
         end
     end
 
@@ -432,6 +481,64 @@ function _check_droop_breakpoint_band(net, findings, n_checks)
                 Dict{String,Any}("breakpoints" => vals, "law" => law,
                     "band_V" => [lo, hi], "side" => side)))
         end
+    end
+end
+
+# Warn where reactive power priority cannot keep a coil on its Volt-var curve
+# over the declared voltage window: the curve asks for reactive power that the
+# reactive box, the rating, the current limit, a minimum power factor or the
+# Volt-watt cap leave no active power for. The builder keeps Q on the curve
+# and has no rule that clips it, so the OPF can only keep the voltage away
+# from that range: an implied voltage limit the device itself does not have.
+# Coils whose status is indeterminate (no window where one is needed, a current
+# limit on another quantity, laws on different voltages) are not reported.
+function _check_volt_var_capability(net, findings, n_checks)
+    profiles = get(net, "control_profile", Dict())
+    profiles isa AbstractDict && !isempty(profiles) || return
+    nl = _neutral_labels(net)
+    minimum_pf = try
+        first(_power_factor_config_check!(net, Finding[]; strict=false))
+    catch
+        nothing
+    end
+    for (inv_id, inv) in get(net, "ibr", Dict())
+        inv isa AbstractDict || continue
+        get(inv, "control_profile", nothing) isa AbstractString || continue
+        rules = try
+            _ibr_control_rules(inv, profiles, nl,
+                minimum_pf isa AbstractDict ? get(minimum_pf, inv_id, nothing) : nothing)
+        catch e
+            e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+            continue
+        end
+        rules.volt_var === nothing && continue
+        n_checks[] += 1
+        ranges = _ibr_power_ranges(rules)
+        coils = Dict{String,Any}[]
+        for k in 1:rules.n_coils
+            w, applies = _ibr_coil_droop_window(net, inv, k, rules.volt_var)
+            st = _ibr_volt_var_capability_status(rules, k, w; current_applies=applies,
+                                                 ranges=ranges)
+            st.status === :implied_voltage_limit || continue
+            push!(coils, Dict{String,Any}("coil" => k, "limit" => String(st.limit),
+                "witness_V" => st.witness, "excess" => st.excess, "excess_unit" => st.unit,
+                "window_V" => w === nothing ? nothing : collect(w),
+                "window_declared" => w !== nothing))
+        end
+        isempty(coils) && continue
+        worst = coils[argmax([c["excess"] for c in coils])]
+        push!(findings, Finding(WARNING, "W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY", :domain_rules,
+            :ibr, inv_id,
+            "IBR '$inv_id': at $(round(worst["witness_V"]; digits=2)) V" *
+            (worst["window_declared"] ? "" :
+                " (no limit is declared for the voltage it monitors, so every voltage was assessed)") *
+            " its Volt-var curve " *
+            "asks for reactive power that its $(worst["limit"]) limit leaves no active " *
+            "power for (short by $(round(worst["excess"]; sigdigits=4)) " *
+            "$(worst["excess_unit"])). The OPF keeps reactive power on the curve, so it " *
+            "can only keep the voltage away from that range, a limit the device itself " *
+            "does not have.",
+            Dict{String,Any}("ibr" => String(inv_id), "coils" => coils)))
     end
 end
 
@@ -762,7 +869,13 @@ end
 # Validate voltage-dependent load model fields (ZIP / exponential).
 # (`_n_subloads` and `_as_vec` are defined in analysis/load_models.jl.)
 # Constant-power loads (no `model`, or model="constant_power") are unaffected.
-function _check_load_models(net, findings, n_checks)
+function _check_load_models(net, findings, n_checks,
+                            thresholds::AbstractDict=_domain_thresholds())
+    th = _config_section(Dict{String,Any}("domain_rules" => thresholds), "domain_rules")
+    _config_check_numbers(th, "domain_rules"; nonnegative=("load_vnom_ratio_min", "load_vnom_ratio_max"))
+    vnom_lo, vnom_hi = th["load_vnom_ratio_min"], th["load_vnom_ratio_max"]
+    vnom_lo <= vnom_hi || throw(ArgumentError(
+        "invalid BMOPFTools configuration: `domain_rules.load_vnom_ratio_min` ($vnom_lo) exceeds `load_vnom_ratio_max` ($vnom_hi)"))
     bus_vnom = _assign_nominal_voltages(net)   # phase-to-neutral V, BFS from sources
     case_roles = _index_roles(net)
 
@@ -845,7 +958,7 @@ function _check_load_models(net, findings, n_checks)
 
         for (k, vk) in enumerate(vnom_vals)
             ratio = vk / v_expected
-            if ratio < 0.8 || ratio > 1.25
+            if ratio < vnom_lo || ratio > vnom_hi
                 push!(findings, Finding(WARNING, "W.LOAD.VNOM_MISMATCH",
                     :domain_rules, :load, id,
                     "Load '$id' sub-load $k: v_nom=$(round(vk; digits=1)) V differs " *
@@ -953,7 +1066,7 @@ function _check_generator_semantics(net, findings, n_checks)
             !isempty(vals) && all(<=(0.0), vals) && push!(absorbers, id)
         end
         vb = get(vmap, string(get(g, "bus", "")), nothing)
-        vb isa Number && vb > 0 && vb <= 1_000.0 && push!(ibr_like, id)
+        vb isa Real && vb > 0 && _voltage_band(vb) == "LV" && push!(ibr_like, id)
     end
 
     if !isempty(absorbers)
@@ -1222,6 +1335,20 @@ function _check_transformer_orientation(net, findings, n_checks)
         end
     end
 
+    # Buses of single-wire earth-return zones, classified only if a step-up
+    # candidate needs it.
+    swer_cache = Ref{Union{Nothing,Set{String}}}(nothing)
+    function swer_buses()
+        if swer_cache[] === nothing
+            found = Set{String}()
+            for z in _classify_zones(net)
+                z.topology == :swer && union!(found, z.buses)
+            end
+            swer_cache[] = found
+        end
+        swer_cache[]
+    end
+
     for subtype in _XFMR_ORIENTED_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue
@@ -1258,14 +1385,19 @@ function _check_transformer_orientation(net, findings, n_checks)
             vf_f, vt_f = Float64(vf), Float64(vt)
             (vf_f > 0 && vt_f > 0) || continue       # XFMR_VREF_INVALID covers this
             v_up, v_dn = reversed ? (vt_f, vf_f) : (vf_f, vt_f)
-            if v_up < v_dn
+            # A SWER isolating transformer legitimately steps up (for example
+            # 11 kV line-to-line to a 12.7 kV or 19.1 kV earth-return line). The
+            # zone class is a modeled single-wire topology; it cannot tell SWER
+            # from a metallic neutral that the data omit.
+            if v_up < v_dn && !((reversed ? fb : tb) in swer_buses())
                 push!(findings, Finding(WARNING, "W.DOM.XFMR_STEP_UP", :domain_rules,
                     :transformer, id,
                     "Transformer '$id' steps voltage *up* away from the source: " *
                     "upstream v_nom=$(round(v_up, digits=1)) V < downstream " *
                     "v_nom=$(round(v_dn, digits=1)) V. Distribution step transformers " *
                     "normally step down toward the load; this is usually swapped " *
-                    "`v_nom_from`/`v_nom_to` (or a genuine boost transformer, if intended).",
+                    "`v_nom_from`/`v_nom_to` (or a genuine boost transformer, if intended). " *
+                    "A transformer supplying a zone modeled as single-wire (consistent with SWER) is not flagged.",
                     Dict{String,Any}("v_nom_upstream" => v_up, "v_nom_downstream" => v_dn,
                                      "reversed" => reversed)))
             end
@@ -1323,16 +1455,12 @@ function _check_transformer_ideal(net, findings, thresh, n_checks)
             R = isempty(rvals) ? 0.0 : sum(abs, rvals)
 
             if X <= ztol
-                kind = R <= ztol ? "ideal (lossless, zero-impedance)" :
-                                   "zero-leakage (purely resistive)"
                 push!(findings, Finding(INFO, "I.DOM.XFMR_IDEAL", :domain_rules,
                     :transformer, id,
-                    "Transformer '$id' ($subtype) has zero leakage reactance (X≈$(X) Ω, " *
-                    "R≈$(R) Ω) — modeled as an $kind transformer with no series voltage " *
-                    "drop. The IVR OPF represents this as the exact voltage-ratio " *
-                    "constraint V_fr = N·V_to (well-posed, not degenerate), but `%Z` was " *
-                    "most likely omitted — supply realistic leakage (x ≈ 4–10 % on the " *
-                    "rating base) if regulation across the winding matters.",
+                    "Transformer '$id' ($subtype) has zero or small declared leakage " *
+                    "reactance (sum of magnitudes $X Ω, threshold $ztol Ω). The " *
+                    "current–voltage equations retain the supplied leakage, including " *
+                    "winding resistances (sum of magnitudes $R Ω).",
                     Dict{String,Any}("subtype" => subtype, "x_series_total" => X,
                                      "r_series_total" => R)))
                 continue
@@ -1365,7 +1493,7 @@ end
 # reactance is NOT automatically an error. Transformer leakage is fitted to an
 # equivalent-circuit topology (a star/T split for the two-bus subtypes, the ZB
 # short-circuit matrix for `n_winding`), and the *internal* branches of such a
-# topology are fictitious — an individual star/T leg or a ZB diagonal can be
+# topology are fictitious — an individual star/T leg can be
 # negative and still perfectly physical. What physics does force is:
 #
 #   • every *measurable* pairwise short-circuit reactance is inductive (≥ 0) —
@@ -1375,13 +1503,10 @@ end
 #
 # So we flag violations of those invariants, never a negative element per se:
 #   W.DOM.XFMR_X_NONINDUCTIVE — a measurable short-circuit reactance is negative
-#                               (sign flip / X↔B confusion). For two-bus subtypes
-#                               the measurable quantity is the *total* series
-#                               reactance X_from + X_to, not the individual legs.
-#   W.DOM.XFMR_X_NOT_PSD       — the `n_winding` reactance matrix `imag(ZB)` has a
-#                               materially negative eigenvalue: the pairwise `x_sc`
-#                               values are mutually inconsistent (no passive
-#                               coupled-coil model reproduces them).
+#                               for n_winding; for ordinary two-bus units the
+#                               legacy check uses the supplied series sum.
+#   W.DOM.XFMR_X_NOT_PSD       — negative leakage reactance eigenvalue for an
+#                               n_winding or center_tap transformer.
 # Mirrors the linecode passivity checks (`W.PROV.X_NONINDUCTIVE` /
 # `W.PROV.X_NOT_PSD` in analysis/provenance/linecodes.jl), applied to transformers.
 function _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1431,12 +1556,27 @@ function _check_transformer_leakage_physical(net, findings, n_checks)
                             "matrix is not positive semidefinite (min eigenvalue " *
                             "$(round(emin, sigdigits=3)) Ω < 0) — the pairwise x_sc " *
                             "values are mutually inconsistent and cannot arise from " *
-                            "any passive coupled-coil model. (A negative *diagonal* " *
-                            "ZB / star-branch entry alone is physical; a negative " *
-                            "*eigenvalue* is not.)",
+                            "any passive coupled-coil model. (An equivalent star branch may be negative.)",
                             Dict{String,Any}("subtype" => subtype,
                                              "x_eigenvalues" => collect(evx))))
                     end
+                end
+            elseif subtype == "center_tap"
+                # The two LV-referred leakage modes are X_l and X_l + 2 X_h/N₀².
+                # Their signs determine magnetic-energy realizability.
+                any(k -> haskey(t, k), ("x_series_from", "x_series_to")) || continue
+                ratio = _xfmr_turns_ratio(t)
+                isfinite(ratio) && ratio > 0 || continue
+                n_checks[] += 1
+                xl = Float64(get(t, "x_series_to", 0.0))
+                xh = Float64(get(t, "x_series_from", 0.0)) / ratio^2
+                modes = [xl, xl + 2xh]
+                if minimum(modes) < negtol(maximum(abs, modes))
+                    push!(findings, Finding(WARNING, "W.DOM.XFMR_X_NOT_PSD",
+                        :domain_rules, :transformer, id,
+                        "Transformer '$id' (center_tap) has a negative leakage " *
+                        "reactance eigenvalue on the LV coil base (modes = $modes Ω).",
+                        Dict{String,Any}("subtype" => subtype, "x_eigenvalues" => modes)))
                 end
             else
                 # Two-bus subtypes: leakage is split into star/T legs

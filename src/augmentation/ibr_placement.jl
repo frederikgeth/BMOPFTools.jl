@@ -37,8 +37,8 @@ deliberate, explainable knob — no randomness.
 Placement strategy
 ------------------
 - `strategy` — `:load_following` (one IBR per load bus),
-  `:hosting_capacity` (sized to a fraction of the feeding transformer rating),
-  or `:topology_targeted` (IBRs at feeder leaves / near the source).
+  `:hosting_capacity` (one IBR per load bus, sized by default to a fraction of
+  the feeding transformer rating), or `:topology_targeted` (IBRs at feeder leaves / near the source).
 - `topology_mode` — `:leaves` or `:near_source` (only for `:topology_targeted`).
 - `bus_ids` — explicit candidate buses; filters still apply and rejected explicit
   selections raise an error. `nothing` uses the strategy.
@@ -57,7 +57,9 @@ Filters (composable over any strategy)
 Sizing (targets apparent power `s_max`)
 --------------------------------------
 - `size_basis` — `:fraction_of_local_load`, `:fraction_of_downstream_load`,
-  `:fraction_of_transformer_rating`, or `:fixed_tiers`.
+  `:fraction_of_transformer_rating`, or `:fixed_tiers`. The default `nothing`
+  resolves per strategy: `:fraction_of_transformer_rating` for
+  `:hosting_capacity`, `:fraction_of_local_load` otherwise.
 - `s_fraction` — fraction applied for the `:fraction_of_*` bases (sets `s_max`).
 - `fixed_tier_va` — voltage-level-family → fixed `s_max` (VA) for `:fixed_tiers`.
 - `s_to_p_ratio` — `p_avail = s_to_p_ratio × s_max` per phase (1.0 = unity-rated
@@ -68,8 +70,8 @@ IBR model
 - `prime_mover` — `:PV` by default; one of `:PV`, `:BATTERY`, `:GENERIC`,
   `:STATCOM`, `:DSTATCOM` (other values are an `ArgumentError` in `add_ibrs`).
   In the augment pass `PV` gets `p_min = 0` and `BATTERY` `p_min = -p_max`.
-- `inverter_topology` — `:infer` (FOUR_LEG when the host load has a neutral
-  terminal, else SINGLE_PHASE), or a forced `:FOUR_LEG` / `:THREE_LEG` /
+- `inverter_topology` — `:infer` (`FOUR_LEG` when the host load has a neutral
+  terminal, else `SINGLE_PHASE`), or a forced `:FOUR_LEG` / `:THREE_LEG` /
   `:SINGLE_PHASE`.
 
 Cost (declares the dispatch incentive)
@@ -98,7 +100,7 @@ Base.@kwdef struct IBRRecipe
     phase_by_bus      :: Dict{String,String} = Dict{String,String}()
     capacity_budget   :: Union{Float64,Nothing} = nothing
     # sizing (apparent power)
-    size_basis        :: Symbol  = :fraction_of_local_load
+    size_basis        :: Union{Symbol,Nothing} = nothing
     s_fraction        :: Float64 = 0.8
     fixed_tier_va     :: Dict{Symbol,Float64} = Dict(:LV => 30_000.0, :MV => 1_000_000.0)
     s_to_p_ratio      :: Float64 = 1.0
@@ -129,7 +131,8 @@ default_ibr_recipe() = IBRRecipe()
 # ── Public entry point ───────────────────────────────────────────────────────
 
 """
-    add_ibrs(net; recipe=default_ibr_recipe(), analysis=nothing)
+    add_ibrs(net; recipe=default_ibr_recipe(), analysis=nothing,
+             config=_DEFAULT_CONFIG)
         -> (net′::Dict{String,Any}, manifest::TransformationManifest)
 
 Place inverter-interfaced DERs into `net` using an explainable, semantics-driven
@@ -148,6 +151,11 @@ this `net`, its `results`, or a dict carrying `"voltage_levels"` and/or
 holding neither is an `ArgumentError`. If `nothing`, both are computed
 internally.
 
+`config` is a threshold configuration (see [`load_config`](@ref)). Its
+`augment.placement.oversupply_ratio` (default 1.5) sets when the manifest
+carries `W.IBR.OVERSUPPLY`: the placed Σ `s_max` exceeds that multiple of the
+total load active power. It changes the warning only, not the sizing.
+
 The placed IBRs are dispatched by [`solve_opf`](@ref) once
 [`augment_case`](@ref) has filled their P/Q box. The OPF engine supports IBRs,
 and PowerIO v0.9 can import IBR/control data where the source carries it.
@@ -162,8 +170,11 @@ net3, _    = augment_case(net2)   # fills p_max/p_min/q_min/q_max on the new IBR
 """
 function add_ibrs(net::Dict{String,Any};
                        recipe::IBRRecipe = default_ibr_recipe(),
-                       analysis = nothing)::Tuple{Dict{String,Any}, TransformationManifest}
+                       analysis = nothing,
+                       config::AbstractDict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
+    _check_config(config)
+    oversupply_ratio = Float64(_placement_cfg(config)["oversupply_ratio"])
     string(recipe.prime_mover) in _PRIME_MOVER_VALUES || throw(ArgumentError(
         "add_ibrs: prime_mover :$(recipe.prime_mover) is not a data-model " *
         "value; use one of $(join(_PRIME_MOVER_VALUES, ", "))."))
@@ -178,7 +189,8 @@ function add_ibrs(net::Dict{String,Any};
 
     inv_findings = Finding[]
     if recipe.apply_placement
-        _apply_ibr_placement!(net′, entries, inv_findings, recipe, analysis)
+        _apply_ibr_placement!(net′, entries, inv_findings, recipe, analysis;
+                              oversupply_ratio)
     end
 
     benchmark_readiness_check(net′, fa)
@@ -290,7 +302,9 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
                                     entries::Vector{TransformEntry},
                                     inv_findings::Vector{Finding},
                                     recipe::IBRRecipe,
-                                    analysis)
+                                    analysis;
+                                    oversupply_ratio::Float64 =
+                                        Float64(_placement_cfg()["oversupply_ratio"]))
     vl   = _resolve_voltage_levels(net′, analysis)
     conn = _resolve_connectivity(net′, analysis)
     bus_v = get(vl, "bus_voltage_map", Dict{String,Float64}())
@@ -387,7 +401,7 @@ function _apply_ibr_placement!(net′::Dict{String,Any},
         total_s  += sum(s_max)
     end
 
-    _emit_ibr_findings!(inv_findings, net′, recipe, n_placed, total_s)
+    _emit_ibr_findings!(inv_findings, net′, recipe, n_placed, total_s; oversupply_ratio)
     return n_placed
 end
 
@@ -416,17 +430,17 @@ end
 # The s_fraction is applied later in _size_ibr, not here.
 function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
     local_total = sum(agg.p_nom)
-    if recipe.size_basis == :fraction_of_local_load
+    if _size_basis(recipe) == :fraction_of_local_load
         return local_total, "s_max = $(recipe.s_fraction) × local load $(round(local_total)) VA"
-    elseif recipe.size_basis == :fixed_tiers
+    elseif _size_basis(recipe) == :fixed_tiers
         return local_total, "s_max from fixed voltage-level tier"
-    elseif recipe.size_basis == :fraction_of_transformer_rating
+    elseif _size_basis(recipe) == :fraction_of_transformer_rating
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no feeding transformer found)"
         share = info.down_total > 0 ? local_total / info.down_total : 1.0
         basis = info.s_rating * share
         return basis, "s_max = $(recipe.s_fraction) × transformer '$(info.xfmr_id)' rating $(round(info.s_rating)) VA × load share $(round(share, digits=3))"
-    elseif recipe.size_basis == :fraction_of_downstream_load
+    elseif _size_basis(recipe) == :fraction_of_downstream_load
         info = get(xfmr.bus_info, bus, nothing)
         info === nothing && return local_total, "s_max = $(recipe.s_fraction) × local load (no downstream context)"
         # Size from the load DOWNSTREAM of the feeding transformer, not the local
@@ -434,7 +448,7 @@ function _ibr_basis_total(recipe::IBRRecipe, bus::String, agg, xfmr)
         # :fraction_of_local_load).
         return info.down_total, "s_max = $(recipe.s_fraction) × downstream load $(round(info.down_total)) VA"
     else
-        error("unknown IBRRecipe.size_basis = $(recipe.size_basis)")
+        error("unknown IBRRecipe.size_basis = $(_size_basis(recipe))")
     end
 end
 
@@ -443,7 +457,7 @@ function _size_ibr(recipe::IBRRecipe, p_nom::Vector{Float64},
                         basis_total::Float64, level::Symbol)::Vector{Float64}
     n = length(p_nom)
     n == 0 && return Float64[]
-    total = recipe.size_basis == :fixed_tiers ?
+    total = _size_basis(recipe) == :fixed_tiers ?
         get(recipe.fixed_tier_va, level, 0.0) :
         recipe.s_fraction * basis_total
     # Distribute by per-phase load MAGNITUDE and keep the result non-negative:
@@ -485,7 +499,8 @@ end
 
 # ── Findings ──────────────────────────────────────────────────────────────────
 
-function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_placed, total_s)
+function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_placed, total_s;
+                             oversupply_ratio::Float64)
     if n_placed == 0
         push!(inv_findings, Finding(WARNING, "W.IBR.NO_CANDIDATES", :augmentation,
             :network, nothing,
@@ -502,12 +517,14 @@ function _emit_ibr_findings!(inv_findings::Vector{Finding}, net′, recipe, n_pl
         Dict{String,Any}("n_placed" => n_placed, "total_s_max_va" => total_s,
                          "rating_load_ratio" => ratio,
                          "strategy" => string(recipe.strategy))))
-    if ratio > 1.5
+    if ratio > oversupply_ratio
         push!(inv_findings, Finding(WARNING, "W.IBR.OVERSUPPLY", :augmentation,
             :ibr, nothing,
-            "IBR-rating/load ratio $(round(ratio*100, digits=1))% exceeds 150% — " *
+            "IBR-rating/load ratio $(round(ratio*100, digits=1))% exceeds " *
+            "$(round(oversupply_ratio*100, digits=1))% (augment.placement.oversupply_ratio) — " *
             "the OPF may be trivially over-supplied; consider lowering s_fraction.",
-            Dict{String,Any}("rating_load_ratio" => ratio)))
+            Dict{String,Any}("rating_load_ratio" => ratio,
+                             "threshold" => oversupply_ratio)))
     end
 end
 

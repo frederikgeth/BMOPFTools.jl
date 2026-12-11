@@ -9,6 +9,8 @@ claims, evidence status, misconceptions, and stable PSK identities.
 
 - Documentation index and learning map: docs/src/index.md
 - Bundled first-case walkthrough: docs/src/first_case.md
+- Pages by goal and network type: docs/src/choose_tutorial.md
+- Design principles (plain-dictionary network, coded Findings): docs/src/design.md
 - Visualizing BMOPF cases with Tellegen: docs/src/visualization.md
 - Data-model conventions: docs/src/conventions.md
 - Advanced formulation and numerical routes: docs/src/advanced.md
@@ -22,7 +24,8 @@ claims, evidence status, misconceptions, and stable PSK identities.
 - Spatial diagnostics, cleanup review and exports: docs/src/spatial_diagnostics.md
 - Profiling tutorials: docs/src/tutorial_profile_messy_case.md, docs/src/tutorial_system_types.md, docs/src/tutorial_opendss_port.md, docs/src/tutorial_spatial_cleanup.md
 - Grounding and neutral findings: docs/src/grounding_findings.md
-- Profiler thresholds and accepting findings: docs/src/howto_thresholds.md, docs/src/howto_accept_findings.md
+- Threshold configuration (TOML): docs/src/config_reference.md (every key, generated), docs/src/howto_thresholds.md (how to change one); defaults config/default.toml
+- Accepting findings: docs/src/howto_accept_findings.md
 - Analysis result keys: docs/src/analysis_results.md
 - Scientific contracts: docs/src/scientific_contracts.md
 - JSON execution interface and recipes: docs/src/execution_interface.md
@@ -36,6 +39,7 @@ claims, evidence status, misconceptions, and stable PSK identities.
 - Generated manifest: generated/executable-knowledge-manifest.json
 - Offline Finding registry: generated/finding-registry.json
 - Finding registry schema: schemas/finding-registry.schema.json
+- Threshold configuration schema: schemas/config.schema.json (generated from config/default.toml + config/reference.toml)
 - Execution response schema: schemas/execution-response.schema.json
 - MCP stdio adapter: bin/bmopf-mcp (checkout), `bmopf-mcp` Pkg app, or `julia -m BMOPFTools.MCPServer`; Claude Code project registration: .mcp.json
 - Recipes: recipes/README.md

@@ -18,7 +18,10 @@ Set DefaultBaseFreq=50
 
 New Circuit.pf_4w_two_section basekv=0.415 pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal
 
-New Reactor.grnd bus1=src.4 bus2=src.0 R=0.001 X=0
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd bus1=src.4 bus2=src.0 R=1e-7 X=0
 
 New Linecode.4w nphases=4
 ~ Rmatrix=[0.500|0.020 0.500|0.020 0.020 0.500|0.020 0.020 0.020 0.500]

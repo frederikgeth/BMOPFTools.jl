@@ -22,10 +22,11 @@ Transformers are covered by four pages, each with one job:
     `wye_delta`. A single-phase pole-top unit is `single_phase`, or
     `center_tap` for a 120/240 V split-phase service. A step voltage regulator
     is `single_phase_autotransformer` (one phase) or `open_delta_regulator`.
-    A three-phase wye-wye unit is `single_phase` with three-phase terminal
-    maps (one YY winding pair per phase; this raises the conformance
-    warning `W.SPEC.XFMR_TMAP_ARITY`) or a two-winding `n_winding`. Use
-    `n_winding` for three or more windings.
+    A three-phase wye-wye unit is three `single_phase` units, one per phase
+    (the form `from_dss` produces), or a two-winding `n_winding`. One
+    `single_phase` entry with three-phase terminal maps also solves, but
+    raises the conformance warning `W.SPEC.XFMR_TMAP_ARITY`. Use `n_winding`
+    for three or more windings.
 
 ## Supported subtypes
 
@@ -108,16 +109,14 @@ do not cause the legacy zero-shunt recovery to fail.
 | Yd / Dy | nominal bus-base ohms (`V_LL²/S`); delta coil impedance is three times its bus-base value | the wye-referred equivalent scales by `tap²` for Yd and is constant for Dy |
 | Yd / Dy combined fields | already wye-referred, for both hand-authored JSON and PowerIO | normalize onto the wye winding, then apply the same rule as split fields |
 | `n_winding` | `r_winding` on each nominal coil base; `x_sc` on winding 1's coil base | no tap is supported; any tap field on the unit or a winding is rejected, including a value of 1 |
-| `single_phase_autotransformer` / `open_delta_regulator` | supplied series ohms on the declared side, with regulator connection and type defining `n_eff` | regulator equations use `Z_from + n_eff² Z_to`; the ordinary transformer `tap²` correction does not apply |
+| `single_phase_autotransformer` / `open_delta_regulator` | series ohms at the nominal ratio, with regulator connection and type defining `n_eff` | OpenDSS's convention: per-unit leakage constant on the tapped winding's base, the equivalent tapped on the regulated winding (`a` for Type B, `1/a` for Type A), so the from-referred `Z_from + Z_to` is constant over the tap range; matches OpenDSS's two-winding equivalent, not its physical series/common-winding representation |
 
 The ordinary subtype conventions are tested against independent OpenDSS
 primitives at taps 0.95, 1.0, and 1.06 with nonzero leakage and excitation,
 using both hand-authored dictionaries and imported DSS. Center-tap data store
 nominal ohms; the same primary referral is used by its zero-arm and
 variable-ratio equations, with current coupling substituted to retain
-quadratic constraints. Fixed-tap tests do not certify control-law behavior,
-and unequal-kVA n-winding import remains open
-([issue #356](https://github.com/frederikgeth/BMOPFTools.jl/issues/356)).
+quadratic constraints. Fixed-tap tests do not certify control-law behavior.
 
 ## Primitive admittance export
 
@@ -153,7 +152,7 @@ agreement at a given setpoint is a guarded invariant: the test suite reconstruct
 the element current `I = Yₚ·V` from a solved power flow and checks it node-by-node
 against the solved OPF winding-current variables, for `single_phase`,
 `center_tap`, `wye_delta`, and `delta_wye`, including off-nominal fixed taps. See
-[Engine validation evidence](validation.md).
+[Verification methods & evidence](validation.md).
 
 ## Tap fields and tap optimization
 

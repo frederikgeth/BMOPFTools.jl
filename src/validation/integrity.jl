@@ -35,7 +35,12 @@ Structural integrity checks:
   degeneracy (any split between them is optimal).
 """
 function integrity_check(net::Dict{String,Any},
-                          findings::Vector{Finding})::Dict{String,Any}
+                          findings::Vector{Finding};
+                          config::AbstractDict=_DEFAULT_CONFIG)::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> integrity_check(net, findings; config=config))
+    icfg = _config_check_numbers(_config_section(config, "integrity"), "integrity";
+        counts=("low_impedance_min_lines",), nonnegative=("low_impedance_rel_median",))
     result = Dict{String,Any}()
     buses = get(net, "bus", Dict())
     busset = Set(keys(buses))
@@ -118,6 +123,9 @@ function integrity_check(net::Dict{String,Any},
                 "IBR '$id' has voltage_aggregation = $(repr(vref)); expected \"PER_PHASE\" or \"AVERAGE\".",
                 Dict{String,Any}("voltage_aggregation" => vref)))
         end
+
+        _check_volt_watt_base!(findings, id, inv, profiles)
+        _check_ibr_priority!(findings, id, inv, profiles, net)
     end
 
     # --- control_profile droop-law consistency ---
@@ -200,52 +208,71 @@ function integrity_check(net::Dict{String,Any},
         end
     end
 
-    # DC islands: union-find over dc_buses joined by dc_branches; require a
-    # grounding in each island.
+    # Connected DC networks (dc_buses joined by dc_branches): each needs a path
+    # to earth and, as reported here, a converter that regulates its voltage.
     if !isempty(dc_busset)
-        parent = Dict(b => b for b in dc_busset)
-        find(x) = (parent[x] == x ? x : (parent[x] = find(parent[x])))
-        for (_, br) in get(net, "dc_branch", Dict())
-            br isa Dict || continue
-            a = get(br, "dc_bus_from", nothing); c = get(br, "dc_bus_to", nothing)
-            (a in dc_busset && c in dc_busset) && (parent[find(a)] = find(c))
-        end
-        grounded_dc = Set(find(get(g, "dc_bus", "")) for (_, g) in
-                          get(net, "dc_grounding", Dict())
-                          if g isa Dict && get(g, "dc_bus", "") in dc_busset)
-        dc_islands = Dict{String,Vector{String}}()
-        for b in dc_busset
-            push!(get!(dc_islands, find(b), String[]), b)
-        end
-        for (root, members) in dc_islands
-            root in grounded_dc && continue
-            push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
-                :network, nothing,
-                "DC island of $(length(members)) dc_bus(es) has no grounding " *
-                "(perfect or resistive) — signed DC voltages float: " *
-                "$(join(sort(members), ", ")).",
-                Dict{String,Any}("dc_buses" => sort(members))))
+        # Voltage reference, per group of terminals whose voltages are tied
+        # whatever the currents. A group with no anchor and no relation that
+        # could supply one floats (error); a group whose reference depends on a
+        # power port's current or a droop slope is indeterminate until there is
+        # operating-point evidence (warning). Shared topology helpers.
+        for group in _dc_reference_groups(net)
+            group.status == :anchored && continue
+            group_buses = sort!(unique(first.(group.terminals)))
+            names = ["$(b).$(t)" for (b, t) in group.terminals]
+            if group.status == :floating
+                push!(findings, Finding(ERROR, "E.INT.NO_DC_VOLTAGE_REFERENCE", :integrity,
+                    :network, nothing,
+                    "DC terminals $(join(names, ", ")) are tied to each other but to " *
+                    "nothing that fixes or could fix a voltage to earth (no grounding, " *
+                    "no voltage fixed by equal v_dc_min and v_dc_max, no V converter " *
+                    "port to earth, and no power port or droop converter that could " *
+                    "relate them to one), so their voltages to earth float.",
+                    Dict{String,Any}("dc_buses" => group_buses, "terminals" => names)))
+            else
+                push!(findings, Finding(WARNING, "W.INT.DC_VOLTAGE_REFERENCE_INDETERMINATE",
+                    :integrity, :network, nothing,
+                    "DC terminals $(join(names, ", ")) have no grounding, fixed voltage " *
+                    "or V converter port to earth. Their voltages to earth can only be " *
+                    "fixed through $(join(group.depends_on, ", ")): a constant-power " *
+                    "port (U·I = P) fixes a voltage only while it carries current, and " *
+                    "at zero power it holds U = 0 only if a current is forced through " *
+                    "it; a droop converter does only where its law has a slope (not in " *
+                    "its dead band or at a power limit); a dc_branch p_max does only in " *
+                    "a model that enforces it (solve_opf, not solve_pf, which drops " *
+                    "branch limits). Whether they do depends on the " *
+                    "operating point; ground the network or add a voltage master if " *
+                    "the reference is meant to be certain.",
+                    Dict{String,Any}("dc_buses" => group_buses, "terminals" => names,
+                        "depends_on" => group.depends_on)))
+            end
         end
 
-        # DC-voltage control: each island needs ≥1 converter on V or droop control,
-        # else the DC operating voltage is underdetermined (the DC analog of needing
-        # an AC slack). Master-slave / droop per MTDC practice.
+        # DC-voltage regulation: a network with no converter on V or droop
+        # control has nothing that holds its voltage when a power changes. That
+        # is a warning, not an error: a resistive network of constant-power
+        # devices can still have a determined operating point (staged
+        # converter.md, section 6). Known limitation: a droop converter in its
+        # dead band or at a power limit does not regulate either, yet silences
+        # this warning; that depends on the operating point, not the data.
         controlled = Set{String}()
         for (_, inv) in get(net, "ibr", Dict())
             inv isa Dict && haskey(inv, "dc_bus") || continue
             String(get(inv, "dc_control", "P")) in ("V", "droop") || continue
             b = get(inv, "dc_bus", "")
-            b in dc_busset && push!(controlled, find(b))
+            b isa AbstractString && push!(controlled, String(b))
         end
-        for (root, members) in dc_islands
-            root in controlled && continue
-            push!(findings, Finding(ERROR, "E.INT.DC_NO_VOLTAGE_CONTROL", :integrity,
+        for members in _dc_networks(net)
+            any(in(controlled), members) && continue
+            push!(findings, Finding(WARNING, "W.INT.DC_NO_VOLTAGE_REGULATION", :integrity,
                 :network, nothing,
-                "DC island of $(length(members)) dc_bus(es) has no converter on " *
-                "DC-voltage control (dc_control = \"V\" or \"droop\") — the DC " *
-                "operating voltage is underdetermined. Designate a master/droop " *
-                "converter: $(join(sort(members), ", ")).",
-                Dict{String,Any}("dc_buses" => sort(members))))
+                "DC network of $(length(members)) dc_bus(es) has no converter on " *
+                "DC-voltage control (dc_control = \"V\" or \"droop\"), so nothing " *
+                "regulates its voltage: the operating point, if any, follows from " *
+                "the constant powers and the conductor losses, and moves with every " *
+                "change of power. Designate a voltage master or droop converter if " *
+                "the voltage is meant to be held: $(join(members, ", ")).",
+                Dict{String,Any}("dc_buses" => members)))
         end
     end
 
@@ -518,22 +545,45 @@ function integrity_check(net::Dict{String,Any},
     end
 
     # --- wye without neutral ---
+    # Decided from the device map with the helper the solver uses: when the map
+    # holds no neutral-role terminal, each coil is applied between its phase
+    # terminal and the 0 V reference. Whether the bus has a neutral does not
+    # change that; it only changes what the reader should check.
+    #
+    # With a malformed `terminal_conventions` block the roles are indeterminate
+    # and nothing is concluded here; `E.CONV.DECLARATION_INVALID` reports the
+    # declaration and `W.INT.DEVICE_INDEXING_UNASSESSED` the affected devices.
     case_roles = _index_roles(net)
     neutral_of = Dict(id => _index_bus_neutral(net,id,case_roles) for id in keys(buses))
+    neutral_labels = case_roles === nothing ? Set{String}() : case_roles.neutral
     for comp_type in ("load", "generator")
+        case_roles === nothing && break
         for (id, c) in get(net, comp_type, Dict())
             c isa Dict || continue
             get(c, "configuration", "") == "WYE" || continue
             b = get(c, "bus", nothing)
             b isa AbstractString && b in busset || continue
-            if get(neutral_of, b, nothing) === nothing
-                push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
-                    :integrity, Symbol(comp_type), id,
-                    "$comp_type '$id' is wye-configured at bus '$b' which has " *
-                    "no identifiable neutral — implies an undeclared ground " *
-                    "return (in 3-wire sections only delta connections are " *
-                    "expected).", nothing))
-            end
+            tm = get(c, "terminal_map", nothing)
+            _index_strings(tm) && !isempty(tm) || continue
+            _neutral_pos(tm, neutral_labels) === nothing || continue
+            names = get(buses[b], "terminal_names", String[])
+            bus_neutrals = names isa AbstractVector ?
+                sort!([string(t) for t in names if string(t) in neutral_labels]) : String[]
+            where = isempty(bus_neutrals) ?
+                "at bus '$b', which has no neutral terminal" :
+                "with no neutral in its terminal map, although bus '$b' has " *
+                    "$(join(bus_neutrals, ", "))"
+            push!(findings, Finding(WARNING, "W.INT.WYE_WITHOUT_NEUTRAL",
+                :integrity, Symbol(comp_type), id,
+                "$comp_type '$id' is wye-configured $where. The solver then " *
+                "applies each coil between its phase terminal and the 0 V " *
+                "reference. Confirm which connection was intended: an " *
+                "earth-referenced or neutral-reduced wye (as modeled), a wye " *
+                "whose star point is a terminal (add it to the map), or a " *
+                "delta device (use DELTA).",
+                Dict{String,Any}("bus" => b, "terminal_map" => string.(tm),
+                    "bus_neutral_terminals" => bus_neutrals,
+                    "modeled_reference" => "phase_to_reference")))
         end
     end
 
@@ -673,17 +723,18 @@ function integrity_check(net::Dict{String,Any},
     result["n_unused_bus_terminals"] = n_unused_bus_terminals
 
     # --- low-impedance lines + spread ---
-    if length(z_tot) >= 3
+    if length(z_tot) >= icfg["low_impedance_min_lines"]
         vals = collect(values(z_tot))
         med = median(vals)
         zmin, zmax = extrema(vals)
         result["impedance_spread"] = zmin > 0 ? zmax / zmin : Inf
-        low = sort([id for (id, z) in z_tot if z < 1e-3 * med])
+        rel = icfg["low_impedance_rel_median"]
+        low = sort([id for (id, z) in z_tot if z < rel * med])
         if !isempty(low)
             push!(findings, Finding(WARNING, "W.INT.LOW_IMPEDANCE_LINE",
                 :integrity, :line, nothing,
                 "$(length(low)) line(s) have total series impedance below " *
-                "10⁻³× the network median — they degrade NLP conditioning; " *
+                "$(rel)× the network median — they degrade NLP conditioning; " *
                 "model them as lossless switches: $(join(low, ", ")).",
                 Dict{String,Any}("lines" => low)))
         end
@@ -757,6 +808,13 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
         end
         _check_droop_options!(findings, cp_id, "volt_var", vv,
             "q_unit", "VA_FRACTION", "q_ref", "VAR_MAX")
+        gates = [f for f in ("p_min_for_q", "p_min_for_q_max") if haskey(vv, f)]
+        isempty(gates) || push!(findings, Finding(ERROR,
+            "E.INT.DROOP_UNSUPPORTED", :integrity, :control_profile, cp_id,
+            "volt_var in '$cp_id': $(join(gates, " and ")) not yet supported: the " *
+            "active-power gates on reactive output are not modeled, so the OPF skips " *
+            "this Volt-var law and uses the reactive box. Remove the field(s) to model the curve.",
+            Dict{String,Any}("fields" => gates)))
     end
 
     if vw isa Dict
@@ -772,10 +830,73 @@ function _check_droop_profile!(findings::Vector{Finding}, cp_id, cp::Dict)
                 "E.INT.VOLT_WATT_BREAKPOINTS", :integrity, :control_profile, cp_id,
                 "volt_watt breakpoints in '$cp_id' must be strictly increasing.",
                 Dict{String,Any}()))
+            (0 <= pl[1] <= pl[2] <= 1) || push!(findings, Finding(WARNING,
+                "W.INT.VOLT_WATT_PLIMITS", :integrity, :control_profile, cp_id,
+                "volt_watt p_limits in '$cp_id' expected [p_low, p_high] with " *
+                "0 ≤ p_low ≤ p_high ≤ 1; got $(pl)." *
+                (pl[1] > pl[2] ? " Reversed entries give a ceiling that rises with the voltage." : ""),
+                Dict{String,Any}("p_low" => pl[1], "p_high" => pl[2])))
         end
         _check_droop_options!(findings, cp_id, "volt_watt", vw,
             "p_unit", "VA_FRACTION", "p_ref", nothing)
     end
+end
+
+# A device whose active Volt-watt law selects a base the device does not
+# declare (`s_max` for `S_MAX`, the default; `p_max` for `P_MAX`; `p_avail` for
+# `P_AVAILABLE`) gets a zero base in the builder and in solution_check
+# (`_ibr_droop_base`): the cap is P ≤ 0 and the device cannot generate. Report
+# it as an error, since the model is then not what the data intends. Whether
+# the curve is active is decided by the builder's own resolvers
+# (`_ibr_active_laws`, `_volt_watt_spec`): a THREE_LEG device carries no droop,
+# a power factor drops the curves (E.INT.CONTROL_PROFILE_CONFLICT), and a curve
+# with an unsupported shape or option is skipped (E.INT.VOLT_WATT_SHAPE,
+# E.INT.DROOP_UNSUPPORTED), so none of these is checked here.
+function _check_volt_watt_base!(findings::Vector{Finding}, id, inv::Dict, profiles)
+    cp_id = get(inv, "control_profile", nothing)
+    cp_id isa AbstractString || return nothing
+    profiles isa AbstractDict || return nothing
+    spec = try
+        laws = _ibr_active_laws(inv, profiles)
+        laws.volt_watt === nothing ? nothing : first(_volt_watt_spec(laws.volt_watt))
+    catch e
+        # Malformed values are reported by their own shape and type checks.
+        e isa Union{ArgumentError,MethodError,InexactError} || rethrow()
+        nothing
+    end
+    spec === nothing && return nothing
+    ref = String(spec.ref)
+    field = _volt_watt_base_field(ref)
+    value = get(inv, field, nothing)
+    number(x) = x isa Real && !(x isa Bool)
+    declared = field == "p_avail" ? number(value) :
+        number(value) || (value isa AbstractVector && !isempty(value))
+    if declared
+        # A negative base inverts the curve: the cap rises with the voltage.
+        # Non-finite and nonnumeric entries belong to the shape and type checks.
+        entries = value isa AbstractVector ? collect(value) : [value]
+        negative = [k for (k, x) in enumerate(entries) if number(x) && x < 0]
+        isempty(negative) && return nothing
+        push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_NEGATIVE", :integrity, :ibr, id,
+            "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
+            "\"$ref\", but $field has negative entries at $(negative): the Volt-watt " *
+            "curve caps generation, and a negative base inverts it into a ceiling that " *
+            "rises with the voltage. A charging-only device has no meaningful Volt-watt " *
+            "curtailment; remove the curve or use a nonnegative base.",
+            Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                             "p_ref" => ref, "field" => field, "value" => value,
+                             "negative_entries" => negative)))
+        return nothing
+    end
+    hint = field == "p_max" ? " Declare p_max, or derive it from p_avail or s_max with augment_case." :
+        " Declare $field."
+    push!(findings, Finding(ERROR, "E.INT.VOLT_WATT_BASE_MISSING", :integrity, :ibr, id,
+        "IBR '$id' uses control_profile '$cp_id', whose volt_watt selects p_ref = " *
+        "\"$ref\", but the IBR declares no $field: the Volt-watt base is zero and the " *
+        "cap is P ≤ 0." * hint,
+        Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                         "p_ref" => ref, "missing_field" => field)))
+    nothing
 end
 
 # Reject option values outside the subset the OPF builder currently supports, so
@@ -897,5 +1018,84 @@ function _check_ideal_topology!(net::Dict{String,Any}, findings::Vector{Finding}
                 "stated_V"=>conflict.stated, "implied_V"=>conflict.implied,
                 "dc_bus"=>conflict.from[1], "terminal"=>conflict.from[2])))
     end
+    # Dependent voltage masters: their references agree (else the conflict
+    # above), so the OPF stamps one, but the DC side fixes only the sum of
+    # their port currents. A master whose active power is a fixed setpoint in
+    # the data takes no part in the split.
+    conflicted = Set(c.owner for c in _dc_reference_conflicts(net) if c.kind == :voltage_master)
+    p_fixed(inv) = let lo = get(inv, "p_min", nothing), hi = get(inv, "p_max", nothing)
+        lo isa AbstractVector && hi isa AbstractVector && !isempty(lo) &&
+            length(lo) == length(hi) && all(x -> x isa Real, lo) &&
+            all(x -> x isa Real, hi) && all(lo .== hi)
+    end
+    for loop in _dc_voltage_master_loops(net;
+            free=(id, inv) -> !(id in conflicted) && !p_fixed(inv))
+        port = loop.to == _DC_EARTH ? "$(loop.from[1]).$(loop.from[2]) to earth" :
+            "$(loop.from[1]).$(loop.from[2]) to $(loop.to[1]).$(loop.to[2])"
+        push!(findings, Finding(INFO, "I.INT.DC_DEPENDENT_VOLTAGE_MASTER", :integrity,
+            :ibr, loop.ibr,
+            "IBR '$(loop.ibr)' (dc_control=\"V\") holds its DC port ($port) at a " *
+            "voltage that other voltage masters already fix. The OPF stamps the " *
+            "reference once, but the masters' currents are not all determined: " *
+            (loop.parallel ?
+                "it is in parallel with another master on the same two DC nodes " *
+                "(a shared port, an ideal tie or perfect groundings), so their net " *
+                "current is determined and its split between them is not." :
+                "it closes a ring of masters through different DC nodes, so a " *
+                "current can circulate around the ring undetermined.") *
+            " solve_opf lets the objective choose; solve_pf asks for a fixed " *
+            "active power on one of them.",
+            Dict{String,Any}("dc_bus_from"=>loop.from[1], "terminal_from"=>loop.from[2],
+                "dc_bus_to"=>loop.to[1], "terminal_to"=>loop.to[2],
+                "earth_return"=>loop.to == _DC_EARTH,
+                "configuration"=>loop.parallel ? "parallel" : "ring",
+                "remedy"=>"fix_active_power_on_one_master_or_use_droop")))
+    end
+    return nothing
+end
+
+# Only reactive power priority is modeled: a reactive law keeps its Q and the
+# rating reduces P. A profile that declares ACTIVE priority (Q clipped at the
+# rating) is refused, by this check and by the builder. The evidence says,
+# per coil, whether the two priorities would give the same law over the
+# declared voltage window (`_volt_var_capability_status`, `priority_neutral`).
+function _check_ibr_priority!(findings::Vector{Finding}, id, inv::Dict, profiles, net)
+    cp_id = get(inv, "control_profile", nothing)
+    cp_id isa AbstractString || return nothing
+    cp = get(profiles, cp_id, nothing)
+    cp isa AbstractDict || return nothing
+    _control_priority(cp) === :ACTIVE || return nothing
+    neutral = try
+        # The minimum-power-factor policy changes which active powers carry
+        # the curve, so it enters the comparison as it enters the builder.
+        policies = first(_power_factor_config_check!(net, Finding[]))
+        rules = _ibr_control_rules(inv, profiles, _neutral_labels(net),
+                                   get(policies, String(id), nothing))
+        if rules.volt_var === nothing
+            nothing
+        else
+            ranges = _ibr_power_ranges(rules)
+            map(1:rules.n_coils) do k
+                w, applies = _ibr_coil_droop_window(net, inv, k, rules.volt_var)
+                _ibr_volt_var_capability_status(rules, k, w; current_applies=applies,
+                                                ranges=ranges).priority_neutral
+            end
+        end
+    catch e
+        e isa Union{ArgumentError,MethodError,InexactError,KeyError,BoundsError} || rethrow()
+        nothing
+    end
+    equivalent = neutral !== nothing && all(==(true), neutral)
+    push!(findings, Finding(ERROR, "E.INT.IBR_PRIORITY_UNSUPPORTED", :integrity, :ibr, id,
+        "IBR '$id' uses control_profile '$cp_id', which declares priority = \"ACTIVE\" " *
+        "(reactive power clipped at the rating). Only reactive power priority is " *
+        "modeled, and the OPF refuses the case." *
+        (equivalent ? " Over the declared voltage window no admissible active power " *
+                      "conflicts with the Volt-var curve, so declaring \"REACTIVE\" " *
+                      "gives the same law." : ""),
+        Dict{String,Any}("ibr" => String(id), "control_profile" => String(cp_id),
+                         "priority" => "ACTIVE",
+                         "priority_neutral_per_coil" => neutral,
+                         "equivalent_under_reactive" => equivalent)))
     return nothing
 end

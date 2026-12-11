@@ -17,8 +17,8 @@ you would otherwise have to discover by diffing data.
 [Rust project](https://github.com/eigenergy/powerio) for grid-data parsing and
 conversion. BMOPFTools uses its
 [Julia wrapper, PowerIO.jl](https://github.com/eigenergy/PowerIO.jl), which calls
-the native Rust library in-process, and requires **0.11.11 or later within the
-0.11 series**.
+the native Rust library in-process, and requires **0.12.5 or later within the
+0.12 series**.
 PowerIO reads several distribution formats into a typed
 `PioModule{MulticonductorNetwork}`. BMOPFTools' tested import wrapper is
 [`from_dss`](@ref) for OpenDSS; [`parse_bmopf`](@ref) reads BMOPF JSON.
@@ -29,14 +29,14 @@ BMOPFTools' DSS-specific normalization and provenance audit automatically.
 |---|---|---|
 | OpenDSS circuit files | `dss` | Static circuit equipment and electrical data; load shapes, solve commands, and monitors remain source instructions with diagnostics. Use `from_dss` for the BMOPFTools intake path below. |
 | PowerModelsDistribution ENGINEERING JSON | `pmd` | A multiconductor reader in PowerIO. BMOPFTools' `to_pmd` is an export API; the former `from_pmd` import API has been removed. |
-| BMOPF JSON | `bmopf-json` | PowerIO supports explicit 0.1.0 and draft 0.2.0 output profiles. BMOPFTools selects 0.1.0 and restores supported extensions from `extras`; a PowerIO release does not ratify a schema proposal. |
+| BMOPF JSON | `bmopf-json` | PowerIO 0.12 writes one profile, the dsopt-schema 0.2.0 proposal. `from_dss` translates the names that differ from this package's draft dialect; a PowerIO release does not ratify a schema proposal. |
 | Distribution CIM RDF/XML (GridAPPS-D / CIMHub profile) | `cim-dist` | Per-phase connectivity, impedances, loads, shunts, switches, transformers, and sources. Transformer tanks, DER, controls, geometry, and other unmapped classes produce diagnostics; unresolved line impedances block conversion. The writer has no independent CIMHub or profile-schema validation yet. |
 | PSS®SINCAL distribution projects | `sincal-multiconductor` | Selected native SQLite/`.sinx` profiles and acquired Access tables paired with the original MDB, with explicit variant/snapshot selection. Unsupported required components reject parsing. Source echo, IR restoration, and PF preparation are supported; native SINCAL execution remains unverified. |
 
 For the exact reader profiles and current limits, see PowerIO's
 [distribution guide](https://eigenergy.github.io/powerio/guide/distribution.html),
 [SINCAL guide](https://eigenergy.github.io/powerio/guide/sincal.html), and
-[0.11.11 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.11.11).
+[0.12.5 Julia release notes](https://github.com/eigenergy/PowerIO.jl/releases/tag/v0.12.5).
 GridLAB-D, PowerFactory, CYME, and Synergi Electric are potential sources through
 an appropriate supported exchange format; this is not a claim of direct native
 readers for those tools.
@@ -53,7 +53,7 @@ import PowerIO
 
 module_ = PowerIO.parse("feeder.xml"; format="cim-dist")
 module_.diagnostics                      # source-reader evidence
-emission = PowerIO.emit(module_, "bmopf-json@0.1.0")
+emission = PowerIO.emit(module_, "bmopf-json")
 emission.diagnostics                     # target conversion losses
 ```
 
@@ -170,8 +170,10 @@ specifically to make distribution-OPF benchmarks reproducible.
 
 [`from_dss`](@ref) parses an OpenDSS model **in-process** via
 [PowerIO.jl](https://github.com/eigenergy/PowerIO.jl) and emits BMOPF JSON
-directly — there is no PowerModelsDistribution step in the loop, and the earlier
-PMD-based `from_pmd` parser has been removed. Values arrive in **SI units**
+directly. PowerModelsDistribution.jl is not involved, and the earlier PMD-based
+`from_pmd` parser has been removed. (To normalize transformer no-load shunts,
+`from_dss` also asks PowerIO for its PMD-format output of the same module;
+that is a PowerIO writer, not PowerModelsDistribution.jl.) Values arrive in **SI units**
 already (line lengths in meters, impedances in Ω, powers in W/var/VA); PowerIO
 normalizes the DSS unit declarations internally, so `from_dss` applies no further
 scaling.
@@ -192,16 +194,16 @@ BMOPF conventions:
   merged with the conductor neutral `n` (below).
 - **Transformer impedance normalization** — PowerIO's lumped single-impedance
   form is migrated onto the per-winding fields the OPF reads (below).
-- **Transformer fidelity** — PowerIO 0.11 retains BMOPF transformer neutral
+- **Transformer fidelity** — PowerIO retains BMOPF transformer neutral
   grounding, fixed taps, center-tap leakage, delta-wye leakage, and the validated
-  `n_winding` cases. BMOPF schema 0.1.0 sets `additionalProperties: false` and
-  has no slot for taps, neutral impedance or no-load admittance, so a conforming
-  writer parks them under `extras`; `migrate` folds them back onto the
-  transformers (`W.MIGRATE.XFMR_EXTRAS_FOLD`) and folds the whole-table classes
-  the root schema dropped — `ibr`, `control_profile`, the DC tables,
-  `time_series` — back to the top level (`W.MIGRATE.TOP_LEVEL_EXTRAS_FOLD`).
-  Conversion explicitly selects `bmopf-json@0.1.0`; this does not imply support
-  for every field in the draft 0.2.0 schema. An explicit
+  `n_winding` cases. PowerIO 0.12 writes these, and the `ibr` and
+  `control_profile` tables, as top-level schema 0.2.0 fields. `from_dss` renames
+  the fields whose 0.2.0 name differs from the draft (`tap_ratio` → `tap` on
+  two-winding transformers, `energy_cost_rate` → `cost`) and records the
+  renames in `_meta.powerio_bmopf_dialect`. Files written by PowerIO 0.11 under
+  schema 0.1.0 parked these fields under `extras`; `migrate` still folds them
+  back (`W.MIGRATE.XFMR_EXTRAS_FOLD`, `W.MIGRATE.TOP_LEVEL_EXTRAS_FOLD`). This
+  does not imply support for every field in the 0.2.0 schema. An explicit
   `no_load_shunt = {winding, g, b}` becomes an ordinary shunt on its declared
   winding, with provenance in `_meta.explicit_transformer_core_shunts`, and
   suppresses duplicate percentage-based core branches. Its losses stay assigned
@@ -264,8 +266,7 @@ A shorter warning list does not establish fewer losses. Inspect
 filtering rendered messages alone can miss elements named only in `details`.
 
 The [source field ledger](@ref source-field-ledger) reports incomplete attribution
-as `truncated_upstream`. This occurs on supported builds, including the tested
-`LV17_279bus` feeder. Known element identities survive, but omitted identities
+as `truncated_upstream`. This can occur on supported builds. Known element identities survive, but omitted identities
 are not inferred. Reader diagnostics remain separate evidence: a complete
 writer field mapping does not imply that every source command was understood.
 
@@ -486,15 +487,16 @@ delta side at zero, where it picks up no extra referral:
 
 A `W.MIGRATE.XFMR_SERIES_FIELDS` note is recorded on
 `net["_meta"]["migration_notes"]`. The migration is unconditional and runs for
-any lumped source, and a transformer that already carries the per-winding
-fields is never overwritten.
+any lumped source. A transformer that carries both a lumped field and a
+per-winding field for the same component (for example `r_series` and
+`r_series_to`) is rejected with an `ArgumentError` rather than merged.
 
 For example, the 500 kVA 11 kV delta / 415 V wye unit in
 `test/data/pf_comparison/pf_dy_xfmr.dss` (`%r=1.0` per winding, `xhl=4.0`)
 arrives as `r_series_to = 0.02 × 0.415² / 0.5 = 0.006889 Ω` and
 `x_series_to = 0.013778 Ω`, with both `_from` fields zero. Its Yd counterpart
 `pf_yd_xfmr.dss` (11 kV wye / 415 V delta) lands on the *from* side instead, at
-`0.02 × 11² / 0.5 = 4.84 Ω`.
+`r_series_from = 0.02 × 11² / 0.5 = 4.84 Ω` and `x_series_from = 9.68 Ω`.
 
 The percentage→ohm conversions PowerIO performs upstream — and that `to_pmd`
 reverses — are tabulated under
@@ -747,8 +749,9 @@ and `x_series_to = (XLT/2) × Z_base,to / 100`.
 
 !!! warning
     Using `XHL/2` for both sides (copying a 2-winding even split) produces
-    identical leg voltages regardless of load imbalance.  The error is
-    ~0.4–0.5 V per leg under a 3 kW imbalance on a 120 V feeder.
+    identical leg voltages regardless of load imbalance. The size of the
+    resulting leg-voltage error depends on the case and is not quantified
+    here.
 
 Resistance maps directly per winding:
 
@@ -858,10 +861,12 @@ is numerically exact because OpenDSS lines are per-length × length. The emitted
 deck therefore contains linecodes that the source case did not name.
 
 BMOPF terminal labels (`"a"`, `"b"`, `"c"`, `"n"`) are accepted by the writer and
-re-normalized to OpenDSS numeric nodes (`.1`, `.2`, `.3`, `.0`); merged polyphase
-sources are re-expanded by the writer as needed.
+written as OpenDSS numeric nodes `.1`, `.2`, `.3` and `.4`. The neutral `n` is an
+ordinary numbered node, not ground (`.0`); a grounded neutral reaches ground
+through its grounding element, for example `Reactor bus1=lv.4 bus2=lv.0`.
+Merged polyphase sources are re-expanded by the writer as needed.
 
-### Rating-preservation guard (PowerIO 0.11.7)
+### Rating-preservation guard
 
 By default, export re-imports the generated DSS and compares declared bounds and
 ratings under **identity component and terminal correspondence**, resolving
@@ -956,7 +961,7 @@ conversion.
 
 ## Known limitations
 
-**Geometry-defined OpenDSS lines:** PowerIO 0.11.7 resolves supported geometry
+**Geometry-defined OpenDSS lines:** PowerIO resolves supported geometry
 into line-specific effective impedance snapshots. The synthetic overhead fixture
 is checked against all entries of independent OpenDSS R/X/C matrices, including
 equivalent meter/kilometer lengths and both IR and BMOPF serialization. Follow
@@ -966,31 +971,28 @@ name need not survive as an active electrical record.
 A missing geometry or conductor still rejects canonical BMOPF conversion with
 `BUILD.DIST.ELECTRICAL_INCOMPLETE`; `from_dss` preserves that code in
 `DSSConversionError.cause`. It never fills unresolved lines with default sequence
-impedances. This protects the failure boundary in
-[issue #381](https://github.com/frederikgeth/BMOPFTools.jl/issues/381).
+impedances.
 
 An effective electrical snapshot is not an editable `WireData`/`LineGeometry`
 model. Retain the source DSS or PowerIO module for those definitions.
 BMOPFTools can compile its own `wire_data`/`line_geometry` representation;
 that separate capability does not imply that intake populates it.
 
+Other known limitations of the OpenDSS round trip:
 
 - **Transformer fidelity (from `from_dss`).** The BMOPF export carries fixed taps, center-tap
   leakage, delta-wye leakage, neutral grounding, and the validated `n_winding`
   cases directly. BMOPFTools normalizes no-load shunts to its OPF convention.
-- **Grounding reactors need `phases=1` (gotcha).** PowerIO silently drops a
-  `New Reactor.grnd ... bus2=X.0` neutral-grounding reactor unless it declares
-  `phases=1` (OpenDSS itself tolerates the omission). Without it the grounded
-  neutral floats — a wye-load `delta_wye` then has no neutral reference and the
-  power flow diverges. Always write grounding reactors with an explicit `phases=1`.
+- **Grounding reactors.** A neutral-grounding reactor such as
+  `New Reactor.grnd bus1=X.4 bus2=X.0` imports as a `shunt` on the bus neutral,
+  with or without an explicit `phases=1`, on the supported PowerIO versions.
 - **Ground references remain distinct from neutral conductors.** `from_dss`
   maps a materialized OpenDSS node-0 reference to `n_ref` using its grounded
   declaration. It does not merge that reference with conductor neutral `n`.
   See [The earth terminal](@ref earth-terminal).
-- **Wye-wye three-phase transformers** have no spec type. They are parked
-  in `single_phase` with 3-phase terminal maps and flagged
-  (`W.SPEC.XFMR_TMAP_ARITY`); the faithful decomposition into three
-  single-phase units is future work.
+- **Wye-wye three-phase transformers** have no spec type. PowerIO decomposes
+  each into three `single_phase` units, one per phase (for example `t1_1` on
+  `["a", "n_ref"]`), and reports `EMIT.BMOPF.TRANSFORMER_WYE_WYE_DECOMPOSED`.
 - **RegControl / tap controllers:** PowerIO retains the written static taps
   and reports ignored voltage regulation; it does not reproduce the control loop.
   Pairable single-phase regulator legs marked by `RegControl` can be emitted as
@@ -1003,13 +1005,13 @@ that separate capability does not imply that intake populates it.
 
 ### DSS intake compatibility
 
-The minimum supported PowerIO version is 0.11.11. PowerIO carries static
+The minimum supported PowerIO version is 0.12.5. PowerIO carries static
 DSS model-4 CVR exponents in its typed voltage model and emits them directly.
 `from_dss` verifies aligned finite exponents instead of restoring defaults from
 missing legacy extras. Explicit zero and negative exponents are preserved;
 unsupported time-varying `CVRcurve` remains rejected.
 
-Multi-winding `%R` conversion using winding 1's power base (#356) remains an
+Multi-winding `%R` conversion using winding 1's power base remains an
 intake repair, recorded in `_meta.powerio_intake_repairs`. Ordinary BMOPF JSON
 intake is unchanged. Typed load voltage thresholds are retained separately in
 `_meta.powerio_source_semantics`, with their typed-model origin distinguished

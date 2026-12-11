@@ -137,16 +137,23 @@ struct DroopCurve{B,T,K}
     averaged::Bool        # true ⇒ every phase sees the mean phase magnitude
     knots::K              # live working-unit breakpoints (possibly parameters)
     min_gap::Float64      # fixed feasibility guard derived from nominal knots
+    # The curve as declared, for the exact convex-hull encoding: ordinates as
+    # given (possibly live) and SI breakpoints with the voltage scale that maps
+    # them to model units (exact model knots = si_knots ./ scale, rationally).
+    ordinates::Vector{Any}
+    si_knots::Union{Nothing,Vector{Float64}}
+    scale::Float64
 end
 
 # Build a fixed-structure ReLU representation from working-unit points. When
-# every point is numeric, retain the historical sparse representation exactly.
-# Parameterized curves retain all segment pairs because a zero nominal slope may
-# become nonzero after an update. The smoothing width and ordering tolerance stay
+# every point is numeric, use the sparse representation, with one hinge per
+# distinct knot. Parameterized curves retain all segment pairs, unmerged, because
+# a zero nominal slope or slope change may become nonzero after an update. The smoothing width and ordering tolerance stay
 # tied to the nominal points, so parameter updates do not alter model structure.
 function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
                             relu_eps::Float64, ref::Symbol,
-                            quantity::Symbol, averaged::Bool)
+                            quantity::Symbol, averaged::Bool;
+                            si_knots=nothing, scale::Float64=1.0)
     length(nominal_xs) == length(xs) || throw(ArgumentError(
         "nominal and live curve breakpoints must have equal length"))
     # Validate the source data even when a provider supplies live coefficients.
@@ -171,19 +178,35 @@ function _curve_from_points(xs, ys, nominal_xs::Vector{Float64},
         end
         knots = Any[xs...]
     end
+    # The exact (rational) knots are rebuilt from the SI breakpoints only when
+    # the knots in use are the declared ones. A coefficient provider may
+    # return different numbers; then the knots in use are the curve, and
+    # classification, rows and evidence must all read them.
+    if si_knots !== nothing && !(all(x -> x isa Real, xs) && Float64.(xs) == nominal_xs)
+        si_knots = nothing
+    end
     ε = relu_eps * (sum(nominal_xs) / length(nominal_xs))
     nominal_gap = minimum(diff(nominal_xs))
     min_gap = max(1e-9, 1e-6 * nominal_gap)
-    return DroopCurve(base, triples, ε, ref, quantity, averaged, knots, min_gap)
+    return DroopCurve(base, triples, ε, ref, quantity, averaged, knots, min_gap,
+                      Any[ys...], si_knots === nothing ? nothing : Float64.(si_knots),
+                      scale)
 end
 
 function _enforce_curve_order!(model, curve::Union{DroopCurve,Nothing},
-                               profile_id, law::Symbol)
+                               profile_id, law::Symbol; mode::Symbol=:user_defined)
     curve === nothing && return
     all(x -> x isa Real, curve.knots) && return
+    # Under a spline encoding, neighboring transition bands must not
+    # overlap: live breakpoints keep the documented 2Δ spacing, so a parameter
+    # update that would break it makes the solve infeasible instead of
+    # silently changing the curve.
+    encoding = _spline_encoding(mode)
+    gap = encoding === nothing ? curve.min_gap :
+        max(curve.min_gap, 2 * BMOPFTools._spline_halfwidth(curve.eps, encoding))
     for i in 1:(length(curve.knots) - 1)
         @constraint(model,
-            curve.knots[i + 1] - curve.knots[i] >= curve.min_gap,
+            curve.knots[i + 1] - curve.knots[i] >= gap,
             base_name="$(law)_order_$(profile_id)_$(i)")
     end
     return
@@ -314,6 +337,8 @@ function _resolve_volt_var(vv, Uscale::Float64, relu_eps::Float64;
         reason === :shape  && @warn "volt_var needs 4 breakpoints and 2 q_limits — skipping"
         reason === :q_unit && @warn "volt_var q_unit ≠ VA_FRACTION not yet supported — skipping"
         reason === :q_ref  && @warn "volt_var q_ref ≠ VAR_MAX not yet supported — skipping"
+        reason === :p_min_for_q &&
+            @warn "volt_var p_min_for_q / p_min_for_q_max not yet supported — skipping"
         return nothing
     end
     bps_si = spec.breakpoints; ql_default = spec.q_limits
@@ -331,7 +356,8 @@ function _resolve_volt_var(vv, Uscale::Float64, relu_eps::Float64;
     ys = [q_inject, 0.0, 0.0, q_absorb]
     quantity, averaged = _split_voltage_reference(spec.voltage_reference)
     return _curve_from_points(bps, ys, bps_default, relu_eps,
-                              :VAR_MAX, quantity, averaged)
+                              :VAR_MAX, quantity, averaged;
+                              si_knots=bps_si, scale=Uscale)
 end
 
 """
@@ -365,7 +391,8 @@ function _resolve_volt_watt(vw, Uscale::Float64, relu_eps::Float64;
     ys = [p_high, p_low]
     quantity, averaged = _split_voltage_reference(spec.voltage_reference)
     return _curve_from_points(bps, ys, bps_default, relu_eps,
-                              spec.ref, quantity, averaged)
+                              spec.ref, quantity, averaged;
+                              si_knots=bps_si, scale=Uscale)
 end
 
 # Per-phase normalization base for a resolved curve, in model units.
@@ -463,6 +490,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
         vv_obj = laws.volt_var
         vw_obj = laws.volt_watt
         cp_id  = get(inv, "control_profile", nothing)
+        # Only reactive power priority is modeled (a reactive law keeps Q and
+        # the rating reduces P); a declared ACTIVE priority is refused rather
+        # than silently modeled as reactive.
+        cp_id isa AbstractString &&
+            BMOPFTools._control_priority(get(profiles, cp_id, nothing)) === :ACTIVE &&
+            throw(ArgumentError("IBR '$inv_id': control_profile '$cp_id' declares " *
+                "priority = \"ACTIVE\", which is not modeled (only reactive power " *
+                "priority is); see E.INT.IBR_PRIORITY_UNSUPPORTED."))
         laws.dropped === :three_leg &&
             @warn "IBR '$inv_id': Volt-var/Volt-watt not supported for THREE_LEG — using box bounds."
         laws.dropped === :constant_pf &&
@@ -497,22 +532,20 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                         coefficient, profile_id=profile_id)
                     resolved_vw = _resolve_volt_watt(vw_obj, Uscale, relu_eps;
                         coefficient, profile_id=profile_id)
-                    _enforce_curve_order!(model, resolved_vv, cp_id, :volt_var)
-                    _enforce_curve_order!(model, resolved_vw, cp_id, :volt_watt)
+                    _enforce_curve_order!(model, resolved_vv, cp_id, :volt_var; mode=softplus)
+                    _enforce_curve_order!(model, resolved_vw, cp_id, :volt_watt; mode=softplus)
                     curve_cache[cache_key] = (resolved_vv, resolved_vw)
                 end
                 vv, vw = curve_cache[cache_key]
             end
         end
 
-        # Per-phase available active power (model units) for p_ref=P_AVAILABLE.
-        p_avail_per = let pa = get(inv, "p_avail", nothing)
-            # Divide by the number of COILS, not phase terminals: a two-terminal
-            # SINGLE_PHASE unit is one coil even when both terminals are phases.
-            pa isa Number ?
-                BMOPFTools._ibr_p_avail_per_coil(inv, _ibr_coil_count(inv, nlabels)) /
-                (bases === nothing ? 1.0 : _ac_power_base(bases, bus)) : 0.0
-        end
+        # Per-coil available active power (model units) for p_ref=P_AVAILABLE,
+        # split by the one rule shared with augmentation and solution_check.
+        # Divide over COILS, not phase terminals: a two-terminal SINGLE_PHASE
+        # unit is one coil even when both terminals are phases.
+        p_avail_per = BMOPFTools._ibr_p_avail_per_coil(inv, _ibr_coil_count(inv, nlabels)) ./
+            (bases === nothing ? 1.0 : _ac_power_base(bases, bus))
 
         policy = get(minimum_pf, inv_id, nothing)
         min_pf = policy === nothing ? nothing : policy.pf_min
@@ -592,11 +625,15 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
             BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
             single_U(c) = c === nothing ? nothing : (c.quantity == :PG ? U_pg : U_diff)
+            single_window(c) = c === nothing || !_needs_droop_window(ctx) ? nothing :
+                _monitored_window(ctx, bus, t_ph, c.quantity == :PG ? nothing : t_ref)
             _apply_ibr_phase!(ctx, inv_id, 1, p_expr, q_expr, single_U(vv), single_U(vw),
                 p_min_model, p_max_model, q_min_model, q_max_model,
                 smax, pf_coeffs, pf_sign, min_pf,
-                vv, vw, p_avail_per, relu_ops, softplus)
+                vv, vw, p_avail_per, relu_ops, softplus;
+                vv_window=single_window(vv), vw_window=single_window(vw))
 
+            _record_port!(ctx, :ibr, inv_id, 1, bus, t_ph, t_ref, cri[(inv_id,1)], cii[(inv_id,1)], -1)
             _kcl_add!(kcl_r, kcl_i, bus, t_ph,   cri[(inv_id,1)],  cii[(inv_id,1)])
             _kcl_add!(kcl_r, kcl_i, bus, t_ref,  -cri[(inv_id,1)], -cii[(inv_id,1)])
 
@@ -631,6 +668,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     :ibr_current_thermal, (String(inv_id), idx),
                     _soc_norm!(model, cri[(inv_id,idx)], cii[(inv_id,idx)], imax[idx]))
 
+                _record_port!(ctx, :ibr, inv_id, idx, bus, t_ph, t_n, cri[(inv_id,idx)], cii[(inv_id,idx)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_ph,  cri[(inv_id,idx)],  cii[(inv_id,idx)])
                 t_n !== nothing &&
                     _kcl_add!(kcl_r, kcl_i, bus, t_n, -cri[(inv_id,idx)], -cii[(inv_id,idx)])
@@ -654,6 +692,23 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             U_vv = vv !== nothing ? _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, vv, override_avg, inv_id, :volt_var) : nothing
             U_vw = vw !== nothing ? _monitor_U(ctx, vr, vi, bus, ph_terms, t_n, vw, override_avg, inv_id, :volt_watt) : nothing
 
+            # Voltage windows of the monitored quantities (convex-hull encoding).
+            function multi_windows(c)
+                (c === nothing || !_needs_droop_window(ctx)) &&
+                    return fill(nothing, length(ph_terms))
+                averaged = override_avg === nothing ? c.averaged : override_avg
+                quantity = c.quantity == :PN && t_n === nothing ? :PG :
+                           c.quantity == :PP && length(ph_terms) < 2 ? :PG : c.quantity
+                n_ph = length(ph_terms)
+                w = [quantity == :PG ? _monitored_window(ctx, bus, t, nothing) :
+                     quantity == :PN ? _monitored_window(ctx, bus, t, t_n) :
+                     _monitored_window(ctx, bus, t, ph_terms[mod1(k + 1, n_ph)])
+                     for (k, t) in enumerate(ph_terms)]
+                return averaged ? fill(_averaged_window(w), length(w)) : w
+            end
+            W_vv = multi_windows(vv)
+            W_vw = multi_windows(vw)
+
             # Second pass: stamp the per-phase constraints.
             for p in phase
                 _apply_ibr_phase!(ctx, inv_id, p.idx, p.p_expr, p.q_expr,
@@ -661,7 +716,8 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     U_vw === nothing ? nothing : U_vw[p.idx],
                     p_min_model, p_max_model, q_min_model, q_max_model,
                     smax, pf_coeffs, pf_sign, min_pf,
-                    vv, vw, p_avail_per, relu_ops, softplus)
+                    vv, vw, p_avail_per, relu_ops, softplus;
+                    vv_window=W_vv[p.idx], vw_window=W_vw[p.idx])
             end
 
         elseif topo == "THREE_LEG"
@@ -690,6 +746,7 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     smax, pf_coeffs, pf_sign, min_pf,
                     nothing, nothing, p_avail_per, relu_ops, softplus)
 
+                _record_port!(ctx, :ibr, inv_id, k, bus, t_pos, t_neg, cri[(inv_id,k)], cii[(inv_id,k)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_pos,  cri[(inv_id,k)],  cii[(inv_id,k)])
                 _kcl_add!(kcl_r, kcl_i, bus, t_neg, -cri[(inv_id,k)], -cii[(inv_id,k)])
             end
@@ -706,8 +763,14 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             # converters/loads/sources through DC KCL. This forms a converter
             # station / back-to-back SOP / MVDC tie.
             p_ac = @expression(model, sum(p_exprs))
+            # The same power as an affine sum of the per-phase auxiliaries,
+            # which `_apply_ibr_phase!` tied to each phase's v·i. The smooth
+            # droop row is written on it so it holds no product of variables.
+            p_ac_aux = @expression(model, sum(BMOPFTools.opf_object(ctx,
+                BMOPFTools.opf_ibr_power_key(string(inv_id), idx))
+                for idx in eachindex(p_exprs)))
             _couple_converter_to_dc!(model, vars, inv_id, inv, p_ac, smax,
-                                     p_min, p_max;
+                                     p_min, p_max; p_ac_aux,
                                      relu_eps=relu_eps, relu_ops=relu_ops,
                                      softplus=softplus, net=net,
                                      constraint_context=ctx)
@@ -765,12 +828,353 @@ end
 # `U` is the reference voltage-magnitude expression fed into the droop curves. The
 # caller chooses it per the IBR's `voltage_aggregation` field: the per-phase magnitude
 # √(dvr²+dvi²) for PER_PHASE, or the mean of the phase magnitudes for AVERAGE.
+# ── Window compilation of droop curves (`droop_pruning = true`) ─────────────
+#
+# On the voltage window of its monitored quantity a droop curve may have knots
+# that cannot bend it: a knot at or above the window's upper end contributes a
+# zero hinge, a knot at or below its lower end an affine one (see
+# `droop_window_restriction` and the page "Droop curves on the voltage
+# window"). The builder then stamps only the knots inside the window and
+# writes the others as their exact value on the window, under every encoding.
+# That removes the smoothing error of the dropped knots; it adds none.
+#
+# A cap whose remaining knots are all concave (or that has none left) is the
+# region under a concave function on the window: the builder writes it as the
+# exact linear rows of its hull, the rows `:convex_hull` writes, with no hinge.
+# An equality keeps its equality row; with no knot left that row is linear.
+# (Hull rows are not used for an equality: covering the rounded base by an
+# interval would turn it into a band a few ulps wide, which has no interior.)
+#
+# The window must hold at every feasible point, so it is read from the limit
+# rows the OPF enforces (`_monitored_window`, already widened by one ulp), and
+# pruning is off in a power flow. Each side is decided in exact arithmetic on
+# the declared knots. A curve with live (parameterized) knots or ordinates is
+# not pruned: an update could move a knot into the window.
+
+_droop_pruning_active(ctx) = ctx.droop_pruning
+_needs_droop_window(ctx) = ctx.droop_encoding === :convex_hull || _droop_pruning_active(ctx)
+
+"""
+    _droop_compile(ctx, c, window, law) -> NamedTuple | nothing
+
+The window compilation of droop curve `c` (`law` `:cap` or `:equality`), or
+`nothing` when pruning is off or does not apply: no window, or live curve data.
+Returns `(; class, kept, below, above)`: `kept` are the curve's `(a, x̄)` hinges
+inside the window, `below` those at or below it (an affine term `a·(U − x̄)` on
+the window) and `above` those at or above it (zero on the window); `class` is
+`:affine` (no hinge kept), `:convex` (a cap whose kept hinges are all concave,
+`a < 0`) or `:nonconvex`.
+"""
+function _droop_compile(ctx, c::DroopCurve, window, law::Symbol)
+    _droop_pruning_active(ctx) || return nothing
+    window === nothing && return nothing
+    (all(x -> x isa Real, c.knots) && all(y -> y isa Real, c.ordinates) &&
+     all(t -> t[1] isa Real && t[2] isa Real, c.triples)) || return nothing
+    Rq = Rational{BigInt}
+    exact_knots = c.si_knots === nothing ? Rq.(Float64.(c.knots)) :
+                  Rq.(c.si_knots) ./ Rq(c.scale)
+    l, h = Rq(window[1]), Rq(window[2])
+    kept = Tuple{Float64,Float64}[]; below = Tuple{Float64,Float64}[]
+    above = Tuple{Float64,Float64}[]
+    for (a, x̄) in c.triples
+        i = findfirst(==(x̄), c.knots)
+        i === nothing && return nothing          # not a declared knot: do not guess
+        x = exact_knots[i]
+        x <= l ? push!(below, (a, x̄)) : x >= h ? push!(above, (a, x̄)) : push!(kept, (a, x̄))
+    end
+    class = isempty(kept) ? :affine :
+            law === :cap && all(t -> t[1] < 0, kept) ? :convex : :nonconvex
+    return (class=class, kept=kept, below=below, above=above)
+end
+
+# The curve expression on the window: baseline plus the exact affine terms of
+# the knots below the window, plus the encoded hinges of the kept knots.
+function _compiled_curve_expr(op, U, base, c::DroopCurve, comp; cap=false, register=nothing)
+    baseline = base * c.baseline
+    for (a, x̄) in comp.below
+        baseline = baseline + base * a * (U - x̄)
+    end
+    return curve_expr(op, U, baseline, [(base * a, x̄) for (a, x̄) in comp.kept];
+                      cap=cap, register=register)
+end
+
+function _record_compilation_evidence!(ctx, inv_id, idx, controller, comp, as_rows::Bool)
+    ev = get!(ctx.vars, :droop_compilation_evidence, Dict{Tuple{String,Int,Symbol},Any}())
+    ev[(string(inv_id), idx, controller)] = (class=comp.class,
+        kept=[x̄ for (_, x̄) in comp.kept],
+        pruned=vcat([x̄ for (_, x̄) in comp.below], [x̄ for (_, x̄) in comp.above]),
+        linear_rows=as_rows)
+    return nothing
+end
+
+# The exact law on the window as `intercept + slope·U` (model units), for a
+# curve with no knot strictly inside the window: the line through the exact
+# curve values at the window ends, rounded to the nearest Float64.
+function _window_line(c::DroopCurve, window, inv_id)
+    Rq = Rational{BigInt}
+    xs, ys = _declared_curve(c, inv_id, :volt_var)
+    l, h = Rq(window[1]), Rq(window[2])
+    yl, yh = _declared_value(xs, ys, l), _declared_value(xs, ys, h)
+    slope = h > l ? (yh - yl) / (h - l) : zero(Rq)
+    return (intercept=Float64(yl - slope * l), slope=Float64(slope))
+end
+
+# Provenance summary of the window compilation: how many laws were compiled,
+# how many knots were kept and pruned, and how many caps became linear rows.
+function _droop_compilation_summary(ctx)
+    ev = get(ctx.vars, :droop_compilation_evidence, nothing)
+    ev === nothing && return Dict{String,Any}("laws" => 0, "knots_kept" => 0,
+        "knots_pruned" => 0, "laws_as_linear_rows" => 0)
+    vals = collect(values(ev))
+    return Dict{String,Any}(
+        "laws" => length(vals),
+        "knots_kept" => sum(length(v.kept) for v in vals; init=0),
+        "knots_pruned" => sum(length(v.pruned) for v in vals; init=0),
+        "laws_as_linear_rows" => count(v -> v.linear_rows, vals))
+end
+
+# ── Convex-hull droop encoding ─────────────────────────────────────────────
+#
+# Under `droop_encoding = :convex_hull` a droop law y = base·f(U) is relaxed to
+# the convex hull of its graph over a voltage window [U_lo, U_hi]: rows
+# y − α·U ≤ β (concave envelope) and, for an equality law, y − α·U ≥ β
+# (convex envelope). The relaxation must CONTAIN the declared law exactly,
+# because a valid lower bound on the relaxed OPF transfers to the original law
+# only then. So:
+# - the window holds at every feasible point: it is read only from limit rows
+#   the OPF stamps on the same monitored quantity, and widened by one ulp
+#   (the stored row is U² ≤ fl(hi²), so U can sit just outside [lo, hi]);
+# - the vertices are computed in exact rationals from the declared data: the
+#   SI breakpoints divided by the voltage scale, and the ordinates as given
+#   (never re-evaluated from the floating-point hinge sum);
+# - the rating base is covered by a ±2-ulp interval, so its own rounding into
+#   model units cannot cut the curve;
+# - each stored (α, β) is rounded outward against every vertex, and a row is
+#   written as y − α·U ≤ β so that these are the stored coefficients.
+
+# Window of the monitored magnitude |V_t − V_ref| (ref === nothing:
+# phase-to-ground) implied by the bus limit rows, in model units, or nothing.
+function _monitored_window(ctx, bus, t, ref)
+    # The window is only as good as the rows behind it: a staged build may
+    # skip the operational limits, and then no limit row bounds the voltage.
+    BMOPFTools.opf_stage_completed(ctx, :operational_limits) || return nothing
+    b = get(get(ctx.net, "bus", Dict()), bus, nothing)
+    b isa AbstractDict || return nothing
+    fixed(x) = (bus, x) in ctx.grounded || (bus, x) in _source_fixed_terminals(ctx.net)
+    fixed(t) && return nothing
+    # A phase-to-phase reference fixed by a ground or a source pins the pair.
+    ref === nothing || ref == BMOPFTools._neutral_terminal(b) || !fixed(ref) || return nothing
+    w = BMOPFTools._declared_droop_window(ctx.net, bus, t, ref)
+    w === nothing && return nothing
+    # The stored row is U² ≤ fl(hi²), so U can sit one ulp outside [lo, hi].
+    lo = w[1] > 0 ? prevfloat(w[1]) : 0.0
+    return (lo, nextfloat(w[2]))
+end
+
+# Window of an averaged magnitude: the mean of the phase windows, when all
+# exist, widened by a relative 2⁻⁵⁰ to cover the rounded 1/n coefficients of
+# the model's mean expression.
+function _averaged_window(windows)
+    any(isnothing, windows) && return nothing
+    Rq = Rational{BigInt}
+    n = length(windows)
+    lo = sum(Rq(first(w)) for w in windows) / n * (1 - Rq(1, 2^50))
+    hi = sum(Rq(last(w)) for w in windows) / n * (1 + Rq(1, 2^50))
+    return (max(BMOPFTools._round_outward(lo, :lower), 0.0),
+            BMOPFTools._round_outward(hi, :upper))
+end
+
+# The declared curve in exact model units: knots and ordinates as rationals.
+function _declared_curve(c::DroopCurve, inv_id, controller)
+    (all(x -> x isa Real, c.knots) && all(y -> y isa Real, c.ordinates)) ||
+        throw(ArgumentError(
+            "droop_encoding=:convex_hull needs numeric curve data; IBR " *
+            "'$inv_id' has a parameterized $controller curve"))
+    Rq = Rational{BigInt}
+    xs = c.si_knots === nothing ? Rq.(Float64.(c.knots)) :
+         Rq.(c.si_knots) ./ Rq(c.scale)
+    return xs, Rq.(Float64.(c.ordinates))
+end
+
+# Linear interpolation of the clamped curve at a rational point, exactly.
+function _declared_value(xs, ys, x)
+    x <= xs[1] && return ys[1]
+    x >= xs[end] && return ys[end]
+    k = searchsortedlast(xs, x)
+    return ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k])
+end
+
+# Rows (α, β) of the hull of {(U, b·f(U)) : U ∈ window, b in the base's ±2-ulp
+# interval}, outward rounded. Without a window, the flat range bounds.
+function _exact_hull_rows(c::DroopCurve, window, base, inv_id, controller)
+    base isa Real || throw(ArgumentError(
+        "droop_encoding=:convex_hull needs a numeric rating base; IBR '$inv_id' " *
+        "has a parameterized $controller base"))
+    Rq = Rational{BigInt}
+    xs, ys = _declared_curve(c, inv_id, controller)
+    b = Float64(base)
+    return _hull_rows_exact(xs, ys, window,
+        (Rq(prevfloat(prevfloat(b))), Rq(nextfloat(nextfloat(b)))), inv_id, controller)
+end
+
+# The hull rows of the exact curve (xs, ys) scaled by every b ∈ [bs[1], bs[2]]
+# (bs === nothing: unscaled), over a window in the curve's input units.
+function _hull_rows_exact(xs, ys, window, bs, inv_id, controller)
+    Rq = Rational{BigInt}
+    ymax(y) = bs === nothing ? y : max(y * bs[1], y * bs[2])
+    ymin(y) = bs === nothing ? y : min(y * bs[1], y * bs[2])
+    if window === nothing
+        @warn "IBR '$inv_id': no voltage limit bounds the monitored voltage " *
+              "of its $controller curve, so its convex hull is the curve's range " *
+              "[$(Float64(minimum(ys))), $(Float64(maximum(ys)))]" *
+              (bs === nothing ? "" : " of its base") * ". Declare the matching " *
+              "voltage limits for a tighter relaxation."
+        return (upper=[(0.0, BMOPFTools._round_outward(maximum(ymax, ys), :upper))],
+                lower=[(0.0, BMOPFTools._round_outward(minimum(ymin, ys), :lower))])
+    end
+    l, h = Rq(window[1]), Rq(window[2])
+    # Points: the window ends, the breakpoints inside, and any zero crossing
+    # inside a segment (where max/min over the base interval switch branch, so
+    # the scaled envelope is linear between consecutive points).
+    us = Set{Rq}([l, h])
+    for x in xs
+        l < x < h && push!(us, x)
+    end
+    if bs !== nothing
+        for k in 1:length(xs)-1
+            if ys[k] * ys[k+1] < 0
+                x0 = xs[k] - ys[k] * (xs[k+1] - xs[k]) / (ys[k+1] - ys[k])
+                l < x0 < h && push!(us, x0)
+            end
+        end
+    end
+    us = sort!(collect(us))
+    up = [(u, ymax(_declared_value(xs, ys, u))) for u in us]
+    dn = [(u, ymin(_declared_value(xs, ys, u))) for u in us]
+    rows = if length(us) == 1
+        (upper=[(0.0, BMOPFTools._round_outward(up[1][2], :upper))],
+         lower=[(0.0, BMOPFTools._round_outward(dn[1][2], :lower))])
+    else
+        (upper=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(up, :upper), :upper),
+         lower=BMOPFTools._outward_pieces(BMOPFTools._exact_hull_chain(dn, :lower), :lower))
+    end
+    # The stored (rounded) rows must contain every vertex of the declared law
+    # in the window; between consecutive points the envelopes are linear, so
+    # that is containment of the whole graph.
+    _assert_rows_contain(rows, up, dn, inv_id, controller)
+    return rows
+end
+
+function _assert_rows_contain(rows, up, dn, inv_id, controller)
+    Rq = Rational{BigInt}
+    for (α, β) in rows.upper, (u, y) in up
+        y - Rq(α) * u <= Rq(β) || error("internal: an upper hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    for (α, β) in rows.lower, (u, y) in dn
+        y - Rq(α) * u >= Rq(β) || error("internal: a lower hull row of IBR " *
+            "'$inv_id' ($controller) excludes the declared vertex ($(Float64(u)), $(Float64(y)))")
+    end
+    return nothing
+end
+
+# Upper and lower envelopes that are the same single line (a window inside one
+# affine segment): stamp one equality, since the two inequalities would be
+# active together with dependent gradients and nonunique multipliers.
+_hull_rows_coincide(rows) =
+    length(rows.upper) == 1 && length(rows.lower) == 1 && rows.upper[1] == rows.lower[1]
+
+# The variable the hull rows act on: the monitored magnitude itself, or, for an
+# averaged input (an expression), one auxiliary variable defined by the model's
+# own mean expression, so the stored rows carry exactly the rounded α.
+function _hull_input!(ctx, inv_id, controller, U)
+    U isa JuMP.VariableRef && return U
+    cache = get!(ctx.extension_state, :BMOPFOpfExt_droop_hull_inputs, Dict{Any,Any}())
+    get!(cache, (string(inv_id), controller, objectid(U))) do
+        w = @variable(ctx.model, base_name = "u_hull_$(inv_id)_$(controller)")
+        @constraint(ctx.model, w == U)
+        w
+    end
+end
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr, window)
+    _record_hull_evidence!(ctx, inv_id, idx, controller, Float64.(curve.knots),
+                           Float64.(curve.ordinates), base, U, expr, window)
+end
+
+# Model keys for the exact encoding's hinges (`droop_encoding =
+# :complementarity`), indexed (ibr, coil, k) with k the hinge's position in
+# ascending knot order: the variable under `:ibr_volt_var_hinge` /
+# `:ibr_volt_watt_hinge`, its pair under `:ibr_q_volt_var_hinge` /
+# `:ibr_p_volt_watt_hinge`, and a Volt-watt epigraph row (a concave kink,
+# no pair) under `:ibr_p_volt_watt_hinge_epigraph`.
+function _hinge_registrar(ctx, inv_id, idx, controller::Symbol)
+    vfam = controller === :volt_var ? :ibr_volt_var_hinge : :ibr_volt_watt_hinge
+    cfam = controller === :volt_var ? :ibr_q_volt_var_hinge : :ibr_p_volt_watt_hinge
+    return (k, t, cref, epigraph) -> begin
+        index = (string(inv_id), idx, k)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:variable, vfam, index), t)
+        BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+            epigraph ? Symbol(cfam, :_epigraph) : cfam, index), cref)
+    end
+end
+
+# Exact-law evidence for `droop_encoding = :complementarity`: the declared
+# curve (knots and ordinates, possibly live) to re-evaluate at the solution.
+_record_exact_evidence!(ctx, inv_id, idx, controller, curve, base, U, expr) =
+    _record_hull_evidence!(ctx, inv_id, idx, controller, Any[curve.knots...],
+                           Any[curve.ordinates...], base, U, expr, nothing;
+                           key=:droop_exact_evidence)
+
+function _record_hull_evidence!(ctx, inv_id, idx, controller, xs::AbstractVector,
+                                ys::AbstractVector, base, U, expr, window; dc_bus=nothing,
+                                key::Symbol=:droop_hull_evidence)
+    ev = get!(ctx.vars, key, Dict{Tuple{String,Int,Symbol},Any}())
+    ev[(string(inv_id), idx, controller)] =
+        (xs=xs, ys=ys, base=base, U=U, expr=expr, window=window, dc_bus=dc_bus)
+    return nothing
+end
+
 function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
                                 p_min, p_max, q_min, q_max, smax, pf_coeffs, pf_sign, min_pf,
-                                vv, vw, p_avail_per, relu_ops, softplus)
+                                vv, vw, p_avail_per, relu_ops, softplus;
+                                vv_window=nothing, vw_window=nothing)
     model = ctx.model
     register_constraint(family, cref) = BMOPFTools.register_opf_object!(ctx,
         BMOPFTools.OpfModelKey(:constraint, family, (string(inv_id), idx)), cref)
+    # Register the native active/reactive power auxiliaries uniformly, even
+    # when no apparent-power rating is declared. Consumers should not need a
+    # separate s_max precondition just to access the IBR operating point.
+    #
+    # The smooth droop rows below are written on these auxiliaries, not on the
+    # bilinear `p_expr`/`q_expr`. Inside a nonlinear row, JuMP passes a term
+    # such as `-vr·ci` to MOI's ReverseAD as a three-factor product, and the
+    # forward-over-reverse Hessian of a product with three or more factors
+    # divides by each factor. When a coil's current is tiny but not exactly
+    # zero (a unit with no available power in a flat curve region converges to
+    # currents near 1e-46), that division cancels catastrophically and puts
+    # entries near eps/|i| (about 1e30) on the Hessian diagonal, and Ipopt's
+    # step computation fails. The quadratic link rows reach Ipopt with exact
+    # second derivatives, so the nonlinear rows keep no product of variables.
+    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
+    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
+    # Seed the auxiliaries only where a droop row is written on them: there a
+    # start consistent with the bilinear expressions keeps MadNLP from stalling
+    # (madnlp_engine_tests.jl). Elsewhere they start unset, as they did before
+    # the rows moved onto them; seeding them sent the degenerate two-limit DC
+    # reference case (dc_voltage_reference_tests.jl, #522) to Ipopt's
+    # iteration limit.
+    if vv !== nothing || vw !== nothing
+        sv = v -> something(JuMP.start_value(v), 0.0)
+        JuMP.set_start_value(p_aux, JuMP.value(sv, p_expr))
+        JuMP.set_start_value(q_aux, JuMP.value(sv, q_expr))
+    end
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
+    BMOPFTools.register_opf_object!(ctx,
+        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
+    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
+    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # P box bounds (:ibr_p_lower/:ibr_p_upper, or :ibr_p_equality when a static
     # p_min equals p_max). The available-power bound `p_max` always applies — you
     # cannot generate more active power than is available, regardless of any
@@ -784,15 +1188,60 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
             length(p_max) >= idx ? p_max[idx] : nothing))
         register_constraint(Symbol(:ibr_p_, side), cref)
     end
-    if vw !== nothing
-        op   = relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
+    if vw !== nothing && ctx.droop_encoding === :convex_hull
+        # Hypograph hull: only the concave envelope is needed for a cap.
         base = _droop_base(vw, idx, smax, p_max, p_avail_per)
+        rows = _exact_hull_rows(vw, vw_window, base, inv_id, :volt_watt)
+        Uh = _hull_input!(ctx, inv_id, :volt_watt, U_vw)
+        for (k, (α, β)) in enumerate(rows.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_p_volt_watt_hull, (string(inv_id), idx, k)),
+                @constraint(model, p_expr - α * Uh <= β))
+        end
+        _record_hull_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr, vw_window)
+    elseif vw !== nothing
+        base = _droop_base(vw, idx, smax, p_max, p_avail_per)
+        comp = _droop_compile(ctx, vw, vw_window, :cap)
         # Retain live curve coefficients for auditable modeled-cap reporting.
         evidence = get!(ctx.vars, :volt_watt_evidence, Dict{Tuple{String,Int},Any}())
-        evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus)
-        register_constraint(:ibr_p_volt_watt, @constraint(model,
-            p_expr <= curve_expr(op, U_vw, base * vw.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vw.triples])))
+        rows_path = comp !== nothing && comp.class !== :nonconvex && base isa Real
+        # Knots whose modeled term is their exact value on the window: the
+        # pruned ones, or every knot when the cap is written as linear rows.
+        exact_knots = comp === nothing ? Float64[] : rows_path ?
+            [x̄ for (_, x̄) in vw.triples] :
+            vcat([x̄ for (_, x̄) in comp.below], [x̄ for (_, x̄) in comp.above])
+        evidence[(string(inv_id), idx)] = (curve=vw, base=base, mode=softplus,
+                                           exact_knots=exact_knots)
+        if rows_path
+            # Concave on the window: its hull rows are the cap itself.
+            rows = _exact_hull_rows(vw, vw_window, base, inv_id, :volt_watt)
+            Uh = _hull_input!(ctx, inv_id, :volt_watt, U_vw)
+            for (k, (α, β)) in enumerate(rows.upper)
+                BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                    :ibr_p_volt_watt_window_row, (string(inv_id), idx, k)),
+                    @constraint(model, p_aux - α * Uh <= β))
+            end
+            _record_compilation_evidence!(ctx, inv_id, idx, :volt_watt, comp, true)
+            softplus === :complementarity &&
+                _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
+        else
+            hinges = comp === nothing ? vw.triples : comp.kept
+            _check_hinge_width(softplus, hinges, vw.eps)
+            op = isempty(hinges) ? nothing :
+                 relu_operator_for!(relu_ops, model, vw.eps; mode=softplus)
+            registrar = _hinge_registrar(ctx, inv_id, idx, :volt_watt)
+            # A cap: under the exact encoding, concave kinks need no pair.
+            cap_expr = comp === nothing ?
+                curve_expr(op, U_vw, base * vw.baseline,
+                           [(base*a, x̄) for (a, x̄) in vw.triples]; cap=true,
+                           register=registrar) :
+                _compiled_curve_expr(op, U_vw, base, vw, comp; cap=true, register=registrar)
+            register_constraint(:ibr_p_volt_watt, @constraint(model, p_aux <= cap_expr))
+            comp === nothing ||
+                _record_compilation_evidence!(ctx, inv_id, idx, :volt_watt, comp, false)
+            softplus === :complementarity &&
+                _record_exact_evidence!(ctx, inv_id, idx, :volt_watt, vw, base, U_vw, p_expr)
+        end
     end
 
     # Minimum PF is a separate operating envelope, composed with all controls.
@@ -850,8 +1299,37 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         end
         implied || register_constraint(:ibr_power_factor, @constraint(model,
             pf_sign * pf_coeffs[1] * q_expr + pf_coeffs[2] * p_expr == 0))
+    elseif vv !== nothing && ctx.droop_encoding === :convex_hull &&
+           !all(t -> t[1] isa Real && iszero(t[1]), vv.triples)
+        # Equality law relaxed to its hull: both envelopes.
+        base = _droop_base(vv, idx, smax, p_max, p_avail_per)
+        rows = _exact_hull_rows(vv, vv_window, base, inv_id, :volt_var)
+        Uh = _hull_input!(ctx, inv_id, :volt_var, U_vv)
+        if _hull_rows_coincide(rows)
+            α, β = only(rows.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_equality, (string(inv_id), idx, 1)),
+                @constraint(model, q_expr - α * Uh == β))
+            rows = (upper=Tuple{Float64,Float64}[], lower=Tuple{Float64,Float64}[])
+        end
+        for (k, (α, β)) in enumerate(rows.upper)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_upper, (string(inv_id), idx, k)),
+                @constraint(model, q_expr - α * Uh <= β))
+        end
+        for (k, (α, β)) in enumerate(rows.lower)
+            BMOPFTools.register_opf_object!(ctx, BMOPFTools.OpfModelKey(:constraint,
+                :ibr_q_volt_var_hull_lower, (string(inv_id), idx, k)),
+                @constraint(model, q_expr - α * Uh >= β))
+        end
+        _record_hull_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr, vv_window)
     elseif vv !== nothing
-        op   = relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
+        comp = _droop_compile(ctx, vv, vv_window, :equality)
+        hinges = comp === nothing ? vv.triples : comp.kept
+        _check_hinge_width(softplus, hinges, vv.eps)
+        # A flat curve needs no hinge (and the hull encoding has no operator).
+        op   = isempty(hinges) ? nothing :
+               relu_operator_for!(relu_ops, model, vv.eps; mode=softplus)
         base = _droop_base(vv, idx, smax, p_max, p_avail_per)
         # A FLAT Volt-var curve (all slopes zero) is the constant equality
         # Q = base·baseline. When the reactive box already pins Q at that
@@ -859,25 +1337,37 @@ function _apply_ibr_phase!(ctx, inv_id, idx, p_expr, q_expr, U_vv, U_vw,
         # than unknowns. Live curve coefficients are never treated as flat.
         flat = base isa Real && vv.baseline isa Real &&
                all(t -> t[1] isa Real && iszero(t[1]), vv.triples)
+        flat_value = flat ? vv.baseline : nothing
+        # With no knot left on the window, the law there is one line through
+        # the exact curve values at the window ends. Written from those (not
+        # from the sum of pruned hinges, whose slopes may cancel only up to
+        # rounding), a curve that is constant on the window, such as a window
+        # inside the deadband, is recognized as flat.
+        line = comp !== nothing && isempty(comp.kept) && base isa Real ?
+            _window_line(vv, vv_window, inv_id) : nothing
+        if line !== nothing && iszero(line.slope)
+            flat, flat_value = true, line.intercept
+        end
         q_pin = _static_pin(q_min, q_max, idx)
-        implied = flat && q_pin !== nothing && isapprox(q_pin, base * vv.baseline;
+        implied = flat && q_pin !== nothing && isapprox(q_pin, base * flat_value;
             atol=1e-12 * max(1.0, abs(q_pin)))
-        implied || register_constraint(:ibr_q_volt_var, @constraint(model,
-            q_expr == curve_expr(op, U_vv, base * vv.baseline,
-                                 [(base*a, x̄) for (a, x̄) in vv.triples])))
+        if !implied
+            registrar = _hinge_registrar(ctx, inv_id, idx, :volt_var)
+            law_expr = comp === nothing ?
+                curve_expr(op, U_vv, base * vv.baseline,
+                           [(base*a, x̄) for (a, x̄) in vv.triples]; register=registrar) :
+                line !== nothing ?
+                (iszero(line.slope) ? base * line.intercept :
+                    base * line.intercept + base * line.slope * U_vv) :
+                _compiled_curve_expr(op, U_vv, base, vv, comp; register=registrar)
+            register_constraint(:ibr_q_volt_var, @constraint(model, q_aux == law_expr))
+        end
+        comp === nothing ||
+            _record_compilation_evidence!(ctx, inv_id, idx, :volt_var, comp, false)
+        softplus === :complementarity && !implied &&
+            _record_exact_evidence!(ctx, inv_id, idx, :volt_var, vv, base, U_vv, q_expr)
     end
 
-    # Register the native active/reactive power auxiliaries uniformly, even
-    # when no apparent-power rating is declared. Consumers should not need a
-    # separate s_max precondition just to access the IBR operating point.
-    p_aux = @variable(model, base_name = "pi_$(inv_id)_$(idx)")
-    q_aux = @variable(model, base_name = "qi_$(inv_id)_$(idx)")
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx), p_aux)
-    BMOPFTools.register_opf_object!(ctx,
-        BMOPFTools.opf_ibr_power_key(string(inv_id), idx; component = :reactive), q_aux)
-    register_constraint(:ibr_power_link_p, @constraint(model, p_aux == p_expr))
-    register_constraint(:ibr_power_link_q, @constraint(model, q_aux == q_expr))
     # PF keeps the rating for droop normalization but omits this operational
     # capability constraint. OPF/feasibility OPF continue to enforce the circle.
     if ctx.manifest.problem != :power_flow && length(smax) >= idx

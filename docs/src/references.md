@@ -1,6 +1,12 @@
 # [Bibliography](@id refs)
 
-References cited by number across this documentation.
+This is the numbered bibliography for pages that cite a reference as
+"ref. N" with a link here, or as a bare "[N]" with a note pointing here.
+
+Other pages keep their own numbered lists, so a number means a different
+source on each of them. Those pages end with a References section; the
+[specification references](spec/references.md) and the
+[bounds & feasibility references](bounds/references.md) are separate pages.
 
 1. M. Deakin, A. Pandey, F. Geth, *Mathematical Model and Data Model for
    Up-To-Four-Wire Distribution System OPF*, IEEE Task Force on
@@ -103,10 +109,120 @@ References cited by number across this documentation.
     for semantic interoperability and data exchange).
 28. B. Bahrani et al., "Grid-Forming Inverter-Based Resource Research Landscape:
     Understanding the Key Assets for Renewable-Rich Power Systems," *IEEE Power &
-    Energy Magazine* 22 (2) (2024) 18–29 (IBR-based resources as a distinct
-    asset class from synchronous generators — capability-limited, inertia-free,
-    control-defined).
+    Energy Magazine* 22 (2) (2024) 18–29 (inverter-based resources as an asset class
+    distinct from synchronous generators: capability-limited, without inertia,
+    and defined by their controls).
 29. R. Yan, Y. Li, T. K. Saha, L. Wang, M. I. Hossain, "Modeling and Analysis of
     Open-Delta Step Voltage Regulators for Unbalanced Distribution Network With
     Photovoltaic Power Generation," *IEEE Transactions on Smart Grid* 9 (3)
     (2018) 2224–2234, doi:10.1109/TSG.2016.2609440.
+30. D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition for
+    Global Optimality of Solutions to the Optimal Power Flow Problem," *IEEE
+    Transactions on Power Systems* 29 (2) (2014) 978–979,
+    doi:10.1109/TPWRS.2013.2288009. Implemented as `testGlobalOpt` in the
+    MATPOWER Extras `sdp_pf` package (ref. 49).
+31. D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition for
+    Power Flow Insolvability With Applications to Voltage Stability Margins,"
+    *IEEE Transactions on Power Systems* 28 (3) (2013) 2592–2601,
+    doi:10.1109/TPWRS.2012.2233765.
+32. A. Barzegar, D. K. Molzahn, R. Su, "A method for quickly bounding the
+    optimal objective value of an OPF problem using a semidefinite relaxation
+    and a local solution," *Electric Power Systems Research* 177 (2019) 105954,
+    doi:10.1016/j.epsr.2019.105954.
+33. S. Xu, R. Ma, D. K. Molzahn, H. Hijazi, C. Josz, "Verifying Global
+    Optimality of Candidate Solutions to Polynomial Optimization Problems using
+    a Determinant Relaxation Hierarchy," in *Proc. 60th IEEE Conference on
+    Decision and Control (CDC)*, 2021, doi:10.1109/CDC45484.2021.9683608
+    (preprint arXiv:2101.00621).
+34. G. Qiu, M. Tanneau, P. Van Hentenryck, "Dual Conic Proxy for Semidefinite
+    Relaxation of AC Optimal Power Flow," arXiv:2502.06978, 2025.
+35. J. Lavaei, S. H. Low, "Zero Duality Gap in Optimal Power Flow Problem,"
+    *IEEE Transactions on Power Systems* 27 (1) (2012) 92–107,
+    doi:10.1109/TPWRS.2011.2160974.
+36. W. A. Bukhsh, A. Grothey, K. I. M. McKinnon, P. A. Trodden, "Local
+    Solutions of the Optimal Power Flow Problem," *IEEE Transactions on Power
+    Systems* 28 (4) (2013) 4780–4788, doi:10.1109/TPWRS.2013.2274577.
+37. F. Zhou, S. H. Low, "Conditions for Exact Convex Relaxation and No Spurious
+    Local Optima," *IEEE Transactions on Control of Network Systems* 9 (3)
+    (2022) 1468–1480, doi:10.1109/TCNS.2021.3112758.
+38. A. Neumaier, O. Shcherbina, "Safe bounds in linear and mixed-integer linear
+    programming," *Mathematical Programming* 99 (2) (2004) 283–296,
+    doi:10.1007/s10107-003-0433-3.
+39. C. Jansson, D. Chaykin, C. Keil, "Rigorous Error Bounds for the Optimal
+    Value in Semidefinite Programming," *SIAM Journal on Numerical Analysis*
+    46 (1) (2008) 180–200, doi:10.1137/050622870.
+40. J. J. Moré, D. C. Sorensen, "Computing a Trust Region Step," *SIAM Journal
+    on Scientific and Statistical Computing* 4 (3) (1983) 553–572,
+    doi:10.1137/0904038.
+41. I. Pólik, T. Terlaky, "A Survey of the S-Lemma," *SIAM Review* 49 (3)
+    (2007) 371–418, doi:10.1137/S003614450444614X.
+42. S. M. Rump, "Verification of Positive Definiteness," *BIT Numerical
+    Mathematics* 46 (2) (2006) 433–452, doi:10.1007/s10543-006-0056-1.
+43. N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed.,
+    SIAM, 2002, doi:10.1137/1.9780898718027.
+44. P. Belotti, S. Cafieri, J. Lee, L. Liberti, "Feasibility-Based Bounds
+    Tightening via Fixed Points," in *Combinatorial Optimization and
+    Applications (COCOA 2010)*, Lecture Notes in Computer Science, Springer,
+    2010, 65–76, doi:10.1007/978-3-642-17458-2_7.
+45. R. B. Kearfott, "On proving existence of feasible points in equality
+    constrained optimization problems," *Mathematical Programming* 83 (1998)
+    89–100, doi:10.1007/BF02680551.
+46. S. Elloumi, A. Lambert, B. Neveu, G. Trombettoni, "Global solution of
+    quadratic problems using interval methods and convex relaxations,"
+    *Journal of Global Optimization* 91 (2) (2025) 331–353,
+    doi:10.1007/s10898-024-01370-8.
+47. T. A. Davis, "Algorithm 915, SuiteSparseQR: Multifrontal multithreaded
+    rank-revealing sparse QR factorization," *ACM Transactions on Mathematical
+    Software* 38 (1) (2011), doi:10.1145/2049662.2049670.
+48. S. Boyd, L. Vandenberghe, *Convex Optimization*, Cambridge University
+    Press, 2004 (Chapter 5, duality).
+49. R. D. Zimmerman, C. E. Murillo-Sánchez, R. J. Thomas, "MATPOWER:
+    Steady-State Operations, Planning, and Analysis Tools for Power Systems
+    Research and Education," *IEEE Transactions on Power Systems* 26 (1) (2011)
+    12–19, doi:10.1109/TPWRS.2010.2051168; the `sdp_pf` Extras package by
+    D. K. Molzahn provides `testGlobalOpt` (ref. 30) and `insolvablepf`
+    (ref. 31); source at <https://github.com/MATPOWER/mx-sdp_pf> (3-clause
+    BSD license).
+50. D. K. Molzahn, I. A. Hiskens, "A Survey of Relaxations and Approximations
+    of the Power Flow Equations," *Foundations and Trends in Electric Energy
+    Systems* 4 (1–2) (2019) 1–221, doi:10.1561/3100000012.
+51. D. K. Molzahn, I. A. Hiskens, "Moment-Based Relaxation of the Optimal
+    Power Flow Problem," in *Proc. Power Systems Computation Conference
+    (PSCC)*, 2014 (preprint arXiv:1312.1992).
+52. C. Coffrin, H. L. Hijazi, P. Van Hentenryck, "The QC Relaxation: A
+    Theoretical and Computational Study on Optimal Power Flow," *IEEE
+    Transactions on Power Systems* 31 (4) (2016) 3008–3018,
+    doi:10.1109/TPWRS.2015.2463111.
+53. D. T. Phan, "Lagrangian Duality and Branch-and-Bound Algorithms for
+    Optimal Power Flow," *Operations Research* 60 (2) (2012) 275–285,
+    doi:10.1287/opre.1110.1036.
+54. H. Nagarajan, M. Lu, S. Wang, R. Bent, K. Sundar, "An adaptive,
+    multivariate partitioning algorithm for global optimization of nonconvex
+    programs," *Journal of Global Optimization* 74 (2019) 639–675,
+    doi:10.1007/s10898-018-00734-1 (the Alpine.jl solver).
+55. S. Gopinath, H. L. Hijazi, T. Weisser, H. Nagarajan, M. Yetkin, K. Sundar,
+    R. W. Bent, "Proving global optimality of ACOPF solutions," *Electric
+    Power Systems Research* 189 (2020) 106688,
+    doi:10.1016/j.epsr.2020.106688.
+56. J. J. Moré, "Generalizations of the trust region problem," *Optimization
+    Methods and Software* 2 (3–4) (1993) 189–209,
+    doi:10.1080/10556789308805542.
+57. V. Jeyakumar, A. M. Rubinov, Z. Y. Wu, "Non-convex quadratic minimization
+    problems with quadratic constraints: global optimality conditions,"
+    *Mathematical Programming* 110 (3) (2007) 521–541,
+    doi:10.1007/s10107-006-0012-5.
+58. C. Jansson et al., *VSDP: Verified SemiDefinite-quadratic-linear
+    Programming*, a MATLAB/GNU Octave toolbox implementing the bounds of
+    ref. 39 (requires the INTLAB interval toolbox),
+    <https://vsdp.github.io>.
+59. W. Cook, T. Koch, D. E. Steffy, K. Wolter, "A hybrid branch-and-bound
+    approach for exact rational mixed-integer programming," *Mathematical
+    Programming Computation* 5 (2013) 305–344, doi:10.1007/s12532-013-0055-6.
+60. C. S. Adjiman, S. Dallwig, C. A. Floudas, A. Neumaier, "A global
+    optimization method, αBB, for general twice-differentiable constrained
+    NLPs — I. Theoretical advances," *Computers & Chemical Engineering*
+    22 (9) (1998) 1137–1158.
+61. W. Zhang, K. Kim, V. M. Zavala, "On the Tightness of the Lagrangian Dual
+    Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
+    Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
+    doi:10.1109/PESGM48719.2022.9917169.

@@ -131,7 +131,53 @@
 # own. Robust Opti-KRON (opti_kron_*, kron_reduce_buses, lift_solution) is a
 # descriptive prototype validated against arXiv:2611.21313; it asserts no PSK
 # claim, adds no Finding codes or JSON adapter, and awaits a book-side claim.
-schema_version = "0.6.0"
+# Marginal prices (opf_marginal_prices, solve_opf marginal_prices=true) read the
+# price of power across a terminal pair from the KCL duals. The API is a
+# package-local diagnostic with explicit inapplicable/indeterminate statuses and
+# PRICE Findings defined in docs/src/findings.md; it asserts no PSK claim, adds
+# no contract or JSON adapter, and awaits a book-side claim.
+# Optional study voltage floor (issue #562): solve_pf and solve_feasibility_opf
+# take v_floor_pu (off by default; it changes the feasible set), record
+# result["voltage_floor"], and profile_solution raises W.SOL.VOLTAGE_FLOOR_ACTIVE
+# (on the floor) or E.SOL.VOLTAGE_FLOOR_VIOLATION (below it, a failed check).
+# A solver option and SOL Findings defined in docs/src/findings.md; it asserts
+# no PSK claim, does not widen claimed_solution_validity (declared bounds only),
+# and adds no JSON adapter.
+# Generator reactive-power coverage (issue #560): W.PRE.GENERATOR_Q_BOUND_MISSING is a
+# package-local preflight screen for a missing explicit Q bound (no proof of implicit
+# current/voltage limits), and bound_generator_reactive_power / opt-in fix_case pass 11
+# is a manifest-recorded heuristic (the circle contains the finite points used to size it but can
+# remove feasible dispatches or make a case infeasible). Neither asserts a PSK claim, adds a contract or JSON adapter, or changes a scientific domain.
+# Global lower bounds (BMOPFTools.bound_opf_global_optimum, issue #590) are an
+# experimental, unexported diagnostic: a numerical estimate of a lower bound from
+# the local solution's multipliers (rigor = :estimate, not a verified enclosure). Statuses are
+# explicit (inapplicable/indeterminate); GLOBAL Findings are defined in
+# docs/src/findings.md; solver-status guardrails follow PSK-000003 and the
+# tolerance-only inference boundary PSK-000013. method = :verified is an exact
+# rational reference path for small models (rigor = :verified). No PSK claim,
+# contract or JSON adapter.
+# Scenario edits (apply_scenario / preview_scenario / SourceVoltageEdit, issues
+# #135/#418) are opt-in physical study changes recorded in a manifest; source
+# terminal roles follow the resolved conventions (PSK-000002) and reference
+# entries are never edited. SCENARIO Findings are defined in docs/src/findings.md.
+# No PSK preservation claim, contract or JSON adapter.
+# LoadLawEdit (#416) resolves each sub-load's reference voltage explicitly and
+# runs the existing load_voltage_base_consistency contract (PSK-000004) on the
+# edited loads; it adds no contract of its own. mix_zip is exact ZIP aggregation.
+# DeltaLoadEdit (#415) changes a load connection (PSK-000007: not an equivalence);
+# terminal roles and permutation follow PSK-000002/PSK-000012; no new contract.
+# GroundingEdit (#417) adds neutral-to-earth paths on role-resolved neutrals
+# (PSK-000002); it claims no Kron precondition (PSK-000008); no new contract.
+# ServicePhaseEdit (#414) keeps the principal submatrix of retained service
+# conductors, which is not Kron reduction (PSK-000008); terminal relabeling is an
+# explicit permutation (PSK-000012); seeded draws are SHA-256 based; no contract.
+# Load-law presets (data/load_law_presets.toml) are literature data with page-level
+# provenance (Bokhari et al. 2014); no PSK claim or contract.
+# The OPF solution exchange file (BMOPFTools.opf_solution/1) is an input format
+# for profile_solution and verify_solution; a minimal-primal file profiles with
+# derived-value checks reported as not assessed. No new Finding, contract or
+# PSK domain; the PSK-000013 witness lists the reader as a source path.
+schema_version = "0.7.0"
 
 [[contract]]
 id = "parallel_member_limit_preservation"
@@ -339,6 +385,8 @@ fixture_ids = ["claimed-feasible-invalid-solution-001"]
 source_paths = [
   "src/knowledge/contracts.jl",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "src/report/render_solution_markdown.jl",
   "test/scientific_review_tests.jl",
   "test/solution_candidate_tests.jl",
@@ -876,7 +924,7 @@ entrypoint = "check_terminal_permutation_invariance"
 scope = "Fixed linear series primitives with ordered endpoint terminal maps and an explicit one-based permutation."
 applicability = [
   "The declared permutation is a nonempty bijection over the source matrix coordinates.",
-  "Both endpoint terminal maps are available and the target maps follow the same permutation.",
+  "Both endpoint terminal maps of each line list one distinct terminal per matrix coordinate, each declared by the endpoint's own bus, and the target maps follow the same permutation.",
   "Source and target series primitives are square matrices of the declared conductor count.",
 ]
 checked_dimensions = ["permutation_bijection", "endpoint_terminal_map_alignment", "series_matrix_permutation_relation"]
@@ -958,6 +1006,11 @@ finding_codes = [
 ]
 fixture_ids = ["solved-network-feasibility-001"]
 source_paths = [
+  "src/io/solution_exchange.jl",
+  "src/io/strict_json.jl",
+  "schemas/opf-solution.schema.json",
+  "test/solution_exchange_tests.jl",
+  "docs/src/solution_file_reference.md",
   "examples/case_development.jl",
   "bench/ipopt_barrier.jl",
   "bench/ipopt_barrier.md",
@@ -1032,6 +1085,8 @@ source_paths = [
   "test/ybus_linearized_tests.jl",
   "test/data/pf_comparison/pf_exp_1ph.dss",
   "src/validation/solution.jl",
+  "src/validation/solution_residuals.jl",
+  "src/validation/solution_evidence.jl",
   "test/line_solution_verification_tests.jl",
   "test/data/scientific_review/receiving-limit-result.json",
   "test/data/scientific_review/zero-rated-device-result.json",
@@ -1083,6 +1138,12 @@ source_paths = [
   "ext/BMOPFOpfExt/pf.jl",
   "test/pf_nameplate_contract_tests.jl",
   "test/pf_ibr_droop_tests.jl",
+  "test/droop_encoding_tests.jl",
+  "test/pounce_droop_smooth_tests.jl",
+  "test/pounce_droop_complementarity_tests.jl",
+  "test/ccopt_engine_tests.jl",
+  "test/droop_complementarity_fixtures.jl",
+  "ext/BMOPFMathOptComplementsExt.jl",
   "test/data/pf_ibr_droop/rating_base.json",
   "test/data/pf_ibr_droop/README.md",
   "src/analysis/transformer_loading.jl",
@@ -1104,6 +1165,7 @@ source_paths = [
   "test/opf_optimize_tests.jl",
   "test/data/parameter_updates/stale_evaluation.jl",
   "test/powerflow_comparison_tests.jl",
+  "test/opendss_oracle_helpers.jl",
   "test/data/pf_comparison/pf_pv_4leg.dss",
   "test/admittance_tests.jl",
   "test/Project.toml",
@@ -1126,6 +1188,10 @@ source_paths = [
   "docs/src/repeated_solves.md",
   "docs/src/solution_projection.md",
   "docs/src/validation.md",
+  "docs/src/verification/design.md",
+  "docs/src/verification/circuit_equations.md",
+  "docs/src/verification/limits_dispatch.md",
+  "docs/src/verification/coverage.md",
   "docs/src/formulation_substitutions.md",
   "examples/diffopt_resistance_sensitivity.jl",
   "test/diffopt/runtests.jl",

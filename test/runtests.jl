@@ -8,7 +8,8 @@ using Dates
 const _REQUIRE_TEST_DEPS = get(ENV, "BMOPF_REQUIRE_TEST_DEPS", "false") == "true"
 function _try_using(name::Symbol)
     if isnothing(Base.identify_package(String(name)))
-        if _REQUIRE_TEST_DEPS && name in (:JuMP, :Ipopt, :MadNLP, :OpenDSSDirect)
+        if _REQUIRE_TEST_DEPS && name in (:JuMP, :Ipopt, :MadNLP, :OpenDSSDirect,
+                                          :Aqua, :ExplicitImports)
             error("Required test dependency $name is missing")
         end
         return false
@@ -17,8 +18,10 @@ function _try_using(name::Symbol)
         @eval using $name
         return true
     catch err
-        name == :Gurobi || rethrow()
-        @warn "Optional Gurobi installation could not load; skipping its tests" exception=(err, catch_backtrace())
+        # Gurobi needs a license and POUNCE a native library built from its
+        # source checkout; either may be installed but unusable.
+        name in (:Gurobi, :Pounce) || rethrow()
+        @warn "Optional $name installation could not load; skipping its tests" exception=(err, catch_backtrace())
         return false
     end
 end
@@ -29,8 +32,13 @@ const _HAS_IPOPT = _try_using(:Ipopt)
 const _HAS_JUMP_IPOPT = _HAS_JUMP && _HAS_IPOPT
 const _HAS_GUROBI = _HAS_JUMP && _try_using(:Gurobi)
 const _HAS_MADNLP = _HAS_JUMP && _try_using(:MadNLP)
+const _HAS_POUNCE = _HAS_JUMP && _try_using(:Pounce)
+const _HAS_CCOPT = _HAS_JUMP && _HAS_IPOPT && _HAS_MADNLP &&
+                   _try_using(:MathOptComplements) && _try_using(:NLPModelsJuMP) &&
+                   _try_using(:CCOpt)
 const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
+const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
 # Remove the transformer nameplate power limit (`s_rating`) from a network so a
@@ -50,10 +58,39 @@ function _strip_xfmr_ratings!(net)
     net
 end
 
+include("tolerances.jl")
+_HAS_QUALITY_TOOLS && include("package_quality_tests.jl")
+include("selective_run_tests.jl")
+include("public_api_tests.jl")
+include("tolerance_policy_tests.jl")
+include("config_tests.jl")
+include("ybus_cutoffs_tests.jl")
+include("config_schema_tests.jl")
+include("finding_heuristic_config_tests.jl")
+include("spatial_geometry_threshold_tests.jl")
+include("augmentation_threshold_tests.jl")
+include("voltage_band_tests.jl")
+include("validation_matrix_tests.jl")
+include("voltage_comparison_tests.jl")
+include("pmd_perturbation_check_tests.jl")
 include("piecewise_linear_tests.jl")
+include("droop_window_tests.jl")
+include("vvwc_priority_guard_tests.jl")
 include("case_development_tests.jl")
 _HAS_JUMP_IPOPT && include("case_development_opf_tests.jl")
+include("scenario_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("scenario_edit_opf_tests.jl")
+include("load_law_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("load_law_edit_opf_tests.jl")
+include("load_law_preset_tests.jl")
+include("delta_load_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("delta_load_edit_opf_tests.jl")
+include("grounding_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("grounding_edit_opf_tests.jl")
+include("service_phase_edit_tests.jl")
+_HAS_JUMP_IPOPT && include("service_phase_edit_opf_tests.jl")
 _HAS_JUMP_IPOPT && include("ipopt_barrier_benchmark_tests.jl")
+_HAS_JUMP_IPOPT && include("benchmark_baseline_tests.jl")
 
 # Original diagnostic fixture; provenance and intentional defects are documented
 # alongside the data. Each consumer parses its own independent copy.
@@ -1621,6 +1658,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         integrity_check(net6, f6)
         @test any(x -> x.code == "W.INT.WYE_WITHOUT_NEUTRAL" &&
                        x.component_id == "wye3w", f6)
+        # The Finding states the reference the solver applies.
+        w6 = only(x for x in f6 if x.code == "W.INT.WYE_WITHOUT_NEUTRAL" && x.component_id == "wye3w")
+        @test w6.detail["modeled_reference"] == "phase_to_reference" && w6.detail["bus"] == "3wire"
 
         # low-impedance line: near-zero length vs the others
         net7 = deepcopy(base)
@@ -1809,6 +1849,13 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         # default kv = 12.47
         net5 = deepcopy(base)
         net5["transformer"]["single_phase"]["workshop_transformer"]["v_nom_from"] = 12470.0
+        f5 = Finding[]
+        provenance_analysis(net5, f5)
+        # 12.47 kV alone is a real system voltage, not a fingerprint ...
+        @test !any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
+        # ... until the case records an OpenDSS import.
+        net5["_meta"] = merge(get(net5, "_meta", Dict{String,Any}()),
+            Dict{String,Any}("powerio_source_metadata" => Dict{String,Any}("source_format" => "dss")))
         f5 = Finding[]
         provenance_analysis(net5, f5)
         @test any(x -> x.code == "I.PROV.DSS_DEFAULT_KV", f5)
@@ -2911,6 +2958,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(230.0, normal))
         # MV-connected generator → not flagged as IBR.
         @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(11000.0, normal)))
+        # Band edge: LV is below 1 kV per conductor, so exactly 1 kV is MV.
+        @test "I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(999.0, normal))
+        @test !("I.DOM.GEN_LIKELY_IBR" in dcodes(mknet(1000.0, normal)))
         # Generator that can only absorb (p_max ≤ 0) → really a load.
         absorber = Dict{String,Any}("p_min"=>[-1e5,-1e5,-1e5], "p_max"=>[0.0,0.0,0.0])
         @test "I.DOM.NEGATIVE_GENERATION" in dcodes(mknet(11000.0, absorber))
@@ -3450,7 +3500,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     # (PowerIO.jl). PowerIO is a hard dependency, so this always runs.
     # --------------------------------------------------------------------------
     @testset "OpenDSS generator conversion via PowerIO" begin
-        @test startswith(BMOPFTools.powerio_version(), "PowerIO.jl 0.11.")
+        @test startswith(BMOPFTools.powerio_version(), "PowerIO.jl 0.12.")
         net = from_dss(joinpath(@__DIR__, "data", "issue190_generator.dss"))
 
         @test haskey(net, "generator")
@@ -3860,6 +3910,8 @@ include("mcp_execution_tests.jl")
     # Solution profiling — no solver required
     # -----------------------------------------------------------------------
     include("solution_profiling_tests.jl")
+    include("solution_residual_tests.jl")
+    include("solution_exchange_tests.jl")
     include("transformer_loading_tests.jl")
     include("transformer_headroom_tests.jl")
     include("line_solution_verification_tests.jl")
@@ -3889,6 +3941,13 @@ include("mcp_execution_tests.jl")
     include("profiler_consolidation_tests.jl")
     include("profiler_dc_link_tests.jl")
     include("profiler_regional_tests.jl")
+    include("profiler_scaling_tests.jl")
+    include("finding_coverage_domain_tests.jl")
+    include("finding_coverage_structure_tests.jl")
+    include("finding_coverage_analysis_tests.jl")
+    include("finding_coverage_contract_solution_tests.jl")
+    include("finding_review_followup_tests.jl")
+    include("finding_registry_coverage_tests.jl")
     _HAS_JUMP_IPOPT && include("profiler_generalization_pf_tests.jl")
     _HAS_JUMP && Base.find_package("HiGHS") !== nothing && include("ibr_rules_tests.jl")
 
@@ -3897,6 +3956,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
     include("voltage_bound_coverage_tests.jl")
+    include("finding_check_defect_tests.jl")
 
     # -----------------------------------------------------------------------
     # Phase relabeling — static TMAP detection (no solver) + gated OPF invariance
@@ -3919,6 +3979,11 @@ include("mcp_execution_tests.jl")
             include("transformer_phase_opf_tests.jl")
             include("semantic_block_tests.jl")
             include("opf_tests.jl")
+            include("marginal_price_tests.jl")
+            include("marginal_price_oracle_tests.jl")
+            include("marginal_price_mechanism_tests.jl")
+            include("activity_invariance_tests.jl")
+            include("physical_dual_tests.jl")
             include("opf_engine_review_tests.jl")
             include("opf_review_regression_tests.jl")
             include("opf_device_substitution_tests.jl")
@@ -3931,7 +3996,16 @@ include("mcp_execution_tests.jl")
             include("declared_bus_neutral_tests.jl")
             include("pf_nameplate_contract_tests.jl")
             include("pf_ibr_droop_tests.jl")
+            include("droop_encoding_tests.jl")
+            include("droop_pruning_tests.jl")
+            include("vvwc_priority_evidence_tests.jl")
+            include("vvwc_combination_matrix_tests.jl")
             include("transformer_loading_opf_tests.jl")
+            include("transformer_spec_equations_tests.jl")
+            include("ibr_spec_equations_tests.jl")
+            include("ibr_volt_watt_inputs_tests.jl")
+            include("dc_spec_equations_tests.jl")
+            include("geometry_spec_equations_tests.jl")
             include("parameter_resolve_tests.jl")
             include("opf_warm_start_tests.jl")
             include("pmd_opf_port_tests.jl")
@@ -3941,7 +4015,17 @@ include("mcp_execution_tests.jl")
             include("kcl_guard_tests.jl")
             include("opf_optimize_tests.jl")
             include("network_limit_tests.jl")
+            include("limit_boundary_tests.jl")
+            include("two_bus_feasibility_tests.jl")
+            include("solution_evidence_opf_tests.jl")
+            include("global_optimality_tests.jl")
+            include("global_bound_snapshot_tests.jl")
+            include("global_bound_tests.jl")
+            include("global_bound_verified_tests.jl")
+            include("pf_square_tolerance_tests.jl")
+            include("mutual_coupling_tests.jl")
             include("dc_network_tests.jl")
+            include("dc_voltage_reference_tests.jl")
         end
     end
 
@@ -3965,6 +4049,26 @@ include("mcp_execution_tests.jl")
         end
     end
 
+    # POUNCE is an optional JuMP backend: unregistered, loaded from a source
+    # checkout, and absent from test/Project.toml. test/pounce/ runs it alone.
+    @testset "POUNCE OPF extension" begin
+        if !_HAS_POUNCE
+            @test_skip "Pounce.jl (with its native library) and JuMP are required for POUNCE engine tests"
+        else
+            include("pounce_engine_tests.jl")
+        end
+    end
+
+    # CCOpt solves the exact droop law (droop_encoding = :complementarity)
+    # through MathOptComplements' bridges; see ccopt_engine_tests.jl.
+    @testset "CCOpt OPF extension" begin
+        if !_HAS_CCOPT
+            @test_skip "CCOpt.jl, MathOptComplements.jl, NLPModelsJuMP.jl, MadNLP.jl, Ipopt.jl and JuMP are required for CCOpt engine tests"
+        else
+            include("ccopt_engine_tests.jl")
+        end
+    end
+
     # ExaModels is an optional JuMP backend. Its NLPModels-compatible solver
     # is likewise opt-in; neither package is a declared BMOPFTools dependency.
     @testset "ExaModels OPF extension" begin
@@ -3985,6 +4089,10 @@ include("mcp_execution_tests.jl")
 
     @testset "Fix case" begin
         include("fix_tests.jl")
+    end
+
+    @testset "Generator reactive bounds" begin
+        include("generator_reactive_bounds_tests.jl")
     end
 
     @testset "DER placement" begin
@@ -4086,10 +4194,14 @@ include("mcp_execution_tests.jl")
         if !_HAS_JUMP_IPOPT || !_HAS_ODS
             @test_skip "Requires JuMP, Ipopt, and OpenDSSDirect"
         else
+            include("opendss_oracle_helpers.jl")
             include("powerflow_comparison_tests.jl")
+            include("load_law_edit_opendss_tests.jl")
+            include("grounding_edit_opendss_tests.jl")
             include("opf_review_opendss_tests.jl")
             include("powerio_numerical_tests.jl")
             include("transformer_opendss_tests.jl")
+            include("independence_tests.jl")
         end
     end
 
@@ -4121,6 +4233,7 @@ include("mcp_execution_tests.jl")
     # checks always run; the OpenDSS power-flow-residual cross-check self-gates.
     # -----------------------------------------------------------------------
     include("ybus_linearized_tests.jl")
+    include("load_components_tests.jl")
     include("delta_load_geometry_tests.jl")
 
     # -----------------------------------------------------------------------
@@ -4197,7 +4310,7 @@ include("mcp_execution_tests.jl")
         @test cfg["domain_rules"]["pf_min"] == 0.70
         @test cfg["domain_rules"]["cost_max_per_kwh"] == 10.0
         @test cfg["thermal"]["tolerance"] == 0.15
-        @test cfg["provenance"]["grounding"]["earth_solid_ohm"] == 1.0 # compatibility only
+        @test !haskey(cfg["provenance"], "grounding")   # retired; see config_tests.jl
         @test cfg["provenance"]["dss_defaults"]["normamps"] == 400.0
 
         # The module consts are sourced from the config.
@@ -4205,7 +4318,7 @@ include("mcp_execution_tests.jl")
         @test !isdefined(BMOPFTools,:_EARTH_SOLID_OHM)
         legacy_cfg = tempname() * ".toml"
         write(legacy_cfg, "[provenance.grounding]\nearth_solid_ohm = 2.0\n")
-        @test_logs (:warn, r"no longer affect earthing reports") load_config(legacy_cfg)
+        @test_logs (:warn, r"earth_solid_ohm.*no longer has an effect") load_config(legacy_cfg)
         @test BMOPFTools._DSS_NORMAMPS == cfg["provenance"]["dss_defaults"]["normamps"]
         @test BMOPFTools._DEFAULT_THRESHOLDS["pf_min"] == cfg["domain_rules"]["pf_min"]
 

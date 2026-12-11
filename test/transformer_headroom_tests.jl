@@ -84,6 +84,69 @@ end
         n=preflight413_net(); n["load"]["up"]=deepcopy(n["load"]["d"]); n["load"]["up"]["bus"]="f"
         _,e,_=preflight413(n); @test e["bank_s_sum_VA"]==40000
     end
+    @testset "out-of-domain transformers share one Finding per reason" begin
+        # Bank count: every transformer is out of domain for the same reason.
+        n=preflight413_net(); n["transformer"]["single_phase"]["other"]=deepcopy(n["transformer"]["single_phase"]["tx"])
+        f=Finding[]; r=BMOPFTools._transformer_headroom_preflight(n,f)
+        only_f=only(f)
+        @test only_f.code=="I.PRE.XFMR_COIL_UNASSESSED" && only_f.component_id===nothing
+        @test only_f.detail["status"]=="inapplicable"
+        @test only_f.detail["reason"]=="requires_one_transformer_bank"
+        @test only_f.detail["transformers"]==[Dict("subtype"=>"single_phase","id"=>"other"),Dict("subtype"=>"single_phase","id"=>"tx")]
+        @test only_f.detail["components"]==["single_phase/other","single_phase/tx"]
+        @test length(r["transformers"])==2 && all(e->e["status"]=="inapplicable",r["transformers"])
+        # The roll-up shape lets a per-component ledger see each transformer.
+        @test is_rolled_up(only_f)
+        expanded=expand_findings(f)
+        @test [x.component_id for x in expanded]==["other","tx"]
+        @test all(x->x.code=="I.PRE.XFMR_COIL_UNASSESSED" && x.component_type===:transformer,expanded)
+        @test all(x->x.detail["status"]=="inapplicable" && x.detail["reason"]=="requires_one_transformer_bank",expanded)
+        # Subtype: a single three-phase unit still gets the network-level form.
+        n=preflight413_net(); n["transformer"]["wye_delta"]=pop!(n["transformer"],"single_phase")
+        f=Finding[]; BMOPFTools._transformer_headroom_preflight(n,f)
+        @test only(f).component_id===nothing
+        @test only(f).detail["reason"]=="unsupported_transformer_subtype"
+        @test only(f).detail["transformers"]==[Dict("subtype"=>"wye_delta","id"=>"tx")]
+        @test only(expand_findings(f)).detail["subtype"]=="wye_delta"
+        # Two subtypes may reuse an id. Each transformer keeps its identity
+        # through the roll-up, its expansion and JSON serialization.
+        n=preflight413_net(); n["transformer"]["wye_delta"]=Dict{String,Any}("tx"=>deepcopy(n["transformer"]["single_phase"]["tx"]))
+        f=Finding[]; r=BMOPFTools._transformer_headroom_preflight(n,f)
+        shared=only(f)
+        @test shared.detail["components"]==["single_phase/tx","wye_delta/tx"]
+        @test length(shared.detail["by_component"])==2 && shared.detail["count"]==2
+        expanded=expand_findings(f)
+        @test [x.component_id for x in expanded]==["tx","tx"]
+        @test [x.detail["subtype"] for x in expanded]==["single_phase","wye_delta"]
+        @test length(r["transformers"])==2
+        wire=JSON3.read(JSON3.write(shared.detail))
+        @test collect(String.(wire.components))==["single_phase/tx","wye_delta/tx"]
+        @test [(String(t.subtype),String(t.id)) for t in wire.transformers]==[("single_phase","tx"),("wye_delta","tx")]
+        @test String(wire.by_component[Symbol("wye_delta/tx")].component_id)=="tx"
+        @test String(wire.by_component[Symbol("wye_delta/tx")].detail.subtype)=="wye_delta"
+        # Missing or invalid data stays attached to the transformer it concerns.
+        n=preflight413_net(); delete!(n["load"]["d"],"v_nom")
+        f=Finding[]; BMOPFTools._transformer_headroom_preflight(n,f)
+        @test only(f).component_id=="tx" && only(f).detail["reason"]=="invalid_load_nominal_voltage"
+        @test !haskey(only(f).detail,"transformers")
+    end
+    @testset "one voltage source is a reported fact, not a Finding" begin
+        n=preflight413_net(); r=analyze(n)
+        risk=r.results[:preflight]["topological_risk"]
+        @test risk["n_voltage_sources"]==1 && risk["single_point_of_failure"]
+        # The reports give the count; they make no redundancy claim.
+        md=sprint(io->BMOPFTools.render_markdown(r,io))
+        @test occursin("| Modeled voltage sources | 1 |",md)
+        @test !occursin("Single point of failure",md)
+        # The legacy key is a count predicate, true for no source as well.
+        empty!(n["voltage_source"])
+        @test analyze(n).results[:preflight]["topological_risk"]["single_point_of_failure"]
+        n=preflight413_net()
+        @test !any(x->occursin("SINGLE_SOURCE",x.code),r.findings)
+        @test_throws Exception explain_finding("I.PRE.SINGLE_SOURCE")
+        n["voltage_source"]["other"]=deepcopy(n["voltage_source"]["s"])
+        @test any(x->x.code=="W.SPEC.N_SOURCES",analyze(n).findings)
+    end
     @testset "unsupported and incomplete inputs yield no guessed allocation" begin
         cases=[
             ("requires_one_voltage_source", n->(n["voltage_source"]["other"]=deepcopy(n["voltage_source"]["s"]))),

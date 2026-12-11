@@ -17,17 +17,25 @@ Usage:
     [--atol VALUE] [--rtol VALUE] [--pretty]
 
   bmopf analyze-case --input CASE.json [--time-index INTEGER] [--no-spatial] \\
-    [--detail full|summary] [--section NAME ...] [--pretty]
+    [--terminal-usage-ledger] [--detail full|summary] [--section NAME ...] \\
+    [--max-list-items INTEGER] [--config CONFIG.toml] [--pretty]
 
   bmopf parse-case --input CASE.json [--pretty]
 
-  bmopf verify-solution --case CASE.json --result RESULT.json \
-    [--time-index INTEGER] [--pretty]
+  bmopf verify-solution --case CASE.json --result RESULT.json \\
+    [--time-index INTEGER] [--detail full|summary] [--section NAME ...] \\
+    [--max-list-items INTEGER] [--config CONFIG.toml] [--pretty]
+    (RESULT.json is an OPF solution exchange file, format
+    BMOPFTools.opf_solution/1, or a result written by write_result)
 
   bmopf explain-finding FINDING_CODE [--pretty]
 
 CASE, SOURCE and TARGET may be BMOPF JSON or an OpenDSS deck (`.dss`); a deck's
-redirected and data files are hashed into the response inputs.
+redirected and data files are hashed into the response inputs. --detail summary
+returns the severity summary and every Finding without the per-section data;
+--section NAME adds one section back (verify-solution always keeps the verdict).
+--config CONFIG.toml overrides config/default.toml keys (strictly checked) and is
+hashed into the inputs.
 
 The command writes one execution-response JSON object to stdout. Diagnostics
 and usage errors are written to stderr. Exit codes are 0 for a completed
@@ -133,12 +141,25 @@ function _cli_parse_contract(args::Vector{String})
     )
 end
 
+# `--detail summary` with no `--section` returns no sections; `--section`
+# alone implies summary; neither returns every section.
+function _cli_result_sections(detail, sections::Vector{String})
+    detail == "full" && !isempty(sections) && throw(ArgumentError(
+        "--section applies only with --detail summary"))
+    length(unique(sections)) == length(sections) ||
+        throw(ArgumentError("--section names must be unique"))
+    (detail == "summary" || !isempty(sections)) ? sections : nothing
+end
+
 function _cli_parse_analysis(args::Vector{String})
     input = nothing
     t_index = 1
     spatial_enabled = true
+    terminal_usage_ledger = false
     detail = nothing
     sections = String[]
+    max_list_items = nothing
+    config_path = nothing
     pretty = false
     index = 2
     while index <= length(args)
@@ -146,6 +167,13 @@ function _cli_parse_analysis(args::Vector{String})
         if flag == "--no-spatial"
             spatial_enabled || throw(ArgumentError("--no-spatial may be supplied only once"))
             spatial_enabled = false
+            index += 1
+            continue
+        end
+        if flag == "--terminal-usage-ledger"
+            terminal_usage_ledger &&
+                throw(ArgumentError("--terminal-usage-ledger may be supplied only once"))
+            terminal_usage_ledger = true
             index += 1
             continue
         end
@@ -159,6 +187,12 @@ function _cli_parse_analysis(args::Vector{String})
         if flag == "--input"
             input === nothing || throw(ArgumentError("--input may be supplied only once"))
             input = value
+        elseif flag == "--max-list-items"
+            max_list_items === nothing || throw(ArgumentError("--max-list-items may be supplied only once"))
+            parsed_limit = tryparse(Int, value)
+            parsed_limit !== nothing && parsed_limit >= 0 || throw(ArgumentError(
+                "--max-list-items must be an integer of at least 0"))
+            max_list_items = parsed_limit
         elseif flag == "--time-index"
             parsed_index = tryparse(Int, value)
             parsed_index !== nothing && parsed_index >= 1 || throw(ArgumentError(
@@ -172,17 +206,20 @@ function _cli_parse_analysis(args::Vector{String})
         elseif flag == "--section"
             isempty(value) && throw(ArgumentError("--section requires a nonempty name"))
             push!(sections, value)
+        elseif flag == "--config"
+            config_path === nothing || throw(ArgumentError("--config may be supplied only once"))
+            config_path = value
         else
             throw(ArgumentError("unknown option '$flag'"))
         end
         index += 2
     end
     input === nothing && throw(ArgumentError("--input is required"))
-    detail === "full" && !isempty(sections) && throw(ArgumentError(
-        "--section applies only with --detail summary"))
-    result_sections = (detail === "summary" || !isempty(sections)) ? sections : nothing
     (operation="analyze_case", input=String(input), t_index=t_index,
-     spatial_enabled=spatial_enabled, result_sections=result_sections, pretty=pretty)
+     spatial_enabled=spatial_enabled, terminal_usage_ledger=terminal_usage_ledger,
+     result_sections=_cli_result_sections(detail, sections),
+     max_list_items=something(max_list_items, BMOPFTools._DEFAULT_MAX_LIST_ITEMS),
+     config_path=config_path, pretty=pretty)
 end
 
 function _cli_parse_case(args::Vector{String})
@@ -215,6 +252,10 @@ function _cli_parse_solution(args::Vector{String})
     case_path = nothing
     result_path = nothing
     t_index = 1
+    detail = nothing
+    sections = String[]
+    max_list_items = nothing
+    config_path = nothing
     pretty = false
     index = 2
     while index <= length(args)
@@ -232,11 +273,28 @@ function _cli_parse_solution(args::Vector{String})
         elseif flag == "--result"
             result_path === nothing || throw(ArgumentError("--result may be supplied only once"))
             result_path = value
+        elseif flag == "--max-list-items"
+            max_list_items === nothing || throw(ArgumentError("--max-list-items may be supplied only once"))
+            parsed_limit = tryparse(Int, value)
+            parsed_limit !== nothing && parsed_limit >= 0 || throw(ArgumentError(
+                "--max-list-items must be an integer of at least 0"))
+            max_list_items = parsed_limit
         elseif flag == "--time-index"
             parsed_index = tryparse(Int, value)
             parsed_index !== nothing && parsed_index >= 1 || throw(ArgumentError(
                 "--time-index must be an integer of at least 1"))
             t_index = parsed_index
+        elseif flag == "--detail"
+            detail === nothing || throw(ArgumentError("--detail may be supplied only once"))
+            value in ("full", "summary") || throw(ArgumentError(
+                "--detail must be full or summary"))
+            detail = value
+        elseif flag == "--section"
+            isempty(value) && throw(ArgumentError("--section requires a nonempty name"))
+            push!(sections, value)
+        elseif flag == "--config"
+            config_path === nothing || throw(ArgumentError("--config may be supplied only once"))
+            config_path = value
         else
             throw(ArgumentError("unknown option '$flag'"))
         end
@@ -249,6 +307,9 @@ function _cli_parse_solution(args::Vector{String})
         case_path=String(case_path),
         result_path=String(result_path),
         t_index=t_index,
+        result_sections=_cli_result_sections(detail, sections),
+        max_list_items=something(max_list_items, BMOPFTools._DEFAULT_MAX_LIST_ITEMS),
+        config_path=config_path,
         pretty=pretty,
     )
 end
@@ -304,6 +365,9 @@ function _cli_parameters(parsed)
     parameters
 end
 
+_cli_config_inputs(::Nothing) = Dict{String,Any}[]
+_cli_config_inputs(path::String) = [_cli_input("config", path)]
+
 function _cli_input(role::String, path::String)
     isfile(path) || throw(ArgumentError("$role input does not exist: $path"))
     Dict{String,Any}(
@@ -348,10 +412,13 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
     inputs = try
         if parsed.operation == "check_contract"
             [_cli_case_inputs("source", parsed.source); _cli_case_inputs("target", parsed.target)]
-        elseif parsed.operation in ("parse_case", "analyze_case")
+        elseif parsed.operation == "parse_case"
             _cli_case_inputs("case", parsed.input)
+        elseif parsed.operation == "analyze_case"
+            [_cli_case_inputs("case", parsed.input); _cli_config_inputs(parsed.config_path)]
         elseif parsed.operation == "verify_solution"
-            [_cli_case_inputs("case", parsed.case_path); _cli_input("result", parsed.result_path)]
+            [_cli_case_inputs("case", parsed.case_path); _cli_input("result", parsed.result_path);
+             _cli_config_inputs(parsed.config_path)]
         else
             Dict{String,Any}[]
         end
@@ -385,14 +452,20 @@ function main(args::Vector{String}=ARGS; out::IO=stdout, err::IO=stderr)::Int
                 BMOPFTools._execution_load_case(parsed.input);
                 t_index=parsed.t_index,
                 spatial_enabled=parsed.spatial_enabled,
+                terminal_usage_ledger=parsed.terminal_usage_ledger,
                 result_sections=parsed.result_sections,
+                max_list_items=parsed.max_list_items,
+                config_path=parsed.config_path,
                 inputs=inputs,
             )
         elseif parsed.operation == "verify_solution"
             execute_solution_verification(
                 BMOPFTools._execution_load_case(parsed.case_path),
-                read_result(parsed.result_path);
+                read_solution_or_result(parsed.result_path);
                 t_index=parsed.t_index,
+                result_sections=parsed.result_sections,
+                max_list_items=parsed.max_list_items,
+                config_path=parsed.config_path,
                 inputs=inputs,
             )
         else

@@ -201,6 +201,25 @@
         end
     end
 
+    @testset "the feasibility OPF disables Ipopt's acceptable termination (#556)" begin
+        if !_HAS_JUMP_IPOPT
+            @test_skip "JuMP/Ipopt not in load path"
+        else
+            net = parse_bmopf(SYNTHETIC_FEEDER_FIXTURE; from_string=true)
+            seen = Dict{String,Any}()
+            capture(ctx) = for name in ("acceptable_iter", "acceptable_tol")
+                seen[name] = JuMP.get_optimizer_attribute(ctx.model, name)
+            end
+            solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, model_hook! = capture)
+            @test seen["acceptable_iter"] == 0          # the path is off
+            @test seen["acceptable_tol"] == 1e-8
+            # A caller's solver_options still override the default.
+            solve_feasibility_opf(net; optimizer=Ipopt.Optimizer, model_hook! = capture,
+                                  solver_options=("acceptable_iter" => 5,))
+            @test seen["acceptable_iter"] == 5
+        end
+    end
+
     @testset "integration: per-unit and SI feasibility solves converge alike" begin
         if !_HAS_JUMP_IPOPT
             @test_skip "JuMP/Ipopt not in load path"

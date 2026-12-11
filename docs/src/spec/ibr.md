@@ -9,6 +9,11 @@ Volt-Watt). Parts 1–5 state the foundational model;
 converter that also connects to a DC network is covered in [DC networks](dc.md).
 Symbols are defined in [Notation](notation.md).
 
+!!! note "Staged specification draft"
+    A draft of this page for the Task Force specification, in current–voltage
+    form and checked equation by equation against solved cases, is staged at
+    [Inverter-based resources (staged draft)](ibr/ac_model.md).
+
 ## 1. Data model
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.
@@ -97,8 +102,9 @@ Q_{r,k} = \textcolor{red}{Q^{\text{base}}_{r,k}}\; f^{\text{VV}}(U_k),
   profile's `voltage_reference`, and may be per-phase or phase-averaged.
   $\textcolor{red}{Q^{\text{base}}_{r,k}}$ is the coil's `s_max` entry (`q_ref = VAR_MAX`).
 
-If a profile declares both `power_factor` and a droop curve, the power factor is
-used and both droop curves are dropped, with a warning.
+A profile that declares both `power_factor` and a droop curve is invalid, and
+validation reports `E.INT.CONTROL_PROFILE_CONFLICT`. If it reaches the OPF builder
+anyway, the power factor is used and both droop curves are dropped, with a warning.
 
 ## 5. Inequality constraints
 
@@ -131,7 +137,8 @@ A **Volt-Watt droop** (from `volt_watt`) adds a voltage-dependent curtailment ca
 $P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\,f^{\text{VW}}(U_k)$ on top, so the
 effective limit is the tighter of the two. $\textcolor{red}{P^{\text{base}}_{r,k}}$
 is selected by the profile's `p_ref`: the coil's `s_max` (`S_MAX`, default), its
-`p_max` (`P_MAX`), or `p_avail` divided equally over the coils (`P_AVAILABLE`).
+`p_max` (`P_MAX`), or its share of `p_avail` (`P_AVAILABLE`): the device total split
+over the coils in proportion to `s_max`, in equal shares when the ratings sum to zero.
 
 **Apparent-power circle** (the converter rating; stamped by OPF and feasibility
 OPF, omitted in power flow):
@@ -188,12 +195,12 @@ references an external `dc_bus`, this net power is balanced through DC KCL — s
   generators.
 - **Physical-root warm start.** The bilinear power has a spurious low-voltage /
   high-current root; the code seeds each current at $\textcolor{blue}{I}\approx\overline{S}/\overline{U}$
-  from the seeded nominal voltage (`_warmstart_ibr_current!`) to steer Ipopt onto the
+  from the seeded nominal voltage (`_warmstart_ibr_current!`) to steer the solver onto the
   physical branch (important in per-unit).
 - **Smooth droop encoding.** Volt-VAr and Volt-Watt curves are piecewise-linear;
   BMOPFTools stamps them with a smoothed ReLU/softplus operator
   (`_resolve_volt_var`/`_resolve_volt_watt`, `curve_expr`) so the corners are
-  differentiable for Ipopt. Droop is applied for `SINGLE_PHASE`/`FOUR_LEG` only;
+  differentiable for a gradient-based solver (other encodings: `droop_encoding`). Droop is applied for `SINGLE_PHASE`/`FOUR_LEG` only;
   a `THREE_LEG` (delta) IBR keeps its box bounds, with a warning. Unsupported
   `volt_var`/`volt_watt` variants (see [Control profiles](control-profile.md))
   likewise fall back to the box bounds with a warning.

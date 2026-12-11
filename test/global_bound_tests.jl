@@ -1,0 +1,923 @@
+# Lagrangian lower bound on the global OPF optimum (issue #590).
+#
+# Expected values: closed-form optima of tiny QCQPs, the closed-form value of
+# the bound itself where it is derived by hand below, and the stored Gurobi
+# global lower bounds of test/global_optimality_tests.jl (independent of this
+# code), and, on random models, the exact objective of points that are
+# feasible by construction. A lower bound is checked on its valid side (never above the optimum)
+# and, where the theory says it is tight, against the optimum within the
+# rounding allowance the bound subtracts.
+
+using JuMP
+import JSON3
+import Random
+
+const _GBL = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+
+# The bound subtracts rounding allowances of γₙ = n·eps relative to the
+# magnitudes it combines (n ≲ 100 terms on these cases) and prevfloat steps:
+# a tight bound may sit this far, relatively, below the closed-form value.
+const GB_ROUNDING_MARGIN_RTOL = 1e-10
+
+_gb_tight(lb, value) = lb <= value && value - lb <= GB_ROUNDING_MARGIN_RTOL * max(1.0, abs(value))
+
+function _gb_solve!(m)
+    set_optimizer(m, Ipopt.Optimizer)
+    for (k, v) in SOLVER_TIGHT
+        set_attribute(m, k, v)
+    end
+    optimize!(m)
+    return m
+end
+
+_gb_bound(m; kw...) = _GBL._qcqp_lower_bound(_GBL._qcqp_snapshot(m); kw...)
+
+@testset "Global bound: min x s.t. x² = 1 from the wrong local optimum" begin
+    # Candidate x = 1 with y = 1/2 (stationarity 1 − 2y = 0); the global optimum
+    # is −1. By hand: L = x − ½(x² − 1), L(1) = 1, L' (1) = 0, L'' = −1; the box
+    # |x| ≤ 1 (from the stored row x² ≤ 1 side) gives R = 2, so the bound is
+    # 1 − ½·1·2² = −1: tight against the GLOBAL optimum.
+    m = Model()
+    @variable(m, x, start=1.0)
+    @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    @test value(x) ≈ 1.0
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test _gb_tight(r.lower_bound, -1.0)
+    @test r.min_reduced_eigenvalue ≈ -1.0
+    @test r.candidate_objective ≈ 1.0
+end
+
+@testset "Global bound: one line, one load, two solutions (tech note)" begin
+    # The worked example of the tech note "Global lower bounds from
+    # local-solver multipliers". A source at 1 pu feeds a constant-power load
+    # p through a line of resistance r: V + rI = 1 (affine) and VI = p
+    # (bilinear). With r = 1/4, p = 3/4 and 0 ≤ I ≤ 4 (dyadic data, stored
+    # exactly) the feasible set is the two roots of I² − 4I + 3 = 0:
+    # (I, V) = (1, 3/4) and (3, 1/4). Minimizing the source current I,
+    # stationarity gives y = 1/(1 − I/2) on the load row, and the curvature
+    # of L along V = 1 − rI is 2yr. By hand:
+    # - at I = 1: y = 2, curvature +1, L = ½(I − 1)² + 1, so the bound is 1,
+    #   the global optimum, although the full Hessian −y[0 1; 1 0] is
+    #   indefinite;
+    # - at I = 3: y = −2, curvature −1, L = −½(I − 3)² + 3. The box 0 ≤ I ≤ 4
+    #   gives |I − 3| ≤ 3, so the bound is 3 − ½·1·3² = −1.5: valid (below
+    #   1) but not a certificate.
+    # The closed forms use the exact multipliers ±2; Ipopt's differ from them
+    # by about SOLVER_TIGHT's tol (1e-11), and the bound moves with them (by
+    # ½ρ²·2r·Δy = 2.25·Δy at I = 3), to either side. Validity is therefore
+    # checked against the global optimum 1, and agreement with the closed
+    # form to this margin, a hundred times the solver tolerance.
+    dual_margin = 1e-9
+    for (start, value, curvature) in ((0.5, 1.0, 1.0), (3.5, -1.5, -1.0))
+        m = Model()
+        @variable(m, 0 <= V <= 1.1, start = 1 - start / 4)
+        @variable(m, 0 <= I <= 4, start = start)
+        @constraint(m, V + I / 4 == 1)
+        @constraint(m, V * I == 3 / 4)
+        @objective(m, Min, I)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap)
+        v = _GBL._qcqp_verified_lower_bound(snap)
+        @test r.status == :bounded && v.status == :bounded
+        @test r.min_reduced_eigenvalue ≈ curvature rtol=dual_margin
+        # The Lagrangian part; the returned bound is the larger of it and the
+        # objective's box bound (0 here), see the box-bound test set.
+        for lb in (r.terms["lagrangian_bound"], v.terms["lagrangian_bound"])
+            @test lb <= 1.0                                  # valid: OPT = 1
+            @test abs(lb - value) <= dual_margin * max(1.0, abs(value))
+        end
+        # Negative curvature is attributed to the rows that carry it. Only the
+        # load row has a Hessian here, so its share is the whole curvature −1;
+        # with positive curvature nothing is attributed.
+        src = get(r.diagnostics, "negative_curvature_sources", nothing)
+        if curvature < 0
+            @test length(src) == 1
+            @test only(values(src)) ≈ curvature rtol=dual_margin
+        else
+            @test src === nothing
+        end
+    end
+end
+
+@testset "Global bound: unequal radii in one coupled block (tech note)" begin
+    # f = ½(−w1² + 2w1w2 + w2²) on |w1| ≤ 1, |w2| ≤ 10, no other rows. For
+    # fixed w1 the minimum over w2 is at w2 = −w1 with value −w1², so the
+    # optimum is −1. Anchored at the stationary point 0 with g = 0, the
+    # eigenvalue penalty is −½·√2·(1 + 100) (eigenvalues ±√2 of
+    # [−1 1; 1 1], R² = 101): valid but loose, and the estimate's value in
+    # closed form. A diagonal shift charges each coordinate its own radius;
+    # the verified bound must be valid and, on these coordinates (no affine
+    # rows, so both paths share them), it improves on the eigenvalue penalty.
+    m = Model()
+    @variable(m, -1 <= w1 <= 1, start = 0.0)
+    @variable(m, -10 <= w2 <= 10, start = 0.0)
+    @objective(m, Min, 0.5 * (-w1^2 + 2 * w1 * w2 + w2^2))
+    _gb_solve!(m)           # the gradient vanishes at the start: Ipopt stays there
+    @test abs(value(w1)) <= GB_ROUNDING_MARGIN_RTOL && abs(value(w2)) <= GB_ROUNDING_MARGIN_RTOL
+    snap = _GBL._qcqp_snapshot(m)
+    eig = -0.5 * sqrt(2.0) * 101
+    # The objective's box bound, by hand: −½w1² ≥ −½, ½w2² ≥ 0 and the
+    # cross term w1w2 ≥ −10 (corner), so −10.5. It beats the eigenvalue
+    # penalty, so the estimate returns it; the verified shift (−2.52) beats
+    # both.
+    box = -10.5
+    r = _GBL._qcqp_lower_bound(snap; multipliers=:zero)
+    @test r.status == :bounded
+    @test _gb_tight(r.terms["lagrangian_bound"], eig)
+    @test r.terms["objective_box_bound"] == box
+    @test r.lower_bound == box
+    @test r.diagnostics["bound_source"] == "objective_box"
+    v = _GBL._qcqp_verified_lower_bound(snap; multipliers=:zero)
+    @test v.status == :bounded
+    @test v.lower_bound <= -1.0
+    @test v.lower_bound > box
+    @test v.diagnostics["bound_source"] == "lagrangian"
+end
+
+@testset "Global bound: convex QP is tight; zero multipliers are valid" begin
+    # min (x − 2)² over −10 ≤ x ≤ 1: optimum 1 at x = 1.
+    m = Model()
+    @variable(m, -10 <= x <= 1)
+    @objective(m, Min, (x - 2)^2)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test _gb_tight(r.lower_bound, 1.0)
+    # Zero multipliers: L = f; over the ball |x − 1| ≤ 11 the minimum of
+    # (x − 2)² is 0 (closed form of the Lagrangian part), valid but loose.
+    # The objective's minimum over the box [−10, 1] is 1 (at x = 1, exact),
+    # and the larger of the two is returned.
+    z = _gb_bound(m; multipliers=:zero)
+    @test z.dual_fallback
+    @test _gb_tight(z.terms["lagrangian_bound"], 0.0)
+    @test z.lower_bound == 1.0
+    @test z.diagnostics["bound_source"] == "objective_box"
+end
+
+@testset "Global bound: adverse multipliers stay valid" begin
+    m = Model()
+    @variable(m, x, start=1.0)
+    c = @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    k = findfirst(r -> r.ref == c, snap.rows)
+    for y in (-3.0, 0.0, 5.0, 1e6, -1e6)
+        ys = zeros(length(snap.rows))
+        ys[k] = y
+        r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+        @test r.status == :bounded
+        @test r.lower_bound <= -1.0
+    end
+    # A wrong-signed multiplier on an inequality is projected to zero.
+    m = Model()
+    @variable(m, -10 <= x <= 1)
+    cu = @constraint(m, x <= 1)
+    @objective(m, Min, (x - 2)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    ys = [r.ref == cu ? 7.0 : 0.0 for r in snap.rows]   # ≤ row needs y ≤ 0
+    r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+    @test r.diagnostics["projected_multipliers"] == 1
+    @test r.lower_bound <= 1.0
+end
+
+@testset "Global bound: cancelling multipliers in assembly" begin
+    # Two rows with opposite huge multipliers cancel in the Hessian; the bound
+    # must stay valid (optimum 1, as above).
+    m = Model()
+    @variable(m, -10 <= x <= 1)
+    c1 = @constraint(m, x^2 <= 4)
+    c2 = @constraint(m, x^2 >= 0)
+    @objective(m, Min, (x - 2)^2)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    ys = [r.ref == c1 ? -1e8 : r.ref == c2 ? 1e8 : 0.0 for r in snap.rows]
+    r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+    @test r.status == :bounded
+    @test r.lower_bound <= 1.0
+end
+
+@testset "Global bound: dependent and nearly dependent equalities" begin
+    # Redundant row: x − y = 0, x + y = 1, 2x = 1; optimum of x + y is 1.
+    m = Model()
+    @variable(m, 0 <= x <= 1)
+    @variable(m, 0 <= y <= 1)
+    @constraint(m, x - y == 0)
+    @constraint(m, x + y == 1)
+    @constraint(m, 2x == 1)
+    @objective(m, Min, x + y)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test _gb_tight(r.lower_bound, 1.0)
+    @test r.diagnostics["omitted_equality_rows"] == 1
+
+    # Nearly dependent: x + y = 1 and x + a·y = c with a, c the stored floats
+    # of 1 + 1e-12 and 1 + 0.5e-12. The unique point has y = (c − 1)/(a − 1),
+    # computed exactly in rationals from the stored values.
+    a, c = 1 + 1e-12, 1 + 0.5e-12
+    m = Model()
+    @variable(m, -2 <= x <= 2)
+    @variable(m, -2 <= y <= 2)
+    @constraint(m, x + y == 1)
+    @constraint(m, x + a * y == c)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    Rq = Rational{BigInt}
+    yopt = (Rq(c) - 1) / (Rq(a) - 1)
+    xopt = Float64(1 - yopt)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test r.lower_bound <= xopt
+end
+
+# Snapshot of an unsolved model with a given point as the candidate (no duals).
+_gb_snap_at(m, x) = (s0 = _GBL._qcqp_snapshot(m);
+    _GBL._QcqpSnapshot(s0.variables, s0.names, s0.families, s0.index, s0.objective,
+                       s0.rows, s0.refusals, x, false, s0.provenance))
+
+# Two-block model with a closed-form optimum: min −x² + (y − ½)² over |x| ≤ 3,
+# |y| ≤ 1. The optimum is −9 (x = ±3, y = ½). With zero multipliers and the
+# anchor (0, ½), a stationary point, the reduced gradient vanishes and the
+# reduced Hessian is diag(−2, 2): two decoupled blocks. The x block pays
+# ½·(−2)·3² = −9 on its own radius and the convex y block pays nothing, so the
+# bound equals the optimum. Charging the x block y's radius (3/2) would give
+# −9/4, above the optimum.
+function _gb_two_block_model()
+    m = Model()
+    @variable(m, -3 <= x <= 3)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, -x^2 + (y - 0.5)^2)
+    return m, [0.0, 0.5], -9.0
+end
+
+@testset "Global bound: the objective's box bound beats weak multipliers" begin
+    # The tech note's worked example: a source at 1 pu feeds a constant-power
+    # load through a line of resistance 1/4, V + I/4 = 1 and VI = 3/4, with
+    # 0 ≤ V ≤ 1.1 and 0 ≤ I ≤ 4. The feasible set is (I, V) = (1, 3/4) and
+    # (3, 1/4); min I has optimum 1. By hand: the multipliers of the
+    # low-voltage point I = 3 give the Lagrangian bound 3 − ½·1·3² = −1.5,
+    # while the objective I alone over the box is at least 0. Both paths
+    # return the larger, 0 (exact: an explicit bound). From the good point
+    # I = 1 the Lagrangian bound is the optimum 1 and wins. The multipliers
+    # come from Ipopt, so the Lagrangian part agrees with its closed form to
+    # a hundred times the solver tolerance (as in the tech-note test set).
+    dual_margin = 1e-9
+    for (start, lagrangian, bound, source) in ((3.5, -1.5, 0.0, "objective_box"),
+                                               (0.5, 1.0, 1.0, "lagrangian"))
+        m = Model()
+        @variable(m, 0 <= V <= 1.1, start = 1 - start / 4)
+        @variable(m, 0 <= I <= 4, start = start)
+        @constraint(m, V + I / 4 == 1)
+        @constraint(m, V * I == 3 / 4)
+        @objective(m, Min, I)
+        _gb_solve!(m)
+        snap = _GBL._qcqp_snapshot(m)
+        r = _GBL._qcqp_lower_bound(snap)
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true))
+        for res in (r, v)
+            @test res.status == :bounded
+            @test res.diagnostics["bound_source"] == source
+            @test abs(res.terms["lagrangian_bound"] - lagrangian) <= dual_margin * max(1.0, abs(lagrangian))
+            @test res.terms["objective_box_bound"] == 0.0     # min I over 0 ≤ I ≤ 4
+            @test res.lower_bound <= 1.0                       # valid: OPT = 1
+            @test abs(res.lower_bound - bound) <= dual_margin * max(1.0, abs(bound))
+            @test res.lower_bound == max(res.terms["lagrangian_bound"], res.terms["objective_box_bound"])
+        end
+    end
+end
+
+@testset "Global bound: objective box bound, closed forms" begin
+    # _objective_box_bound minimizes each variable's own terms exactly over
+    # its interval and bounds each cross term by its smallest corner product.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    box(obj) = (@objective(m, Min, obj); _GBL._qcqp_snapshot(m).objective)
+    ebb(p, lo, hi) = _GBL._objective_box_bound(p, lo, hi)
+    Q = Rational{BigInt}
+    # Affine: 3 − 2x + y over x ∈ [0, 2], y ∈ [−1, 1]: 3 − 4 − 1 = −2.
+    @test ebb(box(3 - 2x + y), [0.0, -1.0], [2.0, 1.0]) == Q(-2)
+    # Convex x² − 4x: vertex 2, clamped to 1 on [0, 1] (−3); free x gives −4.
+    p = box(x^2 - 4x)
+    @test ebb(p, [0.0, -Inf], [1.0, Inf]) == Q(-3)
+    @test ebb(p, [-Inf, -Inf], [Inf, Inf]) == Q(-4)
+    # Concave −x² + x on [−1, 3]: the endpoints give −2 and −6.
+    @test ebb(box(-x^2 + x), [-1.0, -Inf], [3.0, Inf]) == Q(-6)
+    # Cross term 2xy on [−1, 2] × [1, 3]: smallest corner 2·(−1)·3 = −6.
+    @test ebb(box(2x * y), [-1.0, 1.0], [2.0, 3.0]) == Q(-6)
+    # One-sided boxes: x needs its lower side, −x its upper side.
+    @test ebb(box(1.0 * x), [-Inf, 0.0], [1.0, 0.0]) === nothing
+    @test ebb(box(-1.0 * x), [-Inf, 0.0], [1.0, 0.0]) == Q(-1)
+    # A cross term with an unbounded factor, and a concave term with an open side.
+    @test ebb(box(2x * y), [-1.0, -Inf], [2.0, 3.0]) === nothing
+    @test ebb(box(-x^2), [0.0, -Inf], [Inf, Inf]) === nothing
+    # Infinite sides in a cross term need not make it unbounded (review):
+    # xy ≥ 0 on x, y ≥ 0, and xy ≥ −2 on x ≥ −1, y ∈ [1, 2] (corner −1·2);
+    # −xy on x, y ≥ 0 is unbounded below.
+    @test ebb(box(x * y), [0.0, 0.0], [Inf, Inf]) == Q(0)
+    @test ebb(box(x * y), [-1.0, 1.0], [Inf, 2.0]) == Q(-2)
+    @test ebb(box(-x * y), [0.0, 0.0], [Inf, Inf]) === nothing
+    # The result is an exact rational, never a BigFloat (a minimum over mixed
+    # Rational and Float64 corners promoted to BigFloat, whose rounding
+    # depends on the ambient precision).
+    @test ebb(box(x * y), [0.0, 0.0], [Inf, Inf]) isa Q
+    # Cross terms are bounded on their own: (x − y)² on [−1, 1]² gives
+    # 1 + 1 − 2 = −2 (by hand), below its true minimum 0 over the box.
+    @test ebb(box((x - y)^2), [-1.0, -1.0], [1.0, 1.0]) == Q(-2)
+end
+
+@testset "Global bound: review regressions for the box bound and unboxed coordinates" begin
+    # 1. A Lagrangian refusal does not discard the box bound. min x over
+    # x ≥ 0 with zero multipliers: x is unboxed, its block has zero curvature
+    # and a nonzero gradient, so the Lagrangian bound refuses; the box gives
+    # x ≥ 0, the optimum 0, in both paths.
+    m = Model()
+    @variable(m, x >= 0)
+    @objective(m, Min, x)
+    snap = _gb_snap_at(m, [1.0])
+    for res in (_GBL._qcqp_lower_bound(snap; multipliers=:zero),
+                _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                                multipliers=:zero))
+        @test res.status == :bounded
+        @test res.lower_bound == 0.0
+        @test res.diagnostics["bound_source"] == "objective_box"
+        @test res.diagnostics["unboxed_nonbasic"] == ["x"]
+        @test !isempty(res.diagnostics["lagrangian_refusal"])
+        @test !haskey(res.terms, "lagrangian_bound")
+    end
+    # A proved infeasibility keeps precedence over the box bound.
+    add_constraint(m, ScalarConstraint(1.0 * x, MOI.LessThan(-Inf)))
+    snap = _gb_snap_at(m, [1.0])
+    @test _GBL._qcqp_lower_bound(snap; multipliers=:zero).status == :infeasible
+    @test _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                          multipliers=:zero).status == :infeasible
+
+    # 2. Underflow cannot hide the coupling of an unboxed coordinate to the
+    # elimination error. 3z = 1, free x, f = x² + a·xz, anchored at x = 0,
+    # z = fl(1/3): z is basic, x nonbasic and unboxed, and H[x, z] = a ≠ 0
+    # couples x to ẽ_z. With a = 2⁻¹⁰⁴⁰ the computed product |a|·|ẽ| rounds
+    # to zero; the coupling is decided structurally, so both values refuse.
+    # The cross term with the free x leaves no box bound either.
+    for a in (2.0^-990, 2.0^-1040)
+        m = Model()
+        @variable(m, x)
+        @variable(m, z)
+        @constraint(m, 3z == 1)
+        @objective(m, Min, x^2 + a * x * z)
+        r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0, 1 / 3]); multipliers=:zero)
+        @test r.status == :indeterminate
+        @test r.diagnostics["unboxed_nonbasic"] == ["x"]
+        @test occursin("elimination error", r.reason)
+    end
+
+    # 4. A cross term with infinite sides through both public paths (review):
+    # min xy over x, y ≥ 0 has the exact box minimum 0, and both paths
+    # return it as a Float64. With x ≥ prevfloat(1), 1 ≤ y ≤ 2 the exact
+    # minimum is prevfloat(1) (corner prevfloat(1)·1), which must not be
+    # rounded up to 1 at any BigFloat precision.
+    m = Model()
+    @variable(m, x >= 0)
+    @variable(m, y >= 0)
+    @objective(m, Min, x * y)
+    snap = _gb_snap_at(m, [1.0, 1.0])
+    for res in (_GBL._qcqp_lower_bound(snap; multipliers=:zero),
+                _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                                multipliers=:zero))
+        @test res.status == :bounded
+        @test res.lower_bound isa Float64 && res.lower_bound == 0.0
+        @test res.diagnostics["bound_source"] == "objective_box"
+    end
+    m = Model()
+    @variable(m, x >= prevfloat(1.0))
+    @variable(m, 1 <= y <= 2)
+    @objective(m, Min, x * y)
+    snap = _gb_snap_at(m, [1.0, 1.0])
+    setprecision(BigFloat, 24) do
+        v = _GBL._qcqp_verified_lower_bound(snap; box=_GBL._qcqp_box(snap; exact=true),
+                                            multipliers=:zero)
+        @test v.status == :bounded
+        @test v.lower_bound == prevfloat(1.0)
+    end
+
+    # 3. Overflow of a radius between two finite sides is not an unboxed
+    # coordinate. min x on [−1e308, 1e308] anchored at 1e308: the distance to
+    # the lower side overflows. The Lagrangian bound reports a non-finite
+    # term and names the coordinate; the box bound −1e308 (the optimum) is
+    # returned.
+    m = Model()
+    @variable(m, -1e308 <= x <= 1e308)
+    @objective(m, Min, x)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1e308]); multipliers=:zero)
+    @test r.status == :bounded
+    @test r.lower_bound == -1e308
+    @test r.diagnostics["bound_source"] == "objective_box"
+    @test r.diagnostics["radius_overflow"] == ["x"]
+    @test r.diagnostics["nonfinite_bound"]
+    @test !haskey(r.diagnostics, "unboxed_nonbasic")
+    # The same for a block whose coordinate radii are finite but whose
+    # Euclidean norm overflows: x, y ∈ [−1.4e308, 1.4e308] anchored at 0,
+    # f = a·xy with a = 2⁻¹⁰⁴⁰ (one coupled block, indefinite). The box bound
+    # is −a·1.4e308² (corner, by hand), rounded down once.
+    a = 2.0^-1040
+    m = Model()
+    @variable(m, -1.4e308 <= x <= 1.4e308)
+    @variable(m, -1.4e308 <= y <= 1.4e308)
+    @objective(m, Min, a * x * y)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0, 0.0]); multipliers=:zero)
+    exact = -Rational{BigInt}(a) * Rational{BigInt}(1.4e308)^2
+    @test r.status == :bounded
+    @test Rational{BigInt}(r.lower_bound) <= exact < Rational{BigInt}(nextfloat(r.lower_bound))
+    @test sort(r.diagnostics["radius_overflow"]) == ["x", "y"]
+    @test !haskey(r.diagnostics, "unboxed_nonbasic")
+end
+
+@testset "Global bound: benign unboxed blocks (estimate)" begin
+    # min x² over free x: optimum 0. The box bounds nothing, but the reduced
+    # Hessian [2] is positive definite, so the block's minimum −½g²/2 is
+    # finite (the tech note's second open problem). The objective's own box
+    # bound (vertex 0) is also 0.
+    m = Model()
+    @variable(m, x, start = 1.0)
+    @objective(m, Min, x^2)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test _gb_tight(r.terms["lagrangian_bound"], 0.0)
+    @test _gb_tight(r.lower_bound, 0.0)
+    @test r.diagnostics["unboxed_nonbasic_accepted"] == ["x"]
+    # Anchored away from the optimum, at x = 3: L = 9, g = 6, M = 2, and the
+    # bound 9 − 36/4 = 0 is still the optimum (closed form).
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [3.0]); multipliers=:zero)
+    @test r.status == :bounded
+    @test _gb_tight(r.terms["lagrangian_bound"], 0.0)
+
+    # A mixed block: x free, −1 ≤ y ≤ 1, f = x² + 2xy + 2y² + x. Stationary
+    # at (x, y) = (−1, ½), inside the box, so the optimum is −½ (by hand).
+    # The cross term with the free x leaves no box bound; the block
+    # [2 2; 2 4] is positive definite, and its unconstrained minimum is −½.
+    m = Model()
+    @variable(m, x)
+    @variable(m, -1 <= y <= 1)
+    @objective(m, Min, x^2 + 2x * y + 2y^2 + x)
+    _gb_solve!(m)
+    r = _gb_bound(m; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test !haskey(r.terms, "objective_box_bound")
+    @test _gb_tight(r.lower_bound, -0.5)
+
+    # Refused, conservatively: an unboxed coordinate in a retained affine row
+    # (its elimination error would grow with it), and a semidefinite block,
+    # where the range condition cannot be checked in floating point. The
+    # verified path proves both (global_bound_verified_tests.jl). In the first
+    # case the objective's box bound (each square at least 0) is finite, so it
+    # is returned in place of the refused Lagrangian bound.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x + y == 1)
+    @objective(m, Min, x^2 + y^2)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :bounded
+    @test r.diagnostics["bound_source"] == "objective_box"
+    @test r.lower_bound == 0.0
+    @test !isempty(r.diagnostics["unboxed_nonbasic"])
+    @test occursin("retained affine equality", r.diagnostics["lagrangian_refusal"])
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @objective(m, Min, (x - y)^2)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0, 0.0]); multipliers=:zero)
+    @test r.status == :indeterminate
+    @test sort(r.diagnostics["unboxed_nonbasic"]) == ["x", "y"]
+
+    # Genuinely unbounded below: min x and min −x² over free x.
+    for obj in (:linear, :concave)
+        m = Model()
+        @variable(m, x)
+        obj === :linear ? @objective(m, Min, x) : @objective(m, Min, -x^2)
+        r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [0.0]); multipliers=:zero)
+        @test r.status == :indeterminate
+        @test r.diagnostics["unboxed_nonbasic"] == ["x"]
+    end
+end
+
+@testset "Global bound: decoupled blocks keep their own radius" begin
+    m, anchor, opt = _gb_two_block_model()
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, anchor); multipliers=:zero)
+    @test r.status == :bounded
+    @test r.diagnostics["curvature_blocks"] == 2
+    @test _gb_tight(r.lower_bound, opt)
+end
+
+# Random nonconvex QCQPs with an exactly feasible point known by construction:
+# integer coefficients and a point on a quarter grid, so every row value is an
+# exact Float64 and each bound is set from it. `rows` returns the model, that
+# point and the box. Independent evidence for validity: a lower bound may never
+# exceed the objective of a feasible point, evaluated in exact rationals.
+function _gb_random_qcqp(rng)
+    n = rand(rng, 2:6)
+    m = Model()
+    lo = [-Float64(rand(rng, 1:3)) for _ in 1:n]
+    hi = [Float64(rand(rng, 1:3)) for _ in 1:n]
+    @variable(m, lo[i] <= x[i=1:n] <= hi[i])
+    xs = [rand(rng, Int(4lo[i]):Int(4hi[i])) / 4 for i in 1:n]
+    at(e) = value(v -> xs[index(v).value], e)
+    quad() = (Q = rand(rng, -2:2, n, n) .* (rand(rng, n, n) .< 0.5); a = rand(rng, -3:3, n);
+              sum(Q[i, j] * x[i] * x[j] for i in 1:n, j in 1:n) + sum(a[i] * x[i] for i in 1:n))
+    lin() = (a = rand(rng, -3:3, n); a[rand(rng, 1:n)] = 1; sum(a[i] * x[i] for i in 1:n))
+    for _ in 1:rand(rng, 0:min(2, n - 1))
+        e = lin()
+        @constraint(m, e == at(e))
+    end
+    for _ in 1:rand(rng, 0:3)
+        e = quad()
+        s = rand(rng, 0:4) / 4
+        t = rand(rng, 1:3)
+        t == 1 ? @constraint(m, e <= at(e) + s) :
+        t == 2 ? @constraint(m, e >= at(e) - s) : @constraint(m, e == at(e))
+    end
+    for _ in 1:rand(rng, 0:2)
+        e = lin()
+        @constraint(m, e <= at(e) + rand(rng, 0:4) / 4)
+    end
+    @objective(m, Min, quad())
+    return m, xs, lo, hi
+end
+
+# Smallest exact objective over the constructed point and the exactly feasible
+# points of a random sample of the quarter grid.
+function _gb_feasible_objective(snap, xs, lo, hi, rng; samples=50)
+    Rq = Rational{BigInt}
+    value_at(p, x) = _GBL._exact_poly_value(p, x)
+    feasible(x) = all(r -> (v = value_at(r.poly, x);
+        (r.lo == -Inf || v >= Rq(r.lo)) && (r.hi == Inf || v <= Rq(r.hi))), snap.rows)
+    feasible(xs) || error("the constructed point is not feasible")
+    best = value_at(snap.objective, xs)
+    for _ in 1:samples
+        x = [rand(rng, Int(4lo[i]):Int(4hi[i])) / 4 for i in eachindex(xs)]
+        feasible(x) && (best = min(best, value_at(snap.objective, x)))
+    end
+    return best
+end
+
+@testset "Global bound: never above a feasible point on random nonconvex models" begin
+    rng = Random.MersenneTwister(590)
+    bounded = 0
+    for _ in 1:200
+        m, xs, lo, hi = _gb_random_qcqp(rng)
+        s0 = _GBL._qcqp_snapshot(m)
+        best = _gb_feasible_objective(s0, xs, lo, hi, rng)
+        # Candidates: the feasible point, and an arbitrary point of the box.
+        for anchor in (xs, [lo[i] + rand(rng) * (hi[i] - lo[i]) for i in eachindex(xs)]),
+            mult in (:zero, 3 .* randn(rng, length(s0.rows)))
+            r = _GBL._qcqp_lower_bound(_gb_snap_at(m, anchor); multipliers=mult)
+            r.status == :bounded || continue
+            bounded += 1
+            @test Rational{BigInt}(r.lower_bound) <= best
+        end
+    end
+    @test bounded == 800            # every model is boxed, so every call bounds
+end
+
+@testset "Global bound: underflow in the box cannot lift the estimate (review)" begin
+    # The model of the box regression in test/global_bound_snapshot_tests.jl:
+    # x = 3/2, ηx + ηy ≤ η, so y ≤ −1/2 and min −y is 1/2. A box that cut the
+    # feasible point off gave an estimate of about 1 from the anchor y = −1.
+    η = nextfloat(0.0)
+    m = Model()
+    @variable(m, x == 1.5)
+    @variable(m, -1 <= y <= 1)
+    @constraint(m, η * x + η * y <= η)
+    @objective(m, Min, -y)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.5, -1.0]))
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.5
+end
+
+@testset "Global bound: the anchor's move is not complementarity (review)" begin
+    # min z s.t. z = 0 with candidate z = 1 and zero multipliers: L = f, so
+    # f(x) − L(x) = 0 at the candidate. Projecting the anchor onto z = 0
+    # changes the Lagrangian by 1, and the bound is the optimum 0.
+    m = Model()
+    @variable(m, -2 <= z <= 2)
+    @constraint(m, z == 0)
+    @objective(m, Min, z)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0]); multipliers=:zero)
+    @test abs(r.terms["complementarity"]) <= GB_ROUNDING_MARGIN_RTOL
+    @test abs(r.terms["anchor_projection"] - 1.0) <= GB_ROUNDING_MARGIN_RTOL
+    @test _gb_tight(r.lower_bound, 0.0)
+
+    # A candidate with a non-finite coordinate is unusable: indeterminate, with
+    # the count, not an exception or a non-finite term.
+    r = _GBL._qcqp_lagrangian_lower_bound(_gb_snap_at(m, [NaN]))
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test r.diagnostics["nonfinite_candidate"] == 1
+end
+
+@testset "Global bound: complementarity is not objective rounding (review)" begin
+    # min 2⁵³ + x with x fixed at 1 and no multipliers: no row is dualized, so
+    # the multiplier–residual sum is empty and complementarity is zero by
+    # construction. Subtracting the Lagrangian from the candidate's objective
+    # (2⁵³ + 1, not a Float64, rounded up) reported 2 instead.
+    m = Model()
+    @variable(m, x == 1)
+    @objective(m, Min, 2.0^53 + x)
+    r = _GBL._qcqp_lower_bound(_gb_snap_at(m, [1.0]); multipliers=:zero)
+    @test r.status == :bounded
+    @test r.terms["complementarity"] == 0.0
+    @test r.lower_bound <= 2.0^53 + 2            # never above the optimum 2⁵³ + 1
+end
+
+@testset "Global bound: indeterminate and inapplicable" begin
+    # x free and unbounded below along x + y = 0: no finite bound exists.
+    m = Model()
+    @variable(m, x)
+    @variable(m, y)
+    @constraint(m, x + y == 0)
+    @constraint(m, x * y <= 0)
+    @objective(m, Min, x)
+    set_start_value(x, 0.0); set_start_value(y, 0.0)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test !isempty(r.diagnostics["unboxed_nonbasic"])
+
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @constraint(m, sin(x) <= 0.5)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    r = _gb_bound(m)
+    @test r.status == :inapplicable
+    @test r.lower_bound === nothing
+    @test any(d -> d["reason"] == "nonlinear", r.diagnostics["refusals"])
+
+    # No solve: no candidate, so no Lagrangian bound; the box alone still
+    # bounds x below by −1 (closed form), with no candidate objective.
+    m = Model()
+    @variable(m, -1 <= x <= 1)
+    @objective(m, Min, x)
+    snap = _GBL._qcqp_snapshot(m)
+    @test _GBL._qcqp_lagrangian_lower_bound(snap).status == :indeterminate
+    r = _GBL._qcqp_lower_bound(snap)
+    @test r.status == :bounded
+    @test r.lower_bound == -1.0
+    @test r.candidate_objective === nothing
+    @test r.diagnostics["bound_source"] == "objective_box"
+end
+
+# Stored Gurobi global lower bounds (test/global_optimality_tests.jl).
+const GB_GUROBI = Dict("radial3_vmax.json" => -6.766187230199,
+                       "fourwire2_vmax.json" => -1.914907280752)
+_gb_case(file) = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", file))
+
+function _gb_engine(net; per_unit, kw...)
+    ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=per_unit, kw...)
+    for (k, v) in SOLVER_TIGHT
+        set_attribute(opf_model(ctx), k, v)
+    end
+    optimize_opf!(ctx)
+    return ctx
+end
+
+@testset "Global bound: engine cases against independent Gurobi bounds" begin
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json"), per_unit in (false, true)
+        @testset "$file per_unit=$per_unit" begin
+            ctx = _gb_engine(_gb_case(file); per_unit)
+            b = BMOPFTools.bound_opf_global_optimum(ctx)
+            @test b.status == :bounded
+            @test b.rigor == :estimate
+            @test isempty(b.findings)
+            # Gurobi's bound g and its checked feasible point bracket the
+            # optimum within tol: OPT ∈ [g, g + tol]. A valid lower bound is
+            # ≤ OPT ≤ g + tol; this one is also expected tight (PSD reduced
+            # Hessian), so ≥ g − tol.
+            g = GB_GUROBI[file]
+            tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+            @test b.lower_bound <= g + tol
+            @test b.lower_bound >= g - tol
+            @test b.lower_bound <= b.candidate_objective
+            @test b.candidate_gap ≈ b.candidate_objective - b.lower_bound
+            @test b.min_reduced_eigenvalue >= -GB_ROUNDING_MARGIN_RTOL
+            @test b.provenance["per_unit"] == per_unit
+            @test b.diagnostics["radius"] < Inf
+        end
+    end
+end
+
+@testset "Global bound: serialization" begin
+    ctx = _gb_engine(_gb_case("radial3_vmax.json"); per_unit=true)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    d = BMOPFTools.global_bound_to_dict(b)
+    back = JSON3.read(JSON3.write(d), Dict{String,Any})
+    @test back["status"] == "bounded"
+    @test back["rigor"] == "estimate"
+    @test back["lower_bound"] == b.lower_bound
+    @test haskey(back, "runtime") && haskey(back, "provenance")
+    @test back["provenance"]["coefficient_hash"] == b.provenance["coefficient_hash"]
+    @test back["diagnostics"]["bound_source"] == b.diagnostics["bound_source"]
+    @test back["terms"]["lagrangian_bound"] == b.terms["lagrangian_bound"]
+
+    # An unavailable bound serializes as null.
+    net = _gb_case("radial3_vmax.json")
+    hook!(ctx) = @constraint(opf_model(ctx), sin(first(all_variables(opf_model(ctx)))) <= 2)
+    ctx = _gb_engine(net; per_unit=true, model_hook! = hook!)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    @test b.status == :inapplicable
+    @test only(b.findings).code == "I.GLOBAL.NOT_APPLICABLE"
+    back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
+    @test back["lower_bound"] === nothing
+    @test back["candidate_gap"] === nothing
+end
+
+@testset "Global bound: generator without a reactive limit is indeterminate" begin
+    # Two generators at b3 without reactive limits can circulate any reactive
+    # current between them (the cost depends on active power only), so their
+    # currents are genuinely unbounded: no valid box exists and the bound
+    # must refuse rather than guess a radius. (With one such generator, KCL
+    # and the boxed line and load currents still bound it.)
+    net = _gb_case("radial3_vmax.json")
+    delete!(net["generator"]["g3"], "q_min")
+    delete!(net["generator"]["g3"], "q_max")
+    net["generator"]["g3b"] = deepcopy(net["generator"]["g3"])
+    ctx = _gb_engine(net; per_unit=true)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    @test b.status == :indeterminate
+    # (The degenerate circulation may also leave Ipopt short of convergence,
+    # which adds I.GLOBAL.CANDIDATE_NOT_CONVERGED.)
+    f = only(x for x in b.findings if x.code == "W.GLOBAL.UNBOXED_COORDINATE")
+    @test any(startswith("crg_g3") ∘ string, f.detail["variables"]) ||
+          any(startswith("cig_g3") ∘ string, f.detail["variables"])
+end
+
+@testset "Global bound: impossible row bounds prove infeasibility" begin
+    # A row `q ≤ −Inf` admits no point: −Inf on an upper side is not an absent
+    # side. The model is proved infeasible before any solve is needed.
+    function hook!(c)
+        mm = opf_model(c)
+        @variable(mm, q, base_name = "q_impossible")
+        add_constraint(mm, ScalarConstraint(1.0 * q, MOI.LessThan(-Inf)))
+    end
+    ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer,
+                          model_hook! = hook!)
+    enforce_kcl!(ctx)
+    b = BMOPFTools.bound_opf_global_optimum(ctx)
+    @test b.status == :infeasible
+    @test b.lower_bound === nothing
+    f = only(x for x in b.findings if x.code == "E.GLOBAL.PROVEN_INFEASIBLE")
+    @test f.detail["kind"] == "impossible_bounds"
+    @test length(f.detail["rows"]) == 1
+end
+
+@testset "Global bound: finalized context required" begin
+    ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
+    @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx)
+end
+
+@testset "Global bound: findings on the public API" begin
+    net = _gb_case("radial3_vmax.json")
+    codes(b) = Set(f.code for f in b.findings)
+
+    # Zero multipliers: valid, flagged, and no better than the solver's.
+    ctx = _gb_engine(net; per_unit=true)
+    bs = BMOPFTools.bound_opf_global_optimum(ctx)
+    bz = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=:zero)
+    @test bz.status == :bounded
+    @test "W.GLOBAL.DUALS_UNAVAILABLE" in codes(bz)
+    @test bz.lower_bound <= bs.lower_bound
+
+    # A basic block larger than max_basic_size is refused, not approximated.
+    # The objective's box bound is still returned, with the warning.
+    b = BMOPFTools.bound_opf_global_optimum(ctx; max_basic_size=1)
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
+    @test "W.GLOBAL.BASIS_UNVERIFIED" in codes(b)
+    @test b.lower_bound <= bs.lower_bound
+
+    # The sparse path (forced by dense_limit=1) is valid and, with its
+    # norm-wise error bound, no tighter than the dense componentwise one;
+    # both meet the Gurobi bound within tolerance here.
+    sp = BMOPFTools.bound_opf_global_optimum(ctx; dense_limit=1)
+    @test sp.status == :bounded
+    @test sp.diagnostics["elimination"] == "sparse"
+    @test bs.diagnostics["elimination"] == "dense"
+    g = GB_GUROBI["radial3_vmax.json"]
+    tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+    @test g - tol <= sp.lower_bound <= g + tol
+
+    # An overflowing multiplier on a quadratic row is reported, not turned into
+    # a :bounded result with a non-finite value.
+    snapo = _GBL._qcqp_snapshot(ctx)
+    yo = [r.kind == :quadratic && r.lo == r.hi ? 1e308 : 0.0 for r in snapo.rows]
+    # The Lagrangian refuses; the finite box bound is returned and is valid.
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=yo)
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "objective_box"
+    @test "W.GLOBAL.BOUND_NOT_FINITE" in codes(b)
+    @test b.lower_bound <= g + tol
+
+    # Finalized but never solved: no candidate.
+    ctx2 = build_opf_model(net; optimizer=Ipopt.Optimizer)
+    enforce_kcl!(ctx2)
+    # Finalized but never solved: no candidate, so no Lagrangian bound and
+    # no gap; the box bound alone is valid.
+    b = BMOPFTools.bound_opf_global_optimum(ctx2)
+    @test b.status == :bounded
+    @test "W.GLOBAL.NO_CANDIDATE" in codes(b)
+    @test b.candidate_objective === nothing && b.candidate_gap === nothing
+    @test b.lower_bound <= g + tol
+
+    # Adverse multipliers: the free multipliers of the quadratic equality rows
+    # (load power rows) flipped and tripled. Weak duality keeps the bound valid
+    # (below Gurobi's bound plus tolerance), but the Lagrangian now has
+    # negative curvature on the feasible directions: loose and flagged.
+    snap = _GBL._qcqp_snapshot(ctx)
+    ys = [r.kind == :quadratic && r.lo == r.hi ? -3 * r.dual : something(r.dual, 0.0)
+          for r in snap.rows]
+    b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=ys)
+    @test b.status == :bounded
+    @test "I.GLOBAL.NEGATIVE_CURVATURE" in codes(b)
+    @test b.min_reduced_eigenvalue < 0
+    @test !isempty(b.diagnostics["negative_curvature_direction"])
+    @test b.lower_bound <= g + tol
+    @test b.lower_bound <= b.candidate_objective
+end
+
+@testset "Global bound: non-finite multipliers, duals and terms" begin
+    m = Model()
+    @variable(m, x, start=1.0)
+    c = @constraint(m, x^2 == 1)
+    @objective(m, Min, x)
+    _gb_solve!(m)
+    snap = _GBL._qcqp_snapshot(m)
+    k = findfirst(r -> r.ref == c, snap.rows)
+
+    # Supplied multipliers must be finite.
+    ys = zeros(length(snap.rows)); ys[k] = Inf
+    @test_throws ArgumentError _GBL._qcqp_lower_bound(snap; multipliers=ys)
+
+    # A finite but overflowing multiplier (2·1e308 = Inf in the Hessian) must
+    # not produce a :bounded result with a non-finite value.
+    ys[k] = 1e308
+    r = _GBL._qcqp_lagrangian_lower_bound(snap; multipliers=ys)
+    @test r.status == :indeterminate
+    @test r.lower_bound === nothing
+    @test r.diagnostics["nonfinite_bound"]
+
+    # A non-finite solver dual is replaced by zero, counted apart from
+    # wrong-signed ones, and the bound stays valid (optimum −1).
+    rows = copy(snap.rows)
+    rr = rows[k]
+    rows[k] = _GBL._QcqpRow(rr.id, rr.kind, rr.ref, rr.component, rr.lo, rr.hi,
+                            rr.poly, rr.value, NaN)
+    snap2 = _GBL._QcqpSnapshot(snap.variables, snap.names, snap.families, snap.index,
+        snap.objective, rows, snap.refusals, snap.primal, snap.has_duals, snap.provenance)
+    r = _GBL._qcqp_lower_bound(snap2)
+    @test r.status == :bounded
+    @test r.diagnostics["nonfinite_duals"] == 1
+    @test r.diagnostics["projected_multipliers"] == 0
+    @test r.lower_bound <= -1.0
+end
+
+@testset "Global bound: underflow cannot inflate the bound (review P1)" begin
+    # Issue #590 review: min 0 over 0 ≤ x ≤ 2⁴⁰⁰ with 2⁻¹⁰⁰⁰x ≥ 2⁻⁶⁰⁰ and
+    # multiplier 2⁻¹⁰⁰: the linear coefficient −2⁻¹¹⁰⁰ underflows to zero while
+    # the constant 2⁻⁷⁰⁰ survives. The exact optimum is 0, so the estimate must
+    # not exceed it.
+    m = Model()
+    @variable(m, 0 <= x <= 2.0^400)
+    c = @constraint(m, 2.0^-1000 * x >= 2.0^-600)
+    @objective(m, Min, 0.0)
+    s0 = _GBL._qcqp_snapshot(m)
+    snap = _GBL._QcqpSnapshot(s0.variables, s0.names, s0.families, s0.index, s0.objective,
+        s0.rows, s0.refusals, [2.0^400], false, s0.provenance)
+    ys = [r.ref == c ? 2.0^-100 : 0.0 for r in snap.rows]
+    r = _GBL._qcqp_lower_bound(snap; multipliers=ys)
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.0
+end
+
+@testset "Global bound: workspace guard counts the reduced dimension" begin
+    # r = 0 (no equalities) and k free coordinates: M and Merr alone need
+    # 2·8·k² bytes; a tiny workspace cap must refuse before allocating them.
+    m = Model()
+    @variable(m, -1 <= x[1:300] <= 1)
+    @objective(m, Min, sum(x))
+    snap = _GBL._qcqp_snapshot(m)
+    snap = _GBL._QcqpSnapshot(snap.variables, snap.names, snap.families, snap.index,
+        snap.objective, snap.rows, snap.refusals, zeros(300), false, snap.provenance)
+    r = _GBL._qcqp_lagrangian_lower_bound(snap; max_workspace_bytes=1e5)
+    @test r.status == :indeterminate
+    @test r.diagnostics["workspace_bytes"] >= 2 * 8 * 300^2
+    @test _GBL._qcqp_lower_bound(snap).status == :bounded
+end

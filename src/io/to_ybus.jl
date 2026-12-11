@@ -23,7 +23,7 @@
 #   center_tap    — 3-winding star-equivalent T-model (§4)
 
 """
-    transformer_yprim(xfmr, subtype; config=_DEFAULT_CONFIG, shunt_only=false) -> (nodes, Y)
+    transformer_yprim(xfmr, subtype; cutoffs=YbusCutoffs(), shunt_only=false) -> (nodes, Y)
 
 Return the nodal admittance block for a single transformer data dict.
 
@@ -43,17 +43,19 @@ The regulator subtypes `"single_phase_autotransformer"` and
 (`BMOPFTools._autotransformer_ratio`) in place of the nameplate turns ratio.
 
 Raises `ArgumentError` for unknown subtypes, invalid ratios, or leakage at/below
-`xfmr_z_min_ohm` on the effective coil reference basis. Use `ybus_augmented`
+`cutoffs.xfmr_z_ohm` (see [`YbusCutoffs`](@ref)) on the effective coil reference basis. Use `ybus_augmented`
 for supported small/zero-leakage couplings. `shunt_only=true` explicitly returns
 only finite shunts for inspection (ordinary two-winding, center-tap and regulator subtypes);
 that block alone is not a complete network element.
 """
 function transformer_yprim(xfmr::Dict{String,Any}, subtype::AbstractString;
-                           config=_DEFAULT_CONFIG, shunt_only::Bool=false)
+                           cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing,
+                           shunt_only::Bool=false)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :transformer_yprim)
     subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye") &&
         _ybus_xfmr_turns_ratio(xfmr)
     shunt_only && return _transformer_shunt_yprim(xfmr, subtype)
-    _require_finite_xfmr_primitive(xfmr, subtype, config)
+    _require_finite_xfmr_primitive(xfmr, subtype, cutoffs)
     subtype == "single_phase" && return _yprim_single_phase(xfmr)
     subtype == "center_tap"   && return _yprim_center_tap(xfmr)
     subtype == "wye_delta"    && return _yprim_yd(xfmr; wye_is_from=true)
@@ -684,6 +686,15 @@ end
 
 # ── single_phase_autotransformer ──────────────────────────────────────────────
 
+# From-referred series impedance of one regulating winding. The series fields
+# are ohms at the nominal ratio. OpenDSS holds each winding's per-unit leakage
+# constant on its tapped voltage base, and the regulator's two-winding
+# equivalent is tapped on the regulated winding (tap a for Type B, 1/a for
+# Type A), so that winding's ohms are z_to/n_eff² and refer to the from side as
+# z_to: the result does not depend on the tap (#559). A convention for OpenDSS
+# parity; a physical regulator's impedance varies slightly with the tap.
+_regulator_series_impedance(r1, x1, r2, x2) = complex(r1 + r2, x1 + x2)
+
 # Step voltage regulator / autotransformer. Structurally a YY core with the
 # fixed-tap effective ratio n_eff (= 1/tap_ratio for Type B, tap_ratio for
 # Type A) and a SHARED neutral: the from and to windings reference their own
@@ -711,7 +722,11 @@ function _yprim_autotransformer(xfmr::Dict{String,Any}; series::Bool=true)
     x1 = Float64(get(xfmr, "x_series_from", 0.0))
     r2 = Float64(get(xfmr, "r_series_to",   0.0))
     x2 = Float64(get(xfmr, "x_series_to",   0.0))
-    Z  = (r1 + n_eff^2 * r2) + im*(x1 + n_eff^2 * x2)
+    # Tap-independent from-referred impedance (OpenDSS's tapped-base
+    # convention, see `_regulator_series_impedance`). It matches OpenDSS's
+    # two-winding equivalent at every tap (#559) and the OPF builder
+    # `_add_regulating_winding!`.
+    Z  = _regulator_series_impedance(r1, x1, r2, x2)
     G0 = Float64(get(xfmr, "g_no_load", 0.0))
     B0 = Float64(get(xfmr, "b_no_load", 0.0))
 
@@ -794,7 +809,7 @@ function _yprim_open_delta(xfmr::Dict{String,Any}; series::Bool=true)
 
     for (j, (p, q)) in enumerate(pairs)
         ne = n_eff[j]
-        Z  = (r1 + ne^2 * r2) + im*(x1 + ne^2 * x2)
+        Z  = _regulator_series_impedance(r1, x1, r2, x2)
         if series
             c = _xfmr_core_row(nodes, inc[j])
             Y .+= (c * transpose(c)) / Z
@@ -831,9 +846,36 @@ end
 # stamped per leg via the connection-aware coil incidence P: a WYE coil maps to
 # its phase-neutral pair, a DELTA coil to its phase-phase pair (so delta windings
 # couple phase nodes). The optional no-load shunt is stamped across winding 2 (OpenDSS convention).
-function nwinding_yprim(xfmr::Dict{String,Any}; config=_DEFAULT_CONFIG, shunt_only::Bool=false)
+"""
+    nwinding_yprim(xfmr; cutoffs=YbusCutoffs(), shunt_only=false) -> (nodes, Y)
+
+Build the primitive admittance matrix of one `n_winding` transformer.
+
+`nodes` lists the `(bus, terminal)` pairs in the row and column order of `Y`,
+and `Y` is the complex nodal admittance in siemens. Windings may be `WYE` or
+`DELTA` in any combination. The leakage is exact for any number of windings:
+the pairwise short-circuit impedances form the OpenDSS-style `ZB` matrix
+referred to winding 1, which is inverted and referred back to each winding by
+its turns ratio. A no-load shunt, when present, is stamped across winding 2,
+following the OpenDSS convention.
+
+This is the `n_winding` counterpart of [`transformer_yprim`](@ref), which
+covers the two-winding subtypes.
+
+With `shunt_only=true` only the no-load shunt is stamped and the series
+leakage is left to the caller.
+
+Throws an `ArgumentError` when the transformer lies outside the supported
+domain (for example fewer than two windings or a non-finite field). It also
+throws when the leakage is at or below `cutoffs.xfmr_z_ohm` (see
+[`YbusCutoffs`](@ref)) and `shunt_only` is `false`; use [`ybus_augmented`](@ref), which carries such a
+transformer as an ideal coupling.
+"""
+function nwinding_yprim(xfmr::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
+                        config=nothing, shunt_only::Bool=false)
+    cutoffs = _ybus_cutoffs(cutoffs, config, :nwinding_yprim)
     _validate_nw_ybus_domain(xfmr)
-    shunt_only || _require_finite_xfmr_primitive(xfmr, "n_winding", config)
+    shunt_only || _require_finite_xfmr_primitive(xfmr, "n_winding", cutoffs)
     _nwinding_yprim(xfmr;series=!shunt_only)
 end
 

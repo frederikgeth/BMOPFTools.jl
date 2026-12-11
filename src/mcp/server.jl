@@ -18,7 +18,7 @@ source-to-target mappings.
 """
 module MCPServer
 
-using ..BMOPFTools: BMOPFTools, read_result, execute_case_parse,
+using ..BMOPFTools: BMOPFTools, read_solution_or_result, execute_case_parse,
     execute_analysis, execute_solution_verification, execute_finding_explanation,
     execute_contract, execution_error_response
 using JSON3
@@ -30,6 +30,9 @@ const MCP_SERVER_NAME = "bmopftools"
 const MCP_MANIFEST_URI = "bmopf://execution/manifest"
 const MCP_RESPONSE_SCHEMA_URI = "bmopf://execution/response-schema"
 const MCP_EXAMPLES_URI = "bmopf://examples"
+const MCP_SOLUTION_SCHEMA_URI = "bmopf://schemas/opf-solution"
+const MCP_CONFIG_SCHEMA_URI = "bmopf://schemas/config"
+const MCP_DEFAULT_CONFIG_URI = "bmopf://config/default"
 
 # Bundled cases a first-time user can run, with ready tool arguments. Paths are
 # relative to the package directory; entries whose files are missing (for
@@ -44,10 +47,20 @@ const MCP_EXAMPLES = [
     (id="parse_incomplete_document", tool="bmopf_parse",
      description="Inventory a deliberately incomplete document: parsing completes although the document is not schema-valid.",
      paths=Dict("path" => "recipes/parse_case/input.json"), extra=Dict{String,Any}()),
+    (id="analyze_terminal_usage", tool="bmopf_analyze",
+     description="Return the analysis with the full per-reference terminal-usage ledger and only the domain_rules section.",
+     paths=Dict("path" => "recipes/analyze_case/input.json"),
+     extra=Dict{String,Any}("terminal_usage_ledger" => true, "result_sections" => ["domain_rules"],
+                            "max_list_items" => 0)),
     (id="verify_claimed_solution", tool="bmopf_verify_solution",
-     description="Profile a result labeled LOCALLY_SOLVED that violates its case's voltage bounds.",
+     description="Profile a result labeled LOCALLY_SOLVED that violates its case's voltage bounds; read result.results.verdict first.",
      paths=Dict("case_path" => "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
                 "result_path" => "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json"),
+     extra=Dict{String,Any}()),
+    (id="verify_solution_exchange_file", tool="bmopf_verify_solution",
+     description="The same claimed solution as an OPF solution exchange file (format BMOPFTools.opf_solution/1, schema resource bmopf://schemas/opf-solution), bound to its case by fingerprint.",
+     paths=Dict("case_path" => "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
+                "result_path" => "recipes/verify_solution/claimed-solved.sol.json"),
      extra=Dict{String,Any}()),
     (id="check_parallel_member_limits", tool="bmopf_check_parallel_member_limits",
      description="Merging two parallel lines into one aggregate loses their individual limits; the contract fails (PSK-000001).",
@@ -128,7 +141,19 @@ function _mcp_tool(name, title, description, properties, required)
     )
 end
 
+# Every tool returns the versioned execution envelope as structuredContent;
+# advertise its schema so a client can discover and validate the contract.
 function mcp_tool_definitions()
+    output_schema = JSON3.read(read(joinpath(_mcp_root(), "schemas", "execution-response.schema.json"), String),
+                               Dict{String,Any})
+    tools = _mcp_tool_definitions()
+    for tool in tools
+        tool["outputSchema"] = output_schema
+    end
+    tools
+end
+
+function _mcp_tool_definitions()
     path_property(what; dss::Bool=true) = Dict{String,Any}(
         "type" => "string",
         "minLength" => 1,
@@ -148,6 +173,34 @@ function mcp_tool_definitions()
             "description" => "Absolute comparison tolerance."),
         "rtol" => Dict{String,Any}("type" => "number", "minimum" => 0, "default" => 1e-8,
             "description" => "Relative comparison tolerance."),
+    )
+    sections_properties(what, example, extra_note) = Dict{String,Any}(
+        "detail" => Dict{String,Any}(
+            "type" => "string", "enum" => ["summary", "full"], "default" => "summary",
+            "description" => "summary: severity counts, every Finding, and only the " *
+                "result sections named in result_sections$extra_note. full: every result section " *
+                "(can be hundreds of kilobytes for real feeders).",
+        ),
+        "result_sections" => Dict{String,Any}(
+            "type" => "array", "uniqueItems" => true,
+            "items" => Dict{String,Any}("type" => "string", "minLength" => 1),
+            "description" => "With detail=summary, $what result sections to include, " *
+                "for example $example. " *
+                "An unknown name returns an error listing every available section.",
+        ),
+        "max_list_items" => Dict{String,Any}(
+            "type" => "integer", "minimum" => 0, "default" => 100,
+            "description" => "Keep at most this many entries of any array or object in the " *
+                "returned sections; result.truncations lists what was shortened (JSON Pointer, " *
+                "full length, kept). The Finding list is never shortened. 0 returns everything.",
+        ),
+        "config_path" => Dict{String,Any}(
+            "type" => "string", "minLength" => 1,
+            "description" => "Optional TOML file overriding keys of the packaged configuration " *
+                "(resource bmopf://config/default; schema bmopf://schemas/config). Unknown keys or " *
+                "wrong value kinds are an error. Resolved and allowlisted like the case path, and " *
+                "hashed into the response inputs as role config.",
+        ),
     )
     contract_note = " The contract status is passed, failed, inapplicable, or indeterminate; " *
         "report it with the checked and unassessed dimensions and never convert " *
@@ -171,42 +224,48 @@ function mcp_tool_definitions()
             "severity, component, message, detail). Status `completed` means the " *
             "analysis ran; ERROR and WARNING Findings still describe problems in the case. " *
             "By default (detail=summary) the bulky per-section analysis data is omitted; " *
-            "request specific sections with result_sections, or detail=full for all of them. " *
+            "request specific sections with result_sections, or detail=full for all of them; " *
+            "max_list_items caps every list in what is returned. " *
             "Never runs a power-flow or OPF solver and cannot solve a case.",
-            Dict{String,Any}(
+            merge(Dict{String,Any}(
                 "path" => path_property("case"),
                 "time_index" => time_index,
                 "spatial_enabled" => Dict{String,Any}("type" => "boolean", "default" => true,
                     "description" => "Set false to skip all geospatial analysis; other diagnostics still run."),
-                "detail" => Dict{String,Any}(
-                    "type" => "string", "enum" => ["summary", "full"], "default" => "summary",
-                    "description" => "summary: severity counts, all Findings, and only the " *
-                        "result sections named in result_sections. full: every result section " *
-                        "(can be hundreds of kilobytes for real feeders).",
-                ),
-                "result_sections" => Dict{String,Any}(
-                    "type" => "array", "uniqueItems" => true,
-                    "items" => Dict{String,Any}("type" => "string", "minLength" => 1),
-                    "description" => "With detail=summary, analysis result sections to include, " *
-                        "for example connectivity, voltage_levels, domain_rules, or assessment. " *
-                        "An unknown name returns an error listing every available section.",
-                ),
-            ),
+                "terminal_usage_ledger" => Dict{String,Any}("type" => "boolean", "default" => false,
+                    "description" => "Set true to include the full per-reference terminal-usage ledger " *
+                        "(one row per authored terminal reference; can be very large; also needs " *
+                        "max_list_items=0 to be returned whole). By default the result carries counts " *
+                        "and up to 20 example rows."),
+            ), sections_properties("analysis",
+                "connectivity, voltage_levels, domain_rules, assessment, or config", "")),
             ("path",),
         ),
         _mcp_tool(
             "bmopf_verify_solution",
             "Verify a solver result against its case",
-            "Independently profile an existing OPF or power-flow result JSON against its " *
+            "Independently profile an existing OPF or power-flow result against its " *
             "BMOPF case (bounds, residuals, references) without running a solver. Report " *
             "the solver termination status separately from the recomputed E.SOL/W.SOL/I.SOL " *
             "Findings: an `optimal` label is not proof of validity. This server cannot " *
-            "produce a result file; it must come from a prior solve.",
-            Dict{String,Any}(
+            "produce a result file; it must come from a prior solve. Read result.results.verdict " *
+            "first: it states the assessed feasibility, the optimality evidence (none, local " *
+            "screens, gap estimate, or verified bound; never a certificate), the case binding, " *
+            "coverage, and the tolerances in force. The verdict is always returned whole.",
+            merge(Dict{String,Any}(
                 "case_path" => path_property("case"),
-                "result_path" => path_property("solver result"; dss=false),
+                "result_path" => Dict{String,Any}(
+                    "type" => "string", "minLength" => 1,
+                    "description" => "Path to the result: an OPF solution exchange file (format " *
+                        "BMOPFTools.opf_solution/1, schema resource bmopf://schemas/opf-solution; a " *
+                        "file with only its primal block is accepted; a global bound stored in its " *
+                        "evidence block enters the optimality evidence) or a result written by write_result. " *
+                        "Resolved and allowlisted like the case path.",
+                ),
                 "time_index" => time_index,
-            ),
+            ), sections_properties("solution",
+                "solution, voltage_zones, optimization, or transformer_loading",
+                " (the verdict is always included)")),
             ("case_path", "result_path"),
         ),
         _mcp_tool(
@@ -271,12 +330,13 @@ const MCP_TOOL_OPERATIONS = Dict{String,String}(
     "bmopf_check_neutral_ground_reference" => "check_contract",
 )
 
-function _mcp_resource(uri::String, name::String, description::String)
+function _mcp_resource(uri::String, name::String, description::String;
+                       mime_type::String="application/json")
     Dict{String,Any}(
         "uri" => uri,
         "name" => name,
         "description" => description,
-        "mimeType" => "application/json",
+        "mimeType" => mime_type,
     )
 end
 
@@ -296,6 +356,25 @@ function mcp_resources()
             MCP_EXAMPLES_URI,
             "BMOPFTools example cases",
             "Bundled BMOPF and OpenDSS cases with ready-to-use tool arguments, for trying each tool.",
+        ),
+        _mcp_resource(
+            MCP_SOLUTION_SCHEMA_URI,
+            "OPF solution exchange schema",
+            "JSON Schema of the OPF solution exchange file (format BMOPFTools.opf_solution/1) " *
+            "that bmopf_verify_solution accepts as result_path.",
+        ),
+        _mcp_resource(
+            MCP_CONFIG_SCHEMA_URI,
+            "BMOPFTools configuration schema",
+            "JSON Schema of the configuration: every key, its default, kind, unit, and the " *
+            "Findings it decides. A config_path file may override any of these keys.",
+        ),
+        _mcp_resource(
+            MCP_DEFAULT_CONFIG_URI,
+            "BMOPFTools default configuration",
+            "The packaged config/default.toml that analysis and solution verification use " *
+            "unless config_path overrides keys of it.";
+            mime_type="application/toml",
         ),
     ]
 end
@@ -445,6 +524,29 @@ function _mcp_result_sections(arguments::AbstractDict)
     sections
 end
 
+function _mcp_max_list_items(arguments::AbstractDict)
+    value = get(arguments, "max_list_items", BMOPFTools._DEFAULT_MAX_LIST_ITEMS)
+    value isa Integer && !(value isa Bool) && value >= 0 ||
+        throw(ArgumentError("max_list_items must be an integer of at least 0"))
+    Int(value)
+end
+
+function _mcp_bool(arguments::AbstractDict, key::String, default::Bool)
+    value = get(arguments, key, default)
+    value isa Bool || throw(ArgumentError("$key must be a boolean"))
+    value
+end
+
+# Optional configuration override: allowlisted like a case and hashed as an
+# input with role `config`.
+function _mcp_config(arguments::AbstractDict)
+    haskey(arguments, "config_path") || return nothing, Dict{String,Any}[]
+    path = _mcp_existing_file(_mcp_string(arguments, "config_path"), "config path")
+    path, [_mcp_input("config", path)]
+end
+
+const _MCP_SECTION_KEYS = ("detail", "result_sections", "max_list_items", "config_path")
+
 function mcp_execute_tool(name::String, arguments::AbstractDict)
     if name == "bmopf_parse"
         _mcp_require_keys(arguments, ("path",))
@@ -453,29 +555,40 @@ function mcp_execute_tool(name::String, arguments::AbstractDict)
         return execute_case_parse(net; inputs=inputs)
     elseif name == "bmopf_analyze"
         _mcp_require_keys(arguments, ("path",),
-            ("time_index", "spatial_enabled", "detail", "result_sections"))
-        spatial_enabled = get(arguments, "spatial_enabled", true)
-        spatial_enabled isa Bool || throw(ArgumentError("spatial_enabled must be a boolean"))
+            ("time_index", "spatial_enabled", "terminal_usage_ledger", _MCP_SECTION_KEYS...))
+        spatial_enabled = _mcp_bool(arguments, "spatial_enabled", true)
+        terminal_usage_ledger = _mcp_bool(arguments, "terminal_usage_ledger", false)
         result_sections = _mcp_result_sections(arguments)
+        max_list_items = _mcp_max_list_items(arguments)
         path = _mcp_existing_file(_mcp_string(arguments, "path"), "case path")
+        config_path, config_inputs = _mcp_config(arguments)
         net, inputs = _mcp_case(path, "case")
         return execute_analysis(
             net;
             t_index=_mcp_time_index(arguments),
             spatial_enabled=spatial_enabled,
+            terminal_usage_ledger=terminal_usage_ledger,
             result_sections=result_sections,
-            inputs=inputs,
+            max_list_items=max_list_items,
+            config_path=config_path,
+            inputs=[inputs; config_inputs],
         )
     elseif name == "bmopf_verify_solution"
-        _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index",))
+        _mcp_require_keys(arguments, ("case_path", "result_path"), ("time_index", _MCP_SECTION_KEYS...))
+        result_sections = _mcp_result_sections(arguments)
+        max_list_items = _mcp_max_list_items(arguments)
         case_path = _mcp_existing_file(_mcp_string(arguments, "case_path"), "case path")
         result_path = _mcp_existing_file(_mcp_string(arguments, "result_path"), "result path")
+        config_path, config_inputs = _mcp_config(arguments)
         net, inputs = _mcp_case(case_path, "case")
         return execute_solution_verification(
             net,
-            read_result(result_path);
+            read_solution_or_result(result_path);
             t_index=_mcp_time_index(arguments),
-            inputs=[inputs; _mcp_input("result", result_path)],
+            result_sections=result_sections,
+            max_list_items=max_list_items,
+            config_path=config_path,
+            inputs=[inputs; _mcp_input("result", result_path); config_inputs],
         )
     elseif name == "bmopf_explain_finding"
         _mcp_require_keys(arguments, ("code",))
@@ -539,15 +652,22 @@ function _mcp_tool_result(payload::AbstractDict; is_error::Bool=false)
     result
 end
 
+# Packaged files behind the static resources, relative to the package directory.
+const MCP_RESOURCE_FILES = Dict{String,String}(
+    MCP_MANIFEST_URI => "generated/executable-knowledge-manifest.json",
+    MCP_RESPONSE_SCHEMA_URI => "schemas/execution-response.schema.json",
+    MCP_SOLUTION_SCHEMA_URI => "schemas/opf-solution.schema.json",
+    MCP_CONFIG_SCHEMA_URI => "schemas/config.schema.json",
+    MCP_DEFAULT_CONFIG_URI => "config/default.toml",
+)
+
 function _mcp_read_resource(uri)
-    if uri == MCP_MANIFEST_URI
-        return mcp_resources()[1], read(joinpath(_mcp_root(), "generated", "executable-knowledge-manifest.json"), String)
-    elseif uri == MCP_RESPONSE_SCHEMA_URI
-        return mcp_resources()[2], read(joinpath(_mcp_root(), "schemas", "execution-response.schema.json"), String)
-    elseif uri == MCP_EXAMPLES_URI
-        return mcp_resources()[3], JSON3.write(_mcp_examples())
-    end
-    nothing
+    uri isa AbstractString || return nothing
+    index = findfirst(r -> r["uri"] == uri, mcp_resources())
+    index === nothing && return nothing
+    definition = mcp_resources()[index]
+    uri == MCP_EXAMPLES_URI && return definition, JSON3.write(_mcp_examples())
+    definition, read(joinpath(_mcp_root(), MCP_RESOURCE_FILES[uri]), String)
 end
 
 # Keep only the first line: parser errors otherwise echo the start of the
@@ -579,6 +699,11 @@ function _mcp_handle_request(request::AbstractDict)
                 "These tools never run a power-flow or OPF solver: they validate cases, check supplied " *
                 "results and evaluate preservation contracts. Say so if asked to solve. " *
                 "The bmopf://examples resource lists bundled cases with ready tool arguments. " *
+                "bmopf_verify_solution accepts OPF solution exchange files (resource " *
+                "bmopf://schemas/opf-solution); report its result.results.verdict first. " *
+                "Analysis and verification responses are compact by default: request result_sections " *
+                "or detail=full for section data, and read result.truncations before concluding " *
+                "that a list is complete. config_path overrides keys of bmopf://config/default. " *
                 "Pass absolute paths inside the allowed roots; relative paths resolve against the first root. " *
                 "Parse completion is not validation; " *
                 "Finding severity, solver termination, execution status, and scientific-contract status are distinct. " *

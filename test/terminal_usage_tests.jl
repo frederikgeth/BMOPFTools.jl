@@ -4,7 +4,7 @@ _tu_net() = JSON3.read(read(joinpath(@__DIR__,"data","terminal_usage","usage.jso
 function _tu_check(net; public=false)
     fs = Finding[]
     result = public ? domain_rules_check(net,fs)["terminal_conventions"] :
-        BMOPFTools._check_terminal_conventions(net,fs,Ref(0))
+        BMOPFTools._check_terminal_conventions(net,fs,Ref(0); ledger=true)
     result, fs
 end
 _tu_code(fs,code) = [f for f in fs if f.code==code]
@@ -297,5 +297,84 @@ _tu_winding(net) = net["transformer"]["n_winding"]["t"]["windings"][1]
         parsed = parse_bmopf(String(take!(buf)); from_string=true)
         @test parsed["terminal_conventions"]["neutral"] == ["n"]
         @test isempty(_tu_code(last(_tu_check(parsed)),"W.CONV.TERMINAL_ROLES_INFERRED"))
+    end
+
+    @testset "bounded usage result: counts, witnesses and opt-in ledger" begin
+        net = _tu_net()
+        _tu_winding(net)["terminal_map"][1] = "ghost"   # one unknown_terminal reference
+        full, _ = _tu_check(net)
+        public, _ = _tu_check(net; public=true)
+        # The default result carries no per-reference ledger.
+        @test !haskey(public, "usage")
+        @test public["usage_ledger_included"] == false
+        summary = public["usage_summary"]
+        @test summary["n_references"] == length(full["usage"])
+        tally(key) = Dict(v => count(u -> u[key] == v, full["usage"]) for v in unique(u[key] for u in full["usage"]))
+        @test summary["by_reference_status"] == tally("reference_status")
+        @test summary["by_component_type"] == tally("component_type")
+        @test public["usage_witness_limit"] == 20
+        @test length(public["usage_witnesses"]) == min(20, length(full["usage"]))
+        # Problem references come first among the witnesses.
+        one, _ = BMOPFTools._check_terminal_conventions(net, Finding[], Ref(0); witness_limit=1), nothing
+        @test only(one["usage_witnesses"])["label"] == "ghost"
+        @test only(one["usage_witnesses"])["reference_status"] == "unknown_terminal"
+        @test one["usage_witnesses_truncated"]
+        # Boundary: no witnesses at all still reports the counts.
+        none = BMOPFTools._check_terminal_conventions(net, Finding[], Ref(0); witness_limit=0)
+        @test isempty(none["usage_witnesses"]) && none["usage_witnesses_truncated"]
+        @test none["usage_summary"] == summary
+        # Negative: malformed configuration is rejected, not guessed.
+        bad(k, v) = merge(BMOPFTools._domain_thresholds(), Dict{String,Any}(k => v))
+        @test_throws ArgumentError domain_rules_check(net, Finding[]; thresholds=bad("terminal_usage_witness_limit", -1))
+        @test_throws ArgumentError domain_rules_check(net, Finding[]; thresholds=bad("terminal_usage_witness_limit", true))
+        @test_throws ArgumentError domain_rules_check(net, Finding[]; thresholds=bad("terminal_usage_ledger", "yes"))
+        # A threshold dict that predates the keys falls back to the defaults.
+        legacy = filter(kv -> !startswith(first(kv), "terminal_usage"), BMOPFTools._domain_thresholds())
+        @test !haskey(domain_rules_check(net, Finding[]; thresholds=legacy)["terminal_conventions"], "usage")
+        # Opt in through the analysis configuration.
+        cfg = deepcopy(BMOPFTools._DEFAULT_CONFIG); cfg["domain_rules"]["terminal_usage_ledger"] = true
+        opted = analyze(net; config=cfg).results[:domain_rules]["terminal_conventions"]
+        # (analyze materializes neutral_terminal, so its ledger has those rows too.)
+        @test opted["usage_ledger_included"]
+        @test length(opted["usage"]) == opted["usage_summary"]["n_references"]
+        @test opted["usage_witnesses"] == opted["usage"][sortperm(opted["usage"];
+            by=u -> (findfirst(==(u["reference_status"]), BMOPFTools._USAGE_WITNESS_PRIORITY), u["path"]))][1:min(end, 20)]
+        # The rendered report is compact by default and indented on request.
+        report = analyze(net)
+        compact = sprint(io -> BMOPFTools.render_json(report, io))
+        pretty = sprint(io -> BMOPFTools.render_json(report, io; pretty=true))
+        @test !occursin('\n', strip(compact))
+        @test occursin("\n  \"", pretty)
+        @test JSON3.read(compact, Dict{String,Any})["results"] == JSON3.read(pretty, Dict{String,Any})["results"]
+    end
+
+    @testset "unclassified-terminal evidence is capped unless the ledger is requested" begin
+        # Leave the widely used phase label "a" out of the declaration: every bus
+        # terminal named "a" and every map that references it becomes evidence.
+        net = _tu_net()
+        filter!(!=("a"), net["terminal_conventions"]["phase"])
+        full, ffull = _tu_check(net)                       # ledger=true
+        f = only(_tu_code(ffull, "W.CONV.TERMINAL_UNCLASSIFIED"))
+        n_usage = length(f.detail["usage"]); n_buses = length(f.detail["buses"])
+        @test n_usage >= 3 && n_buses >= 2
+        @test f.detail["n_usage"] == n_usage && !f.detail["usage_truncated"]
+        @test f.detail["witness_limit"] === nothing
+        for limit in (0, 1)
+            fs = Finding[]
+            BMOPFTools._check_terminal_conventions(net, fs, Ref(0); witness_limit=limit)
+            g = only(_tu_code(fs, "W.CONV.TERMINAL_UNCLASSIFIED"))
+            @test g.detail["n_usage"] == n_usage && g.detail["n_buses"] == n_buses
+            @test g.detail["usage"] == f.detail["usage"][1:limit]     # path order kept
+            @test g.detail["buses"] == f.detail["buses"][1:limit]
+            @test g.detail["usage_truncated"] && g.detail["buses_truncated"]
+            @test g.detail["witness_limit"] == limit
+            @test g.detail["labels"] == f.detail["labels"]
+            @test (g.code, g.severity, g.component_id) == (f.code, f.severity, f.component_id)
+        end
+        # The public default caps at the configured limit without truncating here.
+        _, fs = _tu_check(net; public=true)
+        g = only(_tu_code(fs, "W.CONV.TERMINAL_UNCLASSIFIED"))
+        @test g.detail["usage"] == f.detail["usage"] && !g.detail["usage_truncated"]
+        @test g.detail["witness_limit"] == 20
     end
 end

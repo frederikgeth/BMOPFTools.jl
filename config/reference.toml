@@ -1,0 +1,755 @@
+# Reference metadata for config/default.toml.
+#
+# One entry per key of the packaged defaults, by dotted path. A `*` stands for
+# any band in `operational.feeder_length`. scripts/generate_config_reference.py
+# turns this file and the defaults into docs/src/config_reference.md and
+# schemas/config.schema.json, and fails (--check) when a default has no entry,
+# an entry names no default, or a Finding code is not in the registry.
+#
+# Fields:
+#   effect   — what the key does (Markdown; shown in the reference and as the
+#              schema description).
+#   unit     — physical unit, or "" for a count, flag, ratio or name.
+#   findings — Finding codes whose firing the key decides (registry codes only).
+#   used_by  — entry points that read the key.
+#
+# The rationale for each default value stays in the comments of
+# config/default.toml; this file states what the key controls.
+
+# Tables whose keys are user-chosen names; contents are passed through to the
+# consuming pass unchecked. Must equal BMOPFTools._CONFIG_OPEN_TABLES.
+open_tables = ["augment.smart_ibr.regions"]
+
+# Keys earlier releases read and this one ignores; load_config warns and drops
+# them. Must equal the keys of BMOPFTools._CONFIG_RETIRED_KEYS.
+retired = [
+  "provenance.grounding.earth_solid_ohm",
+  "provenance.grounding.earth_isolated_ohm",
+  "provenance.dss_defaults.emergamps",
+]
+
+[section.report]
+title = "Report consolidation"
+intro = "How `analyze` sizes the Finding list."
+
+[section.domain_rules]
+title = "Domain plausibility checks"
+intro = "Plausibility thresholds of `domain_rules_check`, run by `analyze`."
+
+[section.operational]
+title = "Feeder electrical length"
+intro = """
+One table per voltage band: `LV` below 1 kV, `MV` 1–35 kV, `HV` 35–100 kV,
+`EHV` from 100 kV, each band including its lower edge. The band is chosen from
+the per-conductor (phase-to-neutral) nominal voltage, not the line-to-line
+rating: a 400 V feeder (230 V per conductor) is `LV`, 11 kV and 33 kV feeders
+(6.35 kV and 19.1 kV) are `MV`, and a 66 kV line (38.1 kV) is `HV`. A zone with
+more than one qualified supply-boundary bus uses the optional
+`multi_boundary` subtable of its band, which takes the same keys and is absent
+by default."""
+
+[section.diversity]
+title = "Parameter diversity"
+intro = "Observational checks of `diversity_analysis`, run by `analyze`, for templated or copy-pasted data. Uniform data can be legitimate."
+
+[section.integrity]
+title = "Network integrity"
+intro = "Thresholds of `integrity_check`, run by `analyze`."
+
+[section.solution]
+title = "Solution profile"
+intro = "Acceptance tolerances and informational checks of `profile_solution` on a supplied result. The values in force are echoed in `report.results[:verdict][\"tolerances\"]`."
+
+[section.thermal]
+title = "Thermal-rating inference"
+intro = "Used by `augment_case` when it infers current ratings from linecodes."
+
+[section.provenance]
+title = "Provenance fingerprints"
+intro = """
+`dss_defaults` holds the values OpenDSS substitutes when a field is missing; a
+match means the value probably came from the tool, not from data.
+`switch_like` decides when a line is electrically a switch."""
+
+[section.augment]
+title = "Augmentation"
+intro = """
+Opt-in passes of `augment_case`, and the advisory thresholds of the DER and
+IBR placement functions. Voltage levels are phase-to-neutral volts.
+The smart-IBR presets are the AS/NZS 4777.2:2020 default response modes; only
+`Aus_A` has been reviewed for a study."""
+
+[section.spatial]
+title = "Spatial analysis"
+intro = "The spatial pass of `analyze`, which runs when buses carry coordinates."
+
+# ── [report] ────────────────────────────────────────────────────────────────
+["report.rollup_threshold"]
+effect = "A code raised on more components than this is reported as one roll-up Finding; `expand_findings` restores the per-component Findings. ERROR Findings are never rolled up. `0` disables roll-up."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+# ── [domain_rules] ──────────────────────────────────────────────────────────
+["domain_rules.pf_min"]
+effect = "Reports a load whose power factor is below this."
+unit = ""
+findings = ["W.DOM.LOAD_PF_LOW"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.cost_max_per_kwh"]
+effect = "Reports a generator cost above this."
+unit = "currency/kWh"
+findings = ["W.DOM.GEN_COST_HIGH"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.r_series_min"]
+effect = "Reports a linecode whose series-resistance diagonal is below this."
+unit = "Ω/m"
+findings = ["W.DOM.LC_ZERO_R"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.xfmr_ratio_max"]
+effect = "Reports a transformer whose step ratio, in either direction, exceeds this."
+unit = ""
+findings = ["W.DOM.XFMR_RATIO_OOB"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.xfmr_z_min_ohm"]
+effect = "At or below this series impedance a winding is reported as exactly ideal. Finding threshold only: the Ybus functions take their own cutoff."
+unit = "Ω"
+findings = ["I.DOM.XFMR_IDEAL"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.xfmr_z_min_pu"]
+effect = "Reports a non-zero leakage below this, per unit on the from-side rating base, as a likely placeholder for zero."
+unit = "pu"
+findings = ["W.DOM.XFMR_LOW_IMPEDANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.z_line_min_ohm"]
+effect = "Reports a line whose total series impedance ‖Z‖_F is below this as one that should be a switch. Finding threshold only: the Ybus functions take their own cutoff."
+unit = "Ω"
+findings = ["W.DOM.LINE_LOW_IMPEDANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.z_spread_info"]
+effect = "Reports adjacent lines whose impedance ratio exceeds this (information level)."
+unit = ""
+findings = ["I.DOM.LINE_IMPEDANCE_SPREAD"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.z_spread_warn"]
+effect = "Reports adjacent lines whose impedance ratio exceeds this (warning level)."
+unit = ""
+findings = ["W.DOM.LINE_IMPEDANCE_SPREAD"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.source_v_margin_frac"]
+effect = "Reports a voltage source whose fixed magnitude is within this fraction of the voltage band of a bound, on its bus or a same-base neighbor."
+unit = ""
+findings = ["W.DOM.SOURCE_V_NEAR_BOUND"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.terminal_usage_witness_limit"]
+effect = "Example rows kept in `terminal_conventions.usage_witnesses` of the results."
+unit = ""
+findings = []
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.terminal_usage_ledger"]
+effect = "`true` includes the full per-reference `terminal_conventions.usage` ledger in the results: one row per authored terminal reference, which can be hundreds of MB on a large feeder."
+unit = ""
+findings = []
+used_by = ["analyze", "domain_rules_check"]
+
+# ── [domain_rules.wire_geometry] ────────────────────────────────────────────
+["domain_rules.wire_geometry.gmr_ratio_min"]
+effect = "A wire whose `gmr`/`radius` ratio is below this (and GMR not above the radius) is reported."
+unit = ""
+findings = ["W.DOM.WIRE_GMR_RATIO"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.implied_resistivity_range_ohm_m"]
+effect = "`[low, high]` window, both inclusive, for the conductor resistivity implied by `r_dc` (else `r_ac`) times π·radius²; outside it the wire is reported."
+unit = "Ω·m"
+findings = ["W.DOM.WIRE_IMPLIED_RESISTIVITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.eps_r_range"]
+effect = "`[low, high]` window, both inclusive, for the insulation relative permittivity `eps_r`."
+unit = ""
+findings = ["W.DOM.WIRE_EPS_R_RANGE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.current_density_range_a_mm2"]
+effect = "`[low, high]` window, both inclusive, for the current density `i_max` implies over the conductor cross-section."
+unit = "A/mm²"
+findings = ["I.DOM.WIRE_CURRENT_DENSITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.earth_resistivity_range_ohm_m"]
+effect = "`[low, high]` window, both inclusive, for a line geometry's `earth_resistivity`. `compile_linecode` warns against the packaged default window, not this key."
+unit = "Ω·m"
+findings = ["W.DOM.GEOM_EARTH_RESISTIVITY"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.clearance_min_m"]
+effect = "An overhead conductor above ground but lower than this is reported (one Finding per geometry)."
+unit = "m"
+findings = ["W.DOM.GEOM_CLEARANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.clearance_max_m"]
+effect = "An overhead conductor higher than this is reported (one Finding per geometry)."
+unit = "m"
+findings = ["W.DOM.GEOM_CLEARANCE"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.wire_geometry.inline_z_per_m_range_ohm"]
+effect = "`[low, high]` window, both inclusive, for the largest self-impedance of inline line totals divided by the line length."
+unit = "Ω/m"
+findings = ["W.DOM.LINE_IMPLIED_PER_LENGTH"]
+used_by = ["analyze", "domain_rules_check"]
+
+# ── [operational.feeder_length.<band>] ──────────────────────────────────────
+["operational.feeder_length.*.reach_short_m"]
+effect = "Reports a zone whose reach (the farthest bus's declared line length to its nearest supply boundary) is below this. `0` disables."
+unit = "m"
+findings = ["I.OPS.FEEDER_SHORT"]
+used_by = ["analyze", "operational_analysis"]
+
+["operational.feeder_length.*.reach_long_m"]
+effect = "Reports a zone whose reach is above this. `0` disables."
+unit = "m"
+findings = ["I.OPS.FEEDER_LONG"]
+used_by = ["analyze", "operational_analysis"]
+
+["domain_rules.load_vnom_ratio_min"]
+effect = "Reports a load whose `v_nom`, relative to its bus's inferred nominal voltage (phase-to-neutral, or line-to-line for DELTA), is below this."
+unit = ""
+findings = ["W.LOAD.VNOM_MISMATCH"]
+used_by = ["analyze", "domain_rules_check"]
+
+["domain_rules.load_vnom_ratio_max"]
+effect = "Reports a load whose `v_nom` ratio to the bus nominal voltage is above this."
+unit = ""
+findings = ["W.LOAD.VNOM_MISMATCH"]
+used_by = ["analyze", "domain_rules_check"]
+
+["provenance.dss_defaults.line_z1_ohm_per_kft"]
+effect = "OpenDSS default linecode positive-sequence `[R1, X1]`, matched together with `line_z0_ohm_per_kft` against the recovered sequence impedances."
+unit = "Ω/kft"
+findings = ["W.PROV.DSS_DEFAULT_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.line_z0_ohm_per_kft"]
+effect = "OpenDSS default linecode zero-sequence `[R0, X0]`."
+unit = "Ω/kft"
+findings = ["W.PROV.DSS_DEFAULT_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.source_mvasc3"]
+effect = "OpenDSS default source short-circuit power; with `source_x1r1` it gives the Thévenin impedance that is fingerprinted."
+unit = "MVA"
+findings = ["W.PROV.DSS_DEFAULT_SOURCE_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.source_x1r1"]
+effect = "OpenDSS default source X1/R1 ratio."
+unit = ""
+findings = ["W.PROV.DSS_DEFAULT_SOURCE_Z"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.length_normalized_share"]
+effect = "When at least this share of lines has length 1.0, the case is read as length-normalized (`length_normalized` in the results) rather than as unset lengths."
+unit = ""
+findings = []
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.length_leak_share_max"]
+effect = "Reports lines of length exactly 1.0 when they are at most this share of the lines (scattered unset lengths)."
+unit = ""
+findings = ["I.PROV.DSS_DEFAULT_LENGTH"]
+used_by = ["analyze", "provenance_analysis"]
+
+# ── [diversity] ─────────────────────────────────────────────────────────────
+["diversity.min_components"]
+effect = "Fewest loads, or lines sharing a linecode, a uniformity check considers."
+unit = ""
+findings = ["W.DIV.LOAD_SYMMETRIC", "I.DIV.LOAD_CV_LOW", "I.DIV.LOAD_PF_DSS_DEFAULT", "I.DIV.LOAD_UNIFORM_MODEL", "I.DIV.LOAD_UNIFORM_CONFIG", "I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_imbalance_frac"]
+effect = "Reports a multi-phase load whose active-power setpoint spread across phases exceeds this fraction of its mean setpoint magnitude."
+unit = ""
+findings = ["I.DIV.LOAD_IMBALANCE"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_cv_min"]
+effect = "Reports loads whose `p_nom` coefficient of variation is below this."
+unit = ""
+findings = ["I.DIV.LOAD_CV_LOW"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_pf_default_window"]
+effect = "Reports loads whose mean power factor is within this of `provenance.dss_defaults.pf` (and whose variation is below `load_pf_cv_max`)."
+unit = ""
+findings = ["I.DIV.LOAD_PF_DSS_DEFAULT"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.load_pf_cv_max"]
+effect = "Power-factor coefficient of variation below which the default-PF check applies."
+unit = ""
+findings = ["I.DIV.LOAD_PF_DSS_DEFAULT"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.phase_balance_frac"]
+effect = "Reports a galvanic zone whose per-phase load totals are within this fraction of each other."
+unit = ""
+findings = ["I.DIV.LOAD_PHASE_BALANCED"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.line_length_rel_tol"]
+effect = "Lines of one linecode count as similar when their length is within this fraction of the group median."
+unit = ""
+findings = ["I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+["diversity.line_symmetric_share"]
+effect = "Reports a linecode group when at least this share of its lines is similar in length."
+unit = ""
+findings = ["I.DIV.LINE_SYMMETRIC"]
+used_by = ["analyze", "diversity_analysis"]
+
+# ── [integrity] ─────────────────────────────────────────────────────────────
+["integrity.low_impedance_rel_median"]
+effect = "Reports lines whose total series impedance is below this multiple of the network median."
+unit = ""
+findings = ["W.INT.LOW_IMPEDANCE_LINE"]
+used_by = ["analyze", "integrity_check"]
+
+["integrity.low_impedance_min_lines"]
+effect = "Fewest lines for which the relative low-impedance check runs."
+unit = ""
+findings = ["W.INT.LOW_IMPEDANCE_LINE"]
+used_by = ["analyze", "integrity_check"]
+
+# ── [solution] ──────────────────────────────────────────────────────────────
+["solution.loss_fraction_max"]
+effect = "Reports total losses above this share of the load."
+unit = ""
+findings = ["I.SOL.LOSS_FRACTION"]
+used_by = ["profile_solution"]
+
+["solution.init_ratio_max"]
+effect = "Reports a terminal whose initial-to-solved voltage magnitude ratio is above this or below its reciprocal."
+unit = ""
+findings = ["W.SOL.INIT_LEVEL_MISMATCH"]
+used_by = ["profile_solution"]
+
+["solution.init_rel_error_max"]
+effect = "Otherwise reports a terminal whose initial voltage magnitude differs from the solved one by more than this fraction."
+unit = ""
+findings = ["W.SOL.INIT_LARGE_ERROR"]
+used_by = ["profile_solution"]
+
+["solution.bound_violation_rtol"]
+effect = "A value past a bound by less than this fraction of the bound sits on the bound and is not a violation. Also used for redundant-field consistency and source references."
+unit = ""
+findings = ["E.SOL.VOLT_VIOLATION", "E.SOL.THERMAL_VIOLATION", "E.SOL.ANGLE_VIOLATION", "E.SOL.PHASOR_INCONSISTENT", "E.SOL.REFERENCE_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.bound_violation_abs"]
+effect = "Absolute floor of the bound-violation slack, in the bound's own unit."
+unit = ""
+findings = ["E.SOL.VOLT_VIOLATION", "E.SOL.THERMAL_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_bound_abs"]
+effect = "Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero."
+unit = "W, var"
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION", "E.SOL.IBR_Q_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.apparent_power_rtol"]
+effect = "Relative slack on the apparent-power circles of generators and IBRs."
+unit = ""
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.apparent_power_abs"]
+effect = "Absolute floor of the apparent-power slack."
+unit = "VA"
+findings = ["E.SOL.GEN_VIOLATION", "E.SOL.IBR_VIOLATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.active_fraction"]
+effect = "Reports a value within this fraction of a bound as active."
+unit = ""
+findings = ["W.SOL.VOLT_ACTIVE", "W.SOL.THERMAL_ACTIVE", "W.SOL.GEN_ACTIVE", "W.SOL.IBR_ACTIVE", "W.SOL.IBR_Q_ACTIVE", "W.SOL.ANGLE_ACTIVE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_balance_rtol"]
+effect = "Reports a network power-balance error above this fraction of total load (reactive: of load or generation)."
+unit = ""
+findings = ["W.SOL.POWER_BALANCE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.power_balance_abs"]
+effect = "Absolute floor of the power-balance tolerance."
+unit = "W, var"
+findings = ["W.SOL.POWER_BALANCE"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.load_residual_abs"]
+effect = "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
+unit = "W, var"
+findings = ["W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.pf_residual_rtol"]
+effect = "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
+unit = ""
+findings = ["W.SOL.IBR_PF_DEVIATION"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.equation_residuals"]
+effect = "`false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution."
+unit = ""
+findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.kcl_rtol"]
+effect = "Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`."
+unit = ""
+findings = ["E.SOL.KCL_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.kcl_abs"]
+effect = "Absolute floor of the nodal current-balance tolerance."
+unit = "A"
+findings = ["E.SOL.KCL_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.branch_current_rtol"]
+effect = "A reported line end current fails when it differs from the recomputed one by more than `branch_current_abs` plus this fraction of the numerical scale of the row (the sum of the magnitudes of its terms)."
+unit = ""
+findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.branch_current_abs"]
+effect = "Absolute floor of the line end current tolerance."
+unit = "A"
+findings = ["E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.current_residual_max_A"]
+effect = "When positive, caps the tolerance of the nodal current balance and the line end currents: a residual above this fails whatever the numerical scale of the row. `0` leaves the numerical tolerance alone."
+unit = "A"
+findings = ["E.SOL.KCL_RESIDUAL", "E.SOL.BRANCH_CURRENT_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_rtol"]
+effect = "The voltages on the two sides of a closed switch, an internal transformer bond or a zero-impedance line may differ by `connection_voltage_abs` plus this fraction of the larger magnitude."
+unit = ""
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.connection_voltage_abs"]
+effect = "Absolute floor of the ideal-connection voltage tolerance."
+unit = "V"
+findings = ["E.SOL.CONNECTION_VOLTAGE_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.device_power_rtol"]
+effect = "A reported coil power fails when it differs from V·conj(I) by more than `load_residual_abs` plus this fraction of the product of the coil voltage and current magnitudes."
+unit = ""
+findings = ["E.SOL.DEVICE_POWER_RESIDUAL"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.objective_rtol"]
+effect = "The reported objective fails when it differs from the recomputed generation cost by more than `objective_abs` plus this fraction of the larger of the objective and the sum of the magnitudes of its terms."
+unit = ""
+findings = ["E.SOL.OBJECTIVE_MISMATCH"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.objective_abs"]
+effect = "Absolute floor of the objective tolerance, in objective units."
+unit = ""
+findings = ["E.SOL.OBJECTIVE_MISMATCH"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.complementarity_rtol"]
+effect = "Reports multipliers as loosely converged when the sum of the products of multiplier and slack over the inequality rows exceeds this fraction of the objective."
+unit = ""
+findings = ["I.SOL.MULTIPLIER_COMPLEMENTARITY"]
+used_by = ["profile_solution", "solution_check"]
+
+["solution.global_gap_rtol"]
+effect = "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+unit = ""
+findings = ["I.SOL.GLOBAL_BOUND"]
+used_by = ["profile_solution", "solution_check"]
+
+# ── [thermal] ───────────────────────────────────────────────────────────────
+["thermal.tolerance"]
+effect = "Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+# ── [provenance.*] ──────────────────────────────────────────────────────────
+["provenance.dss_defaults.normamps"]
+effect = "Reports a current rating equal to the OpenDSS default `normamps`."
+unit = "A"
+findings = ["I.PROV.DSS_DEFAULT_AMPS"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.xhl_pu"]
+effect = "OpenDSS default transformer reactance (`xhl`), matched together with `rw_pu`."
+unit = "pu"
+findings = ["I.PROV.DSS_DEFAULT_XFMR"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.rw_pu"]
+effect = "OpenDSS default winding resistance, matched together with `xhl_pu`."
+unit = "pu"
+findings = ["I.PROV.DSS_DEFAULT_XFMR"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.pf"]
+effect = "OpenDSS default load power factor; its tan(acos(pf)) is fingerprinted."
+unit = ""
+findings = ["I.PROV.DSS_DEFAULT_PF"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.basekv_v"]
+effect = "OpenDSS default `basekv` (line-to-line). Reported only when the case records an OpenDSS import or another fingerprint matched, since 115 kV is also a real system voltage."
+unit = "V"
+findings = ["I.PROV.DSS_DEFAULT_KV"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.dss_defaults.kv_v"]
+effect = "OpenDSS default `kv` (line-to-line). Same gating as `basekv_v`; set it to a voltage your network does not use to silence the Finding on a genuine 12.47 kV feeder."
+unit = "V"
+findings = ["I.PROV.DSS_DEFAULT_KV"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.switch_like.z_per_m"]
+effect = "Reports a line whose every linecode diagonal is below this."
+unit = "Ω/m"
+findings = ["I.PROV.LINE_SWITCH_LIKE"]
+used_by = ["analyze", "provenance_analysis"]
+
+["provenance.switch_like.z_total"]
+effect = "Reports a line whose impedance × length is below this on every diagonal."
+unit = "Ω"
+findings = ["I.PROV.LINE_SWITCH_LIKE"]
+used_by = ["analyze", "provenance_analysis"]
+
+# ── [augment.*] ─────────────────────────────────────────────────────────────
+["augment.placement.oversupply_ratio"]
+effect = "Warns when the capacity a placement added exceeds this multiple of the total load active power: Σ generator `p_max` for `add_generators`, Σ IBR `s_max` for `add_ibrs`. Warning threshold only; the recipe sets the sizing."
+unit = ""
+findings = ["W.DER.OVERSUPPLY", "W.IBR.OVERSUPPLY"]
+used_by = ["add_generators", "add_ibrs"]
+
+["augment.voltage_snap.enabled"]
+effect = "`true` snaps each bus's derived nominal voltage to the nearest standard level before voltage bounds are computed. A bus with an explicit `v_declared` is never re-snapped."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.voltage_snap.preset"]
+effect = "Standard levels to snap to: `\"IEC_50Hz\"`, `\"ANSI_60Hz\"` or `\"none\"` (only `levels`)."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.voltage_snap.tolerance"]
+effect = "Snaps only when the relative distance to the nearest standard level, abs(v / standard − 1), is at most this; other buses are left unchanged."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.voltage_snap.levels"]
+effect = "Extra phase-to-neutral levels merged with the preset."
+unit = "V"
+findings = []
+used_by = ["augment_case"]
+
+["augment.smart_ibr.enabled"]
+effect = "`true` fills blank `volt_var`/`volt_watt` sub-objects of IBR control profiles from the region preset. Explicit values are never overwritten."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.smart_ibr.region"]
+effect = "Preset to use: a key of `augment.smart_ibr.regions`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+["augment.smart_ibr.regions"]
+effect = "Volt-var and volt-watt presets by region name. Add a table to define your own region; its contents are checked by `augment_case`, not by `load_config`."
+unit = ""
+findings = []
+used_by = ["augment_case"]
+
+# ── [spatial] ───────────────────────────────────────────────────────────────
+["spatial.enabled"]
+effect = "`false` skips the whole spatial pass."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.proximity_enabled"]
+effect = "`false` turns off the proximity inventory."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.proximity_radius_m"]
+effect = "Buses within this distance are proximity neighbors."
+unit = "m"
+findings = []
+used_by = ["analyze"]
+
+["spatial.max_candidate_pairs"]
+effect = "Search budget of the proximity inventory; exceeding it makes the check indeterminate."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.witness_limit"]
+effect = "Example rows kept per spatial diagnostic."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.discrepancy_enabled"]
+effect = "`false` turns off the geometry–topology discrepancy checks."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.max_topology_pairs"]
+effect = "Search budget of the discrepancy checks; exceeding it makes them indeterminate."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.max_series_hops"]
+effect = "Longest line-only series path, in edges (2–64), compared with a direct line."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.route_endpoint_tolerance_m"]
+effect = "Tolerance of the `S.ROUTE_ENDPOINT_DISAGREEMENT` review candidate, the alternative-bus search radius, the floor of the series-detour rule, and the gap above which a route endpoint is counted in `routes.n_endpoint_gaps_over_tolerance` (`n_endpoint_gaps_over_5m` keeps its fixed 5 m)."
+unit = "m"
+findings = []
+used_by = ["analyze"]
+
+["spatial.long_span_threshold_m"]
+effect = "Review candidate `S.LONG_BRANCH_SPAN` above this span."
+unit = "m"
+findings = []
+used_by = ["analyze"]
+
+["spatial.review_enabled"]
+effect = "`false` turns off the capture of review candidates."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.max_review_candidates"]
+effect = "Review candidates kept."
+unit = ""
+findings = []
+used_by = ["analyze"]
+
+["spatial.length_tolerance_floor_m"]
+effect = "Absolute floor of the line-length tolerance `max(floor, fraction × reference)`: a line shorter than its chord, the route and declared/physical length checks of `length_context`, and the descriptive counters."
+unit = "m"
+findings = ["W.GEO.LINE_SHORTER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.length_tolerance_fraction"]
+effect = "Fraction of the reference length in the line-length tolerance `max(floor, fraction × reference)`."
+unit = ""
+findings = ["W.GEO.LINE_SHORTER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.chord_excess_factor"]
+effect = "A line is far longer than its chord above `max(factor × chord, chord + margin)` when no route of matching length explains it."
+unit = ""
+findings = ["W.GEO.LINE_LONGER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.chord_excess_margin_m"]
+effect = "Absolute margin over the chord in the far-longer rule `max(factor × chord, chord + margin)`."
+unit = "m"
+findings = ["W.GEO.LINE_LONGER_THAN_CHORD"]
+used_by = ["analyze"]
+
+["spatial.route_gap_floor_m"]
+effect = "Absolute floor of the route-endpoint gap above which a declared-WGS84 line is reported: `max(floor, fraction × chord)`."
+unit = "m"
+findings = ["W.GEO.ROUTE_ENDPOINT_GAP"]
+used_by = ["analyze"]
+
+["spatial.route_gap_chord_fraction"]
+effect = "Fraction of the chord in the route-endpoint gap rule `max(floor, fraction × chord)`."
+unit = ""
+findings = ["W.GEO.ROUTE_ENDPOINT_GAP"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_lines"]
+effect = "Fewest lines (with chord at least `length_scale_min_chord_m`) for the network-wide length-unit check; fewer leaves it indeterminate."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_chord_m"]
+effect = "Shortest chord of a line counted by the length-unit check."
+unit = "m"
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_tolerance"]
+effect = "Relative distance of the median length/chord ratio from a unit factor within which the factor matches."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_bulk_tolerance"]
+effect = "Relative distance from the matched unit factor within which a line's ratio counts as agreeing."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.length_scale_min_agreeing_fraction"]
+effect = "Share of the counted lines that must agree with the matched unit factor."
+unit = ""
+findings = ["W.GEO.LENGTH_SCALE_SUSPECT"]
+used_by = ["analyze"]
+
+["spatial.outlier_min_buses"]
+effect = "Fewest placed buses for the far-from-network rule; the geographic (0, 0) rule needs none."
+unit = ""
+findings = ["W.GEO.COORDINATE_OUTLIER"]
+used_by = ["analyze"]
+
+["spatial.outlier_min_distance_m"]
+effect = "Absolute floor of the outlier distance from the median position: `max(floor, factor × p90 distance)`."
+unit = "m"
+findings = ["W.GEO.COORDINATE_OUTLIER"]
+used_by = ["analyze"]
+
+["spatial.outlier_p90_factor"]
+effect = "Multiple of the 90th-percentile distance from the median position in the outlier rule."
+unit = ""
+findings = ["W.GEO.COORDINATE_OUTLIER"]
+used_by = ["analyze"]

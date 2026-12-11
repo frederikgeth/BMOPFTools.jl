@@ -10,13 +10,33 @@ each law induces are on the [IBR page](ibr.md#Reactive-power-control-law). This 
 A `control_profile` is a named entry of the top-level `control_profile` object. Each of
 its sub-objects is optional; the presence of a sub-object activates that law. An IBR
 references a profile by id via its `control_profile` field. A profile normally carries
-**one** law; when both `power_factor` and a droop are present, `power_factor` wins and
-both droop curves are dropped (with a warning). `volt_var` and `volt_watt` may be
-combined.
+**one** law. A profile with both `power_factor` and a droop is invalid: validation
+reports `E.INT.CONTROL_PROFILE_CONFLICT`. If such a profile reaches the OPF builder
+anyway, `power_factor` is used, both droop curves are dropped, and a warning is
+logged. `volt_var` and `volt_watt` may be combined.
 
 The schema accepts every enumerated value below, but the OPF builder applies a droop
-law only in the supported forms marked in the tables; any other form is skipped with a
-warning and the IBR keeps its P/Q box bounds.
+law only in the supported forms marked in the tables. Validation reports any other
+form as `E.INT.DROOP_UNSUPPORTED`; if it reaches the OPF builder anyway, the law is
+skipped with a warning and the IBR keeps its P/Q box bounds.
+
+!!! note "Staged specification draft"
+    A draft of this page for the Task Force specification, in current–voltage
+    form and checked equation by equation against solved cases, is staged at
+    [Control profiles (staged draft)](ibr/control_profile.md).
+
+## `priority`
+
+A string, `"REACTIVE"` (the default) or `"ACTIVE"`: which power a unit at its
+rating keeps when a reactive control law asks for more than the rating allows.
+Under reactive priority the law keeps its reactive power and the active power is
+reduced, as AS/NZS 4777.2:2020 (clause 3.3.2.3) and IEEE 1547-2018 require; under
+active priority the reactive power would be clipped. Only `"REACTIVE"` is modeled.
+Validation reports `"ACTIVE"` as `E.INT.IBR_PRIORITY_UNSUPPORTED`, with evidence of
+whether the two would give the same law over the declared voltage window, and the
+OPF and power flow refuse it with an `ArgumentError`. See
+[Droop curves on the voltage window](../droop_window.md) for the two rules in the
+P-Q plane.
 
 ## `power_factor`
 
@@ -52,8 +72,8 @@ Reactive power as a piecewise-linear function of a monitored voltage magnitude.
 | `q_limits` | number[] | Exactly two: $[q_{\text{absorb}}\le 0,\ q_{\text{inject}}\ge 0]$, in `q_unit` |
 | `q_unit` | enum | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` (absolute) |
 | `q_ref` | enum | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (scale with remaining apparent power) |
-| `p_min_for_q` | number | Active power below which reactive output is zero (OpenDSS `%PminNoVars`); accepted but not used by the OPF |
-| `p_min_for_q_max` | number | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`); accepted but not used by the OPF |
+| `p_min_for_q` | number | Active power below which reactive output is zero (OpenDSS `%PminNoVars`). Not modeled: validation reports `E.INT.DROOP_UNSUPPORTED` and the OPF skips the law |
+| `p_min_for_q_max` | number | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`). Not modeled, as `p_min_for_q` |
 
 The curve passes through $q_{\text{inject}}$ at $U_1$, zero at $U_2$ and $U_3$, and
 $q_{\text{absorb}}$ at $U_4$, clamped flat outside $[U_1,U_4]$: it injects VAr at low
@@ -71,7 +91,7 @@ Active-power limit as a piecewise-linear function of a monitored voltage magnitu
 | `breakpoints` | number[] | Exactly two strictly increasing breakpoints $[U_5,U_6]$ (V) |
 | `p_limits` | number[] | Exactly two: $[p_{\text{low}},\ p_{\text{high}}]$, in `p_unit` |
 | `p_unit` | enum | `VA_FRACTION` (fraction of the `p_ref` base; default, the only supported value) or `W` (absolute) |
-| `p_ref` | enum | Normalization base: `S_MAX` (coil `s_max`, default), `P_MAX` (coil `p_max`), or `P_AVAILABLE` (`p_avail` divided equally over the coils) |
+| `p_ref` | enum | Normalization base: `S_MAX` (coil `s_max`, default), `P_MAX` (coil `p_max`), or `P_AVAILABLE` (`p_avail` split over the coils in proportion to `s_max`, equally when the ratings sum to zero) |
 
 The cap is $p_{\text{high}}$ at $U_5$ falling to $p_{\text{low}}$ at $U_6$, clamped flat
 outside, times the `p_ref` base. It curtails active power as voltage rises, stacking on
@@ -94,7 +114,8 @@ top of the IBR's `p_max` availability bound (the tighter binds).
 
 Phase-to-phase uses the next phase cyclically. A `PN` reference on an IBR without a
 neutral terminal, or a `PP` reference with fewer than two phases, falls back to
-phase-to-ground with a warning; an unknown value is read as `PN_PER_PHASE`. For a
+phase-to-ground with a warning; validation reports an unknown value as
+`E.INT.DROOP_UNSUPPORTED`. For a
 `SINGLE_PHASE` IBR, `PN` and `PP` both monitor the voltage across its two terminals and
 aggregation has no effect.
 

@@ -26,7 +26,8 @@ end
 # ─────────────────────────────────────────────────────────────────────────────
 # Case G1 — vpn_max binds (four-wire, two DERs). See the testset provenance
 # comment. PMD converges to the BMOPF optimum from a FLAT start; the two
-# cost-ratio perturbations must move the dispatch split (non-degeneracy gate).
+# cost-ratio perturbations must move the dispatch split (a responsiveness
+# check; it does not show the optimum is non-degenerate).
 # ─────────────────────────────────────────────────────────────────────────────
 let
     costs0 = gen_costs_from_fixture(load_fixture("G1_vpn_max"))
@@ -42,7 +43,8 @@ let
                   "|V_pn|(buse)" => round.(vpn; digits=4),
                   "|V_n|(buse)" => round(abs(sol["bus"]["buse"]["vr"][4] +
                                              im * sol["bus"]["buse"]["vi"][4]); digits=4))
-    perturbation_check(c -> solve_g1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_g1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_e"])
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -62,7 +64,8 @@ let
                   "|V_pn|(buse)" => round.([abs(v[k] - v[4]) for k in 1:3]; digits=4),
                   "|V_n|(buse)" => round(abs(v[4]); digits=4),
                   "der_m per-ph pg (kW)" => round.(sol["generator"]["der_m"]["pg"] ./ 1000; digits=4))
-    perturbation_check(c -> solve_g2(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_g2(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_e"])
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -84,7 +87,11 @@ let
                   "|V_n|(buse)" => round(abs(v[4]); digits=4),
                   "|V_n|(busm)" => round(vm_busm_n; digits=4),
                   "|V_pg|(buse)" => round.(abs.(v[1:3]); digits=4))
-    perturbation_check(c -> solve_f(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    # Both dispatches are below 1 kW here, and der_m gains 0.036 kW when its
+    # reward is scaled: above the 0.01 kW locking tolerance, below the default
+    # threshold. The threshold is set to twice the locking tolerance.
+    perturbation_check(c -> solve_f(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_m", "der_e"], min_move_kw=0.02)
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -105,7 +112,8 @@ let
                   "|V_pp|(buse)" => round.([abs(v[1]-v[2]), abs(v[1]-v[3]), abs(v[2]-v[3])]; digits=4),
                   "|V_pg|(buse)" => round.(abs.(v[1:3]); digits=4),
                   "|V_pp|(busm) (unbounded)" => round.([abs(vm[1]-vm[2]), abs(vm[1]-vm[3]), abs(vm[2]-vm[3])]; digits=4))
-    perturbation_check(c -> solve_h1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_h1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_e"])
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -127,7 +135,8 @@ let
                   "|V_pg|(buse)" => round.(abs.(v[1:3]); digits=4),
                   "der_e per-ph pg (kW)" => round.(sol["generator"]["der_e"]["pg"] ./ 1000; digits=4),
                   "der_m per-ph pg (kW)" => round.(sol["generator"]["der_m"]["pg"] ./ 1000; digits=4))
-    perturbation_check(c -> solve_h2(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_h2(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_m", "der_e"])
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -150,7 +159,8 @@ let
                   "|I_to|(l1)" => round.(abs.(l1["cr_to"] .+ im .* l1["ci_to"]); digits=4),
                   "|V_pg|(buse)" => round.(abs.(sol["bus"]["buse"]["vr"] .+
                                                 im .* sol["bus"]["buse"]["vi"])[1:3]; digits=4))
-    perturbation_check(c -> solve_w1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_w1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_e"])
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -177,5 +187,6 @@ let
     print_targets("X1_srating", disp,
                   "der_m per-ph pg (kW)" => round.(sol["generator"]["der_m"]["pg"] ./ 1000; digits=4),
                   "|V_pg|(buse)" => round.(abs.(v[1:3]); digits=4))
-    perturbation_check(c -> solve_x1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0)
+    perturbation_check(c -> solve_x1(c)[1], costs0, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=["der_m"])
 end

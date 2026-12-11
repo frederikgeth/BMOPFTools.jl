@@ -63,5 +63,7 @@ for case in ("S1_vpos_max", "S2_vneg_max", "S3_vzero_max")
     print_targets(case, disp,
                   "|V+| |V−| |V0| (buse)" => round.([s.vp, s.vn, s.v0]; digits=4),
                   "|V_ph|(buse)" => round.(s.vm; digits=4))
-    perturbation_check(c -> solve_seq(case, c)[1], costs, ["der_m", "der_e"]; ratio=9.0)
+    # In S1 der_m sits at its box bound and stays there; only der_e must move.
+    perturbation_check(c -> solve_seq(case, c)[1], costs, ["der_m", "der_e"]; ratio=9.0,
+                       must_move=(case == "S1_vpos_max" ? ["der_e"] : ["der_m", "der_e"]))
 end

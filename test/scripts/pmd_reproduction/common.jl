@@ -251,26 +251,8 @@ function bmopf_dispatch(res)
     out
 end
 
-"""
-    perturbation_check(solve_fn, costs::Dict, der_ids; ratio=1.5)
-
-Non-degeneracy gate for two-generator cases (plan §4): re-solve with each DER's
-cost scaled by `ratio` (one at a time) and print the dispatch splits. The split
-must move with the cost ratio; a static split means the arbitration is
-degenerate and the case must be redesigned before its numbers are locked.
-`solve_fn(costs) -> Dict(name ⇒ (pg, qg))`.
-"""
-function perturbation_check(solve_fn::Function, costs::Dict, der_ids; ratio=1.5)
-    base = solve_fn(costs)
-    println("  base split: ", [(id, round(base[id].pg; digits=4)) for id in der_ids])
-    for id in der_ids
-        c = copy(costs); c[id] *= ratio
-        alt = solve_fn(c)
-        println("  ", id, " cost ×", ratio, ": ",
-                [(i, round(alt[i].pg; digits=4)) for i in der_ids])
-    end
-    nothing
-end
+# The cost-ratio check lives in a file of its own, free of PMD, so CI can test it.
+include(joinpath(@__DIR__, "perturbation.jl"))
 
 "Print a paste-ready block of locked targets."
 function print_targets(case::AbstractString, disp::Dict, extras::Pair...)

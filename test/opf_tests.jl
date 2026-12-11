@@ -481,11 +481,10 @@ end
     # The reported cr_fr/cm_fr are series + π-shunt, the same quantity the
     # thermal magnitude limit is enforced on.
     # ─────────────────────────────────────────────────────────────────────────
-    @testset "T9: total current limit includes from-end π-shunt" begin
-        V_s = 1000.0;  G_fr = 0.1   # shunt draws 100 A from source bus to ground
-        I_sh_exp = G_fr * V_s        # = 100 A; series current ≈ 0 (no load)
-
-        net = parse_bmopf("""
+    # The source injection is compared relative to G·|V|² = 100 kW: far above
+    # the solver tolerance, while a missing shunt misses by 100 %.
+    T9_INJECTION_RTOL = 1e-4
+    t9_net(G_fr) = parse_bmopf("""
         {"bus":{
             "sourcebus":{"terminal_names":["1","n"],
                          "perfectly_grounded_terminals":["n"]},
@@ -493,11 +492,18 @@ end
                          "perfectly_grounded_terminals":["n"]}},
          "voltage_source":{"vs":{"bus":"sourcebus","terminal_map":["1"],
              "v_magnitude":[1000.0],"v_angle":[0.0]}},
-         "linecode":{"lc":{"R_series_1_1":1.0e-4,"G_from_1_1":0.1,"i_max":[120.0]}},
+         "linecode":{"lc":{"R_series_1_1":1.0e-4,"G_from_1_1":$(G_fr),"i_max":[120.0]}},
          "line":{"l1":{"bus_from":"sourcebus","bus_to":"bus1",
              "terminal_map_from":["1"],"terminal_map_to":["1"],
              "linecode":"lc","length":1.0}}}
         """; from_string=true)
+    t9_source_power(res) = sum(res["voltage_source"]["vs"][t]["ps"] for t in keys(res["voltage_source"]["vs"]))
+
+    @testset "T9: total current limit includes from-end π-shunt" begin
+        V_s = 1000.0;  G_fr = 0.1   # shunt draws 100 A from source bus to ground
+        I_sh_exp = G_fr * V_s        # = 100 A; series current ≈ 0 (no load)
+
+        net = t9_net(G_fr)
 
         res = solve_opf(net)
         @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -510,7 +516,23 @@ end
         vi_src = res["bus"]["sourcebus"]["1"]["vi"]
         I_sh_computed = G_fr * sqrt(vr_src^2 + vi_src^2)
         @test I_sh_computed ≈ I_sh_exp   atol=1.0
+        # The reported line currents above are reconstructed from the shunt
+        # data and the solved voltage during result extraction, so they would
+        # still read 100 A if the model omitted the shunt. The source injection
+        # comes from the model's own currents: it must supply the shunt's
+        # G·|V|² = 100 kW. A model without the shunt supplies nothing (#557).
+        P_src = t9_source_power(res)
+        @test P_src ≈ G_fr * V_s^2   rtol = T9_INJECTION_RTOL
         @test I_sh_computed < 120.0   # within the thermal limit
+    end
+
+    # The alternative T9 must reject: the same line without its from-end
+    # shunt. The source then supplies no power, so the injection assertion
+    # above separates the two readings by the full 100 kW.
+    @testset "T9 control: without the from-end shunt the source supplies nothing" begin
+        res = solve_opf(t9_net(0.0))
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        @test abs(t9_source_power(res)) < T9_INJECTION_RTOL * 0.1 * 1000.0^2
     end
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -545,18 +567,20 @@ end
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # T10: Sequence voltage bounds — all three sequence components constrained
+    # T10: Sequence voltage bounds — the positive-sequence bound binds
     #
     # Balanced 3-phase source at V_s=1000 V feeds a generator-only bus lb
     # through a diagonal resistive line (R=0.5 Ω/phase).
     # Generator cost = -1 (incentivizes maximum output → drives V_lb above V_s).
-    # Three simultaneous sequence bounds are tested:
     #   vpos_max  = 1050 V   → positive-sequence upper bound (binding)
-    #   vneg_max  =    1 V   → negative-sequence near-zero (forces balance)
-    #   vzero_max =    1 V   → zero-sequence near-zero (forces balance)
+    #   vneg_max  =    1 V   → shown satisfied only
+    #   vzero_max =    1 V   → shown satisfied only
     #
-    # Tight vneg_max and vzero_max force the solution to be balanced, so
-    # V₁ = |V_phase| and the analytic result V_phase = vpos_max = 1050 V applies.
+    # The network, source and generator are balanced, so the negative- and
+    # zero-sequence voltages are near zero whether or not those bounds are
+    # encoded; this test does not show them binding (S2 and S3 in
+    # pmd_opf_bounds_tests.jl do). With a balanced solution V₁ = |V_phase|, and
+    # the analytic result V_phase = vpos_max = 1050 V applies.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "T10: sequence voltage bounds — positive/negative/zero sequence" begin
         V_s = 1000.0;  R = 0.5;  vpos_max = 1050.0
@@ -617,9 +641,11 @@ end
         # vpos_max binding: generator drives V₁ to the positive-sequence bound
         @test V1 ≈ vpos_max   atol=5.0
         @test V1 <= vpos_max + 1.0
-        # vneg_max=1, vzero_max=1 honored: sequence components within their bounds
-        @test V2 < 2.0
-        @test V0 < 2.0
+        # vneg_max = vzero_max = 1 V hold. Only satisfaction can be shown here:
+        # the case is balanced, so V2 and V0 are near zero either way.
+        SEQ_CAP_SLACK_V = 1e-6   # V: solver tolerance on a satisfied cap
+        @test V2 <= 1.0 + SEQ_CAP_SLACK_V
+        @test V0 <= 1.0 + SEQ_CAP_SLACK_V
         # Tight neg/zero bounds force balance: all phases at vpos_max magnitude
         @test b["1"]["vm"] ≈ vpos_max   atol=5.0
         @test b["2"]["vm"] ≈ vpos_max   atol=5.0
@@ -1887,12 +1913,14 @@ end
         @test abs(opf_constraint_value(ctx, link_key)) < 1e-7
         @test opf_constraint_slack(ctx, link_key) === nothing
         @test opf_constraint_slack(ctx, cap_key) > n0 / 2
-        @test isfinite(opf_dual(ctx, link_key))
+        @test isfinite(opf_dual(ctx, link_key; units=:model))
+        # A parameter link has no declared physical conversion.
+        @test_throws ArgumentError opf_dual(ctx, link_key)
         @test opf_primal(ctx, generation_cost_key) ≈
               opf_objective_value(ctx) atol=1e-8
         @test opf_objective_value(ctx) == JuMP.objective_value(model)
         @test_throws ArgumentError opf_primal(ctx, link_key)
-        @test_throws ArgumentError opf_dual(ctx, tkey)
+        @test_throws ArgumentError opf_dual(ctx, tkey; units=:model)
         @test_throws ArgumentError opf_primal(ctx, tkey; result=0)
         @test_throws KeyError opf_primal(ctx,
             OpfModelKey(:expression, :missing))
@@ -2221,7 +2249,8 @@ end
 
     @testset "T12: per_unit=true and per_unit=false agree" begin
         net    = _pu_net()
-        r_si   = solve_opf(net)
+        # Per unit is the default, so the SI solve has to ask for it.
+        r_si   = solve_opf(net; per_unit=false)
         r_pu   = solve_opf(net; per_unit=true)
 
         @test r_si["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
@@ -4777,8 +4806,9 @@ end
         @test p["n_active"] isa Int && p["n_active"] >= 3
         @test p["n_weakly_active"] == 0
         @test p["strict_complementarity"] == true
-        @test p["min_active_multiplier"] isa Real && p["min_active_multiplier"] > 0
-        @test p["max_shadow_price"] >= p["min_active_multiplier"]
+        @test p["min_active_elasticity"] isa Real && p["min_active_elasticity"] > 0
+        @test p["max_active_elasticity"] >= p["min_active_elasticity"]
+        @test p["weak_activity_measure"] == "multiplier_elasticity"
 
         # profile_solution surfaces it and derives the flags
         rep = profile_solution(net, res)

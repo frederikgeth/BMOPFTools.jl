@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "operation", "status", "package", "request", "inputs"],
   "properties": {
-    "schema_version": {"const": "0.6.0"},
+    "schema_version": {"const": "0.7.0"},
     "operation": {"enum": ["check_contract", "parse_case", "analyze_case", "verify_solution", "explain_finding", null]},
     "status": {"enum": ["passed", "failed", "inapplicable", "indeterminate", "completed", "error"]},
     "package": {
@@ -117,7 +117,21 @@
           }
         },
         "results": {"type": "object"},
-        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "truncations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "kind", "n_total", "n_kept"],
+            "properties": {
+              "path": {"type": "string", "pattern": "^/(results|findings/[0-9]+/detail)(/.*)?$"},
+              "kind": {"enum": ["array", "object"]},
+              "n_total": {"type": "integer", "minimum": 1},
+              "n_kept": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
       }
     },
     "solutionResult": {
@@ -141,8 +155,172 @@
             "info": {"type": "integer", "minimum": 0}
           }
         },
-        "results": {"type": "object"},
-        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+        "results": {
+          "type": "object",
+          "properties": {
+            "verdict": {
+              "description": "Present in responses of BMOPFTools versions that write it; optional so that earlier 0.7.0 responses still validate.",
+              "$ref": "#/$defs/solutionVerdict"
+            },
+            "solution": {"type": "object"},
+            "optimization": {"type": "object"},
+            "transformer_loading": {"type": "object"},
+            "voltage_zones": {"type": "object"}
+          }
+        },
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "truncations": {"$ref": "#/$defs/analysisResult/properties/truncations"}
+      }
+    },
+    "solutionVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "summary", "headline", "solver_claim", "checks", "feasibility", "objective", "optimality", "case_binding", "coverage", "tolerances"],
+      "properties": {
+        "status": {"enum": ["checks_passed", "failed", "indeterminate"]},
+        "summary": {"type": "string", "minLength": 1},
+        "headline": {"type": "array", "items": {"type": "string"}},
+        "solver_claim": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["termination_status", "primal_status", "claimed_feasible"],
+          "properties": {
+            "termination_status": {"type": "string"},
+            "primal_status": {"type": ["string", "null"]},
+            "claimed_feasible": {"type": ["boolean", "null"]}
+          }
+        },
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/solutionCheck"}},
+        "feasibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "failing_codes", "n_failing_findings"],
+          "properties": {
+            "status": {"enum": ["checks_passed", "failed", "indeterminate"]},
+            "failing_codes": {"type": "array", "items": {"type": "string", "pattern": "^[EWI]\\.[A-Z0-9_]+(?:\\.[A-Z0-9_]+)+$"}},
+            "n_failing_findings": {"type": "integer", "minimum": 0}
+          }
+        },
+        "objective": {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["passed", "failed", "not_assessed"]},
+            "objective": {"type": ["string", "null"]},
+            "reason": {"type": "string"},
+            "reported": {"type": ["number", "null"]},
+            "recomputed": {"type": ["number", "null"]},
+            "difference": {"type": "number", "minimum": 0},
+            "tolerance": {"type": "number", "minimum": 0}
+          }
+        },
+        "optimality": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tier", "multipliers", "global_bound"],
+          "properties": {
+            "tier": {"enum": ["none", "local_screens", "estimated_bound", "producer_verified_bound"]},
+            "multipliers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["has_duals", "n_rows_screened", "n_dual_sign_violations", "complementarity_gap", "complementarity_gap_relative", "complementarity_normalization", "complementarity_rtol", "strict_complementarity", "stationarity"],
+              "properties": {
+                "has_duals": {"type": ["boolean", "null"]},
+                "n_rows_screened": {"type": ["integer", "null"], "minimum": 0},
+                "n_dual_sign_violations": {"type": ["integer", "null"], "minimum": 0},
+                "complementarity_gap": {"type": ["number", "null"], "minimum": 0},
+                "complementarity_gap_relative": {"type": ["number", "null"], "minimum": 0},
+                "complementarity_normalization": {"type": "string"},
+                "complementarity_rtol": {"type": "number", "minimum": 0},
+                "strict_complementarity": {"type": ["boolean", "null"]},
+                "stationarity": {"const": "not_assessed"}
+              }
+            },
+            "global_bound": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/globalBoundEvidence"}]}
+          }
+        },
+        "case_binding": {
+          "type": "object",
+          "required": ["status", "recorded_case_sha256", "case_sha256", "hash_method"],
+          "properties": {
+            "status": {"enum": ["matched", "mismatch", "unbound"]},
+            "recorded_case_sha256": {"type": ["string", "null"]},
+            "case_sha256": {"type": ["string", "null"]},
+            "hash_method": {"type": "string", "minLength": 1},
+            "reason": {"type": "string"}
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["assessed", "partial", "unassessed", "disabled", "not_applicable"],
+          "properties": {
+            "assessed": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "partial": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "unassessed": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "disabled": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "not_applicable": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "tolerances": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
+      }
+    },
+    "solutionCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "applicability", "outcome", "reason", "rows_assessed", "rows_expected", "worst", "finding_codes"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "category": {"enum": ["feasibility", "objective"]},
+        "applicability": {"enum": ["applicable", "not_applicable", "disabled"]},
+        "outcome": {"enum": ["passed", "failed", "indeterminate", "not_assessed"]},
+        "reason": {"type": ["string", "null"]},
+        "rows_assessed": {"type": ["integer", "null"], "minimum": 0},
+        "rows_expected": {"type": ["integer", "null"], "minimum": 0},
+        "worst": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["location", "residual", "unit", "tolerance", "tolerance_ratio"],
+              "properties": {
+                "location": {"type": "string", "minLength": 1},
+                "residual": {"type": "number", "minimum": 0},
+                "unit": {"type": "string", "minLength": 1},
+                "tolerance": {"type": "number", "minimum": 0},
+                "tolerance_ratio": {"type": ["number", "null"], "minimum": 0}
+              }
+            }
+          ]
+        },
+        "finding_codes": {"type": "array", "items": {"type": "string", "pattern": "^[EWI]\\.[A-Z0-9_]+(?:\\.[A-Z0-9_]+)+$"}}
+      }
+    },
+    "globalBoundEvidence": {
+      "type": "object",
+      "required": ["status", "producer_rigor", "lower_bound", "candidate_objective", "solver_objective", "candidate_gap", "reader_checks", "outcome", "gap_closed"],
+      "properties": {
+        "status": {"type": ["string", "null"]},
+        "producer_rigor": {"type": ["string", "null"]},
+        "lower_bound": {"type": ["number", "null"]},
+        "candidate_objective": {"type": ["number", "null"]},
+        "solver_objective": {"type": ["number", "null"]},
+        "candidate_gap": {"type": ["number", "null"]},
+        "candidate_gap_relative": {"type": ["number", "null"]},
+        "reader_checks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["case_identity", "objective_identity", "gap_arithmetic"],
+          "properties": {
+            "case_identity": {"enum": ["passed", "failed", "missing"]},
+            "objective_identity": {"enum": ["passed", "failed", "missing"]},
+            "gap_arithmetic": {"enum": ["passed", "failed", "missing", "not_applicable"]}
+          }
+        },
+        "outcome": {"enum": ["not_bounded", "rejected", "closed", "open", "above_candidate"]},
+        "gap_closed": {"type": ["boolean", "null"]},
+        "gap_tolerance": {"type": ["number", "null"], "minimum": 0}
       }
     },
     "findingExplanation": {
@@ -165,10 +343,9 @@
         "documentation": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["path", "sha256"],
+          "required": ["path"],
           "properties": {
-            "path": {"const": "docs/src/findings.md"},
-            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            "path": {"const": "docs/src/findings.md"}
           }
         },
         "registry": {
@@ -177,7 +354,7 @@
           "required": ["id", "schema_version"],
           "properties": {
             "id": {"const": "bmopftools-findings-0.1.0"},
-            "schema_version": {"const": "0.1.0"}
+            "schema_version": {"const": "0.2.0"}
           }
         }
       }

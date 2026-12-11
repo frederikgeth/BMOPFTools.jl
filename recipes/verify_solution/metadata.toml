@@ -1,4 +1,4 @@
-schema_version = "0.6.0"
+schema_version = "0.7.0"
 recipe_id = "verify_solution"
 title = "Verify a claimed-feasible solution independently"
 purpose = "Profile the tutorial-aligned claimed-feasible counterexample and emit a structured solution report that keeps solver termination separate from independently observed Findings."
@@ -16,6 +16,9 @@ interface_paths = [
   "scripts/bmopf_cli.jl",
   "schemas/execution-response.schema.json",
   "src/execution/interface.jl",
+  "src/io/solution_exchange.jl",
+  "src/io/strict_json.jl",
+  "schemas/opf-solution.schema.json",
   "src/validation/power_factor.jl",
   "test/ibr_minimum_pf_tests.jl",
 ]
@@ -23,6 +26,7 @@ input_paths = [
   "test/data/ibr_minimum_pf/curtailed.json",
   "test/fixtures/negative/claimed-feasible-invalid-solution/network.json",
   "test/fixtures/negative/claimed-feasible-invalid-solution/claimed-solved-result.json",
+  "recipes/verify_solution/claimed-solved.sol.json",
 ]
 tutorial_paths = ["docs/src/tutorial_trust_but_verify.md"]
 command = "julia --startup-file=no --project=. recipes/verify_solution/recipe.jl"

@@ -8,7 +8,8 @@ they concern something a positive-sequence tool never shows: where the neutral
 is, and what ties the network to earth. For the modeling background, read
 [Ground, neutral and earth return](tutorial_grounding.md) first; this page is
 about reading the profiler's output. Every block is executed when the
-documentation is built.
+documentation is built, and the outcome each section describes is asserted, so
+a change in the profiler that alters it fails the build.
 
 The examples use the regional fixtures in `test/data/profiler_systems/`, named
 after the IEC 60364 earthing systems. In a **TN** system the supply neutral is
@@ -61,7 +62,7 @@ What counts as a tie to the reference:
 | `perfectly_grounded_terminals` on a bus | a zero-impedance tie |
 | a `voltage_source` | pins each of its terminals, and the neutral of its bus |
 | a `shunt` row with a nonzero sum (for example a one-terminal earth electrode) | a finite tie, for that terminal |
-| a WYE or one-terminal SINGLE_PHASE load with no neutral in its map, on a phase with nonzero demand | a tie for that phase terminal: the solver writes the load against earth |
+| a `WYE` or one-terminal `SINGLE_PHASE` load with no neutral in its map, on a phase with nonzero demand | a tie for that phase terminal: the solver writes the load against earth |
 | a generator written the same way, with both P and Q fixed and not both zero | the same. A generator with a dispatch range is not a reference: a shift of its terminal voltages is absorbed by its output |
 | line shunt admittance to earth (`G/B_from/to`, the line's capacitance), as the engine stamps it: from the linecode scaled by length, or from the line itself when it carries inline impedance; over the mapped conductors only | a finite tie at both ends |
 | a transformer's `r_neutral_*` / `x_neutral_*` on a side with a neutral terminal | a finite tie at the winding's star point |
@@ -105,6 +106,8 @@ net = case("eu_tn_four_wire")
 delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
 report = analyze(net)
 println(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL"))
+@assert codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL") == ["E.INT.NO_VOLTAGE_REFERENCE", "E.PROV.FLOATING_NEUTRAL", "I.PROV.WYE_NEUTRAL_UNGROUNDED"] # hide
+nothing # hide
 ```
 
 Three findings, one cause. The neutral joins the LV buses but reaches no earth
@@ -123,6 +126,8 @@ net["shunt"] = Dict{String,Any}("electrode" => Dict{String,Any}(
 report = analyze(net)
 println(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL"))
 println(report.results[:provenance]["grounding"]["n_grounding_points"], " earthing point")
+@assert isempty(codes(report, "FLOATING", "NO_VOLTAGE", "WYE_NEUTRAL")) # hide
+nothing # hide
 ```
 
 A 10 Ω electrode clears all three. In this case it is the only earth, so no
@@ -150,6 +155,8 @@ for l in values(net["load"])           # single-phase loads go phase-to-phase
 end
 delete!(net["load"], "shop")           # the wye shop uses the neutral: remove it
 println(codes(analyze(net), "FLOATING", "NO_VOLTAGE"))
+@assert codes(analyze(net), "FLOATING", "NO_VOLTAGE") == ["E.INT.NO_VOLTAGE_REFERENCE", "W.PROV.FLOATING_NEUTRAL"] # hide
+nothing # hide
 ```
 
 The neutral finding drops to `W.PROV.FLOATING_NEUTRAL`: latent rather than
@@ -170,6 +177,8 @@ delete!(net["bus"]["lv0"], "perfectly_grounded_terminals")
 net["transformer"]["delta_wye"]["sub"]["r_neutral_to"] = 5.0     # a 5 Ω earthing resistor
 report = analyze(net)
 println(isempty(errors(report)) ? "no errors" : [f.code for f in errors(report)])
+@assert isempty(errors(report)) # hide
+nothing # hide
 ```
 
 The star point is tied to earth through 5 Ω, so the island is referenced and
@@ -195,6 +204,8 @@ bare = analyze(case("it_delta_island_unreferenced"))
 finding = only(errors(bare))
 println(finding.code)
 println(finding.message)
+@assert finding.code == "E.INT.NO_VOLTAGE_REFERENCE" # hide
+nothing # hide
 ```
 
 **When it is right:** when the model truly contains no path to earth. The
@@ -210,6 +221,8 @@ conductors. Put that in the data and the island is referenced:
 capacitive = case("it_delta_island_capacitive")
 println("B to earth per meter: ", capacitive["linecode"]["cable"]["B_from_1_1"] * 2, " S/m")
 println(isempty(errors(analyze(capacitive))) ? "no errors" : "errors")
+@assert isempty(errors(analyze(capacitive))) # hide
+nothing # hide
 ```
 
 The finding is therefore not "this network is wrong" but "this model is
@@ -243,6 +256,8 @@ net["linecode"]["cable"] = merge(Dict{String,Any}(k => v for (k, v) in lc if !oc
                                  Dict{String,Any}("i_max" => fill(250.0, 3)))
 report = analyze(net)
 println(codes(report, "KRON", "IMPLICIT"))
+@assert codes(report, "KRON", "IMPLICIT") == ["I.PROV.KRON_LIKELY", "W.PROV.IMPLICIT_GROUNDING"] # hide
+nothing # hide
 ```
 
 The loads still connect to a neutral terminal that no conductor carries:
@@ -259,10 +274,16 @@ that could have been removed:
 report = analyze(case("it_delta_island_capacitive"))
 println(codes(report, "KRON", "IMPLICIT"))
 println(report.results[:provenance]["wires_by_level"]["LV_231V"]["delta_fed"])
+@assert isempty(codes(report, "KRON", "IMPLICIT")) # hide
+@assert report.results[:provenance]["wires_by_level"]["LV_231V"]["delta_fed"] === true # hide
+nothing # hide
 ```
 
-A level supplied by a delta secondary is recognized as three-wire and not
-flagged. The check considers only levels below 1 kV and never flags an MV
+A section supplied only by delta secondary windings is recognized as three-wire
+and not flagged. The test is per electrically connected section, so a
+separately sourced feeder at the same nominal voltage is still assessed, and
+`delta_fed` is true for a level only when all of its buses are in such
+sections. The check considers only levels below 1 kV and never flags an MV
 level: three-wire MV is common in some regions (much of Europe and Australia)
 and four-wire multigrounded MV in others (North America), so a missing MV
 neutral is no evidence of a reduction.
@@ -281,6 +302,9 @@ for s in values(net["shunt"])
 end
 delete!(net, "shunt")
 println(codes(analyze(net), "KRON"))
+@assert isempty(codes(analyze(case("au_men_four_wire")), "KRON")) # hide
+@assert codes(analyze(net), "KRON") == ["I.PROV.KRON_REDUCIBLE"] # hide
+nothing # hide
 ```
 
 With every neutral pinned to zero volts, the neutral conductor carries no
@@ -315,7 +339,7 @@ These codes also concern neutrals and earth returns; the
 
 | Code | What it says |
 |---|---|
-| [`I.PROV.SWER_ZONE`](findings.md#Zone-phase-topology) | A transformer-isolated zone carries one phase conductor and no neutral on its branches: a single-wire earth return (SWER) section. |
+| [`I.PROV.SWER_ZONE`](findings.md#Zone-phase-topology) | A transformer-isolated zone is modeled with one phase conductor and no neutral on its branches, consistent with a single-wire earth return (SWER) section. A metallic neutral left out of the data looks the same, so confirm the return path. |
 | [`W.INT.WYE_WITHOUT_NEUTRAL`](findings.md#INT-—-structural-integrity) | A wye load or generator sits at a bus with no identifiable neutral, which implies an undeclared earth return. |
 | [`W.INT.IMAX_NO_NEUTRAL`](findings.md#INT-—-structural-integrity) | A star generator or IBR with two or more phases rates only its phase conductors; the neutral, which can carry more current under unbalance compensation, needs its own `i_max` entry. |
 | [`W.CONV.MULTIPLE_NEUTRALS`](findings.md#CONV-—-terminal-role-conventions) | One bus carries more than one terminal classified as neutral. |

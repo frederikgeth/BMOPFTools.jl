@@ -25,6 +25,9 @@
 if !@isdefined(_ROUNDTRIP_HELPERS_LOADED)
 const _ROUNDTRIP_HELPERS_LOADED = true
 
+include(joinpath(@__DIR__, "voltage_comparison.jl"))
+isdefined(@__MODULE__, :ORACLE_PF_ATOL_V) || include(joinpath(@__DIR__, "tolerances.jl"))
+
 # Explicit reviewed correspondences apply only to the named checked-in fixtures.
 # External cases keep identity correspondence unless their caller supplies a map.
 const _ROUNDTRIP_NODE_MAPS = BMOPFTools.JSON3.read(
@@ -61,10 +64,11 @@ struct PFResult
     n_nodes_compared::Int
     over_tol_nodes::Vector{Tuple{String,Float64}}
     note::String
-    missing_nodes::Vector{String}
+    missing_nodes::Vector{String}      # required nodes without an observation
+    comparison::Union{Nothing,VoltageComparison}  # nothing when no comparison ran
 end
 PFResult(solved, matched, skipped, max_dV, n, over, note) =
-    PFResult(solved, matched, skipped, max_dV, n, over, note, String[])
+    PFResult(solved, matched, skipped, max_dV, n, over, note, String[], nothing)
 
 # A PF result is "clean" only with a solved, nonempty, complete comparison.
 # Skipped results carry no numerical verdict.
@@ -345,12 +349,24 @@ function ods_solve_volts(dss_path::String)
         conv = OpenDSSDirect.Solution.Converged()
         names = OpenDSSDirect.Circuit.AllNodeNames()
         volts = OpenDSSDirect.Circuit.AllBusVolts()
-        d = Dict{String,ComplexF64}(lowercase(n) => v for (n, v) in zip(names, volts))
+        d = node_voltages(names, volts; rename=lowercase)
         return conv, d
     finally
         cd(original_dir) # OpenDSS Set DataPath/Redirect can change the process cwd.
     end
 end
+
+"""
+    export_auxiliary_nodes(volts) -> Vector{String}
+
+The nodes of an exported deck that the PowerIO exporter adds as auxiliary
+construction nodes: ideal-source equivalents, the internal EMF bus of a
+source, current auxiliaries. The exporter names all of them with its reserved
+prefix `_pio_`, so they have no counterpart in the original and need none. Any
+other node without a counterpart is a defect in a like-for-like comparison.
+"""
+export_auxiliary_nodes(volts::AbstractDict) =
+    sort!([String(node) for node in keys(volts) if startswith(String(node), "_pio_")])
 
 """
     pf_cross_check(orig_path, regen_path; atol=0.3, rtol=1e-3) -> PFResult
@@ -375,7 +391,9 @@ function pf_cross_check(orig_path::String, regen_path::String; atol=0.3, rtol=1e
         return PFResult(false, false, false, NaN, 0, Tuple{String,Float64}[],
                         "regenerated DSS did not converge")
     end
-    compare_volts(V1, V2; atol, rtol, node_map)
+    # Like for like: every node of the regenerated deck has a counterpart,
+    # or is an auxiliary node of the exporter.
+    compare_volts(V1, V2; atol, rtol, node_map, extra=export_auxiliary_nodes(V2))
 end
 
 # ── OPF-solution ↔ OpenDSS oracle ────────────────────────────────────────────
@@ -399,54 +417,112 @@ Map an OPF/PF result dict to `"busid.node" => complex volts`, using the a/b/c/n 
 1/2/3/4 terminal bridge and lowercasing bus ids to align with `ods_solve_volts`.
 """
 function result_volts(result::AbstractDict)::Dict{String,ComplexF64}
-    V = Dict{String,ComplexF64}()
+    pairs = Pair{String,ComplexF64}[]
     for (bid, td) in get(result, "bus", Dict())
         td isa AbstractDict || continue
         for (t, vv) in td
             vv isa AbstractDict && haskey(vv, "vr") && haskey(vv, "vi") || continue
             node = get(_RESULT_NODE_OF, string(t), string(t))
-            V[lowercase(string(bid)) * "." * node] = ComplexF64(vv["vr"], vv["vi"])
+            push!(pairs, lowercase(string(bid)) * "." * node => ComplexF64(vv["vr"], vv["vi"]))
         end
     end
-    return V
+    return collect_node_voltages(pairs)
 end
 
 """
-    compare_volts(V1, V2; atol=0.3, rtol=1e-3, skip_below=1e-4) -> PFResult
+    network_nodes(net) -> Vector{String}
 
-Pure node-voltage comparison of two `"node" => complex` dicts. Compares only nodes
-using identity or an explicitly supplied `node_map`, skipping references with
-`|V1| < skip_below` (earth/neutral). Missing required nodes fail the comparison. `solved` is
-`true` (no solve is performed here); `matched` requires ≥1 compared node all within
-tolerance. Shared core for the A/B/C pairings.
+Every bus terminal the network declares, as the node names `result_volts`
+gives them. This is what a result of the network must report: the set comes
+from the fixture, not from the result under test.
+"""
+function network_nodes(net::AbstractDict)::Vector{String}
+    nodes = String[]
+    for (bid, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        for t in get(bus, "terminal_names", String[])
+            push!(nodes, lowercase(string(bid)) * "." * get(_RESULT_NODE_OF, string(t), string(t)))
+        end
+    end
+    return sort!(nodes)
+end
+
+"""
+    grounded_nodes(net) -> Vector{String}
+
+The bus terminals the network declares bonded to earth without impedance
+(`perfectly_grounded_terminals`), as node names. An exported OpenDSS deck
+connects such a terminal to node 0 and reports no node for it.
+"""
+function grounded_nodes(net::AbstractDict)::Vector{String}
+    nodes = String[]
+    for (bid, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict || continue
+        for t in get(bus, "perfectly_grounded_terminals", String[])
+            push!(nodes, lowercase(string(bid)) * "." * get(_RESULT_NODE_OF, string(t), string(t)))
+        end
+    end
+    return sort!(nodes)
+end
+
+"""
+    compare_volts(V1, V2; atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                  node_map=nothing, earth=String[]) -> PFResult
+
+Compare the node voltages `V2` with the reference `V1`, both
+`"node" => complex volts`, through `compare_node_voltages`
+(voltage_comparison.jl). Every node of `V1` must be observed in `V2`, under
+its own name or under `node_map[node]`, whatever its voltage; only the earth
+reference, node `0`, is excluded, by its name. A missing node, a node without
+a target in the map, a target claimed by two reference nodes, and a value that
+is not finite each fail the comparison. `earth` names the nodes of `V1` that
+the fixture declares bonded to earth (see `grounded_nodes`); one that `V2`
+does not report is excluded, and must itself be at zero volts. `extra` is the
+disposition of nodes of `V2` that no node of `V1` is compared with (see
+`compare_node_voltages`; `export_auxiliary_nodes` gives the usual one). `solved` is `true` (no solve is
+performed here); `matched` requires at least one compared node and no defect.
+The full outcome is in the `comparison` field.
 """
 function compare_volts(V1::AbstractDict, V2::AbstractDict;
-                       atol=0.3, rtol=1e-3, skip_below=1e-4, node_map=nothing)::PFResult
-    max_dV = 0.0; n = 0
-    over = Tuple{String,Float64}[]
-    missing_nodes = String[]
-    for (node, v1) in V1
-        abs(v1) < skip_below && continue
-        target = node_map === nothing ? node : get(node_map, node, nothing)
-        if target === nothing || !haskey(V2, target)
-            push!(missing_nodes, String(node))
-            continue
-        end
-        n += 1
-        dV = abs(v1 - V2[target])
-        max_dV = max(max_dV, dV)
-        isapprox(V2[target], v1; atol, rtol) || push!(over, (node, dV))
-    end
-    sort!(missing_nodes)
-    note = !isempty(missing_nodes) ? "$(length(missing_nodes)) required node(s) absent" :
-           n == 0 ? "no comparable nodes" :
-           isempty(over) ? "" : "$(length(over)) node(s) over tolerance"
-    PFResult(true, n > 0 && isempty(over) && isempty(missing_nodes), false,
-             max_dV, n, over, note, missing_nodes)
+                       atol=ORACLE_PF_ATOL_V, rtol=ORACLE_PF_RTOL,
+                       node_map=nothing, earth=String[], extra=nothing)::PFResult
+    c = compare_node_voltages(V1, V2; atol, rtol, node_map, earth, extra)
+    absent = sort!(vcat(c.missing_nodes, c.unmapped))
+    PFResult(true, voltage_comparison_ok(c), false,
+             isnan(c.worst_error) ? 0.0 : c.worst_error, c.compared, c.over,
+             voltage_comparison_ok(c) ? "" : describe(c), absent, c)
 end
 
 _pf_skipped(note) = PFResult(false, false, true, NaN, 0, Tuple{String,Float64}[], note)
 _pf_unsolved(note) = PFResult(false, false, false, NaN, 0, Tuple{String,Float64}[], note)
+# A comparison that cannot be judged: a side lacks required terminals.
+_pf_incomplete(note, nodes) =
+    PFResult(true, false, false, NaN, 0, Tuple{String,Float64}[], note, sort!(collect(String, nodes)), nothing)
+# A comparison deliberately not made, because its two sides are different
+# circuits. Not a pass, and not a numerical failure either.
+_pf_withheld(note) = PFResult(true, false, true, NaN, 0, Tuple{String,Float64}[], note)
+
+"""
+    export_warning_class(warning) -> Symbol
+
+Classify a `to_dss` warning by whether it can change the circuit OpenDSS
+solves. `:naming` (terminal labels written as node numbers), `:metadata`
+(provenance with no DSS field), `:rating` (ratings, which a power flow does not
+use) and `:exact_equivalent` (a construction the exporter declares exact) leave
+the compared voltages unchanged. Anything else is `:physical`, including any
+warning this function does not recognize: an unknown substitution is assumed
+to matter until someone shows otherwise.
+"""
+function export_warning_class(warning::AbstractString)::Symbol
+    startswith(warning, "EMIT.DSS.VALUE_SUBSTITUTED:") &&
+        occursin("is not a dss node number", warning) && return :naming
+    startswith(warning, "EMIT.DSS.EXTRAS_DROPPED:") &&
+        occursin("provenance", warning) && return :metadata
+    startswith(warning, "W.EXPORT.DSS_RATING_UNVERIFIED:") && return :rating
+    (startswith(warning, "EMIT.DSS.SOURCE_EQUIVALENT:") ||
+     startswith(warning, "EMIT.DSS.IMPEDANCE_EQUIVALENT:")) && return :exact_equivalent
+    return :physical
+end
 
 """
     oracle_cross_check(result, dss_path; atol=0.3, rtol=1e-3) -> PFResult
@@ -518,12 +594,32 @@ the negative-load form (`dispatch_as_loads` → `to_dss`) and solve it in OpenDS
 (C, and B-vs-C) runs only when `has_ods` is true. `source_emf_nodes` optionally
 maps named native DSS sources to explicit internal observation-node IDs; their
 EMFs are recovered from the independent primitive and solved currents.
+
+A verdict has prerequisites, checked before any voltage is compared:
+
+- the result to project, and the `solve_pf` re-solve, end with a status in
+  `SOLVED_STATUSES`; otherwise the comparison is unsolved;
+- every terminal the network declares has a voltage in the result and in the
+  re-solve (`network_nodes`); otherwise the comparison is incomplete;
+- no export warning changes the circuit OpenDSS solves
+  (`export_warning_class`); otherwise the OpenDSS verdicts are withheld.
+  `accepted_export_warnings` maps a substring of a warning to the reason it is
+  accepted anyway.
 """
 function run_projection_case(case::String, net::AbstractDict, result::AbstractDict;
                              optimizer, has_ods::Bool=false,
                              workdir::String=mktempdir(), atol=0.5, rtol=2e-3,
-                             source_emf_nodes=Dict{String,Vector{String}}())::ProjectionReport
+                             source_emf_nodes=Dict{String,Vector{String}}(),
+                             accepted_export_warnings=Dict{String,String}())::ProjectionReport
     errors = String[]
+    # A verdict needs a solved reference: an unsolved result is not an
+    # operating point, however close its voltages happen to be.
+    status_A = string(get(result, "termination_status", "missing"))
+    if !(status_A in SOLVED_STATUSES)
+        note = "the result to project ended with status $status_A"
+        return ProjectionReport(case, false, 0, _pf_unsolved(note), _pf_unsolved(note),
+            _pf_unsolved(note), String[], Dict{String,Any}(), [note])
+    end
     local projected
     try
         projected = BMOPFTools.project_solution(Dict{String,Any}(net), Dict{String,Any}(result))
@@ -535,15 +631,41 @@ function run_projection_case(case::String, net::AbstractDict, result::AbstractDi
     pmeta = get(get(projected, "_meta", Dict()), "projection", Dict{String,Any}())
     n_pinned = length(get(pmeta, "generators", [])) + length(get(pmeta, "ibrs", []))
 
+    # The result is the reference of the comparisons below, so it cannot also
+    # decide what has to be observed: the network does. A result that omits a
+    # terminal of the network gets no verdict.
+    required = network_nodes(net)
     V_A = result_volts(result)
+    unreported_A = setdiff(required, keys(V_A))
+    isempty(unreported_A) ||
+        push!(errors, "the result reports no voltage for: " * join(unreported_A, ", "))
+    earth = grounded_nodes(net)
+    incomplete_A = isempty(unreported_A) ? nothing :
+        _pf_incomplete("the result reports no voltage for: " * join(unreported_A, ", "), unreported_A)
 
     # ── B: solve_pf on the pinned net ────────────────────────────────────────
     ab = _pf_skipped("solve_pf not run")
     V_B = nothing
     try
         resB = BMOPFTools.solve_pf(projected; optimizer=optimizer)
-        V_B = result_volts(resB)
-        ab = compare_volts(V_A, V_B; atol, rtol)
+        status_B = string(get(resB, "termination_status", "missing"))
+        if !(status_B in SOLVED_STATUSES)
+            ab = _pf_unsolved("solve_pf ended with status $status_B")
+            push!(errors, "solve_pf ended with status $status_B")
+        else
+            V_B = result_volts(resB)
+            unreported_B = setdiff(network_nodes(projected), keys(V_B))
+            if !isempty(unreported_B)
+                ab = _pf_incomplete("the re-solve reports no voltage for: " *
+                                    join(unreported_B, ", "), unreported_B)
+                push!(errors, ab.note)
+                V_B = nothing
+            else
+                # The same network on both sides: no node may lack a counterpart.
+                ab = incomplete_A === nothing ?
+                     compare_volts(V_A, V_B; atol, rtol, extra=String[]) : incomplete_A
+            end
+        end
     catch e
         push!(errors, "solve_pf: $(sprint(showerror, e))")
     end
@@ -559,11 +681,19 @@ function run_projection_case(case::String, net::AbstractDict, result::AbstractDi
     catch e
         push!(errors, "to_dss: $(sprint(showerror, e))")
     end
+    # An export warning that changes the circuit OpenDSS solves withholds the
+    # OpenDSS verdict, unless the caller accepts it by name with a reason.
+    physical = filter(w -> export_warning_class(w) === :physical &&
+                           !any(key -> occursin(key, w), keys(accepted_export_warnings)),
+                      export_warnings)
 
     # ── C: OpenDSS on the exported deck ──────────────────────────────────────
     ac = _pf_skipped("OpenDSS gate off")
     bc = _pf_skipped("OpenDSS gate off")
-    if has_ods && exported
+    if has_ods && exported && !isempty(physical)
+        note = "export changes the compared circuit: " * join(unique(physical), "; ")
+        ac = _pf_withheld(note); bc = _pf_withheld(note)
+    elseif has_ods && exported
         local conv, V_C
         ok = false
         try
@@ -575,10 +705,13 @@ function run_projection_case(case::String, net::AbstractDict, result::AbstractDi
             ac = _pf_unsolved("OpenDSS failed to load/solve: $(sprint(showerror, e))")
         end
         if ok
-            ac = compare_volts(V_A, V_C; atol, rtol)
-            bc = V_B === nothing ? _pf_skipped("no B") : compare_volts(V_B, V_C; atol, rtol)
-        elseif !(bc.note == "OpenDSS gate off")
-            # keep bc as skipped
+            extra = vcat(export_auxiliary_nodes(V_C),
+                         [node for nodes in values(source_emf_nodes) for node in nodes])
+            ac = incomplete_A === nothing ? compare_volts(V_A, V_C; atol, rtol, earth, extra) : incomplete_A
+            bc = V_B === nothing ? _pf_unsolved("no solved re-solve to compare") :
+                 compare_volts(V_B, V_C; atol, rtol, earth, extra)
+        else
+            bc = _pf_unsolved(ac.note)
         end
     end
 

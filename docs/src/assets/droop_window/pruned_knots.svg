@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Knots of the volt-var curve on the statutory window</title>
+  <desc id="desc">The AS/NZS volt-var curve from 200 to 265 volts with the window 216.2 to 253 volts shaded. The knots at 220 and 240 volts lie inside the window and are drawn as filled dots. The knots at 207 and 258 volts lie outside and are drawn hollow. Dashed straight lines extend the segments next to them; inside the window each dashed line lies exactly on the curve, so the outside knots do not change the law there.</desc>
+  <rect x="0.5" y="0.5" width="799" height="419" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="209.14" y="30" width="266.09" height="320" rx="0" fill="#eef2f6" stroke="none" stroke-width="0"/>
+  <line x1="209.14" y1="350" x2="209.14" y2="30" stroke="#57606a" stroke-width="1" stroke-dasharray="4 3"/>
+  <line x1="475.23" y1="350" x2="475.23" y2="30" stroke="#57606a" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="342.185" y="46" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">window</text>
+  <rect x="92" y="30" width="470" height="320" rx="0" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <line x1="92" y1="350" x2="92" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="92" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">200</text>
+  <line x1="164.31" y1="350" x2="164.31" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="164.31" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">210</text>
+  <line x1="236.62" y1="350" x2="236.62" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="236.62" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">220</text>
+  <line x1="308.92" y1="350" x2="308.92" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="308.92" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">230</text>
+  <line x1="381.23" y1="350" x2="381.23" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="381.23" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">240</text>
+  <line x1="453.54" y1="350" x2="453.54" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="453.54" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">250</text>
+  <line x1="525.85" y1="350" x2="525.85" y2="355" stroke="#57606a" stroke-width="1"/>
+  <text x="525.85" y="369" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">260</text>
+  <line x1="87" y1="337.69" x2="92" y2="337.69" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="341.69" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.6</text>
+  <line x1="87" y1="288.46" x2="92" y2="288.46" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="292.46" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.4</text>
+  <line x1="87" y1="239.23" x2="92" y2="239.23" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="243.23" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.2</text>
+  <line x1="87" y1="190" x2="92" y2="190" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="194" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.0</text>
+  <line x1="87" y1="140.77" x2="92" y2="140.77" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="144.77" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.2</text>
+  <line x1="87" y1="91.54" x2="92" y2="91.54" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="95.54" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.4</text>
+  <line x1="87" y1="42.31" x2="92" y2="42.31" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="46.31" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">0.6</text>
+  <text x="327" y="390" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">monitored voltage U (V)</text>
+  <text x="40" y="190" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">Q / rating</text>
+  <polyline points="92,23.37 236.62,190" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="6 4"/>
+  <polyline points="381.23,190 562,395.13" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="6 4"/>
+  <polyline points="92,81.69 93.96,81.69 95.92,81.69 97.88,81.69 99.83,81.69 101.79,81.69 103.75,81.69 105.71,81.69 107.67,81.69 109.62,81.69 111.58,81.69 113.54,81.69 115.5,81.69 117.46,81.69 119.42,81.69 121.38,81.69 123.33,81.69 125.29,81.69 127.25,81.69 129.21,81.69 131.17,81.69 133.12,81.69 135.08,81.69 137.04,81.69 139,81.69 140.96,81.69 142.92,82.04 144.88,84.3 146.83,86.55 148.79,88.81 150.75,91.07 152.71,93.32 154.67,95.58 156.62,97.83 158.58,100.09 160.54,102.35 162.5,104.6 164.46,106.86 166.42,109.12 168.38,111.37 170.33,113.63 172.29,115.89 174.25,118.14 176.21,120.4 178.17,122.65 180.12,124.91 182.08,127.17 184.04,129.42 186,131.68 187.96,133.94 189.92,136.19 191.88,138.45 193.83,140.71 195.79,142.96 197.75,145.22 199.71,147.48 201.67,149.73 203.62,151.99 205.58,154.24 207.54,156.5 209.5,158.76 211.46,161.01 213.42,163.27 215.38,165.53 217.33,167.78 219.29,170.04 221.25,172.3 223.21,174.55 225.17,176.81 227.12,179.07 229.08,181.32 231.04,183.58 233,185.83 234.96,188.09 236.92,190 238.88,190 240.83,190 242.79,190 244.75,190 246.71,190 248.67,190 250.62,190 252.58,190 254.54,190 256.5,190 258.46,190 260.42,190 262.38,190 264.33,190 266.29,190 268.25,190 270.21,190 272.17,190 274.12,190 276.08,190 278.04,190 280,190 281.96,190 283.92,190 285.88,190 287.83,190 289.79,190 291.75,190 293.71,190 295.67,190 297.62,190 299.58,190 301.54,190 303.5,190 305.46,190 307.42,190 309.38,190 311.33,190 313.29,190 315.25,190 317.21,190 319.17,190 321.12,190 323.08,190 325.04,190 327,190 328.96,190 330.92,190 332.88,190 334.83,190 336.79,190 338.75,190 340.71,190 342.67,190 344.62,190 346.58,190 348.54,190 350.5,190 352.46,190 354.42,190 356.38,190 358.33,190 360.29,190 362.25,190 364.21,190 366.17,190 368.12,190 370.08,190 372.04,190 374,190 375.96,190 377.92,190 379.88,190 381.83,190.68 383.79,192.91 385.75,195.13 387.71,197.35 389.67,199.57 391.62,201.79 393.58,204.02 395.54,206.24 397.5,208.46 399.46,210.68 401.42,212.91 403.38,215.13 405.33,217.35 407.29,219.57 409.25,221.79 411.21,224.02 413.17,226.24 415.12,228.46 417.08,230.68 419.04,232.91 421,235.13 422.96,237.35 424.92,239.57 426.88,241.79 428.83,244.02 430.79,246.24 432.75,248.46 434.71,250.68 436.67,252.91 438.62,255.13 440.58,257.35 442.54,259.57 444.5,261.79 446.46,264.02 448.42,266.24 450.38,268.46 452.33,270.68 454.29,272.91 456.25,275.13 458.21,277.35 460.17,279.57 462.12,281.79 464.08,284.02 466.04,286.24 468,288.46 469.96,290.68 471.92,292.91 473.88,295.13 475.83,297.35 477.79,299.57 479.75,301.79 481.71,304.02 483.67,306.24 485.62,308.46 487.58,310.68 489.54,312.91 491.5,315.13 493.46,317.35 495.42,319.57 497.38,321.79 499.33,324.02 501.29,326.24 503.25,328.46 505.21,330.68 507.17,332.91 509.12,335.13 511.08,337.35 513.04,337.69 515,337.69 516.96,337.69 518.92,337.69 520.88,337.69 522.83,337.69 524.79,337.69 526.75,337.69 528.71,337.69 530.67,337.69 532.62,337.69 534.58,337.69 536.54,337.69 538.5,337.69 540.46,337.69 542.42,337.69 544.38,337.69 546.33,337.69 548.29,337.69 550.25,337.69 552.21,337.69 554.17,337.69 556.12,337.69 558.08,337.69 560.04,337.69 562,337.69" fill="none" stroke="#1f2328" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="236.62" cy="190" r="4.5" fill="#1a47c8" stroke="none" stroke-width="1.4"/>
+  <circle cx="381.23" cy="190" r="4.5" fill="#1a47c8" stroke="none" stroke-width="1.4"/>
+  <circle cx="142.62" cy="81.69" r="4.5" fill="#ffffff" stroke="#57606a" stroke-width="1.6"/>
+  <circle cx="511.38" cy="337.69" r="4.5" fill="#ffffff" stroke="#57606a" stroke-width="1.6"/>
+  <circle cx="590" cy="60" r="4.5" fill="#1a47c8" stroke="none" stroke-width="1.4"/>
+  <text x="610" y="64" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">kept knot: needs an encoding</text>
+  <circle cx="590" cy="86" r="4.5" fill="#ffffff" stroke="#57606a" stroke-width="1.6"/>
+  <text x="610" y="90" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">pruned knot: outside the window</text>
+  <line x1="578" y1="112" x2="602" y2="112" stroke="#bc4c00" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <text x="610" y="116" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">straight extension of the</text>
+  <text x="610" y="130" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">neighbouring segment</text>
+  <text x="578" y="170" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">4 knots on the curve,</text>
+  <text x="578" y="188" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">2 of them on the window</text>
+</svg>

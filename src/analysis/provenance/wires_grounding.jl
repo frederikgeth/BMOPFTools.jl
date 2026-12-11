@@ -8,6 +8,104 @@
 # 2. Wires per voltage level — Kron-reduction likelihood
 # ---------------------------------------------------------------------------
 
+# How each electrically connected section is supplied, by bus.
+#
+# A section is a galvanic zone: buses joined by phase-carrying lines, closed
+# switches and regulators. Isolating transformers join sections, and the supply
+# side of a unit is the side nearer a voltage source, counted in transformers
+# crossed. It is not read from the record: `bus_from` and winding 1 are
+# parameter references, and a unit can be entered in either order.
+#
+# - A section holding a voltage source is `:other`.
+# - A section reached from a nearer one is `:delta_fed` when every winding
+#   that lands in it from the supply side is delta-connected: the supply brings
+#   out no neutral that could have been removed, so the section is three-wire
+#   by construction. Any other landing winding makes it `:other`.
+# - A section with no path to a source, or tied by a transformer to another
+#   section at the same distance (so the direction is not established), is
+#   `:unresolved`; nothing is concluded about it.
+#
+# The test is per section, not per nominal voltage: two feeders at the same
+# voltage do not vouch for each other.
+function _section_supply(net)::Dict{String,Symbol}
+    zones = _galvanic_zones(net)
+    nz = length(zones)
+    zone_of = Dict{String,Int}()
+    for (k, zone) in enumerate(zones), b in zone
+        zone_of[b] = k
+    end
+
+    # Each isolating unit as its windings: (section, is_delta).
+    units = Vector{Vector{Tuple{Int,Bool}}}()
+    all_xfmr = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
+        group isa AbstractDict || continue
+        for (_, t) in group
+            t isa AbstractDict || continue
+            windings = Tuple{Int,Bool}[]
+            if subtype in WINDING_LIST_SUBTYPES
+                for w in _nw_windings(t)
+                    k = get(zone_of, w.bus, 0)
+                    k == 0 || push!(windings, (k, w.connection == "DELTA"))
+                end
+            else
+                for (field, delta) in (("bus_from", subtype == "delta_wye"),
+                                       ("bus_to", subtype == "wye_delta"))
+                    bus = get(t, field, nothing)
+                    k = bus isa AbstractString ? get(zone_of, string(bus), 0) : 0
+                    k == 0 || push!(windings, (k, delta))
+                end
+            end
+            length(unique(first.(windings))) > 1 && push!(units, windings)
+        end
+    end
+
+    # Distance of each section from a source, in transformers crossed.
+    dist = fill(-1, nz)
+    queue = Int[]
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        k = get(zone_of, string(get(vs, "bus", "")), 0)
+        (k == 0 || dist[k] == 0) && continue
+        dist[k] = 0; push!(queue, k)
+    end
+    neighbors = [Int[] for _ in 1:nz]
+    for windings in units, (k, _) in windings, (j, _) in windings
+        j == k || push!(neighbors[k], j)
+    end
+    while !isempty(queue)
+        k = popfirst!(queue)
+        for j in neighbors[k]
+            dist[j] == -1 || continue
+            dist[j] = dist[k] + 1; push!(queue, j)
+        end
+    end
+
+    n_delta = zeros(Int, nz); n_other = zeros(Int, nz); tied = falses(nz)
+    for windings in units, (k, delta) in windings
+        dist[k] > 0 || continue
+        nearest = minimum(dist[j] for (j, _) in windings if j != k)
+        if nearest < dist[k]
+            delta ? (n_delta[k] += 1) : (n_other[k] += 1)
+        elseif nearest == dist[k]
+            tied[k] = true
+        end
+    end
+
+    out = Dict{String,Symbol}()
+    for (k, zone) in enumerate(zones)
+        status = dist[k] == 0 ? :other :
+            (dist[k] < 0 || tied[k]) ? :unresolved :
+            n_other[k] > 0 ? :other : n_delta[k] > 0 ? :delta_fed : :unresolved
+        for b in zone
+            out[b] = status
+        end
+    end
+    out
+end
+
 function _wires_by_level(net::Dict{String,Any},
                           findings::Vector{Finding},
                           vl::Dict{String,Any})::Dict{String,Any}
@@ -19,13 +117,14 @@ function _wires_by_level(net::Dict{String,Any},
 
     neutral_of = _bus_neutral_map(buses, _case_neutral_labels(net))
     carried = _neutral_branch_buses(net)
+    supply = _section_supply(net)
 
     for (label, info) in levels
         ids = get(info, "buses", String[])
         isempty(ids) && continue
         n_with_n = count(in(carried), ids)
         nominal_v = Float64(get(info, "nominal_v", 0.0))
-        is_lv = nominal_v < 1000.0
+        is_lv = _voltage_band(nominal_v) == "LV"
 
         # Single-terminal loads without a neutral: implicit ground return
         level_set = Set(ids)
@@ -51,46 +150,45 @@ function _wires_by_level(net::Dict{String,Any},
         )
 
         # The suspicion needs a branch to be about: service buses that merely
-        # share a nominal voltage carry no conductors between them. And a level
-        # supplied by a delta secondary winding is three-wire by construction:
-        # the transformer brings out no neutral that could have been removed.
-        has_branch = wires != "no branch conductors represented"
-        # Delta-fed means EVERY transformer landing a secondary in this level
-        # is a wye-delta unit; one such unit does not vouch for feeders at the
-        # same nominal voltage that a wye secondary supplies.
-        n_delta = 0; n_other = 0
-        all_xfmr = get(net, "transformer", Dict())
-        for subtype in TRANSFORMER_SUBTYPES
-            group = all_xfmr isa AbstractDict ? get(all_xfmr, subtype, nothing) : nothing
-            group isa AbstractDict || continue
-            for (_, t) in group
-                t isa AbstractDict || continue
-                lands = subtype in WINDING_LIST_SUBTYPES ?
-                    any(w -> w.bus in level_set, _nw_windings(t)[2:end]) :
-                    get(t, "bus_to", nothing) in level_set &&
-                        !(get(t, "bus_from", nothing) in level_set)
-                lands || continue
-                subtype == "wye_delta" ? (n_delta += 1) : (n_other += 1)
-            end
-        end
-        delta_fed = n_delta > 0 && n_other == 0
+        # share a nominal voltage carry no conductors between them. And a
+        # section supplied only by delta secondary windings is three-wire by
+        # construction, so only the other sections of the level are candidates.
+        not_delta = [b for b in ids if get(supply, b, :unresolved) == :other]
+        unresolved = [b for b in ids if get(supply, b, :unresolved) == :unresolved]
+        delta_fed = isempty(not_delta) && isempty(unresolved)
         out[label]["delta_fed"] = delta_fed
-        if is_lv && n_with_n == 0 && length(ids) > 1 && has_branch && !delta_fed
+        out[label]["n_delta_fed_buses"] = length(ids) - length(not_delta) - length(unresolved)
+        out[label]["n_supply_unresolved_buses"] = length(unresolved)
+        branched(set) = length(set) > 1 &&
+            _branch_wire_description(net, set; carried) != "no branch conductors represented"
+        # A section whose supply is established as not delta-fed supports the
+        # usual reading. One whose supply is not established supports only a
+        # conditional one: the missing neutral may be eliminated or absent by
+        # construction, and the data do not say which.
+        supply_status = branched(not_delta) ? "not_delta_fed" :
+            branched(unresolved) ? "unresolved" : nothing
+        if is_lv && n_with_n == 0 && supply_status !== nothing
             extra = isempty(implicit_loads) ? "" :
                 " $(length(implicit_loads)) load(s) connect phase-to-ground, " *
                 "corroborating an implicit neutral."
-            push!(findings, Finding(INFO, "I.PROV.KRON_LIKELY", :provenance,
-                :network, nothing,
+            message = supply_status == "not_delta_fed" ?
                 "Voltage level $label has no neutral conductor on any branch. LV is usually four-wire, so the " *
                 "neutral was probably eliminated (e.g. Kron reduction), which assumes 0 V neutral at every bus and " *
-                "cannot show neutral voltage rise. Check the source data; some LV systems are genuinely three-wire.$extra",
+                "cannot show neutral voltage rise. Check the source data; some LV systems are genuinely three-wire.$extra" :
+                "Voltage level $label has no neutral conductor on any branch, and how it is supplied could not be " *
+                "established. If a wye winding supplies it, the neutral was probably eliminated (e.g. Kron reduction); " *
+                "if only delta windings do, it is three-wire by construction. Establish the supplying winding first.$extra"
+            push!(findings, Finding(INFO, "I.PROV.KRON_LIKELY", :provenance,
+                :network, nothing, message,
                 Dict{String,Any}("level" => label,
                     "implicit_ground_loads" => sort(implicit_loads),
+                    "supply_status" => supply_status,
                     "evidence_kind" => "heuristic_candidate", "history_verified" => false,
                     "knowledge_ids" => ["PSK-000008"],
                     "interpretation" => _finding_interpretation("I.PROV.KRON_LIKELY",
                         Dict{String,Any}("level" => label, "nominal_v" => nominal_v,
-                             "n_buses" => length(ids), "n_with_neutral" => n_with_n),
+                             "n_buses" => length(ids), "n_with_neutral" => n_with_n,
+                             "supply_status" => supply_status),
                         supporting_context=isempty(implicit_loads) ? Dict{String,Any}() :
                             Dict{String,Any}("implicit_ground_loads" => sort(implicit_loads))))))
         end
@@ -527,13 +625,24 @@ function _neutral_branch_buses(net)
 end
 
 function _branch_wire_description(net,ids;carried=nothing)
-    busset=Set(ids); sizes=Set{Int}(); malformed=false
+    busset=Set(ids); branches=Any[]; malformed=false
     for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
         if !(c isa AbstractDict)
             malformed=true; continue
         end
         kind=="switch" && get(c,"open_switch",false) && continue
         get(c,"bus_from",nothing) in busset && get(c,"bus_to",nothing) in busset || continue
+        push!(branches,c)
+    end
+    _wire_description(net,ids,branches,malformed;carried)
+end
+
+# Describe the closed branches with both ends in `ids`. `malformed` is true when
+# any line or switch in the case is not an object, which makes every
+# description indeterminate.
+function _wire_description(net,ids,branches,malformed;carried=nothing)
+    sizes=Set{Int}()
+    for c in branches
         f=get(c,"terminal_map_from",nothing); t=get(c,"terminal_map_to",nothing)
         if !_index_strings(f) || !_index_strings(t) || isempty(f) || length(f)!=length(t)
             malformed=true
@@ -562,8 +671,37 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
     roles=_index_roles(net)
     neutral_labels=roles===nothing ? Set{String}() : roles.neutral
     unassessed=_unassessed_earthing_terminals(net)
-    for isl in _galvanic_islands(net)
-        islset=Set(isl)
+    # Bucket sources, transformer endpoints, branches and unassessed terminals
+    # by island once (islands partition the buses), keeping each collection's
+    # iteration order, instead of rescanning the case for every island.
+    islands=_galvanic_islands(net)
+    island_of=Dict{String,Int}(b=>k for (k,isl) in enumerate(islands) for b in isl)
+    island(b)=b isa AbstractString ? get(island_of,b,0) : 0
+    sources_in=[Any[] for _ in islands]
+    for (_,vs) in get(net,"voltage_source",Dict())
+        k=island(get(vs,"bus",nothing)); k>0 && push!(sources_in[k],vs)
+    end
+    endpoints_in=[Tuple{String,Any}[] for _ in islands]
+    for record in _connection_records(net)
+        record.kind=="transformer" || continue
+        for e in _connection_endpoints(record)
+            k=island(e.bus); k>0 && push!(endpoints_in[k],(e.bus,e.map))
+        end
+    end
+    branches_in=[Any[] for _ in islands]; malformed_branch=false
+    for kind in ("line","switch"),(_,c) in get(net,kind,Dict())
+        if !(c isa AbstractDict)
+            malformed_branch=true; continue
+        end
+        kind=="switch" && get(c,"open_switch",false) && continue
+        k=island(get(c,"bus_from",nothing))
+        k>0 && island(get(c,"bus_to",nothing))==k && push!(branches_in[k],c)
+    end
+    unassessed_in=[Tuple{String,String}[] for _ in islands]
+    for (b,t) in sort!(collect(unassessed))
+        k=island(b); k>0 && push!(unassessed_in[k],(b,t))
+    end
+    for (k,isl) in enumerate(islands)
         known=filter(isfinite,[Float64(get(vmap,b,NaN)) for b in isl])
         vnom=isempty(known) ? NaN : maximum(known)
         stars=Tuple{String,String}[]; infeed_buses=Set{String}()
@@ -571,8 +709,8 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
         # phase-to-reference voltage: an ideal source referenced to ground by
         # construction, whatever the bus neutral does.
         ground_referenced_sources=String[]
-        for (_,vs) in get(net,"voltage_source",Dict())
-            b=get(vs,"bus",nothing); b in islset || continue
+        for vs in sources_in[k]
+            b=get(vs,"bus",nothing)
             push!(infeed_buses,b)
             tm=get(vs,"terminal_map",String[])
             for t in tm
@@ -581,15 +719,11 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
             _index_strings(tm) && !isempty(tm) && roles!==nothing &&
                 all(t -> t in roles.phase,tm) && push!(ground_referenced_sources,b)
         end
-        for record in _connection_records(net)
-            record.kind=="transformer" || continue
-            for e in _connection_endpoints(record)
-                e.bus in islset || continue
-                _index_strings(e.map) || continue
-                for t in e.map
-                    t in neutral_labels || continue
-                    push!(stars,(e.bus,t)); push!(infeed_buses,e.bus)
-                end
+        for (bus,map) in endpoints_in[k]
+            _index_strings(map) || continue
+            for t in map
+                t in neutral_labels || continue
+                push!(stars,(bus,t)); push!(infeed_buses,bus)
             end
         end
         unique!(stars)
@@ -601,7 +735,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
              isfinite(star_R) ? "impedance" : "none"
         n_down=count(b -> haskey(neutral_earth,b) && !(b in infeed_buses),isl)
         nc=count(in(carried),isl)
-        wires=_branch_wire_description(net,isl;carried)
+        wires=_wire_description(net,isl,branches_in[k],malformed_branch;carried)
         tag=kind=="indeterminate" ? "earthing indeterminate (infeed grounding unassessed)" :
             n_down>0 ? "multi-earthed neutral; protective-earthing system indeterminate" :
             kind=="perfect" ? "grounded infeed reference; protective-earthing system indeterminate" :
@@ -612,7 +746,7 @@ function _earthing_zones(net::Dict{String,Any},vl::Dict{String,Any})::Vector{Dic
             "star_R_ohm"=>star_R,"n_downstream_earths"=>n_down,"tag"=>tag,
             "status"=>uncertain || roles===nothing ? "indeterminate" : "assessed","protective_system_status"=>"indeterminate",
             "unassessed_earthing_terminals"=>[Dict("bus"=>b,"terminal"=>t)
-                for (b,t) in sort!(collect(unassessed)) if b in islset],
+                for (b,t) in unassessed_in[k]],
             "knowledge_ids"=>["PSK-000002"],
             "n_buses_with_neutral_conductor"=>nc,
             "star_points"=>vcat([Dict{String,Any}("bus"=>b,"terminal"=>t,

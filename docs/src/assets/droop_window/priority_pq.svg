@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">Reactive and active power priority in the P-Q plane</title>
+  <desc id="desc">Active power P against reactive power Q, both as fractions of the rating, with the rating circle. A red point at P = 0.95 and Q = -0.433 is the volt-var demand at 253 volts; it lies outside the circle. A blue arrow moves it left, keeping Q, to P = 0.901 on the circle: reactive power priority, which BMOPFTools models. An orange arrow moves it up, keeping P, to Q = -0.312 on the circle: active power priority, which BMOPFTools refuses. If P is pinned at 0.95, the blue move is not allowed and no point on the curve is feasible at this voltage.</desc>
+  <rect x="0.5" y="0.5" width="799" height="499" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="92" y="30" width="300" height="400" rx="0" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <line x1="142" y1="430" x2="142" y2="435" stroke="#57606a" stroke-width="1"/>
+  <text x="142" y="449" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">0.8</text>
+  <line x1="242" y1="430" x2="242" y2="435" stroke="#57606a" stroke-width="1"/>
+  <text x="242" y="449" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">0.9</text>
+  <line x1="342" y1="430" x2="342" y2="435" stroke="#57606a" stroke-width="1"/>
+  <text x="342" y="449" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="middle" font-weight="normal">1</text>
+  <line x1="87" y1="380" x2="92" y2="380" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="384" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.5</text>
+  <line x1="87" y1="280" x2="92" y2="280" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="284" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.4</text>
+  <line x1="87" y1="180" x2="92" y2="180" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="184" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.3</text>
+  <line x1="87" y1="80" x2="92" y2="80" stroke="#57606a" stroke-width="1"/>
+  <text x="83" y="84" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="end" font-weight="normal">-0.2</text>
+  <text x="242" y="470" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">active power P / rating</text>
+  <text x="40" y="230" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#57606a" text-anchor="middle" font-weight="normal">Q / rating</text>
+  <polyline points="180.67,424.64 190.05,409.92 199.17,395.04 208.03,380 216.62,364.81 224.95,349.47 233.01,333.99 240.79,318.37 248.31,302.62 255.55,286.74 262.5,270.73 269.18,254.61 275.58,238.37 281.69,222.02 287.52,205.57 293.06,189.02 298.3,172.37 303.26,155.64 307.93,138.82 312.3,121.92 316.37,104.95 320.15,87.91 323.63,70.81 326.81,53.65 329.69,36.43" fill="none" stroke="#1f2328" stroke-width="2" stroke-linejoin="round"/>
+  <line x1="292" y1="313.33" x2="247.23" y2="313.33" stroke="#1a47c8" stroke-width="2.2"/>
+  <path d="M 243.23 313.33 L 251.52 309.83 L 251.52 316.83 Z" fill="#1a47c8" stroke="#1a47c8" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="292" y1="313.33" x2="292" y2="196.25" stroke="#bc4c00" stroke-width="2.2" stroke-dasharray="6 3"/>
+  <path d="M 292 192.25 L 295.5 200.54 L 288.5 200.54 Z" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" stroke-linejoin="round"/>
+  <circle cx="292" cy="313.33" r="5" fill="#cf222e" stroke="none" stroke-width="1.4"/>
+  <circle cx="243.23" cy="313.33" r="4" fill="#1a47c8" stroke="none" stroke-width="1.4"/>
+  <circle cx="292" cy="192.25" r="4" fill="#bc4c00" stroke="none" stroke-width="1.4"/>
+  <text x="112" y="410" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">inside the rating circle</text>
+  <circle cx="430" cy="60" r="5" fill="#cf222e" stroke="none" stroke-width="1.4"/>
+  <text x="444" y="64" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">demand at 253 V: P = 0.95, Q = -0.433</text>
+  <circle cx="430" cy="86" r="5" fill="#1a47c8" stroke="none" stroke-width="1.4"/>
+  <text x="444" y="90" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">reactive priority: keep Q, lower P</text>
+  <circle cx="430" cy="112" r="5" fill="#bc4c00" stroke="none" stroke-width="1.4"/>
+  <text x="444" y="116" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="start" font-weight="normal">active priority: keep P, clip Q</text>
+  <text x="430" y="150" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">BMOPFTools models reactive priority,</text>
+  <text x="430" y="168" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">as AS/NZS 4777.2 and IEEE 1547 require,</text>
+  <text x="430" y="186" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">and refuses active priority.</text>
+  <text x="430" y="220" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">With P pinned at 0.95 the blue move</text>
+  <text x="430" y="238" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">is not allowed: the curve cannot be</text>
+  <text x="430" y="256" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">met at 253 V, and the OPF must keep</text>
+  <text x="430" y="274" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#57606a" text-anchor="start" font-weight="normal">the voltage away from it.</text>
+</svg>

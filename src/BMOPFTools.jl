@@ -21,13 +21,18 @@ See also: `write_bmopf`, `to_pmd`, `to_dss`.
 """
 module BMOPFTools
 
-using Dates
-using LinearAlgebra
-using SparseArrays
-using Logging
-using Statistics
-using Graphs
-using JSON3
+# Imports are explicit: every name taken from another package is listed here,
+# so a new export upstream cannot change what a name in this module means.
+# test/package_quality_tests.jl checks that no implicit import remains.
+using Dates: Dates, @dateformat_str, DateTime, UTC, now
+using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
+    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svdvals
+using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, sparse
+using Logging: Logging, NullLogger, with_logger
+using Statistics: Statistics, mean, median, std
+using Graphs: Graphs, SimpleGraph, add_edge!, add_vertex!, connected_components,
+    degree, dst, edges, gdistances, ne, neighbors, nv, src
+import JSON3
 import SHA
 using StatsFuns: log1pexp, logistic
 import PowerIO
@@ -932,9 +937,13 @@ include("io/nwinding.jl")
 include("io/capacitor.jl")
 include("io/transformer_leakage.jl")
 include("io/to_ybus.jl")
+include("io/case_fingerprint.jl")
+include("io/strict_json.jl")
+include("io/solution_exchange.jl")
 include("io/ybus.jl")
 include("io/load_geometry.jl")
 include("io/ybus_linearized.jl")
+include("io/load_components.jl")
 include("io/ybus_augmented.jl")
 
 include("lineconstants/wire.jl")
@@ -945,6 +954,7 @@ include("lineconstants/kron.jl")
 include("lineconstants/overhead.jl")
 include("lineconstants/compile.jl")
 
+include("analysis/analysis_memo.jl")
 include("analysis/disjoint_sets.jl")
 include("analysis/terminal_roles.jl")
 include("analysis/transformer_phase.jl")
@@ -986,6 +996,8 @@ include("validation/voltage_reference.jl")
 include("validation/integrity.jl")
 include("validation/spec_conformance.jl")
 include("validation/solution.jl")
+include("validation/solution_residuals.jl")
+include("validation/solution_evidence.jl")
 include("analysis/transformer_loading.jl")
 
 include("knowledge/contracts.jl")
@@ -1033,10 +1045,22 @@ that a stronger one already states for the same component is dropped;
 the per-component Findings. ERROR Findings are never consolidated. Set the
 threshold to `0` to disable roll-up.
 
+`config` is checked against the packaged defaults like a file passed to
+[`load_config`](@ref): an unknown key or a value of the wrong kind throws an
+`ArgumentError`. `results[:config]` records the settings that differ from the
+packaged defaults (`"overrides"`, dotted key path => value) and the SHA-256 of
+the full configuration (`"sha256"`), so a report states the thresholds behind it.
+
 For snapshot networks, `t_index` is ignored. For networks with a
 `"time_series"` key, the snapshot at `t_index` is materialized first.
 """
 function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
+    # Whole-network indices are derived once per run, not once per component.
+    _with_analysis_memo(() -> _analyze(net, t_index, config))
+end
+
+function _analyze(net::Dict{String,Any}, t_index::Int, config::Dict)
     working = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
@@ -1046,7 +1070,7 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
     results[:voltage_levels] = voltage_level_analysis(working, findings)
     results[:connectivity]   = connectivity_analysis(working, findings;
         voltage_levels=results[:voltage_levels], config=config)
-    results[:diversity]      = diversity_analysis(working, findings)
+    results[:diversity]      = diversity_analysis(working, findings; config=config)
     results[:operational]    = operational_analysis(working, findings; config=config)
     results[:load_models]    = load_model_analysis(working, findings)
     results[:provenance]     = provenance_analysis(working, findings; config=config)
@@ -1057,7 +1081,7 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
     results[:completeness]   = completeness_check(working, findings)
     results[:domain_rules]   = domain_rules_check(working, findings; thresholds=_domain_thresholds(config))
     results[:redundancy]     = redundancy_check(working, findings)
-    results[:integrity]      = integrity_check(working, findings)
+    results[:integrity]      = integrity_check(working, findings; config=config)
     results[:spec]           = spec_conformance_check(working, findings)
     results[:benchmark]      = benchmark_readiness_check(working, findings)
 
@@ -1066,6 +1090,7 @@ function analyze(net::Dict{String,Any}; t_index::Int=1, config::Dict=_DEFAULT_CO
     # Make the report proportional to distinct problems: drop a Finding a
     # stronger one already states and roll up a code raised on many components.
     findings, results[:consolidation] = _consolidate_findings(findings; config=config)
+    results[:config] = _config_record(config)
 
     SummaryReport(
         get(net, "name", nothing),
@@ -1095,15 +1120,16 @@ Render a [`SummaryReport`](@ref) to `dest`.
 # Keyword arguments
 - `color::Bool` — force-enable/disable ANSI color for IO dest (default: auto)
 - `verbose::Bool` — include INFO-level findings (default: `true`)
+- `pretty::Bool` — indent `.json` output (default: `false`, compact)
 """
 function render(report::SummaryReport, dest::IO; color::Bool=get(dest, :color, false), verbose::Bool=true)
     render_terminal(report, dest; color=color, verbose=verbose)
 end
 
-function render(report::SummaryReport, path::AbstractString; verbose::Bool=true)
+function render(report::SummaryReport, path::AbstractString; verbose::Bool=true, pretty::Bool=false)
     if endswith(path, ".json")
         open(path, "w") do io
-            render_json(report, io)
+            render_json(report, io; pretty=pretty)
         end
     elseif endswith(path, ".md")
         open(path, "w") do io
@@ -1117,12 +1143,26 @@ function render(report::SummaryReport, path::AbstractString; verbose::Bool=true)
 end
 
 """
-    profile_solution(net, result; t_index::Int=1) -> SolutionReport
+    profile_solution(net, result; t_index::Int=1, config=BMOPFTools._DEFAULT_CONFIG) -> SolutionReport
 
 Profile an OPF result dict against the BMOPF network that produced it.
 Checks bound satisfaction (voltage, thermal, generator dispatch), constraint
-residuals, power balance, and produces informational summaries (loss fraction,
-neutral shift).
+residuals and power balance; recomputes Kirchhoff's current law at every bus
+terminal, the end currents of every line, each device's power from its voltage
+and current, and the default generation-cost objective; and produces
+informational summaries (loss fraction, neutral shift).
+
+Read `report.results[:verdict]` first. It states the assessed feasibility
+(`status`: `checks_passed`, `failed` or `indeterminate`) with the Finding
+codes that fail it, the tier of optimality evidence the result carries,
+whether the result is bound to this case, what was and was not assessed, and
+the tolerances in force. Some failed residual checks keep a WARNING severity,
+so decide on the verdict, not on `isempty(errors(report))`. The tolerances
+come from the `[solution]` section of `config`
+(see [Tune profiler thresholds](@ref howto-thresholds)).
+
+No field certifies feasibility or optimality: the checks hold at the stated
+tolerances, and the optimality evidence is supplied by the solve.
 
 `results[:transformer_loading]` reports supplied per-coil apparent powers/caps
 and per-constrained-side aggregates, reusing the thermal Findings. It preserves
@@ -1131,20 +1171,35 @@ reconstruct electrical loading, or estimate preflight demand.
 
 `net` may be a snapshot or time-series network dict; `t_index` selects the
 snapshot when time-series data is present. `result` is the dict returned by
-[`solve_opf`](@ref) or any compatible solver.
+[`solve_opf`](@ref) or any compatible solver, or the path of a file: an OPF
+solution exchange file ([`write_solution`](@ref)) or a result written by
+[`write_result`](@ref) (see [`read_solution_or_result`](@ref)).
+
+A result may supply only the primal point (voltages and currents), as an
+exchange file with only its `primal` block does. Device powers are then
+computed from the reported voltages and currents for the setpoint, limit and
+objective checks; the `device_power` check, which compares supplied powers
+with V·conj(I), and the aggregate power balance, which compares supplied loss
+totals with the flows, are reported as not assessed, not failed.
 
 Returns a [`SolutionReport`](@ref) which can be rendered to Markdown with
 [`render_solution`](@ref).
 """
 function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
-                           t_index::Int=1)
+                           t_index::Int=1, config::Dict=_DEFAULT_CONFIG)
+    _check_config(config)
     working  = _with_materialized_roles(is_timeseries(net) ? get_snapshot(net, t_index) : net)
+    tolerances = _solution_tolerances(config)
     findings = Finding[]
     results  = Dict{Symbol,Dict{String,Any}}()
-    results[:solution] = solution_check(working, result, findings)
+    results[:solution] = solution_check(working, result, findings; config)
     results[:transformer_loading] = _transformer_loading_summary(working, result, results[:solution], findings)
-    results[:voltage_zones] = voltage_zone_summary(working, result)
+    results[:voltage_zones] = voltage_zone_summary(working, result; config)
     results[:optimization] = _optimization_summary(result)
+    binding = _check_result_binding(net, result, t_index, findings)
+    optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
+                                      profiled_case=binding["case_sha256"])
+    results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings)
     meta = Dict{String,Any}(
         "termination_status" => get(result, "termination_status", "UNKNOWN"),
         "objective"          => get(result, "objective",          NaN),
@@ -1152,6 +1207,9 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     )
     SolutionReport(get(net, "name", nothing), now(), meta, results, findings)
 end
+
+profile_solution(net::Dict{String,Any}, path::AbstractString; kwargs...) =
+    profile_solution(net, read_solution_or_result(path); kwargs...)
 
 """
     render_solution(report::SolutionReport, dest; verbose::Bool=true)
@@ -1176,6 +1234,14 @@ end
 # JuMP and a compatible optimizer are available in the calling environment).
 # ---------------------------------------------------------------------------
 
+# ReLU-sum form `f(u) = baseline + Σ slope·max(0, u − knot)` of a clamped
+# piecewise-linear curve. Each sloped segment turns its slope on at its start
+# knot and off at its end knot. Where two sloped segments meet, both terms sit
+# on the same knot and are merged into one hinge carrying the slope change, so
+# every knot appears at most once; a hinge whose slope change is exactly zero
+# (collinear neighbors) is dropped. The merge is exact: Σ aᵢ·h(u − x̄) =
+# (Σ aᵢ)·h(u − x̄) for any surrogate h, so the smooth encodings are unchanged,
+# and an exact-hinge encoding needs one hinge variable per distinct knot.
 function _piecewise_linear_hinges(breakpoints::AbstractVector{<:Real},
                                    values::AbstractVector{<:Real})
     n = length(breakpoints)
@@ -1194,7 +1260,17 @@ function _piecewise_linear_hinges(breakpoints::AbstractVector{<:Real},
     for i in 1:(n - 1)
         slope = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
         iszero(slope) && continue
-        push!(hinges, (slope, xs[i]))
+        if !isempty(hinges) && hinges[end][2] == xs[i]
+            # The previous segment ended on this knot: merge into one hinge.
+            change = hinges[end][1] + slope
+            if iszero(change)
+                pop!(hinges)
+            else
+                hinges[end] = (change, xs[i])
+            end
+        else
+            push!(hinges, (slope, xs[i]))
+        end
         push!(hinges, (-slope, xs[i + 1]))
     end
     return (baseline=ys[1], hinges=hinges)
@@ -1210,13 +1286,42 @@ Breakpoints must be finite and strictly increasing and both vectors must have
 the same length of at least two.
 
 With the default `epsilon=nothing`, evaluation is exact and retains the PWL
-kinks. Passing a finite `epsilon > 0` replaces every hinge with a smooth
-ReLU surrogate. `encoding=:softplus` uses
-`epsilon * log1pexp(z / epsilon)`. `encoding=:swish` uses
-`z * logistic(z / epsilon)` and is intended to match
-`softplus=:swish` in [`opf_piecewise_linear_expression`](@ref). `input`,
-`breakpoints`, and `epsilon` must use the same units; `values` determine the
-output units.
+kinks. Passing a finite `epsilon > 0` replaces every hinge
+``\\max(0, z)`` with a smooth surrogate:
+
+| `encoding` | hinge | error against ``\\max(0, z)`` |
+|:--|:--|:--|
+| `:softplus` | `epsilon * log1pexp(z / epsilon)` | ``0 \\le e \\le \\varepsilon \\ln 2``, peak at the knot |
+| `:swish` | `z * logistic(z / epsilon)` | ``-0.2785\\varepsilon \\le e \\le 0``, signed |
+| `:quadratic_spline` | ``(z + \\Delta)^2 / (4\\Delta)`` for ``\\lvert z\\rvert < \\Delta = 4\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
+| `:cubic_spline` | ``(z + \\Delta)^3 / (6\\Delta^2)`` for ``-\\Delta < z \\le 0``, ``z + (\\Delta - z)^3 / (6\\Delta^2)`` for ``0 < z < \\Delta = 6\\varepsilon\\ln 2``, exact outside | ``0 \\le e \\le \\varepsilon \\ln 2``, zero for ``\\lvert z\\rvert \\ge \\Delta`` |
+
+`:swish` is intended to match `softplus=:swish` in
+[`opf_piecewise_linear_expression`](@ref).
+
+`epsilon` is comparable across encodings: `:softplus`, `:quadratic_spline`
+and `:cubic_spline` have the same worst-case hinge error
+``\\varepsilon \\ln 2`` at a breakpoint, all erring upward, so switching
+between them keeps the stated accuracy. (`:swish` errs downward, by at most
+``0.2785\\varepsilon``.) The quadratic spline's transition band has
+half-width ``\\Delta = 4\\varepsilon\\ln 2 \\approx 2.77\\varepsilon``. Its
+curvature ``1/(2\\Delta)`` is gentler than softplus' peak
+``1/(4\\varepsilon)``. Outside the bands the spline is identical
+to the kinked curve, flats and saturation included, where softplus keeps an
+exponentially small tail. The bands of neighboring hinges must not overlap:
+``2\\Delta`` at most the shortest distance between two hinge breakpoints. The
+spline is the quadratic Bézier corner of Mhanna et al., and equals the Moreau
+envelope of the hinge.
+
+`:cubic_spline` keeps the same peak error ``\\varepsilon \\ln 2`` at the knot,
+with a wider band of half-width ``\\Delta = 6\\varepsilon\\ln 2 \\approx
+4.16\\varepsilon``. It is the hinge convolved with a triangular kernel on
+``[-\\Delta, \\Delta]``, where the quadratic spline uses a box: it is twice
+continuously differentiable, with curvature ``\\max(0, \\Delta - \\lvert
+z\\rvert)/\\Delta^2`` peaking at ``1/\\Delta``. It is exact outside its bands,
+and they must not overlap: ``2\\Delta`` at most the shortest hinge spacing.
+`input`, `breakpoints`, and `epsilon` must use the same units; `values`
+determine the output units.
 
 This numeric method is suitable as an exact control-law oracle outside an
 optimization model and as a reference for quantifying smoothing error.
@@ -1228,8 +1333,8 @@ function piecewise_linear_value(input::Real,
                                 encoding::Symbol=:softplus)
     u = Float64(input)
     isfinite(u) || throw(ArgumentError("input must be finite"))
-    encoding in (:softplus, :swish) || throw(ArgumentError(
-        "encoding must be :softplus or :swish, got :$encoding"))
+    encoding in _SMOOTH_RELU_ENCODINGS || throw(ArgumentError(
+        "encoding must be one of $(join(repr.(_SMOOTH_RELU_ENCODINGS), ", ")), got :$encoding"))
     curve = _piecewise_linear_hinges(breakpoints, values)
     if isnothing(epsilon)
         return curve.baseline + sum(
@@ -1240,11 +1345,62 @@ function piecewise_linear_value(input::Real,
     eps = Float64(epsilon)
     isfinite(eps) && eps > 0 || throw(ArgumentError(
         "epsilon must be finite and positive, got $epsilon"))
+    encoding in _SPLINE_ENCODINGS && _check_spline_width(curve.hinges, eps, encoding)
     return curve.baseline + sum(
         slope * _smooth_relu(u - knot, eps, encoding)
         for (slope, knot) in curve.hinges; init=0.0)
 end
 export piecewise_linear_value
+
+const _SMOOTH_RELU_ENCODINGS = (:softplus, :swish, :quadratic_spline, :cubic_spline)
+
+# Compact-support encodings: exact outside a transition band around each knot.
+const _SPLINE_ENCODINGS = (:quadratic_spline, :cubic_spline)
+
+# Half-width of the spline transition band for smoothing `eps`. Each spline is
+# the hinge convolved with a symmetric kernel on [-Δ, Δ] (a box for the
+# quadratic, a triangle for the cubic), so its peak error, at the knot, is
+# E[Z⁺] for that kernel: Δ/4 for the box and Δ/6 for the triangle. Both are
+# set equal to softplus' ε·ln 2, so one `epsilon` means one worst-case error.
+function _spline_halfwidth(eps::Float64, encoding::Symbol)
+    encoding === :quadratic_spline && return 4 * log(2.0) * eps
+    encoding === :cubic_spline && return 6 * log(2.0) * eps
+    throw(ArgumentError(
+        "encoding must be :quadratic_spline or :cubic_spline, got :$encoding"))
+end
+
+# A spline is exact outside ±Δ of each hinge only if neighboring transition
+# bands do not overlap.
+function _check_spline_width(hinges, eps::Float64, encoding::Symbol)
+    knots = sort!(unique!([knot for (_, knot) in hinges]))
+    gap = length(knots) < 2 ? Inf : minimum(diff(knots))
+    Δ = _spline_halfwidth(eps, encoding)
+    factor = encoding === :quadratic_spline ? "4" : "6"
+    2Δ <= gap || throw(ArgumentError(
+        "$encoding epsilon = $eps gives transition half-width " *
+        "$(factor)·ln2·epsilon = $Δ, whose bands overlap neighboring hinges: " *
+        "2·$(factor)·ln2·epsilon must not exceed the shortest hinge spacing $gap"))
+    return nothing
+end
+
+# The cubic-spline hinge of half-width Δ and its first two derivatives. The
+# hinge is max(0, z) convolved with the triangular density on [-Δ, Δ], which
+# equals the cubic B-spline combination
+#     [(z+Δ)³₊ − 2z³₊ + (z−Δ)³₊] / (6Δ²).
+# Its second derivative is that triangle, so the hinge is C²; the third
+# derivative jumps at −Δ, 0 and Δ. Evaluation is a branch and a few
+# multiplications: no transcendental functions.
+function _cubic_hinge(z, Δ)
+    z <= -Δ && return zero(z)
+    z >= Δ && return z
+    return z <= 0 ? (z + Δ)^3 / (6Δ^2) : z + (Δ - z)^3 / (6Δ^2)
+end
+function _cubic_hinge_d1(z, Δ)
+    z <= -Δ && return zero(z)
+    z >= Δ && return one(z)
+    return z <= 0 ? (z + Δ)^2 / (2Δ^2) : 1 - (Δ - z)^2 / (2Δ^2)
+end
+_cubic_hinge_d2(z, Δ) = max(zero(z), Δ - abs(z)) / Δ^2
 
 # Smooth ReLU surrogate shared by the numeric oracle and the OPF expression
 # builders. A plain branch keeps this type-stable and allocation-free inside the
@@ -1253,9 +1409,247 @@ export piecewise_linear_value
 function _smooth_relu(z::Float64, eps::Float64, encoding::Symbol)
     encoding === :softplus && return eps * log1pexp(z / eps)
     encoding === :swish && return z * logistic(z / eps)
+    if encoding === :quadratic_spline
+        Δ = _spline_halfwidth(eps, encoding)
+        return z <= -Δ ? 0.0 : (z >= Δ ? z : (z + Δ)^2 / (4Δ))
+    end
+    encoding === :cubic_spline &&
+        return _cubic_hinge(z, _spline_halfwidth(eps, encoding))
     throw(ArgumentError(
-        "encoding must be :softplus or :swish, got :$encoding"))
+        "encoding must be one of $(join(repr.(_SMOOTH_RELU_ENCODINGS), ", ")), got :$encoding"))
 end
+
+"""
+    piecewise_linear_hull(breakpoints, values, lo, hi)
+        -> (; upper, lower, upper_vertices, lower_vertices)
+
+Convex hull of the graph of the continuous piecewise-linear function through
+`breakpoints` and `values` (clamped flat outside the breakpoint interval) over
+the input interval `[lo, hi]`:
+
+```math
+\\operatorname{conv}\\{(x, f(x)) : x \\in [\\ell, h]\\}
+  = \\{(x, y) : x \\in [\\ell, h],\\; \\check f(x) \\le y \\le \\hat f(x)\\},
+```
+
+where ``\\hat f`` is the concave envelope (upper hull) and ``\\check f`` the
+convex envelope (lower hull) of ``f`` on ``[\\ell, h]``. Both are
+piecewise linear. `upper` and `lower` are vectors of affine pieces
+`(slope, intercept)`, so that ``\\hat f(x) = \\min_k (a_k x + b_k)`` and
+``\\check f(x) = \\max_k (a_k x + b_k)`` on the interval. The hull is therefore
+described by the linear inequalities `y <= a*x + b` for each `upper` piece and
+`y >= a*x + b` for each `lower` piece.
+
+The hull is computed in exact rational arithmetic from the Float64 data. Each
+returned intercept is then rounded outward (up for `upper`, down for `lower`)
+until the piece lies on the correct side of every hull vertex, checked
+exactly. The described set therefore contains the exact hull and exceeds it
+by rounding only. `upper_vertices` and `lower_vertices` are the hull vertices
+`(x, y)` from left to right, rounded to nearest, for plotting and reporting.
+
+A volt-watt cap `P <= f(U)` needs only the `upper` pieces, and is exact when
+`f` is concave on the interval. A volt-var law `Q == f(U)` relaxes to both
+families. The narrower the interval, the closer the hull is to the curve;
+on an interval inside one linear segment it is that segment. A degenerate
+interval (`lo == hi`) returns the single point as one flat piece per side,
+the upper intercept rounded up and the lower one rounded down.
+"""
+function piecewise_linear_hull(breakpoints::AbstractVector{<:Real},
+                               values::AbstractVector{<:Real},
+                               lo::Real, hi::Real)
+    _piecewise_linear_hinges(breakpoints, values)       # validates the curve
+    (isfinite(lo) && isfinite(hi)) || throw(ArgumentError(
+        "hull interval must be finite, got [$lo, $hi]"))
+    lo <= hi || throw(ArgumentError("hull interval needs lo <= hi, got [$lo, $hi]"))
+    Rq = Rational{BigInt}
+    xs = Rq.(Float64.(breakpoints))
+    ys = Rq.(Float64.(values))
+    l, h = Rq(Float64(lo)), Rq(Float64(hi))
+    # Exact value of the clamped PWL function at a rational point.
+    function f(x)
+        x <= xs[1] && return ys[1]
+        x >= xs[end] && return ys[end]
+        k = searchsortedlast(xs, x)
+        return ys[k] + (ys[k+1] - ys[k]) * (x - xs[k]) / (xs[k+1] - xs[k])
+    end
+    pts = [(x, f(x)) for x in sort!(unique!(vcat(l, h, filter(x -> l < x < h, xs))))]
+    rnd(V) = [(Float64(x), Float64(y)) for (x, y) in V]
+    if length(pts) == 1
+        # A single point: each side is the flat piece through it, rounded
+        # outward on its own (an interpolated ordinate need not be a Float64).
+        y = pts[1][2]
+        v = rnd(pts)
+        return (upper=[(0.0, _round_outward(y, :upper))],
+                lower=[(0.0, _round_outward(y, :lower))],
+                upper_vertices=v, lower_vertices=copy(v))
+    end
+    upper_v = _exact_hull_chain(pts, :upper)
+    lower_v = _exact_hull_chain(pts, :lower)
+    return (upper=_outward_pieces(upper_v, :upper), lower=_outward_pieces(lower_v, :lower),
+            upper_vertices=rnd(upper_v), lower_vertices=rnd(lower_v))
+end
+
+# ── Exact hull machinery (shared with the convex-hull droop encoding) ─────────
+
+# The Float64 nearest to `q` on the outward side: ≥ q for :upper, ≤ q for :lower.
+function _round_outward(q::Rational{BigInt}, side::Symbol)
+    b = Float64(q)
+    if side === :upper
+        while Rational{BigInt}(b) < q; b = nextfloat(b); end
+    else
+        while Rational{BigInt}(b) > q; b = prevfloat(b); end
+    end
+    return b
+end
+
+# Upper (:upper) or lower (:lower) hull of points sorted by strictly increasing
+# x, by a monotone chain in exact arithmetic; collinear points are dropped.
+function _exact_hull_chain(pts::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                           side::Symbol)
+    cross(o, a, b) = (a[1] - o[1]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[1] - o[1])
+    keep(c) = side === :upper ? c < 0 : c > 0
+    H = Tuple{Rational{BigInt},Rational{BigInt}}[]
+    for p in pts
+        while length(H) >= 2 && !keep(cross(H[end-1], H[end], p))
+            pop!(H)
+        end
+        push!(H, p)
+    end
+    return H
+end
+
+# Affine pieces (slope, intercept) in Float64, one per hull edge, each on the
+# correct side of EVERY vertex of V in exact arithmetic (y ≤ a·x + b for :upper,
+# ≥ for :lower). Then (piece − envelope) is piecewise linear with the same
+# vertices, has its extremum at a vertex and keeps its sign, so the pieces
+# contain the exact envelope on the whole interval.
+function _outward_pieces(V::AbstractVector{<:Tuple{Rational{BigInt},Rational{BigInt}}},
+                         side::Symbol)
+    out = Tuple{Float64,Float64}[]
+    for k in 1:length(V)-1
+        (x1, y1), (x2, y2) = V[k], V[k+1]
+        a = Float64((y2 - y1) / (x2 - x1))
+        aq = Rational{BigInt}(a)
+        need = side === :upper ? maximum(y - aq * x for (x, y) in V) :
+                                 minimum(y - aq * x for (x, y) in V)
+        push!(out, (a, _round_outward(need, side)))
+    end
+    return out
+end
+export piecewise_linear_hull
+
+const _DROOP_LAW_KINDS = (:cap, :floor, :equality)
+
+"""
+    droop_window_restriction(breakpoints, values, lo, hi; law=:cap, margin=0.0)
+        -> (; kept, pruned, class, pieces)
+
+Restrict the continuous piecewise-linear function through `breakpoints` and
+`values` (clamped flat outside the breakpoint interval) to the input window
+`[lo, hi]`, and say which of its knots still matter for a control law of kind
+`law`.
+
+A knot is a breakpoint where the slope changes; a breakpoint between collinear
+segments is not one. On the window, a knot at or outside it does not bend the
+function: there the function equals the affine extension of the neighboring
+segment, so the knot's hinge is constant or affine. `class` and `pieces`
+describe this exact law on `[lo, hi]`, whatever the `margin`.
+
+`margin` decides only which knots an encoding keeps: a knot `x̄` is pruned
+when `x̄ ≤ lo - margin` or `x̄ ≥ hi + margin`, and kept otherwise, including a
+knot just outside the window whose smoothing reaches into it. Set `margin` to
+the half-width of an encoding's transition band (``\\Delta`` of the quadratic
+or cubic spline) so that pruning leaves the encoded curve on the window
+unchanged; `margin = 0` keeps exactly the knots inside the window.
+
+Each knot is classified from the exact slope change (rational arithmetic on
+the Float64 data): `:convex` where the slope increases, `:concave` where it
+decreases. Whether a kept knot needs a nonconvex encoding depends on `law`:
+
+| `law` | meaning | knots representable by linear rows |
+|:--|:--|:--|
+| `:cap` | ``y \\le f(u)`` (Volt-watt) | `:concave` |
+| `:floor` | ``y \\ge f(u)`` | `:convex` |
+| `:equality` | ``y = f(u)`` (Volt-var) | none |
+
+Returns:
+
+- `kept`: the knots the encoding keeps under `margin`, in increasing order,
+  as `(; knot, kink, needs_encoding)`;
+- `pruned`: the others, as `(; knot, kink, side, distance)` with `side` one
+  of `:below` or `:above` and `distance ≥ margin` the gap to the window;
+- `class`, of the exact law on `[lo, hi]`: `:affine` when no knot lies
+  strictly inside the window, `:convex` when every such knot is representable
+  for `law`, `:nonconvex` otherwise;
+- `pieces`: for `:affine` and `:convex`, the linear rows that describe the
+  law on the window exactly up to outward rounding, as
+  `(; upper, lower)` vectors of `(slope, intercept)`: `y ≤ a*u + b` for each
+  `upper` piece and `y ≥ a*u + b` for each `lower` piece (`upper` for a cap,
+  `lower` for a floor, one of each for an affine equality). These are the
+  envelopes of [`piecewise_linear_hull`](@ref), which coincide with the
+  function on the window in these classes. `nothing` for `:nonconvex`.
+
+The window must be finite with `lo ≤ hi`, and `margin` finite and
+nonnegative. The restriction is exact only where the window holds at every
+feasible point, for example where it is read from voltage limits that the
+optimization enforces as hard constraints. The page
+[Droop curves on the voltage window](@ref droop-window) explains the method.
+"""
+function droop_window_restriction(breakpoints::AbstractVector{<:Real},
+                                  values::AbstractVector{<:Real},
+                                  lo::Real, hi::Real;
+                                  law::Symbol=:cap, margin::Real=0.0)
+    _piecewise_linear_hinges(breakpoints, values)       # validates the curve
+    law in _DROOP_LAW_KINDS || throw(ArgumentError(
+        "law must be one of $(join(repr.(_DROOP_LAW_KINDS), ", ")), got :$law"))
+    (isfinite(lo) && isfinite(hi)) || throw(ArgumentError(
+        "window must be finite, got [$lo, $hi]"))
+    lo <= hi || throw(ArgumentError("window needs lo <= hi, got [$lo, $hi]"))
+    (isfinite(margin) && margin >= 0) || throw(ArgumentError(
+        "margin must be finite and nonnegative, got $margin"))
+    Rq = Rational{BigInt}
+    xs = Rq.(Float64.(breakpoints))
+    ys = Rq.(Float64.(values))
+    l, h, m = Rq(Float64(lo)), Rq(Float64(hi)), Rq(Float64(margin))
+    # Slopes of the flat left tail, the segments, and the flat right tail.
+    slopes = vcat(zero(Rq), [(ys[i+1] - ys[i]) / (xs[i+1] - xs[i])
+                             for i in 1:length(xs)-1], zero(Rq))
+    representable(kink) = law === :cap ? kink === :concave :
+                          law === :floor ? kink === :convex : false
+    kept = NamedTuple{(:knot, :kink, :needs_encoding),Tuple{Float64,Symbol,Bool}}[]
+    pruned = NamedTuple{(:knot, :kink, :side, :distance),Tuple{Float64,Symbol,Symbol,Float64}}[]
+    for i in eachindex(xs)
+        change = slopes[i+1] - slopes[i]
+        iszero(change) && continue
+        kink = change > 0 ? :convex : :concave
+        x = xs[i]
+        if x <= l - m
+            push!(pruned, (knot=Float64(x), kink=kink, side=:below,
+                           distance=_round_outward(l - x, :lower)))
+        elseif x >= h + m
+            push!(pruned, (knot=Float64(x), kink=kink, side=:above,
+                           distance=_round_outward(x - h, :lower)))
+        else
+            push!(kept, (knot=Float64(x), kink=kink, needs_encoding=!representable(kink)))
+        end
+    end
+    # The class describes the exact law on [lo, hi], whatever the margin: only
+    # knots strictly inside the window bend it there.
+    inside = [k for k in kept if l < Rq(k.knot) < h]
+    class = isempty(inside) ? :affine :
+            any(k -> k.needs_encoding, inside) ? :nonconvex : :convex
+    pieces = if class === :nonconvex
+        nothing
+    else
+        H = piecewise_linear_hull(breakpoints, values, lo, hi)
+        empty = Tuple{Float64,Float64}[]
+        law === :cap ? (upper=H.upper, lower=empty) :
+        law === :floor ? (upper=empty, lower=H.lower) :
+        (upper=H.upper, lower=H.lower)
+    end
+    return (kept=kept, pruned=pruned, class=class, pieces=pieces)
+end
+export droop_window_restriction
 
 """
     opf_piecewise_linear_expression(ctx, input, breakpoints, values;
@@ -1277,7 +1671,10 @@ expression follows the context's `softplus` build mode: the numerically stable
 registered softplus operator by default, the native `log1p(exp(⋅))` expression
 selected with `softplus=:builtin`, or the native `logistic` primitive selected
 with `softplus=:swish`. The Swish mode is intended for solvers that expose a
-native logistic operator, such as Gurobi. Curve construction does not add
+native logistic operator, such as Gurobi. Under `droop_encoding=:quadratic_spline`
+or `:cubic_spline` the expression uses that spline (with the same `epsilon`
+meaning, see [`piecewise_linear_value`](@ref)) and refuses an `epsilon` whose
+transition bands would overlap. Curve construction does not add
 constraints or modify the staged OPF lifecycle.
 
 Use [`opf_bases`](@ref) to convert physical breakpoints and values to model
@@ -1285,23 +1682,34 @@ working units before calling this function. Use [`piecewise_linear_value`](@ref)
 for exact numeric evaluation or for the corresponding smooth numeric oracle.
 """
 function opf_piecewise_linear_expression end
+
+# Functions that can make a JuMP model accept the `MOI.Complements` pairs of
+# `droop_encoding = :complementarity` when its solver does not accept them as
+# written but does accept a reformulated pair natively. Each takes the model,
+# adds bridges if it applies, and returns whether it did. Package extensions
+# register here (`BMOPFMathOptComplementsExt`, for CCOpt) so that the OPF
+# extension needs no dependency on them.
+const _COMPLEMENTARITY_BRIDGE_PROVIDERS = Function[]
 export opf_piecewise_linear_expression
 
 """
-    solve_opf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_opf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
               per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
               volt_var_watt_eps::Float64=2e-3,
               softplus::Symbol=:user_defined, build_spec=OpfBuildSpec(),
               verbose::Bool=false, solver_options=(),
-              model_hook!=nothing, solution_hook!=nothing) -> Dict{String,Any}
+              model_hook!=nothing, solution_hook!=nothing,
+              marginal_prices=false, duals=false,
+              global_bound=false) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
-in the calling environment before calling this function; Ipopt is the default
-when loaded.
+in the calling environment before calling this function. Without an explicit
+`optimizer`, the first loaded of Ipopt, MadNLP and POUNCE (`Pounce.jl`) is used,
+in that order; see the [solver guide](@ref solvers-choosing).
 
 When `per_unit=true` (the default) the model is built and solved in per-unit
-(V_base propagated from the source bus through transformers; S_base = `s_base`
+(``V_{base}`` propagated from the source bus through transformers; ``S_{base}`` = `s_base`
 VA, default 1 MVA; a DC network is scaled against its fixed-voltage anchor).
 All results are returned in SI units regardless. Per-unit conditioning is
 particularly important for DC networks, whose converter ports couple voltage
@@ -1315,6 +1723,14 @@ explicit per-bus voltage bases plus system-wide or zone-local power bases while
 enforcing the dimensional identities assumed by the IVR equations. The
 effective coordinate system is recorded by [`opf_diagnostic_schema`](@ref) and
 `opf_research_provenance(ctx)`.
+
+Solver tolerances are absolute in the model's coordinates. In per-unit, Ipopt's
+default `constr_viol_tol = 1e-4` is 100 W at a 1 MVA base, and `solve_opf` does
+not tighten it. A square problem, such as an OPF with every decision pinned,
+can stop at that residual and still report `LOCALLY_SOLVED`; for such a solve,
+pass a tight `constr_viol_tol` or solve in SI, and check the physical residual.
+[Choosing a scaling mode](@ref scaling-modes) compares the modes and their
+risks.
 
 ## Solver control and formulation extension
 
@@ -1414,8 +1830,8 @@ Ipopt; the default softplus encoding is monotone and convex. Set
 solver-specific and is not monotone or convex near each hinge, so validate its
 signed smoothing error and physical bounds. `volt_var_watt_eps` is the relative
 corner-smoothing (smaller → sharper kinks, larger → smoother). Breakpoint voltages are SI volts
-(phase-to-neutral) regardless of `per_unit`. Supported for SINGLE_PHASE and
-FOUR_LEG IBRs; for THREE_LEG (delta) the droop is ignored (box bounds
+(phase-to-neutral) regardless of `per_unit`. Supported for `SINGLE_PHASE` and
+`FOUR_LEG` IBRs; for `THREE_LEG` (delta) the droop is ignored (box bounds
 retained) with a warning. Default characteristics for a region (e.g. AS/NZS
 4777.2:2020 "Australia A" for Queensland) can be injected by `augment_case`
 via the `[augment.smart_ibr]` config section.
@@ -1471,7 +1887,7 @@ function solve_feasibility_opf end
 export solve_feasibility_opf
 
 """
-    solve_pf(net::Dict{String,Any}; optimizer=Ipopt.Optimizer, t_index::Int=1,
+    solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec()) -> Dict{String,Any}
@@ -2048,20 +2464,32 @@ end
     OpfScaling(mode=:custom; kwargs...)
 
 Construct the coordinate-scaling specification accepted by the staged OPF
-builders. This is the public scaling entry point; concrete implementation
-policy types are deliberately private so their representation can evolve.
+builders. This is the preferred scaling entry point: it validates the
+combination of arguments, while the policy types it returns are public but
+not exported, and their fields may evolve.
 
 Supported forms are:
 
-  * `OpfScaling(:si)` for raw SI coordinates;
-  * `OpfScaling(:classic; power_base=1e6)` for the historical system-base
-    per-unit convention; and
-  * `OpfScaling(; voltage_bases, power_base=...)` or
-    `OpfScaling(; voltage_bases, power_bases=...)` for explicit voltage bases
-    with respectively a system-wide or galvanic-zone power base.
+  * `OpfScaling(:classic; power_base=1e6)` — the default system-base per-unit
+    convention (`per_unit=true`), with voltage bases propagated from the source.
+    Returns `ClassicPerUnitScaling`.
+  * `OpfScaling(:si)` — raw SI coordinates (`per_unit=false`), for reproducing
+    or benchmarking a raw-SI solve. Returns `SIUnitsScaling`.
+  * `OpfScaling(; voltage_bases, power_base=...)` — explicit voltage bases for
+    every AC bus with one system-wide power base, for conditioning
+    experiments. Returns `ConsistentPerUnitScaling`.
+  * `OpfScaling(; voltage_bases, power_bases=...)` — **experimental**: explicit
+    voltage bases with a power base per galvanic zone, which may change only
+    across an isolating transformer. Returns `ZonePerUnitScaling`.
 
 Current, impedance, and admittance bases are always derived from voltage and
 power bases. Supplying both `power_base` and `power_bases` is rejected.
+
+In every per-unit form, solver tolerances are measured in base units, and a
+physical literal in a `model_hook!` must be divided by
+`opf_coordinate_bases(ctx, bus).power`. See
+[Choosing a scaling mode](@ref scaling-modes) for when to use each form and
+its risks.
 """
 function OpfScaling(
     mode::Symbol = :custom;
@@ -2606,16 +3034,577 @@ non-scalar/conic sets.
 function opf_constraint_slack end
 
 """
-    opf_dual(ctx, key::OpfModelKey; result=1)
+    opf_dual(ctx, key::OpfModelKey; result=1, units=:physical)
 
-Return the solver dual of a registered constraint, preserving JuMP/MOI's sign
-convention and scalar or vector shape. No economic sign reinterpretation or
-unit conversion is applied.
+Return the dual of a registered constraint.
+
+With `units=:physical` (the default) the dual is the same physical quantity in
+every scaling mode: the sensitivity of the optimal objective to the row's
+right-hand side in SI units, positive when raising the right-hand side raises
+the objective. It is the `value` field of [`opf_physical_dual`](@ref), which
+also reports the unit and owning bus and lists the supported families; a
+family without a declared conversion raises an `ArgumentError`.
+
+With `units=:model` the solver's raw dual is returned unchanged: JuMP/MOI's
+sign convention, scalar or vector shape, and the model's working coordinates,
+so it differs between scaling modes by the row's base. Use it for rows without
+a physical conversion, or to pair duals with the model's own rows (for
+example to assemble a Lagrangian over the per-unit model).
 """
 function opf_dual end
 
+"""
+    opf_physical_dual(ctx, key::OpfModelKey; result=1)
+
+Return the dual of a registered constraint as the same physical quantity in
+every scaling mode: the sensitivity ``\\partial f^*/\\partial b`` of the
+optimal objective to the row's right-hand side ``b`` expressed in SI units.
+The objective keeps its own units (currency/h for the native cost objective),
+so a KCL dual is in objective units per ampere, a voltage-drop dual per volt
+and a load-power dual per watt or var. A positive value means that raising the
+right-hand side raises the objective; this holds for minimization and
+maximization alike, unlike `opf_dual(ctx, key; units=:model)`, which keeps
+JuMP's convention and model units. `opf_dual(ctx, key)` returns this record's
+`value`.
+
+The conversion is ``\\mathrm{sign} \\cdot \\lambda / c``, where ``\\lambda`` is
+the solver dual, ``c`` is the SI size of one model unit of the row (the
+current, voltage or power base of the bus that owns it), and the sign is
+``+1`` for a minimization and ``-1`` for a maximization. It assumes the
+objective has the same physical units in every scaling mode, which holds for
+the native objectives and for terms built with the `opf_*_term` constructors,
+but not for a hand-written objective in model units.
+
+Returns a NamedTuple with fields
+
+- `value` — the sensitivity described above; a vector, one entry per
+  component, for a zero-radius cap stamped as a vector equality;
+- `unit` — e.g. `"objective_per_A"`; `row_unit` — `:A`, `:V`, `:V2`, `:W`,
+  `:var`, `:VA` or `:dimensionless`;
+- `family`, `domain` (`:ac`, `:dc` or `:none`) and `bus` — the bus whose base
+  converts the row; for a normalized cone, the bus whose base its limit is in;
+- `row_limit_sensitivity`, `row_limit_unit` — **this row's contribution** to
+  the sensitivity of the objective to the limit written into it, `nothing`
+  where a row has none:
+  - for a squared voltage-magnitude bound ``|\\Delta V|^2 \\gtrless v_{lim}^2``,
+    per volt of ``v_{lim}``: ``2 v_{lim}`` times `value`;
+  - for a normalized magnitude cone ``(a/\\text{lim})^2 + (b/\\text{lim})^2 \\le 1``,
+    per ampere, volt-ampere, volt or watt of ``\\text{lim}``: ``2/\\text{lim}``
+    times `value`.
+
+  This is not, in general, the sensitivity to a device rating. One rating
+  usually enters several rows and variable bounds: both ends of a line, every
+  phase of a transformer rating divided per phase, and the box bounds
+  ``\\pm i_{max}`` on the rectangular components of a current. Where several of
+  them are active together their gradients are dependent, the multipliers are
+  not unique, and the solver may split the sensitivity among them in any
+  proportion, differently in different scaling modes. Only the sum over every
+  row and bound the rating sets, each weighted by how its limit moves with the
+  rating, is the rating sensitivity. A component box bound contributes the
+  physical dual of its `*_upper_bound` row minus that of its `*_lower_bound`
+  row (both reported per ampere).
+
+Supported families:
+
+- KCL rows (`kcl_r`, `kcl_i`, `kcl_dc`), ground and source voltage rows, line
+  voltage-drop and switch voltage-coupling rows;
+- load power rows, source and generator active/reactive power bounds, the
+  power-link rows of lines, switches, IBRs, transformers and n-winding
+  transformers, and DC load power;
+- every transformer row (voltage, current coupling, neutral balance, current
+  return and pin, galvanic bond, tap reciprocal) of every subtype, and the
+  n-winding ampere-turn and voltage-drop rows. Each is converted by the base
+  of the side its residual is written in, which is not always the side its
+  index names: a centre-tap voltage row labelled by leg is in primary volts,
+  a Yd voltage row labelled by the wye side is in delta-bus volts, and a Yd
+  current-coupling row labelled by the delta side is in wye amperes;
+- the bus voltage-magnitude bounds (in V²) and the voltage unbalance factor
+  row;
+- normalized magnitude cones (current, apparent-power and neutral-voltage
+  limits; dimensionless, so their `value` needs no conversion) and their
+  zero-radius caps;
+- bounds on `vr`/`vi`;
+- the auxiliary rows of voltage-dependent loads: impedance currents (A),
+  squared-voltage and magnitude definitions and floors (V², V), and the
+  log-voltage definition (dimensionless);
+- bounds and fixings on line, switch, transformer, n-winding, source, ground,
+  load, generator and IBR currents (A) — the box bounds that current ratings
+  set;
+- DC rows: the DC branch voltage drop (amperes for a resistive conductor,
+  volts for an ideal one), DC bus voltage bounds and fixings, DC source and
+  load power, the converter power balance, voltage control and droop rows, and
+  bounds on DC currents and source power; and the IBR voltage-magnitude
+  definition (V²) and its lower bound.
+
+Not covered: bounds on tap ratios (the model ratio of an isolating
+transformer depends on its side voltage bases) and on other auxiliary
+variables, and rows a hook registers under its own family.
+
+Other families, such as rows a hook registers under its own family, raise an
+`ArgumentError`; use `opf_dual(ctx, key; units=:model)` for their raw value.
+Also raises if the model has no objective or the solver returned no duals.
+
+A dual is a local sensitivity. It is unique only when the active constraints
+are linearly independent, and an interior-point solver returns one particular
+choice when it is not. See
+[Choosing a scaling mode](@ref scaling-modes) for the coordinate modes.
+"""
+function opf_physical_dual end
+
+"""
+    opf_physical_duals(ctx; result=1) -> Dict{String,Any}
+
+Every supported constraint dual of a solved OPF in physical units, as
+[`opf_physical_dual`](@ref) defines them, in a JSON-compatible table. This is
+what `solve_opf(...; duals=true)` and `extract_result(ctx; duals=true)` write
+to `result["duals"]`.
+
+Fields:
+
+- `schema` — `"bmopftools.physical_duals/v1"`;
+- `status` — `"assessed"`, or `"inapplicable"` with a `reason` when the model
+  is not solved to a locally optimal point, has no objective, or the solver
+  returned no duals; `families` is then empty;
+- `convention` — the definition and sign of every value;
+- `families` — constraint family name ⇒ `rows`, each with the row's `index`
+  (always a JSON array: a tuple's elements, a scalar key as one element, no
+  index as an empty array), `unit`, `row_unit`, `domain`, owning `bus`,
+  `value` (a number, or an array for a zero-radius cap) and, where the row has
+  one, `row_limit_sensitivity` and `row_limit_unit`. Units are given per row
+  because one family can mix forms (a zero-radius cap among normalized cones);
+- `unsupported_families` — family name ⇒ number of registered rows that have
+  no declared physical conversion and are left out.
+
+The values are the same in every scaling mode.
+"""
+function opf_physical_duals end
+
 """Return the solved value of the model's current objective."""
 function opf_objective_value end
+
+"""
+    OpfPortPrice
+
+Marginal price of power across one terminal pair (a port) of a solved OPF.
+
+- `component_type`, `component_id`, `coil` — owning device coil, or `:probe`
+  for a caller-requested port. `:dc_load`, `:dc_source` and `:dc_converter`
+  are ports of the DC network, and `bus` is then a `dc_bus`.
+- `bus`, `terminal_from`, `terminal_to` — the port; `terminal_to === nothing`
+  is earth.
+- `status` — `:assessed` or `:indeterminate` (port voltage too small).
+- `active_price`, `reactive_price` — marginal objective change per kWh and per
+  kvarh of power delivered across the port; `nothing` when indeterminate. A DC
+  port has no `reactive_price`.
+- `nominal_active_price`, `nominal_reactive_price` — for a load coil, the
+  marginal objective change per kWh and per kvarh of **nominal** demand
+  (`p_nom`, `q_nom`). It equals the delivered-power price for a constant-power
+  load, and that price times the share of the nominal power drawn at the solved
+  voltage for a voltage-dependent load. `nothing` for any other port.
+- `voltage` — port voltage magnitude in volts.
+- `active_power`, `reactive_power` — solved power withdrawn across the port in
+  W and var (negative for an injecting device; zero for a probe).
+- `row_mismatch` — absolute difference between the price and the dual of the
+  device's own registered power row, where one exists; otherwise `nothing`.
+- `components` — the parts of the price when a decomposition was requested and
+  succeeded, otherwise empty. The real part of an entry is its share of
+  `active_price` and the imaginary part its share of `reactive_price`. The keys
+  are `:energy`, `:loss` and `:demand` (or `:objective` when the energy split
+  is not made), `:voltage`, `:congestion`, `:device`, and `:other`. Every key
+  is present, zero-valued where nothing contributes, and the entries sum to
+  the price.
+"""
+struct OpfPortPrice
+    component_type::Symbol
+    component_id::String
+    coil::Int
+    bus::String
+    terminal_from::String
+    terminal_to::Union{String,Nothing}
+    status::Symbol
+    active_price::Union{Float64,Nothing}
+    reactive_price::Union{Float64,Nothing}
+    nominal_active_price::Union{Float64,Nothing}
+    nominal_reactive_price::Union{Float64,Nothing}
+    voltage::Float64
+    active_power::Float64
+    reactive_power::Float64
+    row_mismatch::Union{Float64,Nothing}
+    components::Dict{Symbol,ComplexF64}
+end
+
+"""
+    OpfMarginalPriceReport
+
+Result of [`opf_marginal_prices`](@ref).
+
+- `status` — `:assessed`, `:inapplicable`, or `:indeterminate`; `reason` says
+  why when it is not `:assessed`. `:assessed` means that the implemented checks
+  passed; it does not establish that a price is a two-sided derivative (see
+  Applicability in [`opf_marginal_prices`](@ref)).
+- `termination_status` — solver status the prices were read at.
+- `objective_kind` — `:generation_cost` when the solved objective is the
+  registered generation cost itself, else `:composed` or `:custom`. Prices are
+  in the objective's own unit per kWh; they are currency only for a cost
+  objective.
+- `node_duals` — `(bus, terminal) => μ`, the complex KCL dual in objective
+  units per hour per ampere withdrawn. This is the primitive; port prices are
+  derived from it.
+- `dc_node_duals` — `(dc_bus, terminal) => μ`, the real KCL dual of the DC
+  network in the same unit.
+- `port_prices` — one [`OpfPortPrice`](@ref) per device coil, DC port and
+  probe port.
+- `settlement` — in objective units per hour over assessed device ports (a
+  device port that is `:indeterminate` for its small voltage is left out, so
+  check its `W.PRICE.PORT_VOLTAGE_TOO_SMALL` Finding before reading the
+  surplus):
+  `"payments"` by loads, `"revenues"` of sources, generators and IBRs, and
+  their difference `"surplus"`. A converter on the DC network has a port on
+  each side, both inside the network; their net is `"converter_net"` and is in
+  neither total. `"status"` is `"complete"` when every device port that
+  carries power is in the totals, and `"incomplete"` otherwise, with
+  `W.PRICE.SETTLEMENT_INCOMPLETE`; `"omitted_ports"` lists the device ports
+  left out for want of a price whose power exceeds `"settlement_tolerance"`
+  times the largest device power. Read a negative surplus as economic only
+  when the settlement is complete. Empty for an `:inapplicable` report.
+- `self_checks` — numerical evidence: largest device-row mismatch, largest
+  dual on a grounded terminal, and counts.
+- `decomposition` — `"status"` (`"not_requested"`, `"assessed"`, or
+  `"indeterminate"` with a `"reason"`), what was held, the reference energy
+  price, and the residuals of the decomposition.
+- `findings` — stable `PRICE` Finding codes.
+
+A report that is `:inapplicable` carries no prices. A report that is
+`:indeterminate` carries the prices that were read together with the Finding
+that explains why they should not be relied on.
+"""
+struct OpfMarginalPriceReport
+    status::Symbol
+    reason::String
+    termination_status::String
+    objective_kind::Symbol
+    node_duals::Dict{Tuple{String,String},ComplexF64}
+    dc_node_duals::Dict{Tuple{String,String},Float64}
+    port_prices::Vector{OpfPortPrice}
+    settlement::Dict{String,Any}
+    self_checks::Dict{String,Any}
+    decomposition::Dict{String,Any}
+    findings::Vector{Finding}
+end
+
+"""
+    opf_marginal_prices(ctx; ports=:devices, min_port_voltage=0.1,
+        active_tolerance=1e-7, dual_tolerance=1e-7,
+        self_check_tolerance=1e-6, decompose=false,
+        decomposition_tolerance=1e-7,
+        settlement_tolerance=1e-6) -> OpfMarginalPriceReport
+
+Marginal prices of active and reactive power for a solved multiconductor OPF,
+read from the duals of the Kirchhoff current law rows. No extra solve is made.
+
+The price of power withdrawn across a port between terminals `a` and `b` of one
+bus is
+
+    π_P + j π_Q = 1000 · conj((μ_a − μ_b) / (U_a − U_b))
+
+in objective units per kWh and per kvarh, with `μ` the complex KCL dual in
+objective units per hour per ampere (`node_duals`) and `U` the terminal
+voltage in volts; the factor 1000 converts per Wh to per kWh. Earth has `μ = 0`
+and `U = 0`. The same expression covers phase-to-neutral, phase-to-phase,
+delta, and phase-to-earth connections. A DC port uses the real form
+`π = 1000 · (μ_a − μ_b) / (U_a − U_b)`.
+
+# Keywords
+- `ports` — `:devices` prices every load, generator, IBR, and voltage-source
+  coil, and every load, source, and converter port of the DC network. A vector of `(bus, terminal_a, terminal_b)` tuples adds probe ports;
+  `terminal_b = nothing` is earth.
+- `min_port_voltage` — a port whose voltage magnitude is below this fraction of
+  the largest terminal voltage at its bus is `:indeterminate`. The threshold
+  applies to every port. A price divides by the port voltage, so a
+  neutral-to-earth port usually falls below it; one with a large enough
+  neutral voltage is assessed. A device port below the threshold is not
+  counted in `settlement`.
+- `active_tolerance`, `dual_tolerance` — active-set scan tolerances, as in
+  [`opf_differentiability_report`](@ref).
+- `self_check_tolerance` — relative tolerance on the device-row cross-check.
+- `decompose` — also split every price into parts (see below).
+- `decomposition_tolerance` — relative tolerance on the residuals of the
+  decomposition.
+- `settlement_tolerance` — a device port without a price makes the settlement
+  `"incomplete"` when its apparent power exceeds this fraction of the largest
+  device power in the report.
+
+# Decomposition
+With `decompose=true` each port price is split into the part owed to the
+objective and one part per kind of active limit: `:voltage` (bus voltage
+limits), `:congestion` (line, switch, transformer and DC-branch limits),
+`:device` (generator, IBR, source and tap limits, an inverter's current limit
+included) and `:other`. The parts sum to the price.
+
+The objective part is given as `:energy` (the tariff), `:loss` (the tariff
+times the change in [`opf_total_loss`](@ref)) and `:demand` (the tariff times
+the change in what the loads and the standalone shunts draw) only when that
+split can be justified: the solved objective is the generation cost itself,
+every voltage-source coil has the same tariff in physical units, and the
+inventory closes, meaning that at every node the objective part equals the
+tariff plus the loss and demand shares. Every terminal is checked, a terminal
+near earth included, on the objective part less the shares against the tariff
+times the terminal voltage, before any division by that voltage;
+`decomposition["inventory_mismatch"]` is the largest difference divided by the
+largest voltage at the bus. It does not close when a priced power moves under
+the holds, such as the cost of a converter that controls its DC voltage, or
+when something draws power that the inventory does not list, such as a current
+added with [`add_terminal_injection!`](@ref). Otherwise the objective part is
+given whole as `:objective`.
+`decomposition["energy_split"]` says which. `:loss` and `:demand` can cancel.
+
+A part is the multiplier of its source times the response of the network to a
+marginal withdrawal at the port **with the dispatch held**: every generator and
+IBR coil keeps its active and reactive power, every DC source its power, every
+free tap its position, and the voltage sources balance. A quantity an equation
+already determines is not held twice; `decomposition["dropped_holds"]` lists
+those. This held-dispatch convention reproduces the implicit-function
+decomposition of Papavasiliou (2018) on that paper's 15-bus case. A different
+choice of what is held shares the same total differently, so the parts are a
+description, not a set of prices.
+
+The decomposition differentiates the model once and makes a bounded number of
+sparse solves per model. It is `"indeterminate"`, with
+`W.PRICE.DECOMPOSITION_INDETERMINATE`, when the objective is not a
+minimization, the model has a constraint it cannot differentiate or a legacy
+nonlinear constraint, the duals do not satisfy stationarity, or the equations
+and the held quantities do not determine every free variable, which is decided
+from the numerical rank of the system after its rows are scaled, in the
+model's working coordinates. The prices themselves are unaffected,
+and `decomposition["price_status"]` repeats their status.
+
+# Applicability
+The report is `:inapplicable` when the model is not solved to a locally optimal
+point, has no duals, has no objective, or has discrete variables. It is
+`:indeterminate` when the status is only almost-optimal, an active inequality
+has a vanishing multiplier, a blocking differentiability annotation is
+declared, or a self-check fails. Prices describe the selected local solution
+of a nonconvex problem. `:assessed` means these checks passed; it does not
+prove that a price is a two-sided derivative. Where a limit starts or stops
+binding, the returned multiplier can lie strictly between the left and right
+slopes of the optimal cost.
+
+`:assessed` means that these checks passed. It does not mean that the price is
+a two-sided derivative of the optimal cost. Where two limits bind at once with
+nonzero multipliers, for example a cheap generator at its upper limit and a
+dearer source at its lower limit, the cost rises at one rate with more demand
+and falls at another with less. The report then returns one supporting
+multiplier between those two rates, and no check flags it.
+
+Call after `enforce_kcl!` and a solve. `solve_opf(...; marginal_prices=true)`
+writes the same content to `result["marginal_prices"]`.
+"""
+function opf_marginal_prices end
+
+"""
+    OpfGlobalBound
+
+Result of [`BMOPFTools.bound_opf_global_optimum`](@ref): a numerical
+estimate of a lower bound on the global optimum of the solved OPF model, read
+from the local solution and its multipliers without another optimization
+solve.
+
+!!! warning "Experimental, not exported"
+    Not part of the public API. Reach it as `BMOPFTools.OpfGlobalBound`; its contract may
+    change.
+
+- `status` — `:bounded` (finite `lower_bound`), `:infeasible` (the stored
+  model is proved to have no feasible point: contradictory affine equalities,
+  found by the exact elimination, or a row with impossible bounds; the
+  certificate is in `diagnostics["infeasibility"]` and `lower_bound` is
+  `nothing`), `:inapplicable` (the model is
+  outside the supported domain; `reason` and the findings say why) or
+  `:indeterminate` (the domain applies but a step of the bound failed, e.g. a
+  coordinate without a finite bound).
+- `rigor` — `:estimate` for the default Float64 path: the derivation is a
+  valid lower bound in exact arithmetic for the stored coefficients, but the
+  computation is not an outward-rounded enclosure (the eigensolver allowance is
+  heuristic), so the value is an estimate. `:verified` for `method = :verified`:
+  every step is exact rational arithmetic on the stored coefficients or
+  rounded outward, so the value is a lower bound on the optimum of the stored
+  model.
+- `lower_bound` — in the model's objective units (currency/h for the default
+  generation cost, in SI and per-unit builds alike); `nothing` unless
+  `:bounded`.
+- `candidate_objective` — the objective of the solver's point, recomputed from
+  the stored coefficients. `solver_objective` is the solver's own value.
+- `candidate_gap` — `candidate_objective − lower_bound`, with
+  `candidate_gap_relative` dividing by `|candidate_objective|`. The candidate
+  is not verified feasible, so this is **not** a verified optimality gap: a
+  small gap means no feasible point is much better than the candidate's
+  objective, not that the candidate is feasible.
+- `min_reduced_eigenvalue` — smallest eigenvalue of the Lagrangian Hessian on
+  the affine feasible directions. Clearly negative values explain a loose
+  bound.
+- `terms` — the margins that separate the bound from the candidate's
+  objective, in objective units. `"complementarity"` is `f(x) − L(x)` at the
+  solver's candidate (the multipliers times the row residuals there);
+  `"anchor_projection"` is what moving the anchor from the candidate onto the
+  affine equalities changed in the Lagrangian, which reflects the candidate's
+  equality residuals, not the multipliers.
+- `diagnostics` — sizes, radius, box coverage, relaxed rows, the largest
+  normalized row violation of the candidate and, with negative curvature, the
+  variables that dominate the most negative direction
+  (`"negative_curvature_direction"`) and, for `method = :estimate`, the share
+  of that curvature each kind of row carries
+  (`"negative_curvature_sources"`).
+- `findings` — stable `GLOBAL` Finding codes.
+- `provenance` — solver statuses, a hash of every stored coefficient, the
+  coordinate system and the multipliers used.
+- `runtime` — stage times in seconds (not deterministic).
+"""
+struct OpfGlobalBound
+    status::Symbol
+    rigor::Symbol
+    reason::String
+    lower_bound::Union{Float64,Nothing}
+    candidate_objective::Union{Float64,Nothing}
+    solver_objective::Union{Float64,Nothing}
+    candidate_gap::Union{Float64,Nothing}
+    candidate_gap_relative::Union{Float64,Nothing}
+    min_reduced_eigenvalue::Union{Float64,Nothing}
+    terms::Dict{String,Float64}
+    diagnostics::Dict{String,Any}
+    findings::Vector{Finding}
+    provenance::Dict{String,Any}
+    runtime::Dict{String,Float64}
+end
+
+"""
+    BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
+        dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
+        max_variables=200, shift_attempts=20,
+        negative_curvature_tolerance=1e-9) -> OpfGlobalBound
+
+Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
+from the local solution and its multipliers. No extra optimization solve is
+made. Use it to judge how much better than the solver's point any feasible
+point could be, as a diagnostic: the result carries `rigor = :estimate`.
+
+!!! warning "Experimental, not exported"
+    Not part of the public API. Reach it as `BMOPFTools.bound_opf_global_optimum`; its contract may
+    change.
+
+The bound is the Lagrangian of the solver's multipliers, minimized over the
+affine equalities of the model and over a box that holds for every feasible
+point. The box comes from explicit bounds, from quadratic limit rows proved to
+be sums of squares on their stored coefficients, from the power rows of device
+coils (``|I| ≤ S_{max}/|V|_{min}``, proved on the stored rows), and from interval
+propagation through the affine rows. Weak duality makes the exact bound valid
+for any sign-valid multipliers; the Float64 evaluation adds rounding and
+underflow allowances but is not a verified enclosure. Where the reduced
+Lagrangian Hessian is positive semidefinite and the solver converged, it is
+tight against the candidate's objective. The box alone also gives a lower
+bound on the objective (each variable's own terms minimized exactly, each
+cross term bounded by its corners; exact for an affine or separable
+objective, possibly below the true minimum over the box otherwise); the
+larger of the two is returned, and
+`diagnostics["bound_source"]` (`"lagrangian"` or `"objective_box"`) says
+which, with both values in `terms["lagrangian_bound"]` and
+`terms["objective_box_bound"]`. When the Lagrangian bound refuses
+(`:indeterminate`) but the box bound is finite, the box bound is returned as
+`:bounded`, with the refusal's reason in `diagnostics["lagrangian_refusal"]`.
+
+# Methods
+- `method = :estimate` (default): the Float64 path above, scaling to feeder
+  models; `rigor = :estimate`.
+- `method = :verified`: an exact reference path for small models. The box is
+  built in rational arithmetic with outward rounding, the affine equalities are
+  eliminated exactly (row reduction over the rationals, so inconsistent rows
+  prove infeasibility and there is no elimination error), and the curvature is
+  handled per decoupled block by a diagonal shift ``S ⪰ 0`` proved exactly: an
+  LDLᵀ of ``M + S`` with positive pivots, then the bound
+  ``c − ½ gᵀ(M+S)⁻¹g − ½ Σᵢ Sᵢρᵢ²`` (``ρᵢ`` the box radius of coordinate
+  ``i``) evaluated exactly and rounded down once. Floating point only proposes
+  ``S``. `rigor = :verified`. Limited to
+  `max_variables` variables (`W.GLOBAL.VERIFIED_TOO_LARGE` above it).
+
+# Keywords
+- `multipliers` — `:solver` (the duals JuMP reports) or `:zero`. With
+  `:zero`, the bound is the minimum of the objective over the box and affine
+  set, which is usually loose. A vector with one entry per row of the internal model
+  snapshot supplies arbitrary finite multipliers (advanced; wrong-signed
+  entries are projected to zero).
+- `dense_limit` — largest basic block (number of independent affine
+  equalities) handled with a dense approximate inverse, which gives
+  componentwise error bounds. Larger blocks use the sparse LU and a
+  comparison-matrix bound on the inverse norm.
+- `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
+  larger, to cap time and memory.
+- `max_workspace_bytes` — refuse models whose estimated dense workspace
+  (T and |T|, the reduced Hessian and its rounding bound, the dense inverse,
+  block temporaries) is larger, before anything large is allocated.
+- `max_variables`, `shift_attempts` — size limit of the verified path, and how
+  many times it doubles a rejected proposed shift before it falls back to an
+  exact Gershgorin shift. `shift_attempts = 0` disables only the shift; the
+  zero-pivot proof of a positive semidefinite block (with the reduced
+  gradient in its range) is still tried, so a boxed `min (x − y)²` still
+  gives a verified 0. `W.GLOBAL.CURVATURE_UNVERIFIED` is reported only when
+  neither proof succeeds on some block.
+- `negative_curvature_tolerance` — relative threshold for the
+  `I.GLOBAL.NEGATIVE_CURVATURE` finding.
+
+# Applicability
+Supported: a continuous minimization with an affine or quadratic objective,
+scalar affine and quadratic rows (equal-to, less-than, greater-than, interval),
+variable bounds and fixings, and affine vector rows in `Zeros`: the default
+OPF model. Nonlinear rows (smooth Volt-var/Volt-watt droop), integer
+variables, parameters and maximization are refused (`:inapplicable`). A
+coordinate the box cannot bound, such as the current of a generator with no
+reactive-power limit, makes the result `:indeterminate`, with the variables in
+`diagnostics["unboxed_nonbasic"]`, unless its block of the reduced Hessian
+needs no radius: the verified method accepts it when it proves the block
+positive semidefinite with the reduced gradient in its range (bound
+``-\tfrac12 g_b^\top M_b^{+} g_b``); the estimate when the block is positive
+definite after its allowance and the coordinate occurs in no retained affine
+equality. Accepted coordinates are listed in
+`diagnostics["unboxed_nonbasic_accepted"]`.
+
+Call after `enforce_kcl!` (or `optimize_opf!`) and a solve, while the model is
+live: the result dictionary of `solve_opf` does not retain the model.
+Implemented in the `BMOPFOpfExt` extension.
+"""
+function bound_opf_global_optimum end
+
+# JSON has no Inf or NaN: non-finite numbers become `nothing` (null).
+_json_safe(x::AbstractFloat) = isfinite(x) ? x : nothing
+_json_safe(d::AbstractDict) = Dict{String,Any}(string(k) => _json_safe(v) for (k, v) in d)
+_json_safe(v::AbstractVector) = Any[_json_safe(x) for x in v]
+_json_safe(x) = x
+
+"""
+    global_bound_to_dict(b::OpfGlobalBound) -> Dict{String,Any}
+
+JSON-ready dictionary of a [`BMOPFTools.OpfGlobalBound`](@ref). Unavailable and
+non-finite numbers are `nothing` (JSON `null`); findings are dictionaries with their code, severity
+and message.
+"""
+function global_bound_to_dict(b::OpfGlobalBound)
+    return _json_safe(Dict{String,Any}(
+        "status" => string(b.status),
+        "rigor" => string(b.rigor),
+        "reason" => b.reason,
+        "lower_bound" => b.lower_bound,
+        "candidate_objective" => b.candidate_objective,
+        "solver_objective" => b.solver_objective,
+        "candidate_gap" => b.candidate_gap,
+        "candidate_gap_relative" => b.candidate_gap_relative,
+        "min_reduced_eigenvalue" => b.min_reduced_eigenvalue,
+        "terms" => copy(b.terms),
+        "diagnostics" => copy(b.diagnostics),
+        "findings" => [Dict{String,Any}("code" => f.code,
+                                        "severity" => string(f.severity),
+                                        "message" => f.message,
+                                        "detail" => f.detail) for f in b.findings],
+        "provenance" => copy(b.provenance),
+        "runtime" => copy(b.runtime),
+    ))
+end
 
 """
     OpfObjectiveTerm(name, expr; weight=1.0, units=:dimensionless, purpose="")
@@ -3038,8 +4027,21 @@ function opf_coefficient_usage end
 
 Return a conservative readiness and qualification report for downstream
 implicit differentiation. Scalar inequalities are classified as active,
-near-active, weakly active, or violated using normalized primal slack and dual
-magnitude. Explicit extension annotations classify graph-invisible nonsmooth
+near-active, weakly active, or violated using normalized primal slack and the
+multiplier's size. An active inequality is weakly active when its multiplier
+elasticity ``|\\lambda| \\, s_{row} / s_{obj}`` is at most `dual_tolerance`: the
+dual times the row's magnitude at the solution (the larger of its summed
+absolute term values and its bound), divided by the objective's magnitude. The
+measure is dimensionless, so the classification is the same in SI and in every
+per-unit scaling mode; it is the relative change of the objective for a
+relative change of the row's right-hand side of order one. An objective that
+is numerically zero at the solution (magnitude at most `sqrt(eps())`, an
+optimum at zero) has no relative scale; the raw multiplier is then compared
+with `dual_tolerance`. A binding row whose magnitude is itself within
+`active_tolerance` of zero (a limit at zero on a device that carries no
+current) has no relative scale either; its right-hand side is then perturbed
+by one working unit, the floor the primal activity test uses.
+Explicit extension annotations classify graph-invisible nonsmooth
 operators, dynamic branches, and unsupported parameter locations. This function
 computes diagnostics only; JVP/VJP operations remain the responsibility of
 DiffOpt or another downstream package.
@@ -3123,7 +4125,10 @@ export add_opf_operational_limits!, add_opf_device_constraints!
 export set_opf_objective!
 export register_opf_object!, opf_object, opf_object_keys
 export register_opf_objective_term!, opf_primal, opf_constraint_value
-export opf_constraint_slack, opf_dual, opf_objective_value
+export opf_constraint_slack, opf_dual, opf_physical_dual, opf_physical_duals,
+    opf_objective_value
+export OpfPortPrice, OpfMarginalPriceReport, opf_marginal_prices
+# Global lower bounds (issue #590) are held out of the public API: not exported.
 export register_opf_regularization!, opf_regularizations, opf_research_hashes
 export register_opf_differentiability_annotation!
 export opf_differentiability_annotations
@@ -3299,6 +4304,7 @@ export errors, warnings, infos
 export profile_solution, render_solution, solution_check
 export parse_bmopf, write_bmopf
 export write_result, read_result
+export write_solution, read_solution, solution_document, read_solution_or_result
 export to_pmd
 export from_dss, to_dss, powerio_source_behavior_contract
 export powerio_findings
@@ -3338,12 +4344,16 @@ export spatial_review_decision, apply_spatial_review, spatial_review_geojson
 export render_spatial_review, export_spatial_review
 export render_ascii_tree
 export augment_case, AugmentationRecipe, default_recipe
-export fix_case, FixRecipe
+export fix_case, FixRecipe, bound_generator_reactive_power
 export add_generators, GeneratorRecipe, default_generator_recipe
 export add_ibrs, IBRRecipe, default_ibr_recipe
 export add_statcom!
 export TransformationManifest, TransformEntry, manifest_to_dict, render_manifest
 export CaseScenario, materialize_scenario, run_case_sweep, write_case_log
+export ScenarioEdit, ScenarioPreview, SourceVoltageEdit, apply_scenario, preview_scenario
+export LoadLawEdit, mix_zip, DeltaLoadEdit, GroundingEdit, ServicePhaseEdit
+export load_law_preset, load_law_presets
+export render_scenario, clear_scenario_provenance
 export diagnose_infeasibility
 export merge_series_lines, remove_dangling_lines
 export remove_open_switches, collapse_closed_switches
@@ -3355,7 +4365,7 @@ export opti_kron_screen, OptiKronScreen, opti_kron_errors, opti_kron_worst_error
 export opti_kron_reduction, OptiKronResult, opti_kron_required_buses
 export kron_reduce_buses, lift_solution, kron_reduce_neutrals
 export transformer_yprim, export_yprim, write_yprim
-export ybus_passive, YbusResult, line_yprim
+export ybus_passive, YbusResult, line_yprim, YbusCutoffs
 export ybus_linearized, LinearizedYbus
 export ybus_augmented, AugYbusResult, IdealCoupling
 export overhead_line_constants, compile_linecode, compile_linecodes!
@@ -3372,8 +4382,9 @@ function __init__()
         if exc.f in (solve_opf, solve_pf, solve_feasibility_opf)
             print(io, "\n\n`$(nameof(exc.f))` is provided by the BMOPFOpfExt " *
                       "package extension, which activates when JuMP is loaded. " *
-                      "Run `import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` once for " *
-                      "the default, or pass another JuMP optimizer explicitly.")
+                      "Add JuMP and a local NLP solver once, for example " *
+                      "`import Pkg; Pkg.add([\"JuMP\", \"Ipopt\"])` (or \"MadNLP\"), " *
+                      "and load both; or pass another JuMP optimizer explicitly.")
         end
     end
 end
@@ -3393,8 +4404,8 @@ With `warm_start=true` (the default), the most recent feasible primal point
 from `optimize_opf!` or `resolve_opf!` (or a still-valid solution from a plain
 `JuMP.optimize!`) replaces the variable start values, and its duals become dual
 starts wherever the optimizer supports them. It is captured right after each
-solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt,
-`warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
+solve, so changing parameter values before calling `resolve_opf!` keeps it. For Ipopt
+and POUNCE, which share Ipopt's option names, `warm_start_init_point="yes"`, `mu_init=1e-6`, `warm_start_bound_push=1e-6` and
 `warm_start_mult_bound_push=1e-6` are set unless the caller already set those
 options. A warm start steers the solver toward the previous operating point; it
 does not certify which local solution is found. `warm_start=false` restores the
@@ -3403,6 +4414,24 @@ cold re-solve. Remaining keywords are passed to `JuMP.optimize!`.
 """
 function resolve_opf! end
 export resolve_opf!
+
+# Public names that are deliberately not exported: supported API, reached as
+# `BMOPFTools.name` or imported explicitly. Julia 1.11 introduced the `public`
+# keyword; on the Julia 1.10 floor this statement does not parse, so it is
+# evaluated from a string there and skipped. The list is checked against
+# `test/public_api.toml`.
+VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
+    public AbstractOpfScalingPolicy, SIUnitsScaling, ClassicPerUnitScaling,
+        ConsistentPerUnitScaling, ZonePerUnitScaling,
+        opf_scaling_policy, opf_scaling_policy_data,
+        opf_ac_coordinate_bases, opf_dc_coordinate_bases,
+        register_opf_constraint!,
+        OpfSemanticBlock, register_opf_semantic_block!, opf_semantic_blocks,
+        nwinding_yprim, migrate, powerio_version, voltage_zone_summary,
+        LoadComponent, LoadVoltageLaw, load_components, load_power, load_admittance,
+        load_law_terms, load_voltage, load_node_indices, stamp_load_admittance!,
+        render_terminal, render_markdown, render_json, render_solution_markdown
+    """))
 
 include("mcp/server.jl")
 include("precompile.jl")

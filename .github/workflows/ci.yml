@@ -12,22 +12,33 @@ on:
 permissions:
   actions: write
   contents: read
+# A newer push to the same pull request supersedes the running one. Every
+# other run (main, release branches, tags, schedule) gets its own group, so it
+# is neither canceled nor dropped while queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   metadata:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - run: python3 scripts/check_llms_entrypoint.py
+      - run: python3 scripts/check_docs_markdown.py
       - run: python3 scripts/generate_finding_registry.py --check
+      - run: python3 scripts/generate_config_reference.py --check
       - run: python3 scripts/generate_executable_knowledge.py --check
+      - run: python3 scripts/assemble_changelog.py --check
       - run: python3 scripts/check_release_metadata.py
 
   installation:
     name: Fresh installation - ${{ matrix.julia }} - JuMP ${{ matrix.jump }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +48,7 @@ jobs:
       JULIA_LOAD_PATH: '@:@stdlib'
       JULIA_PKG_PRECOMPILE_AUTO: '0'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.julia }}
@@ -50,6 +61,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -57,7 +69,7 @@ jobs:
         os: [ubuntu-latest]
         arch: [default]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Check machine-discovery entry point
         run: python3 scripts/check_llms_entrypoint.py
       - uses: julia-actions/setup-julia@v3
@@ -65,20 +77,28 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v3
-      - uses: julia-actions/julia-buildpkg@latest
-      - uses: julia-actions/julia-runtest@latest
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
       - uses: julia-actions/julia-processcoverage@v1
-      - uses: codecov/codecov-action@v6
+      - uses: codecov/codecov-action@v7
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
+      # The selective runner must be able to run one test file on its own,
+      # including one that uses helpers defined in a sibling file.
+      - name: Selected run of a single test file
+        if: matrix.version == '1'
+        run: |
+          julia --color=yes --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+          julia --color=yes --project=test --startup-file=no test/run_selected.jl opf_review_opendss
 
   diffopt-integration:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: DiffOpt integration - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
@@ -94,8 +114,9 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: ExaModels engine - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: '1'
@@ -111,8 +132,9 @@ jobs:
     if: "!contains(github.event.head_commit.message, 'skip ci')"
     name: Downstream extension package - Julia latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
           version: '1'

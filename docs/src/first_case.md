@@ -1,17 +1,25 @@
-# First case: inspect, solve and verify
+# First case: inspect, solve & verify
 
-This walkthrough follows one small network from inspection to a checked solver
-result. It uses the bundled synthetic four-wire feeder: four buses, three lines,
-and two loads. Its electrical parameters and operating bounds are illustrative
-study inputs, not utility-calibrated measurements. No external dataset is needed.
+This tutorial takes one small network from inspection to a checked OPF result.
+You will read an analysis report, solve the case, and check the solution
+against the case. The network is a bundled synthetic four-wire low-voltage
+feeder with four buses, three lines and two loads. Its impedances, ratings and
+bounds are illustrative study inputs, not measurements from a utility.
 
-**Prerequisites:** install BMOPFTools using [Installation & first steps](installation.md).
-Steps 1–2 need only BMOPFTools; step 3 additionally needs JuMP and Ipopt
-(`using Pkg; Pkg.add(["JuMP", "Ipopt"])`). Step 2's browser inspection is optional.
-The Julia example blocks execute during the documentation build; the browser
-steps are manual. Run the blocks in order in the same Julia session.
+!!! note "Prerequisites"
+    Install BMOPFTools as described in
+    [Installation & first steps](installation.md). Steps 1 and 2 need only
+    BMOPFTools. Steps 3 and 4 also need JuMP and a solver; the blocks use
+    Ipopt (`using Pkg; Pkg.add(["JuMP", "Ipopt"])`), and MadNLP works the same
+    way. No external data is needed.
+    Run the blocks in order in one Julia session. The Julia blocks run when
+    the documentation is built, so the output shown is what the current code
+    produces.
 
 ## 1. Inspect the case before changing it
+
+Load the case and analyze it. [`analyze`](@ref) runs the profiler and returns
+a report of coded Findings; [`render`](@ref) writes it as Markdown.
 
 ```@example first_case
 using BMOPFTools
@@ -31,45 +39,79 @@ println("Analysis: ", length(errors(case_report)), " errors; ",
 <p><a href="first-case-report.md">Read the generated analysis report</a>.</p>
 ```
 
-Look at the inventory,
-modeling convention, and individual Finding codes as well as their severity.
-Informational Findings can describe deliberate assumptions or useful context;
-they are not all instructions to change the model. To print the report locally,
-run `render(case_report, stdout)`.
+To print the report in your own session, run `render(case_report, stdout)`.
+Each Finding has a severity and a code. Informational Findings describe
+context or a deliberate assumption; they are not all instructions to change
+the model. Three of them are worth reading on this feeder:
 
-For this fixture, `W.CONV.TERMINAL_ROLES_INFERRED` reports that terminal roles
-use legacy name inference rather than an explicit convention declaration.
-Decide whether that assumption suits your intended study; a later successful
-solve does not resolve an input-model question. The feeder declares no
-generator and no IBR, so it imports all its power by construction:
-`case_report.results[:operational]["passive_feeder"]` records that fact and no
-warning is raised for it.
+```@example first_case
+for code in ("W.CONV.TERMINAL_ROLES_INFERRED", "I.PRE.NO_VOLT_BOUNDS",
+             "I.BENCH.AUGMENTATION")
+    f = only(filter(f -> f.code == code, case_report.findings))
+    println(f.code, ": ", f.message)
+end
+```
 
-The same code accepts your own BMOPF file: replace `fixture` with its path.
-For OpenDSS intake, continue with the [conversion guide](conversion.md).
+- `W.CONV.TERMINAL_ROLES_INFERRED`: the case has no `terminal_conventions`
+  block, so the profiler infers which terminals are phases and which is the
+  neutral from their names. Decide whether that inference suits your study.
+  A successful solve later does not settle this question about the input.
+- `I.PRE.NO_VOLT_BOUNDS`: the bus `joint`, an unloaded junction between the
+  two customer buses, has no voltage bounds, so the OPF does not limit its
+  voltage. The other three buses declare 207 V to 253 V phase to neutral.
+- `I.BENCH.AUGMENTATION`: the only power source is the grid connection, so
+  there is nothing to dispatch and the OPF reduces to a loss minimization.
 
-## 2. Inspect the same network visually
+The analysis also records facts that raise no Finding. The feeder has no
+generator and no `ibr` (inverter-based resource), so it imports all of its
+power, and `case_report.results[:operational]["passive_feeder"]` records that:
+
+```@example first_case
+case_report.results[:operational]["passive_feeder"]
+```
+
+```@example first_case
+@assert isempty(errors(case_report)) # hide
+@assert [f.code for f in warnings(case_report)] == ["W.CONV.TERMINAL_ROLES_INFERRED"] # hide
+@assert case_report.results[:operational]["passive_feeder"] # hide
+nothing # hide
+```
+
+To analyze your own BMOPF file, replace `fixture` with its path. To start from
+an OpenDSS deck, see the [conversion guide](conversion.md).
+
+## 2. Look at the network in a browser
+
+Write the case to a file:
 
 ```@example first_case
 write_bmopf(net, "first-case.json")
-println("Wrote first-case.json")
+reloaded = parse_bmopf("first-case.json")
+@assert !any(f -> f.code == "W.CONV.TERMINAL_ROLES_INFERRED", analyze(reloaded).findings) # hide
+haskey(reloaded, "terminal_conventions")
 ```
 
-[Download the case](first-case.json) and drag it onto [Tellegen](https://tellegen.dev/).
-This feeder has no geographic coordinates, so follow the viewer's placement
-prompt for a topology layout. Select buses and branches and compare their IDs
-and attributes with the report. The drawing is not a geographic survey.
+[`write_bmopf`](@ref) adds a `terminal_conventions` block that states the
+inferred terminal roles, so the written file no longer raises
+`W.CONV.TERMINAL_ROLES_INFERRED`. Writing the file records the inference; it
+does not check it.
 
-For cases with coordinate evidence, follow the
-[spatial review and correction workflow](visualization.md#Close-the-loop:-diagnose,-inspect,-correct,-recheck).
-Spatial analysis is skipped for this coordinate-free fixture; it does not
-provide an example of geographic error detection.
+[Download the case](first-case.json) and drag it onto
+[Tellegen](https://tellegen.dev/), a browser viewer for BMOPF cases. This step
+is optional and is not run by the documentation build. The feeder has no
+geographic coordinates, so follow the viewer's prompt to lay out the topology.
+Select buses and lines and compare their names and attributes with the report.
+The drawing shows connectivity only, not geography.
 
-## 3. Solve the supplied operating case
+Spatial analysis is skipped for this feeder because it has no coordinates. For
+a case with coordinates, see
+[Visualizing a case with Tellegen](visualization.md#Close-the-loop:-diagnose,-inspect,-correct,-recheck).
 
-This feeder already declares study inputs such as operating bounds, ratings,
-and a priced grid connection. Keep those declarations unchanged for this first
-solve; inspect them rather than adding synthetic assumptions automatically.
+## 3. Solve the case as supplied
+
+The case already declares what an OPF needs here: voltage bounds at three of
+the four buses, current ratings on the cable, and a price on power from the
+grid connection. Keep those declarations unchanged for the first solve.
 
 ```@example first_case
 using JuMP, Ipopt
@@ -81,48 +123,44 @@ println("Solver termination: ", result["termination_status"])
 @assert string(result["termination_status"]) in ("OPTIMAL", "LOCALLY_SOLVED") # hide
 ```
 
-The termination status describes the solver's outcome for the problem as posed.
-It does not establish global optimality or that the model captures your intended
-physical network. The fixture has no dispatchable DER fleet; use
-[Developing OPF case families](tutorial_case_development.md) to study demand, PV,
-and control choices after completing the verification below.
+The termination status describes what the solver reports for the problem as
+posed. `LOCALLY_SOLVED` means that the solver found a point that satisfies its
+local optimality conditions within its tolerances. It does not show that the
+point is globally optimal, or that the model represents the physical network
+you intended.
 
 ## 4. Verify the result against its case
+
+[`profile_solution`](@ref) recomputes checks from the case and the returned
+result, without access to the solver's internals:
 
 ```@example first_case
 solution_report = profile_solution(net, result)
 render_solution(solution_report, "first-case-solution.md")
 println("Verification: ", length(errors(solution_report)), " errors; ",
         length(warnings(solution_report)), " warnings")
+@assert isempty(errors(solution_report)) # hide
 ```
 
 ```@raw html
 <p><a href="first-case-solution.md">Read the generated solution report</a>.</p>
 ```
 
-Inspect the
-reported checks, residuals, limit violations, and any unassessed quantities;
-zero ERROR Findings alone is not a general validity certificate. Keep the case
-and result together when interpreting the evidence.
+Read the checks, residuals, limit violations and any quantities the report
+could not assess. A report without errors does not certify that the result is
+valid in general: it says that the checks it ran passed for this case and this
+result. Keep the case and the result together when you interpret it.
 
-For a worked explanation of independent checks, read
-[Trust but verify](tutorial_trust_but_verify.md). If your own case fails to solve,
-use [Infeasibility diagnosis](tutorial_infeasibility.md). To assess how the
-package's solver implementation is tested, read
-[Engine validation evidence](validation.md)—a different question from checking
-this particular result.
+## Next steps
 
-## Choose the next task
-
-- **Understand the declarations:** [Buses & terminals](terminals_primer.md),
-  [Anatomy of a case](case_anatomy.md),
-  [Units and bases](tutorial_units.md), and [Data model conventions](conventions.md).
-- **Investigate and prepare a case:** [Analysis & reports](analysis.md),
-  [Spatial diagnostics](spatial_diagnostics.md), and [Case augmentation](augmentation.md).
-- **Compare operating scenarios:** [Developing OPF case families](tutorial_case_development.md)
-  uses the same bundled feeder.
-- **Work through utility-data conversion and preparation:** the
-  [end-to-end tutorial](tutorial_end_to_end.md) requires the external dataset
-  identified at its start. It is not needed for the other routes above.
-
-[Choose your tutorial](choose_tutorial.md) maps further tasks to their prerequisites.
+- To learn what the declarations in a case mean, read
+  [Buses & terminals](terminals_primer.md) and
+  [Anatomy of a case](case_anatomy.md).
+- To add PV to this feeder and compare demand and PV scenarios,
+  continue with [Developing OPF case families](tutorial_case_development.md),
+  which uses the same file.
+- To learn how independent solution checks work, read
+  [Trust but verify](tutorial_trust_but_verify.md). If your own case does not
+  solve, use [Infeasibility diagnosis](tutorial_infeasibility.md).
+- For everything else, [Choose your starting point](choose_tutorial.md) lists
+  pages by goal.

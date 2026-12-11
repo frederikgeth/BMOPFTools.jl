@@ -130,6 +130,7 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     _soc_norm!(model, pg_v, qg_v, s_max_g[idx])
                 end
 
+                _record_port!(constraint_context, :generator, gid, idx, bus, t_ph, t_n, crg[(gid,idx)], cig[(gid,idx)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_ph,  crg[(gid,idx)],  cig[(gid,idx)])
                 if t_n !== nothing
                     _kcl_add!(kcl_r, kcl_i, bus, t_n, -crg[(gid,idx)], -cig[(gid,idx)])
@@ -183,6 +184,7 @@ function _add_generator_constraints!(model, net, vars, kcl_r, kcl_i;
                     _soc_norm!(model, pg_v, qg_v, s_max_g[k])
                 end
 
+                _record_port!(constraint_context, :generator, gid, k, bus, t_pos, t_neg, crg[(gid,k)], cig[(gid,k)], -1)
                 _kcl_add!(kcl_r, kcl_i, bus, t_pos,  crg[(gid,k)],  cig[(gid,k)])
                 _kcl_add!(kcl_r, kcl_i, bus, t_neg, -crg[(gid,k)], -cig[(gid,k)])
             end

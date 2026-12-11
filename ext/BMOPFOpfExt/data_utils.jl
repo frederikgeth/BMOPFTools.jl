@@ -230,7 +230,9 @@ function _magnitude_limit(value; name="magnitude limit", allow_infinite=true)
     value === nothing && return nothing
     value isa Real && !isnan(value) && value >= 0 || throw(ArgumentError(
         "$name must be a nonnegative real magnitude, got $value."))
-    if isinf(value)
+    # After the checks above the only uncapped value is +Inf; validation uses
+    # the same predicate to decide whether a cap is stamped.
+    if !BMOPFTools._magnitude_cap_is_finite(value)
         allow_infinite && return nothing
         throw(ArgumentError("$name must be finite."))
     end
@@ -302,7 +304,7 @@ Add the magnitude cone `a² + b² ≤ lim²` (or `a² ≤ lim²`) in the NORMALI
 per-unit base. Current and power limits become tiny at a large `s_base` (per-unit
 currents ~1e-3, cone values ~1e-6), and Ipopt's absolute `constr_viol_tol`
 (1e-4) then tolerates gross relative violations — a limit that should force
-infeasibility is silently accepted (issue #302). The normalized form is exactly
+infeasibility is silently accepted. The normalized form is exactly
 equivalent (same feasible set) for `lim > 0`. For `lim == 0`, use component
 equalities: the squared inequality has zero gradient at every feasible point.
 The zero-radius result is a scalar equality or a vector equality ConstraintRef
@@ -313,8 +315,15 @@ function _soc_norm!(model, a, b, lim::Union{Real,Nothing})
     lim = _magnitude_limit(lim)
     lim === nothing && return nothing
     iszero(lim) && return _zero_components!(model, a, b)
-    @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
+    cref = @constraint(model, (a / lim)^2 + (b / lim)^2 <= 1.0)
+    # Recorded so that the cone's dual can be turned into a sensitivity to its
+    # limit (`opf_physical_dual`); the row itself no longer carries `lim`.
+    get!(() -> Dict{Any,Float64}(), model.ext, _CONE_LIMITS_KEY)[JuMP.index(cref)] =
+        Float64(lim)
+    return cref
 end
+
+const _CONE_LIMITS_KEY = :BMOPFToolsConeLimits
 _soc_norm!(model, a, lim::Union{Real,Nothing}) = _soc_norm!(model, a, 0.0, lim)
 
 """Enforce exact zero components without a degenerate squared norm row.

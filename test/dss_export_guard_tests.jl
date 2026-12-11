@@ -6,7 +6,7 @@ const _UNRATED_SOURCE = joinpath(@__DIR__,"data","powerio_regressions","unrated_
 @testset "powerio#762: unrated source branch stays unrated" begin
     # Exercise only released PowerIO, so the package guard cannot hide an
     # upstream regression. PowerIO 0.11.10 repaired the 600 A default.
-    model(m)=BMOPFTools.JSON3.read(PowerIO.emit(m,"bmopf-json@0.1.0").text,Dict{String,Any})
+    model(m)=BMOPFTools.JSON3.read(PowerIO.emit(m,"bmopf-json").text,Dict{String,Any})
     first_module=PowerIO.parse(_UNRATED_SOURCE)
     before=model(first_module)
     exchange=PowerIO.parse(IOBuffer(BMOPFTools.JSON3.write(before));format="bmopf",name="case.bmopf.json")

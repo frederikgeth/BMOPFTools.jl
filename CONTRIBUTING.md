@@ -8,7 +8,8 @@ benchmark datasets live in the companion
 [BMOPFDraftData](https://github.com/frederikgeth/BMOPFDraftData) repository.
 
 Contributions of code, documentation, bug reports, and data-model feedback are
-welcome.
+welcome. Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md);
+report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 Use **American English** in repository-authored text and new identifiers.
 For examples and compatibility exceptions, see the
@@ -54,8 +55,10 @@ guide**.
 For code or analysis changes:
 
 - Add tests under `test/` and include new test files from `test/runtests.jl`.
-- Add a docstring to every exported symbol; the documentation build uses
-  `checkdocs = :exports`.
+- Add a docstring to every exported or public name and list it on an API
+  page; the documentation build uses `checkdocs = :public`. Adding or removing
+  an exported or public name is an API change: update `test/public_api.toml`
+  in the same pull request.
 - Add every new finding code to
   [`docs/src/findings.md`](docs/src/findings.md), including its trigger and
   rationale, then regenerate the registry with
@@ -67,6 +70,36 @@ For code or analysis changes:
   `python3 scripts/generate_executable_knowledge.py --write`. CI checks both
   generated outputs.
 - Avoid coverage regressions. CI uploads coverage to Codecov for each run.
+  Coverage is reported for information and is not a merge gate.
+- Keep each pull request to one purpose. For user-visible changes, add a
+  changelog fragment `changelog.d/<topic>.md` (one or more `- ` bullets)
+  instead of editing `CHANGELOG.md`; fragments are folded in at release with
+  `python3 scripts/assemble_changelog.py --write`. See
+  [Parallel pull requests and generated files](docs/src/dev/contributing.md#contributing-parallel-prs).
+- Take expected values for numerical tests from evidence independent of the
+  code under test: an OpenDSS cross-check, a closed-form case, a published
+  value, or a conservation law. Do not paste the implementation's own output
+  in as the expected result.
+- When a test adds a new kind of evidence for a model component (a closed
+  form, an OpenDSS comparison, an invariance), record it in
+  `knowledge/validation_matrix.toml`, citing the test sets, the observable and
+  the threshold as the assertions state them; the validation page is generated
+  from it.
+- Use a named tolerance from `test/tolerances.jl`, or name a local constant
+  and say what sets it. A test fails when the count of raw `atol=`/`rtol=`
+  literals rises; see the style guide's section on test tolerances.
+- You may use AI coding tools. You must have read and be able to explain every
+  line you submit, and the maintainer reads every diff before merging; an
+  agent's summary of a change is not a review.
+- Keep the package-quality checks in `test/package_quality_tests.jl` passing
+  (Aqua and ExplicitImports): no stale dependencies, no missing compat
+  entries, no type piracy, no undocumented public names.
+- A change that alters the model the engine builds, or how many iterations a
+  solve takes, shows up in `test/benchmark_baseline_tests.jl`. If it is
+  intended, rewrite the baseline as described in
+  [`benchmark/README.md`](benchmark/README.md) and say why. For a change that
+  might affect speed, compare timings before and after with
+  `benchmark/run.jl --time`.
 - Keep the code compatible with Julia 1.10, the floor declared in
   `Project.toml`. CI tests the Julia LTS channel and the latest stable release.
 
@@ -75,6 +108,18 @@ Run the full test suite from the repository root:
 ```sh
 julia --project=test --startup-file=no test/runtests.jl
 ```
+
+While developing, run only the part you are working on. Patterns match test-set
+names and included file names, case-insensitively:
+
+```sh
+julia --project=test --startup-file=no test/run_selected.jl --list
+julia --project=test --startup-file=no test/run_selected.jl opf_warm_start "IBR element"
+```
+
+A selected run reads `test/runtests.jl` and keeps its setup and gates, so there
+is no second list to maintain. The full suite remains the gate for a pull
+request.
 
 The benchmark-generation scripts (`generate_output.jl`, `run_benchmark.jl`) and
 the networks they process live in

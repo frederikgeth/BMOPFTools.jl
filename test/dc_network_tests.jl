@@ -286,7 +286,8 @@ end
 
     @test "E.INT.UNKNOWN_DC_BUS" in codes          # dc_branch → "nope"
     @test "E.INT.NO_DC_VOLTAGE_REFERENCE" in codes # no grounding on the island
-    @test "E.INT.DC_NO_VOLTAGE_CONTROL" in codes   # both converters default P-control
+    @test "W.INT.DC_NO_VOLTAGE_REGULATION" in codes # both converters default P-control
+    @test !("E.INT.DC_NO_VOLTAGE_CONTROL" in codes) # retired (#521)
     @test "E.SPEC.DC_BUS_ARITY" in codes           # 4-wire dc_bus
     @test "E.DOM.DC_R_NEGATIVE" in codes           # r = −0.1
 

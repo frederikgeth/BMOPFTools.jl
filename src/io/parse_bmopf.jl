@@ -422,7 +422,8 @@ The selected winding keeps its terminal voltage; no impedance referral or ideal
 ratio approximation moves the branch across transformer leakage.
 """
 function _materialize_transformer_core_shunts!(net::Dict{String,Any})
-    neutral_labels = _neutral_labels(net)
+    roles = _terminal_roles(net)
+    buses = get(net, "bus", Dict())
     for (subtype, table) in get(net, "transformer", Dict())
         table isa AbstractDict || continue
         for (name, transformer) in table
@@ -443,10 +444,30 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
             if subtype == "n_winding"
                 w = transformer["windings"][winding]
                 bus, terminals = string(w["bus"]), string.(w["terminal_map"])
-                delta = get(w, "configuration", "WYE") == "DELTA"
+                delta = uppercase(string(get(w, "configuration", "WYE"))) == "DELTA"
             else
                 bus, terminals = string(transformer["bus_" * side]), string.(transformer["terminal_map_" * side])
                 delta = subtype == "wye_delta" && winding == 2 || subtype == "delta_wye" && winding == 1
+            end
+            # A bus can explicitly name a neutral or declare none. Otherwise
+            # classify the winding terminals even if the bus record is absent.
+            bus_data = get(buses, bus, nothing)
+            # The n-winding equations accept only the labels a/b/c and n and
+            # identify coils by them alone; on such a map the shunt must sit
+            # across those same coils. Any other map (labels not yet canonical
+            # at parse time) is classified by the declared roles below.
+            nw_native = subtype == "n_winding" &&
+                all(t -> lowercase(t) in ("a", "b", "c", "n"), terminals)
+            nw_phases, nw_neutral = nw_native ? _nw_phase_terminals(terminals) : (String[], nothing)
+            nw_pos = [findfirst(==(p), terminals) for p in nw_phases]
+            neutral = if nw_native
+                nw_neutral
+            elseif bus_data isa AbstractDict && haskey(bus_data, "neutral_terminal")
+                bus_data["neutral_terminal"]
+            elseif roles.inferred
+                _neutral_terminal(terminals)
+            else
+                _neutral_terminal(terminals, roles.neutral)
             end
             pairs = if subtype == "center_tap" && winding > 1
                 length(terminals) == 3 || throw(ArgumentError("center tap requires three secondary terminals"))
@@ -456,11 +477,18 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
                     throw(ArgumentError("open delta regulator requires a supported connection"))
                 end)
             elseif delta
-                length(terminals) == 2 ? [(1, 2)] : [(i, mod1(i + 1, length(terminals))) for i in eachindex(terminals)]
+                roll = subtype == "n_winding" ? Int(get(w, "delta_roll", 1)) : 1
+                pos = nw_native ? nw_pos : collect(eachindex(terminals))
+                [(pos[i], pos[_nw_delta_other(i, length(pos), roll)]) for i in eachindex(pos)]
             else
-                neutral = _neutral_terminal(get(get(net, "bus", Dict()), bus, Dict{String,Any}()))
-                labels = neutral === nothing ? neutral_labels : Set([neutral])
-                _xfmr_winding_pairs(terminals, labels)
+                np = findfirst(==(neutral), terminals)
+                if nw_native
+                    [(i, np) for i in nw_pos]
+                elseif subtype in ("n_winding", "wye_delta", "delta_wye")
+                    [(i, np) for i in eachindex(terminals) if i != np]
+                else
+                    _xfmr_winding_pairs(terminals, np)
+                end
             end
             isempty(pairs) && throw(ArgumentError("transformer $name: no-load winding has no coils"))
             matrix = zeros(Float64, length(terminals), length(terminals))
@@ -472,7 +500,6 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
                     matrix[j,i] -= 1
                 end
             end
-            neutral = _neutral_terminal(get(get(net, "bus", Dict()), bus, Dict{String,Any}()))
             if neutral !== nothing
                 order = vcat(findall(!=(neutral), terminals), findall(==(neutral), terminals))
                 terminals = terminals[order]

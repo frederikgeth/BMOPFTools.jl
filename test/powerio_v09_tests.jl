@@ -39,13 +39,19 @@
     end
 end
 
-@testset "PowerIO 0.11 explicit profile and metadata audit" begin
+@testset "PowerIO 0.12 profile and metadata audit" begin
     module_ = PowerIO.parse(joinpath(@__DIR__, "data", "pf_comparison", "pf_3ph_line.dss"))
     audit = BMOPFTools._powerio_audit_input(module_)
     @test audit.network isa PowerIO.MulticonductorNetwork
     @test audit.data.loads[1].extras isa AbstractDict
-    emitted = PowerIO.emit(module_, "bmopf-json@0.1.0")
-    parsed = parse_bmopf(emitted.text; from_string=true)
+    emitted = PowerIO.emit(module_, "bmopf-json")
+    raw = BMOPFTools.JSON3.read(emitted.text, Dict{String,Any})
+    # PowerIO 0.12 names the 0.2.0 proposal by `meta.schema_version` only, which
+    # intake does not yet recognize (#487); `from_dss` translates and stamps it.
+    @test raw["meta"]["schema_version"] == "0.2.0"
+    @test !haskey(raw["meta"], "\$schema")
+    BMOPFTools._powerio_bmopf_to_draft!(raw)
+    parsed = BMOPFTools._postprocess(raw, BMOPFTools._DEFAULT_TERMINAL_ALIASES)
     @test BMOPFTools._detect_spec_version(parsed) == BMOPFTools._CURRENT_SPEC
     invalid = deepcopy(parsed)
     invalid["meta"]["\$schema"] = "https://example.invalid/unknown-schema"
@@ -164,6 +170,39 @@ end
     transformer = Dict{String,Any}("windings" => [Dict("bus" => "bus$i", "terminal_map" => ["a", "n"], "configuration" => "WYE") for i in 1:4],
         "no_load_shunt" => Dict("winding" => 4, "g" => 0.001, "b" => 0))
     net = Dict{String,Any}("transformer" => Dict("n_winding" => Dict("t" => transformer)))
+    # Declared roles decide the neutral of a two-bus subtype. The conventional
+    # "n" can be declared a phase, and a per-bus override can name a return or
+    # explicitly declare that the bus has none.
+    wye = Dict{String,Any}("bus_from" => "h", "bus_to" => "l",
+        "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "c"],
+        "no_load_shunt" => Dict("winding" => 1, "g" => 0.001, "b" => 0))
+    star = [1 0 0 -1; 0 1 0 -1; 0 0 1 -1; -1 -1 -1 3]
+    cases = (
+        (["n"], Dict(), true),
+        (String[], Dict(), false),
+        (String[], Dict("neutral_terminal" => "n"), true),
+        (["n"], Dict("neutral_terminal" => nothing), false),
+    )
+    for (declared, override, has_return) in cases
+        conventions = Dict("neutral" => declared,
+            "phase" => isempty(declared) ? ["a", "b", "c", "n"] : ["a", "b", "c"])
+        case = Dict{String,Any}("terminal_conventions" => conventions,
+            "bus" => Dict("h" => merge(Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"]), override)),
+            "transformer" => Dict("wye_delta" => Dict("t" => deepcopy(wye))))
+        BMOPFTools._materialize_transformer_core_shunts!(case)
+        Y = BMOPFTools._shunt_yprim(only(values(case["shunt"])))[2]
+        @test Y ≈ 0.001 .* (has_return ? star : [1 0 0 0; 0 1 0 0; 0 0 1 0; 0 0 0 1])
+        # The n-winding equations identify coils by label alone (a/b/c and n),
+        # so its shunt stays across the a-n coil whatever the case declares.
+        case = deepcopy(net)
+        case["terminal_conventions"] = Dict("neutral" => declared,
+            "phase" => isempty(declared) ? ["a", "n"] : ["a"])
+        case["bus"] = Dict("bus4" => merge(Dict{String,Any}("terminal_names" => ["a", "n"]), override))
+        BMOPFTools._materialize_transformer_core_shunts!(case)
+        Y = BMOPFTools._shunt_yprim(only(values(case["shunt"])))[2]
+        @test Y ≈ 0.001 .* [1 -1; -1 1]
+    end
+
     BMOPFTools._materialize_transformer_core_shunts!(net)
     shunt = only(values(net["shunt"]))
     @test shunt["bus"] == "bus4"
@@ -241,7 +280,8 @@ end
 @testset "Duplicate New retains its final electrical values" begin
     path = joinpath(@__DIR__, "data", "powerio_duplicate_new", "Master.dss")
     net = from_dss(path)
-    @test "PARSE.DSS.SOURCE_MALFORMED" in getindex.(net["_meta"]["powerio_diagnostic_details"], "code")
+    # PowerIO 0.12.3 reports a redefined linecode as one remark per class.
+    @test "READ.DSS.OBJECT_REDEFINED" in getindex.(net["_meta"]["powerio_diagnostic_details"], "code")
     @test net["linecode"][net["line"]["l"]["linecode"]]["R_series_1_1"] ≈ 0.2 / 1000
     @test net["linecode"][net["line"]["l"]["linecode"]]["X_series_1_1"] ≈ 0.02 / 1000
     if !isnothing(Base.identify_package("OpenDSSDirect"))

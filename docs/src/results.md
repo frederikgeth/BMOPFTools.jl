@@ -1,9 +1,16 @@
 # OPF result dictionary
 
-`solve_opf` returns a plain `Dict{String,Any}` in SI units (V, A, W, var).
-The structure mirrors the input network dict: top-level keys match the network's
-component types, and within each component the result is keyed by the component
-id, then by terminal name (or winding label for transformers).
+This page is a reference for the dictionary that [`solve_opf`](@ref) returns,
+for anyone who reads, stores or checks OPF results. [`solve_pf`](@ref) and
+[`solve_feasibility_opf`](@ref) return the same layout with a few extra keys
+(see [Keys added by other entry points](#Keys-added-by-other-entry-points)).
+The last section describes the report that [`profile_solution`](@ref) builds
+from a result.
+
+The result is a plain `Dict{String,Any}` in SI units (V, A, W, var). Its
+structure mirrors the input network: top-level keys match the network's
+component types, and within each component the result is keyed by the
+component id, then by terminal name (or winding label for transformers).
 
 ```julia
 result = solve_opf(net)
@@ -26,9 +33,39 @@ write_result(result, "result.json")
 result2 = read_result("result.json")   # result2 == result
 ```
 
+`write_result` keeps `NaN` tokens and is meant for storing results for this
+package. To exchange a solution with other tools, or to check a solution from
+another solver, use the strict-JSON [OPF solution exchange file](solution_file_reference.md)
+([`write_solution`](@ref), [`read_solution`](@ref)), which separates the
+minimal primal point from the derived quantities and binds the solution to its
+case.
+
 To turn the [`SolutionReport`](@ref) from [`profile_solution`](@ref) into a
 Markdown file, pass a path to [`render_solution`](@ref):
 `render_solution(report, "report.md")`.
+
+On the bundled first-case feeder, the top-level keys are:
+
+```@example results
+using BMOPFTools, JuMP, Ipopt
+net = parse_bmopf(joinpath(pkgdir(BMOPFTools), "test", "data",
+                           "case_development", "feeder.json"))
+result = solve_opf(net; optimizer = optimizer_with_attributes(Ipopt.Optimizer,
+                                                              "print_level" => 0))
+always = ["termination_status", "primal_status", "result_count", "feasible", # hide
+          "objective", "solve_time", "bus", "line", "switch", "load", "generator", # hide
+          "ibr", "transformer", "voltage_source", "ground", "capacitor", "dc_bus", # hide
+          "dc_branch", "modeled_volt_watt", "droop_relaxation", "droop_law_residual", # hide
+          "complementarity", "opt_profile", "provenance", # hide
+          "initialisation", "losses"] # hide
+@assert sort(collect(keys(result))) == sort(always) # hide
+sort(collect(keys(result)))
+```
+
+Every key in this list is present after every `solve_opf` call; a component
+type that the network does not have maps to an empty dictionary. The keys
+`marginal_prices`, `duals` and `global_bound` appear only when you ask for
+them, and the keys in the next section only from other entry points.
 
 ## Top-level fields
 
@@ -52,10 +89,31 @@ Markdown file, pass a path to [`render_solution`](@ref):
 | `capacitor` | Dict | Per-bank terminal currents and delivered reactive power `q` [var] |
 | `dc_bus` | Dict | `dc_bus => terminal => {v_dc}` [V], signed pole voltage to earth |
 | `dc_branch` | Dict | `dc_branch => conductor => {i_dc}` [A], plus a `loss` entry (see [`losses`](@ref results-losses)) |
-| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode), for auditing the controller model |
-| `opt_profile` | Dict | Optimization fingerprint of the solve: raw solver status, active sets, multipliers, in working units |
+| `modeled_volt_watt` | Dict | The Volt-watt cap each IBR coil was actually given (curve, base, smoothing mode, or `complementarity` with no smoothing width), for auditing the controller model; a hinge marked `"exact" => true` was written as its exact value on the voltage window (`droop_pruning`) and is evaluated unsmoothed; empty without a Volt-watt IBR |
+| `droop_relaxation` | Dict | Empty unless `droop_encoding=:convex_hull`: per IBR coil and law, the monitored voltage, its window, the operating point, the exact law's value there, and the deviation (`deviation_var` for volt-var, `excess_W` over the volt-watt cap); a DC droop converter's entry is under `"dc"`, with `port_voltage_V`, `law_p_W` and `deviation_W` [SI] |
+| `droop_law_residual` | Dict | Empty unless `droop_encoding=:complementarity`: the same rows as `droop_relaxation`, recomputed from the returned point and the curve as declared, so each deviation is the exact law's residual at the solution (`NaN` without a primal point) [SI] |
+| `complementarity` | Dict | Empty unless `droop_encoding=:complementarity`: `n_pairs`, the pairs biactive at the returned point (`n_biactive`, `biactive_pairs`, `biactive_tolerance`), and `solver_certificate`, the solver's own certificate when it reports one (POUNCE: `certificate` one of `"S"`, `"W"`, `"none"`, `"not_searched"`, `"absent"`; `accepted_by`, `n_solves`, `total_iterations`, `max_abs_product`), else `nothing`. A biactive pair makes duals and marginal prices inapplicable |
+| `opt_profile` | Dict | Optimization fingerprint of the solve: problem dimensions, active-set counts and dimensionless multiplier elasticities that do not depend on the scaling mode (see [`opt_profile`](#opt_profile-—-optimization-profile-screens)) |
+| `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
+| `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
+| `global_bound` | Dict | Only with `solve_opf(...; global_bound=true)` (or `:estimate`, `:verified`): a lower bound on the global optimum from this solve's multipliers, as [`BMOPFTools.global_bound_to_dict`](@ref) returns it, in objective units. Experimental; see [Global lower bounds](@ref global-bounds). [`profile_solution`](@ref) reads it as supplied optimality evidence |
+| `provenance` | Dict | What binds the result to its solve (see [`provenance`](#provenance-—-what-the-result-was-solved-on)) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
+
+## Keys added by other entry points
+
+| Key | Added by | Description |
+|---|---|---|
+| `is_power_flow` | [`solve_pf`](@ref) | `true`; marks the result of a power flow, where `objective` has no cost meaning |
+| `slack_injections` | [`solve_feasibility_opf`](@ref) | `bus => terminal => {cs_r, cs_i, cs_mag}` [A]: the elastic slack current injected into KCL at each terminal that is not perfectly grounded |
+| `total_slack_magnitude_A` | [`solve_feasibility_opf`](@ref) | Euclidean norm of all slack currents [A], ``\sqrt{\sum_k |c^s_k|^2}``; read this rather than `objective`, which adds a transformer tie-break |
+| `is_feasibility_opf` | [`solve_feasibility_opf`](@ref) | `true` |
+| `voltage_floor` | `solve_pf` or `solve_feasibility_opf` with `v_floor_pu` | The optional study floor: its value, definition, the floored magnitudes and those at the floor (see [Trusting the solver](bounds/solver_trust.md)) |
+| `custom_injection` | a `solution_hook!` that records it | Net terminal power `p`, `q` [W, var] of devices a custom formulation added, positive into the network, so that the power-balance check in `profile_solution` can account for them |
+
+[`diagnose_infeasibility`](@ref) reads `slack_injections`; the
+[infeasibility tutorial](@ref infeasibility-tutorial) shows the keys in use.
 
 ## Candidate availability
 
@@ -168,7 +226,7 @@ the solved operating point.
 | `pd`  | W | Active power absorbed: `Δvr·crd + Δvi·cid` |
 | `qd`  | var | Reactive power absorbed: `Δvi·crd − Δvr·cid` |
 
-`Δv = v_phase − v_neutral` for WYE/SINGLE_PHASE; `Δv = v_pos − v_neg` across
+`Δv = v_phase − v_neutral` for `WYE`/`SINGLE_PHASE`; `Δv = v_pos − v_neg` across
 the DELTA element (terminal `k` to terminal `k mod n + 1`). For a feasible
 solve `pd ≈ p_nom[k]` and `qd ≈ q_nom[k]`.
 
@@ -292,7 +350,7 @@ fixed-tap transformer reports neither.
 
 ## [`losses` — active/reactive losses](@id results-losses)
 
-Losses are computed exactly from the **terminal-power identity**
+Losses are computed from the terminal-power identity
 `S_loss = 1ᵀ S_from + 1ᵀ S_to`, summed over every conductor the element drives
 (phases and neutral, both winding sides), using the per-device ledger of
 terminal-current injections built during model construction. Because the
@@ -364,6 +422,31 @@ obtain the total active power drawn from the grid, sum `ps` over all phases:
 src    = result["voltage_source"]["source"]   # your source id
 p_grid = sum(v["ps"] for v in values(src))
 ```
+
+## `provenance` — what the result was solved on
+
+`result["provenance"]` lets a stored result be read apart from the session
+that produced it. `solve_opf`, `solve_pf` and `solve_feasibility_opf` write
+it; `extract_result` on a staged model does not.
+
+| Field | Description |
+|---|---|
+| `format` | Layout version of the result dictionary, `"BMOPFTools.opf_result/1"` |
+| `package` | `name` and `version` of the package that wrote the result |
+| `case_sha256`, `case_hash_method` | Fingerprint of the solved snapshot ([`BMOPFTools.case_sha256`](@ref)) and the method that made it |
+| `t_index` | The snapshot that was solved |
+| `problem` | `"opf"`, `"power_flow"` or `"feasibility_opf"` |
+| `objective` | `"generation_cost"` when `objective` is the default cost rate and no hook or custom builder could have replaced it; `"custom"` otherwise; the problem name for the other entry points |
+| `solver` | `name`, and the `options` passed as `solver_options` (options set on the optimizer object itself are not visible here) |
+| `per_unit`, `droop_encoding` | How the model was built |
+
+[`profile_solution`](@ref) compares `case_sha256` with the case it is given
+and raises `W.SOL.CASE_MISMATCH` when they differ, and it recomputes the
+objective only when `objective` is `"generation_cost"`. The fingerprint covers
+the case content without its `meta` block. `write_bmopf` writes terminal
+roles out explicitly, so a case built in memory and its exported file have
+different fingerprints: to keep a case and a result as a pair, solve the case
+as it is stored.
 
 ## `initialisation` — Ipopt start values
 
@@ -440,18 +523,38 @@ whatever the internal representation.
 
 ## `opt_profile` — optimization-profile screens
 
-`has_active_inequalities` reports whether any assessed inequality binds;
-`has_weakly_active_inequalities` reports small multipliers at binding
-inequalities. The keys `is_opf` and `degenerate` are aliases for those two
-screens, not task classifications or proofs of non-uniqueness. Unavailable
-evidence is `nothing`. `degrees_of_freedom` is the count
-`n_variables - n_eq_constraints`; `dimension_method` labels it as a count, not an
-equality-Jacobian rank.
+`result["opt_profile"]` holds counts and screens computed from the solved JuMP
+model:
 
-`strict_complementarity` is a numerical screen in the solver's scaling and
-thresholds. Missing active duals or unassessed inequalities leave it unknown.
-It does not establish local uniqueness, second-order sufficiency, or global
-optimality. The profile records its thresholds and coverage counts.
+| Field | Description |
+|---|---|
+| `n_variables`, `n_eq_constraints`, `n_ineq_constraints` | Problem dimensions |
+| `degrees_of_freedom`, `dimension_method` | The count `n_variables - n_eq_constraints`, labeled as a count, not an equality-Jacobian rank |
+| `n_active`, `n_weakly_active`, `n_unassessed_inequalities` | Inequalities that bind, that bind with a small multiplier, and that could not be assessed |
+| `has_duals`, `n_missing_active_duals` | Whether duals were available, and how many binding rows lack one |
+| `min_active_elasticity`, `median_active_elasticity`, `max_active_elasticity` | The multiplier elasticity over the binding rows (defined below) |
+| `weak_activity_measure`, `tol_active`, `tol_primal` | The measure used for weak activity and its thresholds |
+| `strict_complementarity` | A numerical screen on that measure and on the primal activity threshold |
+| `n_multiplier_rows_screened`, `n_dual_sign_violations` | Scalar inequality rows with a dual, and those whose dual has the sign that contradicts the row above the weak-activity threshold |
+| `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the absolute products of multiplier and slack, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
+| `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
+
+The multiplier elasticity is dimensionless: the dual times the row's magnitude
+at the solution, divided by the objective's magnitude. Unlike a raw dual, it
+is the same in SI and in every per-unit scaling mode, except for an objective
+or a row that is numerically zero at the solution (see
+[`opf_differentiability_report`](@ref)). Unavailable evidence is
+`nothing`; missing active duals or unassessed inequalities leave
+`strict_complementarity` unknown. It does not establish local uniqueness,
+second-order sufficiency or global optimality.
+
+[`profile_solution`](@ref) copies these fields to
+`report.results[:optimization]` and adds two screens there:
+`has_active_inequalities` (some assessed inequality binds) and
+`has_weakly_active_inequalities` (some binding inequality has a small
+multiplier). The keys `is_opf` and `degenerate` are aliases for those two
+screens, not task classifications or proofs of non-uniqueness. These four keys
+are not in `result["opt_profile"]` itself.
 
 ## [Verification report fields (`profile_solution`)](@id results-verification)
 
@@ -459,13 +562,157 @@ The fields above are what the solver returned. [`profile_solution`](@ref) checks
 such a result independently and returns a [`SolutionReport`](@ref); this section
 describes what it reports.
 
-`profile_solution` reports `solver_claimed_feasible`, `verification_status`
-(`checks_passed`, `failed`, or `indeterminate`), missing paths, and unassessed
-dimensions. Its `feasible` flag additionally requires complete assessed data and
-no failing checks. None of these flags certifies all network physics or
-optimality. Bus checks derive magnitude and angle from `vr`/`vi`; an inconsistent
-supplied `vm` is an error. The bound and phasor consistency tolerance is 0.2 %,
-with documented absolute floors.
+The report's `results` field is a dictionary with the entries `:verdict`,
+`:solution`, `:optimization`, `:transformer_loading` and `:voltage_zones`.
+Read `:verdict` first; the other entries hold the detail behind it.
+
+### The verdict
+
+`report.results[:verdict]` states what was established, by which evidence and
+at which tolerances. It is built from one record per check, so the Markdown
+report and the JSON response say the same thing:
+
+| Field | Content |
+|---|---|
+| `status` | `failed` when the feasibility checks or the objective check failed; `indeterminate` when feasibility is indeterminate; `checks_passed` otherwise |
+| `summary` | One sentence: primal feasibility, objective, optimality evidence, case binding, and how many rows of each equation check were assessed ("18 of 20 terminal balances assessed") |
+| `headline` | The messages of the first failing Findings, errors first, which state the physical consequence and its location (`Line 'l1' conductor '1': cm_fr=105.57 A exceeds i_max=50.0 A`) |
+| `solver_claim` | `termination_status`, `primal_status` and `claimed_feasible`, as the solver reported them |
+| `checks` | One record per check (below) |
+| `feasibility` | `status` of primal feasibility alone (`checks_passed`, `failed`, `indeterminate`), `failing_codes` and `n_failing_findings` |
+| `objective` | `status` (`passed`, `failed`, `not_assessed`) of the reported objective, with the `reported` and `recomputed` values |
+| `optimality` | `tier` (`none`, `local_screens`, `estimated_bound`, `producer_verified_bound`), the multiplier screens, and the supplied global lower bound with its reader checks and `outcome` |
+| `case_binding` | `status` (`matched`, `mismatch`, `unbound`) and the two fingerprints |
+| `coverage` | Check ids by kind: `assessed`, `partial`, `unassessed`, `disabled`, `not_applicable`; `unassessed` also lists dimensions no check covers, such as `stationarity` |
+| `tolerances` | Every tolerance in force ([`[solution]`](@ref config-reference)) |
+
+A check record has an `id`, a `category` (`feasibility` or `objective`), an
+`applicability` (`applicable`; `not_applicable` when the case has nothing to
+check, such as no switch; `disabled` by configuration), an `outcome`
+(`passed`, `failed`, `indeterminate`, `not_assessed`), a `reason`, the rows
+assessed and expected, the `worst` row (its location, residual, unit,
+tolerance and their ratio, all for the same location, so the comparison can be
+reproduced) and the failing `finding_codes`. The checks are
+`declared_bounds_and_ratings`, `source_and_ground_references`,
+`result_consistency`, `load_setpoints_and_models`, `aggregate_power_balance`,
+`dc_network`, the five recomputed equation checks below, and
+`objective_value`. Each record is authoritative: a check that has nothing to
+check in the case is `not_applicable`, one whose input is missing is
+`indeterminate`, and expected rows are counted from the case before the
+result is read, so a missing device coil counts as an unassessed row.
+
+An enabled check whose input is missing from the result is `indeterminate`,
+and makes primal feasibility indeterminate unless another check failed: a
+result without line currents does not pass the line check. Rows outside what
+the checker models (a transformer whose tap was a decision variable, a custom
+formulation's devices) are counted as not assessed and reduce the coverage,
+not the status. A disabled check is reported as disabled.
+
+Decide on `status`, or on `feasibility.status` for primal feasibility alone,
+not on `isempty(errors(report))`: some failed residual checks keep a WARNING
+severity for compatibility (`W.SOL.POWER_BALANCE`, `W.SOL.LOAD_RESIDUAL` and
+the other residual warnings), and they fail the verdict. An objective that is
+not the cost of the reported dispatch fails `objective.status` and `status`,
+not `feasibility.status`.
+
+The feasibility checks are recomputed from the case. The optimality evidence
+is supplied by the solve: the multiplier screens of
+[`opt_profile`](#opt_profile-—-optimization-profile-screens) and, when
+requested, a global lower bound. It does not change `status`, and no tier is
+a certificate, because the candidate is not proved feasible; see
+[What a lower bound does not prove](@ref global-bounds-limits).
+
+### Supplied global lower bound
+
+Before a bound in `result["global_bound"]` counts as evidence, the profiler
+checks what it can from the result (`reader_checks`): the block names the
+result's case (`case_sha256`, which `solve_opf` writes), its solver objective
+and candidate objective equal the result's objective, and its gap equals its
+candidate objective minus its lower bound. The `outcome` is then:
+
+| `outcome` | Meaning |
+|---|---|
+| `closed`, `open` | Usable; the gap is within `global_gap_rtol` of the objective, or not. The tier becomes `estimated_bound` or `producer_verified_bound` after the rigor the producer reports; the profiler does not re-derive the bound (`I.SOL.GLOBAL_BOUND`) |
+| `above_candidate` | The bound passes the reader checks and lies above the candidate's objective. If the bound is valid, the candidate is not feasible for the stored model. The tier is not raised (`W.SOL.GLOBAL_BOUND_ABOVE_CANDIDATE`) |
+| `rejected` | A reader check failed or its data are missing; the bound is not used (`W.SOL.GLOBAL_BOUND_REJECTED`) |
+| `not_bounded` | The block carries no bound |
+
+### Recomputed circuit equations
+
+`report.results[:solution]["equation_residuals"]` holds five checks that use
+the case and the reported voltages, currents and powers, and no solver data:
+
+- `nodal_balance`: Kirchhoff's current law at every reported bus terminal.
+  The lines, shunts, capacitors and transformers of the case are assembled
+  into a nodal admittance matrix as in [`ybus_passive`](@ref); at the
+  reported voltages, the current it draws from each terminal is compared with
+  the reported device, switch and earth currents injected there
+  (`E.SOL.KCL_RESIDUAL`). Switches are not merged: each side keeps its
+  own row and the reported switch current enters both. Perfectly grounded
+  terminals, and the earthed neutral of a voltage-source bus, keep a row
+  closed by the reported earth current; a terminal bonded to them through a
+  connection whose current is not reported (a regulator's shared neutral)
+  shares that row and needs no earth current of its own. The elastic slack
+  currents of a feasibility OPF (`slack_injections`) are not part of the
+  case, so they are left out of this balance; `relaxed_model` reports the
+  balance with them added and the total slack, which says whether the
+  relaxed model balances while the status says whether the network does. Only connections whose current the
+  result does not report (an autotransformer's reference bond, an open-delta
+  bank's common phase, a line of exactly zero impedance) merge terminals into
+  one row; `n_reduced_nodes` counts those rows, and each such row is marked
+  `reduced`.
+- `ideal_connections`: the voltages on the two sides of every closed switch,
+  internal bond and zero-impedance line (`E.SOL.CONNECTION_VOLTAGE_RESIDUAL`).
+- `open_switches`: the current reported through every open switch, which must
+  be zero (`E.SOL.OPEN_SWITCH_CURRENT`); the nodal balance cannot see it.
+- `line_currents`: each reported line end current against the line's
+  impedance and shunt admittance at the reported end voltages
+  (`E.SOL.BRANCH_CURRENT_RESIDUAL`).
+- `device_power`: each reported load, generator, IBR and voltage-source coil
+  power against `V · conj(I)` (`E.SOL.DEVICE_POWER_RESIDUAL`).
+
+Each summary has a `status` (`passed`, `failed`, `not_assessed`,
+`not_applicable`), the row counts, `unassessed_by_reason` with
+`n_missing_evidence`, the `unit`, and the ten `worst` rows, each with its
+`location`, `residual`, `scale`, `tolerance` and `tolerance_ratio`.
+
+The tolerance of a current row is `abs + rtol × scale`, where `scale` is the
+sum of the magnitudes of the terms the row adds up: ``|Y_{ij}|\,|V_j|`` over the row
+and the injected current magnitudes. It measures the cancellation in
+evaluating the sum, not a physical current. On an unloaded 1 kV line of
+1 mΩ, the two admittance terms are 1 MA each while no current flows, and the
+default `rtol` of 1e-6 accepts a 2 A residual. Set `current_residual_max_A`
+to cap the tolerance with an engineering threshold where that matters.
+
+Current magnitudes (`cm_fr`, `cm_to`, `cm`, `cgm`) are redundant with the
+rectangular currents beside them. Wherever both are supplied, the limit
+checks use the magnitude of the rectangular current, which the equation
+checks also read, and a supplied magnitude that disagrees raises
+`E.SOL.CURRENT_MAGNITUDE_INCONSISTENT`.
+
+Reported transformer winding currents and the DC network equations are not
+recomputed; the transformers enter the nodal balance through their admittance.
+The aggregate power balance is not assessed when a device, capacitor or loss
+total is missing from the result, rather than read as zero. A missing device
+current leaves it indeterminate; missing loss totals and capacitor records,
+which are derived quantities, leave it not assessed and are listed under
+`derived_not_supplied`. A device power that the result does not supply, next
+to a reported coil current, is computed as `V · conj(I)` for the setpoint,
+limit and objective checks and listed under `derived_from_primal`; the
+`device_power` check counts that coil as not assessed
+(see [OPF solution exchange file](solution_file_reference.md#Checking-a-file)).
+
+### Other fields of `:solution`
+
+`report.results[:solution]` also holds `checks` (the records above),
+`solver_claimed_feasible`, `verification_status` (the verdict's
+`feasibility.status`), `missing_result_fields`, `coverage` and
+`unassessed_dimensions`, together with the power balance
+(`power_balance_err`, in W), `loss_fraction` (losses divided by total load)
+and counts of active and violated limits. Its `feasible` flag additionally
+requires complete assessed data and no failing checks; it is kept for
+compatibility, and the verdict replaces it. Bus checks derive magnitude and
+angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
 
 ### Transformer coil loading
 
@@ -550,3 +797,31 @@ The report includes both caps and excesses, the signed approximation error,
 and `epsilon_V`. Missing or unsupported curve evidence is indeterminate. A
 modeled-cap pass concerns that declared curve only; it does not authenticate
 solver stamping or establish complete network feasibility.
+
+### Reactive power priority at the solution
+
+For each IBR coil under a Volt-var law, `profile_solution` reports
+`reactive_priority`. At the solved monitored voltage and reactive power it
+computes the active power a device under reactive power priority would deliver
+on its own: the smallest of the available power (`p_max`), the Volt-watt cap,
+and the room the apparent-power and current limits leave beside the reactive
+power. The current limit is read at the solved coil voltage. A device lowers
+its active power whatever the dispatch floor, so `p_min` does not bound this
+value. See [Droop curves on the voltage window](droop_window.md) for the rule.
+
+| Field | Meaning |
+|:--|:--|
+| `monitored_voltage_V`, `q_var`, `p_W` | the solved inputs |
+| `p_autonomous_W` | the autonomous active power with the exact Volt-watt cap |
+| `p_autonomous_modeled_W` | the same with the cap the model was given (`modeled_volt_watt`) |
+| `binding` | the row that sets it: `p_box`, `volt_watt`, `s_max`, `i_max` or `min_pf` |
+| `p_given_up_W` | active power the limits took to make room for the reactive power |
+| `dispatch_gap_W` | `p_autonomous_modeled_W − p_W`: positive when the dispatch produces less than its model allows, negative when the result produces more than a device could |
+| `smoothing_gap_W` | `p_autonomous_W − p_autonomous_modeled_W`: what the encoding of the Volt-watt corner moved |
+| `status` | `assessed`; `relaxation` when the coil's laws were relaxed (`droop_encoding = :convex_hull`, see `droop_relaxation`), and then no dispatch Finding is raised; or `no_feasible_active_power` with `shortfall` and `shortfall_unit` when no active power fits beside the reactive power |
+
+It raises `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT` when the limits took active power,
+`I.SOL.IBR_BELOW_AUTONOMOUS` when the OPF dispatched less than the modeled law
+allows (it writes `P ≤ min(…)`, a dispatch relaxation of the autonomous law),
+and `W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED` when the result produces more than a
+device could, as a power flow can, since it omits the rating.

@@ -19,7 +19,10 @@ Set DefaultBaseFreq=50
 New Circuit.pf_combined basekv=12.47 pu=1.0 angle=0 phases=3 bus1=src.1.2.3 model=ideal
 
 ! Source neutral (referenced by the single-phase center-tap winding) earthed.
-New Reactor.grnd_src bus1=src.4 bus2=src.0 R=0.001 X=0 phases=1
+! The source-bus neutral is earthed solidly: a BMOPF voltage source fixes
+! its bus neutral at 0 V, so a finite reactor here would make the two tools
+! solve different circuits (issue #555). 1e-7 ohm keeps OpenDSS well posed.
+New Reactor.grnd_src bus1=src.4 bus2=src.0 R=1e-7 X=0 phases=1
 
 ! ── Branch 1: three-phase delta-wye (Dy) transformer, 12.47 kV Δ / 0.416 kV Y ──
 New Transformer.t3 phases=3 windings=2

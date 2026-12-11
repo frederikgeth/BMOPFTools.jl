@@ -11,6 +11,8 @@ Compute operational loading statistics:
 function operational_analysis(net::Dict{String,Any},
                                findings::Vector{Finding};
                                config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> operational_analysis(net, findings; config=config))
     result = Dict{String,Any}()
 
     # --- Total load ---
@@ -157,8 +159,19 @@ function operational_analysis(net::Dict{String,Any},
     buses = get(net, "bus", Dict())
     zones = _galvanic_zones(net)
     unloaded_findings = Tuple{String,String,String}[]   # (zone_label, terminal, bus_list_hint)
+    vsrc_buses = Set(string(get(vs, "bus", ""))
+                     for (_, vs) in get(net, "voltage_source", Dict()))
+    # Bucket loads by zone once instead of rescanning every load per zone.
+    zones_of_bus = Dict{String,Vector{Int}}()
+    for (k, zone) in enumerate(zones), b in zone
+        push!(get!(() -> Int[], zones_of_bus, b), k)
+    end
+    loads_in = [Any[] for _ in zones]
+    for (_, l) in loads, k in get(zones_of_bus, get(l, "bus", ""), Int[])
+        push!(loads_in[k], l)
+    end
 
-    for zone in zones
+    for (k, zone) in enumerate(zones)
         # Phase terminals present anywhere in this zone (exclude neutral)
         phase_present = Set{String}()
         for bid in zone
@@ -172,8 +185,7 @@ function operational_analysis(net::Dict{String,Any},
 
         # Phase terminals actually connected to a load in this zone
         phase_loaded = Set{String}()
-        for (_, l) in loads
-            get(l, "bus", "") in zone || continue
+        for l in loads_in[k]
             nt_bus = _neutral_terminal(get(buses, get(l, "bus", ""), Dict()))
             for t in get(l, "terminal_map", [])
                 string(t) != nt_bus && push!(phase_loaded, string(t))
@@ -181,8 +193,6 @@ function operational_analysis(net::Dict{String,Any},
         end
 
         # Identify a label for this zone (source bus if present, else smallest bus name)
-        vsrc_buses = Set(string(get(vs, "bus", ""))
-                         for (_, vs) in get(net, "voltage_source", Dict()))
         zone_label = let src = intersect(zone, vsrc_buses)
             isempty(src) ? minimum(zone) : first(src)
         end
@@ -258,43 +268,31 @@ transformer, deliver no load and are not parallel supply paths.
 """
 function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
                            from_buses::Vector{String}, to_buses::Vector{String})::Tuple{Float64,Bool}
-    # Build adjacency excluding the transformer under analysis
-    adj = Dict{String,Vector{String}}()
-    add!(a, b) = (push!(get!(adj, a, String[]), b);
-                  push!(get!(adj, b, String[]), a))
+    graph = _memoized(() -> _downstream_graph(net), :downstream_graph, net)
 
-    roles = _index_roles(net)
-    for (_, l) in get(net, "line", Dict())
-        _neutral_only_branch(l, roles) && continue
-        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(f, t)
-    end
-    for (_, sw) in get(net, "switch", Dict())
-        get(sw, "open_switch", false) && continue
-        _neutral_only_branch(sw, roles) && continue
-        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
-        (f isa AbstractString && t isa AbstractString) && add!(f, t)
-    end
-    xfmr = get(net, "transformer", Dict())
-    for subtype in TRANSFORMER_SUBTYPES
-        sub = get(xfmr, subtype, nothing)
-        sub isa Dict || continue
-        for (oid, ot) in sub
-            oid == xfmr_id && continue   # exclude the transformer under analysis
-            fb, tb = _xfmr_from_to_buses(subtype, ot)
-            for f in fb, t in tb
-                add!(f, t)               # connect every winding pair for traversal
-            end
-        end
-    end
+    # Shortcut for a two-bus transformer whose excluded edges all join its
+    # from bus f and to bus t: once the traversal from t reaches f, removing
+    # the transformer leaves t's whole component connected (a path through an
+    # f–t edge can resume from f or t), so the downstream set is that
+    # component minus f. This avoids flooding the network once per transformer
+    # when a parallel path exists (e.g. sibling legs through a star bus).
+    shortcut = length(from_buses) == 1 && length(to_buses) == 1 &&
+        from_buses[1] != to_buses[1] &&
+        get(graph.owner_pairs, xfmr_id, nothing) == Set([minmax(from_buses[1], to_buses[1])])
 
-    # BFS from all to-side buses
+    # BFS from all to-side buses, never crossing an edge of a transformer with
+    # the id under analysis (in any subtype).
     downstream = Set{String}(to_buses)
     queue = copy(to_buses)
-    while !isempty(queue)
-        b = popfirst!(queue)
-        for nb in get(adj, b, String[])
+    head = 1
+    while head <= length(queue)
+        b = queue[head]; head += 1
+        for (nb, owner) in get(graph.adj, b, graph.no_edges)
+            graph.work[] += 1
+            owner == xfmr_id && continue
             nb in downstream && continue
+            shortcut && nb == from_buses[1] &&
+                return _component_load(graph, to_buses[1], from_buses[1]), true
             push!(downstream, nb)
             push!(queue, nb)
         end
@@ -303,13 +301,129 @@ function _downstream_load(net::Dict{String,Any}, xfmr_id::String,
     # A from (upstream) bus reached via a meshed parallel path is not downstream.
     setdiff!(downstream, Set(from_buses))
 
-    # Sum apparent power of loads at downstream buses
+    # Sum apparent power of loads at downstream buses, in the loads' iteration
+    # order so the floating-point sum does not depend on the traversal.
+    picked = Int[]
+    for b in downstream
+        append!(picked, get(graph.loads_at, b, graph.no_loads))
+    end
+    sort!(picked)
+    graph.work[] += length(picked)
     s = 0.0
-    for (_, l) in get(net, "load", Dict())
-        get(l, "bus", "") in downstream || continue
-        p = sum(Float64.(get(l, "p_nom", Float64[])))
-        q = sum(Float64.(get(l, "q_nom", Float64[])))
-        s += hypot(p, q)
+    for i in picked
+        haskey(graph.load_error, i) && throw(graph.load_error[i])
+        s += graph.load_s[i]
     end
     s, upstream_reachable
+end
+
+# Apparent power of every load in the component of `bus`, except loads at
+# `excluded`, summed in the loads' iteration order. Cached per component when
+# `excluded` carries no load (the usual case: a transformer's from bus), and
+# per (component, excluded) otherwise, so repeated shortcuts do not rescan the
+# component. A sum that raises is not cached and raises again on every call,
+# as an uncached scan would.
+function _component_load(graph, bus::String, excluded::String)::Float64
+    c = graph.component_of[bus]
+    key = haskey(graph.loads_at, excluded) ? (c, excluded) : (c, nothing)
+    cached = get(graph.component_sums, key, nothing)
+    cached === nothing || return cached
+    s = 0.0
+    for i in graph.component_loads[c]
+        graph.work[] += 1
+        graph.load_bus[i] == excluded && continue
+        haskey(graph.load_error, i) && throw(graph.load_error[i])
+        s += graph.load_s[i]
+    end
+    graph.component_sums[key] = s
+end
+
+# Bus adjacency over lines, closed switches and every transformer, built once
+# per analysis run. Each edge records the id of the transformer that made it
+# (`nothing` for lines and switches) so a traversal can exclude one transformer
+# without rebuilding the graph. `loads_at` maps a bus to the positions of its
+# loads in the load collection's iteration order; `load_s` is each load's
+# apparent power.
+function _downstream_graph(net::Dict{String,Any})
+    Edge = Tuple{String,Union{Nothing,String}}
+    adj = Dict{String,Vector{Edge}}()
+    add!(a, b, owner) = (push!(get!(() -> Edge[], adj, a), (b, owner));
+                         push!(get!(() -> Edge[], adj, b), (a, owner)))
+
+    roles = _index_roles(net)
+    for (_, l) in get(net, "line", Dict())
+        _neutral_only_branch(l, roles) && continue
+        f = get(l, "bus_from", nothing); t = get(l, "bus_to", nothing)
+        (f isa AbstractString && t isa AbstractString) && add!(f, t, nothing)
+    end
+    for (_, sw) in get(net, "switch", Dict())
+        get(sw, "open_switch", false) && continue
+        _neutral_only_branch(sw, roles) && continue
+        f = get(sw, "bus_from", nothing); t = get(sw, "bus_to", nothing)
+        (f isa AbstractString && t isa AbstractString) && add!(f, t, nothing)
+    end
+    xfmr = get(net, "transformer", Dict())
+    owner_pairs = Dict{String,Set{Tuple{String,String}}}()   # transformer id => bus pairs
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa Dict || continue
+        for (oid, ot) in sub
+            fb, tb = _xfmr_from_to_buses(subtype, ot)
+            pairs = get!(() -> Set{Tuple{String,String}}(), owner_pairs, oid)
+            for f in fb, t in tb
+                add!(f, t, oid)          # connect every winding pair for traversal
+                push!(pairs, minmax(f, t))
+            end
+        end
+    end
+
+    # A load whose P/Q cannot be summed raises only if it is ever counted,
+    # as it did when loads were summed per transformer.
+    loads_at = Dict{String,Vector{Int}}()
+    load_s = Float64[]
+    load_bus = Any[]
+    load_error = Dict{Int,Any}()
+    for (_, l) in get(net, "load", Dict())
+        value = try
+            p = sum(Float64.(get(l, "p_nom", Float64[])))
+            q = sum(Float64.(get(l, "q_nom", Float64[])))
+            hypot(p, q)
+        catch err
+            err isa InterruptException && rethrow()
+            load_error[length(load_s) + 1] = err
+            NaN
+        end
+        push!(load_s, value)
+        b = get(l, "bus", "")
+        push!(load_bus, b)
+        b isa AbstractString && push!(get!(() -> Int[], loads_at, b), length(load_s))
+    end
+
+    # Connected components over every edge; each component's loads in order.
+    component_of = Dict{String,Int}()
+    n_components = 0
+    for start in keys(adj)
+        haskey(component_of, start) && continue
+        c = n_components += 1
+        component_of[start] = c
+        stack = [start]
+        while !isempty(stack)
+            b = pop!(stack)
+            for (nb, _) in adj[b]
+                haskey(component_of, nb) && continue
+                component_of[nb] = c
+                push!(stack, nb)
+            end
+        end
+    end
+    component_loads = [Int[] for _ in 1:n_components]
+    for (i, b) in enumerate(load_bus)
+        c = b isa AbstractString ? get(component_of, b, 0) : 0
+        c > 0 && push!(component_loads[c], i)
+    end
+    (; adj, owner_pairs, loads_at, load_s, load_bus, load_error,
+       component_of, component_loads,
+       component_sums=Dict{Tuple{Int,Union{Nothing,String}},Float64}(),
+       work=Ref(0),   # edges examined plus loads summed, for the scaling test
+       no_edges=Edge[], no_loads=Int[])
 end

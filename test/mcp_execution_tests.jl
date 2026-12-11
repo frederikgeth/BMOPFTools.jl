@@ -29,6 +29,9 @@ using TOML
             "bmopf_check_parallel_member_limits",
             "bmopf_check_neutral_ground_reference",
         ])
+        # Each tool advertises the execution envelope it returns.
+        @test all(tool -> get(get(tool, "outputSchema", Dict()), "title", nothing) ==
+                          "BMOPFTools execution response", tools["result"]["tools"])
         @test all(tool -> tool["inputSchema"]["additionalProperties"] === false,
                   tools["result"]["tools"])
         for tool in tools["result"]["tools"]
@@ -47,12 +50,29 @@ using TOML
             "bmopf://execution/manifest",
             "bmopf://execution/response-schema",
             "bmopf://examples",
+            "bmopf://schemas/opf-solution",
+            "bmopf://schemas/config",
+            "bmopf://config/default",
         ])
+        # The schema and configuration resources serve the packaged files verbatim.
+        for (uri, file) in ("bmopf://schemas/opf-solution" => "schemas/opf-solution.schema.json",
+                            "bmopf://schemas/config" => "schemas/config.schema.json",
+                            "bmopf://config/default" => "config/default.toml")
+            contents = only(mcp.mcp_handle_request(request(
+                40, "resources/read", Dict("uri" => uri)))["result"]["contents"])
+            @test contents["uri"] == uri
+            @test contents["text"] == read(joinpath(root, file), String)
+        end
+        default_config = only(mcp.mcp_handle_request(request(
+            41, "resources/read", Dict("uri" => "bmopf://config/default")))["result"]["contents"])
+        @test default_config["mimeType"] == "application/toml"
+        @test mcp.mcp_handle_request(request(42, "resources/read",
+            Dict("uri" => "bmopf://schemas/none")))["error"]["code"] == -32002
         manifest = mcp.mcp_handle_request(request(
             4, "resources/read", Dict("uri" => "bmopf://execution/manifest")))
         manifest_payload = JSON3.read(only(manifest["result"]["contents"])["text"])
-        @test manifest_payload.schema_version == "0.6.0"
-        @test manifest_payload.record_counts.recipe == 6
+        @test manifest_payload.schema_version == "0.7.0"
+        @test "recipes/parse_case/metadata.toml" in manifest_payload.source_paths
 
         parse_path = joinpath(root, "recipes", "parse_case", "input.json")
         parsed = mcp.mcp_handle_request(tool_call(
@@ -113,6 +133,39 @@ using TOML
                 Dict("path" => spatial_path, "spatial_enabled" => invalid))
         end
 
+        @test analysis_payload["request"]["parameters"]["terminal_usage_ledger"] === false
+        domain_rules = mcp.mcp_handle_request(tool_call(64, "bmopf_analyze",
+            Dict("path" => analysis_path, "result_sections" => ["domain_rules"])))["result"]["structuredContent"]
+        @test !haskey(domain_rules["result"]["results"]["domain_rules"]["terminal_conventions"], "usage")
+        @test analysis_tool["inputSchema"]["properties"]["terminal_usage_ledger"]["type"] == "boolean"
+        @test analysis_tool["inputSchema"]["properties"]["terminal_usage_ledger"]["default"] === false
+        ledger = mcp.mcp_handle_request(tool_call(61, "bmopf_analyze",
+            Dict("path" => analysis_path, "terminal_usage_ledger" => true,
+                 "result_sections" => ["domain_rules"])))["result"]["structuredContent"]
+        @test ledger["request"]["parameters"]["terminal_usage_ledger"] === true
+        usage = ledger["result"]["results"]["domain_rules"]["terminal_conventions"]
+        @test length(usage["usage"]) == usage["usage_summary"]["n_references"]
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(ledger))) === nothing
+        for invalid in ("true", 1, nothing)
+            @test_throws ArgumentError mcp.mcp_execute_tool("bmopf_analyze",
+                Dict("path" => analysis_path, "terminal_usage_ledger" => invalid))
+        end
+
+        @test analysis_payload["request"]["parameters"]["max_list_items"] == 100
+        @test analysis_tool["inputSchema"]["properties"]["max_list_items"]["default"] == 100
+        capped = mcp.mcp_handle_request(tool_call(62, "bmopf_analyze",
+            Dict("path" => spatial_path, "detail" => "full", "max_list_items" => 2)))["result"]["structuredContent"]
+        @test capped["request"]["parameters"]["max_list_items"] == 2
+        @test !isempty(capped["result"]["truncations"])
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(capped))) === nothing
+        unbounded = mcp.mcp_handle_request(tool_call(63, "bmopf_analyze",
+            Dict("path" => spatial_path, "detail" => "full", "max_list_items" => 0)))["result"]["structuredContent"]
+        @test !haskey(unbounded["result"], "truncations")
+        for invalid in (-1, true, 2.5, "10", nothing)
+            @test_throws ArgumentError mcp.mcp_execute_tool("bmopf_analyze",
+                Dict("path" => spatial_path, "max_list_items" => invalid))
+        end
+
         solution_root = joinpath(root, "test", "fixtures", "negative",
                                  "claimed-feasible-invalid-solution")
         verified = mcp.mcp_handle_request(tool_call(
@@ -129,6 +182,64 @@ using TOML
               Set(f["code"] for f in verification_payload["result"]["findings"])
         @test JSONSchema.validate(schema,
             JSON3.read(JSON3.write(verification_payload))) === nothing
+        # Compact by default: the verdict, summary and Findings, no other section.
+        @test collect(keys(verification_payload["result"]["results"])) == ["verdict"]
+        @test verification_payload["result"]["results"]["verdict"]["status"] == "failed"
+        @test verification_payload["request"]["parameters"]["result_sections"] == String[]
+        sections = mcp.mcp_handle_request(tool_call(70, "bmopf_verify_solution",
+            Dict("case_path" => joinpath(solution_root, "network.json"),
+                 "result_path" => joinpath(solution_root, "claimed-solved-result.json"),
+                 "result_sections" => ["solution"])))["result"]["structuredContent"]
+        @test Set(keys(sections["result"]["results"])) == Set(["verdict", "solution"])
+        full_verification = mcp.mcp_handle_request(tool_call(71, "bmopf_verify_solution",
+            Dict("case_path" => joinpath(solution_root, "network.json"),
+                 "result_path" => joinpath(solution_root, "claimed-solved-result.json"),
+                 "detail" => "full")))["result"]["structuredContent"]
+        @test length(full_verification["result"]["results"]) > 2
+        @test full_verification["request"]["parameters"]["result_sections"] === nothing
+        unknown = mcp.mcp_handle_request(tool_call(72, "bmopf_verify_solution",
+            Dict("case_path" => joinpath(solution_root, "network.json"),
+                 "result_path" => joinpath(solution_root, "claimed-solved-result.json"),
+                 "result_sections" => ["no_such_section"])))["result"]
+        @test unknown["isError"] === true
+        @test occursin("available sections", unknown["structuredContent"]["error"]["message"])
+
+        # An OPF solution exchange file reaches the same verdict, bound to its case.
+        exchange_path = joinpath(root, "recipes", "verify_solution", "claimed-solved.sol.json")
+        exchange = mcp.mcp_handle_request(tool_call(73, "bmopf_verify_solution",
+            Dict("case_path" => joinpath(solution_root, "network.json"),
+                 "result_path" => exchange_path)))["result"]["structuredContent"]
+        @test exchange["status"] == "completed"
+        @test exchange["result"]["results"]["verdict"]["status"] == "failed"
+        @test exchange["result"]["results"]["verdict"]["case_binding"]["status"] == "matched"
+        @test "E.SOL.VOLT_VIOLATION" in Set(f["code"] for f in exchange["result"]["findings"])
+        @test exchange["inputs"][end]["role"] == "result"
+
+        # config_path: allowlisted, hashed as role config, strictly checked, and
+        # reaches the solution tolerances.
+        config_dir = mktempdir()
+        loose = joinpath(config_dir, "loose.toml")
+        write(loose, "[solution]\nbound_violation_rtol = 0.5\n")
+        withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => join([root, config_dir], Sys.iswindows() ? ';' : ':')) do
+            configured = mcp.mcp_handle_request(tool_call(74, "bmopf_verify_solution",
+                Dict("case_path" => joinpath(solution_root, "network.json"),
+                     "result_path" => exchange_path, "config_path" => loose)))["result"]["structuredContent"]
+            @test configured["status"] == "completed"
+            @test configured["inputs"][end]["role"] == "config"
+            @test configured["inputs"][end]["sha256"] == bytes2hex(SHA.sha256(read(loose)))
+            @test configured["result"]["results"]["verdict"]["tolerances"] !=
+                  exchange["result"]["results"]["verdict"]["tolerances"]
+            @test !("E.SOL.VOLT_VIOLATION" in Set(f["code"] for f in configured["result"]["findings"]))
+            bad = joinpath(config_dir, "bad.toml")
+            write(bad, "[solution]\nno_such_key = 1\n")
+            refused = mcp.mcp_handle_request(tool_call(75, "bmopf_analyze",
+                Dict("path" => analysis_path, "config_path" => bad)))["result"]
+            @test refused["isError"] === true
+        end
+        outside = mcp.mcp_handle_request(tool_call(76, "bmopf_analyze",
+            Dict("path" => analysis_path, "config_path" => loose)))["result"]
+        @test outside["isError"] === true
+        @test occursin("outside BMOPFTOOLS_MCP_ALLOWED_ROOTS", outside["structuredContent"]["error"]["message"])
 
         parallel_root = joinpath(root, "test", "fixtures", "negative",
                                  "parallel-rating-outer-relaxation")

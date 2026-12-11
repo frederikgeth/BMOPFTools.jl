@@ -614,7 +614,20 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # (derived from this same Yprim) but linear-in-leakage so the products stay
     # quadratic for Ipopt. It also requires both star arms nonzero (see arm1/arm2
     # above); a zero arm previously produced y = Inf and NaN-poisoned the stamp.
-    if arm1 && arm2 && tap === nothing
+    #
+    # The star reduction also divides by the sum of the referred arm
+    # admittances, y1 + 2·y2. That sum is zero when Z1/N0² + Z2/2 = 0 (a
+    # negative HV arm that cancels the two LV arms in parallel; a passive,
+    # lossless set on the realizability boundary). The full secondary voltage is
+    # then rigidly 2·V_hv/N and no admittance exists, so that case, and its
+    # ill-conditioned neighborhood, take the T-model branch too.
+    star_singular = false
+    if arm1 && arm2
+        zh = (R1 + im * X1) / N0^2
+        zl = current_from_factor * (R2 + im * X2)
+        star_singular = abs(2zh + zl) <= 1e-8 * (2abs(zh) + abs(zl))
+    end
+    if arm1 && arm2 && !star_singular && tap === nothing
         Z1 = (N / N0)^2 * (R1 + im * X1)  # nominal HV ohms, turns-scaled
         # Construct the reciprocal primitive on the HV power base. The stored
         # LV impedance uses the LV power base, so referral to the HV-power
@@ -734,6 +747,31 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         @constraint(model, vr_hv - N * vr_l2 == z1r_Is + N * (R2 * Il2r - X2 * Il2i)))
     register(:transformer_voltage_imag, (tid, "to", 2),
         @constraint(model, vi_hv - N * vi_l2 == z1i_Is + N * (R2 * Il2i + X2 * Il2r)))
+
+    # Exact voltage relations of a fixed-ratio unit, recorded with the shared
+    # ideal-row detector so that ideal units in parallel (or one bridged by
+    # another ideal path) are rejected as E.INT.IDEAL_LOOP:
+    #   both arms zero       V_hv = N·v1 and V_hv = N·v2
+    #   LV arm zero only     v1 = v2
+    #   singular star        V_hv = (N/2)·(V_t1 − V_t2)
+    if tap === nothing
+        hvp = vr[(b_fr, t_fr_ph)]; hvn = vr[(b_fr, t_fr_n)]
+        l1 = vr[(b_to, t_lv_1)]; ln = vr[(b_to, t_lv_n)]; l2 = vr[(b_to, t_lv_2)]
+        owner = "Transformer '$tid'"
+        if !arm1 && !arm2
+            _record_ideal_coupling_row!(model, owner,
+                Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N)), (ln, Float64(N))])
+            _record_ideal_coupling_row!(model, owner,
+                Any[(hvp, 1.0), (hvn, -1.0), (ln, -Float64(N)), (l2, Float64(N))])
+        elseif !arm2
+            _record_ideal_coupling_row!(model, owner,
+                Any[(l1, 1.0), (ln, -2.0), (l2, 1.0)])
+        elseif star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
+                                    xfmr, "_exact_star_cancellation")
+            _record_ideal_coupling_row!(model, owner,
+                Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N) / 2), (l2, Float64(N) / 2)])
+        end
+    end
 
     # Winding 3 has reversed polarity. Refer primary current to the secondary
     # power coordinate and use bare leg-1 current in the ideal-core balance:
@@ -1175,7 +1213,17 @@ end
 #
 # The voltage and current-coupling constraints are then IDENTICAL in form to the
 # wye-wye transformer with N := n_eff and series impedance Z = R + jX referred to
-# the from side (R = r_series_from + n_eff²·r_series_to, etc.):
+# the from side. The series fields are ohms at the nominal ratio, and the
+# referral follows OpenDSS's convention: each winding's per-unit leakage is
+# constant on its TAPPED voltage base. The regulator's two-winding equivalent is
+# tapped on the regulated winding (tap a for Type B, 1/a for Type A), so that
+# winding's ohms are r_series_to/n_eff² and the from-referred impedance is
+# tap-independent (#559):
+#
+#   R = r_series_from + r_series_to,   X = x_series_from + x_series_to
+#
+# This is a convention for OpenDSS parity in the absence of per-tap impedance
+# data; a physical regulator's impedance varies slightly with the tap.
 #
 #   Voltage : ΔV_fr − n_eff·ΔV_to = R·cr_series − X·ci_series   (+ conjugate for imag)
 #   Current : n_eff·I_series_fr + I_to = 0
@@ -1204,7 +1252,8 @@ matching `*_to_*` voltage variable refs, plus `Isr, Isi, Itr, Iti`. The voltage
 drop is taken across (p − q) on each side, so a phase-to-neutral pair gives the
 single-phase regulator and a phase-to-phase pair gives an open-delta winding.
 
-Voltage : (V_fr_p − V_fr_q) − n_eff·(V_to_p − V_to_q) = R·Isr − X·Isi  (+ imag)
+Voltage : (V_fr_p − V_fr_q) − n_eff·(V_to_p − V_to_q) = R·Isr − X·Isi  (+ imag),
+          with R = r_fr + r_to and X = x_fr + x_to independent of the tap
 Current : n_eff·Isr + Itr = 0  (+ imag)
 """
 function _add_regulating_winding!(model, refs, n_eff,
@@ -1220,15 +1269,17 @@ function _add_regulating_winding!(model, refs, n_eff,
 
     has_series = (r_fr != 0.0 || x_fr != 0.0 || r_to != 0.0 || x_to != 0.0)
     if has_series
-        # Series drop with the to-side-referred impedance written via I_to (using the
-        # coupling n_eff·Isr = −Itr below): degree-2 when n_eff is a tap VARIABLE and
-        # exactly equivalent to R = r_fr + n_eff²·r_to when n_eff is fixed.
+        # Series drop with the tap-independent from-referred impedance
+        # R = r_fr + r_to, X = x_fr + x_to (OpenDSS's tapped-base convention,
+        # see the section header). It matches OpenDSS's two-winding
+        # equivalent at every tap (#559), and the row stays degree-2
+        # when n_eff is a tap VARIABLE (it multiplies only dv_to).
+        R = r_fr + r_to
+        X = x_fr + x_to
         register(:transformer_voltage_real, @constraint(model, dvr_fr - n_eff * dvr_to ==
-            r_fr * refs.Isr - n_eff * r_to * refs.Itr
-            - x_fr * refs.Isi + n_eff * x_to * refs.Iti))
+            R * refs.Isr - X * refs.Isi))
         register(:transformer_voltage_imag, @constraint(model, dvi_fr - n_eff * dvi_to ==
-            r_fr * refs.Isi - n_eff * r_to * refs.Iti
-            + x_fr * refs.Isr - n_eff * x_to * refs.Itr))
+            R * refs.Isi + X * refs.Isr))
     else
         _record_ideal_transformer_row!(model, "A regulating winding",
             refs.vr_fr_p, refs.vr_fr_q, refs.vr_to_p, refs.vr_to_q, n_eff)

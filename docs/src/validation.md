@@ -1,729 +1,322 @@
-# Engine validation evidence
+# Verification methods & evidence
 
-BMOPFTools ships a reference nonlinear four-wire rectangular current–voltage OPF ([`solve_opf`](opf.md)) used to
-validate cases and profile solutions. A reference solver is only as useful as its
-own validation, so this page documents **how that engine is tested** — both so you
-can judge the results and so you can **reuse the setup for your own tool**. 
+This section is for readers who want to know how far to trust a BMOPFTools
+result, and for developers who want to reuse its test fixtures for another
+tool. BMOPFTools ships a nonlinear four-wire OPF in rectangular current and
+voltage variables ([`solve_opf`](opf.md)), and uses it to check cases and
+profile solutions. A solver used that way is only as useful as the evidence
+that it computes what it claims. The pages of this section say how the engine
+is tested, what each test can show, and what is not covered.
 
-The goal of our implementation is to be consistent with generally accepted
-circuit-modeling practice in the presence of nonlinear elements, including
-constant-power loads. OpenDSS is used as an external reference implementation,
-not assumed to be ground truth; agreement can reveal implementation consistency
-but cannot decide which modeling assumptions are appropriate. For the latter,
-see "A perspective on transformer modeling for distribution system analysis",
-with full bibliographic details below.
+The aim is consistency with generally accepted circuit-modeling practice,
+including nonlinear elements such as constant-power loads. OpenDSS serves as
+an external reference implementation, not as ground truth: agreement shows
+that two implementations of deliberately aligned equations agree, and cannot
+decide which modeling assumptions suit a real network.
 
-Three questions every distribution-OPF engine must answer. The suite treats
-them as separate evidence axes and records explicit gaps where coverage is not
-yet complete:
+!!! warning "What this evidence does and does not establish"
+    Agreement with OpenDSS shows that two implementations of deliberately
+    aligned equations agree. Closed-form fixtures show correctness on those
+    restricted cases. Neither is empirical validation against field
+    measurements, nor proof that a chosen load, source or grounding model
+    suits a particular real feeder; no component here has evidence of that
+    kind. A successful local solve is not a certificate of global optimality.
+    [Verification design](verification/design.md#What-the-evidence-establishes)
+    sets out what each kind of evidence can and cannot show.
 
-1. **Is the solution a valid power flow for the implemented equations?** — *feasibility*: do the solved
-   voltages and currents actually satisfy Kirchhoff's laws and the component
-   models? We check this against **OpenDSS**. The same check is available for
-   **your own** solved cases by [projecting the OPF onto a determined power
-   flow](solution_projection.md).
-2. **Does it reproduce a known or external dispatch target?** — *optimality
-   evidence*: given the objective and operating bounds, does the optimizer reach
-   the analytic target on cases with a derivable optimum, and does it reproduce
-   selected **PowerModelsDistribution (PMD)** regressions? PMD agreement is a
-   cross-implementation regression, not a global-optimality certificate.
-3. **Are tested network limits encoded correctly?** — *limit correctness*: does
-   each covered limit (voltage magnitude, angle, current, power, sequence) hold
-   the engineering meaning it claims, given that the variables are *rectangular*
-   and most limits are therefore **not** box bounds on a variable? OpenDSS has no
-   OPF limits to compare against, so we check each limit by **driving the network
-   onto it and recomputing the limited quantity from the primal solution**.
+```@raw html
+<!-- Fragment targets of this page's sections from before the split into the
+verification pages. Old deep links land here, at the list of pages that now
+hold that content. Keep them: they are published anchors. -->
+<span id="Feasibility-—-agreement-with-OpenDSS"></span><span id="The-method:-a-power-flow-expressed-as-a-feasibility-OPF"></span><span id="Aligning-the-OpenDSS-reference-with-the-BMOPF-model"></span><span id="Tolerances-and-their-rationale"></span><span id="What-the-cases-isolate"></span><span id="Source-angle-convention"></span><span id="Split-phase-transformer-depth"></span><span id="Parse-path-and-primitive-admittance-gates"></span><span id="System-nodal-admittance-gates"></span><span id="Reusing-the-feasibility-setup"></span><span id="Dispatch-evidence-—-analytic-targets-and-cross-tool-regressions"></span><span id="Tier-1-—-closed-form-analytic-targets"></span><span id="Tier-2-—-regression-targets-ported-from-PowerModelsDistribution"></span><span id="Tier-3-—-droop-optimization-correctness"></span><span id="Tier-4-—-bound-constrained-optima"></span><span id="Limit-encoding-evidence-and-coverage"></span><span id="The-method:-bind,-then-recompute-from-the-primal"></span><span id="The-limit-inventory-—-test-backlog-and-discussion"></span><span id="Reusing-this-for-your-own-tool"></span><span id="Running-the-suite"></span>
+```
 
-The philosophy is the one stated in [the OPF formulation](opf.md): the accuracy of
-the network physics matters more than any single objective. The suite therefore
-samples component models across isolated fixtures, checks a smaller set of
-analytic optima, and exposes the remaining limit-test backlog below. It does not
-claim exhaustive coverage of every parameter combination.
+The section has seven pages:
 
-!!! warning "What this validation does and does not establish"
-    Agreement with OpenDSS establishes **cross-implementation consistency for
-    deliberately aligned equations**. Analytic fixtures establish correctness on
-    those restricted cases. Neither is empirical validation against field
-    measurements, nor proof that a chosen load/source/grounding model is adequate
-    for a particular real feeder. Likewise, a successful local NLP solve is not a
-    global-optimality certificate. Read the results as implementation evidence
-    within the documented model scope.
+| Page | What it holds |
+|---|---|
+| This page | two worked examples and the evidence matrix |
+| [Evidence records](@ref evidence-records-page) | the full record of each check that carries one: its question, the alternative it is built against, and the control |
+| [Verification design](verification/design.md) | the questions the suite asks, the kinds of evidence and what each can show, and the rules a fixture follows |
+| [Circuit equations and external comparisons](verification/circuit_equations.md) | node voltages and admittance matrices against OpenDSS, fixture by fixture, with tolerances |
+| [Operating limits and dispatch](verification/limits_dispatch.md) | dispatch targets, and the evidence that each limit encodes the quantity it is named for |
+| [Coverage, discrepancies and reproduction](verification/coverage.md) | gaps, open questions, known discrepancies, reuse, and how to run the suite |
+| [Fault-detection study](verification/fault_study.md) | twelve modeling errors seeded into the engine, and which tests noticed each |
 
-If you are building your own engine there are **two ways to reuse this**: adopt
-the *harness* (the `.dss` cases and the comparison method), or adopt the
-*locked-in numbers* (the objective and voltage baselines tabulated below) as
-regression targets. The test files are the source of truth. Inventory counts are
-computed during the documentation build rather than copied by hand; numerical
-tables below state assertion targets and tolerances but should still be reviewed
-when the underlying fixtures change.
+How to check one solved case of your own is a different question, answered
+under *Verify & diagnose results*: [Trust but verify](tutorial_trust_but_verify.md)
+and [Solution projection](solution_projection.md).
 
-## Feasibility — agreement with OpenDSS
+## A worked example: which voltage does the limit bind?
 
-Source: [`test/powerflow_comparison_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/powerflow_comparison_tests.jl)
-and the OpenDSS fixtures in
-[`test/data/pf_comparison/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/pf_comparison).
+A customer's appliance sees the voltage between its phase and the neutral,
+``V_{an} = V_a - V_n``, where ``V_a`` and ``V_n`` are the phase and neutral
+voltages to earth. On a four-wire network whose neutral is earthed only at the
+substation, ``V_n`` is not zero, because current in the neutral conductor
+raises its potential, so ``|V_{an}|`` differs from ``|V_a|``. An explicit
+neutral is what four-wire OPF formulations add over three-wire ones (Claeys,
+Geth and Deconinck 2022). A limit called `vpn_max` is meant to bound
+``|V_{an}|``. A model that bounded ``|V_a|`` instead would still solve, and
+would still produce a plausible optimum.
 
-The current inventory is generated from the checked-out sources:
+The fixture G1 is built to tell the two apart.
 
-```@example validation_inventory
+![A 230 V source feeds bus busm and then bus buse over two four-wire lines. The neutral is earthed only at the source bus. A three-phase generator der_m sits at busm; a single-phase generator der_e is connected between phase a and the neutral at buse. At buse the limit bounds the phase-a-to-neutral voltage, which differs from the phase-a-to-earth voltage.](assets/verification-g1-feeder.svg)
+
+`der_e` is paid to generate (cost −1 per kWh), so the optimizer raises its
+output until something stops it. Raising it raises ``|V_{an}|`` at `buse`. The
+voltages there are already high: upstream, `der_m` exports 27 kW at `busm`, and
+the unbalanced loads displace the neutral. `der_e`'s output is not the same as
+export from the bus: phase a at `buse` carries a 5 kW load, so while `der_e`
+generates less than that, the phase still draws net power from the feeder.
+
+*Before reading on:* which constraint stops `der_e`? And if the fixture earthed
+the neutral at every bus, as many test cases do, what could it no longer show?
+
+!!! details "What the solves show"
+    With the limit as encoded, `der_e` stops at 3.39 kW, below the 5 kW load
+    on its phase, so phase a at `buse` still draws 1.6 kW net. At that point
+    ``|V_{an}|`` at `buse` is exactly 240 V, recomputed from the complex
+    voltages, while ``|V_a|`` is 229.77 V and ``|V_n|`` is 19.53 V. The binding
+    quantity is the phase-to-neutral one; the phase-to-earth voltage is 10 V
+    away from the cap.
+
+    A control test runs the two alternatives on the same feeder:
+
+    | Limit at `buse` | `der_e` output | ``V_{an}`` magnitude | ``V_a`` magnitude |
+    |---|---:|---:|---:|
+    | `vpn_max` = 240 V (G1) | 3.39 kW | 240.0 V | 229.8 V |
+    | `vpn_max` removed | 15.5 kW | 303 V | 260.0 V (the bus `v_max` binds) |
+    | 240 V cap on phase a to earth instead | 6.8 kW | 260.7 V | 240.0 V |
+
+    The bus keeps its 260 V phase-to-earth guard `v_max` in every row; with
+    `vpn_max` removed, that guard is what stops `der_e`. A model that measured
+    the limit phase to earth would land on the third row and fail G1 by more
+    than 3 kW. The control asserts only that its results
+    lie beyond 5 V and 1 kW of G1's; the other numbers in the table are
+    observations.
+
+    With the neutral earthed at every bus, the neutral would sit at 0 V,
+    phase-to-neutral and phase-to-earth would be the same quantity, and both
+    readings would give the same answer. Such a fixture would pass either
+    model. The dispatch of G1 was also reproduced in PowerModelsDistribution's
+    explicit-neutral formulation, which agrees to the stated digits; the full
+    record is [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit).
+
+The three solves of the table run when this page is built, on the fixture the
+test suite uses (`test/data/pmd_bounds/G1_vpn_max.json`). Each row gives
+`der_e`'s output in kW and the magnitudes at `buse` in V:
+
+```@example g1_control
+using BMOPFTools, JuMP, Ipopt
+optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "sb" => "yes")
+fixture = joinpath(pkgdir(BMOPFTools), "test", "data", "pmd_bounds", "G1_vpn_max.json")
+
+function solve_g1(edit!)
+    net = parse_bmopf(fixture)
+    edit!(net["bus"]["buse"])
+    res = solve_opf(net; optimizer)
+    @assert res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL") # hide
+    bus = res["bus"]["buse"]
+    v(t) = bus[t]["vr"] + im * bus[t]["vi"]
+    return (der_e = res["generator"]["der_e"]["1"]["pg"] / 1000,
+            v_an = abs(v("1") - v("n")), v_a = abs(v("1")), v_n = abs(v("n")))
+end
+
+g1 = solve_g1(bus -> nothing)
+no_limit = solve_g1(bus -> delete!(bus, "vpn_max"))
+to_earth = solve_g1(bus -> (delete!(bus, "vpn_max"); bus["v_max"] = fill(240.0, 3)))
+@assert isapprox(g1.v_an, 240.0; atol = 0.01) && isapprox(g1.der_e, 3.39; atol = 0.005) # hide
+@assert isapprox(g1.v_a, 229.77; atol = 0.005) && isapprox(g1.v_n, 19.53; atol = 0.005) # hide
+@assert isapprox(5.0 - g1.der_e, 1.6; atol = 0.05) # hide
+@assert isapprox(no_limit.der_e, 15.5; atol = 0.05) && isapprox(no_limit.v_an, 303; atol = 0.5) # hide
+@assert isapprox(no_limit.v_a, 260.0; atol = 0.05) # hide
+@assert isapprox(to_earth.der_e, 6.8; atol = 0.05) && isapprox(to_earth.v_an, 260.7; atol = 0.05) # hide
+@assert isapprox(to_earth.v_a, 240.0; atol = 0.05) # hide
+[name => map(x -> round(x; digits = 2), row) for (name, row) in
+    (("vpn_max = 240 V", g1), ("vpn_max removed", no_limit), ("240 V cap to earth", to_earth))]
+```
+
+## A second example: a comparison too loose to tell
+
+A three-winding transformer with ratings of 20, 20 and 5 MVA gives each
+winding's resistance as a percentage. On which rating? OpenDSS expresses every
+winding's `%R` on winding 1's rating; reading the 5 MVA winding's `%R` on its
+own rating is just as plausible, and gives that winding four times the
+resistance.
+
+The suite compares the imported transformer with OpenDSS in two ways. Its
+primitive admittance matrix agrees with OpenDSS's to 1e-6 relative, and the
+other reading misses it by more than 1e-3. Its node voltages agree within
+0.7 mV. Against the same OpenDSS voltages, the other reading misses by 0.14 V
+on the low-voltage phase nodes, 6.2e-4 relative, which is three times the
+relative tolerance of 2e-4 that every OpenDSS voltage comparison uses. So
+both comparisons reject the other reading.
+
+At a tolerance of 2 V the other reading passes: the voltages differ between
+the readings, but by less than that tolerance allows. A
+tolerance set loose lets a voltage match on a loaded feeder coexist with the
+wrong model of a device; one set from the observed agreement, as the current
+one is ([Tolerances and their
+rationale](verification/circuit_equations.md#Tolerances-and-their-rationale)),
+does not. Even so, a voltage comparison only rejects a wrong model whose
+effect on the voltages exceeds the tolerance, which is why the transformer
+gates also compare the primitive matrices term by term. The record is
+[`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base); which
+reading a nameplate from another source means is listed as an open
+question.
+
+## [Evidence matrix](@id validation-matrix)
+
+The matrix gives one row per model component and one column per kind of
+evidence. A cell names the test files that carry the evidence. It says what
+kind of evidence exists, not how much; the list below the table names the test
+sets, and the section pages give the detail. What each kind can and cannot
+show is set out in [Verification design](verification/design.md#Kinds-of-evidence-and-where-the-expected-value-comes-from).
+
+| Kind | What it is |
+|---|---|
+| Closed form | An expected value derived by hand for a small case. |
+| Equation | An equation of the specification, or a conservation law, recomputed on a solved point by a route independent of the model that produced it. |
+| OpenDSS | Agreement with OpenDSS on the same network. This is comparative evidence between two implementations, not validation against measurements. |
+| Other tool | Agreement with stored results of another tool. |
+| Invariance | A result that must not change under a transformation with a known effect: SI against per unit, a terminal permutation. |
+| Published | Agreement with a value from a paper or a standard. |
+| Empirical | Agreement with field or laboratory measurements. |
+
+A cell that names test files holds evidence. Any other cell is one of three
+things, each with its own mark:
+
+- **gap**: the evidence is missing for a stated reason, given in the list below
+  the table;
+- **n/a**: the kind cannot apply to the component, for a stated reason;
+- **·**: not attempted.
+
+A cited comparison that is run by hand rather than in CI is marked *(manual)*.
+
+The matrix is generated from
+[`knowledge/validation_matrix.toml`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/knowledge/validation_matrix.toml).
+`test/validation_matrix_tests.jl` is a reference-integrity check on that file.
+It verifies that every cited test file contains a test set of the cited name,
+that every cited fixture exists and is named in the code of a cited test set,
+that a test set cited as an OpenDSS comparison refers to OpenDSS, and, for the
+entries marked *checked* below, that the stated absolute and relative
+tolerances equal the loosest ones the cited test sets pass to the
+voltage-comparison helpers. It also checks that each kind is classified once,
+that the evidence records below name test sets that exist, and that no cited
+test set is a skipped scaffold. It does not verify the scientific claim:
+whether an assertion is the right one, and whether its expected value is
+independent of the code under test, is established by review.
+
+```@eval
+import TOML, Markdown
 using BMOPFTools
-root = pkgdir(BMOPFTools)
-test_source = read(joinpath(root, "test", "powerflow_comparison_tests.jl"), String)
-n_testsets = length(collect(eachmatch(r"@testset\b", test_source)))
-case_dir = joinpath(root, "test", "data", "pf_comparison")
-n_dss_cases = count(f -> endswith(lowercase(f), ".dss"), readdir(case_dir))
-(testsets_in_file = n_testsets, dss_fixtures = n_dss_cases)
+matrix = TOML.parsefile(joinpath(pkgdir(BMOPFTools), "knowledge", "validation_matrix.toml"))
+labels = Dict("closed_form" => "Closed form", "equation" => "Equation",
+    "opendss" => "OpenDSS", "cross_tool" => "Other tool",
+    "invariance" => "Invariance", "published" => "Published", "empirical" => "Empirical")
+kinds = matrix["kinds"]
+short(path) = "`" * replace(basename(path), "_tests.jl" => "", ".jl" => "") * "`"
+source(check) = haskey(check, "script") ? short(check["script"]) * " *(manual)*" : short(check["test"])
+# A dollar sign would open math, and an underscore outside a code span would
+# open emphasis (`vpos_min ... s_max` swallows the text between them).
+function plain(text)
+    parts = String.(split(replace(text, "\$" => "\\\$"), '`'))
+    parts[1:2:end] .= replace.(parts[1:2:end], "_" => "\\_")
+    return join(parts, '`')
+end
+# Generated Markdown is not cross-referenced, so links are written as URLs
+# relative to this page, for the layout docs/make.jl builds (pretty URLs on CI).
+pretty = get(ENV, "CI", nothing) == "true"
+page(path, anchor) = (pretty ? "../" * path * "/" : path * ".html") * "#" * anchor
+io = IOBuffer()
+println(io, "| Component | ", join((labels[k] for k in kinds), " | "), " |")
+println(io, "|---|", repeat("---|", length(kinds)))
+for row in matrix["row"]
+    cells = String[]
+    for kind in kinds
+        found = filter(cell -> cell["kind"] == kind, get(row, "evidence", []))
+        if !isempty(found)
+            push!(cells, join(unique(source(check) for check in only(found)["check"]), ", "))
+        elseif haskey(get(row, "gaps", Dict()), kind)
+            push!(cells, "**gap**")
+        elseif haskey(get(row, "not_applicable", Dict()), kind)
+            push!(cells, "n/a")
+        else
+            push!(cells, "·")
+        end
+    end
+    println(io, "| ", plain(row["component"]), " | ", join(cells, " | "), " |")
+end
+println(io)
+println(io, "*Empirical.* ", plain(matrix["empirical_note"]))
+println(io)
+println(io, "Test sets, observables, and thresholds per component:")
+println(io)
+for row in matrix["row"]
+    println(io, "- **", plain(row["component"]), "**")
+    for cell in get(row, "evidence", [])
+        println(io, "  - *", labels[cell["kind"]], ".* ", plain(get(cell, "note", "")))
+        for check in cell["check"]
+            cited = haskey(check, "script") ? source(check) * "." :
+                short(check["test"]) * ": " * join(("`" * name * "`" for name in check["testsets"]), ", ") * "."
+            parts = [cited,
+                     "Compares " * plain(check["observable"]) * " (" * plain(check["unit"]) * ").",
+                     "Threshold: " * plain(check["threshold"]) * (haskey(check, "atol") ? " (checked)." : ".")]
+            fixtures = get(check, "fixtures", String[])
+            isempty(fixtures) || push!(parts, "Fixtures: " *
+                join(("`" * first(splitext(basename(f))) * "`" for f in fixtures), ", ") * ".")
+            haskey(check, "id") && push!(parts, "Evidence record: [`" * check["id"] * "`](" *
+                page("verification/evidence_records", "record-" * check["id"]) * ").")
+            println(io, "    - ", join(parts, " "))
+        end
+    end
+end
+println(io)
+println(io, "The reasons for each gap and each inapplicable kind are listed on ",
+        "[Coverage, discrepancies and reproduction](",
+        page("verification/coverage", "Gaps,-open-questions-and-manual-comparisons"), ").")
+Markdown.parse(String(take!(io)))
 ```
 
-This is an implementation inventory, not a count of statistically independent
-experiments: nested testsets and multiple operating points can exercise the same
-fixture.
+A threshold is the one in the assertion. Solver settings such as the Ipopt
+tolerance are not thresholds and are not listed here. The named tolerances are
+defined, with what sets each of them, in `test/tolerances.jl`; see
+[Test tolerances](dev/style_guide.md#Test-tolerances).
 
-### The method: a power flow expressed as a feasibility OPF
+### [Evidence records](@id evidence-records)
 
-There is no separate power-flow solver to validate — instead each case is solved
-with [`solve_feasibility_opf`](opf.md#Feasibility-relaxation), which adds an
-**elastic slack current** at every non-source terminal and minimizes its squared
-norm. When a converged solution has slack ≈ 0 and the independently recomputed
-residuals are within tolerance, it is an explicit feasible point of the
-implemented power-flow equations:
+Some checks carry a full record: the question they answer, where the expected
+value comes from, the plausible wrong interpretation the fixture is built
+against, whether the cited assertions reject it, and the control that runs it.
+The records, each with its own anchor and with its test sets and fixtures
+linked at the documented revision, are on the [Evidence records](@ref
+evidence-records-page) page. The three records written first, as pilots of the
+format, are:
 
-```julia
-res     = solve_feasibility_opf(net; optimizer = Ipopt.Optimizer)
-slack_A = res["total_slack_magnitude_A"]
-@test slack_A < 1e-3          # the network balances with no injected slack
-```
+- [`g1-phase-to-neutral-limit`](@ref record-g1-phase-to-neutral-limit): a
+  binding limit on a four-wire feeder, the example above;
+- [`w1-shunted-line-current`](@ref record-w1-shunted-line-current): a line
+  rating with a shunt at the rated end;
+- [`unequal-kva-winding-base`](@ref record-unequal-kva-winding-base): two
+  readings of the same transformer nameplate, the second example above.
 
-The same network is then solved in OpenDSS through OpenDSSDirect.jl, and the
-complex node voltages are compared one-to-one. OpenDSS is solved *live* at test
-time — there are no stored golden voltages; the version-controlled `.dss` files
-define the baseline for a given repository revision (see [Voltage source as current slack](opf.md#source-slack)
-for how the source/slack convention is matched).
+## [Checking one solved case: projecting the OPF onto a power flow](@id opf-projection)
 
-On the BMOPF side the optimizer is **Ipopt at its defaults** — `tol = 1e-8`,
-`max_iter = 3000`, the MUMPS linear solver — with output silenced. The only
-deliberate change is in the feasibility variant, which sets
-`acceptable_tol = 1e-8` to disable Ipopt's "acceptable level" early stop, so the
-bilinear constant-power and thermal constraints converge to the full tolerance
-rather than to an acceptable-but-loose point. Both sides use tight stopping
-tolerances (`1e-8`). A tolerance setting is not by itself proof of
-machine-precision solution accuracy; the voltage, KCL-slack, and loss assertions
-below are the observed checks. A residual difference can reflect an
-implementation/model mismatch or incomplete convergence; the comparison helper
-therefore refuses any OpenDSS solve that did not converge.
-
-The node-name mapping bridges the two conventions:
-
-| OpenDSS node | BMOPF terminal |
-|---|---|
-| `bus.1` / `bus.2` / `bus.3` | `1` / `2` / `3` (phases) |
-| `bus.4` | `n` (neutral) |
-| `bus.0` | earth reference — skipped |
-
-### Aligning the OpenDSS reference with the BMOPF model
-
-The `.dss` cases deliberately depart from a default OpenDSS run. The point of
-every deviation is the same: make OpenDSS evaluate the *same intended
-mathematical model* that BMOPF solves. This removes known defaults and fallbacks
-as confounds; a remaining mismatch must still be triaged among implementation
-differences, conversion differences, and incomplete convergence.
-
-| Setting (in every case `.dss`) | OpenDSS default | Why we override it |
-|---|---|---|
-| `New Circuit … model=ideal` | source has an internal (Thévenin) impedance from `MVAsc1`/`MVAsc3` | BMOPF fixes the source-bus voltage directly (the [current-slack convention](opf.md)). A non-ideal source would sag under load, so the source bus itself would disagree on every case. `model=ideal` collapses the internal impedance to zero — a true fixed-voltage slack. |
-| `Load`/`PVSystem … Vminpu=0 Vmaxpu=2` (and `Vcutoff=0` for ZIP/exponential) | ≈ `Vminpu=0.95`, `Vmaxpu=1.05` | Outside that band OpenDSS silently switches a constant-power load to constant-impedance — a convergence aid BMOPF has no equivalent for. Widening the band keeps `model=1` strictly constant-P/Q (and the ZIP/exponential models on their true curve) across the whole voltage sweep. |
-| `Set Tolerance=1e-8` | `1e-4` (per-unit voltage-change convergence) | At the default, OpenDSS permits a voltage-change stopping threshold of ≈ `1e-4` pu — about `1.1 V` on an 11 kV base and comparable to the voltage-comparison `atol`. Tightening to `1e-8` reduces this convergence confound; the resulting voltage/residual assertions, not the setting alone, measure agreement. |
-| `Set MaxIterations=100` | `15` | Headroom so the tighter tolerance is actually reached rather than silently capping out. |
-| `Set DefaultBaseFreq=50` | `60` (or whatever a Windows GUI session persisted to the registry/environment) | Line and transformer reactances are interpreted *at the base frequency*, so an ambient default silently rescales every `X`. BMOPF impedances are given in ohms, not at a frequency; the decks pin 50 Hz explicitly (also the default frequency of [`to_pmd`](@ref)) so OpenDSS interprets the reactances the same way. The absolute value matters less than locking it unambiguously: with the solve frequency tracking the base frequency, the ohmic reactances are used as written either way — but the lock removes the dependency on the host's configuration so the cases are portable and reproducible. |
-
-Two further points on what we deliberately do **not** touch, so the "match the
-math, don't tune the answer" claim stays honest:
-
-- **Regulators are fixed-tap transformers**, not `RegControl` objects: the tap
-  (`tap=1.05`, …) is baked into the winding, so there is no automatic tap-changing
-  control loop to disable and the comparison is at a known, deterministic tap.
-  `VoltageBases`/`CalcVoltageBases` (reporting only) and the solution `Algorithm`
-  (left at the default `Normal`) are likewise untouched — neither changes the
-  physics.
-- **The open-delta regulator fixture (`pf_open_delta_reg`) does not produce a
-  converged OpenDSS reference** (it stops at the iteration limit), so it is not
-  compared with OpenDSS: its test checks the regulated line-to-line voltages
-  against the taps only. The comparison helper refuses any non-converged OpenDSS
-  solve. The converged open-delta decks in `test/data/opf_review_oracles/` carry
-  the cross-engine check for this subtype.
-
-### Tolerances and their rationale
-
-The voltage comparison (`_cmp_volts`) uses:
-
-| Case class | `atol` | `rtol` | Rationale |
-|---|---:|---:|---|
-| Lines, loads, single-phase & autotransformer | 0.3 V | 1e-3 | the worst phase-node error is ≈ 0.088 V (in the 4-wire cases), so 0.3 V keeps ~3.4× margin; on a ~240 V base `atol` is the binding tolerance |
-| 3-phase Yd / Dy transformers, ≥ 70 % loading | 0.1 V | 1e-3 | at 75 % on a 500 kVA / 0.415 kV unit the LV-side series drop is ≈ 10 V, so 0.1 V demands < 1 % model agreement — any wrong sign, missing factor, or wrong impedance side shows up as > 1 V |
-| n-winding transformers (all-wye and delta `Dyn`/`Dyyn`) | 0.3 V | 1e-3 | the HV/MV nodes are tens of kV, so `rtol` binds: the delta cases agree to ≈ 5e-5 relative (≈ 0.7 V on a 14 kV node), well inside 1e-3 — a wrong `delta_roll`/30° rotation or a missing coil-base factor shows up as a ~30 % or 3× error |
-
-`isapprox` passes a node when `|ΔV| ≤ max(atol, rtol·|V|)`, so `rtol` binds the
-high-voltage nodes and `atol` the low-voltage ones.
-
-**Why these are not tighter.** The agreement is already close to the achievable
-floor, and that floor is the *network model*, not solver precision — two
-measurements pin this down:
-
-- **Per-unit and SI solves give identical voltages** (to ~1e-8 V on the same
-  case), so variable scaling is not the limiter.
-- **In the 4-wire cases the error concentrates on the neutral terminal.** The
-  phase voltages agree to ≈ 0.003–0.01 V, while the neutral sits **7–15× higher**
-  (≈ 0.03–0.09 V) — the neutral voltage is a small residual set by load unbalance,
-  so modeling differences in the grounding / earth-return path show up there
-  rather than on the stiff, near-nominal phases.
-
-Two further checks back up the voltage match: the feasibility slack
-(`< 1e-3 A`), and total transformer losses against OpenDSS (`rtol = 0.05`). The
-tolerances are deliberately tight enough to catch a single modeling error, not
-merely "close".
-
-### What the cases isolate
-
-Each `.dss` file is a minimal 2-bus-style fixture that isolates one modeling
-concern, so a failure points straight at the responsible component:
-
-| Case file | Isolates |
-|---|---|
-| `pf_1ph_line`, `pf_3ph_line` | single- and three-phase line series impedance, unbalanced 4-wire loads |
-| `pf_1ph_freeneutral`, `pf_1ph_impedanceneutral`, `pf_1ph_perfectneutral` | neutral grounding: floating, grounding-reactor (Z = 0.2 Ω), and perfectly grounded |
-| `pf_zip_1ph`, `pf_zip_3ph`, `pf_zip_delta`, `pf_exp_1ph`, `pf_delta_load` | voltage-dependent load models — ZIP (distinct P/Q fractions), exponential (γ), and delta (line-to-line) connection |
-| `pf_1ph_xfmr`, `pf_yd_xfmr`, `pf_dy_xfmr` | transformer windings/vector groups: YY, Yd, Dy (the split-phase decks are listed below; `pf_center_tap_xfmr` is used by the round-trip harness only) |
-| `pf_dy_xfmr_rneut`, `pf_dy_xfmr_tap` | a Dy unit whose **only earth path is its internal neutral impedance** (`rneut`/`xneut` → `r_neutral_to`/`x_neutral_to`, 2 + j1 Ω, with no external grounding reactor), and a Dy unit at a **fixed off-nominal tap** (`taps=` → `tap`). The first is also the oracle for the profiler: OpenDSS solves it, so `analyze` must not report its low-voltage island as unreferenced |
-| `pf_3wdg_unequal_kva` | a three-winding unit with **unequal winding ratings**, which separates two readings of the per-winding `%R` base (winding 1's rating in OpenDSS, each winding's own in the importer). It records an open disagreement at primitive-admittance level and is used by the importer regression tests, not as a voltage oracle |
-| `pf_combined_3ph_split` | **source-bus angle offset**: one MV source feeding a 3-phase Dy *and* a split-phase center-tap transformer, solved both at the baseline angle and at a non-zero (+17°) source angle (see [Source-angle convention](#Source-angle-convention) below) |
-| `pf_3wdg_nwinding`, `pf_3wdg_nwinding_unbalanced`, `pf_4wdg_nwinding` | **general n-winding** transformer (all-wye), 3- and 4-winding, against OpenDSS's own multi-winding solve — exact ZB leakage (all pairwise reactances, no star approximation), balanced and unbalanced loading, SI and per-unit |
-| `pf_3wdg_dyn`, `pf_3wdg_dyn_unbalanced`, `pf_4wdg_dyyn`, `pf_3wdg_dyn_zgnd` | **n-winding with a DELTA winding** (`Dyn`/`Dyyn`, delta primary): winding count (3/4), neutral grounding (solid vs 0.5 Ω-shunt MV neutral), unbalanced loading, the `solve_pf`/feasibility-OPF paths, and per-unit. The delta coil is line-to-line (`delta_roll = -1` matches OpenDSS's 30° rotation; `r_winding`/`x_sc` on the delta coil base `n_ph·V_LL²/S`) |
-| `pf_center_tap_loaded`, `pf_center_tap_balanced_heavy`, `pf_center_tap_240`, `pf_center_tap_singleleg_pn`, `pf_center_tap_oneleg_extreme` | split-phase **coupled-coil** model under load — leg symmetry on a balanced heavy load, a 240 V phase-to-phase load, a single leg-to-neutral load, and an extreme one-leg load (see [Split-phase transformer depth](#Split-phase-transformer-depth)) |
-| `pf_autotransformer`, `pf_open_delta_reg` | step-voltage regulators / autotransformers and open-delta (ABBC) regulation |
-| `pf_mesh_unequal_ratio` † | a low-voltage **mesh closed across two transformers of unequal ratio**: the circulating current driven by the ratio mismatch, in SI and per-unit — the oracle for one voltage base per galvanic zone. `pf_autotransformer` is re-used the same way with a regulator nameplate voltage pair, which must not rescale the per-unit model |
-| `pf_4w_two_section` † | **neutral phasors along a two-section four-wire feeder** with single-phase loads on different phases: the neutral voltage rotates by tens of degrees between the two ends of a section while the phases barely move, so a line angle window must leave the solution unchanged |
-| `pf_delta_gen_1ph` † | a **two-terminal line-to-line generator** (`DELTA`, one coil), against OpenDSS's single-phase `Generator` across two phases; also the reference coil current for the test that its two per-conductor ratings act as one limit, whichever terminal the tighter one is listed against |
-| `pf_open_delta_neutral`, `pf_open_delta_neutral_jumper` † | an **open-delta regulator bank on a four-wire feeder whose downstream neutral is not earthed**. The bank does not connect its neutral terminals; the neutral is carried past it by an explicit jumper, ideal in the first deck and 0.5 Ω in the second. The second is the oracle against an implicit neutral bond, which would short the jumper and report no neutral rise |
-| `pf_cap_wye`, `pf_cap_delta` | fixed shunt **capacitor banks** (wye / delta) as a constant susceptance `B = q_rated/v_nom²`, validated against OpenDSS's own `Capacitor` solve in both SI and per-unit, and cross-checked against the equivalent `shunt` object |
-| `pf_pv_1ph`, `pf_pv_4leg` | IBR current injection at a pinned dispatch — single-phase and FOUR_LEG |
-
-† These decks live in
-[`test/data/opf_review_oracles/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/opf_review_oracles)
-and are exercised by `test/opf_review_opendss_tests.jl`. They are kept apart from
-`pf_comparison/` because that folder is also swept by the `from_dss` round-trip
-harness, and so they are not counted in the generated inventory above.
-
-!!! note "Why these cases use an external oracle"
-    The engine has two cheap internal checks: solve in per-unit and in SI and
-    compare, or close a power balance. Both are blind to an error the two unit
-    systems *share* — a wrong coil count, a missing conductor, a constraint
-    applied to the wrong terminal. Each daggered case was written for a defect
-    of that kind, found in a review of the engine, and is therefore held
-    against OpenDSS instead. The design rule for new tests follows: prefer an
-    independent solver where the case can be expressed in one; fall back to a
-    closed-form answer; use per-unit-against-SI agreement only as a supplement.
-    Fixes with no OpenDSS counterpart at snapshot level (the DC network,
-    inverter control laws, the feasibility-slack metric) rest on closed-form
-    and power-balance oracles in `test/opf_review_regression_tests.jl`.
-
-The same decks hold the **profiler** to account. Every deck in
-`pf_comparison/` (and the SWER feeder) is a case OpenDSS accepts, so `analyze` must
-report no error on them and a bounded number of warnings: the noise-budget test
-in `test/profiler_consolidation_tests.jl`. One exception is recorded there by
-name (`pf_pv_1ph`, `E.INT.UNKNOWN_TERMINAL`, an import artifact), so a new error
-on any other deck fails the test. The profiler's
-own system-type verdicts (voltage levels, high-leg banks, which island is
-referenced) are checked against `solve_pf` on the JSON fixtures in
-[`test/data/profiler_systems/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/data/profiler_systems),
-and its reading of inverter constraints against an independent linear program
-(`test/ibr_rules_tests.jl`), because a single solve that returns zero current
-shows zero is feasible, not that it is forced.
-
-Single-phase, FOUR_LEG per-phase, and FOUR_LEG AVERAGE-reference **smart-IBR
-droop** are additionally validated against OpenDSS `InvControl` (deadband, slope,
-and saturation regimes) in `test/powerflow_comparison_tests.jl`.
-
-**Each case must produce a meaningful voltage difference between its buses.** If
-every terminal sat at ≈ 1 pu there would be nothing for a model error to
-perturb and agreement would be trivial, so each fixture is loaded to create a
-real drop: the line and load cases sag 5–11 % under load, and the transformers
-add 2–3.5 % of series drop on top of the turns ratio (the autotransformer is
-loaded to ≈ 82 % of rating for exactly this reason — at light load it would only
-exercise the fixed tap, not the series impedance). A dedicated **load-scaling
-sweep** solves `pf_3ph_line` at ×0.5 / ×1.0 / ×1.5 and asserts both that
-agreement holds as the operating point moves and that the voltage sags
-*monotonically* with load, so each step is a strictly stronger test than the
-last. The sweep stops at ×1.5 because this stiff feeder reaches its power-flow
-nose near ×2, beyond which the solution is no longer unique (the flat start and
-OpenDSS can land on different branches) — a property of the network, not a model
-disagreement.
-
-### Source-angle convention
-
-Every other fixture pins the slack reference at `New Circuit … angle=0`, so a
-mistake in the **source-angle convention** — BMOPF's `voltage_source.v_angle` is
-in **radians**, OpenDSS's `angle` in **degrees** — would never surface. The
-`pf_combined_3ph_split` case closes that gap. It is one MV source feeding two
-branches at once: a three-phase `delta_wye` (the 30° vector-group shift) and a
-split-phase `center_tap` (the leg-polarity model). It is solved twice:
-
-- **baseline** (`angle=0`) confirms the *combined* model is correct, isolating any
-  model error from a convention error;
-- **offset** rotates the slack reference by **+17°** — a non-30°-multiple, so a
-  wrong unit or a flipped sign would show as a tens-of-percent mismatch, not a
-  small one. The OpenDSS reference is re-angled in place (`Edit Vsource.source
-  angle=17; Solve`) and BMOPF's `v_angle` is shifted by the same amount in radians.
-
-Because a single-source, generator-free network has the source as its only angle
-anchor, the offset must **rigidly rotate the whole solution** — every transformer
-phase shift is relative and survives the rotation. The feasibility solve
-converging from the offset also exercises the angle-aware voltage initialization.
-A companion analysis test asserts the corollary: **vector-group tagging**
-(terminal-map topology) and **voltage-level tagging** (`v_magnitude` / `v_nom`
-ratios) read no angle, so both are byte-identical with and without the offset.
-
-### Split-phase transformer depth
-
-The split-phase (`center_tap`) transformer gets extra scrutiny because its two
-LV half-windings are tightly coupled on a shared core — a per-leg *decoupled*
-drop omits that coupling and silently spreads the legs apart under load. The OPF
-therefore imposes the OpenDSS-consistent 5×5 primitive admittance (see the
-[OPF reference](opf.md) and [Transformer primitive admittance](spec/transformer-admittance.md)),
-and a family of fixtures pins it down rather than a single light-load case:
-
-- **Leg symmetry under a balanced heavy load** (`pf_center_tap_balanced_heavy`):
-  a perfectly balanced load must keep the two legs equal; the fixture asserts
-  `|V_leg1 − V_ctr| ≈ |V_ctr − V_leg2|` directly, which a decoupled per-leg
-  model fails.
-- **Phase-to-phase, single-leg, and extreme one-leg loads**
-  (`pf_center_tap_240` / `_singleleg_pn` / `_oneleg_extreme`): the 240 V load
-  exercises the series-aiding winding polarity with zero center-tap current;
-  the unbalanced loads drive the legs apart and check the split against OpenDSS.
-  Node voltages are asserted at **atol 0.3 V / rtol 3e-3** (the general default
-  is rtol 1e-3; `pf_center_tap_loaded` uses 0.5 V / 2e-3) and total losses
-  within **3 %**.
-- **OPF ↔ Ybus agreement** (`center_tap OPF and Ybus models agree`): the OPF
-  builder and the Ybus exporter implement the device independently, so a test
-  asserts the center-tap KCL closes on the `_yprim_center_tap` admittance, so
-  the two paths cannot drift apart unnoticed.
-- **Continuous tap optimization under drop + unbalance** (*optimized tap vs
-  OpenDSS (center_tap)*): a free HV tap on `pf_center_tap_loaded` (5 km feeder,
-  heavy unequal legs) is optimized, then OpenDSS is solved with that tap set on
-  winding 1. Node voltages are asserted at **atol 0.5 V** (observed ≈ 0.25 V)
-  and **total losses at rtol 0.08** (observed ≈ 5 %)
-  (the core loss matches OpenDSS exactly on the boosted LV; the residual is a
-  documented center_tap leakage deviation at this extreme
-  boost point, see [transformer models](transformer_models.md)), and a wide-band
-  internal-exactness check confirms the free degree-2 T-model reproduces the
-  fixed-`Yprim` re-solve at ``t^\star`` (asserted at **atol 1e-3 V**) — so
-  promoting the ratio to a variable adds no modeling error.
-- **Exact tap² referral for Yd/Dy** (*optimized tap vs OpenDSS (delta_wye Dy)*,
-  and *Yd/Dy fixed tap across the schema band*): the coupled delta-arm leakage
-  carries the exact ``tap²`` referral (matching OpenDSS's winding-1
-  self-impedance scaling — verified directly against OpenDSS's short-circuit
-  `Yprim`), applied identically in the OPF and the `Yprim` export. Validated at
-  the ±10 % schema band edges at 4 fixed taps for both Yd and Dy against
-  OpenDSS's turns-scaled `Yprim`, plus the Dy optimized free tap — asserted at
-  atol 0.5 V / rtol 3e-3 (observed ≈ 0.3 V) at *every* tap, not just nominal.
-
-### Parse-path and primitive-admittance gates
-
-Two further testsets validate the transformer modeling beyond the hand-built
-fixtures above:
-
-- **`from_dss` transformer fidelity** (`single_phase`/`wye_delta`/`delta_wye`):
-  the vector-group cases above are built as hand-authored BMOPF nets; this set
-  runs the *parse* path (`from_dss` of the same `.dss`) through `solve_pf` and
-  compares to OpenDSS, matching voltages and total losses. It guards the
-  no-load shunt normalization — placed on **winding 2** (the OpenDSS
-  convention), including the magnetizing susceptance (`%imag` → negative
-  `b_no_load`) — and the `delta_wye` leakage carried by PowerIO's BMOPF
-  export, plus the `phases=1` requirement on grounding reactors without which
-  the Dy neutral floats and the solve diverges.
-- **Transformer `Yprim` matches OpenDSS** (`single_phase`, `center_tap`,
-  `wye_delta`, `delta_wye`): the correctness gate from
-  [Transformer primitive admittance](spec/transformer-admittance.md#7.-Validation-and-implementation) — the per-element primitive
-  admittance is compared term-by-term against OpenDSS's own
-  `CktElement.YPrim()`. This is the check that catches turns-ratio direction, √3
-  scaling, shunt placement, and winding-polarity sign errors directly: it would
-  have caught the original `center_tap` leg-split bug, and extending it to the
-  delta subtypes exposed (and now guards) an inverted Yd/Dy export primitive
-  that every symmetry/passivity oracle had passed. The Yd/Dy fixtures carry the
-  wye neutral as an explicit bus terminal with external grounding, so the
-  OpenDSS node set aligns directly with the BMOPF one.
-- **OPF ↔ `Yprim` export at a solved setpoint** (`single_phase`, `wye_delta`,
-  `delta_wye`, incl. off-nominal fixed taps; plus the `center_tap` variant
-  above): the OPF builders and the `Yprim` export implement each subtype
-  independently, so after a `solve_pf` the element current implied by the
-  exported admittance (``I = Y_p V``) is compared node-by-node against the
-  solved winding-current variables. This is the standing drift guard between
-  the OPF engine and the exported primitive matrices.
-- **Internal winding neutral grounding (`rneut`/`xneut`)**: OpenDSS grounds an
-  impedance-grounded wye star point through a transformer-internal branch; the
-  BMOPF `r/x_neutral_from`/`to` fields reproduce it. Validated three ways on an
-  unbalanced Dy fixture whose ONLY LV earth path is that branch: full PF node
-  voltages vs OpenDSS (the branch anchors the galvanically isolated LV island's
-  reference; the grounded-wye star absorbs the zero-sequence load current
-  metallically, so both engines agree at ≈0 V on the neutral), the
-  `Yprim` neutral-node diagonal entry-wise vs `CktElement.YPrim()` (with a
-  counterfactual check that omitting the stamp misses OpenDSS by ≈``|y_n|``),
-  and the OPF↔`Yprim` setpoint gate.
-- **PowerIO import fidelity** (`from_dss`): fixed off-nominal `taps=`, neutral
-  grounding, and validated 3-phase 3-winding transformers arrive through
-  PowerIO's BMOPF export and are checked end to end against OpenDSS.
-  Unsupported winding sets refuse loudly.
-
-### System nodal admittance gates
-
-The gates above validate *per-element* primitives. Two further testsets validate
-the *assembled* [system nodal admittance matrix](spec/nodal-admittance.md) — the
-whole-network ``\mathbf{Y}`` built by [`ybus_passive`](@ref) /
-[`ybus_linearized`](@ref) — against OpenDSS's own system matrix and power flow.
-
-- **Passive `Ybus` matches OpenDSS `getYsparse`** (`test/ybus_tests.jl`): on
-  purpose-built **load-free** decks (`test/data/ybus/`), OpenDSS's system Y is
-  exactly the passive-element `Yprim`s plus the `Vsource` primitive. Compared
-  over the non-source buses, `ybus_passive` reproduces OpenDSS's
-  `YMatrix.getYsparse()` term-by-term — to machine precision for the line-Π and
-  capacitor case, and ``\sim 10^{-6}`` for the imported Yd transformer (the
-  residual is `%r`/`%noloadloss` import rounding, not a model difference).
-  Load-free is deliberate: OpenDSS folds a load's linearized admittance
-  (``\approx \overline{S}/|V|^2``) into its `getYsparse` diagonal, so a case with
-  loads would not isolate the passive network.
-- **Linearized `Ybus` power-flow residual** (`test/ybus_linearized_tests.jl`):
-  at OpenDSS's converged voltage ``\mathbf{v}_0``, the fixed-point relation
-  ``\mathbf{Y}\,\mathbf{v}_0 = \mathbf{i}_{\text{comp}}(\mathbf{v}_0)`` must hold
-  — i.e. the net current is ``\approx 0`` at every non-source node. This is
-  asserted for **both** fold modes (`:constant_z` and `:all`) across the
-  `pf_comparison` ZIP (single-phase and delta), exponential, and constant-power
-  decks, and
-  is the strongest single check: it exercises the passive assembly *and* the
-  load folding together against an independent OpenDSS power flow, with the load
-  model's constant-Z / constant-I / constant-P split reconstructed exactly. One
-  deck, `pf_zip_3ph`, is excluded because of a line-import quirk, not for any
-  Ybus reason.
-
-The `Ybus` gates run without JuMP — they need only OpenDSSDirect.jl — so they
-execute on any CI job that has the OpenDSS reference available, independently of
-the solver stack.
-
-### Reusing the feasibility setup
-
-The `.dss` files are portable and engine-agnostic: point your own solver at a
-case, solve the same `.dss` in OpenDSS for the reference voltages, and compare
-node-by-node with the mapping and tolerances above. No BMOPFTools dependency is
-needed to reuse the baseline.
-
-## [Validating a solution end-to-end — projecting the OPF onto a power flow](@id opf-projection)
-
-The practical workflow now lives in
+The practical workflow lives in
 [Solution projection and power-flow comparison](solution_projection.md), under
 **Verify & diagnose results**. It covers pinning a dispatch, BMOPF
 self-consistency checks, external-engine comparisons and export qualifications.
-The sections here describe the engine's fixtures and validation evidence.
-
-## Dispatch evidence — analytic targets and cross-tool regressions
-
-Feasibility checks agreement with the implemented physics; the tests below add
-dispatch evidence. Three complementary tiers use different reference targets,
-with different evidential strength.
-
-### Tier 1 — closed-form analytic targets
-
-Source: [`test/opf_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/opf_tests.jl).
-Tiny networks whose optimum is solvable by hand, so the target is exact rather
-than borrowed. For a single-phase resistive feeder the load-bus voltage is the
-root of the power-flow quadratic
-
-```math
-V = \frac{V_s + \sqrt{V_s^2 - 4RP}}{2},
-```
-
-and dispatch/cost tests pin the objective directly:
-
-| Test | Analytic target | Tolerance |
-|---|---|---|
-| T1 — single-phase resistive | `V = (V_s + √(V_s² − 4RP))/2 ≈ 947.214 V` | 0.01 V |
-| T3 — forced generator dispatch | `V ≈ 974.342 V`, `objective = cost·P_gen/1000` (\$/h) | 0.01 V / 1e-4 \$/h |
-| T4 — negative cost ⇒ `p_max` binding | each phase at `p_max = 50 kW`, `objective = −3·P_max/1000` (\$/h) | 1.0 W / 0.01 \$/h |
-| T5 — power-balance identity | `P_source = P_load + P_line_loss` | 0.1 W |
-| T10 — sequence voltage bounds | tight `vneg_max`/`vzero_max` ⇒ balanced `V_phase = vpos_max` | 5.0 V |
-
-The suite also pins per-unit ⇄ SI agreement, immutability of the input network,
-and the result-dictionary contract (see [the result schema](results.md)).
-
-### Tier 2 — regression targets ported from PowerModelsDistribution
-
-Source: [`test/pmd_opf_port_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/pmd_opf_port_tests.jl).
-These fixtures rebuild PMD's small OPF test networks directly in BMOPF's native
-schema (no PMD dependency) and assert the **published PMD dispatch totals** — the slack
-injection summed over phases, reported as `voltage_source[...]["ps"|"qs"]`. The
-2/3-bus cases target PMD's `IVRUPowerModel` (the formulation closest to BMOPF's
-current-voltage engine); the 4/5-bus cases target PMD's AC formulations, and the
-delta + ZIP case targets PMD's linearized formulations (FOTP/FOTR/FBS), the only
-references PMD gives for that voltage-dependent case.
-Because the values are ported rather than recomputed live by an independent
-global method, they are regression targets rather than proofs of the true/global
-optimum.
-
-**Locked-in baseline** (reuse these as regression targets; `atol = 1e-2 kW/kvar`
-unless noted):
-
-| Case | Σ pg (kW) | Σ qg (kvar) | PMD reference |
-|---|---:|---:|---|
-| 2-bus diagonal | 18.209 | 0.208 | `opf_iv.jl` (IVR) |
-| 3-bus balanced | 18.345 | 9.194 | `opf_iv.jl` (IVR) |
-| 3-bus unbalanced | 21.4812 | 9.27263 | `opf_iv.jl` (IVR) |
-| 4-bus phase drop | 18.2632 | 9.02334 | `opf.jl` (AC) — also pins load-bus voltages |
-| 5-bus phase drop | 59.9363 | −33.5395 | `opf.jl` (AC) — also pins mid-bus voltages |
-| 3-bus delta + ZIP | 42.0464 | 18.1928 | PMD linearized (FOTP/FOTR/FBS) — `atol = 1.0 kW/kvar`, voltage-dependent |
-
-Each fixture rebuilds the network from the underlying OpenDSS source that PMD
-ships (`case{2_diag,3_balanced,3_unbalanced,4_phase_drop,5_phase_drop,3_unbalanced_delta_loads}.dss`),
-so the chain is OpenDSS case → BMOPF schema → BMOPF OPF → PMD objective.
-
-### Tier 3 — droop optimization correctness
-
-Source: [`test/volt_var_watt_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/volt_var_watt_tests.jl).
-The smart-IBR Volt-var / Volt-watt droop is encoded as constraints *inside*
-the OPF (see [Smooth droop encoding](relu_softplus_encoding.md) and the
-[VVWO tutorial](tutorial_vvwo.md)). These tests check the optimizer lands on the
-droop curve in every regime:
-
-- **Volt-watt** — active power binds to the curtailment cap at the solved voltage
-  (`atol = 5 W`) once the droop region is active (`V > 253 V`);
-- **Volt-var** — reactive power follows the four-point characteristic, absorbing
-  near `V4` (`atol = 5 var`) and ≈ 0 in the deadband (`|Q| < 30 var`);
-- **voltage reference — aggregation** — `PER_PHASE` gives three distinct per-phase
-  `Q`'s on an unbalanced bus while `AVERAGE` gives one common `Q` (the contrast the
-  VVWO tutorial's appendix shows), plus the exact-vs-smooth encoding agreement as
-  the corner-smoothing `ε → 0` (`atol = 2e-3`);
-- **voltage reference — quantity** — the six `voltage_reference_type` values split
-  correctly into quantity × aggregation, the `_AVERAGED` suffix drives aggregation
-  on its own (without the legacy `voltage_aggregation` field), and phase-to-ground
-  (`PG_PER_PHASE`) and phase-to-neutral (`PN_PER_PHASE`) dispatch differently once
-  the neutral is displaced from ground.
-
-### Tier 4 — bound-constrained optima
-Source: [`test/pmd_opf_bounds_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/pmd_opf_bounds_tests.jl).
-Where Tier 2 leaves the operating bounds slack, these fixtures make the target
-bound the binding (active) constraint at the optimum — a stable, non-degenerate
-boundary solution. DER generators driven by per-phase linear `cost` push the
-network onto the limit, and the dispatch and binding value are pinned. Each
-target is reproduced in a matching PMD formulation and hardcoded, so no PMD
-dependency is needed at test time. The committed scripts in
-[`test/scripts/pmd_reproduction/`](https://github.com/frederikgeth/BMOPFTools.jl/tree/main/test/scripts/pmd_reproduction)
-regenerate the numbers of every two-generator case (F onward) plus the Case-A
-pipeline gate; the remaining single-DER targets (B–E) were locked from the
-original IVREN reproduction and predate the scripts. Cases A–E use a single
-DER; the later cases carry
-**two generators** whose split the binding bound arbitrates, gated by a
-cost-ratio perturbation check (scaling one unit's cost must move the split).
-
-The default reference is PMD's explicit-neutral `IVRENPowerModel`, whose wye
-power equations are identical to BMOPF's IVR-EN engine. Two limits need other
-references: the angle-difference bound (D1) is compared against the three-wire
-`IVRUPowerModel` (PMD's EN models implement no angle constraint), and the
-sequence bounds (S1–S3) against `ACPUPowerModel` with a custom builder (PMD
-implements the sequence constraints only for ACP and wires them into no
-shipped problem).
-
-**Locked-in baseline** (dispatch `atol = 1e-2 kW`, binding bound `atol = 1e-2 V/A`;
-two-generator rows list Σ pg per unit):
-
-| Case | Binding bound | Bound value | Σ pg (kW) |
-|---|---|---:|---:|
-| A | bus voltage upper to ground `v_max` | 235 V | 11.7642 |
-| B | line current `i_max` (no shunt) | 25 A | 17.6243 |
-| C | bus voltage lower to ground `v_min` | 218 V | 106.958 |
-| D | switch current `i_max` | 18 A | 12.6142 |
-| E | generator reactive `q_max` | 8 kvar/phase | — (pg ≈ 0) |
-| F | neutral voltage `vn_max` (2-D disc budget) | 6 V | 0.5809 + 0.4008 |
-| G1 | phase-to-neutral upper `vpn_max` | 240 V | 27.0 + 3.3943 |
-| G2 | phase-to-neutral lower `vpn_min` | 218 V | 23.7793 + 4.0 |
-| H1 | phase-to-phase upper `vpp_max` (pair 1–2) | 405 V | 27.0 + 9.2675 |
-| H2 | phase-to-phase lower `vpp_min` (per-pair floors) | 395 / 375 V | 11.0412 + 12.4209 |
-| W1 | line `i_max` **with** from-side shunt | 25 A | 24.0 + 8.5463 |
-| X1 | transformer nameplate `s_rating` | 10 kVA/phase | 24.0095 + 12.0048 |
-| D1 | branch angle difference `va_diff_min` | −0.03 rad | 18.0 + 7.6528 |
-| S1 | positive-sequence `vpos_max` | 236 V | 18.0 + 13.2433 |
-| S2 | negative-sequence `vneg_max` | 3 V | 3.4101 + 2.4158 |
-| S3 | zero-sequence `vzero_max` | 3 V | 3.4467 + 2.3883 |
-
-The four-wire cases (F, G1, G2) run an explicit neutral conductor grounded
-only at the source, so the pn/neutral quantities genuinely differ from
-phase-to-ground at the constrained bus, and each fixture carries a
-discrimination assertion (e.g. `|V_pg|` off the cap by far more than the
-tolerance, or an unbounded bus/pair/line exceeding the capped one's limit) so
-a mis-encoded bound cannot pass. Fixture data lives in
-`test/data/pmd_bounds/`, shared verbatim between the testsets and the
-reproduction scripts.
-
-## Limit-encoding evidence and coverage
-
-Feasibility checks the physics and optimality checks the dispatch — but both take
-the **constraint set as given**. Neither asks the prior question: does each
-inequality *limit* actually encode the engineering limit it is named for? A limit
-can be wrong in a way that passes every test above — a sign error in an angle
-constraint still yields "an optimum", just the optimum of the wrong feasible set.
-
-This needs its own axis for two reasons:
-
-- **OpenDSS cannot be the oracle.** OpenDSS is a power-flow engine with no OPF
-  inequality limits, so the feasibility harness structurally cannot exercise a
-  single limit constraint — they are *invisible* to it.
-- **The limits are not box bounds.** The engine's variables are rectangular
-  (`vr`, `vi`, `cr`, `ci`), so almost no network limit is a simple bound on a
-  variable. They take four mathematically distinct shapes, and each shape hides a
-  characteristic error mode:
-
-  | Class | Shape | Encoding (rectangular) | The trap |
-  |---|---|---|---|
-  | **A — magnitude** | quadratic ball / annulus | `vr²+vi² ∈ [lb², ub²]`; `cr²+ci² ≤ ilim²`; `pg²+qg² ≤ s_max²` | the *lower* bound makes a magnitude limit a **nonconvex annulus** |
-  | **B — angle** | bilinear cross/dot | `s = vr_k·vi_j − vi_k·vr_j`, `c = vr_k·vr_j + vi_k·vi_j`, then `tan_min·c ≤ s ≤ tan_max·c` | no angle variable exists; a **flipped cross-product sign or wrong pair ordering** is silent |
-  | **C — sequence** | Fortescue then magnitude | `|V₁|², |V₂|², |V₀|²` from the `a`-operator combination of the three phase phasors | a **wrong rotation constant or `1/3` factor** passes feasibility unnoticed |
-  | **D — power** | bound on a bilinear expression | `p = vr·ir + vi·ii`; `p_min ≤ p ≤ p_max`; `pf·q + tan_φ·p = 0` | even a "simple" P/Q bound is a **nonconvex constraint**, not a variable bound |
-
-### The method: bind, then recompute from the primal
-
-Source: [`test/network_limit_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/network_limit_tests.jl).
-Each test (1) builds a minimal case where the target limit is the **single active
-constraint** and drives the network onto it; (2) solves; (3) **recomputes the
-limited quantity from the primal solution by an independent route** — `sqrt(vr²+vi²)`,
-`atan2(vi, vr)` differences, an explicit Fortescue matrix, `sqrt(pg²+qg²)` — *never*
-by reading back the constraint's own expression — and asserts it equals the named
-threshold. Recomputing by a different route is what catches a factor-of, a flipped
-sign, or a wrong constant; a test that echoed the constraint expression would not.
-This mirrors the **Tier-3 droop tests** above, which already "land on the curve"
-by the same logic.
-
-The sequence-bound test (T10 in [`opf_tests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/opf_tests.jl))
-is the worked example: it solves a balanced case against tight `vneg_max`/`vzero_max`,
-then rebuilds `V₁`, `V₂`, `V₀` from the solved rectangular phase voltages with an
-independent Fortescue expansion and asserts each component sits at its bound.
-
-### The limit inventory — test backlog and discussion
-
-The table below enumerates the engine's nontrivial limits (from `ext/BMOPFOpfExt/`).
-It is the **single source of truth shared by this page and the test file**: each
-row is one unit test to develop, and the *status* column tracks coverage.
-
-| Limit | Class | Encoding | Source | Status |
-|---|---|---|---|---|
-| Terminal voltage magnitude (`v_min`/`v_max`) | A | `vr²+vi² ∈ [lb²,ub²]` | `bus.jl` | covered (T1, T10) |
-| Neutral voltage magnitude (`vn_max`) | A | `vr_n²+vi_n² ≤ vn_max²` | `bus.jl` | covered (Tier-4 F) |
-| Phase-to-neutral magnitude (`vpn_min`/`vpn_max`) | A | `Δ(p,n)² ∈ [·²,·²]` | `bus.jl` | covered (Tier-4 G1, G2) |
-| Phase-to-phase magnitude (`vpp_min`/`vpp_max`) | A | `Δ(k,j)² ∈ [·²,·²]` | `bus.jl` | covered (Tier-4 H1, H2) |
-| Bus angle difference (`va_diff_min`/`va_diff_max`, centered on `va_nom`) | B | `tan·c ≤ s ≤ tan·c` on `θ_j−θ_k−Δ`, `Δ=va_nom[j]−va_nom[k]` | `bus.jl` | covered (L-B1, L-B1b) |
-| Positive-sequence voltage (`vpos_min`/`vpos_max`) | C | `|V₁|²` via Fortescue | `bus.jl` | covered (T10, Tier-4 S1) |
-| Negative-sequence voltage (`vneg_max`) | C | `|V₂|² ≤ vneg_max²` | `bus.jl` | covered (L-C2, T10, Tier-4 S2) |
-| Zero-sequence voltage (`vzero_max`) | C | `|V₀|² ≤ vzero_max²` (note `/3`) | `bus.jl` | covered (T10, Tier-4 S3) |
-| Branch total current (`i_max`) | A | `cr²+ci² ≤ i_max²` (total current, both ends) | `branch.jl` | covered (Tier-4 W1 with shunt; scaffold L-A5) |
-| Branch apparent power (`s_max`) | D | `P²+Q² ≤ s_max²`, `S=v∘conj(I_tot)` ground-referenced per conductor (both ends) | `branch.jl` | covered (L-SMAX-LINE) |
-| Branch angle difference (`va_diff_*`) | B | `tan·c ≤ s ≤ tan·c` | `branch.jl` | covered (Tier-4 D1) |
-| Switch current | A | `cr_sw²+ci_sw² ≤ ilim²` | `branch.jl` | covered (Tier-4 D) |
-| Switch apparent power (`s_max`) | D | `P²+Q² ≤ s_max²` ground-referenced per conductor | `branch.jl` | partial (stamping checked by T-SEMANTIC-SWITCH; no binding test) |
-| Transformer winding/terminal currents | A | `Is²,It²,In² ≤ i_max²` (native); post-solve per-winding `cm ≤ i_max_from/to` | `transformer.jl`, `solution.jl` | covered (post-solve) |
-| Transformer nameplate power (`s_rating`, required → always enforced) | D | per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native); post-solve coil `\|S\| ≤ s_max` from result `s`/`s_max` | `transformer.jl`, `solution.jl` | covered (L-SMAX-XFMR, Tier-4 X1) |
-| n-winding per-winding power (`s_max`) | D | per-winding coil `P²+Q² ≤ (s_max/n_ph)²` (native + post-solve) | `nwinding.jl`, `solution.jl` | gap (no dedicated binding test) |
-| Generator / source P,Q limits | D | bounds on `p=vr·ir+vi·ii` | `generator.jl`, `source.jl` | covered (T3, T4) |
-| Generator / IBR apparent power (`s_max`) | A | `pg²+qg² ≤ s_max²` | `generator.jl`, `ibr.jl` | covered (T-INV3); strict recompute scaffold (L-A8) |
-| Generator / IBR current magnitude (`i_max`) | A | `cr²+ci² ≤ i_max²` (optional, opt-in) | `generator.jl`, `ibr.jl` | covered (T-INV5, T-INV6, T-GEN-IMAX, T-GEN-IMAX-PU) |
-| IBR power-factor coupling | D | `pf·q + tan_φ·p = 0` | `ibr.jl` | covered (T-INV2) |
-| Neutral current (`i_max` neutral entry) | A | `\|Σ Iₖ\|² ≤ i_max,n²` | `generator.jl`, `ibr.jl` | covered (L-A9) |
 
 ## [Network reduction evidence — Opti-KRON against the published results](@id opti-kron-validation)
 
-[Error-bounded bus reduction](@ref opti-kron) implements robust Opti-KRON
-(Mokhtari et al., arXiv:2611.21313). This section compares it with the
-paper's results on the IEEE European LV test feeder: 907 nodes, all 1,440
-one-minute load samples as training data, H = 5, ε = 0.01, 95% quantile
-radii, and `K = 3` worst-case loadings added per iteration. The numbers come
-from `scripts/opti_kron_eulv.jl` with Gurobi as the MILP solver and a 1 h time
-limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s); the feeder data come from the IEEE
-European LV test case.
-
-**Structure.** The candidate set has 11,227 pairs and the structural maximum
-(no error bound) is 88.6% of buses removed (103 super-nodes), both as in the
-paper. The maximum is reproduced only when the reduced network must stay
-radial (`preserve_radial=true`, the default); the paper does not state this
-constraint, and without it the maximum is 91.1%.
-
-**Reduction (% of buses removed) by set and threshold.** Unmarked cells are
-certified for their set and minimal. Cells marked † hit the time limit before
-the adversary certified an assignment; the value shown is a proven upper bound
-on the reduction, the tighter of the master's lower bound and the certified
-result at the next threshold (a larger Ē never needs more super-nodes).
-
-| Set | Ē = 0.001 | 0.002 | 0.003 | 0.004 | 0.005 | Paper, Ē = 0.001 |
-|---|---|---|---|---|---|---|
-| scenario baseline | 86.7 | 88.2 | 88.3 | 88.5 | 88.6 | 86.7 |
-| convex hull | 83.7 | 87.4 | 87.9 | 88.2 | 88.5 | 83.0 |
-| box | 79.4 | 85.2 | 86.7 | 87.5 | 88.0 | ≈ 79.5 |
-| ellipsoid | ≤ 68.8 † | 68.8 | 76.2 | 79.3 | 81.6 | ≈ 76 |
-| Wasserstein ℓ1 | ≤ 83.1 † | 87.1 | 87.7 | 88.4 | 88.6 | 75.0 |
-| Wasserstein ℓ2 | ≤ 84.9 † | 87.4 | 88.2 | 88.3 | 88.5 | ≈ 81 |
-| Wasserstein ℓ∞ | 69.1 | 78.1 | 84.6 | 86.4 | 87.4 | ≈ 80 |
-
-Paper values marked ≈ are read from its Fig. 2(a); the others are stated in
-its text. Screening keeps 64–89% of the candidate pairs at Ē = 0.001 and
-90–100% at Ē = 0.005 (paper: 54–70% and 89–98%).
-
-- **The scenario baseline, convex hull and box agree with the paper** to
-  within 0.7 percentage points. These sets have no tuning parameters: the
-  samples fix them.
-- **The ellipsoid and Wasserstein sets depend on calibration choices the paper
-  does not fully specify** (the POET covariance tuning and the Wasserstein
-  radius; see [Differences from the paper](opti_kron.md#Differences-from-the-paper)). Ours come out
-  more conservative for the ellipsoid and ℓ∞ and less conservative for ℓ1 and
-  ℓ2. All of them approach the structural maximum as Ē grows, as in the paper.
-- **A Wasserstein certificate is a CVaR bound.** With N = 1,440 and ε = 0.01
-  it bounds the average error over the worst 1% of the distribution, not
-  every individual sample, so single training samples can exceed Ē (by up to
-  1.9 Ē in this sweep).
-
-**AC check.** On the same feeder (convex hull, Ē = 0.001), the largest AC
-error at the eliminated buses is 0.96 Ē, against 0.92 Ē for the linear model,
-and 0.07 Ē after the linear lift ([`lift_solution`](@ref)). The metric
-compares each eliminated bus's super-node voltage in the reduced case with its
-voltage in an AC power flow of the full network, over 48 training samples
-(every 30th minute, starting at minute 1), from
-`scripts/opti_kron_ac_validation.jl` (Gurobi for the reduction, Ipopt for the
-power flows). The comparison on [Network reduction](@ref network-reduction)
-covers kept and eliminated buses on a different sample set, so its numbers
-differ.
-
-## Reusing this for your own tool
-
-| You want to … | Use | Evidence obtained |
-|---|---|---|
-| test power-flow / component implementations | the `.dss` cases + a live OpenDSS solve, compared as above | agreement with OpenDSS for the aligned fixture models |
-| test optimization behavior | Tier-1 analytic targets, plus Tier-2 PMD values as cross-tool regressions | analytic correctness on Tier 1; regression agreement on Tier 2, not general globality |
-| validate smart-IBR control | the Tier-3 droop setpoints | control laws are enforced as modeled |
-| validate your network-limit encodings | the bind-and-recompute method + the limit inventory | agreement with the intended quantity on the tested binding fixtures |
-
-The two reuse paths are complementary: the analytic and PMD numbers are
-*self-contained* baselines (copy the table, no dependency), while the `.dss`
-feasibility cases need an OpenDSS solve to regenerate the reference — which is the
-point, since OpenDSS is the external reference implementation used by this suite.
-
-## Running the suite
-
-The OPF and OpenDSS tests are optional dependencies, guarded in
-[`test/runtests.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/test/runtests.jl):
-
-- the optimality tests (`opf_tests.jl`, `pmd_opf_port_tests.jl`,
-  `volt_var_watt_tests.jl`) run when JuMP + Ipopt are present (`_HAS_JUMP_IPOPT`);
-- the feasibility comparison (`powerflow_comparison_tests.jl`) additionally needs
-  OpenDSSDirect.jl (`_HAS_ODS`).
-
-When a dependency is absent the relevant testset is `@test_skip`-ped rather than
-failed, so the core suite runs anywhere; CI sets `BMOPF_REQUIRE_TEST_DEPS=true` so
-that a missing dependency fails instead. Run everything from the package root:
-
-```
-julia --project=test --startup-file=no test/runtests.jl
-```
+Error-bounded bus reduction reproduces the candidate count and structural
+maximum of the Opti-KRON paper on the IEEE European LV feeder, and agrees with
+its reductions within 0.7 percentage points for the three uncertainty sets
+without tuning parameters. The comparison runs by hand with a commercial
+solver. The full table, the AC check and the reproduction scripts are under
+[Validation against the paper](@ref opti-kron-replication) on the Opti-KRON
+page.
 
 ## [References](@id refs-validation)
 
@@ -740,3 +333,6 @@ julia --project=test --startup-file=no test/runtests.jl
 4. R. C. Dugan, "A perspective on transformer modeling for distribution system analysis," 
    2003 IEEE Power Engineering Society General Meeting (IEEE Cat. No.03CH37491), Toronto, 
    ON, Canada, 2003, pp. 114-119 Vol. 1, doi: 10.1109/PES.2003.1267146.
+5. S. Claeys, F. Geth, G. Deconinck, "Optimal power flow in four-wire
+   distribution networks: Formulation and benchmarking," *Electric Power
+   Systems Research* 213 (2022) 108522.

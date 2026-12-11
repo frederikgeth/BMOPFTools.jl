@@ -1,22 +1,23 @@
 # [From test report to transformer model](@id transformer-tests)
 
-*Short-circuit and open-circuit test data in; winding leakage, magnetizing
-branch, vector group, and n-winding `x_sc` out — then close the loop by
-re-running the tests on the constructed model.*
+This tutorial is for you if you have a transformer's test report and need
+BMOPF transformer fields from it. Afterward you can convert short-circuit and
+open-circuit test data into winding leakage and a magnetizing branch, decode
+a vector group into a subtype, build the `x_sc` matrix of a three-winding
+unit, and check the result by re-running the tests on the model.
 
 A transformer arrives as three documents: a **nameplate** (kVA, voltage
 ratings, vector group), a **short-circuit test** (impedance voltage %Z and
 load loss), and an **open-circuit test** (no-load loss and magnetizing
-current). Every number is a percentage *on the machine's own base*, and the
-BMOPF data model wants **SI ohms and siemens on specific windings**. This
-tutorial is that conversion, done twice — a single-phase unit first, then a
-Dyn11 — with the validations a defensible model needs: the primitive
-admittance derived by hand from the datasheet and compared entry-wise against
-the engine; the factory tests *re-simulated on the constructed model* to
-recover the datasheet numbers; and an independent cross-check of the whole
-mapping through OpenDSS text and [`from_dss`](@ref). A three-winding unit
-closes with the `x_sc` matrix that replaces "the" impedance when a single %Z
-no longer exists. Every block runs at build time.
+current). Every number is a percentage on the machine's own base, and the
+BMOPF data model wants SI ohms and siemens on specific windings. This
+tutorial does that conversion twice, for a single-phase unit and then a
+Dyn11, with three checks: the primitive admittance derived by hand from the
+datasheet and compared entry-wise with the engine; the factory tests
+re-simulated on the constructed model to recover the datasheet numbers; and
+a cross-check of the mapping through OpenDSS text and [`from_dss`](@ref). A
+three-winding unit closes the page with the `x_sc` matrix that replaces a
+single %Z. Every block runs at build time.
 
 !!! note "Prerequisites"
     A Julia environment with `BMOPFTools`, `JuMP` and `Ipopt`. The
@@ -57,11 +58,11 @@ typical test report:
 **Series branch.** The load loss fixes the resistive part
 (``\%R = 100 P_{cu}/S = 2.2``) and the impedance triangle gives
 ``\%X = \sqrt{\%Z^2 - \%R^2}``. The SC test measures only the **series sum**
-``Z^{fr} + N^2 Z^{to}``; how that sum splits between the windings is *not
-measurable from the terminals* and is a convention — here half/half in
-percent, each half landing in ohms on its own winding's base (the
-[spec](spec/transformer.md) documents the under-determination; §5 shows a
-different convention in the wild and why it doesn't matter).
+``Z^{fr} + N^2 Z^{to}``. How that sum splits between the windings cannot be
+measured from the terminals and is a convention: here half and half in
+percent, each half in ohms on its own winding's base. The
+[spec](spec/transformer.md) documents the under-determination, and §5 shows
+an importer using a different split with the same series sum.
 
 **Core branch.** No-load loss → conductance; magnetizing current →
 (negative, inductive) susceptance. Placement matters: the engine follows
@@ -98,11 +99,11 @@ for k in ("r_series_from", "x_series_from", "r_series_to", "x_series_to",
           "g_no_load", "b_no_load")
     println(rpad(k, 16), " = ", round(xfmr[k]; sigdigits = 5))
 end
+@assert xfmr["x_series_from"] / xfmr["x_series_to"] ≈ (Vhv / Vlv)^2 && 2050 < (Vhv / Vlv)^2 < 2150 # N² ≈ 2100, quoted below # hide
 ```
 
-Note the factor of about 2100 (``N^2``, three orders of magnitude) between
-`x_series_from` (≈ 40 Ω) and `x_series_to` (≈ 0.019 Ω) — the *same* 1.67 % on
-two different voltage bases.
+The factor of about 2100 (``N^2``) between `x_series_from` (≈ 40 Ω) and
+`x_series_to` (≈ 0.019 Ω) is the same 1.67 % on two different voltage bases.
 Typing an HV-base ohm into an LV field is the classic silent transformer bug,
 which is why the validations below exist.
 
@@ -144,20 +145,21 @@ println("entry-wise match ✓   (e.g. Y[1,1] = ", round(Y[1,1]; sigdigits = 5),
 ```
 
 Every number in the engine's matrix is now accounted for by datasheet
-arithmetic. This entry-wise check is the same discipline the test suite
-applies against OpenDSS's own `Yprim` dumps for every subtype
-([validation](validation.md)) — orientation bugs (stamping ``N`` where
-``1/N`` belongs) pass symmetry and passivity checks and are caught *only* by
-reference comparisons like this one.
+arithmetic. The test suite applies the same entry-wise check against OpenDSS's own
+`Yprim` for the single-phase, center-tap, Yd and Dy subtypes, and for the
+autotransformer and open-delta regulator across taps
+([validation](validation.md)). Orientation bugs (stamping ``N`` where
+``1/N`` belongs) pass symmetry and passivity checks; only a reference
+comparison like this one catches them.
 
 ## 4. Validation two: re-run the factory tests on the model
 
-The strongest closure: the model was built *from* the tests, so simulating
-the tests on it must return the datasheet numbers. The open-circuit test is a
+The model was built from the tests, so simulating the tests on it must
+return the datasheet numbers. The open-circuit test is a
 two-bus power flow with no load; the short-circuit test is the same network
 with the LV terminals bolted to ground (`perfectly_grounded_terminals`) and
-the source dialled down to exactly %Z of nominal — which, by definition of
-the impedance voltage, must circulate exactly rated current.
+the source turned down to %Z of nominal, which by definition of the
+impedance voltage circulates rated current.
 
 ```@example xfmr
 OPT = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
@@ -193,12 +195,21 @@ println("               P = ", round(p_sc; digits = 1), " W  (datasheet Pcu = ",
 @assert isapprox(p_sc, Pcu; rtol = 1e-3)
 ```
 
-The loop closes: report → fields → model → report. The OC power comes out at
-149.97 W, slightly *below* 150 W. In this Γ model the core branch sits across
+The loop closes: report → fields → model → report. The open-circuit power
+comes out slightly *below* 150 W. In this Γ model the core branch sits across
 the LV terminals, behind the whole series impedance, so the no-load current
-drops a little voltage across that impedance: the core sees about 239.95 V
-instead of 240 V and dissipates about 149.94 W. The series loss of the
-no-load current adds only about 0.03 W.
+drops a little voltage across that impedance. The core voltage and the split
+of the open-circuit power between core and series loss show this:
+
+```@example xfmr
+vlv(t) = haskey(oc["bus"]["lv"], t) ?
+    complex(oc["bus"]["lv"][t]["vr"], oc["bus"]["lv"][t]["vi"]) : 0.0im   # grounded: 0 V
+v_core = abs(vlv("1") - vlv("n"))
+p_core = xfmr["g_no_load"] * v_core^2
+println("core voltage = ", round(v_core; digits = 2), " V,  core loss = ",
+        round(p_core; digits = 2), " W,  series loss = ", round(p_oc - p_core; digits = 2), " W")
+@assert v_core < Vlv && p_core < p_oc < P0      # hide
+```
 
 ## 5. Three-phase: the Dyn11 and its vector group
 
@@ -291,15 +302,13 @@ for k in ("g", "b")
 end
 ```
 
-The core branch matches term-for-term. The *split* of the series impedance
-does not have to: the import splits it differently between the windings —
-here `r_series_from` is zero and `r_series_to` carries the whole resistance —
-and the **HV-referred series sum agrees**, which is the
-only thing the short-circuit test ever measured (§2). Two honest conventions,
-one physical quantity. (At an off-nominal *optimized* tap the split briefly
-matters — the tapped winding's share scales as tap² — which is why the engine
-pins the referral convention explicitly;
-[transformer models](transformer_models.md).)
+The core branch matches term for term. The split of the series impedance
+does not have to: the import puts all of the resistance on winding 2
+(`r_series_from` is zero), and the HV-referred series sum agrees, which is
+all the short-circuit test measured (§2). At an off-nominal tap the split
+matters, because the tapped winding's share scales as tap²; the engine
+therefore fixes the referral convention
+([transformer models](transformer_models.md)).
 
 **Re-run the tests.** [`parse_bmopf`](@ref) turns the explicit `no_load_shunt`
 into a winding-connected shunt; [`solve_pf`](@ref) applies the same
@@ -340,9 +349,9 @@ println("short-circuit:  I = ", round.(i_sc3; digits = 2), " A (rated = ",
 @assert isapprox(p_sc3, Pcu3; rtol = 1e-3)
 ```
 
-Rated line current at 4.5 % voltage, 4600 W of load loss, 610 W of core loss,
-and 240.2 V on the open secondary — the Dyn11's datasheet, recovered from the
-constructed model.
+The constructed model returns the Dyn11's datasheet: rated line current at
+4.5 % voltage, 4600 W of load loss, 610 W of core loss, and 240.2 V on the
+open secondary.
 
 ## 6. Taps and neutral impedances
 
@@ -437,15 +446,15 @@ println("ZB (engine) = ", round.(ZB_engine; sigdigits = 5))
 ev = eigvals(imag.(ZB_hand))
 println("eigvals(imag ZB) = ", round.(ev; sigdigits = 4), "  — realizable: ",
         all(ev .≥ 0))
+@assert all(ev .≥ 0)   # hide
 ```
 
 The eigenvalue check is the **realizability test**: the pairwise reactances
 of a physical shared-core device must make ``\Im(\mathbf{Z}_B)`` positive
-semidefinite. Datasheets fail this more often than you would hope (typos, or
-tests taken at different taps), and a negative eigenvalue here is your first
-warning *before* a solver produces a confusing answer. A *negative
-off-diagonal star arm*, by contrast, is perfectly physical for three-winding
-units — do not "fix" it. Two `n_winding` specifics worth pinning:
+semidefinite. A typo in the datasheet, or tests taken at different taps, can
+fail it, and a negative eigenvalue here warns you before a solver produces a
+confusing answer. A negative arm of the equivalent star, by contrast, is
+physical for three-winding units; do not "fix" it. Two `n_winding` details:
 `delta_roll = -1` is OpenDSS's standard delta orientation (the same 30° the
 "11" encoded in §5), and tap *optimization* is not available on `n_winding`
 — regulated windings need a 2-bus subtype
@@ -488,7 +497,7 @@ not derivable, and the provenance discipline of the
     (shunt placement, tap referral, grounding);
     [the admittance spec](spec/transformer-admittance.md) has every subtype's
     symbolic `Yprim` and the four validation gates;
-    [Engine validation evidence](validation.md) shows the OpenDSS reference
+    [Verification methods & evidence](validation.md) shows the OpenDSS reference
     comparisons the test suite runs; the
     [tap-optimization tutorial](tutorial_tap.md) makes §6's tap fields
     decision variables; and the [SWER tutorial](tutorial_swer.md) features a

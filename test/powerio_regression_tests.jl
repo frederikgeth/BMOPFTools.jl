@@ -56,7 +56,7 @@ end
             # Retaining the source IR does not make an unresolved line electrical.
             module_ = PowerIO.parse(path)
             restored = PowerIO.deserialize(IOBuffer(PowerIO.serialize(module_).text))
-            check_incomplete(() -> PowerIO.emit(restored, "bmopf-json@0.1.0"))
+            check_incomplete(() -> PowerIO.emit(restored, "bmopf-json"))
         end
     end
     # Positive control: explicitly supplied four-conductor data are accepted.
@@ -102,8 +102,8 @@ end
             @test restored["linecode"][line["linecode"]] == code
             module_ = PowerIO.parse(deck)
             ir = PowerIO.deserialize(IOBuffer(PowerIO.serialize(module_).text))
-            @test JSON3.read(PowerIO.emit(ir, "bmopf-json@0.1.0").text) ==
-                  JSON3.read(PowerIO.emit(module_, "bmopf-json@0.1.0").text)
+            @test JSON3.read(PowerIO.emit(ir, "bmopf-json").text) ==
+                  JSON3.read(PowerIO.emit(module_, "bmopf-json").text)
         end
     end
     mktempdir() do dir
@@ -180,4 +180,57 @@ end
     load=net["load"]["ld1"]
     load["gamma_p"]=[1.,2.]
     @test_throws ArgumentError BMOPFTools._restore_dss_export_fidelity("Solve",net)
+end
+
+# PowerIO 0.12 writes the dsopt-schema BMOPF 0.2.0 names; from_dss reads them
+# back into the draft dialect. Expected values come from the DSS decks.
+@testset "PowerIO 0.12 BMOPF dialect translation" begin
+    data = joinpath(@__DIR__, "data")
+    @testset "two-winding tap_ratio becomes tap" begin
+        net = from_dss(joinpath(data, "pf_comparison", "pf_dy_xfmr_tap.dss"))
+        xf = net["transformer"]["delta_wye"]["t1"]
+        @test xf["tap"] == 1.02              # deck: wdg=1 ... tap=1.02
+        @test !haskey(xf, "tap_ratio")
+        dialect = net["_meta"]["powerio_bmopf_dialect"]
+        @test dialect["schema_version"] == "0.2.0"
+        @test "transformer.delta_wye.t1.tap_ratio" in dialect["renamed_fields"]
+        @test net["meta"]["\$schema"] == BMOPFTools._BMOPF_SCHEMA_URI
+        @test !haskey(net["meta"], "schema_version")
+        # Serialization: the draft name survives a write/read round trip.
+        io = IOBuffer(); write_bmopf(net, io)
+        restored = parse_bmopf(String(take!(io)); from_string=true)
+        @test restored["transformer"]["delta_wye"]["t1"]["tap"] == 1.02
+    end
+    @testset "energy_cost_rate becomes cost" begin
+        net = from_dss(joinpath(data, "issue190_generator.dss"))
+        gen = net["generator"]["g1"]
+        @test haskey(gen, "cost")
+        @test !haskey(gen, "energy_cost_rate")
+    end
+    @testset "regulator voltage_ratio forms and conflicts" begin
+        raw() = Dict{String,Any}("transformer" => Dict{String,Any}(
+            "n_winding" => Dict{String,Any}("a" => Dict{String,Any}("tap_ratio" => 1.05)),
+            "single_phase_autotransformer" => Dict{String,Any}("b" => Dict{String,Any}(
+                "voltage_ratio" => 0.95, "voltage_ratio_min" => 0.9,
+                "voltage_ratio_max" => 1.1)),
+            "open_delta_regulator" => Dict{String,Any}("c" => Dict{String,Any}(
+                "voltage_ratio" => [1.0, 1.0]))))
+        net = BMOPFTools._powerio_bmopf_to_draft!(raw())
+        @test net["transformer"]["n_winding"]["a"]["tap_ratio"] == 1.05
+        auto = net["transformer"]["single_phase_autotransformer"]["b"]
+        @test (auto["tap_ratio"], auto["tap_ratio_min"], auto["tap_ratio_max"]) == (0.95, 0.9, 1.1)
+        @test !any(startswith(k, "voltage_ratio") for k in keys(auto))
+        @test net["transformer"]["open_delta_regulator"]["c"]["tap_ratio"] == [1.0, 1.0]
+        @test length(net["_meta"]["powerio_bmopf_dialect"]["renamed_fields"]) == 4
+        both = Dict{String,Any}("transformer" => Dict{String,Any}("single_phase" =>
+            Dict{String,Any}("t" => Dict{String,Any}("tap" => 1.0, "tap_ratio" => 1.0))))
+        @test_throws ArgumentError BMOPFTools._powerio_bmopf_to_draft!(both)
+        priced = Dict{String,Any}("ibr" => Dict{String,Any}("p" => Dict{String,Any}(
+            "cost" => [1.0], "energy_cost_rate" => [1.0])))
+        @test_throws ArgumentError BMOPFTools._powerio_bmopf_to_draft!(priced)
+        # Boundary: an empty document only gains the draft stamp.
+        empty_net = BMOPFTools._powerio_bmopf_to_draft!(Dict{String,Any}())
+        @test empty_net["meta"]["\$schema"] == BMOPFTools._BMOPF_SCHEMA_URI
+        @test empty_net["_meta"]["powerio_bmopf_dialect"]["schema_version"] === nothing
+    end
 end

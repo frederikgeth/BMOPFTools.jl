@@ -19,6 +19,8 @@ violations.
 """
 function voltage_level_analysis(net::Dict{String,Any},
                                  findings::Vector{Finding}; phase_order=Dict())::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> voltage_level_analysis(net, findings; phase_order=phase_order))
     result = Dict{String,Any}()
     buses  = get(net, "bus", Dict())
     isempty(buses) && return result
@@ -306,17 +308,25 @@ function _cluster_voltage_levels(assigned::Dict{String,Float64};
     Dict{Float64,Vector{String}}(c => m for (c, m) in clusters)
 end
 
+# Voltage bands, applied to the per-conductor (phase-to-neutral) nominal voltage.
+# Each band includes its lower edge: LV < 1 kV ≤ MV < 35 kV ≤ HV < 100 kV ≤ EHV.
+# Every pass that sorts a voltage into LV/MV/HV/EHV goes through this helper, so
+# a bus at exactly an edge lands in the same band everywhere.
+const _VOLTAGE_BAND_EDGES_V = (MV = 1_000.0, HV = 35_000.0, EHV = 100_000.0)
+
+function _voltage_band(v::Real)::String
+    v >= _VOLTAGE_BAND_EDGES_V.EHV && return "EHV"
+    v >= _VOLTAGE_BAND_EDGES_V.HV && return "HV"
+    v >= _VOLTAGE_BAND_EDGES_V.MV && return "MV"
+    "LV"
+end
+
 function _voltage_level_label(v_volts::Float64)::String
     kv = v_volts / 1000.0
-    if kv >= 100
-        "EHV_$(round(Int, kv))kV"
-    elseif kv >= 35
-        "HV_$(round(Int, kv))kV"
-    elseif kv >= 1
-        "MV_$(round(kv, digits=1))kV"
-    else
-        "LV_$(round(Int, v_volts))V"
-    end
+    band = _voltage_band(v_volts)
+    band == "LV" ? "LV_$(round(Int, v_volts))V" :
+    band == "MV" ? "MV_$(round(kv, digits=1))kV" :
+                   "$(band)_$(round(Int, kv))kV"
 end
 
 function _transformer_transitions(net::Dict{String,Any},

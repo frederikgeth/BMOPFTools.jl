@@ -44,6 +44,34 @@ suppressed["request"]["parameters"]["spatial_enabled"] === false || error("opt-o
 skipped = suppressed["result"]["results"]["connectivity"]["spatial"]
 skipped["reason"] == "disabled" && skipped["analysis_performed"] === false || error("spatial analysis was not skipped")
 
+# Terminal usage: counts and witnesses by default, the full ledger on request.
+usage = response["result"]["results"]["domain_rules"]["terminal_conventions"]
+response["request"]["parameters"]["terminal_usage_ledger"] === false || error("ledger default not recorded")
+!haskey(usage, "usage") && usage["usage_ledger_included"] === false || error("ledger included by default")
+length(usage["usage_witnesses"]) == min(usage["usage_witness_limit"], usage["usage_summary"]["n_references"]) ||
+    error("witness count does not match the limit")
+ledger_response = execute_analysis(parse_bmopf(case_path); terminal_usage_ledger=true, inputs=[input])
+ledger_response["request"]["parameters"]["terminal_usage_ledger"] === true || error("ledger opt-in not recorded")
+ledger = ledger_response["result"]["results"]["domain_rules"]["terminal_conventions"]
+length(ledger["usage"]) == ledger["usage_summary"]["n_references"] == usage["usage_summary"]["n_references"] ||
+    error("opted-in ledger does not match the counts")
+
+# Bounded responses: each ledger entry is a shortened prefix of the full collection.
+spatial_full = execute_analysis(spatial_case; max_list_items=0)
+spatial_capped = execute_analysis(spatial_case; max_list_items=2)
+!haskey(spatial_full["result"], "truncations") || error("unbounded response carried a ledger")
+length(spatial_capped["result"]["findings"]) == length(spatial_full["result"]["findings"]) ||
+    error("bounding dropped Findings")
+resolve(doc, pointer) = foldl(split(pointer, '/')[2:end]; init=doc) do node, token
+    key = replace(replace(token, "~1" => "/"), "~0" => "~")
+    node isa AbstractVector ? node[parse(Int, key) + 1] : node[key]
+end
+!isempty(spatial_capped["result"]["truncations"]) || error("nothing was bounded at max_list_items=2")
+for entry in spatial_capped["result"]["truncations"]
+    length(resolve(spatial_full["result"], entry["path"])) == entry["n_total"] || error("ledger total mismatch")
+    length(resolve(spatial_capped["result"], entry["path"])) == entry["n_kept"] || error("ledger kept mismatch")
+end
+
 JSON3.pretty(stdout, response, JSON3.AlignmentContext(; indent=UInt16(2)))
 println()
 

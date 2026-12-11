@@ -13,6 +13,8 @@ Build an undirected graph of the network and compute:
 function connectivity_analysis(net::Dict{String,Any},
                                 findings::Vector{Finding}; voltage_levels=nothing,
                                 config::Dict=_DEFAULT_CONFIG)::Dict{String,Any}
+    # A direct call builds whole-network indices once, as inside `analyze`.
+    _analysis_memo_active() || return _with_analysis_memo(() -> connectivity_analysis(net, findings; voltage_levels=voltage_levels, config=config))
     result = Dict{String,Any}()
 
     buses = get(net, "bus", Dict())
@@ -346,10 +348,13 @@ function connectivity_analysis(net::Dict{String,Any},
         elseif z.topology == :swer
             push!(findings, Finding(INFO, "I.PROV.SWER_ZONE", :connectivity,
                 :network, nothing,
-                "Galvanic zone anchored at bus '$(z.label)' is single-wire and " *
-                "transformer-isolated — a SWER (single-wire earth-return) section.",
+                "Galvanic zone anchored at bus '$(z.label)' is modeled as single-wire " *
+                "and transformer-isolated, which is consistent with a SWER " *
+                "(single-wire earth-return) section. A metallic neutral left out " *
+                "of the data gives the same picture; confirm the return path.",
                 Dict{String,Any}("zone_anchor" => z.label,
-                                 "phases" => sort(collect(z.phases)))))
+                                 "phases" => sort(collect(z.phases)),
+                                 "evidence" => "modeled_single_wire_topology")))
         end
     end
 

@@ -592,7 +592,9 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         inv_res[inv_id] = ph_results
     end
 
-    # Explicit SI curve evidence survives per-unit unwrapping unchanged.
+    # Explicit SI curve evidence survives per-unit unwrapping unchanged. A
+    # hinge marked "exact" was written as its exact value on the voltage
+    # window (`droop_pruning`), so the solution check evaluates it unsmoothed.
     modeled_vw = Dict{String,Any}()
     for ((id, idx), item) in get(vars, :volt_watt_evidence, Dict())
         bus = net["ibr"][id]["bus"]
@@ -600,11 +602,24 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
         curve = item.curve
         rows = get!(modeled_vw, id, Dict{String,Any}())
-        rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(item.mode),
-            "epsilon_V"=>curve.eps*vb, "baseline_W"=>val(item.base*curve.baseline)*sb,
-            "hinges"=>[Dict("slope_W_per_V"=>val(item.base*a)*sb/vb,
-                            "breakpoint_V"=>val(x)*vb) for (a,x) in curve.triples])
+        mode = _public_hinge_mode(item.mode)
+        rows[string(idx)] = Dict{String,Any}("units"=>"SI", "mode"=>string(mode),
+            "epsilon_V"=>mode === :complementarity ? nothing : curve.eps*vb, "baseline_W"=>val(item.base*curve.baseline)*sb,
+            "hinges"=>[_modeled_hinge_record(val(item.base*a)*sb/vb, val(x)*vb,
+                                             x in get(item, :exact_knots, ()))
+                       for (a,x) in curve.triples])
     end
+
+    # How far each droop law is from the exact piecewise-linear curve at the
+    # solution (SI). Under `droop_encoding=:convex_hull` this is the
+    # relaxation's distance from the curves (`droop_relaxation`); under
+    # `:complementarity` it is the exact law's residual (`droop_law_residual`),
+    # recomputed from the returned point whatever the solver reported.
+    droop_relaxation = _droop_law_rows(get(vars, :droop_hull_evidence, Dict()),
+                                       net, bases, has_values, val)
+    droop_law_residual = _droop_law_rows(get(vars, :droop_exact_evidence, Dict()),
+                                         net, bases, has_values, val)
+    complementarity = _complementarity_result(model, has_values)
 
     # ── Transformer currents (positional: "fr"/"to" => "1","2",...) ──────────
     # Terminal maps on the two winding sides may differ in length and in naming,
@@ -908,6 +923,9 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
         "generator"          => gen_res,
         "ibr"           => inv_res,
         "modeled_volt_watt" => modeled_vw,
+        "droop_relaxation" => droop_relaxation,
+        "droop_law_residual" => droop_law_residual,
+        "complementarity"    => complementarity,
         "transformer"        => xfmr_res,
         "capacitor"          => cap_res,
         "voltage_source"     => src_res,
@@ -918,4 +936,59 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
             "p_loss" => total_p_loss, "q_loss" => total_q_loss,
             "p_loss_dc" => total_p_loss_dc),
     )
+end
+
+# Rows of droop-law evidence (`droop_relaxation` / `droop_law_residual`): the
+# monitored voltage, the operating point, the exact law there and the gap, in
+# SI. Curve data may be live (parameters), so it is read at the solution.
+function _droop_law_rows(evidence, net, bases, has_values, val)
+    out = Dict{String,Any}()
+    for ((id, idx, controller), item) in evidence
+        bus = net["ibr"][id]["bus"]
+        dc = controller === :dc_droop
+        vb = bases === nothing ? 1.0 :
+             dc ? Float64(bases.v_dc_base[item.dc_bus]) : bases.v_base[bus]
+        sb = bases === nothing ? 1.0 : _ac_power_base(bases, bus)
+        # Without a primal point (a solver exit with no candidate) the evidence
+        # is unavailable: NaN, like every other numeric field, and the solver
+        # status is reported as returned.
+        U = has_values ? val(item.U) : NaN
+        law = has_values ?
+            Float64(val(item.base)) * BMOPFTools.piecewise_linear_value(
+            U, Float64[val(x) for x in item.xs], Float64[val(y) for y in item.ys]) : NaN
+        y = has_values ? val(item.expr) : NaN
+        row = Dict{String,Any}("units" => "SI", "monitored_voltage_V" => U * vb,
+            "voltage_window_V" => item.window === nothing ? nothing :
+                [item.window[1] * vb, item.window[2] * vb])
+        if controller === :volt_var
+            row["q_var"] = y * sb
+            row["law_q_var"] = law * sb
+            row["deviation_var"] = (y - law) * sb
+        elseif dc
+            # Oriented DC port voltage against AC active power (equality law).
+            delete!(row, "monitored_voltage_V")
+            row["port_voltage_V"] = U * vb
+            row["p_W"] = y * sb
+            row["law_p_W"] = law * sb
+            row["deviation_W"] = (y - law) * sb
+        else
+            row["p_W"] = y * sb
+            row["cap_W"] = law * sb
+            row["excess_W"] = max(0.0, y - law) * sb
+        end
+        if dc
+            get!(out, id, Dict{String,Any}())["dc"] = row
+        else
+            rows = get!(get!(out, id, Dict{String,Any}()), string(idx),
+                        Dict{String,Any}())
+            rows[String(controller)] = row
+        end
+    end
+    return out
+end
+
+function _modeled_hinge_record(slope, breakpoint, exact::Bool)
+    row = Dict{String,Any}("slope_W_per_V" => slope, "breakpoint_V" => breakpoint)
+    exact && (row["exact"] = true)
+    return row
 end

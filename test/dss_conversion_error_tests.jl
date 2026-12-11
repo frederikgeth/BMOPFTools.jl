@@ -38,7 +38,7 @@ end
     @test first(findings) === first_entry
     # Direct PowerIO use remains outside the package's wrapper.
     module_ = PowerIO.parse(path)
-    upstream = _dce_capture(() -> PowerIO.emit(module_, "bmopf-json@0.1.0"))
+    upstream = _dce_capture(() -> PowerIO.emit(module_, "bmopf-json"))
     @test upstream isa PowerIO.PowerIOError
     @test upstream.code == err.cause.code
 end

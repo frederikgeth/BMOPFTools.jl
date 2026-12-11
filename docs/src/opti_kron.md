@@ -1,16 +1,18 @@
 # [Error-bounded bus reduction (Opti-KRON)](@id opti-kron)
 
 !!! warning "Status"
-    Not yet linked to a scientific-knowledge (`PSK-*`) claim or exposed
+    Not linked to a scientific-knowledge (`PSK-*`) claim or exposed
     through the JSON execution interface. Its behavior is tested and compared
     against the paper's published results
-    ([validation evidence](@ref opti-kron-validation)).
+    ([validation against the paper](@ref opti-kron-replication)).
 
 Robust Opti-KRON [1] chooses which buses of a distribution network to keep so
 that the reduced network has as few buses as possible, while every original
-bus voltage stays within a threshold Ē of its estimate, for **every** loading
-in an uncertainty set. BMOPFTools implements the method and turns the result
-into a solvable BMOPF case.
+bus voltage stays within a threshold Ē of its estimate, for every loading in
+an uncertainty set. BMOPFTools implements the method and turns the result
+into a solvable BMOPF case. This page is for readers who want the
+formulation behind that guarantee, its limits, and how the implementation
+compares with the paper.
 
 For a hands-on introduction, start with the [tutorial](@ref tutorial-opti-kron);
 for how it compares with the other reductions, see
@@ -40,12 +42,12 @@ multiconductor network at its no-load operating point:
 \Delta v_r = \frac{\operatorname{Re}\!\big(\overline{U_{0,r}}\,\Delta U_r\big)}{|U_{0,r}|^2},
 ```
 
-where Y_ff is the passive admittance matrix ([`ybus_passive`](@ref)) of all
+where ``Y_{ff}`` is the passive admittance matrix ([`ybus_passive`](@ref)) of all
 nodes not fixed by the source, and U is the phase-to-neutral voltage (or
 phase-to-earth where there is no ungrounded neutral). This gives v = 1 + K u
-with K = [K_P K_Q] ([`opti_kron_model`](@ref)). For a single-phase radial
-feeder with a flat no-load profile this is exactly LinDistFlow [2]: K_P is the
-resistance shared by the two buses' paths to the source divided by U₀², K_Q
+with ``K = [K_P \; K_Q]`` ([`opti_kron_model`](@ref)). For a single-phase radial
+feeder with a flat no-load profile this is exactly LinDistFlow [2]: ``K_P`` is the
+resistance shared by the two buses' paths to the source divided by U₀², ``K_Q``
 the shared reactance divided by U₀² (each scaled by 1000 for injections in kW
 and kvar). The general form also includes neutrals, MEN earthing, mutual
 coupling, transformers and meshes.
@@ -118,9 +120,10 @@ the final master was solved to optimality (`:optimal`), it is also minimal
 among the assignments the master admits: candidate pairs within H hops that
 survive screening, connected clusters, the `keep` buses, and
 `preserve_radial`. The master's optimum (or its proven bound, after a time
-limit) is always a valid lower bound (`result.lower_bound`). A good
-MILP solver matters: on real feeders HiGHS often stalls, and Gurobi solves the
-same masters in seconds to minutes.
+limit) is always a valid lower bound (`result.lower_bound`). The MILP solver
+matters: in the development runs on the European LV feeder behind the
+validation below, HiGHS often stalled on masters that Gurobi solved in
+seconds to minutes. These timings are not recorded in a test.
 
 ## From an assignment to a solvable case
 
@@ -133,9 +136,10 @@ same masters in seconds to minutes.
    Kron-reduced (Schur complement of their multiconductor admittance matrix)
    and written back as lines with inline series impedance and matrix shunts.
    Transformers and elements between kept buses are copied unchanged. For the
-   AC model this step introduces no error: on a real four-wire feeder, the
-   reduced case reproduces the full network with relocated devices to
-   5 × 10⁻¹³ p.u.
+   AC model this step introduces no error beyond solver tolerance: the test
+   set `"AC exactness and lift_solution"` in `test/opti_kron_tests.jl` checks
+   that the reduced six-bus case reproduces the full network with relocated
+   devices to within 10⁻⁶ p.u.
 3. **Certify voltage limits (optional).** If bus j is within ±Ē of its
    super-node i, then tightening i's band to
    ``(U_j^{\min} + \bar E\,U_{0,j})\,U_{0,i}/U_{0,j}`` (and likewise for the
@@ -160,7 +164,7 @@ eliminated bus keeps its ideal ground.
 
 [`lift_solution`](@ref) maps a solution of the reduced case back to every
 original bus. The default linear lift uses the certificate itself:
-v_j = ṽ_i − c_ij(A)ᵀu holds exactly in the linear model, and u (the solved
+``v_j = \tilde{v}_i - c_{ij}(A)^\top u`` holds exactly in the linear model, and u (the solved
 device powers) is known after a solve. Only the second-order AC part of the
 error remains; in the Opti-KRON rows of the comparison on
 [Network reduction](@ref network-reduction) this cut the error by about
@@ -175,15 +179,75 @@ error remains; in the Opti-KRON rows of the comparison on
 | eliminated-bus voltage limits, via tightening, within the certificate | currents and current limits of eliminated lines |
 | minimality among the admitted assignments, if the final master solved to optimality (`:optimal`) | minimality when the final master hit its time limit (`:feasible`) |
 
-## Validation against the paper
+## [Validation against the paper](@id opti-kron-replication)
 
-On the IEEE European LV test feeder, the implementation reproduces the paper's
-candidate count (11,227 pairs) and structural maximum (88.6% of buses
-removed). For the scenario baseline, convex hull and box, the reductions at
-Ē = 0.001 agree with the paper to within 0.7 percentage points; the ellipsoid
-and Wasserstein results depend on calibration choices the paper leaves open.
-The full table, the AC check and the reproduction scripts are in
-[Opti-KRON against the published results](@ref opti-kron-validation).
+This section compares the implementation with the
+paper's results on the IEEE European LV test feeder: 907 nodes, all 1,440
+one-minute load samples as training data, H = 5, ε = 0.01, 95% quantile
+radii, and `K = 3` worst-case loadings added per iteration. The numbers come
+from `scripts/opti_kron_eulv.jl` with Gurobi as the MILP solver and a 1 h time
+limit per cell (`OPTI_KRON_TIME_LIMIT=3600`; the script defaults to 7200 s);
+the feeder data come from the IEEE European LV test case. They were recorded
+in November 2026 and are not recomputed by the documentation build or the test suite.
+
+**Structure.** The candidate set has 11,227 pairs and the structural maximum
+(no error bound) is 88.6% of buses removed (103 super-nodes), both as in the
+paper. The maximum is reproduced only when the reduced network must stay
+radial (`preserve_radial=true`, the default); the paper does not state this
+constraint, and without it the maximum is 91.1%.
+
+**Reduction (% of buses removed) by set and threshold.** Unmarked cells are
+certified for their set and minimal. Cells marked † hit the time limit before
+the adversary certified an assignment; the value shown is a proven upper bound
+on the reduction, the tighter of the master's lower bound and the certified
+result at the next threshold (a larger Ē never needs more super-nodes).
+
+| Set | Ē = 0.001 | 0.002 | 0.003 | 0.004 | 0.005 | Paper, Ē = 0.001 |
+|---|---|---|---|---|---|---|
+| scenario baseline | 86.7 | 88.2 | 88.3 | 88.5 | 88.6 | 86.7 |
+| convex hull | 83.7 | 87.4 | 87.9 | 88.2 | 88.5 | 83.0 |
+| box | 79.4 | 85.2 | 86.7 | 87.5 | 88.0 | ≈ 79.5 |
+| ellipsoid | ≤ 68.8 † | 68.8 | 76.2 | 79.3 | 81.6 | ≈ 76 |
+| Wasserstein ℓ1 | ≤ 83.1 † | 87.1 | 87.7 | 88.4 | 88.6 | 75.0 |
+| Wasserstein ℓ2 | ≤ 84.9 † | 87.4 | 88.2 | 88.3 | 88.5 | ≈ 81 |
+| Wasserstein ℓ∞ | 69.1 | 78.1 | 84.6 | 86.4 | 87.4 | ≈ 80 |
+
+Paper values marked ≈ are read from its Fig. 2(a); the others are stated in
+its text. Screening keeps 64–89% of the candidate pairs at Ē = 0.001 and
+90–100% at Ē = 0.005 (paper: 54–70% and 89–98%).
+
+- **The scenario baseline, convex hull and box agree with the paper** to
+  within 0.7 percentage points. These sets have no tuning parameters: the
+  samples fix them.
+- **The ellipsoid and Wasserstein sets depend on calibration choices the paper
+  does not fully specify** (the POET covariance tuning and the Wasserstein
+  radius; see [Differences from the paper](#Differences-from-the-paper)). At
+  the paper's threshold Ē = 0.001, ours are more conservative for the
+  ellipsoid (a proven upper bound of 68.8 % against ≈ 76 %) and for ℓ∞
+  (certified 69.1 % against ≈ 80 %). For ℓ1 and ℓ2 the run hit its time limit
+  and gives only upper bounds, 83.1 % and 84.9 %, above the paper's 75.0 % and
+  ≈ 81 %, so whether ours are more or less conservative there is not
+  established. All sets approach the structural maximum as Ē grows, as in the
+  paper.
+- **A Wasserstein certificate bounds a CVaR, per node and sign.** For each
+  eliminated bus and each sign of its linear voltage error, it bounds the
+  worst-case CVaR at level 1 − ε of that signed error over the Wasserstein
+  ball around the training samples. With N = 1,440 and ε = 0.01 that is an
+  average over the worst 1 % of the distribution, not a bound on every
+  sample, so the linear error of a single training sample can exceed Ē (by up
+  to 1.9 Ē in this sweep). The certificate concerns the linear model; the AC
+  errors are a separate, sampled check, below.
+
+**AC check.** On the same feeder (convex hull, Ē = 0.001), the largest AC
+error at the eliminated buses is 0.96 Ē, against 0.92 Ē for the linear model,
+and 0.07 Ē after the linear lift ([`lift_solution`](@ref)). The metric
+compares each eliminated bus's super-node voltage in the reduced case with its
+voltage in an AC power flow of the full network, over 48 training samples
+(every 30th minute, starting at minute 1), from
+`scripts/opti_kron_ac_validation.jl` (Gurobi for the reduction, Ipopt for the
+power flows). The comparison on [Network reduction](@ref network-reduction)
+covers kept and eliminated buses on a different sample set, so its numbers
+differ.
 
 ## Differences from the paper
 

@@ -20,7 +20,7 @@ The output includes the `"data_model" => ENGINEERING` marker that PMD expects.
 - BMOPF power values in W/var → PMD scaled by `power_scale_factor`
 - BMOPF `v_angle` in radians → PMD `va` in degrees
 - BMOPF `open_switch` bool → PMD `state` (0=OPEN, 1=CLOSED)
-- BMOPF pattern keys (R_series_1_1, G_1_1, ...) → PMD matrices
+- BMOPF pattern keys (`R_series_1_1`, `G_1_1`, ...) → PMD matrices
 
 # Notes
 - A minimal `settings` dict is always included in the output.
