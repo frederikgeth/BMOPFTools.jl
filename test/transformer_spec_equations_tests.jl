@@ -625,10 +625,11 @@ end
         _spec_set_leakage!(xb, 0.0im, 0.0im); xb["tap"] = 1.0
         vto(net) = (r = _spec_solve(net); _spec_v(r, "t", "p") - _spec_v(r, "t", "n"))
         ref = vto(deepcopy(base))
-        # A neutral-referenced coil has one orientation: [p, n] and [n, p] agree.
+        # A two-terminal coil is oriented by terminal order: [n, p] is the
+        # reversed coil, so the ideal unit drives the opposite voltage.
         swapped = deepcopy(base)
         swapped["transformer"]["single_phase"]["tx"]["terminal_map_to"] = ["n", "p"]
-        @test vto(swapped) ≈ ref rtol=1e-8
+        @test vto(swapped) ≈ -ref rtol=1e-8
         # Unequal coil counts are rejected, not truncated.
         bad = deepcopy(base)
         bad["bus"]["t"]["terminal_names"] = ["p", "q", "n"]
