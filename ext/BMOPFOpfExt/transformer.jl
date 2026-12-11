@@ -109,8 +109,7 @@ function _validate_native_transformers(net)
                     "center_tap '$tid' requires two from terminals and three to terminals."))
             elseif subtype in ("wye_delta", "delta_wye")
                 wye, delta = subtype == "wye_delta" ? (fr,to) : (to,fr)
-                length(_phase_positions(wye,nlabels)) == length(delta) && length(delta) >= 2 ||
-                    throw(ArgumentError("Transformer '$tid': wye phases must match delta conductors."))
+                BMOPFTools._check_yd_three_phase(tid, wye, delta; nlabels)
             elseif subtype == "open_delta_regulator"
                 connection = uppercase(strip(string(get(xf,"connection",""))))
                 haskey(_OPEN_DELTA_PAIRS, connection) || throw(ArgumentError(

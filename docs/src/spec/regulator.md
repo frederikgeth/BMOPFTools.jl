@@ -104,8 +104,10 @@ The loss elements are two of the three in the transformer
 leakage** $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
 (from `r/x_series_from`, `r/x_series_to`) and the **no-load shunt**
 $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
-(from `g_no_load`, `b_no_load`). A regulator has **no** isolated secondary, so — unlike a
-transformer — the shunt sits on the **from** side; and it exposes no internal winding
+(from `g_no_load`, `b_no_load`). Unlike a transformer's, a regulator's
+`g/b_no_load` shunt sits on the **from** side, where OpenDSS's two-winding
+equivalent places it on winding 2; an explicit `no_load_shunt` with
+`winding = 2` gives the OpenDSS placement. The regulator also exposes no internal winding
 neutral, so there is no `r/x_neutral` grounding branch.
 
 ![Regulator (autotransformer) loss equivalent circuit: series winding impedance on each side forming the short-circuit impedance, a no-load shunt on the from side, and a single continuous neutral rail — the galvanic bond that makes the from and to sides one electrical node (not isolated).](assets/regulator_loss.svg)

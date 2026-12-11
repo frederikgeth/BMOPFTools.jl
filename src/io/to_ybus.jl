@@ -532,6 +532,26 @@ end
 
 # ── wye_delta / delta_wye ───────────────────────────────────────────────────
 
+"""
+    _check_yd_three_phase(tid, tm_wye, tm_delta; nlabels=nothing)
+
+Refuse a `wye_delta`/`delta_wye` unit that is not three-phase. The delta
+coupling (coil k across conductors k and k±1, ratio `√3/N`) and the √3 in the
+effective ratio are three-phase geometry; with two delta conductors both
+"coils" span the same pair and the result has no physical meaning. A unit with
+a different phase count must be modeled as `single_phase` coils or an
+`n_winding` record.
+"""
+function _check_yd_three_phase(tid, tm_wye, tm_delta; nlabels=nothing)
+    nph = length(nlabels === nothing ? _phase_positions(tm_wye) :
+                 _phase_positions(tm_wye, nlabels))
+    (length(tm_delta) == 3 && nph == 3) || throw(ArgumentError(
+        "Transformer '$tid': wye_delta and delta_wye are three-phase subtypes " *
+        "(found $nph wye phase(s) and $(length(tm_delta)) delta conductor(s)); " *
+        "model other phase counts with single_phase coils or an n_winding record."))
+    return nothing
+end
+
 function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     if wye_is_from
         b_wye  = get(xfmr, "bus_from", "")
@@ -546,6 +566,7 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     end
 
     (isempty(tm_wye) || isempty(tm_del)) && return (Tuple{String,String}[], zeros(ComplexF64,0,0))
+    _check_yd_three_phase(get(xfmr, "id", "between $(b_wye) and $(b_del)"), tm_wye, tm_del)
 
     N     = _xfmr_turns_ratio(xfmr) * _xfmr_tap_mult(xfmr)
     # Delta-coil / wye-coil voltage ratio: V_del_coil = n_eff·V_wye_pn

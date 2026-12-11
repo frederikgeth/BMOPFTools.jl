@@ -75,6 +75,33 @@ so is the result:
     `shunt_only=true` inspects the finite no-load contribution and is not a
     complete transformer model.
 
+### What the blocks leave out
+
+The blocks are linear, single-frequency (50/60 Hz phasor) models. They do not
+represent core saturation or inrush, hysteresis, frequency-dependent winding
+resistance, or winding capacitance; those belong to harmonic and
+electromagnetic-transient studies. Every three-phase unit is built from three
+single-phase cores, so its zero-sequence magnetizing admittance equals the
+positive-sequence one. A three-limb core, whose zero-sequence flux returns
+through the tank, is not represented; OpenDSS does not represent it either.
+
+OpenDSS adds an **anti-float** term to every transformer `Yprim`: a small
+inductive susceptance from each terminal conductor to ground, sized by
+`ppm_antifloat` (default 1 ppm of the winding's rated admittance). It keeps a
+winding with no other path to ground, such as an isolated delta, from making
+the system matrix singular. BMOPFTools does not add it. Two consequences
+follow:
+
+- an OpenDSS `Yprim` with the default setting differs from the block here by
+  that diagonal term only. On the power-flow comparison decks it measured
+  1.0e-8 to 4.5e-8 of the largest entry (December 2026); set
+  `ppm_antifloat=0` in the deck to compare exactly;
+- a delta winding with no grounded path (an ungrounded delta island) leaves
+  its common-mode voltage undetermined, so the network Ybus is singular on
+  that island. The OPF equations leave it free as well, so only voltage
+  bounds, if any, limit it. Ground the island through an explicit `shunt` or
+  a grounding transformer if it must be determined.
+
 
 ## 2. `single_phase` (wye–wye, Γ-model)
 
@@ -174,6 +201,10 @@ $\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\
 
 ## 4. `wye_delta` (Yd) and `delta_wye` (Dy)
 
+These subtypes are three-phase: the delta coupling and the $\sqrt3$ in the
+effective ratio assume three delta conductors and three wye phases, and both
+`transformer_yprim` and the OPF refuse any other count. Model a different
+phase count with `single_phase` coils or an `n_winding` record.
 Take $\textcolor{red}{n_\phi}=3$. Node ordering $[\,w_1,w_2,w_3,w_n,\,d_1,d_2,d_3\,]$
 (wye phases, wye neutral, delta nodes). Each core couples a wye phase-to-neutral
 winding voltage with a delta line-to-line winding voltage; the $6\times7$ connection
@@ -273,8 +304,15 @@ closed-form specializations.
 Both regulator subtypes replace the nameplate ratio with the fixed-tap **effective
 ratio** $\textcolor{red}{n^{\text{eff}}}$ from `tap_ratio` $\textcolor{red}{a}$ and
 `regulator_type`: $\textcolor{red}{n^{\text{eff}}}=1/\textcolor{red}{a}$ (Type B,
-default) or $\textcolor{red}{a}$ (Type A). Because an autotransformer is not galvanically
-isolated, the no-load shunt sits on the **from** side. The leakage is
+default) or $\textcolor{red}{a}$ (Type A). The no-load shunt
+(`g/b_no_load`) is stamped across the **from** (source-side) coil. OpenDSS's
+two-winding equivalent places its exciting branch on winding 2 instead. The
+two placements put the shunt at voltages that differ by the tap, so the core
+loss differs by a factor $\textcolor{red}{a}^2$, 21 % at $\textcolor{red}{a}=1.1$.
+An explicit `no_load_shunt` with `winding = 2` places it as OpenDSS does
+(for `open_delta_regulator`, one line-to-line branch per regulator). `from_dss` is not
+affected: it imports OpenDSS regulators as tapped two-winding transformers
+with their excitation as a separate shunt at the OpenDSS location. The leakage is
 $\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$,
 independent of the tap. The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
 
@@ -337,7 +375,7 @@ to the physics:
 | **Symmetry** | $\lVert\textcolor{brown}{\mathbf{Y}_x}-\textcolor{brown}{\mathbf{Y}_x}^{\text{T}}\rVert_\infty<\epsilon$ for every block. |
 | **Closed form** | the `single_phase` $2\times2$ block matches §2 exactly (unit-test oracle). |
 | **Passivity** | $\mathfrak{R}[\textcolor{blue}{\mathbf{U}}^{\text{H}}\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}}]\ge 0$ (non-negative absorbed power) at a set of test excitations, and invariance under a common phase rotation. This is a finite check, not a proof of passivity. |
-| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase shift and tap referral. `single_phase`, `center_tap`, Yd and Dy are compared within ``10^{-11}`` relative at nominal taps and at off-nominal taps on either winding (`test/transformer_opendss_tests.jl`); the step-voltage and open-delta regulators across taps within ``10^{-6}`` (`test/powerflow_comparison_tests.jl`). The core branch is small next to the leakage terms, so its placement is checked separately, by differencing OpenDSS's `Yprim` with and without excitation. `n_winding` has no direct `Yprim` comparison. |
+| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase shift and tap referral. `single_phase`, `center_tap`, Yd and Dy are compared within ``10^{-11}`` relative at nominal taps and at off-nominal taps on either winding (`test/transformer_opendss_tests.jl`), and on the power-flow comparison decks with `ppm_antifloat=0` (`test/powerflow_comparison_tests.jl`); the step-voltage and open-delta regulators across taps within ``10^{-6}`` (`test/powerflow_comparison_tests.jl`). The core branch is small next to the leakage terms, so its placement is checked separately, by differencing OpenDSS's `Yprim` with and without excitation. `n_winding` has no direct `Yprim` comparison. |
 
 A fifth gate ties this export to the [OPF constraints](transformer.md#6.-Implementation-in-BMOPFTools):
 at a solved power-flow setpoint, the nodal currents $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ match the OPF's own winding-current variables node-by-node,
