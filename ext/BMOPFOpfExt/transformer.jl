@@ -532,18 +532,21 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
 
     # Winding impedances in their own-side units (Ω).
     # r_series_from / x_series_from  — HV winding (Ω, HV-side)
-    # r_series_to   / x_series_to    — each LV winding (Ω, LV-side); both legs same rating
+    # r_series_to   / x_series_to    — LV leg 1, winding 2 (Ω, LV-side)
+    # r_series_to_2 / x_series_to_2  — LV leg 2, winding 3 (Ω, LV-side);
+    #                                  each defaults to its leg-1 value
     R1 = Float64(get(xfmr, "r_series_from", 0.0))
     X1 = Float64(get(xfmr, "x_series_from", 0.0))
-    R2 = Float64(get(xfmr, "r_series_to",   0.0))
-    X2 = Float64(get(xfmr, "x_series_to",   0.0))
+    zl1, zl2 = BMOPFTools._center_tap_leg_ohms(xfmr)
+    R2, X2 = real(zl1), imag(zl1)
+    R3, X3 = real(zl2), imag(zl2)
     # The analytical Yprim path needs BOTH star arms finite: a zero arm makes
     # the coupling partly ideal (y = 1/Z → ∞) and the star reduction would
     # produce NaN. A zero arm is legitimate data (e.g. XHT = XHL + XLT gives an
     # exactly-zero LV arm), so any-zero-arm cases take the T-model branch below,
     # which is linear in the impedances and exact for zero arms.
     arm1 = (R1 != 0.0 || X1 != 0.0)
-    arm2 = (R2 != 0.0 || X2 != 0.0)
+    arm2 = (R2 != 0.0 || X2 != 0.0) && (R3 != 0.0 || X3 != 0.0)
 
     # Legacy no-load admittance across winding 2 (the first LV half-winding).
     G = Float64(get(xfmr, "g_no_load", 0.0))
@@ -615,16 +618,19 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # above); a zero arm previously produced y = Inf and NaN-poisoned the stamp.
     #
     # The star reduction also divides by the sum of the referred arm
-    # admittances, y1 + 2·y2. That sum is zero when Z1/N0² + Z2/2 = 0 (a
-    # negative HV arm that cancels the two LV arms in parallel; a passive,
-    # lossless set on the realizability boundary). The full secondary voltage is
-    # then rigidly 2·V_hv/N and no admittance exists, so that case, and its
-    # ill-conditioned neighborhood, take the T-model branch too.
+    # admittances, y1 + y2 + y3. That sum is zero when
+    # zh·(zl1 + zl2) + zl1·zl2 = 0 with zh = Z1/N0² (a negative HV arm that
+    # cancels the two LV arms in parallel; a passive, lossless set on the
+    # realizability boundary). The full secondary voltage is then rigid and no
+    # admittance exists, so that case, and its ill-conditioned neighborhood,
+    # take the T-model branch too.
     star_singular = false
     if arm1 && arm2
         zh = (R1 + im * X1) / N0^2
-        zl = current_from_factor * (R2 + im * X2)
-        star_singular = abs(2zh + zl) <= 1e-8 * (2abs(zh) + abs(zl))
+        za = current_from_factor * (R2 + im * X2)
+        zb = current_from_factor * (R3 + im * X3)
+        star_singular = abs(zh * (za + zb) + za * zb) <=
+            1e-8 * (abs(zh) * (abs(za) + abs(zb)) + abs(za) * abs(zb))
     end
     if arm1 && arm2 && !star_singular && tap === nothing
         Z1 = (N / N0)^2 * (R1 + im * X1)  # nominal HV ohms, turns-scaled
@@ -632,10 +638,12 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         # LV impedance uses the LV power base, so referral to the HV-power
         # coordinate multiplies it by S_HV/S_LV.
         Z2 = current_from_factor * (R2 + im * X2)
+        Z3 = current_from_factor * (R3 + im * X3)
         y1 = N^2 / Z1
         y2 = 1.0 / Z2
-        Ys = y1 + 2 * y2
-        yv = (y1, y2, y2)
+        y3 = 1.0 / Z3
+        Ys = y1 + y2 + y3
+        yv = (y1, y2, y3)
         # 3×3 star-equivalent winding admittance (windings [HV, LV1, LV2]).
         Y3 = Matrix{ComplexF64}(undef, 3, 3)
         for a in 1:3, c in 1:3
@@ -716,8 +724,8 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # path above: with the HV core EMF E = V_hv − Z1·Is and the star node V* = E/N,
     #   leg1:  V_hv − N·v1 = Z1·Is − N·Z2·Il1
     #   leg2:  V_hv − N·v2 = Z1·Is + N·Z2·Il2   (winding 3 reversed at the center tap)
-    # where v1 = V_t1 − V_tn, v2 = V_tn − V_t2, Z1 = (N/N0)²(R1+jX1) and
-    # Z2 = R2+jX2 (each LV leg, LV Ω). The shared Z1·Is term carries the
+    # where v1 = V_t1 − V_tn, v2 = V_tn − V_t2, Z1 = (N/N0)²(R1+jX1),
+    # Z2 = R2+jX2 (leg 1, LV Ω) and leg 2 uses Z3 = R3+jX3 in place of Z2. The shared Z1·Is term carries the
     # half-winding mutual coupling that the 5×5 Yprim captured. At Z = 0 this
     # collapses to the ideal V_hv = N·v1 = N·v2. Eliminating N·Is by current
     # coupling below keeps the constraint set quadratic for a free tap.
@@ -743,30 +751,44 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     register(:transformer_voltage_imag, (tid, "to", 1),
         @constraint(model, vi_hv - N * vi_l1 == z1i_Is - N * (R2 * Il1si + X2 * Il1sr)))
     register(:transformer_voltage_real, (tid, "to", 2),
-        @constraint(model, vr_hv - N * vr_l2 == z1r_Is + N * (R2 * Il2r - X2 * Il2i)))
+        @constraint(model, vr_hv - N * vr_l2 == z1r_Is + N * (R3 * Il2r - X3 * Il2i)))
     register(:transformer_voltage_imag, (tid, "to", 2),
-        @constraint(model, vi_hv - N * vi_l2 == z1i_Is + N * (R2 * Il2i + X2 * Il2r)))
+        @constraint(model, vi_hv - N * vi_l2 == z1i_Is + N * (R3 * Il2i + X3 * Il2r)))
 
     # Exact voltage relations of a fixed-ratio unit, recorded with the shared
     # ideal-row detector so that ideal units in parallel (or one bridged by
-    # another ideal path) are rejected as E.INT.IDEAL_LOOP:
-    #   both arms zero       V_hv = N·v1 and V_hv = N·v2
-    #   LV arm zero only     v1 = v2
-    #   singular star        V_hv = (N/2)·(V_t1 − V_t2)
+    # another ideal path) are rejected as E.INT.IDEAL_LOOP. A rigid relation
+    # needs two zero star arms (the terminals they join then coincide):
+    #   HV arm and leg 1 zero   V_hv = N·v1
+    #   HV arm and leg 2 zero   V_hv = N·v2
+    #   both legs zero          v1 = v2
+    #   singular star           V_hv = (N/2)·(V_t1 − V_t2)   (equal legs)
     if tap === nothing
         hvp = vr[(b_fr, t_fr_ph)]; hvn = vr[(b_fr, t_fr_n)]
         l1 = vr[(b_to, t_lv_1)]; ln = vr[(b_to, t_lv_n)]; l2 = vr[(b_to, t_lv_2)]
         owner = "Transformer '$tid'"
-        if !arm1 && !arm2
+        leg1_zero = R2 == 0.0 && X2 == 0.0
+        leg2_zero = R3 == 0.0 && X3 == 0.0
+        if !arm1 && leg1_zero
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N)), (ln, Float64(N))])
+        end
+        if !arm1 && leg2_zero
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (ln, -Float64(N)), (l2, Float64(N))])
-        elseif !arm2
+        end
+        if leg1_zero && leg2_zero && arm1
             _record_ideal_coupling_row!(model, owner,
                 Any[(l1, 1.0), (ln, -2.0), (l2, 1.0)])
-        elseif star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
+        end
+        if arm1 && arm2 && star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
                                     xfmr, "_exact_star_cancellation")
+            # With unequal legs the rigid relation has complex coefficients
+            # (y2·v1 + y3·v2 = (y2 + y3)·V_hv/N), which the real-row detector
+            # cannot record; refuse rather than leave the relation unchecked.
+            (R2 == R3 && X2 == X3) || throw(ArgumentError(
+                "center_tap '$tid': the star arms cancel exactly with unequal legs; " *
+                "this realizability-boundary case is not supported"))
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N) / 2), (l2, Float64(N) / 2)])
         end

@@ -1562,15 +1562,18 @@ function _check_transformer_leakage_physical(net, findings, n_checks)
                     end
                 end
             elseif subtype == "center_tap"
-                # The two LV-referred leakage modes are X_l and X_l + 2 X_h/N₀².
-                # Their signs determine magnetic-energy realizability.
-                any(k -> haskey(t, k), ("x_series_from", "x_series_to")) || continue
+                # The two LV-referred ports have the reactance matrix
+                # [xh+x2 xh; xh xh+x3]; for equal legs its eigenvalues are
+                # x2 and x2 + 2xh. Their signs determine magnetic-energy
+                # realizability.
+                any(k -> haskey(t, k), ("x_series_from", "x_series_to", "x_series_to_2")) || continue
                 ratio = _xfmr_turns_ratio(t)
                 isfinite(ratio) && ratio > 0 || continue
                 n_checks[] += 1
-                xl = Float64(get(t, "x_series_to", 0.0))
+                x2 = Float64(get(t, "x_series_to", 0.0))
+                x3 = Float64(get(t, "x_series_to_2", x2))
                 xh = Float64(get(t, "x_series_from", 0.0)) / ratio^2
-                modes = [xl, xl + 2xh]
+                modes = sort!(eigvals(Symmetric([xh + x2 xh; xh xh + x3])))
                 if minimum(modes) < negtol(maximum(abs, modes))
                     push!(findings, Finding(WARNING, "W.DOM.XFMR_X_NOT_PSD",
                         :domain_rules, :transformer, id,

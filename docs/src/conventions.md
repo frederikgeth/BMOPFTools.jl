@@ -619,7 +619,8 @@ and matches OpenDSS's transformer `Yprim` to machine precision. Unbalanced
 loading correctly produces different voltages on the two legs.
 
 !!! warning "Leakage from OpenDSS XHL/XLT/XHT"
-    For `center_tap`, `x_series_from`/`x_series_to` are the **star-network**
+    For `center_tap`, `x_series_from`/`x_series_to` (and `x_series_to_2` for a
+    second leg that differs from the first) are the **star-network**
     leakage values, not `XHL/2` — the OpenDSS pair-wise values must be converted
     via the Steinmetz star formula. Using the 2-winding shortcut (e.g. all of
     `XHL` on the HV side, `x_series_to = 0`) drops the LV-side leakage and spreads

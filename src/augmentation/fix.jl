@@ -894,7 +894,7 @@ const _XFMR_2WINDING_SUBTYPES = ("single_phase", "center_tap", "wye_delta", "del
 function _fix_snap_transformer_impedance!(net′, entries, z_min_pu)
     xfmr = get(net′, "transformer", Dict())
     zkeys = ("r_series_from", "x_series_from", "r_series_to", "x_series_to",
-             "r_series", "x_series")
+             "r_series_to_2", "x_series_to_2", "r_series", "x_series")
     for subtype in _XFMR_2WINDING_SUBTYPES
         sub = get(xfmr, subtype, nothing)
         sub isa Dict || continue

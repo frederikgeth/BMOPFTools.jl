@@ -743,6 +743,17 @@ x_series_from = (XHL + XHT − XLT) / 2  ×  Z_base,from / 100
 x_series_to   = (XHL + XLT − XHT) / 2  ×  Z_base,to   / 100
 ```
 
+The second leg (winding 3) has its own arm, stored in `x_series_to_2`:
+
+```
+x_series_to_2 = (XHT + XLT − XHL) / 2  ×  Z_base,to   / 100
+```
+
+[`from_dss`](@ref) computes all three arms from the source windings. When
+`XHT ≠ XHL`, PowerIO exports the unit as an `n_winding` record, which cannot
+dot winding 3 at the center tap; `from_dss` turns it back into a `center_tap`.
+[`to_dss`](@ref) writes winding 3's `%r`, `XHT` and `XLT` from the leg-2 arm.
+
 For the common symmetric case `XHT = XHL` (both legs same leakage to HV),
 this simplifies to `x_series_from = (XHL − XLT/2) × Z_base,from / 100`
 and `x_series_to = (XLT/2) × Z_base,to / 100`.
@@ -757,7 +768,8 @@ Resistance maps directly per winding:
 
 ```
 r_series_from = rw₁ · Z_base,from      # wdg1 (HV)
-r_series_to   = rw₂ · Z_base,to        # wdg2 = wdg3 for a symmetric unit
+r_series_to   = rw₂ · Z_base,to        # wdg2 (leg 1)
+r_series_to_2 = rw₃ · Z_base,to        # wdg3 (leg 2); omit when rw₃ = rw₂
 ```
 
 Note: `v_nom_to` is the **per-leg** voltage (e.g. 120 V), not the full

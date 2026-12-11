@@ -455,6 +455,48 @@ end
         @test BMOPFTools._decimal_rational(2.5e10) == 25_000_000_000
         @test BMOPFTools._decimal_rational(240) == 240
 
+        # Unequal legs (r/x_series_to_2). A rigid relation needs two zero
+        # arms: HV and leg 1 zero fix V_hv = N·v1, so two such units in
+        # parallel are rejected; one zero leg alone leaves no relation, so a
+        # parallel pair stays well posed.
+        for (z1, z2, z3, loop) in ((0.0im, 0.0im, 0.03 + 0.02im, true),
+                                   (0.1 + 0.08im, 0.0im, 0.03 + 0.02im, false))
+            net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+            _spec_set_leakage!(x, z1, z2); x["tap"] = 1.0
+            x["r_series_to_2"] = real(z3); x["x_series_to_2"] = imag(z3)
+            _spec_solve(deepcopy(net))
+            net["transformer"]["center_tap"]["tx2"] = deepcopy(x)
+            @test rejected(net) == loop
+        end
+        # Exact star cancellation with unequal legs: zh·(za + zb) + za·zb = 0
+        # with za = 1j, zb = 4j and zh = -0.8j on the LV side (-3.2j Ω on a
+        # 2:1 unit). Its rigid relation has complex coefficients, so the
+        # builder refuses it rather than leave it unchecked.
+        une = _spec_case("center_tap")
+        x = une["transformer"]["center_tap"]["tx"]
+        x["v_nom_from"] = 2 * x["v_nom_to"]; x["tap"] = 1.0
+        _spec_set_leakage!(x, -3.2im, 1.0im)
+        x["r_series_to_2"] = 0.0; x["x_series_to_2"] = 4.0
+        @test BMOPFTools._center_tap_exact_cancellation(x)
+        for pu in (false, true)
+            @test_throws "unequal legs" build_opf_model(une; per_unit=pu)
+        end
+        x["x_series_to_2"] = 4.0 + 1e-9
+        @test !BMOPFTools._center_tap_exact_cancellation(x)
+        # The leg-2 fields are schema-valid. On the boundary the LV-port
+        # reactance matrix [xh+x2 xh; xh xh+x3] = [0.2 -0.8; -0.8 3.2] is
+        # singular but not negative; a negative leg-2 arm makes it indefinite.
+        x["x_series_to_2"] = 4.0
+        checked = parse_bmopf(JSON3.write(une); from_string=true)
+        @test BMOPFTools.schema_check(checked, Finding[])["jsonschema_valid"]
+        findings = Finding[]
+        BMOPFTools.domain_rules_check(checked, findings)
+        @test !any(f -> f.code == "W.DOM.XFMR_X_NOT_PSD", findings)
+        checked["transformer"]["center_tap"]["tx"]["x_series_to_2"] = -0.5
+        findings = Finding[]
+        BMOPFTools.domain_rules_check(checked, findings)
+        @test any(f -> f.code == "W.DOM.XFMR_X_NOT_PSD", findings)
+
         # The common mode is small but finite. The IV formulation must build
         # both units and the bordered export must retain the nonzero drop.
         near = _spec_case("center_tap")

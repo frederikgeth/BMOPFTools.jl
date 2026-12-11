@@ -957,6 +957,7 @@ function from_dss(path::AbstractString;
     _canonicalize_identifiers!(net)
     _remap_opendss_terminals!(net; grounded_references=Dict(
         lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses))
+    _recover_center_tap_legs!(net, dn)
     _normalize_transformer_no_load_shunts!(net, dn)
     _normalize_transformer_secondary_taps!(net, dn)
     _restore_dss_intake_fidelity!(net, dn)
@@ -1288,6 +1289,129 @@ end
 _dss_winding_tap(w) = Float64(something(get(w, :tap, nothing), 1.0))
 
 """
+    _recover_center_tap_legs!(net, dn)
+
+Give each imported OpenDSS center-tap transformer its own second-leg impedance.
+
+An OpenDSS split-phase unit is a single-phase, three-winding transformer whose
+windings 2 and 3 share a bus and a center terminal (`t.1.4` and `t.4.2`). Its
+leakage is the star equivalent of the pairwise short-circuit reactances,
+`x₁ = (x₁₂ + x₁₃ − x₂₃)/2`, `x₂ = (x₁₂ + x₂₃ − x₁₃)/2` and
+`x₃ = (x₁₃ + x₂₃ − x₁₂)/2`. These and the winding `%r` values are percentages
+on the winding-1 power base, so the arm of winding `k` is
+`(r_k + j·x_k)/100 · V_k²/S₁` ohms. The legs differ when `XHT ≠ XHL` or when
+the two half-windings carry different `%r`.
+
+PowerIO exports such a unit as a `center_tap` with the winding-2 impedance on
+both legs, or, when `XHT ≠ XHL`, as an `n_winding` record. An `n_winding` coil
+cannot be dotted at its second terminal, which winding 3 needs, so that record
+is not the same transformer. This pass recomputes the star arms from the
+source windings. It sets `r/x_series_to_2` when leg 2 differs from leg 1, and
+turns the `n_winding` record back into a `center_tap` that uses PowerIO's
+`center_tap` field mapping: neutral grounding from windings 1 and 2, tap
+`t₁/t₂`, and the winding-2 core shunt, stamped across leg 1 and owned by the
+`center_tap`.
+
+It throws `ArgumentError` when a value PowerIO exported disagrees with the
+source-derived one, because that would mean the conventions above have changed.
+Units of any other shape are left alone.
+"""
+function _recover_center_tap_legs!(net::Dict{String,Any}, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa Dict || return net
+    for item in dn.data.transformers
+        src = collect(get(item, :windings, []))
+        length(src) == 3 && Int(get(item, :phases, 0)) == 1 || continue
+        all(w -> lowercase(string(get(w, :conn, ""))) == "wye", src) || continue
+        tm = [string.(collect(get(w, :terminal_map, []))) for w in src]
+        all(t -> length(t) == 2, tm) || continue
+        buses = [lowercase(string(get(w, :bus, ""))) for w in src]
+        buses[2] == buses[3] && buses[1] != buses[2] || continue
+        tm[2][2] == tm[3][1] && tm[2][1] != tm[3][2] || continue
+        v = [Float64(get(w, :v_ref, NaN)) for w in src]
+        v[2] == v[3] || continue
+        xsc = Float64.(collect(get(item, :xsc_pct, [])))
+        length(xsc) == 3 || continue
+        name = lowercase(string(item.name))
+        s1 = Float64(get(src[1], :s_rating, NaN))
+        rp = [Float64(get(w, :r_pct, NaN)) for w in src]
+        all(isfinite, vcat(v, xsc, rp, s1)) && s1 > 0 && all(>(0), v) || throw(ArgumentError(
+            "DSS center-tap transformer $name has nonfinite or nonpositive winding data"))
+        x12, x13, x23 = xsc
+        xs = ((x12 + x13 - x23) / 2, (x12 + x23 - x13) / 2, (x13 + x23 - x12) / 2)
+        arm(k) = complex(rp[k], xs[k]) / 100 * v[k]^2 / s1
+        zh, z2, z3 = arm(1), arm(2), arm(3)
+        agree(a, b) = isapprox(a, b; rtol=_CENTER_TAP_RECOVERY_RTOL)
+
+        ct = get(get(xfmr, "center_tap", Dict()), name, nothing)
+        nw = get(get(xfmr, "n_winding", Dict()), name, nothing)
+        if ct isa Dict
+            for (key, val) in (("r_series_from", real(zh)), ("x_series_from", imag(zh)),
+                               ("r_series_to", real(z2)), ("x_series_to", imag(z2)))
+                agree(Float64(get(ct, key, 0.0)), val) || throw(ArgumentError(
+                    "transformer $name: exported $key $(get(ct, key, 0.0)) differs from the " *
+                    "source-derived $val; the center-tap leg recovery assumptions no longer hold"))
+            end
+            z3 == z2 && continue
+            ct["r_series_to_2"] = real(z3)
+            ct["x_series_to_2"] = imag(z3)
+        elseif nw isa Dict
+            ws = get(nw, "windings", [])
+            length(ws) == 3 && all(w -> w isa AbstractDict, ws) || continue
+            wt = [string.(get(w, "terminal_map", String[])) for w in ws]
+            all(t -> length(t) == 2, wt) && wt[2][2] == wt[3][1] || throw(ArgumentError(
+                "transformer $name: exported n_winding terminals do not match its center-tap windings"))
+            xsc_out = get(nw, "x_sc", Dict())
+            agree(Float64(get(xsc_out, "1_2", NaN)), x12 / 100 * v[1]^2 / s1) || throw(ArgumentError(
+                "transformer $name: exported x_sc 1_2 differs from the source-derived value; " *
+                "the center-tap leg recovery assumptions no longer hold"))
+            taps = _dss_winding_tap.(src)
+            rec = Dict{String,Any}(
+                "bus_from" => string(ws[1]["bus"]), "bus_to" => string(ws[2]["bus"]),
+                "terminal_map_from" => wt[1], "terminal_map_to" => [wt[2][1], wt[2][2], wt[3][2]],
+                "v_nom_from" => ws[1]["v_nom"], "v_nom_to" => ws[2]["v_nom"],
+                "r_series_from" => real(zh), "x_series_from" => imag(zh),
+                "r_series_to" => real(z2), "x_series_to" => imag(z2))
+            z3 == z2 || (rec["r_series_to_2"] = real(z3); rec["x_series_to_2"] = imag(z3))
+            haskey(nw, "s_rating") && (rec["s_rating"] = nw["s_rating"])
+            taps[1] / taps[2] == 1.0 || (rec["tap"] = taps[1] / taps[2])
+            for (k, side) in ((1, "from"), (2, "to")), f in ("r", "x")
+                haskey(ws[k], "$(f)_neutral") && (rec["$(f)_neutral_$side"] = ws[k]["$(f)_neutral"])
+            end
+            delete!(xfmr["n_winding"], name)
+            isempty(xfmr["n_winding"]) && delete!(xfmr, "n_winding")
+            get!(xfmr, "center_tap", Dict{String,Any}())[name] = rec
+            # Re-own the winding-2 core shunt. It was materialized before the
+            # terminal remap, when the n_winding neutral was not yet
+            # recognizable, so it grounds each terminal instead of spanning the
+            # coil. Stamp it across leg 1, where a center_tap places it.
+            records = get(get(net, "_meta", Dict()), "explicit_transformer_core_shunts", nothing)
+            old = records isa AbstractDict ? pop!(records, "n_winding/$name", nothing) : nothing
+            if old isa AbstractDict
+                source = old["source"]
+                get(source, "winding", 0) == 2 || throw(ArgumentError(
+                    "transformer $name: center-tap core shunt is not on winding 2"))
+                shunts = get!(net, "shunt", Dict{String,Any}())
+                delete!(shunts, string(old["shunt_id"]))
+                sid = "powerio_core_center_tap_$name"
+                haskey(shunts, sid) && throw(ArgumentError("shunt $sid already exists"))
+                g, b = Float64(source["g"]), Float64(source["b"])
+                shunts[sid] = Dict{String,Any}("bus" => rec["bus_to"], "terminal_map" => copy(wt[2]),
+                    "G_1_1" => g, "G_2_2" => g, "G_1_2" => -g, "G_2_1" => -g,
+                    "B_1_1" => b, "B_2_2" => b, "B_1_2" => -b, "B_2_1" => -b)
+                old["shunt_id"] = sid; old["subtype"] = "center_tap"
+                records["center_tap/$name"] = old
+            end
+        end
+    end
+    net
+end
+
+# Source-derived and exported impedances come from the same percentages through
+# different floating-point paths; agreement to a few ulps is expected.
+const _CENTER_TAP_RECOVERY_RTOL = 1e-12
+
+"""
     _normalize_transformer_secondary_taps!(net, dn)
 
 Correct the leakage of two-bus transformers tapped on a secondary winding.
@@ -1337,7 +1461,8 @@ function _normalize_transformer_secondary_taps!(net::Dict{String,Any}, dn)
             isapprox(folded, tf / t2; rtol=_SECONDARY_TAP_FOLD_RTOL) || throw(ArgumentError(
                 "transformer $tid: imported tap $folded is not the folded winding-tap ratio " *
                 "$tf/$t2; cannot correct the secondary-tap leakage"))
-            for key in ("r_series_from", "x_series_from", "r_series_to", "x_series_to")
+            for key in ("r_series_from", "x_series_from", "r_series_to", "x_series_to",
+                        "r_series_to_2", "x_series_to_2")
                 haskey(x, key) && (x[key] = Float64(x[key]) * t2^2)
             end
         end

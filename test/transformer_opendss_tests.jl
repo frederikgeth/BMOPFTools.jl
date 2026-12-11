@@ -249,6 +249,100 @@ const LOADED_STATE_ATOL_V = 2e-5
     end
 end
 
+"""
+Relative bound of the loaded-state voltage comparison, the same as the
+loaded imported states above use; at these 120 V legs the absolute bound
+`LOADED_STATE_ATOL_V` is the one that binds.
+"""
+const UNEQUAL_LEG_STATE_RTOL = 1e-7
+
+"""
+Relative width of the window that pins a free tap at its imported value:
+equal bounds would declare a fixed tap, and a 1e-12 window moves the
+120 V legs by about 1e-10 V, far inside `LOADED_STATE_ATOL_V`.
+"""
+const FREE_TAP_PIN_WIDTH = 1e-12
+
+# OpenDSS split-phase units whose half-windings differ: XHT ≠ XHL gives the
+# legs different leakage reactances, and a winding-3 %r different from
+# winding 2's gives them different resistances.
+const _UNEQUAL_LEG_EDITS = [
+    "xht" => "edit transformer.tx xht=4.4",
+    "r3" => "edit transformer.tx wdg=3 %r=1.3",
+    "xht_r3_xlt" => "edit transformer.tx xht=3.6 xlt=3.4\nedit transformer.tx wdg=3 %r=1.3",
+    "tapped" => "edit transformer.tx xht=4.4 %noloadloss=.2 %imag=.4\n" *
+        "edit transformer.tx wdg=1 tap=1.03\nedit transformer.tx wdg=2 tap=.96\n" *
+        "edit transformer.tx wdg=3 tap=.96 %r=1.2",
+]
+
+@testset "Unequal center-tap legs against OpenDSS" begin
+    aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4")
+    path=joinpath(@__DIR__,"data","transformer_interoperability","center_tap.dss")
+    for (label,edit) in _UNEQUAL_LEG_EDITS
+        mktempdir() do dir
+            p=joinpath(dir,"case.dss")
+            write(p,replace(read(path,String),"\nSolve\n"=>"\n")*edit*"\nsolve\n")
+            OpenDSSDirect.dss("redirect \"$p\"")
+            imported=from_dss(p)
+            # PowerIO exports XHT ≠ XHL as an n_winding record, which cannot
+            # dot winding 3 at the center tap; the import restores center_tap.
+            @test collect(keys(imported["transformer"]))==["center_tap"]
+            ix=imported["transformer"]["center_tap"]["tx"]
+            @test haskey(ix,"r_series_to_2") && haskey(ix,"x_series_to_2")
+            inode,I=transformer_yprim(ix,"center_tap")
+            inode=[(b,get(aliases,t,t)) for (b,t) in inode]
+            _interop_add_shunts!(I,inode,imported)
+            reference=_interop_ods_primitive(inode)
+            scale=norm(reference,Inf)
+            @test norm(I-reference,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*scale
+            # Counterfactual: equal legs (the record without leg-2 fields)
+            # miss the oracle by far more than the tolerance.
+            eq=copy(ix); delete!(eq,"r_series_to_2"); delete!(eq,"x_series_to_2")
+            _,E=transformer_yprim(eq,"center_tap"); _interop_add_shunts!(E,inode,imported)
+            @test norm(E-reference,Inf) > 1e3*ORACLE_YPRIM_TRANSFORMER_RTOL*scale
+            # Export writes winding 3 back; re-import reproduces the primitive.
+            q=joinpath(dir,"roundtrip.dss")
+            to_dss(imported,q;allow_unverified_ratings=true)
+            back=only(values(from_dss(q)["transformer"]["center_tap"]))
+            _,R=transformer_yprim(back,"center_tap"); _,J=transformer_yprim(ix,"center_tap")
+            @test norm(R-J,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*norm(J,Inf)
+        end
+    end
+    # Unequal leg loads make the two leg impedances visible in the state.
+    for (label,edit) in _UNEQUAL_LEG_EDITS, per_unit in (true,false), free_tap in (false,true)
+        source=replace(read(path,String),"\nSolve\n"=>"\n")*edit*"\n"
+        source=replace(source,"f.1.4"=>"f.1.0","t.1.4"=>"t.1.0","t.4.2"=>"t.0.2")
+        source*="new load.l1 phases=1 bus1=t.1.0 kv=.12 kw=.9 kvar=.3 model=1 vminpu=0 vmaxpu=2\n"
+        source*="new load.l2 phases=1 bus1=t.2.0 kv=.12 kw=.2 kvar=.05 model=1 vminpu=0 vmaxpu=2\n"
+        source*="new load.l3 phases=1 bus1=t.1.2 kv=.24 kw=.6 kvar=.1 model=1 vminpu=0 vmaxpu=2\n"
+        source*="set voltagebases=[.24,.12]\ncalcvoltagebases\nset maxiterations=100\nsolve\n"
+        mktempdir() do dir
+            p=joinpath(dir,"loaded.dss");write(p,source)
+            OpenDSSDirect.dss("redirect \"$p\"")
+            @test OpenDSSDirect.Solution.Converged()
+            reference=node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),OpenDSSDirect.Circuit.AllBusVolts();rename=lowercase)
+            net=from_dss(p)
+            x=net["transformer"]["center_tap"]["tx"]
+            if free_tap
+                # A free tap pinned at the imported ratio takes the T-model
+                # equations instead of the fixed primitive.
+                t=get(x,"tap",1.0); x["tap_min"]=t; x["tap_max"]=t*(1+FREE_TAP_PIN_WIDTH)
+            end
+            result=solve_opf(net;optimizer=Ipopt.Optimizer,per_unit,
+                solver_options=("print_level"=>0,"tol"=>1e-10,"constr_viol_tol"=>1e-10,"bound_relax_factor"=>0.))
+            @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
+            candidate=collect_node_voltages("$bus.$(get(aliases,terminal,terminal))"=>complex(v["vr"],v["vi"])
+                for (bus,values) in result["bus"] for (terminal,v) in values)
+            extra=sort!([node for node in keys(candidate) if endswith(node,".n_ref") || startswith(node,"_pio_")])
+            comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=UNEQUAL_LEG_STATE_RTOL,extra)
+            voltage_comparison_ok(comparison) ||
+                @warn "unequal legs $label per_unit=$per_unit free_tap=$free_tap: $(describe(comparison))"
+            @test voltage_comparison_ok(comparison)
+            @test comparison.compared>=3
+        end
+    end
+end
+
 @testset "Three-phase wye-bank legacy excitation compatibility (#279)" begin
     path=joinpath(@__DIR__,"data","transformer_interoperability","wye_bank.dss")
     for primary_tap in (.95,1.06), secondary_tap in (1.,1.03)

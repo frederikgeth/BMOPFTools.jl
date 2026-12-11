@@ -210,8 +210,9 @@ primitive admittance $Y_\text{CT}$ (the same one the Ybus exporter builds; see
 element current into each of the five terminals
 $\mathbf I = Y_\text{CT}\,\mathbf V$ — and pins the per-winding current variables
 (HV series, leg-1, center, leg-2) to those injections for the `i_max` limits and
-loss accounting. $Y_\text{CT}$ is reconstructed from the symmetric star leakage
-arms $Z_1 = R_1+jX_1$ (HV) and $Z_2 = R_2+jX_2$ (each LV leg), with winding 3
+loss accounting. $Y_\text{CT}$ is reconstructed from the star leakage
+arms $Z_1 = R_1+jX_1$ (HV), $Z_2 = R_2+jX_2$ (LV leg 1) and $Z_3 = R_3+jX_3$
+(LV leg 2, `r/x_series_to_2`, equal to $Z_2$ when absent), with winding 3
 dotted at the center tap (leg-2 voltage span $V_{t_n} - V_{t_2}$). It matches
 OpenDSS's transformer `Yprim` to machine precision.
 
@@ -239,10 +240,10 @@ back to dimensional coordinates recovers the reciprocal physical primitive.
 The no-load shunt $Y_0$ is folded into $Y_\text{CT}$ across winding 2,
 the LV leg-1 span $(t_1,t_n)$, undivided, following the OpenDSS convention.
 
-*Two equivalent stamps.* The admittance stamp needs both star arms to be
+*Two equivalent stamps.* The admittance stamp needs all star arms to be
 nonzero (it inverts them) and a fixed ratio (it folds $N$ into the matrix). It
-is therefore used only when $Z_1 \ne 0$, $Z_2 \ne 0$, **and** the tap is fixed.
-A **free tap** (`tap_min < tap_max`), or **either arm equal to zero**, switches
+is therefore used only when $Z_1$, $Z_2$ and $Z_3$ are nonzero **and** the tap is fixed.
+A **free tap** (`tap_min < tap_max`), or **any arm equal to zero**, switches
 to the impedance form of the same model, which is linear in the leakages. With
 $U_\text{hv} = v_{t_\text{ph}} - v_{t_n}$, leg voltages
 $u_1 = v_{t_1} - v_{t_n}$ and $u_2 = v_{t_n} - v_{t_2}$, HV current $c_s$, and
@@ -251,7 +252,7 @@ leg-1 series current $c^\text{ser}_{\ell_1} = c_{\ell_1} - Y_0 u_1$:
 ```math
 U_\text{hv} - N u_1 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s - N Z_2\,c^\text{ser}_{\ell_1},
 \qquad
-U_\text{hv} - N u_2 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s + N Z_2\,c_{\ell_2},
+U_\text{hv} - N u_2 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s + N Z_3\,c_{\ell_2},
 ```
 
 with the ampere-turn balance $N c_s + c^\text{ser}_{\ell_1} - c_{\ell_2} = 0$,
@@ -267,7 +268,9 @@ At zero leakage both forms give the ideal $U_\text{hv} = N u_1 = N u_2$.
     ```
     x_series_from = (XHL + XHT − XLT) / 2 × Vhv² / (100 · s_rating)
     x_series_to   = (XHL + XLT − XHT) / 2 × Vlv² / (100 · s_rating)
+    x_series_to_2 = (XHT + XLT − XHL) / 2 × Vlv² / (100 · s_rating)
     ```
+    `x_series_to_2` can be omitted when `XHT = XHL`.
     Using the 2-winding shortcut (full `XHL` on the HV side, `x_series_to = 0`)
     drops the LV-side leakage and spreads the legs apart under load.
     PowerIO's BMOPF export carries the correct star split for

@@ -145,15 +145,20 @@ $g$). Refer all arms to the LV base:
 ```math
 \textcolor{brown}{y_1}=\textcolor{red}{N}^2/(\textcolor{red}{t}^2\textcolor{brown}{Z^{\text{fr}}_x}),\qquad
 \textcolor{brown}{y_2}=1/\textcolor{brown}{Z^{\text{to}}_x},\qquad
-\textcolor{brown}{Y_\Sigma}=\textcolor{brown}{y_1}+2\,\textcolor{brown}{y_2}.
+\textcolor{brown}{y_3}=1/\textcolor{brown}{Z^{\text{to,2}}_x},\qquad
+\textcolor{brown}{Y_\Sigma}=\textcolor{brown}{y_1}+\textcolor{brown}{y_2}+\textcolor{brown}{y_3}.
 ```
+
+$\textcolor{brown}{Z^{\text{to}}_x}$ is the leg-1 arm (`r/x_series_to`) and
+$\textcolor{brown}{Z^{\text{to,2}}_x}$ the leg-2 arm (`r/x_series_to_2`, equal
+to the leg-1 arm when absent).
 
 The stored primary arm is in nominal ohms; its physical impedance scales by
 `tap²`, so the referred primary admittance is independent of the primary tap.
 
 Eliminating the internal star node gives the symmetric 3-port star admittance in the
 winding-terminal ordering $[\text{HV-ref},\,\text{leg-1},\,\text{leg-2}]$, with
-$\textcolor{brown}{\mathbf{y}}=(\textcolor{brown}{y_1},\textcolor{brown}{y_2},\textcolor{brown}{y_2})$:
+$\textcolor{brown}{\mathbf{y}}=(\textcolor{brown}{y_1},\textcolor{brown}{y_2},\textcolor{brown}{y_3})$:
 
 ```math
 [\textcolor{brown}{\mathbf{Y}_{\text{3port}}}]_{ij}=
@@ -193,11 +198,13 @@ neutral-grounding branches — $\textcolor{brown}{y_n^{\text{fr}}}$ at the HV ne
 
 Imported with `from_dss` and with its core shunt added (see §7), this block
 agrees with OpenDSS's own transformer `Yprim` within ``10^{-11}`` relative on
-the package's center-tap fixture, at nominal taps and with both half-windings
-tapped (`test/transformer_opendss_tests.jl`). The star arms
-come from the symmetric short-circuit split
+the package's center-tap fixture, at nominal taps, with both half-windings
+tapped, and with unequal legs ($X_{HT}\neq X_{HL}$, or a winding-3 `%r`
+different from winding 2's) (`test/transformer_opendss_tests.jl`). The star arms
+come from the short-circuit split
 $\textcolor{red}{X_{1,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{HT}}-\textcolor{red}{X_{LT}})/2$,
-$\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HT}})/2$.
+$\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HT}})/2$,
+$\textcolor{red}{X_{3,\star}}=(\textcolor{red}{X_{HT}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HL}})/2$.
 
 ## 4. `wye_delta` (Yd) and `delta_wye` (Dy)
 
