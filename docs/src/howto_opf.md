@@ -51,8 +51,9 @@ method signatures in `ext/BMOPFOpfExt/`:
 
 The engine's settings that use Ipopt's option names apply to Ipopt and POUNCE,
 which shares those names, and are skipped with a warning for any other
-optimizer: the per-unit `constr_viol_tol` of `solve_pf`, and the
-acceptable-termination settings of `solve_feasibility_opf` (see
+optimizer: the per-unit `constr_viol_tol` of `solve_pf`, `solve_opf` and
+`solve_feasibility_opf`, and the acceptable-termination settings of
+`solve_feasibility_opf` (see
 [Zero-degree-of-freedom solves](@ref solver-square-termination)).
 
 ## [Add a constraint or a device: hooks](@id extending-the-formulation)
