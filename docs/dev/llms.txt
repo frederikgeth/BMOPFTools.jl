@@ -41,7 +41,7 @@ claims, evidence status, misconceptions, and stable PSK identities.
 - Finding registry schema: schemas/finding-registry.schema.json
 - Threshold configuration schema: schemas/config.schema.json (generated from config/default.toml + config/reference.toml)
 - Execution response schema: schemas/execution-response.schema.json
-- MCP stdio adapter: bin/bmopf-mcp
+- MCP stdio adapter: bin/bmopf-mcp (checkout), `bmopf-mcp` Pkg app, or `julia -m BMOPFTools.MCPServer`; Claude Code project registration: .mcp.json
 - Recipes: recipes/README.md
 
 ## Curated JSON execution operations
@@ -69,7 +69,18 @@ The read-only MCP adapter exposes the same six reviewed operations as
 `bmopf_explain_finding`, `bmopf_check_parallel_member_limits`, and
 `bmopf_check_neutral_ground_reference`. It returns the existing execution
 envelope as structured content. Input paths are restricted to the checkout by
-default; use `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to declare additional roots.
+default; use `BMOPFTOOLS_MCP_ALLOWED_ROOTS` to declare additional roots. Pass
+absolute paths: relative paths resolve against the first allowed root.
+Case arguments accept BMOPF JSON or an OpenDSS `.dss` deck. The
+`bmopf://examples` resource lists bundled cases with ready tool arguments. No
+tool runs a solver. `bmopf_analyze` and `bmopf_verify_solution` return the
+summary and every Finding by default; request per-section data with
+`result_sections` or `"detail": "full"`, and read `result.truncations` before
+treating a list as complete. `bmopf_verify_solution` accepts OPF solution
+exchange files (`BMOPFTools.opf_solution/1`); read `result.results.verdict`
+first. `config_path` overrides keys of `config/default.toml`. Resources
+`bmopf://schemas/opf-solution`, `bmopf://schemas/config` and
+`bmopf://config/default` serve the schemas and defaults.
 
 Treat `passed`, `failed`, `inapplicable`, and `indeterminate` as distinct
 scientific-contract outcomes. An `error` response means no contract evaluation
