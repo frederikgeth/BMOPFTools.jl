@@ -1,6 +1,7 @@
 using JSON3
 using JSONSchema
 using TOML
+using SHA: SHA
 
 @testset "MCP execution adapter" begin
     root = normpath(joinpath(@__DIR__, ".."))
@@ -396,6 +397,18 @@ using TOML
             @test occursin("outside BMOPFTOOLS_MCP_ALLOWED_ROOTS", message)
             @test occursin(realpath(joinpath(outside, "Loads.dss")), message)
         end
+        # The refused script is not opened: a file only it names stays unmentioned.
+        write(joinpath(outside, "secret.dss"), "! not for the client\n")
+        open(joinpath(outside, "Loads.dss"), "a") do io
+            println(io, "Redirect secret.dss")
+        end
+        withenv("BMOPFTOOLS_MCP_ALLOWED_ROOTS" => inside) do
+            rejected = mcp.mcp_handle_request(tool_call(34, "bmopf_analyze", arguments))["result"]
+            @test rejected["isError"] === true
+            @test !occursin("secret.dss", rejected["structuredContent"]["error"]["message"])
+        end
+        @test any(endswith("secret.dss"),
+                  BMOPFTools._dss_referenced_files(joinpath(inside, "Master.dss")))
         # With both roots allowed, PowerIO itself still refuses an include that
         # escapes the deck's directory; the error carries its diagnostic code.
         separator = Sys.iswindows() ? ";" : ":"

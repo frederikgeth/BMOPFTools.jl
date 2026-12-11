@@ -172,9 +172,11 @@ the packaged `config/default.toml` with [`load_config`](@ref). The file needs
 only the keys it changes; an unknown key or a value of the wrong kind is an
 error. Solution verification accepts the same option, which is how a caller
 changes the `[solution]` acceptance tolerances. `spatial_enabled` and
-`terminal_usage_ledger` take precedence over the same keys in the file. The
-settings that differ from the defaults are recorded in `results.config`, and
-the CLI and MCP adapters hash the file into `inputs` with role `config`.
+`terminal_usage_ledger` take precedence over the same keys in the file. An
+analysis records the settings that differ from the defaults in
+`results.config`; a verification echoes the tolerances in force in
+`results.verdict.tolerances`. The CLI and MCP adapters hash the file into
+`inputs` with role `config`.
 
 ## Verify one solution
 
@@ -355,7 +357,8 @@ An `error` response has `error.code` and `error.message`, and its
 | `error.code` | Raised by | CLI exit code | Cause |
 |---|---|---|---|
 | `invalid_request` | CLI | 2 | Unknown operation or option, or a missing or malformed argument |
-| `input_error` | CLI | 1 | An input file does not exist |
+| `input_error` | CLI | 1 | An input file (case, result or `--config` file) does not exist |
+| `dss_conversion_error` | CLI, MCP | 1 | An OpenDSS deck could not be converted; the message carries PowerIO's code and diagnostics |
 | `execution_error` | CLI | 1 | The file could not be parsed, or the operation threw |
 | `unknown_finding_code` | CLI, MCP | 1 | The code is not in the BMOPFTools registry |
 | `mcp_tool_error` | MCP | not applicable | Any other failure inside an MCP tool call, including a path outside the allowed roots |

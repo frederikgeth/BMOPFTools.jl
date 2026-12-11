@@ -429,8 +429,9 @@ end
 # referenced files are hashed into the response inputs as `<role>_include`.
 function _mcp_case(path::String, role::String)
     roots = _mcp_allowed_roots()
-    references = BMOPFTools._execution_case_references(path)
-    outside = filter(ref -> !any(root -> _mcp_path_is_within(ref, root), roots), references)
+    allowed(file) = any(root -> _mcp_path_is_within(file, root), roots)
+    references = BMOPFTools._execution_case_references(path; follow=allowed)
+    outside = filter(!allowed, references)
     isempty(outside) || throw(ArgumentError(
         "$role deck refers to file(s) outside BMOPFTOOLS_MCP_ALLOWED_ROOTS: " *
         join(outside, ", ")))
@@ -708,7 +709,7 @@ function _mcp_handle_request(request::AbstractDict)
                 "Parse completion is not validation; " *
                 "Finding severity, solver termination, execution status, and scientific-contract status are distinct. " *
                 "Match Findings by stable code, not message text. " *
-                "These tools never run a solver or infer source-to-target mappings. " *
+                "No tool infers source-to-target mappings. " *
                 "Use multi-graph-book for scientific retrieval and evidence interpretation."
             ),
         ))

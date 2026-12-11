@@ -72,7 +72,7 @@ function _dss_file_references(text::AbstractString)
 end
 
 """
-    _dss_referenced_files(master) -> Vector{String}
+    _dss_referenced_files(master; follow=Returns(true)) -> Vector{String}
 
 Real paths of the existing files an OpenDSS deck refers to, in discovery
 order, excluding `master` itself: scripts named by `redirect`/`compile`
@@ -83,8 +83,12 @@ them. This is a lexical scan, not an OpenDSS interpreter. It does not follow
 include against the file that names it (a test pins this agreement, on which
 the MCP allowlist check relies). References to files that do not exist are
 skipped.
+
+A referenced script is opened and scanned only when `follow(path)` is true
+for its real path; it is still listed. The MCP adapter passes its allowlist
+here so that a script outside the allowed roots is refused without being read.
 """
-function _dss_referenced_files(master::AbstractString)::Vector{String}
+function _dss_referenced_files(master::AbstractString; follow=Returns(true))::Vector{String}
     root = realpath(master)
     seen = Set{String}([root])
     found = String[]
@@ -103,7 +107,7 @@ function _dss_referenced_files(master::AbstractString)::Vector{String}
             resolved in seen && continue
             push!(seen, resolved)
             push!(found, resolved)
-            is_script && push!(pending, resolved)
+            is_script && follow(resolved) && push!(pending, resolved)
         end
     end
     found
@@ -115,8 +119,8 @@ end
 Files besides `path` that reading the case will open: the OpenDSS references
 for a `.dss` deck, nothing for BMOPF JSON.
 """
-_execution_case_references(path::AbstractString) =
-    _execution_case_format(path) == :dss ? _dss_referenced_files(path) : String[]
+_execution_case_references(path::AbstractString; follow=Returns(true)) =
+    _execution_case_format(path) == :dss ? _dss_referenced_files(path; follow) : String[]
 
 """
     _execution_load_case(path; name=nothing) -> Dict{String,Any}

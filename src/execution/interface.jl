@@ -404,7 +404,8 @@ the coverage and the tolerances in force.
 [`execute_analysis`](@ref): the Finding list is never shortened,
 `result.truncations` lists what was, and `0` returns everything. The verdict is
 always returned whole, whichever sections are selected. `config_path` is the
-place to change the acceptance tolerances of the `[solution]` section.
+place to change the acceptance tolerances of the `[solution]` section; the
+tolerances in force are echoed in `result.results.verdict.tolerances`.
 
 A response has status `completed` whenever profiling ran, even if the solver
 reported an infeasible status or the report contains ERROR Findings. Solver
