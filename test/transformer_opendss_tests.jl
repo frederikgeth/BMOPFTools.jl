@@ -150,6 +150,43 @@ end
     end
 end
 
+@testset "Imported secondary-winding taps against the OpenDSS primitive" begin
+    # OpenDSS keeps each winding's per-unit leakage on its TAPPED base. The
+    # import folds the winding taps into one from-side tap t1/t2 and must
+    # rescale the stored ohms by t2²; before that correction the primitive was
+    # 9-11% off (4.7-5.3% for center-tap) at t2 = 1.05 / 0.95.
+    aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4")
+    for kind in ("single_phase","center_tap","wye_delta","delta_wye"),
+        (t1,t2) in ((1.0,1.05),(1.0,.95),(1.03,.96)), excitation in (false,true)
+        path=joinpath(@__DIR__,"data","transformer_interoperability","$kind.dss")
+        secondary=kind=="center_tap" ? "\nedit transformer.tx wdg=2 tap=$t2\nedit transformer.tx wdg=3 tap=$t2" :
+            "\nedit transformer.tx wdg=2 tap=$t2"
+        source=read(path,String)*"\nedit transformer.tx wdg=1 tap=$t1"*
+            (excitation ? " %noloadloss=.2 %imag=.4" : "")*secondary*"\nsolve\n"
+        mktempdir() do dir
+            p=joinpath(dir,"case.dss");write(p,source)
+            OpenDSSDirect.dss("redirect \"$p\"")
+            imported=from_dss(p)
+            ix=only(values(imported["transformer"][kind]))
+            @test ix["tap"] ≈ t1/t2
+            inode,I=transformer_yprim(ix,kind)
+            inode=[(b,get(aliases,t,t)) for (b,t) in inode]
+            _interop_add_shunts!(I,inode,imported)
+            reference=_interop_ods_primitive(inode)
+            @test norm(I-reference,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*norm(reference,Inf)
+            V=ComplexF64[(50+17*k)*cis(.31*k) for k in eachindex(inode)]
+            @test I*V ≈ reference*V rtol=ORACLE_YPRIM_TRANSFORMER_RTOL
+        end
+    end
+    # A center tap tapped on one half-winding only has no single-tap image.
+    path=joinpath(@__DIR__,"data","transformer_interoperability","center_tap.dss")
+    mktempdir() do dir
+        p=joinpath(dir,"case.dss")
+        write(p,read(path,String)*"\nedit transformer.tx wdg=2 tap=1.05\nsolve\n")
+        @test_throws ArgumentError from_dss(p)
+    end
+end
+
 """
 Absolute agreement, in volts, of the loaded imported transformer states with
 OpenDSS: both tools solve the same deck to a tight tolerance, and 2e-5 V is
@@ -159,12 +196,16 @@ const LOADED_STATE_ATOL_V = 2e-5
 
 @testset "Loaded imported OpenDSS states at fixed taps (#393)" begin
     aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4")
-    for kind in ("single_phase","center_tap","wye_delta","delta_wye"), tap in (.95,1.06)
+    for kind in ("single_phase","center_tap","wye_delta","delta_wye"), tap in (.95,1.06), wdg in (1,2)
         path=joinpath(@__DIR__,"data","transformer_interoperability","$kind.dss")
         # Add references and loads before the first solve: the passive
         # primitive fixture intentionally contains floating winding neutrals.
+        # A winding-2 tap (both half-windings of a center tap) exercises the
+        # tapped-base leakage correction on import.
+        tapped=wdg==1 ? [1] : kind=="center_tap" ? [2,3] : [2]
         source=replace(read(path,String), "\nSolve\n"=>"\n")*
-            "\nedit transformer.tx wdg=1 tap=$tap %noloadloss=.2 %imag=.4\n"
+            "\nedit transformer.tx %noloadloss=.2 %imag=.4\n"*
+            join(("edit transformer.tx wdg=$w tap=$tap\n" for w in tapped))
         # Solid source/secondary neutrals avoid conflating the Vsource's earth
         # conductor with a separate finite-grounded neutral on the same bus.
         source=replace(source,"f.1.4"=>"f.1.0", "f.1.2.3.4"=>"f.1.2.3.0",
@@ -201,7 +242,7 @@ const LOADED_STATE_ATOL_V = 2e-5
             @test all(node->abs(candidate[node])<=LOADED_STATE_ATOL_V, earth_returns)
             extra=vcat(earth_returns, sort!([node for node in keys(candidate) if startswith(node,"_pio_")]))
             comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=1e-7,extra)
-            voltage_comparison_ok(comparison) || @warn "$kind tap=$tap against OpenDSS: $(describe(comparison))"
+            voltage_comparison_ok(comparison) || @warn "$kind wdg=$wdg tap=$tap against OpenDSS: $(describe(comparison))"
             @test voltage_comparison_ok(comparison)
             @test comparison.compared>=(kind=="single_phase" ? 2 : kind=="center_tap" ? 3 : 6)
         end

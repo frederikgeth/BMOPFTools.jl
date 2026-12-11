@@ -20,7 +20,11 @@
 # `v_nom` is its line-to-neutral coil voltage and its terminal_map carries a
 # neutral, while a DELTA winding's `v_nom` is its line-to-line coil voltage and
 # it carries no neutral. `delta_roll` (±1, DELTA only) selects the coil rotation
-# (vector group); OpenDSS's standard delta corresponds to `delta_roll = -1`.
+# (vector group). OpenDSS has no single delta rotation: under its default
+# `LeadLag=ANSI` winding 2 lags winding 1 by 30°, which is the forward rotation
+# (+1) for a delta winding 2 (Yd1) and the backward one (−1) for a delta
+# winding 1 (Dy1), as in the two-winding Yprim builders. Check the resulting
+# clock with `transformer_phase_relation`.
 #
 # Impedance referral base. r_winding[k] and x_sc are in Ω on the per-winding COIL
 # base `z_coil = n_ph · v_nom² / S_rating` — line-to-neutral for WYE (= V_LL²/S)
@@ -97,9 +101,9 @@ end
 
 The far-end phase position of the delta coil on leg `pk`. The coil spans phase
 terminal `pk` and the returned position: forward (`roll ≥ 0`) connects `pk → pk+1`
-(wrapping `nph → 1`), backward (`roll < 0`) connects `pk → pk-1`. Forward is the
-default 1→2→3→1 OpenDSS delta arrangement; `roll = -1` reverses it to match the
-opposite vector-group rotation.
+(wrapping `nph → 1`), backward (`roll < 0`) connects `pk → pk-1`. Which one
+reproduces an OpenDSS unit depends on the delta winding's position and on
+`LeadLag` (see the header of this file).
 """
 _nw_delta_other(pk::Int, nph::Int, roll::Int=1) =
     roll >= 0 ? (pk % nph) + 1 : ((pk - 2 + nph) % nph) + 1

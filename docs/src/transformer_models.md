@@ -227,14 +227,15 @@ Each row is a deliberate, bounded limitation of the present model.
 | **`n_winding` tap** | No tap optimization — the ratio is held at nominal. Tap fields on an `n_winding` transformer or its windings raise `ArgumentError` at native OPF build. Model a regulated winding with a two-bus subtype instead. |
 | **4+ winding import** | `from_dss` imports the validated `n_winding` cases emitted by PowerIO. Unsupported winding sets refuse loudly, not built wrong. |
 | **Discrete taps** | Optimized taps are continuous; there is no discrete-step (`numtaps`) model. |
-| **To-side taps** | There is one `tap` multiplier per two-bus transformer, applied to the nominal ratio; a separate to-side tap field does not exist. |
+| **To-side taps** | There is one `tap` multiplier per two-bus transformer, applied to the from winding; a separate to-side tap field does not exist. `from_dss` represents a fixed OpenDSS winding-2 tap ``t_2`` exactly: it folds the taps into `tap` ``= t_1/t_2`` and multiplies both stored series impedances by ``t_2^2``, because OpenDSS keeps each winding's per-unit leakage on its tapped base. A center tap whose two half-windings carry different taps cannot be represented and is refused. A to-side tap cannot be optimized. |
 | **Per-winding ratings** | A two-bus transformer carries one `s_rating` (winding-1 base). Distinct per-winding kVA is retained only on `n_winding` (per-winding `s_max`). |
 
 **Not approximations.** Four points are often assumed to be approximate and are not: the **Dy/Yd leakage under tap** is
 exact (it matches OpenDSS's `tap²` winding-1 self-impedance scaling — the
 short-circuit impedance referred to the tapped side goes as `tap²`, the
 non-tapped side is held at nominal; verified against OpenDSS's short-circuit
-`Yprim`, applied identically in the OPF and the `Yprim` export); the magnetizing
+`Yprim`, applied identically in the OPF and the `Yprim` export; an imported
+winding-2 tap matches too, through the rescaling under **To-side taps**); the magnetizing
 **susceptance** (`%imag`) is retained; zero-loss transformers are exact; the
 `n_winding` ZB leakage is exact for any winding count.
 

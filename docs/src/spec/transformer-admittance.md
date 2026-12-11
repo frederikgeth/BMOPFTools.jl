@@ -164,10 +164,10 @@ neutral-grounding branches — $\textcolor{brown}{y_n^{\text{fr}}}$ at the HV ne
 +\textcolor{brown}{y_n^{\text{to}}}\,\mathbf{e}_g\mathbf{e}_g^{\text{T}}.
 ```
 
-This agrees with OpenDSS's own transformer `Yprim` to about ``10^{-4}``
-relative; the residual comes from the dropped magnetizing `%imag` susceptance
-and the core-loss stamp, and the test in `test/powerflow_comparison_tests.jl`
-gates it at ``10^{-2}``. The star arms
+Imported with `from_dss` and with its core shunt added (see §7), this block
+agrees with OpenDSS's own transformer `Yprim` within ``10^{-11}`` relative on
+the package's center-tap fixture, at nominal taps and with both half-windings
+tapped (`test/transformer_opendss_tests.jl`). The star arms
 come from the symmetric short-circuit split
 $\textcolor{red}{X_{1,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{HT}}-\textcolor{red}{X_{LT}})/2$,
 $\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HT}})/2$.
@@ -319,6 +319,14 @@ node.
 
 ## 7. Validation and implementation
 
+!!! note "Imported core losses are separate shunts"
+    `from_dss` materializes each OpenDSS transformer's excitation
+    (`%noloadloss`, `%imag`) as an ordinary network shunt named
+    `powerio_core_<subtype>_<id>` across the winding-2 coils, not as
+    `g/b_no_load` on the transformer. The network Ybus includes it, but the
+    primitive of an imported unit does not: add that shunt before comparing
+    with OpenDSS's element `Yprim`.
+
 The blocks are built by [`transformer_yprim`](@ref)
 ([`BMOPFTools.nwinding_yprim`](@ref) for `n_winding`) and exported node-aligned via `export_yprim` /
 `write_yprim`, for direct comparison with OpenDSS `Export Y`. Four gates hold the blocks
@@ -329,7 +337,7 @@ to the physics:
 | **Symmetry** | $\lVert\textcolor{brown}{\mathbf{Y}_x}-\textcolor{brown}{\mathbf{Y}_x}^{\text{T}}\rVert_\infty<\epsilon$ for every block. |
 | **Closed form** | the `single_phase` $2\times2$ block matches §2 exactly (unit-test oracle). |
 | **Passivity** | $\mathfrak{R}[\textcolor{blue}{\mathbf{U}}^{\text{H}}\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}}]\ge 0$ (non-negative absorbed power) at a set of test excitations, and invariance under a common phase rotation. This is a finite check, not a proof of passivity. |
-| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase-shift, and shunt placement in one shot. Fixtures exist for `single_phase`, `center_tap`, Yd, Dy and the single-phase step-voltage regulator (`test/powerflow_comparison_tests.jl`); `open_delta_regulator` and `n_winding` have no direct `Yprim` comparison. |
+| **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase shift and tap referral. `single_phase`, `center_tap`, Yd and Dy are compared within ``10^{-11}`` relative at nominal taps and at off-nominal taps on either winding (`test/transformer_opendss_tests.jl`); the step-voltage and open-delta regulators across taps within ``10^{-6}`` (`test/powerflow_comparison_tests.jl`). The core branch is small next to the leakage terms, so its placement is checked separately, by differencing OpenDSS's `Yprim` with and without excitation. `n_winding` has no direct `Yprim` comparison. |
 
 A fifth gate ties this export to the [OPF constraints](transformer.md#6.-Implementation-in-BMOPFTools):
 at a solved power-flow setpoint, the nodal currents $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ match the OPF's own winding-current variables node-by-node,

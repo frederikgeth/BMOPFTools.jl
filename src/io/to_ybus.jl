@@ -16,11 +16,17 @@
 # Y ≠ Yᴴ. The symbolic blocks are documented in the spec page
 # docs/src/spec/transformer-admittance.md.
 #
-# All four subtypes are supported:
-#   single_phase  — per-phase YY, Γ-model referred to HV (§2 of the note)
-#   wye_delta     — Yd 3-phase, connection-matrix form (§3)
-#   delta_wye     — Dy 3-phase, connection-matrix form (§3)
-#   center_tap    — 3-winding star-equivalent T-model (§4)
+# Builders (sections of docs/src/spec/transformer-admittance.md):
+#   single_phase  — per-coil YY, leakage referred to the from side (§2)
+#   center_tap    — 3-winding star-equivalent T-model (§3)
+#   wye_delta     — Yd 3-phase, connection-matrix form (§4)
+#   delta_wye     — Dy 3-phase, connection-matrix form (§4)
+#   n_winding     — general WYE/DELTA, ZB-matrix form (§5, `nwinding_yprim`)
+#   single_phase_autotransformer, open_delta_regulator — regulators (§6)
+#
+# Imported OpenDSS core losses are materialized as separate network shunts
+# (`powerio_core_*`), so an imported unit's primitive here has no core branch;
+# add that shunt to compare with OpenDSS's element `Yprim`.
 
 """
     transformer_yprim(xfmr, subtype; cutoffs=YbusCutoffs(), shunt_only=false) -> (nodes, Y)
