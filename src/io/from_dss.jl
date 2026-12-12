@@ -1190,7 +1190,7 @@ function _canonicalize_identifiers!(net::Dict{String,Any})
                 # Winding-list (n_winding) transformers reference their buses via
                 # windings[i].bus, which the bus_from/bus_to fold does not reach.
                 if subtype in WINDING_LIST_SUBTYPES
-                    for w in get(c, "windings", Any[])
+                    for w in (ws = get(c, "windings", nothing); ws isa AbstractVector ? ws : ())
                         w isa AbstractDict && foldref!(w, "bus")
                     end
                 end
@@ -1314,7 +1314,7 @@ function _dss_winding_only_terminals(net::Dict{String,Any})
             c isa AbstractDict || continue
             touch!(winding, get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
             touch!(winding, get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
-            for w in get(c, "windings", Any[])
+            for w in (ws = get(c, "windings", nothing); ws isa AbstractVector ? ws : ())
                 w isa AbstractDict && touch!(winding, get(w, "bus", ""), get(w, "terminal_map", nothing))
             end
         end

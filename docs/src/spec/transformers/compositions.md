@@ -129,8 +129,7 @@ and `v_nom` is that coil voltage.
 The midpoint voltages are set only through the cores. An earthing unit without
 a magnetizing branch leaves their common value undetermined, because every leg
 relation constrains only differences between midpoints; a no-load shunt, or a
-primary winding on every leg, fixes it. `analyze` reports such terminals as
-`W.INT.UNDETERMINED_WINDING_NODE`.
+primary winding on every leg, fixes it.
 
 ## 6. Not composable
 
@@ -147,3 +146,7 @@ units and checks the relations on this page. `test/transformer_opendss_tests.jl`
 imports a ZN earthing transformer and a Dzn unit from OpenDSS, compares each
 leg's primitive admittance with OpenDSS's, and compares the loaded node
 voltages, earthing resistor and midpoints included, in SI and per unit.
+`analyze` reports terminals whose voltage nothing fixes, such as the midpoints
+of an earthing unit without a magnetizing branch, as
+`W.INT.UNDETERMINED_WINDING_NODE`; the same test checks that an unexcited ZN
+unit raises it for its three midpoints and a Dzn unit does not.

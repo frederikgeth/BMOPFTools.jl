@@ -796,7 +796,7 @@ function _transformer_record_nodes(x)
         b = get(x, bk, nothing); tm = get(x, tk, nothing)
         b isa AbstractString && tm isa AbstractVector && append!(out, [(b, string(t)) for t in tm])
     end
-    for w in get(x, "windings", Any[])
+    for w in (ws = get(x, "windings", nothing); ws isa AbstractVector ? ws : ())
         w isa AbstractDict || continue
         b = get(w, "bus", nothing); tm = get(w, "terminal_map", nothing)
         b isa AbstractString && tm isa AbstractVector && append!(out, [(b, string(t)) for t in tm])
@@ -830,7 +830,7 @@ function _check_undetermined_winding_nodes!(net, findings)
             push!(elements, ("transformer", string(subtype), string(id), x))
             touch!(winding, get(x, "bus_from", nothing), get(x, "terminal_map_from", nothing))
             touch!(winding, get(x, "bus_to", nothing), get(x, "terminal_map_to", nothing))
-            for w in get(x, "windings", Any[])
+            for w in (ws = get(x, "windings", nothing); ws isa AbstractVector ? ws : ())
                 w isa AbstractDict && touch!(winding, get(w, "bus", nothing), get(w, "terminal_map", nothing))
             end
         end
