@@ -123,6 +123,7 @@ function _validate_native_transformers(net)
                 all(tm -> length(BMOPFTools._xfmr_winding_pairs(tm,nlabels)) == 1, (fr,to)) ||
                     throw(ArgumentError("single_phase_autotransformer '$tid' needs exactly one winding on each side."))
                 foreach(tm -> BMOPFTools._check_regulator_coil_orientation(tid, tm, nlabels), (fr, to))
+                BMOPFTools._check_regulator_earth_reference(net, tid, xf, nlabels)
             elseif subtype == "single_phase"
                 count = length(BMOPFTools._xfmr_winding_pairs(fr,nlabels))
                 count > 0 && count == length(BMOPFTools._xfmr_winding_pairs(to,nlabels)) || throw(ArgumentError(

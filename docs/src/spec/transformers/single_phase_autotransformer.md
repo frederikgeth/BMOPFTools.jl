@@ -227,3 +227,13 @@ current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
 `YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
 $1/a$ for type A) at taps 0.95 to 1.10.
+
+A unit whose coil on one side has no reference terminal, as in the one-bond
+wye bank, carries no bond. Its other side's reference terminal must be a
+perfectly grounded terminal of its own bus; `solve_opf`, `solve_pf` and
+[`ybus_passive`](@ref) refuse the unit otherwise. The check does not follow
+closed switches or other units' bonds: a reference terminal earthed only through
+them is refused, although both models would hold it at earth potential. For the one-bond bank with
+leakage, the power-flow voltages satisfy KCL through the `ybus_passive` matrix
+at the regulated phase terminals within 1e-7 of the load current
+(`test/transformer_spec_equations_tests.jl`).

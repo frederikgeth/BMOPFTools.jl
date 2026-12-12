@@ -241,7 +241,8 @@ function _ybus_nodes(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
     end
 
     # Autotransformers have a shared reference bushing, unlike isolated YY.
-    for x in values(get(get(net,"transformer",Dict()),"single_phase_autotransformer",Dict()))
+    for (tid,x) in get(get(net,"transformer",Dict()),"single_phase_autotransformer",Dict())
+        _check_regulator_earth_reference(net,tid,x,_neutral_labels(net))
         bond = _autotransformer_bond(x)
         bond === nothing || _uf_union!(uf,bond...)
     end
