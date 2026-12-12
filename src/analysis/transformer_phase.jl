@@ -129,6 +129,70 @@ function _phase_coils!(w, order)
     coils
 end
 
+# Phase angles for the phase terminals of a single coil, from an explicit
+# `phase_order` that contains them or from the conventional label set they
+# belong to. Returns (order, source, reason) as `_phase_order_for` does.
+function _phase_order_for_subset(w, phase_order)
+    phases=[t for (t,r) in zip(w["terminal_map"],w["resolved_roles"]) if r=="phase"]
+    supplied=phase_order isa AbstractDict && haskey(phase_order,w["bus"])
+    if supplied
+        order=phase_order[w["bus"]]
+        (_index_strings(order) && length(order)==3 && length(unique(order))==3 && issubset(phases,order)) ||
+            return (nothing,"explicit","invalid_phase_correspondence")
+        return (collect(order),"explicit",nothing)
+    end
+    for order in (["1","2","3"],["a","b","c"],["A","B","C"])
+        issubset(phases,order) && return (order,"conventional_labels",nothing)
+    end
+    (nothing,"unavailable","phase_correspondence_missing")
+end
+
+# The coil of a one- or two-terminal map is its first terminal minus its second
+# (a lone terminal is a coil to earth); neutral and earth terminals sit at zero.
+function _single_coil!(w, order)
+    tm=w["terminal_map"]; rs=w["resolved_roles"]
+    angle_of(k)=rs[k]=="phase" ? cis(-2π*(findfirst(==(tm[k]),order)-1)/3) : 0.0im
+    q=length(tm)==2 ? 2 : nothing
+    w["coil_incidence"]=[Dict{String,Any}("positive_position"=>1,"negative_position"=>q,
+        "positive_terminal"=>tm[1],"negative_terminal"=>q===nothing ? nothing : tm[2],
+        "reference"=>q===nothing ? "implicit_zero_reference" : "terminal_difference")]
+    angle_of(1)-(q===nothing ? 0.0im : angle_of(2))
+end
+
+# Rated voltage used to find the higher-voltage winding, or `nothing` when the
+# winding carries none. `wye_delta` and `delta_wye` store line-to-line ratings
+# and `single_phase` coil voltages on both sides, so they compare directly; an
+# `n_winding` wye winding stores its line-to-neutral coil voltage, so it is
+# scaled to line-to-line.
+function _phase_line_voltage(w, subtype)
+    vn=w["v_nom"]
+    vn===nothing && return nothing
+    subtype=="n_winding" && uppercase(string(w["configuration"]))=="WYE" ? sqrt(3)*vn : float(vn)
+end
+
+# Rated voltages within this relative difference count as equal. A wye coil
+# voltage is stored line-to-neutral, so equal line voltages come back from
+# √3·v_nom with rounding error of a few ulp; 1e-9 is far below any real
+# difference between two ratings.
+const _HV_EQUAL_RTOL = 1e-9
+
+# The relation restated from the higher-voltage winding, as IEC 60076-1 §7
+# names vector groups: the higher-voltage winding is the reference, the clock is
+# the lag of the other winding behind it. Equal rated voltages keep the
+# authored reference.
+function _hv_vector_group!(result, a, b, subtype, single_coil)
+    va=_phase_line_voltage(a,subtype); vb=_phase_line_voltage(b,subtype)
+    (va===nothing || vb===nothing) && return result
+    clock=result["clock"]
+    hv,lv,c = vb > va*(1+_HV_EQUAL_RTOL) ? (b,a,mod(12-clock,12)) : (a,b,clock)
+    letters = single_coil ? "Ii" :
+        _phase_connection_letter(hv;reference=true)*_phase_connection_letter(lv)
+    result["hv_winding"]=hv["winding"]
+    result["hv_clock"]=c
+    result["hv_vector_group"]=letters*string(c)
+    result
+end
+
 """
     transformer_phase_relation(net, subtype, xfmr;
         phase_order=Dict(), from_winding=1, to_winding=2, declared_vector_group=nothing)
@@ -145,6 +209,18 @@ Indices refer to original windings (1=from, 2=to for two-bus subtypes); uppercas
 connection letters denote the reference winding, not necessarily HV. The
 optional declared nameplate string is preserved separately and never used to
 infer a transfer. No input is modified. See the transformer phase reporting guide.
+
+A `single_phase` unit with one coil per side (a one- or two-terminal map, the
+coil running from its first terminal to its second) has a clock too: 0 when the
+two coils are in phase and 6 when one is reversed against the terminal labels,
+as in IEC 60076-1 §7.2.2 (`Ii0`, `Ii6`). A coil across two phases on one side
+and from a phase to neutral on the other gives an odd clock.
+
+When both windings carry a rated voltage, a known relation also reports
+`hv_winding`, `hv_clock` and `hv_vector_group`: the same relation restated from
+the higher-voltage winding (by `v_nom_from`/`v_nom_to`, or by line-to-line
+rating for `n_winding`), which is how IEC 60076-1 names vector groups. For a step-up unit
+`hv_clock` is `12 − clock`. Equal ratings keep the authored reference.
 """
 function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr::Dict{String,Any};
         phase_order=Dict(), from_winding::Int=1, to_winding::Int=2,
@@ -182,6 +258,27 @@ function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr
     end
     subtype in ("single_phase","wye_delta","delta_wye","n_winding") ||
         return finish("unsupported","subtype_has_no_supported_three_phase_clock")
+    # Positive real ratios/taps change magnitude only. Reject authored sign or
+    # complex ambiguity rather than silently treating a phase reversal as zero.
+    for field in ("tap","tap_ratio","v_nom_from","v_nom_to")
+        v=get(xfmr,field,nothing); v===nothing && continue
+        _index_number(v) && isfinite(v) && v>0 || return finish("unknown","nonpositive_or_nonscalar_ratio")
+    end
+    single_coil = subtype=="single_phase" && all(w -> length(w["terminal_map"]) in (1,2) &&
+        count(==("phase"),w["resolved_roles"])>=1 &&
+        all(in(("phase","neutral")),w["resolved_roles"]),(a,b))
+    if single_coil
+        for w in (a,b)
+            vn=w["v_nom"]
+            vn===nothing || (_index_number(vn) && isfinite(vn) && vn>0) ||
+                return finish("unknown","invalid_nominal_winding_voltage")
+            order,source,reason=_phase_order_for_subset(w,phase_order)
+            w["phase_order"]=order;w["phase_order_source"]=source
+            w["phase_angles_degrees"]=order===nothing ? nothing : [0,-120,120]
+            reason===nothing || return finish(reason=="phase_correspondence_missing" ? "partial" : "unknown",reason)
+        end
+        ua=[_single_coil!(a,a["phase_order"])]; ub=[_single_coil!(b,b["phase_order"])]
+    else
     for w in (a,b)
         cfg=uppercase(string(w["configuration"]))
         cfg in ("WYE","DELTA") || return finish("unsupported","winding_configuration")
@@ -194,12 +291,6 @@ function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr
                 return finish("unsupported","delta_roll_domain")
         end
     end
-    # Positive real ratios/taps change magnitude only. Reject authored sign or
-    # complex ambiguity rather than silently treating a phase reversal as zero.
-    for field in ("tap","tap_ratio","v_nom_from","v_nom_to")
-        v=get(xfmr,field,nothing); v===nothing && continue
-        _index_number(v) && isfinite(v) && v>0 || return finish("unknown","nonpositive_or_nonscalar_ratio")
-    end
     for w in (a,b)
         vn=w["v_nom"]
         vn===nothing || (_index_number(vn) && isfinite(vn) && vn>0) ||
@@ -210,7 +301,8 @@ function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr
         reason===nothing || return finish(reason=="phase_correspondence_missing" ? "partial" : "unknown",reason)
     end
     ua=_phase_coils!(a,a["phase_order"]); ub=_phase_coils!(b,b["phase_order"])
-    rot=[(ua[k]/ub[k])/abs(ua[k]/ub[k]) for k in 1:3]
+    end
+    rot=[(ua[k]/ub[k])/abs(ua[k]/ub[k]) for k in eachindex(ua)]
     result["coil_displacements_degrees"]=[rad2deg(angle(z)) for z in rot]
     residual=maximum(abs(z-rot[1]) for z in rot)
     result["uniform_rotation_residual"]=residual
@@ -221,6 +313,7 @@ function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr
     result["clock"]=clock
     result["displacement_degrees"]=clock<=6 ? -30*clock : 360-30*clock
     result["display_label"]=prefix*string(clock)
+    _hv_vector_group!(result,a,b,subtype,single_coil)
     finish("known",nothing)
 end
 

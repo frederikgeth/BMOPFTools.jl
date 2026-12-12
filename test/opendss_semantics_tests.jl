@@ -216,6 +216,12 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 # Counterfactual: a winding-order reading of leadlag would
                 # miss the step-up units.
                 kv2 > kv1 && @test native_clock == (ll in ("lag","ansi") ? 11 : 1)
+                # OpenDSS's leadlag is stated from the higher-voltage winding,
+                # so the HV restatement of the imported relation is 1 for lag
+                # and 11 for lead at every voltage order.
+                imported=from_dss(p); st=only(keys(imported["transformer"]))
+                hv=transformer_phase_relation(imported,st,imported["transformer"][st]["t"])
+                @test hv["hv_clock"]==(ll in ("lag","ansi") ? 1 : 11)
                 @test rec["source_clock"]==native_clock
                 # The imported model carries the clock OpenDSS measures.
                 @test rec["target_clock"]==native_clock

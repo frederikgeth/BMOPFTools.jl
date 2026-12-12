@@ -22,6 +22,7 @@ relation = transformer_phase_relation(net, "delta_wye", transformer;
                      "lv_bus" => ["u", "v", "w"]))
 relation["status"]       # known / partial / unknown / unsupported
 relation["clock"]        # integer 0:11 only when known; otherwise nothing
+relation["hv_vector_group"]  # e.g. "Dyn11", referred to the higher-voltage winding
 relation["windings"]     # original maps, roles, correspondence, coil incidence
 ```
 
@@ -49,6 +50,18 @@ including the reverse. In the result, the uppercase connection letter is the
 high and low voltage; windings are not reordered by voltage. With three or
 more windings, the inventory holds separate winding-1 → winding-k relations
 and the aggregate label has no single clock.
+
+**Referred to the higher-voltage winding.** IEC 60076-1 (§7) names a vector
+group from the high-voltage winding, whatever the direction of power flow.
+When both windings carry a rated voltage, a `known` relation also gives
+`hv_winding`, `hv_clock` and `hv_vector_group`: the same relation with the
+higher-voltage winding as the reference. On a step-down unit they repeat
+`clock`. On a step-up unit (winding 1 the lower-voltage winding) `hv_clock` is
+`12 − clock`, so a unit authored low voltage first as Yd11 reports
+`hv_vector_group = "Dyn1"`. The comparison uses `v_nom_from`/`v_nom_to`, which
+are line-to-line ratings for `wye_delta`/`delta_wye` and coil voltages for
+`single_phase`; an `n_winding` wye coil voltage is scaled by √3 first. Equal
+ratings keep the authored reference, as OpenDSS does.
 
 **Coil voltages.** The relation concerns ideal, balanced, three-phase winding
 voltages with positive real turns ratios and taps. Loaded voltage drops are not part of
@@ -82,6 +95,16 @@ displacement, clock 1. Three consequences follow:
 Renaming terminals while supplying the matching `phase_order` leaves the
 result unchanged.
 
+**Single coils.** A `single_phase` unit with one coil per side (a one- or
+two-terminal map) is reported with the same rule. Each coil runs from its first
+terminal to its second, a lone terminal is a coil to earth, and a neutral sits
+at zero. Two phase-to-neutral coils give clock 0 when both run phase to
+neutral, and clock 6 when one is reversed (`["n", "a"]`): the `Ii0` and `Ii6`
+of IEC 60076-1 §7.2.2. A coil across two phases on one side and from a phase
+to neutral on the other is displaced by 30°, which gives an odd clock. A
+single coil needs only its own phase labels to lie in one conventional set
+(`1/2/3`, `a/b/c`, `A/B/C`) or in the supplied `phase_order`.
+
 !!! warning "Not a loop check"
     Matching labels on two transformers do not establish that they are
     equivalent or that their phase relations are compatible around a network
@@ -91,8 +114,8 @@ result unchanged.
 
 | Status | Meaning |
 |:--|:--|
-| `known` | A complete three-phase Yy (`single_phase` bank), Yd, Dy, or wye/delta `n_winding` pair with one supported rotation |
-| `partial` | The connections are described, but phase correspondence is absent, the map is not three-phase, or a multiwinding label has only pairwise evidence |
+| `known` | A complete three-phase Yy (`single_phase` bank), Yd, Dy, or wye/delta `n_winding` pair with one supported rotation, or a `single_phase` unit with one coil per side |
+| `partial` | The connections are described, but phase correspondence is absent, the map is neither three-phase nor a single coil, or a multiwinding label has only pairwise evidence |
 | `unknown` | References or roles are unresolved, maps are malformed or duplicated, the supplied phase correspondence is invalid, or a ratio is not positive real |
 | `unsupported` | The phase relation is nonuniform, the delta roll or connection is unsupported, or the subtype has no three-phase clock (center-tap, regulators) |
 
