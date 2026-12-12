@@ -4162,20 +4162,19 @@ end
                 @test !haskey(comp, f)
             end
         end
-        # Fixed generator setpoints survive; the transformer nameplate contract
-        # (always enforced) survives.
+        # Fixed generator setpoints survive; the transformer nameplate survives
+        # (solve_pf reports it, solve_opf enforces it).
         @test net["generator"]["g1"]["p_min"] == [5.0e3]
         @test net["generator"]["g1"]["p_max"] == [5.0e3]
         @test net["transformer"]["single_phase"]["t1"]["s_rating"] == 5.0e4
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # PF5d: the s_rating exception, pinned both ways (issue #355). The nameplate
-    # coil cap IS enforced in a power flow — a load beyond s_rating is
-    # LOCALLY_INFEASIBLE, not an overload report — and deleting s_rating from
-    # the input net is the documented escape hatch.
+    # PF5d: s_rating in a power flow. A load beyond s_rating solves and is
+    # reported as an overloaded coil; the OPF cannot serve it; without
+    # s_rating the same state solves with no cap.
     # ─────────────────────────────────────────────────────────────────────────
-    @testset "PF5d: transformer s_rating stays enforced in solve_pf (#355)" begin
+    @testset "PF5d: solve_pf reports transformer s_rating instead of enforcing it" begin
         mknet() = parse_bmopf("""
         {"bus":{
             "src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
@@ -4192,12 +4191,16 @@ end
              "p_nom":[10000.0],"q_nom":[0.0]}}}
         """; from_string=true)
 
-        # 10 kW load through a 5 kVA nameplate: the coil cap binds → infeasible.
+        # 10 kW load through a 5 kVA nameplate: the power flow solves and
+        # reports the coil above its nameplate; the OPF cannot serve the load.
         res = solve_pf(mknet())
-        @test res["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL")
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        coil = res["transformer"]["t1"]["fr"]["1"]
+        @test coil["s_max"] ≈ 5000.0
+        @test coil["s"] > coil["s_max"]
+        @test solve_opf(mknet())["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL")
 
-        # The documented escape hatch: delete s_rating → the same PF solves and
-        # reports the overloaded state.
+        # Without s_rating the same state is reported with no cap.
         net = mknet()
         delete!(net["transformer"]["single_phase"]["t1"], "s_rating")
         res2 = solve_pf(net)

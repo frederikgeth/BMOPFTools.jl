@@ -402,6 +402,10 @@ the solved coil apparent power (`|S| = √(P²+Q²)`) and its cap — the exact
 quantities this cone constrains, with no post-solve coil-voltage reconstruction.
 Returns `(p_v, q_v)` (or `nothing` when the limit is skipped).
 """
+# `model.ext` key: when `true`, `_apparent_power_limit!` builds the coil power
+# for reporting and adds no cap. `build_pf!` sets it.
+const _RATINGS_REPORT_ONLY = :bmopf_ratings_report_only
+
 function _apparent_power_limit!(model, vr_k, vi_k, cr_k, ci_k, slim::Union{Real,Nothing};
                                 base_name::AbstractString="s",
                                 ledger=nothing, key=nothing,
@@ -412,7 +416,8 @@ function _apparent_power_limit!(model, vr_k, vi_k, cr_k, ci_k, slim::Union{Real,
     q_v = @variable(model, base_name = "q_$(base_name)")
     # Start the auxiliaries ON their defining equalities. Left at zero they
     # make every power-link row start violated by the element's full loading
-    # (transformer nameplates are always enforced, so that is every transformer).
+    # (every rated transformer, in the power flow too, where the rows are built
+    # for the report).
     start(x) = x isa Real ? Float64(x) : JuMP.value(
         v -> JuMP.is_fixed(v) ? JuMP.fix_value(v) : something(JuMP.start_value(v), 0.0), x)
     v0r, v0i, c0r, c0i = start(vr_k), start(vi_k), start(cr_k), start(ci_k)
@@ -421,11 +426,15 @@ function _apparent_power_limit!(model, vr_k, vi_k, cr_k, ci_k, slim::Union{Real,
     isfinite(q0) && JuMP.set_start_value(q_v, q0)
     p_link = @constraint(model, p_v == vr_k*cr_k + vi_k*ci_k)
     q_link = @constraint(model, q_v == vi_k*cr_k - vr_k*ci_k)
-    circle = _soc_norm!(model, p_v, q_v, slim)
+    # A power flow reports ratings instead of imposing them
+    # (`_RATINGS_REPORT_ONLY`): the auxiliaries and the ledger entry stay, so
+    # the result still carries the loading against its rating.
+    report_only = get(model.ext, _RATINGS_REPORT_ONLY, false) === true
+    circle = report_only ? nothing : _soc_norm!(model, p_v, q_v, slim)
     if register_constraint !== nothing
         register_constraint(:power_link_p, p_link)
         register_constraint(:power_link_q, q_link)
-        register_constraint(:apparent_power_circle, circle)
+        circle === nothing || register_constraint(:apparent_power_circle, circle)
     end
     ledger !== nothing && key !== nothing && (ledger[key] = (p_v, q_v, Float64(slim)))
     return (p_v, q_v)

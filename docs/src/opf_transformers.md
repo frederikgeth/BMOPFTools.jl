@@ -90,8 +90,9 @@ total winding-terminal current boundary as the fixed primitive path. With legacy
 excitation, its LV leg-1 and neutral native variables and serialized currents are
 total terminal currents; the internal equations subtract excitation to recover the
 series current, and model hooks requiring that current must do the same. Both HV
-ratings are enforced in both paths. No ratings are inferred from nameplates,
-voltages or turns ratios.
+ratings are enforced in both paths, and so is the half-winding cap: each LV
+leg's apparent power is at most `s_rating / 2`. No other rating is inferred
+from nameplates, voltages or turns ratios.
 
 ## [Continuous tap optimization](@id Continuous-tap-optimisation)
 

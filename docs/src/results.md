@@ -743,7 +743,7 @@ A 100 kVA three-coil bank can show 40% aggregate loading while one coil is at
 | Native subtype | Result slots represented | Native nameplate meaning (context only) |
 |---|---|---|
 | `single_phase` | `fr`, one index per from-side winding pair | Total nameplate shared over coils |
-| `center_tap` | `fr/1`, HV coil | Whole nameplate on the HV coil |
+| `center_tap` | `fr/1`, HV coil; `to/1` and `to/3`, the two LV half windings | Whole nameplate on the HV coil, half on each half winding |
 | `wye_delta` | `fr`, wye phase positions | Total shared over wye coils |
 | `delta_wye` | `to`, wye phase positions | Total shared over wye coils |
 | `single_phase_autotransformer` | `fr/1`, through-power winding | Whole regulator nameplate |

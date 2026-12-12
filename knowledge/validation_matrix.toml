@@ -2305,9 +2305,9 @@ testsets = [
 ]
 
 [[limit]]
-name = "Transformer nameplate power (`s_rating`, always enforced)"
+name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
 class = "D"
-encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native); post-solve coil `|S| ≤ s_max`"
+encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve coil `|S| ≤ s_max`"
 source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
 
 [[limit.evidence]]
@@ -2323,6 +2323,24 @@ test = "test/pmd_opf_bounds_tests.jl"
 testsets = [
   "X1: s_rating binds — 10 kVA/phase, der_e 12.0048 kW, der_m 24.0095 kW",
 ]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_nameplate_contract_tests.jl"
+testsets = [
+  "PF reports transformer loading instead of capping it",
+  "center-tap half windings carry half the nameplate",
+]
+note = "the OPF rejects an overloaded coil and a center-tap leg above half the nameplate (45 % served, 55 % rejected)"
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/pf_nameplate_contract_tests.jl"
+testsets = [
+  "PF reports transformer loading instead of capping it",
+  "PF drops n_winding current limits and reports winding loading",
+]
+note = "solve_pf reports the coil power against its share and solution_check raises E.SOL.THERMAL_VIOLATION"
 
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"

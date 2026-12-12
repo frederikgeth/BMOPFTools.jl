@@ -8,11 +8,10 @@
 #      limits). The power flow solves the network as-is and reports whatever
 #      currents and voltages result; rating violations are a separate validation
 #      concern. This mirrors PowerModels `build_pf_iv` (variable_*(bounded=false)).
-#      ONE deliberate exception: the transformer nameplate `s_rating` (a required
-#      field with an always-enforced per-coil cap, see transformer_models.md) is
-#      NOT stripped — a PF loading a coil beyond s_rating/n_ph returns
-#      LOCALLY_INFEASIBLE (see issue #355). Remove `s_rating` from the input dict
-#      for a limit-free reference solve.
+#      Transformer nameplates (`s_rating`, n_winding `s_max`) are built for
+#      reporting only: the coil power is computed and returned against its
+#      rating, but not capped, so an overloaded case solves and reports the
+#      overload (`solution_check` raises E.SOL.THERMAL_VIOLATION).
 #   2. NO objective (Min 0). The voltage source fixes the slack-bus voltages and
 #      supplies the free swing current; constant-power loads/generators/IBRs
 #      and exact KCL then fully determine the nodal state.
@@ -35,18 +34,17 @@ Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict.
 
 Same device models as [`solve_opf`](@ref) with **no objective** and operational
-bounds removed except transformer nameplate caps — the network's physics (fixed source voltages + constant-power
+bounds removed — the network's physics (fixed source voltages + constant-power
 injections + exact KCL) fully determine the solution. Device current/thermal
-limits and voltage bounds, apart from the nameplate exception below, are ignored; use `solve_opf` (or a
-post-solve validation pass) when limits must be enforced.
+limits, transformer nameplates and voltage bounds are not imposed; use
+`solve_opf` when limits must be enforced.
 
-**One exception**: when a transformer declares a nameplate `s_rating`, its
-per-coil apparent-power cap is **always enforced**, in the power flow too — loading any coil beyond `s_rating / n_phase` can make the PF
-return `LOCALLY_INFEASIBLE` rather than report an overloaded state. The status
-alone is not a global infeasibility certificate. This is easy
-to misread as a numerical failure (healthy voltages, no other limits). To
-solve without the nameplate — e.g. to compare against a limit-free OpenDSS
-solve — delete `s_rating` from the transformer dicts in the input net first.
+**Transformer loading is reported.** A transformer's nameplate (`s_rating`, or
+an `n_winding` winding's `s_max`) is not a cap here, since loading beyond
+nameplate is a normal operating state (IEC 60076-1 §5.1.4, IEC 60076-7). Each
+coil's apparent power and its share of the nameplate are returned as `s` and
+`s_max` in the transformer's result, and [`solution_check`](@ref) reports a coil
+above its share as `E.SOL.THERMAL_VIOLATION`.
 
 **Start and voltage branch.** A power flow near voltage collapse has a
 high-voltage and a low-voltage root. The default start is the flat nominal start
@@ -189,6 +187,8 @@ function build_pf!(ctx::OpfContext; v_floor_pu::Union{Float64,Nothing}=nothing)
     # ctx.net is the engine's private working copy (snapshot + per-unit already
     # applied), so removing limit fields here cannot affect the caller's dict.
     _strip_operational_limits!(ctx.net)
+    # Transformer nameplates are reported, not imposed.
+    ctx.model.ext[_RATINGS_REPORT_ONLY] = true
 
     BMOPFTools.set_opf_start_values!(ctx)
 
@@ -227,10 +227,9 @@ linecode in the (private working) network — including inline `line` limits
 flow omits those operational limits. IBR `s_max` is retained as a controller
 normalization parameter; the IBR builder skips its apparent-power constraint.
 Voltage bounds are never added by
-`build_pf!`, so they need no stripping. Transformer `s_rating` is deliberately
-NOT stripped: it is a required field with a documented always-enforced
-contract (see transformer_models.md); remove it from the input net to compare
-against a limit-free reference.
+`build_pf!`, so they need no stripping. Transformer `s_rating` and `n_winding`
+winding `s_max` are kept: `build_pf!` builds them report-only, so the result
+carries each coil's loading against its nameplate.
 """
 function _strip_operational_limits!(net::Dict{String,Any})
     # linecodes carry line thermal limits (i_max)
@@ -278,10 +277,14 @@ function _strip_operational_limits!(net::Dict{String,Any})
             for f in _PF_LIMIT_FIELDS
                 delete!(xfmr, f)
             end
-            # n_winding ratings live per winding, one level further down, and
-            # are deliberately KEPT: a winding's `s_max` is that transformer's
-            # nameplate (the counterpart of the always-enforced `s_rating`),
-            # and its `i_max` is enforced with it.
+            # n_winding ratings live per winding, one level further down. A
+            # winding's `i_max` is a current limit like any other and is
+            # removed; its `s_max` is the nameplate, kept so that its coil power
+            # is reported (built report-only, like `s_rating`).
+            ws = get(xfmr, "windings", nothing)
+            for w in (ws isa AbstractVector ? ws : ())
+                w isa AbstractDict && delete!(w, "i_max")
+            end
         end
     end
 

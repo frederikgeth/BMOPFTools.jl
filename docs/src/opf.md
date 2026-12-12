@@ -345,7 +345,7 @@ limit and an apparent-power limit, and both are enforced natively when present:
 | Line / cable | `i_max` (per conductor) | `s_max` (per conductor) | **current** |
 | Switch | `i_max` (per conductor) | `s_max` (per conductor) | **current** |
 | Generator / IBR | `i_max` (per conductor circle) | `s_max` (per-phase circle) | power (nameplate) |
-| 2-winding transformer (+ regulators) | `i_max_from`/`i_max_to` (per winding) | `s_rating` (nameplate; enforced whenever supplied, in power flow too) | **power** (nameplate); regulators prefer current |
+| 2-winding transformer (+ regulators) | `i_max_from`/`i_max_to` (per winding) | `s_rating` (nameplate; enforced by the OPF whenever supplied, reported by the power flow) | **power** (nameplate); regulators prefer current |
 | n-winding transformer | per-winding `i_max` | per-winding `s_max` rating | power (per winding) |
 
 Declaring both on a line, switch, generator or IBR triggers the audit finding
@@ -365,17 +365,18 @@ the source of truth:
   when the voltage is below rated; `i_max_from`/`i_max_to` are the
   current-based alternative. A supplied `s_rating` (see
   [transformer models](transformer_models.md)) is **always
-  enforced**, in `solve_pf` too, as an apparent-power cap on the coils of **one**
-  winding, alongside the `i_max_from`/`i_max_to` current cones when present.
+  enforced** by the OPF as an apparent-power cap on the coils of **one**
+  winding (and, for `center_tap`, on each half winding), alongside the
+  `i_max_from`/`i_max_to` current cones when present; `solve_pf` reports the
+  same coil powers without capping them.
   Which winding, and what share of the nameplate each coil receives, depends on
   the subtype — see the per-subtype table in
   [Nameplate rating as a loading cap](@ref transformer-nameplate-cap). For `n ≥ 3` windings the cap is a per-winding `s_max`
   rating. One consequence to keep in mind: a from-side coil carries **load +
   losses**, so at exactly-rated delivery a from-side cap binds slightly *below*
   the secondary nameplate throughput (by the loss margin). An absent `s_rating`
-  leaves a two-winding unit **uncapped**; remove the field to solve a
-  transformer with no loading limit (a physics comparison against a limit-free
-  reference).
+  leaves a two-winding unit **uncapped**; remove the field to optimize a
+  transformer with no loading limit.
 - **Regulators** (autotransformer / open-delta) are a subtlety: their true limit
   is the **tap-changer (series-winding) current**, and the kVA is only defined at
   a reference voltage — so, unlike bulk transformers, regulators lean toward
@@ -1728,11 +1729,13 @@ setpoint above the Volt-watt cap is incompatible with the controller; power
 flow does not disable that cap.
 
 `solve_pf` drops operational limits (voltage bounds, line, switch, generator,
-and IBR current limits, line and DC-branch power limits). Three kinds of limit
-are **kept**:
+IBR, transformer and `n_winding` winding current limits, line and DC-branch
+power limits). Transformer nameplates (`s_rating` on the two-winding subtypes,
+the per-winding `s_max` of an `n_winding` transformer) are **reported, not
+imposed**: each capped coil's apparent power `s` and its share `s_max` are in
+the result, and [`solution_check`](@ref) flags a coil above its share as
+`E.SOL.THERMAL_VIOLATION`. Two kinds of limit are **kept**:
 
-- transformer nameplates: `s_rating` on the two-winding subtypes, and the
-  per-winding `s_max` and `i_max` of an `n_winding` transformer;
 - voltage-source P/Q bounds;
 - declared IBR `q_min`/`q_max`.
 
@@ -1744,9 +1747,7 @@ floor, because the power flow ignores declared bounds.
 
 An inverter's `s_max` is retained as the normalization base for `S_MAX`
 Volt-watt and `VAR_MAX` Volt-var curves, while its apparent-power constraint is
-omitted. A power flow that returns an infeasible status on an otherwise healthy
-network is often a nameplate being exceeded; remove the rating to compare
-against a limit-free reference.
+omitted.
 
 For how tightly a determined solve satisfies its equations, see
 [Zero-degree-of-freedom solves](@ref solver-square-termination).

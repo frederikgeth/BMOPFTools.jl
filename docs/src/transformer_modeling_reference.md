@@ -66,7 +66,7 @@ standard test identifies it.
 | TM-MW-06 | Center-tap half windings | Five terminals, three star arms, winding 3 dotted at the tap; legs may differ (`r/x_series_to_2`) | Full-winding and half-winding impedances follow from the three arms ([ref. 69](references.md#refs) §5.5) | Agrees |
 | TM-MW-07 | Center-tap arms from nameplate data | The arms are input data; no construction from the full-winding impedance | Interlaced and non-interlaced secondaries give different arms from the same nameplate ([ref. 69](references.md#refs) §5.5) | Not modeled |
 | TM-MW-08 | Center-tap core shunt | Across leg 1, as OpenDSS places it | One open-circuit test gives an aggregate shunt only ([ref. 72](references.md#refs)) | Convention |
-| TM-MW-09 | Center-tap half-winding rating | `s_rating` caps the HV coil; legs are limited only by `i_max_to` | Half the rating is available from the midpoint to each outer terminal ([ref. 67](references.md#refs) Table 7) | Deviation |
+| TM-MW-09 | Center-tap half-winding rating | `s_rating` caps the HV coil, and `s_rating / 2` each half winding | Half the rating is available from the midpoint to each outer terminal ([ref. 67](references.md#refs) Table 7) | Agrees |
 
 ## Regulators and autotransformers
 
@@ -90,10 +90,10 @@ standard test identifies it.
 
 | ID | Choice | BMOPFTools | Literature | Status |
 |---|---|---|---|---|
-| TM-RL-01 | Rating quantity | `s_rating` caps the coil apparent power at the actual voltage, S/n per coil | Rated power with rated voltage fixes the rated current, and loading limits are in per unit of rated current ([ref. 62](references.md#refs) §3.4.6–3.4.7; [ref. 65](references.md#refs)). Below rated voltage the cap admits more than rated current | Deviation |
+| TM-RL-01 | Rating quantity | `s_rating` caps the coil apparent power at the actual voltage, S/n per coil; `i_max_from`/`i_max_to` give a current-based limit where wanted | Rated power with rated voltage fixes the rated current, and loading limits are in per unit of rated current ([ref. 62](references.md#refs) §3.4.6–3.4.7; [ref. 65](references.md#refs)). Below rated voltage the cap admits more than rated current | Deviation |
 | TM-RL-02 | Winding that carries the cap | The from coil for Yy, Yd and center-tap units; the wye coil for Dy | Rated power is the input power ([ref. 62](references.md#refs) §5.1.1) or the output that can be delivered ([ref. 67](references.md#refs) §5.4.1) | Convention |
 | TM-RL-03 | Delta current limit | `wye_delta`/`delta_wye` `i_max` limits the line current; `n_winding` DELTA `i_max` limits the coil current, √3 smaller for the same ampere value | Rated current is the line-terminal current ([ref. 62](references.md#refs) §3.4.7) | Convention |
-| TM-RL-04 | Overload in a power flow | `s_rating` is enforced in `solve_pf` too, so an overloaded case has no solution | Loading beyond nameplate is a normal operating state ([ref. 62](references.md#refs) §5.1.4; [ref. 65](references.md#refs)) | Deviation |
+| TM-RL-04 | Overload in a power flow | `solve_pf` reports each coil's loading against its nameplate share and does not cap it; `solve_opf` enforces it | Loading beyond nameplate is a normal operating state ([ref. 62](references.md#refs) §5.1.4; [ref. 65](references.md#refs)) | Agrees |
 | TM-RL-05 | Emergency, cyclic and ambient-dependent ratings | One static rating | Normal cyclic, long-time and short-time emergency limits depend on ambient temperature and thermal time constants ([ref. 65](references.md#refs)) | Not modeled |
 | TM-RL-06 | Over-excitation | No volts-per-hertz limit; only bus voltage bounds | At load factor K the voltage may not exceed 110 − 5K % of rated ([ref. 62](references.md#refs) §5.4.3) | Not modeled |
 | TM-RL-07 | Impedance tolerance | Data are exact | ±7.5 % or ±10 % on the principal tapping, wider on other tappings ([ref. 62](references.md#refs) Table 1) | Not modeled |

@@ -248,6 +248,14 @@ Nameplate on the HV coil:
 \bigl|\textcolor{blue}{U^{\text{hv}}_x}\,\textcolor{blue}{I_{s,x}}^{*}\bigr|\le\textcolor{red}{S^{\max}_x}.
 ```
 
+Each half winding carries half the nameplate (IEEE C57.12.00-2021 Table 7):
+
+```math
+\bigl|\textcolor{blue}{u_{1,x}}\,\textcolor{blue}{I_{1,x}}^{*}\bigr|\le\tfrac12\textcolor{red}{S^{\max}_x},
+\qquad
+\bigl|\textcolor{blue}{u_{2,x}}\,\textcolor{blue}{I_{2,x}}^{*}\bigr|\le\tfrac12\textcolor{red}{S^{\max}_x}.
+```
+
 ### Cartesian variable bounds
 
 Optional boxes on the real and imaginary parts of the rated current variables,

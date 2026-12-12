@@ -112,12 +112,10 @@ end
     @testset "subtype constrained-side coverage and explicit unknowns" begin
         for (subtype,side,indices) in (("single_phase","fr",[1,2,3]),
             ("wye_delta","fr",[1,2,3]),("delta_wye","to",[1,2,3]),
-            ("center_tap","fr",[1]),("single_phase_autotransformer","fr",[1]),
+            ("single_phase_autotransformer","fr",[1]),
             ("open_delta_regulator","fr",[1,2]))
             net,_=coil413_fixture(); xf=net["transformer"]["single_phase"]["tx"]
-            if subtype=="center_tap"
-                xf["terminal_map_from"]=["a","n"]; xf["terminal_map_to"]=["a","n","b"]
-            elseif subtype=="single_phase_autotransformer"
+            if subtype=="single_phase_autotransformer"
                 xf["terminal_map_from"]=["a","b"];xf["terminal_map_to"]=["a","b"]
             elseif subtype=="open_delta_regulator"
                 xf["connection"]="ABBC"
@@ -130,6 +128,19 @@ end
             @test only(loading["groups"])["cap_sum_VA"] == sum(10000 .* indices)
             @test isempty(loading["unassessed"])
         end
+        # A center-tap unit has the HV coil and its two LV half windings, one
+        # group per side.
+        net,_=coil413_fixture(); xf=net["transformer"]["single_phase"]["tx"]
+        xf["terminal_map_from"]=["a","n"]; xf["terminal_map_to"]=["a","n","b"]
+        net["transformer"]=Dict("center_tap"=>Dict("tx"=>xf))
+        r=Dict{String,Any}("termination_status"=>"LOCALLY_SOLVED","transformer"=>Dict("tx"=>Dict(
+            "fr"=>Dict("1"=>Dict("s"=>3000.,"s_max"=>10000.)),
+            "to"=>Dict("1"=>Dict("s"=>1000.,"s_max"=>5000.),"3"=>Dict("s"=>2000.,"s_max"=>5000.)))))
+        loading=profile_solution(net,r).results[:transformer_loading]
+        @test [(c["side"],c["coil"],c["terminals"]) for c in loading["coils"]] ==
+              [("fr","1",["a","n"]),("to","1",["a","n"]),("to","3",["n","b"])]
+        @test Dict(g["side"]=>g["cap_sum_VA"] for g in loading["groups"]) == Dict("fr"=>10000.,"to"=>10000.)
+        @test isempty(loading["unassessed"])
         net,_=coil413_fixture()
         net["transformer"]=Dict("n_winding"=>Dict("tx"=>Dict("windings"=>[
             Dict("bus"=>"f","terminal_map"=>["a","b","c","n"],"configuration"=>"WYE"),

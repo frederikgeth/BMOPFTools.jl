@@ -41,9 +41,9 @@ const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
 const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
-# Remove the transformer nameplate power limit (`s_rating`) from a network so a
-# physics / power-flow comparison against limit-free OpenDSS is not distorted by
-# the always-enforced nameplate cap. `s_rating` is not used by the solve for the
+# Remove the transformer nameplate power limit (`s_rating`) from a network so an
+# OPF compared against limit-free OpenDSS is not distorted by the nameplate cap
+# (solve_pf only reports it). `s_rating` is not used by the solve for the
 # leakage impedance (that is in ohms, scaled by the system base) nor by
 # `transformer_yprim`, so dropping it leaves the modeled physics unchanged — it
 # only removes the operational loading cap, matching what OpenDSS's PF does. This

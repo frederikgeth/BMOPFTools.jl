@@ -1961,18 +1961,15 @@ export solve_feasibility_opf
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
-and operational bounds removed except transformer nameplate caps: fixed source voltages, constant-power injections, and
+and operational bounds removed: fixed source voltages, constant-power injections, and
 exact KCL fully determine the nodal state.
 
-Device current/thermal limits and voltage bounds are ignored **except for a
-transformer's `s_rating`**. Its per-coil apparent-power cap remains enforced;
-a lightly loaded bank can have one overloaded coil. A local infeasibility
-status is not by itself evidence of a numerical failure or voltage collapse.
-
-For a comparison with limit-free power flow, remove `s_rating` from transformer
-records in a copy of the network before calling `solve_pf`. This removes the
-nameplate constraint; it does not change the stored ohmic leakage parameters.
-Use `solve_opf` or independent post-solve checks when operational limits matter.
+Device current/thermal limits and voltage bounds are ignored. A transformer's
+nameplate (`s_rating`, or an `n_winding` winding's `s_max`) is reported, not
+imposed: each capped coil's apparent power `s` and its share `s_max` are in the
+result, and [`solution_check`](@ref) reports a coil above its share as
+`E.SOL.THERMAL_VIOLATION`. A lightly loaded bank can have one overloaded coil.
+Use `solve_opf` when operational limits must hold.
 
 Generators must be **fixed setpoints** (`p_min == p_max` and `q_min == q_max`); a
 non-degenerate range is rejected, since a power flow has no objective to choose a
