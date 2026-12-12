@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380" role="img" aria-labelledby="title desc">
   <title id="title">Single-phase leakage placements and the lossless limit</title>
-  <desc id="desc">Four placements of the same equations: leakage on both coils, Gamma (all leakage on the from coil), reverse Gamma (all on the to coil), and the ideal pair with no leakage and no shunt.</desc>
+  <desc id="desc">Four placements of the same equations: T (both leakages), Gamma (all leakage on the from coil), reverse Gamma (all on the to coil), and the ideal pair with no leakage and no shunt.</desc>
   <rect x="0.5" y="0.5" width="639" height="379" rx="8" fill="#ffffff" stroke="#d0d7de"/>
-  <text x="165" y="26" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">leakage on both coils</text>
+  <text x="165" y="26" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">T: both leakages</text>
   <rect x="161.5" y="52" width="7" height="98" rx="2" fill="#e8eaed" stroke="#1f2328" stroke-width="1.2"/>
   <path d="M 139 56 A 15 15 0 0 1 139 86 A 15 15 0 0 1 139 116 A 15 15 0 0 1 139 146" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linejoin="round"/>
   <circle cx="129" cy="63" r="3.4" fill="#1f2328" stroke="none" stroke-width="1.4"/>
