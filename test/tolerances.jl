@@ -129,4 +129,4 @@ suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
 test fails when the count rises above this; lower it when literals are
 replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1119
+const RAW_TOLERANCE_LITERALS = 1118

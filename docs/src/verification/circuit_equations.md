@@ -347,11 +347,8 @@ and a family of fixtures pins it down rather than a single light-load case:
   OpenDSS (center_tap)*): a free HV tap on `pf_center_tap_loaded` (5 km feeder,
   heavy unequal legs) is optimized, then OpenDSS is solved with that tap set on
   winding 1. Node voltages are asserted at the default tolerances (they
-  agree within 1.3 mV) and total losses within 8 %. The test records the
-  loss residual as about 5 % of the copper loss, a `center_tap` leakage
-  deviation that appears at this extreme boost point (see [transformer
-  models](../transformer_models.md)); the fixed-tap `center_tap` loss
-  comparisons hold within 3 %. A wide-band check re-solves with the tap fixed
+  agree within 1.3 mV) and total losses within 1e-3 relative (they agree
+  within 2.0e-4). A wide-band check re-solves with the tap fixed
   at ``t^\star`` and asserts that the free degree-2 T-model gives the same
   voltages within 1e-3 V, so promoting the ratio to a variable adds no
   modeling error at that tolerance.
