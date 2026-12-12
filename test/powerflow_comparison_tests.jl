@@ -29,6 +29,8 @@
 # Parser note: BMOPF network dicts are constructed directly here (no external
 # parser dependency).  When PowerIO.jl is available, replace the hand-crafted
 # dicts with `from_dss(path)` calls and delete the inline dicts.
+using LinearAlgebra: Diagonal, diag, norm
+
 
 # The readers, the comparison and the network builders used below live in
 # `opendss_oracle_helpers.jl`, which `runtests.jl` includes first.
@@ -672,6 +674,61 @@ end
             else
                 @test err_alt > 1e3 * YPRIM_RTOL
             end
+        end
+    end
+end
+
+# Excitation placement on a regulator. OpenDSS's two-winding equivalent puts the
+# exciting branch on winding 2 (the regulated side), on that winding's tapped
+# base. A native `g/b_no_load` sits on the from side instead; an explicit
+# `no_load_shunt` with winding 2 reproduces the OpenDSS placement. The two
+# differ by a factor a² in the core admittance, which the control detects.
+@testset "Yprim — regulator excitation on winding 2 against OpenDSS" begin
+    deck = read(joinpath(_PF_CMP_DIR, "pf_autotransformer.dss"), String)
+    @test occursin("tap=1.05", deck)
+    order = [("src", "1"), ("src", "n"), ("reg", "1"), ("reg", "n")]
+    s_rated, v_nom = 500_000.0, 2400.0
+    pct_nll, pct_imag = 0.2, 2.0
+    for tap in (0.95, 1.10)
+        mktempdir() do dir
+            path = joinpath(dir, "pf_autotransformer.dss")
+            write(path, replace(deck, "tap=1.05" => "tap=$tap") *
+                "\nedit transformer.reg %noloadloss=$pct_nll %imag=$pct_imag\nsolve\n")
+            OpenDSSDirect.dss("Clear")
+            OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+            OpenDSSDirect.Circuit.SetActiveElement("Transformer.reg")
+            Y_ods = reshape(OpenDSSDirect.CktElement.YPrim(), 4, 4)
+            # Winding 2 carries tap a (Type B); its tapped base is v_nom·a.
+            y_base = s_rated / (v_nom * tap)^2
+            g, b = pct_nll / 100 * y_base, -pct_imag / 100 * y_base
+            function primitive(record)
+                net = _net_autotransformer()
+                x = net["transformer"]["single_phase_autotransformer"]["reg"]
+                x["tap_ratio"] = tap
+                merge!(x, record)
+                io = IOBuffer(); write_bmopf(net, io)
+                parsed = parse_bmopf(String(take!(io)); from_string=true)
+                px = parsed["transformer"]["single_phase_autotransformer"]["reg"]
+                nodes, Y = BMOPFTools.transformer_yprim(px, "single_phase_autotransformer")
+                for (id, sh) in parsed["shunt"]
+                    startswith(id, "powerio_core_") || continue
+                    for (i, ti) in enumerate(sh["terminal_map"]), (j, tj) in enumerate(sh["terminal_map"])
+                        a = findfirst(==((sh["bus"], ti)), nodes)
+                        c = findfirst(==((sh["bus"], tj)), nodes)
+                        Y[a, c] += complex(sh["G_$(i)_$(j)"], sh["B_$(i)_$(j)"])
+                    end
+                end
+                perm = [findfirst(==(o), nodes) for o in order]
+                @test !any(isnothing, perm)
+                Y[perm, perm]
+            end
+            scale = maximum(abs.(Y_ods))
+            Y_w2 = primitive(Dict{String,Any}("no_load_shunt" =>
+                Dict{String,Any}("winding" => 2, "g" => g, "b" => b)))
+            @test maximum(abs.(Y_w2 .- Y_ods)) <= ORACLE_YPRIM_REGULATOR_RTOL * scale
+            # Control: the same admittance as a from-side g/b_no_load.
+            Y_fr = primitive(Dict{String,Any}("g_no_load" => g, "b_no_load" => b))
+            @test maximum(abs.(Y_fr .- Y_ods)) > 10 * ORACLE_YPRIM_REGULATOR_RTOL * scale
         end
     end
 end
@@ -1700,16 +1757,20 @@ end
     # Yd/Dy fixtures declare the wye neutral as an explicit bus terminal with
     # EXTERNAL grounding reactors, so the OpenDSS element node set matches the
     # BMOPF one directly; the padded delta ground conductor (node 0) is dropped
-    # by the merge below. The residual is the core branch: from_dss imports it
-    # as a separate `powerio_core_*` shunt, absent from this primitive. It is
-    # 7e-4 of the largest entry for these decks (1.4e-5 for the center tap),
-    # inside the 1e-2 gate. The series part agrees to about 1e-8; the exact
-    # element comparison, core shunt included and at off-nominal taps on
-    # either winding, is in test/transformer_opendss_tests.jl.
+    # by the merge below. from_dss imports the core branch as a separate
+    # `powerio_core_*` shunt, so it is added back before comparing. OpenDSS's
+    # anti-float term (`ppm_antifloat`) is deliberately not modeled: the exact
+    # comparison is against OpenDSS with it set to zero, and a second check
+    # confirms the default term is a ppm-scale inductive diagonal and nothing
+    # else.
     odsnode = Dict(0=>"0", 1=>"a", 2=>"b", 3=>"c", 4=>"n", 5=>"n")
-    function ods_yprim(path)
+    function ods_yprim(path; antifloat=true)
         OpenDSSDirect.dss("Clear")
         OpenDSSDirect.dss("Redirect \"$(normpath(path))\"")
+        if !antifloat
+            OpenDSSDirect.dss("edit transformer.t1 ppm_antifloat=0")
+            OpenDSSDirect.dss("solve")
+        end
         OpenDSSDirect.Circuit.SetActiveElement("Transformer.t1")
         ce      = OpenDSSDirect.CktElement
         buses   = ce.BusNames(); nodeord = ce.NodeOrder()
@@ -1722,6 +1783,22 @@ end
         ids = [(rowbus[i], odsnode[nodeord[i]]) for i in 1:np]
         Y, ids
     end
+    # Merge ODS rows sharing a (bus, terminal) identity (e.g. the center tap's
+    # two `.4` nodes), drop the ground node, and align to the BMOPF order.
+    function ods_aligned(path, idb; antifloat=true)
+        Yo, ido = ods_yprim(path; antifloat)
+        uids = [u for u in unique(ido) if u[2] != "0"]
+        pos  = Dict(u => i for (i, u) in enumerate(uids))
+        M    = zeros(ComplexF64, length(uids), length(uids))
+        for i in eachindex(ido), j in eachindex(ido)
+            (ido[i][2] == "0" || ido[j][2] == "0") && continue
+            M[pos[ido[i]], pos[ido[j]]] += Yo[i, j]
+        end
+        @test length(uids) == length(idb)
+        perm = [findfirst(==(d), uids) for d in idb]
+        @test !any(isnothing, perm)
+        M[perm, perm]
+    end
     for (fname, sub) in (("pf_1ph_xfmr.dss", "single_phase"),
                          ("pf_center_tap_loaded.dss", "center_tap"),
                          ("pf_yd_xfmr.dss", "wye_delta"),
@@ -1730,22 +1807,29 @@ end
         net  = from_dss(path)
         xf   = first(values(net["transformer"][sub]))
         nb, Yb = BMOPFTools.transformer_yprim(xf, sub)
-        Yo, ido = ods_yprim(path)
-        # Merge ODS rows sharing a (bus, terminal) identity (e.g. the center tap's
-        # two `.4` nodes) and drop the ground node, then align to the BMOPF order.
-        uids = [u for u in unique(ido) if u[2] != "0"]
-        pos  = Dict(u => i for (i, u) in enumerate(uids))
-        M    = zeros(ComplexF64, length(uids), length(uids))
-        for i in eachindex(ido), j in eachindex(ido)
-            (ido[i][2] == "0" || ido[j][2] == "0") && continue
-            M[pos[ido[i]], pos[ido[j]]] += Yo[i, j]
-        end
         idb  = [(b, t) for (b, t) in nb]
-        @test length(uids) == length(idb)
-        perm = [findfirst(==(d), uids) for d in idb]
-        @test !any(isnothing, perm)
-        rel = maximum(abs.(M[perm, perm] .- Yb)) / max(1.0, maximum(abs.(Yb)))
-        @test rel < 1e-2
+        cores = [sh for (id, sh) in net["shunt"] if startswith(id, "powerio_core_")]
+        @test length(cores) == 1
+        Yc = copy(Yb)
+        for sh in cores, (i, ti) in enumerate(sh["terminal_map"]),
+                (j, tj) in enumerate(sh["terminal_map"])
+            a = findfirst(==((sh["bus"], ti)), idb)
+            c = findfirst(==((sh["bus"], tj)), idb)
+            Yc[a, c] += complex(sh["G_$(i)_$(j)"], sh["B_$(i)_$(j)"])
+        end
+        M0 = ods_aligned(path, idb; antifloat=false)
+        scale = norm(M0, Inf)
+        @test norm(Yc - M0, Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL * scale
+        # Counterfactual: without the materialized core shunt the primitive
+        # misses OpenDSS by the core branch, far outside the bound.
+        @test norm(Yb - M0, Inf) > 1e3 * ORACLE_YPRIM_TRANSFORMER_RTOL * scale
+        # The default anti-float term: diagonal, purely inductive, ppm-sized.
+        D = ods_aligned(path, idb) - M0
+        offdiag = D - Diagonal(diag(D))
+        @test norm(offdiag, Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL * scale
+        @test maximum(abs.(real.(diag(D)))) <= ORACLE_YPRIM_TRANSFORMER_RTOL * scale
+        @test all(<(0.0), imag.(diag(D)))
+        @test maximum(abs.(diag(D))) <= ORACLE_ANTIFLOAT_REL_BOUND * scale
     end
 
     # Internal winding neutral grounding (rneut/xneut): OpenDSS adds exactly

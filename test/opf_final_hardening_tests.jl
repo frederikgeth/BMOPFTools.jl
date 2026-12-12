@@ -56,6 +56,8 @@ end
     end
     for (kind,fr,to) in (("center_tap",["a","n"],["a","n"]),
                          ("wye_delta",["a","n"],["a","b","c"]),
+                         ("wye_delta",["a","b","n"],["a","b"]),
+                         ("delta_wye",["a","b"],["a","b","n"]),
                          ("single_phase",["a","n"],["a","b","c","n"]),
                          ("single_phase",["n"],["n"]),
                          ("single_phase_autotransformer",["n"],["a","n"]),
