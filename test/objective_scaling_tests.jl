@@ -131,6 +131,19 @@ end
         @test rec.scale == 1.0 && rec.reason == "gradient_at_least_one"
         @test rec.gradient_max == 3.0
 
+        # A gradient that is round-off from cancelling terms counts as zero:
+        # ∂(x·y − x·z)/∂x = 0.3 − (0.1 + 0.2) = −5.6e-17 from contributions of
+        # 0.3, so dividing by it would multiply the objective by ~2e16.
+        mc = JuMP.Model(with_objective_scaling(_objscale_opt()))
+        JuMP.@variable(mc, 0 <= xc <= 1, start = 0.0)
+        JuMP.@variable(mc, 0 <= yc <= 1, start = 0.3)
+        JuMP.@variable(mc, 0 <= zc <= 1, start = 0.1 + 0.2)
+        JuMP.@objective(mc, Min, xc * yc - xc * zc)
+        JuMP.optimize!(mc)
+        rec = _OBJSCALE_EXT._objective_scaling_record(mc)
+        @test 0.3 - (0.1 + 0.2) != 0                # the cancellation is real
+        @test rec.scale == 1.0 && rec.reason == "zero_gradient"
+
         # (x − 0.5)² has zero gradient at its start.
         JuMP.@objective(m, Min, (x - 0.5)^2)
         JuMP.optimize!(m)

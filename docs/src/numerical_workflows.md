@@ -116,7 +116,7 @@ unscaled problem. The JuMP model keeps the objective as written.
 
 | `objective_scale` | Scale |
 |:--|:--|
-| `:auto` (default) | The largest entry of the objective's gradient at the start values when it is below 1, so the solver sees a largest start gradient of 1; computed each time the model is solved, for an affine or quadratic objective. A larger gradient, a nonlinear objective, a zero gradient at the start, or no objective keep 1. |
+| `:auto` (default) | The largest entry of the objective's gradient at the start values when it is below 1, so the solver sees a largest start gradient of 1; computed each time the model is solved, for an affine or quadratic objective. A larger gradient, a nonlinear objective, a zero gradient at the start (including one that is round-off from cancelling terms), or no objective keep 1. |
 | a positive number | That number, for an objective of any type. |
 | `:off` | No layer: the solver receives the objective as written, and nothing is recorded. |
 

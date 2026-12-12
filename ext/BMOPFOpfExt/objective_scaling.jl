@@ -120,32 +120,55 @@ end
 
 _start(o::_ObjectiveScalingOptimizer, v::MOI.VariableIndex) = get(o.primal_start, v, 0.0)
 
+# Each gradient entry is a sum of term contributions. An entry smaller than
+# `_GRADIENT_CANCELLATION_RTOL` times the sum of the contributions' magnitudes
+# is round-off from terms that cancel, not a measure of the objective's size,
+# and is counted as zero: at a flat start the loss objective's gradient is
+# 4e-16 from contributions of order 1, and dividing by it handed the solver an
+# objective 2e15 times larger, which Ipopt then failed to converge on.
+const _GRADIENT_CANCELLATION_RTOL = sqrt(eps(Float64))
+
 _objective_gradient(o, f::MOI.VariableIndex) = Dict(f => 1.0)
+
+function _add_contribution!(g, m, v, c)
+    g[v] = get(g, v, 0.0) + c
+    m[v] = get(m, v, 0.0) + abs(c)
+    return
+end
+
+function _drop_cancelled!(g, m)
+    for (v, gv) in g
+        abs(gv) <= _GRADIENT_CANCELLATION_RTOL * m[v] && (g[v] = 0.0)
+    end
+    return g
+end
 
 function _objective_gradient(o, f::MOI.ScalarAffineFunction)
     g = Dict{MOI.VariableIndex,Float64}()
+    m = Dict{MOI.VariableIndex,Float64}()
     for t in f.terms
-        g[t.variable] = get(g, t.variable, 0.0) + t.coefficient
+        _add_contribution!(g, m, t.variable, t.coefficient)
     end
-    return g
+    return _drop_cancelled!(g, m)
 end
 
 # MOI stores a diagonal term as ½·c·x², an off-diagonal one as c·x·y.
 function _objective_gradient(o, f::MOI.ScalarQuadraticFunction)
     g = Dict{MOI.VariableIndex,Float64}()
+    m = Dict{MOI.VariableIndex,Float64}()
     for t in f.affine_terms
-        g[t.variable] = get(g, t.variable, 0.0) + t.coefficient
+        _add_contribution!(g, m, t.variable, t.coefficient)
     end
     for t in f.quadratic_terms
         a, b = t.variable_1, t.variable_2
         if a == b
-            g[a] = get(g, a, 0.0) + t.coefficient * _start(o, a)
+            _add_contribution!(g, m, a, t.coefficient * _start(o, a))
         else
-            g[a] = get(g, a, 0.0) + t.coefficient * _start(o, b)
-            g[b] = get(g, b, 0.0) + t.coefficient * _start(o, a)
+            _add_contribution!(g, m, a, t.coefficient * _start(o, b))
+            _add_contribution!(g, m, b, t.coefficient * _start(o, a))
         end
     end
-    return g
+    return _drop_cancelled!(g, m)
 end
 
 _objective_gradient(o, f) = nothing
