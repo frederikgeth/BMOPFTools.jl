@@ -490,7 +490,7 @@ on the source when reproducible native solves are required.
 ### Transformer impedance on ingest
 
 PowerIO emits `wye_delta`/`delta_wye` units with a **single lumped**
-`r_series`/`x_series` rather than the per-winding T-model the OPF and Ybus
+`r_series`/`x_series` rather than the per-winding leakage the OPF and Ybus
 builders read. That lump is already referred to the **wye winding's** base
 (powerio-dist's `referred_resistance`/`referred_ohms` both take the wye
 winding's `v_wye2`/`zb`, whichever side it sits on).
@@ -630,7 +630,8 @@ Conventions (mirroring OpenDSS, the n-winding reference data model):
   voltage is line-to-neutral (`v_nom` = L-N, terminal map carries a neutral); a
   `DELTA` winding's coil voltage is line-to-line (`v_nom` = L-L, no neutral, and
   `delta_roll = ±1` picks the vector-group rotation — the default is `+1`, and
-  `-1` matches OpenDSS's standard delta). The
+  `-1` matches the delta OpenDSS builds for a delta-primary unit under its
+  default lag; OpenDSS picks the direction per unit). The
   `√3`/coil-base factor lives in `v_nom`, so `r_winding`/`x_sc` are on the coil
   base `n_ph·v_nom²/s_rating` and per-unit needs no `√3` correction.
 
@@ -725,10 +726,15 @@ configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 ### Transformer impedance bases
 
 PMD and OpenDSS give per-winding resistance `rw` (%) and pair-wise leakage
-`xsc`/`xhl/xlt/xht` (%), both on the winding's own kVA/kV² base.
-BMOPF stores ohms on each winding's own voltage base. The formulas below are
-for hand-built cases and for checking an import; [`from_dss`](@ref) receives
-ohms from PowerIO and performs none of these conversions itself.
+`xsc`/`xhl/xlt/xht` (%). OpenDSS states both on winding 1's kVA, with each
+winding's own kV² for that winding's base. BMOPF stores ohms on each winding's
+own voltage base. The formulas below are for hand-built cases and for checking
+an import. [`from_dss`](@ref) receives ohms from PowerIO and, where the export
+loses information, converts from the source percentages itself: it recovers
+the center-tap leg arms and restores `n_winding` resistances on winding 1's
+power base. When the windings have different kVA ratings, data from an IEC
+test report, which refers each pair's impedance to that pair's own reference
+power, must be rescaled by `S₁/S_pair` before entry.
 
 **`single_phase`** (2-winding, Γ-model):
 
@@ -749,8 +755,13 @@ the from winding: the 50 kVA 11 kV / 240 V unit in
 (`xhl/2` on each side) describes the same device at nominal tap. When comparing
 a hand conversion against an import, compare the from-referred sum, not the
 split (see the [transformer test-data tutorial](tutorial_transformer_tests.md)).
-The split becomes observable only under off-nominal taps, where the tapped
-winding's share scales as tap² ([transformer models](transformer_models.md)).
+The split is not observable at the terminals of a `single_phase`,
+`wye_delta` or `delta_wye` unit at any tap: the tapped winding's share scales
+as tap², but the leakage referred to the untapped side,
+`x_series_to + x_series_from / N0²`, does not change, and the core shunt sits
+at the terminals rather than between the two leakages
+([transformer models](transformer_models.md)). The split matters for
+`center_tap` and `n_winding` leakage stars and for per-coil loss reporting.
 
 **`center_tap`** (coupled-coil 3-winding — star-network leakage conversion required):
 
@@ -781,10 +792,11 @@ this simplifies to `x_series_from = (XHL − XLT/2) × Z_base,from / 100`
 and `x_series_to = (XLT/2) × Z_base,to / 100`.
 
 !!! warning
-    Using `XHL/2` for both sides (copying a 2-winding even split) produces
-    identical leg voltages regardless of load imbalance. The size of the
-    resulting leg-voltage error depends on the case and is not quantified
-    here.
+    Using `XHL/2` for both sides (copying a 2-winding even split) gives each
+    LV arm the value `XHL/2` instead of `XLT/2`, so the leg-to-leg leakage, and
+    with it the spread of the leg voltages under unbalanced load, is wrong. The
+    size of the resulting leg-voltage error depends on the case and is not
+    quantified here.
 
 Resistance maps directly per winding:
 
@@ -797,7 +809,7 @@ r_series_to_2 = rw₃ · Z_base,to        # wdg3 (leg 2); omit when rw₃ = rw�
 Note: `v_nom_to` is the **per-leg** voltage (e.g. 120 V), not the full
 secondary span (240 V).
 
-**`wye_delta` / `delta_wye`** (2-winding, per-winding T-model):
+**`wye_delta` / `delta_wye`** (2-winding, leakage on each winding):
 
 These use the same per-winding field set as `single_phase` — separate
 `r/x_series_from` and `r/x_series_to` — matching the OpenDSS / PMD `eng2math`

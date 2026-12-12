@@ -125,7 +125,7 @@ side to have a neutral.
 
 The equations hold unchanged when any loss element is zero.
 
-![The same equations with the leakage placed as a T, a Γ, a reverse Γ, and the ideal pair.](assets/single_phase_variants.svg)
+![The same equations with leakage on both coils, all on the from coil (Γ), all on the to coil (reverse Γ), and the ideal pair.](assets/single_phase_variants.svg)
 
 | Data | Result |
 |---|---|

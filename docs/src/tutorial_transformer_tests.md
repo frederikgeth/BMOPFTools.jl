@@ -305,9 +305,10 @@ end
 The core branch matches term for term. The split of the series impedance
 does not have to: the import puts all of the resistance on winding 2
 (`r_series_from` is zero), and the HV-referred series sum agrees, which is
-all the short-circuit test measured (§2). At an off-nominal tap the split
-matters, because the tapped winding's share scales as tap²; the engine
-therefore fixes the referral convention
+all the short-circuit test measured (§2). An off-nominal tap does not change
+this: the tapped winding's share scales as tap², but the series impedance
+referred to the untapped side stays the same, so the terminal behavior of a
+two-winding unit does not depend on the split
 ([transformer models](transformer_models.md)).
 
 **Re-run the tests.** [`parse_bmopf`](@ref) turns the explicit `no_load_shunt`
@@ -455,7 +456,8 @@ semidefinite. A typo in the datasheet, or tests taken at different taps, can
 fail it, and a negative eigenvalue here warns you before a solver produces a
 confusing answer. A negative arm of the equivalent star, by contrast, is
 physical for three-winding units; do not "fix" it. Two `n_winding` details:
-`delta_roll = -1` is OpenDSS's standard delta orientation (the same 30° the
+`delta_roll = -1` is the orientation OpenDSS builds for this delta-primary
+unit under its default lag (the same 30° the
 "11" encoded in §5), and tap *optimization* is not available on `n_winding`
 — regulated windings need a 2-bus subtype
 ([approximations table](transformer_models.md#Approximations)).
@@ -489,8 +491,9 @@ not derivable, and the provenance discipline of the
   [`analyze`](@ref) flags them as [`I.PROV.DSS_DEFAULT_XFMR`](findings.md),
   and [`W.DOM.XFMR_X_NONINDUCTIVE`](findings.md) catches sign slips.
 - **The winding split is a convention** (§2, §5) — record which one you used
-  when publishing a case, because the split becomes observable under
-  off-nominal taps.
+  when publishing a case. It does not change the terminal behavior of a
+  two-winding unit at any tap, but it does change per-coil loss reports and
+  the leakage star of `center_tap` and `n_winding` units.
 
 !!! tip "Where to go next"
     [Transformer models](transformer_models.md) is the normative contract

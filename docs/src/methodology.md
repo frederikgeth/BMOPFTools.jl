@@ -287,9 +287,11 @@ autotransformer shared-neutral coupling) and `open_delta_regulator` (monolithic
 open-delta with the galvanic straight-through of the shared phase). A
 regulator authored natively needs no such pattern-matching. See the
 [OPF reference](opf.md) for their constraints and the
-[conventions](conventions.md) for the field set. The `from_dss` converter does
-not emit these subtypes: regulators arriving from OpenDSS are detected via the
-pattern above rather than converted.
+[conventions](conventions.md) for the field set. The `from_dss` converter
+emits an `open_delta_regulator` when PowerIO merges pairable single-phase
+regulator legs marked by `RegControl`; other OpenDSS regulators arrive as
+tapped two-winding transformers, which the pattern above detects (see
+[known limitations of the OpenDSS round trip](conversion.md)).
 
 ## Benchmark readiness
 

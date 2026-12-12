@@ -57,8 +57,10 @@ LV arms are equal; the leg-2 fields can then be omitted. Then
 \textcolor{red}{X_{1}}=X_{HL}-\tfrac12 X_{LT},
 ```
 
-The HV arm can be zero ($X_{LT}=2X_{HL}$ with equal legs) or negative, for
-example with interleaved half-windings. On the LV coil base the two ports have
+The HV arm can be zero ($X_{LT}=2X_{HL}$ with equal legs) or negative
+($X_{LT}>2X_{HL}$), as with loosely coupled, non-interleaved half-windings;
+interleaved half-windings are tightly coupled, which makes the LV arms small
+and the HV arm large and positive. On the LV coil base the two ports have
 the reactance matrix
 
 ```math
