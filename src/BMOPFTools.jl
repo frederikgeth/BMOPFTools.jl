@@ -803,6 +803,36 @@ function _check_regulator_coil_orientation(tid, terminal_map::AbstractVector, la
 end
 
 """
+    _check_regulator_earth_reference(net, tid, x[, neutral_labels])
+
+Check the shared reference of a `single_phase_autotransformer` whose coil on one
+side has no reference terminal (a coil to earth), as the units without the bond
+in a one-bond wye bank do. That coil's return closes at the other side's
+reference terminal, so the two describe one circuit only if that terminal is at
+earth potential: it must be a perfectly grounded terminal of its bus. Throws an
+`ArgumentError` otherwise; a unit with a reference on both sides, or on
+neither, passes.
+"""
+function _check_regulator_earth_reference(net, tid, x, labels...)
+    tmf = string.(get(x, "terminal_map_from", String[]))
+    tmt = string.(get(x, "terminal_map_to", String[]))
+    pf = _xfmr_winding_pairs(tmf, labels...); pt = _xfmr_winding_pairs(tmt, labels...)
+    length(pf) == length(pt) == 1 || return nothing
+    qf = only(pf)[2]; qt = only(pt)[2]
+    (qf === nothing) == (qt === nothing) && return nothing
+    side, terminal = qf === nothing ? ("to", tmt[qt]) : ("from", tmf[qf])
+    bus = string(get(x, "bus_$side", ""))
+    buses = get(net, "bus", Dict())
+    record = buses isa AbstractDict ? get(buses, bus, Dict()) : Dict()
+    grounded = string.(get(record, "perfectly_grounded_terminals", String[]))
+    terminal in grounded || throw(ArgumentError(
+        "single-phase regulator '$tid': the $(side == "from" ? "to" : "from") coil has no " *
+        "reference terminal, so it returns through $bus.$terminal, which must be a " *
+        "perfectly grounded terminal"))
+    nothing
+end
+
+"""
     _xfmr_turns_ratio(xfmr) -> Float64
 
 Return N = v_nom_from / v_nom_to, defaulting to 1.0 if either field is missing

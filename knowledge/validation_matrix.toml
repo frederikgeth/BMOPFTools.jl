@@ -809,9 +809,9 @@ testsets = [
   "open_delta_regulator (open_delta_regulator.md §4)",
   "wye regulator bank with one neutral bond (single_phase_autotransformer.md)",
 ]
-observable = "residual of each page equation; regulated voltage"
+observable = "residual of each page equation; regulated voltage; for the one-bond wye bank with leakage, KCL of the solved voltages through the ybus_passive matrix at the regulated phase terminals, against load currents recomputed from the load definition"
 unit = "V, A"
-threshold = "1e-8 relative; 1e-5 V absolute on the straight-through phase"
+threshold = "1e-8 relative; 1e-5 V absolute on the straight-through phase; 1e-7 of the load current on the bank KCL"
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"

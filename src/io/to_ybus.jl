@@ -250,8 +250,10 @@ function _autotransformer_bond(x)
     for tm in (tmf,tmt)
         _check_regulator_coil_orientation(get(x,"id","between $(x["bus_from"]) and $(x["bus_to"])"), tm)
     end
-    (qf===nothing)==(qt===nothing) || throw(ArgumentError("regulator shared reference must exist on both sides"))
-    qf===nothing && return nothing # both references are implicit earth
+    # With a reference on one side only, the other coil returns to earth, and
+    # its return closes at that reference: no bond, provided the reference is
+    # earthed (`_check_regulator_earth_reference`, which needs the network).
+    (qf===nothing || qt===nothing) && return nothing
     ((string(x["bus_from"]),tmf[qf]),(string(x["bus_to"]),tmt[qt]))
 end
 

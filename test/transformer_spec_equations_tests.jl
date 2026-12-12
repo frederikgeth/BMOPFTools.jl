@@ -8,6 +8,14 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
 
 const _SPEC_FIXTURES = joinpath(@__DIR__, "data", "transformer_interoperability")
 const _SPEC_TOL = SOLVER_TIGHT
+"""
+Relative KCL residual allowed when a solved power-flow point is pushed through
+`ybus_passive`: the solve stops at `SOLVER_TIGHT` (1e-11 constraint violation
+in SI), and the residual is measured against load currents of tens of amperes,
+so 1e-7 leaves room for the solver's error while catching a missing or wrong
+stamp, which shifts the residual to the size of the load current.
+"""
+const BANK_KCL_RTOL = 1e-7
 
 _spec_case(kind) = JSON3.read(read(joinpath(_SPEC_FIXTURES, kind * ".json"), String),
                               Dict{String,Any})
@@ -674,6 +682,38 @@ end
             @test Vto ≈ (1.0 + 0.02k) * Vfr rtol=1e-8
             @test _spec_v(r3, "reg", string(k)) ≈ _spec_v(r, "reg", string(k)) rtol=1e-7
         end
+        # The nodal admittance stamps the same bank. With leakage on every
+        # unit (ybus_passive refuses ideal units), the solved voltages must
+        # satisfy KCL through Y at the regulated phase terminals, where the
+        # only other injection is the load current, I = conj(S / (V_k − V_n)).
+        leaky = bank([["1", "n"], ["2"], ["3"]])
+        for x in values(leaky["transformer"]["single_phase_autotransformer"])
+            x["r_series_from"] = 0.05; x["x_series_from"] = 0.2
+        end
+        rl = _spec_solve(leaky)
+        yb = ybus_passive(leaky)
+        V = zeros(ComplexF64, size(yb.Y, 1))
+        for ((b, t), i) in yb.index
+            i > 0 && (V[i] = _spec_v(rl, b, t))
+        end
+        injection = yb.Y * V
+        for k in 1:3
+            load = leaky["load"]["l$k"]
+            Vk = _spec_v(rl, "reg", string(k)) - _spec_v(rl, "reg", "n")
+            Iload = conj(complex(load["p_nom"][1], load["q_nom"][1]) / Vk)
+            @test abs(injection[yb.index[("reg", string(k))]] + Iload) <=
+                  BANK_KCL_RTOL * abs(Iload)
+        end
+        # The units without the bond return their to-coil current through the
+        # source neutral, so it must be earthed; otherwise both paths refuse.
+        floating = deepcopy(leaky)
+        floating["bus"]["src"]["perfectly_grounded_terminals"] = String[]
+        floating["shunt"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["n"], "G_1_1" => 10.0, "B_1_1" => 0.0))
+        msg(f) = try f(); "" catch e; e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+        @test occursin("perfectly grounded", msg(() -> ybus_passive(floating)))
+        @test occursin("perfectly grounded",
+            msg(() -> solve_pf(floating; per_unit=false, solver_options=_SPEC_TOL)))
     end
 
     @testset "power balance (index.md §4)" begin
