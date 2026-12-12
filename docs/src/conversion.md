@@ -418,7 +418,10 @@ second and third phase terminals exchanged on both sides, so `from_dss`
 exchanges them in `terminal_map_from` and `terminal_map_to`, together with any
 per-terminal `i_max` entries. It keeps the exchange only if
 [`transformer_phase_relation`](@ref) then reports clock 11, and records it in
-`_meta.powerio_intake_repairs`. It then **checks** each authored value: the
+`_meta.powerio_intake_repairs`. A unit whose deck gives no `leadlag` takes the
+OpenDSS default, `lag`, so a step-up unit without it gets the exchange too; its
+repair record has `leadlag_source = "opendss_default"`, and it has no ledger
+row. It then **checks** each authored value: the
 source clock follows from the source winding connections and `leadlag`, and
 the target clock from [`transformer_phase_relation`](@ref) on the converted model.
 
@@ -429,7 +432,7 @@ the target clock from [`transformer_phase_relation`](@ref) on the converted mode
 | mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lag`, `ansi` | 11 | `verified` after the phase exchange → mapped, not blocking |
 | mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lead`, `euro` | 1 | `verified` if the target clock is 1 → mapped, not blocking |
 | equal connections (Yy, Dd) | any | 0 | `not_applicable` → mapped, not blocking |
-| any other shape, or an unrecognized value | — | — | `indeterminate` → blocking |
+| any other shape (including a mixed pair without rated winding voltages), or an unrecognized value | — | — | `indeterminate` → blocking |
 
 The source clocks were measured against OpenDSS for both connection orders,
 for step-down, step-up and equal-voltage units, and

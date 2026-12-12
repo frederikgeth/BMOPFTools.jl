@@ -377,6 +377,9 @@ const _POLARITY_DECKS = [
     "step-up Dy, lead (clock 1)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
     "step-up Yd, lag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lag $_POLARITY_EXC\n",
     "step-up Yd, lead (clock 1)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+    # No leadlag in the deck: OpenDSS's default, lag.
+    "step-up Dy, default leadlag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
+    "step-up Yd, default leadlag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
 ]
 
 @testset "Coil polarity and leadlag clock against OpenDSS" begin
