@@ -413,6 +413,13 @@ const _POLARITY_DECKS = [
         "1ph reversed" => ("New Transformer.tx phases=1 windings=2 buses=(h.1.0, l.0.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n" *
             "new load.l1 phases=1 bus1=l.1.0 kv=.23 kw=30 kvar=8 model=1 vminpu=0 vmaxpu=2\n",
             "set voltagebases=[11,.4]\n"),
+        # rneut on a reversed coil grounds its second conductor, the phase
+        # end `a`; the load returns through it, so the earth current is the
+        # load current.
+        "1ph reversed rneut" => ("New Transformer.tx phases=1 windings=2 buses=(h.1.0, l.4.1) conns=(wye,wye) kvs=(6.35,0.23) kvas=(100,100) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n" *
+            "~ wdg=2 rneut=2 xneut=0.5\n" *
+            "new load.l1 phases=1 bus1=l.4.0 kv=.23 kw=5 kvar=1 model=1 vminpu=0 vmaxpu=2\n",
+            "set voltagebases=[11,.4]\nset tolerance=1e-12\n"),
     ]
     for (label,(body,bases)) in loaded, per_unit in (true,false)
         mktempdir() do dir
@@ -430,6 +437,14 @@ const _POLARITY_DECKS = [
             comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=UNEQUAL_LEG_STATE_RTOL,extra)
             voltage_comparison_ok(comparison) || @warn "$label per_unit=$per_unit: $(describe(comparison))"
             @test voltage_comparison_ok(comparison)
+            if label == "1ph reversed rneut"
+                # The only path from the coil's phase end is the grounding
+                # branch, so its earth current is minus the load current.
+                OpenDSSDirect.Circuit.SetActiveElement("Load.l1")
+                i_load=OpenDSSDirect.CktElement.Currents()[1]
+                g=result["transformer"]["tx"]["ground"]
+                @test abs(complex(g["cg_r"],g["cg_i"])+i_load) <= UNEQUAL_LEG_STATE_RTOL*abs(i_load)
+            end
         end
     end
 end

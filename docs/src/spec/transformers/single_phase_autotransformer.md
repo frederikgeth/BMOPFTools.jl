@@ -25,7 +25,7 @@ An entry under `transformer.single_phase_autotransformer`.
 | Field | Type | Unit | Req. | Description |
 |---|---|:--:|:--:|---|
 | `bus_from`, `bus_to` | string | – | ✔ | source bus $i$, regulated bus $j$ |
-| `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | `[phase, neutral]` (line-to-neutral) or `[phase, phase]` (line-to-line) |
+| `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | `[phase, neutral]` (line-to-neutral) or `[phase, phase]` (line-to-line); a polarity-reversed `[neutral, phase]` is refused, because the series and common windings share the coil's return |
 | `tap_ratio` | number | – | | regulation ratio $a$ (default 1): regulated volts per source volt for type B, source volts per regulated volt for type A |
 | `tap_ratio_min`, `tap_ratio_max` | number | – | | free tap when `tap_ratio_min < tap_ratio_max` |
 | `regulator_type` | string | – | | `"B"` (default, standard) or `"A"` |

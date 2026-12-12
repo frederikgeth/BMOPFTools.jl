@@ -129,6 +129,9 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
                 "terminal_map_to" => ["a","n"], "v_nom_from" => 240.0, "v_nom_to" => 240.0,
                 "s_rating" => 1e4, "r_neutral_from" => 5.0))))
         @test haskey(BMOPFTools._transformer_neutral_earthing(island("single_phase")), ("p", "n"))
+        # A polarity-reversed coil ["n","a"] grounds its return end, `a`.
+        rev = island("single_phase"); rev["transformer"]["single_phase"]["t"]["terminal_map_from"] = ["n","a"]
+        @test collect(keys(BMOPFTools._transformer_neutral_earthing(rev))) == [("p", "a")]
         for subtype in ("single_phase_autotransformer", "open_delta_regulator")
             net = island(subtype)
             @test isempty(BMOPFTools._transformer_neutral_earthing(net))
