@@ -371,6 +371,15 @@ const _POLARITY_DECKS = [
     "3-winding, winding 3 reversed" => "New Transformer.tx phases=1 windings=3 buses=(h.1.4, m.1.4, l.4.1) conns=(wye,wye,wye) kvs=(6.35,0.23,0.23) kvas=(100,50,50) %Rs=(0.5,0.6,0.7) xhl=4 xht=5 xlt=3 $_POLARITY_EXC\n",
     "Dy11 (leadlag=lead)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
     "Yd11 (leadlag=lead)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+    # OpenDSS refers leadlag to the higher-voltage winding: a step-up unit
+    # (winding 1 the lower-voltage winding) is clock 11 under lag, 1 under lead.
+    "step-up Dy, lag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lag $_POLARITY_EXC\n",
+    "step-up Dy, lead (clock 1)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+    "step-up Yd, lag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lag $_POLARITY_EXC\n",
+    "step-up Yd, lead (clock 1)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 leadlag=lead $_POLARITY_EXC\n",
+    # No leadlag in the deck: OpenDSS's default, lag.
+    "step-up Dy, default leadlag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3, l.1.2.3.4) conns=(delta,wye) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
+    "step-up Yd, default leadlag (clock 11)" => "New Transformer.tx phases=3 windings=2 buses=(h.1.2.3.4, l.1.2.3) conns=(wye,delta) kvs=(0.4,11) kvas=(500,500) %Rs=(0.5,0.6) xhl=4 $_POLARITY_EXC\n",
 ]
 
 @testset "Coil polarity and leadlag clock against OpenDSS" begin
@@ -388,14 +397,14 @@ const _POLARITY_DECKS = [
             scale=norm(reference,Inf)
             @test norm(I-reference,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*scale
             # Counterfactual: the unreversed record (phase-first maps, or the
-            # clock-1 coupling PowerIO writes) misses the oracle.
+            # other of clocks 1 and 11) misses the oracle.
             plain=deepcopy(x)
             if subtype=="n_winding"
                 for w in plain["windings"]; sort!(w["terminal_map"]); end
             else
                 for side in ("from","to")
                     tm=plain["terminal_map_$side"]
-                    plain["terminal_map_$side"]=length(tm)==2 ? sort(tm) : vcat(sort(tm[1:3]),tm[4:end])
+                    plain["terminal_map_$side"]=length(tm)==2 ? sort(tm) : tm[[1,3,2,(4:length(tm))...]]
                 end
             end
             _,P=_interop_record_primitive(plain,subtype)
