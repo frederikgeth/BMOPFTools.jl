@@ -46,14 +46,15 @@ function connectivity_analysis(net::Dict{String,Any},
     n_neutral_only = Ref(0)
 
     # Check for branch self-loops (bus_from == bus_to) before adding edges.
-    # A transformer whose windings share one bus but use different terminals
-    # (each leg of a zig-zag or earthing unit) is a coupling between conductors
-    # of that bus, not a zero-length branch: only identical terminal sets on
-    # both sides make it a self-loop.
+    # A transformer whose windings share one bus on disjoint terminals (each
+    # leg of a zig-zag or earthing unit) is a coupling between conductors of
+    # that bus, not a zero-length branch. Any shared terminal keeps it a
+    # self-loop: a same-bus wye_delta on ["a","b","c","n"] and ["a","b","c"]
+    # couples a winding to itself.
     function check_self_loop!(comp_type, id, bus_a, bus_b; maps=nothing)
         (bus_a isa AbstractString && bus_b isa AbstractString) || return
         if maps !== nothing && all(m -> m isa AbstractVector, maps) &&
-           !issetequal(string.(maps[1]), string.(maps[2]))
+           isdisjoint(string.(maps[1]), string.(maps[2]))
             return
         end
         if bus_a == bus_b

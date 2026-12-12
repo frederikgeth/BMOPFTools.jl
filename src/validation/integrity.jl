@@ -765,8 +765,144 @@ function integrity_check(net::Dict{String,Any},
     result["n_reference_issues"] = n_ref_issues
     result["n_dimension_issues"] = n_dim_issues
     _check_ideal_topology!(net, findings)
+    _check_undetermined_winding_nodes!(net, findings)
 
     result
+end
+
+# Relative singular-value floor below which a mode of the local passive block
+# counts as free. A structural null mode (an unexcited zig-zag) sits at
+# roundoff, about 1e-16 of the largest singular value; a 1 % magnetizing
+# branch on a 4 % leakage unit lifts it to about 1e-3. 1e-9 separates the two
+# by six orders on either side.
+const _WINDING_NODE_NULL_RTOL = 1e-9
+
+"""
+    _check_undetermined_winding_nodes!(net, findings)
+
+Report terminals that only transformer windings, shunts and capacitors reach
+(no line, switch, load, generator, IBR or source, and not perfectly grounded),
+when a voltage pattern over them changes no current in any of those elements:
+nothing in the case then fixes those voltages. The usual instance is the
+midpoints of a zig-zag winding without a magnetizing branch, whose
+common-mode voltage is free (`W.INT.UNDETERMINED_WINDING_NODE`). The test is
+exact for the passive elements: the columns of their summed primitive
+admittance over the terminals are checked for a null vector. A group with an
+ideal (bordered) unit is not judged.
+"""
+function _transformer_record_nodes(x)
+    out = _Node[]
+    for (bk, tk) in (("bus_from", "terminal_map_from"), ("bus_to", "terminal_map_to"))
+        b = get(x, bk, nothing); tm = get(x, tk, nothing)
+        b isa AbstractString && tm isa AbstractVector && append!(out, [(b, string(t)) for t in tm])
+    end
+    for w in get(x, "windings", Any[])
+        w isa AbstractDict || continue
+        b = get(w, "bus", nothing); tm = get(w, "terminal_map", nothing)
+        b isa AbstractString && tm isa AbstractVector && append!(out, [(b, string(t)) for t in tm])
+    end
+    out
+end
+
+function _check_undetermined_winding_nodes!(net, findings)
+    xfmrs = get(net, "transformer", Dict())
+    xfmrs isa AbstractDict && !isempty(xfmrs) || return nothing
+    winding = Set{_Node}(); anchored = Set{_Node}()
+    touch!(set, bus, tm) = tm isa AbstractVector && bus isa AbstractString &&
+        foreach(t -> push!(set, (string(bus), string(t))), tm)
+    for comp_type in ("load", "generator", "voltage_source", "ibr"), (_, c) in get(net, comp_type, Dict())
+        c isa AbstractDict && touch!(anchored, get(c, "bus", nothing), get(c, "terminal_map", nothing))
+    end
+    for comp_type in ("line", "switch"), (_, c) in get(net, comp_type, Dict())
+        c isa AbstractDict || continue
+        touch!(anchored, get(c, "bus_from", nothing), get(c, "terminal_map_from", nothing))
+        touch!(anchored, get(c, "bus_to", nothing), get(c, "terminal_map_to", nothing))
+    end
+    for (b, bus) in get(net, "bus", Dict())
+        bus isa AbstractDict && touch!(anchored, b, get(bus, "perfectly_grounded_terminals", nothing))
+    end
+    # Passive elements that can carry the free mode, with their nodes.
+    elements = Tuple{String,String,String,Any}[]   # (kind, subtype, id, record)
+    for (subtype, sub) in xfmrs
+        sub isa AbstractDict || continue
+        for (id, x) in sub
+            x isa AbstractDict || continue
+            push!(elements, ("transformer", string(subtype), string(id), x))
+            touch!(winding, get(x, "bus_from", nothing), get(x, "terminal_map_from", nothing))
+            touch!(winding, get(x, "bus_to", nothing), get(x, "terminal_map_to", nothing))
+            for w in get(x, "windings", Any[])
+                w isa AbstractDict && touch!(winding, get(w, "bus", nothing), get(w, "terminal_map", nothing))
+            end
+        end
+    end
+    candidates = setdiff(winding, anchored)
+    isempty(candidates) && return nothing
+    for comp_type in ("shunt", "capacitor"), (id, c) in get(net, comp_type, Dict())
+        c isa AbstractDict && push!(elements, (comp_type, "", string(id), c))
+    end
+    nodes_of(e) = try
+        kind, subtype, _, x = e
+        kind == "shunt" ? first(_shunt_yprim(x)) :
+        kind == "capacitor" ? first(_capacitor_yprim(x)) :
+        _transformer_record_nodes(x)
+    catch
+        _Node[]
+    end
+    touching = [e for e in elements if any(in(candidates), nodes_of(e))]
+    # Group the candidate terminals that share an element.
+    uf = Dict{_Node,_Node}(n => n for n in candidates)
+    root(n) = (p = uf[n]; p == n ? n : (uf[n] = root(p)))
+    for e in touching
+        ns = [n for n in nodes_of(e) if n in candidates]
+        for k in 2:length(ns); uf[root(ns[k])] = root(ns[1]); end
+    end
+    groups = Dict{_Node,Vector{_Node}}()
+    for n in candidates; push!(get!(groups, root(n), _Node[]), n); end
+    for group in values(groups)
+        members = Set(group)
+        blocks = Tuple{Vector{_Node},Matrix{ComplexF64}}[]
+        judged = true
+        for e in touching
+            any(in(members), nodes_of(e)) || continue
+            kind, subtype, _, x = e
+            blk = try
+                kind == "shunt" ? _shunt_yprim(x) :
+                kind == "capacitor" ? _capacitor_yprim(x) :
+                subtype == "n_winding" ? nwinding_yprim(x) : transformer_yprim(x, subtype)
+            catch err
+                err isa ArgumentError || rethrow()
+                judged = false; break
+            end
+            push!(blocks, (Vector{_Node}([(string(a), string(b)) for (a, b) in blk[1]]), Matrix{ComplexF64}(blk[2])))
+        end
+        judged || continue
+        rows = unique!(vcat((b[1] for b in blocks)...))
+        index = Dict(n => k for (k, n) in enumerate(rows))
+        Y = zeros(ComplexF64, length(rows), length(rows))
+        for (ns, B) in blocks, i in eachindex(ns), j in eachindex(ns)
+            Y[index[ns[i]], index[ns[j]]] += B[i, j]
+        end
+        cols = sort!([n for n in group if haskey(index, n)])
+        isempty(cols) && continue
+        F = svd(Y[:, [index[n] for n in cols]])
+        scale = maximum(abs, Y)
+        (iszero(scale) || minimum(F.S) <= _WINDING_NODE_NULL_RTOL * scale) || continue
+        # Report the terminals the free voltage pattern moves.
+        free = abs.(F.V[:, argmin(F.S)])
+        cols = cols[free .> _WINDING_NODE_NULL_RTOL * maximum(free)]
+        units = sort!(unique([e[3] for e in touching if e[1] == "transformer" &&
+                              any(in(members), nodes_of(e))]))
+        buses = sort!(unique(first.(cols)))
+        push!(findings, Finding(WARNING, "W.INT.UNDETERMINED_WINDING_NODE", :integrity,
+            :transformer, first(units),
+            "Terminal(s) $(join(["$b.$t" for (b, t) in cols], ", ")) are reached only by " *
+            "transformer windings ($(join(units, ", "))), and a voltage pattern over them " *
+            "changes no current: nothing fixes their voltage. Give one of the units a " *
+            "magnetizing branch (no_load_shunt), or connect the terminals.",
+            Dict{String,Any}("terminals" => [[b, t] for (b, t) in cols],
+                             "buses" => buses, "transformers" => units)))
+    end
+    nothing
 end
 
 # Validate a control_profile's Volt-var / Volt-watt droop sub-objects: shape and

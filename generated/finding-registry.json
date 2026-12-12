@@ -223,7 +223,7 @@
       "namespace": "CONN",
       "catalogue_section": "CONN",
       "section_title": "connectivity & topology",
-      "meaning": "A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error. A transformer whose sides share a bus but use different terminal sets (each leg of a zig-zag unit) couples conductors of that bus and is not a self-loop.",
+      "meaning": "A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error. A transformer whose sides share a bus on disjoint terminal sets (each leg of a zig-zag unit) couples conductors of that bus and is not a self-loop; a shared terminal keeps it one.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2273,6 +2273,16 @@
       "catalogue_section": "INT",
       "section_title": "structural integrity",
       "meaning": "A wye-configured load/generator whose terminal map holds no neutral-role terminal. This is decided from the device map with the helper the solver uses, so it describes what is solved: each coil is applied between its phase terminal and the 0 V reference (`detail[\"modeled_reference\"]`). That is the intended model for an earth-referenced or neutral-reduced wye, as in many North American primary models. It is not the model of a wye whose star point is a terminal, which must be in the map, nor of a delta device; the three respond differently to unbalance, so confirm which was intended. `detail[\"bus_neutral_terminals\"]` lists the neutral terminals the bus does have: empty on a three-wire bus, non-empty when the device omits a neutral that is there. The usual three-entry map on a four-wire bus also raises `W.SPEC.CONFIG_ARITY`, and a four-entry map that names another terminal in place of the bus neutral raises `E.SPEC.WYE_MISSING_NEUTRAL`. A map that names one of several neutral terminals on a bus is not flagged here; see `W.CONV.MULTIPLE_NEUTRALS`.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.INT.UNDETERMINED_WINDING_NODE",
+      "severity": "WARNING",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "Terminals that only transformer windings, shunts and capacitors reach (no line, switch, load, generator, IBR or source, and not perfectly grounded) admit a voltage pattern that changes no current in any of those elements, so nothing in the case fixes their voltage. The usual instance is the midpoints of a zig-zag winding (internal nodes such as `5`–`7`) with no magnetizing branch: shifting all midpoints together leaves every coil current unchanged, and a solver returns arbitrary midpoint voltages, different between SI and per unit. The test is exact for the passive elements: the summed primitive admittance over the group's terminals is checked for a null vector, with a relative singular-value floor of 1e-9. A group that contains an ideal (bordered) unit is not judged. `detail` lists `terminals`, `buses` and `transformers`. Give one unit a magnetizing branch (`no_load_shunt`, OpenDSS `%imag`/`%noloadloss`), or connect the terminals.",
       "contract_id": null,
       "knowledge_ids": []
     },

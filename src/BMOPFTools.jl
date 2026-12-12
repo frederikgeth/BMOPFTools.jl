@@ -26,7 +26,7 @@ module BMOPFTools
 # test/package_quality_tests.jl checks that no implicit import remains.
 using Dates: Dates, @dateformat_str, DateTime, UTC, now
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
-    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svdvals
+    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svd, svdvals
 using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, sparse
 using Logging: Logging, NullLogger, with_logger
 using Statistics: Statistics, mean, median, std

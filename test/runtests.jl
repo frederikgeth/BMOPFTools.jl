@@ -2136,16 +2136,27 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test net4["bus"]["b"]["neutral_terminal"] == "n"
         @test net4["line"]["l"]["terminal_map_from"] == ["a","b","c","n"]
         # With the source IR's grounded references, a further ungrounded node
-        # (a zig-zag midpoint) keeps its number and the bus is mapped; without
-        # them the same bus is left unmapped.
+        # that only transformer windings reach (a zig-zag midpoint) keeps its
+        # number and the bus is mapped; without them the same bus is left
+        # unmapped.
         net6 = Dict{String,Any}("bus"=>Dict{String,Any}("s"=>Dict{String,Any}(
-            "terminal_names"=>["1","2","3","4","5","8"], "perfectly_grounded_terminals"=>["8"])))
+            "terminal_names"=>["1","2","3","4","5","8"], "perfectly_grounded_terminals"=>["8"])),
+            "transformer"=>Dict{String,Any}("single_phase"=>Dict{String,Any}("z"=>Dict{String,Any}(
+                "bus_from"=>"s","bus_to"=>"s","terminal_map_from"=>["1","5"],"terminal_map_to"=>["4","5"]))))
         net7 = deepcopy(net6)
+        net8 = deepcopy(net6)
         BMOPFTools._remap_opendss_terminals!(net6; grounded_references=Dict("s"=>["8"]))
         @test net6["bus"]["s"]["terminal_names"] == ["a","b","c","n","5","n_ref"]
         @test net6["bus"]["s"]["neutral_terminal"] == "n"
+        @test net6["transformer"]["single_phase"]["z"]["terminal_map_to"] == ["n","5"]
         BMOPFTools._remap_opendss_terminals!(net7)
         @test net7["bus"]["s"]["terminal_names"] == ["1","2","3","4","5","8"]
+        # A node a load also reaches (a second neutral, an earth wire) is not
+        # an internal winding node: the bus is left unmapped, not guessed.
+        net8["load"] = Dict{String,Any}("l"=>Dict{String,Any}("bus"=>"s","terminal_map"=>["1","5"]))
+        BMOPFTools._remap_opendss_terminals!(net8; grounded_references=Dict("s"=>["8"]))
+        @test net8["bus"]["s"]["terminal_names"] == ["1","2","3","4","5","8"]
+        @test net8["load"]["l"]["terminal_map"] == ["1","5"]
     end
 
     @testset "Terminal-name conventions" begin
@@ -3230,6 +3241,15 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
         @test !("E.CONN.SELF_LOOP" in codes)
         @test !("E.VOLT.LEVEL_MISMATCH" in codes)
         @test "E.CONN.SELF_LOOP" in zigzag_leg(["5", "a"])
+        # A partial overlap still couples a winding to itself.
+        @test "E.CONN.SELF_LOOP" in zigzag_leg(["n", "a"])
+        net = _spec_net()
+        net["transformer"] = Dict{String,Any}("wye_delta" => Dict{String,Any}(
+            "yd" => Dict{String,Any}("bus_from" => "b1", "bus_to" => "b1",
+                "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "c"],
+                "v_nom_from" => 230.0, "v_nom_to" => 400.0, "s_rating" => 5e4)))
+        findings = Finding[]; connectivity_analysis(net, findings)
+        @test any(f -> f.code == "E.CONN.SELF_LOOP" && f.component_id == "yd", findings)
     end
 
     @testset "Connectivity — no self-loop on normal line" begin

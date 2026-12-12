@@ -129,7 +129,8 @@ and `v_nom` is that coil voltage.
 The midpoint voltages are set only through the cores. An earthing unit without
 a magnetizing branch leaves their common value undetermined, because every leg
 relation constrains only differences between midpoints; a no-load shunt, or a
-primary winding on every leg, fixes it.
+primary winding on every leg, fixes it. `analyze` reports such terminals as
+`W.INT.UNDETERMINED_WINDING_NODE`.
 
 ## 6. Not composable
 

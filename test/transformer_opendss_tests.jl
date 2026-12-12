@@ -505,8 +505,21 @@ const _ZIGZAG_DECKS = [
             # The midpoints keep their node numbers and the case is coherent.
             @test issubset(["5","6","7"],net["bus"]["s"]["terminal_names"])
             codes=[f.code for f in analyze(net).findings]
-            for code in ("E.CONN.SELF_LOOP","E.VOLT.LEVEL_MISMATCH","E.CONV.BUS_ROLE_CONFLICT","E.TMAP.WINDING_ROLES")
+            for code in ("E.CONN.SELF_LOOP","E.VOLT.LEVEL_MISMATCH","E.CONV.BUS_ROLE_CONFLICT","E.TMAP.WINDING_ROLES",
+                         "W.INT.UNDETERMINED_WINDING_NODE")
                 @test !(code in codes)
+            end
+            # Without a magnetizing branch the earthing unit's midpoints shift
+            # together freely, and only they are reported. The Dzn primaries
+            # fix their midpoints.
+            pbare=joinpath(dir,"bare.dss")
+            write(pbare,replace(head*body*loads,_ZIGZAG_EXC=>"ppm_antifloat=0 %imag=0 %noloadloss=0"))
+            bare=from_dss(pbare)
+            free=[f for f in analyze(bare).findings if f.code=="W.INT.UNDETERMINED_WINDING_NODE"]
+            if label=="ZN earthing"
+                @test length(free)==1 && sort(only(free).detail["terminals"])==[["s","5"],["s","6"],["s","7"]]
+            else
+                @test isempty(free)
             end
             for per_unit in (true,false)
                 result=solve_opf(deepcopy(net);optimizer=Ipopt.Optimizer,per_unit,

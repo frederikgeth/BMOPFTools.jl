@@ -1218,15 +1218,17 @@ must never be identified by a fixed global `5 → n` substitution.
 
 `grounded_references` maps each bus id to the source IR's grounded terminal
 names. A further numbered node that is neither listed there nor perfectly
-grounded (the midpoint of a zig-zag winding, for example) is an internal
-conductor: it keeps its node number, and the rest of the bus is mapped as
-usual. When `grounded_references` is omitted, no `n_ref` is created: a
+grounded, and that only transformer windings reach (the midpoint of a zig-zag
+winding, for example), is an internal conductor: it keeps its node number, and
+the rest of the bus is mapped as usual. A node another component also reaches
+leaves the bus unmapped. When `grounded_references` is omitted, no `n_ref` is created: a
 perfectly grounded `"4"` stays the conductor neutral `n`, and a bus carrying an
 unexplained terminal (such as `"5"`) is left unmapped rather than guessed.
 """
 function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=nothing)
     rename_maps = Dict{String,Dict{String,String}}()
     reference_records = Dict{String,Any}()
+    winding_only = _dss_winding_only_terminals(net)
 
     for (bus_id, bus) in get(net, "bus", Dict())
         bus isa Dict || continue
@@ -1240,13 +1242,16 @@ function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=no
         # becomes n_ref (a grounded "4" is a grounded conductor neutral).
         refs = grounded_references === nothing ? String[] :
             String.(get(grounded_references,bus_id,String[]))
-        # With the source IR, a further ungrounded node (5, 6, ...: the
-        # midpoint of a zig-zag winding, a series node) is no reference
-        # candidate: it is an internal conductor and keeps its node number.
-        # Without it, such a node leaves the bus unmapped.
+        # With the source IR, a further ungrounded node (5, 6, ...) that only
+        # transformer windings touch (the midpoint of a zig-zag winding) is no
+        # reference candidate: it is an internal conductor and keeps its node
+        # number. A node a load, source, shunt, line or switch also reaches
+        # (a second neutral, a separate earth wire) is not guessed: as without
+        # the source IR, it leaves the bus unmapped.
         internal(n) = grounded_references !== nothing && !(n in refs) &&
             !(n in string.(get(bus,"perfectly_grounded_terminals",String[]))) &&
-            all(isdigit, n) && n != "0"
+            all(isdigit, n) && n != "0" &&
+            (bus_id, n) in winding_only
         all(n -> haskey(_DSS_TERMINAL_MAP,n) || n in refs || internal(n), str_names) || continue
         any(n -> n in ("1", "2", "3"), str_names) || continue
         length(refs) <= 1 || throw(ArgumentError("OpenDSS bus '$bus_id' has ambiguous materialized ground references"))
@@ -1276,6 +1281,45 @@ function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=no
             "knowledge_ids"=>["PSK-000002"], "by_bus"=>reference_records,
             "status"=>"preserved_as_distinct_perfectly_grounded_returns")
     end
+end
+
+"""
+    _dss_winding_only_terminals(net) -> Set{Tuple{String,String}}
+
+The `(bus, terminal)` pairs that transformer windings reach and no other
+component does: the candidates for an internal winding node such as a zig-zag
+midpoint.
+"""
+function _dss_winding_only_terminals(net::Dict{String,Any})
+    winding = Set{Tuple{String,String}}(); other = Set{Tuple{String,String}}()
+    touch!(set, bus, tm) = tm isa AbstractVector &&
+        foreach(t -> push!(set, (string(bus), string(t))), tm)
+    for comp_type in ("load", "generator", "voltage_source", "shunt", "ibr", "capacitor")
+        for (id, c) in get(net, comp_type, Dict())
+            c isa AbstractDict || continue
+            # PowerIO emits a unit's core branch as a `powerio_core_*` shunt
+            # across its coil: part of the winding, not another component.
+            core = comp_type == "shunt" && startswith(string(id), "powerio_core_")
+            touch!(core ? winding : other, get(c, "bus", ""), get(c, "terminal_map", nothing))
+        end
+    end
+    for comp_type in ("line", "switch"), (_, c) in get(net, comp_type, Dict())
+        c isa AbstractDict || continue
+        touch!(other, get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
+        touch!(other, get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
+    end
+    for (_, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (_, c) in sub
+            c isa AbstractDict || continue
+            touch!(winding, get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
+            touch!(winding, get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
+            for w in get(c, "windings", Any[])
+                w isa AbstractDict && touch!(winding, get(w, "bus", ""), get(w, "terminal_map", nothing))
+            end
+        end
+    end
+    setdiff(winding, other)
 end
 
 function _remap_terminal_maps!(net::Dict{String,Any},
