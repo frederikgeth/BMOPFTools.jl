@@ -136,7 +136,10 @@ primary winding on every leg, fixes it.
 These connections are not expressible with the current subtypes and have no
 page: closed-delta regulator banks, autotransformers with a fixed large ratio
 or a tertiary, and a polyphase wye winding reversed as a whole (for example
-Yy6).
+Yy6) within a single three-phase unit. A Yy6 bank of three `single_phase`
+units, each with its to coil reversed (`["n", "a"]`), is expressible, because
+the legs are independent; it therefore models a bank of single-phase units or
+a core whose limbs do not couple.
 
 ## Implementation in BMOPFTools
 

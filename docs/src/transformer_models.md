@@ -56,7 +56,7 @@ These hold across every subtype unless a row below says otherwise.
 | Series leakage | nominal winding bases for ordinary isolating transformers; see the subtype table below |
 | **Magnetizing shunt** | across **winding 2** (the to-side coil), on winding 2's coil voltage base — the OpenDSS placement, verified against its `Yprim`. Inductive, so `b_no_load < 0`. See below. |
 | **Neutral grounding** | `r/x_neutral_from`/`to` (OpenDSS `rneut`/`xneut`) is an internal branch `yₙ = 1/(Rₙ+jXₙ)` from the winding neutral terminal to earth. A stand-alone transformer property — external groundings stay on buses/shunts and are **never** merged in. |
-| Polarity / vector group | Dy uses the backward-delta (`k_prev`) coil convention; `n_winding` DELTA windings use `delta_roll = -1` for OpenDSS's standard delta |
+| Polarity / vector group | Dy uses the backward-delta (`k_prev`) coil convention; `n_winding` DELTA windings carry `delta_roll = ±1`; `-1` is the delta OpenDSS builds for a delta-primary unit under its default lag, and OpenDSS picks the direction per unit from the HV winding and `leadlag` (a YNyn unit's delta tertiary imports with `+1`) |
 | Lossless limit | `r = x = g = b = 0` is the well-posed ideal-transformer constraint, not a singularity. Only the `Yprim` export needs a finite leakage inverse: an ideal transformer has no admittance form, so the export refuses it (see [Primitive admittance export](#Primitive-admittance-export)) |
 
 ### [Magnetizing-shunt placement](@id Magnetising-shunt-placement)
@@ -162,7 +162,7 @@ OPF then chooses a continuous value inside the bounds.
 | Subtype | Tap field | Optimized when |
 |---|---|---|
 | `single_phase`, `center_tap`, `wye_delta`, `delta_wye` | `tap` (multiplier on the nominal ratio, default 1.0) | `tap_min < tap_max` |
-| `single_phase_autotransformer` | `tap_ratio` (regulated/source), with `regulator_type` `"A"` or `"B"` (default `"B"`) | `tap_ratio_min < tap_ratio_max` |
+| `single_phase_autotransformer` | `tap_ratio` (regulated/source for Type B, source/regulated for Type A), with `regulator_type` `"A"` or `"B"` (default `"B"`) | `tap_ratio_min < tap_ratio_max` |
 | `open_delta_regulator` | `tap_ratio = [a1, a2]`, with `connection` `ABBC`/`BCAC`/`CABA` | `tap_ratio_min < tap_ratio_max`, element-wise |
 | `n_winding` | none | never |
 
@@ -174,11 +174,13 @@ and the [tap tutorial](tutorial_tap.md) works a regulator case.
 
 For the two-bus (two-winding) subtypes, `s_rating` plays two roles:
 
-1. **Per-unit impedance base (always).** The short-circuit reactances are
-   expressed on **winding 1's** kVA base — the OpenDSS convention (`%XHL`/`%XHT`/
-   `%XLT` are all on the winding-1 base, *not* the highest-powered winding). The
-   OPF matches this: the leakage is per-unitized by `z_base(winding-1 bus)` and
-   `s_rating`. **This base never changes**, so OpenDSS round-trips stay exact.
+1. **Percent-impedance base on import.** OpenDSS states the short-circuit
+   reactances on **winding 1's** kVA base (`%XHL`/`%XHT`/`%XLT` are all on the
+   winding-1 base, *not* the highest-powered winding), and
+   [`from_dss`](@ref) uses that base when it converts the percentages to
+   ohms. The stored leakage is in ohms, so `s_rating` is not an impedance base
+   after import: the per-unit OPF divides each side's ohms by that side's own
+   bus impedance base and scales `s_rating` only as a rating.
 2. **Apparent-power loading cap (when declared).** The nameplate is enforced as
    a coil apparent-power limit `P² + Q² ≤ S_coil²` on the coils of **one**
    winding, alongside the `i_max_from`/`i_max_to` current cones when present.
@@ -214,8 +216,8 @@ winding nameplate. A winding with neither finite cap remains without its own the
 constraint, even if the transformer has `s_rating`; other winding or network
 constraints can still bound its operating point. Explicit `Inf` means unbounded
 and zero is a restriction. See `W.OPS.XFMR_UNCONSTRAINED` in the
-[Finding reference](findings.md). The per-unit
-impedance base still keys off winding 1's `s_rating`, so introducing per-winding
+[Finding reference](findings.md). The `x_sc`
+values are stored in ohms on winding 1's coil base, so introducing per-winding
 ratings never re-bases the leakage.
 
 ## Approximations
@@ -230,12 +232,15 @@ Each row is a deliberate, bounded limitation of the present model.
 | **To-side taps** | There is one `tap` multiplier per two-bus transformer, applied to the from winding; a separate to-side tap field does not exist. `from_dss` represents a fixed OpenDSS winding-2 tap ``t_2`` exactly: it folds the taps into `tap` ``= t_1/t_2`` and multiplies both stored series impedances by ``t_2^2``, because OpenDSS keeps each winding's per-unit leakage on its tapped base. A center tap whose two half-windings carry different taps cannot be represented and is refused. A to-side tap cannot be optimized. |
 | **Per-winding ratings** | A two-bus transformer carries one `s_rating` (winding-1 base). Distinct per-winding kVA is retained only on `n_winding` (per-winding `s_max`). |
 
-**Not approximations.** Four points are often assumed to be approximate and are not: the **Dy/Yd leakage under tap** is
-exact (it matches OpenDSS's `tap²` winding-1 self-impedance scaling — the
+**Points that match the reference convention.** Four points are often assumed to be approximate. The **Dy/Yd leakage under tap**
+follows OpenDSS's convention of a constant per-unit impedance on the tapped
+base, and matches OpenDSS's `tap²` winding-1 self-impedance scaling — the
 short-circuit impedance referred to the tapped side goes as `tap²`, the
 non-tapped side is held at nominal; verified against OpenDSS's short-circuit
 `Yprim`, applied identically in the OPF and the `Yprim` export; an imported
-winding-2 tap matches too, through the rescaling under **To-side taps**); the magnetizing
+winding-2 tap matches too, through the rescaling under **To-side taps**. It is
+a convention, not a physical law: IEC 60076-1 expects the short-circuit
+impedance to vary over the tapping range in a way set by the design. The magnetizing
 **susceptance** (`%imag`) is retained; zero-loss transformers are exact; the
 `n_winding` ZB leakage is exact for any winding count.
 

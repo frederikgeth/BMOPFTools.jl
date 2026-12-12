@@ -272,7 +272,8 @@ At zero leakage both forms give the ideal $U_\text{hv} = N u_1 = N u_2$.
     ```
     `x_series_to_2` can be omitted when `XHT = XHL`.
     Using the 2-winding shortcut (full `XHL` on the HV side, `x_series_to = 0`)
-    drops the LV-side leakage and spreads the legs apart under load.
+    drops the LV-side leakage and locks the two leg voltages together, so
+    unbalanced leg loading no longer separates them.
     PowerIO's BMOPF export carries the correct star split for
     [`from_dss`](@ref); BMOPFTools normalizes the no-load shunt convention.
 
@@ -374,7 +375,8 @@ than merely scaling it.
 
 A step voltage regulator is an autotransformer: its series and common windings
 share a bushing, so the from and to sides are galvanically tied, not isolated.
-With tap ratio $a$ (`tap_ratio`, regulated volts per source volt) the effective
+With tap ratio $a$ (`tap_ratio`: regulated volts per source volt for Type B,
+source volts per regulated volt for Type A) the effective
 from→to ratio is
 
 ```math
@@ -393,7 +395,7 @@ U_\text{fr} - n_\text{eff}\,U_\text{to}
 n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 .
 ```
 
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z_2/n_\text{eff}^2$ in ohms and $Z_2$ referred to the source side, where $Z_1$ and $Z_2$ are the ohms at the nominal ratio. The source-referred series impedance $Z_1+Z_2$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10. The no-load branch $Y_0$ sits across the **from** coil.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z_2/n_\text{eff}^2$ in ohms and $Z_2$ referred to the source side, where $Z_1$ and $Z_2$ are the ohms at the nominal ratio. The source-referred series impedance $Z_1+Z_2$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10. The no-load branch $Y_0$ sits across the **from** coil.
 
 *The shared bushing.* The data model exposes the one physical reference
 bushing as two terminals, one on each bus. When both sides list a reference

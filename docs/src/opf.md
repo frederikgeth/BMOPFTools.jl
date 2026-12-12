@@ -359,10 +359,12 @@ the source of truth:
 
 - **Lines and cables** are limited by conductor heating, which the manufacturer
   specifies in amperes — current is the physical driver, so `i_max` is preferred.
-- **Transformers** are specified by their **kVA nameplate**; the primary and
-  secondary currents differ, so a single apparent-power rating is the natural
-  limit. A supplied `s_rating` (it also sets the winding-1 per-unit impedance
-  base — see [transformer models](transformer_models.md)) is **always
+- **Transformers** have their nameplate stated in **kVA**; together with the
+  rated voltage it sets the rated current of each winding. A cap
+  `|V·I*| ≤ S` evaluated at the actual voltage admits more than rated current
+  when the voltage is below rated; `i_max_from`/`i_max_to` are the
+  current-based alternative. A supplied `s_rating` (see
+  [transformer models](transformer_models.md)) is **always
   enforced**, in `solve_pf` too, as an apparent-power cap on the coils of **one**
   winding, alongside the `i_max_from`/`i_max_to` current cones when present.
   Which winding, and what share of the nameplate each coil receives, depends on

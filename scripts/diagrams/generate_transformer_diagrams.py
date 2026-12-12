@@ -437,10 +437,10 @@ def fig_single_phase() -> Svg:
 
 def fig_single_phase_variants() -> Svg:
     g = Svg(640, 380, "Single-phase leakage placements and the lossless limit",
-            "Four placements of the same equations: T (both leakages), Gamma "
+            "Four placements of the same equations: leakage on both coils, Gamma "
             "(all leakage on the from coil), reverse Gamma (all on the to coil), "
             "and the ideal pair with no leakage and no shunt.")
-    mini_pair(g, 20, 10, title="T: both leakages")
+    mini_pair(g, 20, 10, title="leakage on both coils")
     mini_pair(g, 330, 10, zto=False, title="Γ: from-side leakage only")
     mini_pair(g, 20, 195, zfr=False, title="reverse Γ: to-side only")
     mini_pair(g, 330, 195, zfr=False, zto=False, y0=False, title="ideal: Z = 0, Y₀ = 0")
