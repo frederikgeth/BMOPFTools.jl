@@ -225,26 +225,38 @@ function _powerio_float(value)
     parsed === nothing || !isfinite(parsed) ? nothing : parsed
 end
 
-# OpenDSS `LeadLag` (PSK-000006). Measured with OpenDSS for two-winding,
-# three-phase units (winding 2 relative to winding 1): a mixed wye/delta pair
-# gives clock 1 for `lag`/`ansi` (the OpenDSS default) and clock 11 for
-# `lead`/`euro`; equal connections give clock 0 for every value. Any other
-# shape or value has no source clock here.
-function _dss_leadlag_source_clock(conns, leadlag)
+# OpenDSS `LeadLag` (PSK-000006) states how the lower-voltage winding sits
+# relative to the higher-voltage one: `lag`/`ansi` (the default) means it lags
+# by 30°, `lead`/`euro` that it leads. Measured with OpenDSS for two-winding,
+# three-phase units, the clock of winding 2 relative to winding 1 is therefore
+# 1 for `lag` and 11 for `lead` when winding 1 has the higher (or an equal)
+# rated voltage, and the reverse when winding 2 has the higher one. Equal
+# connections give clock 0 for every value. Any other shape or value, or a
+# mixed pair without rated voltages, has no source clock here.
+function _dss_leadlag_source_clock(conns, leadlag, v_refs=nothing)
     length(conns) == 2 && all(in(("wye", "delta")), conns) || return nothing
     conns[1] == conns[2] && return 0
-    leadlag in ("lag", "ansi") && return 1
-    leadlag in ("lead", "euro") && return 11
-    nothing
+    clock = leadlag in ("lag", "ansi") ? 1 : leadlag in ("lead", "euro") ? 11 : nothing
+    clock === nothing && return nothing
+    v_refs isa AbstractVector && length(v_refs) == 2 &&
+        all(v -> v isa Real && isfinite(v) && v > 0, v_refs) || return nothing
+    v_refs[2] > v_refs[1] ? 12 - clock : clock
 end
+
+# Rated winding voltages of a PowerIO transformer item, or `nothing` entries
+# where the source gives none.
+_dss_winding_v_refs(item) = [let v = get(w, "v_ref", nothing)
+    v isa Real ? Float64(v) : nothing end for w in item.windings]
 
 """
     _apply_dss_leadlag_clock!(net, dn)
 
 Give a converted two-winding wye–delta unit the clock its OpenDSS `leadlag`
-sets. PowerIO writes every such unit with the clock-1 coupling. With
-`leadlag=lead` (or `euro`) OpenDSS couples wye phase `k` to the delta coil
-between terminals `k` and `k−1`, clock 11. That is the clock-1 coupling with
+sets. PowerIO writes every such unit with the clock-1 coupling. OpenDSS
+refers `leadlag` to the higher-voltage winding, so the clock from winding 1 to
+winding 2 is 11 for `leadlag=lead` (or `euro`) on a step-down unit and for
+`lag` (or `ansi`) on a step-up unit: wye phase `k` couples to the delta coil
+between terminals `k` and `k−1`. That is the clock-1 coupling with
 the second and third phase terminals exchanged on both sides, so this pass
 exchanges them, together with each per-terminal `i_max` entry, and keeps the
 change only if [`transformer_phase_relation`](@ref) then reports clock 11. The
@@ -262,7 +274,7 @@ function _apply_dss_leadlag_clock!(net, dn)
         leadlag = lowercase(strip(string(raw)))
         conns = [lowercase(string(get(w, "conn", ""))) for w in item.windings]
         phases = try Int(item.phases) catch; nothing end
-        phases == 3 && _dss_leadlag_source_clock(conns, leadlag) == 11 || continue
+        phases == 3 && _dss_leadlag_source_clock(conns, leadlag, _dss_winding_v_refs(item)) == 11 || continue
         name = lowercase(strip(string(item.name)))
         target = nothing
         for subtype in ("wye_delta", "delta_wye")
@@ -315,7 +327,7 @@ function _dss_leadlag_records(dn, net)
         windings = collect(item.windings)
         conns = [lowercase(string(get(w, "conn", ""))) for w in windings]
         phases = try Int(item.phases) catch; nothing end
-        source_clock = phases == 3 ? _dss_leadlag_source_clock(conns, leadlag) : nothing
+        source_clock = phases == 3 ? _dss_leadlag_source_clock(conns, leadlag, _dss_winding_v_refs(item)) : nothing
         record = Dict{String,Any}(
             "scope" => _powerio_scope("transformer", name),
             "leadlag" => leadlag, "source_connections" => conns,

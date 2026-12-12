@@ -408,8 +408,12 @@ target alone. Re-import the original DSS input; historical
 
 PowerIO 0.11.6 retains authored `leadlag` in transformer source extras but drops it
 from its BMOPF transformer export, which always encodes the ANSI relation.
-With `leadlag=lead` (or `euro`), OpenDSS couples wye phase `k` to the delta coil
-between terminals `k` and `k−1`, clock 11. That is the clock-1 coupling with the
+OpenDSS refers `leadlag` to the higher-voltage winding: `lag` means the
+lower-voltage winding lags it by 30°, `lead` that it leads. On a step-down unit
+(winding 1 the higher-voltage winding, or equal voltages) `lead` therefore gives
+clock 11 from winding 1 to winding 2, and on a step-up unit `lag` does. In both
+cases OpenDSS couples wye phase `k` to the delta coil between terminals `k` and
+`k−1`. That is the clock-1 coupling with the
 second and third phase terminals exchanged on both sides, so `from_dss`
 exchanges them in `terminal_map_from` and `terminal_map_to`, together with any
 per-terminal `i_max` entries. It keeps the exchange only if
@@ -420,12 +424,15 @@ the target clock from [`transformer_phase_relation`](@ref) on the converted mode
 
 | Source connections | `leadlag` | Source clock (winding 2 vs 1) | Ledger outcome |
 |---|---|---|---|
-| mixed wye/delta, 3-phase, 2 windings | `lag`, `ansi` (OpenDSS default) | 1 | `verified` if the target clock is 1 → mapped, not blocking |
-| mixed wye/delta, 3-phase, 2 windings | `lead`, `euro` | 11 | `verified` after the phase exchange → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ ≥ kv₂` | `lag`, `ansi` (OpenDSS default) | 1 | `verified` if the target clock is 1 → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ ≥ kv₂` | `lead`, `euro` | 11 | `verified` after the phase exchange → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lag`, `ansi` | 11 | `verified` after the phase exchange → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lead`, `euro` | 1 | `verified` if the target clock is 1 → mapped, not blocking |
 | equal connections (Yy, Dd) | any | 0 | `not_applicable` → mapped, not blocking |
 | any other shape, or an unrecognized value | — | — | `indeterminate` → blocking |
 
-The source clocks were measured against OpenDSS for both connection orders and
+The source clocks were measured against OpenDSS for both connection orders,
+for step-down, step-up and equal-voltage units, and
 are re-checked by the test suite whenever OpenDSSDirect is available, which also
 checks that the imported model reports the clock OpenDSS measures and that its
 primitive admittance matches OpenDSS's. A `known_mismatch`, a target clock that

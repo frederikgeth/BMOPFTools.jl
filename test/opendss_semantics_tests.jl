@@ -193,16 +193,19 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 end
             end
             # Source-clock table used by from_dss, measured against OpenDSS for
-            # both mixed connection orders and every recognized leadlag value.
-            for (c1,c2) in (("delta","wye"),("wye","delta")), ll in ("lag","ansi","lead","euro")
+            # both mixed connection orders, every recognized leadlag value, and
+            # step-down, step-up and equal-voltage units: OpenDSS refers
+            # leadlag to the higher-voltage winding.
+            for (c1,c2) in (("delta","wye"),("wye","delta")), ll in ("lag","ansi","lead","euro"),
+                    (kv1,kv2) in ((11,0.433),(0.433,11),(11,11))
                 deck="""
                 Clear
                 Set DefaultBaseFrequency=50
-                New Circuit.c basekv=11 pu=1 angle=0 frequency=50 bus1=mv model=ideal
+                New Circuit.c basekv=$kv1 pu=1 angle=0 frequency=50 bus1=mv model=ideal
                 New Transformer.t phases=3 windings=2 leadlag=$ll xhl=4
-                ~ wdg=1 bus=mv conn=$c1 kv=11 kva=100 %r=0.5
-                ~ wdg=2 bus=lv conn=$c2 kv=0.433 kva=100 %r=0.5
-                New Load.x bus1=lv.1.2.3 phases=3 kv=0.433 kw=0.001 conn=delta
+                ~ wdg=1 bus=mv conn=$c1 kv=$kv1 kva=100 %r=0.5
+                ~ wdg=2 bus=lv conn=$c2 kv=$kv2 kva=100 %r=0.5
+                New Load.x bus1=lv.1.2.3 phases=3 kv=$kv2 kw=0.001 conn=delta
                 Solve
                 """
                 p=joinpath(dir,"clock.dss"); write(p,deck)
@@ -210,6 +213,9 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 seq(b)=(D.Circuit.SetActiveBus(b); v=D.Bus.Voltages(); a=cis(2π/3); v[1]+a*v[2]+a^2*v[3])
                 native_clock=mod(round(Int,-rad2deg(angle(seq("lv")/seq("mv")))/30),12)
                 rec=only(from_dss(p)["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
+                # Counterfactual: a winding-order reading of leadlag would
+                # miss the step-up units.
+                kv2 > kv1 && @test native_clock == (ll in ("lag","ansi") ? 11 : 1)
                 @test rec["source_clock"]==native_clock
                 # The imported model carries the clock OpenDSS measures.
                 @test rec["target_clock"]==native_clock

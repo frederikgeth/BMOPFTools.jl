@@ -1,0 +1,1 @@
+- `from_dss` reads OpenDSS `leadlag` against the higher-voltage winding, as OpenDSS does. A step-up wye–delta unit (winding 1 the lower-voltage winding) imports as clock 11 under `lag` and clock 1 under `lead`; it was imported with the opposite clock and its source phase relation reported as verified. Its primitive admittance now matches OpenDSS's.
