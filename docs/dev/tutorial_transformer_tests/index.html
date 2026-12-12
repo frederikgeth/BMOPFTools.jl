@@ -144,7 +144,7 @@ for k in (&quot;g&quot;, &quot;b&quot;)
     @assert isapprox(dyn11[&quot;no_load_shunt&quot;][k], Float64(imported_core[k]); rtol = 1e-6)
 end</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi"><span class="sgr33"><span class="sgr1">┌ Warning: </span></span>from_dss: 2 parsing and conversion diagnostic record(s) in 1 class(es) (full list on net[&quot;_meta&quot;][&quot;powerio_warnings&quot;]):
 <span class="sgr33"><span class="sgr1">│ </span></span>  EMIT.BMOPF.FIELD_DROPPED: 2 occurrences, e.g. voltage source source: `basemva` has no place in the BMOPF schema; dropped from the output
-<span class="sgr33"><span class="sgr1">└ </span></span><span class="sgr90">@ BMOPFTools ~/work/BMOPFTools.jl/BMOPFTools.jl/src/io/from_dss.jl:1091</span>
+<span class="sgr33"><span class="sgr1">└ </span></span><span class="sgr90">@ BMOPFTools ~/work/BMOPFTools.jl/BMOPFTools.jl/src/io/from_dss.jl:1108</span>
 field           hand          from_dss
 r_series_from   1.7394        0.0
 r_series_to     0.0024877     0.0049754

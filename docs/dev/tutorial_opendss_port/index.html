@@ -23,7 +23,7 @@ println(length(errors(report)), &quot; errors, &quot;, length(warnings(report)),
 <span class="sgr33"><span class="sgr1">│ </span></span>  EMIT.BMOPF.FIELD_DROPPED: 2 occurrences, e.g. `kv` has no place in the BMOPF schema; dropped from 5 elements
 <span class="sgr33"><span class="sgr1">│ </span></span>  EMIT.BMOPF.FIELD_DROPPED: 2 occurrences, e.g. voltage source source: `basemva` has no place in the BMOPF schema; dropped from the output
 <span class="sgr33"><span class="sgr1">│ </span></span>  EMIT.BMOPF.VALUE_SUBSTITUTED: 5 occurrences, e.g. load l3a: voltage-band transitions, current limits and dropout have no BMOPF load-law field; emitted the nominal law
-<span class="sgr33"><span class="sgr1">└ </span></span><span class="sgr90">@ BMOPFTools ~/work/BMOPFTools.jl/BMOPFTools.jl/src/io/from_dss.jl:1091</span>
+<span class="sgr33"><span class="sgr1">└ </span></span><span class="sgr90">@ BMOPFTools ~/work/BMOPFTools.jl/BMOPFTools.jl/src/io/from_dss.jl:1108</span>
 [&quot;_pio_vsource_source_emf&quot;, &quot;lv3&quot;, &quot;lvsp&quot;, &quot;src&quot;]
 0 errors, 4 warnings, 9 infos</code></pre><p>Note the extra bus. The importer represents the OpenDSS source as an ideal voltage behind its series impedance, which needs a bus of its own (<code>_pio_vsource_source_emf</code>) and a short line (<code>_pio_vsource_source_impedance</code>). The deck declares <code>model=ideal</code>, which in OpenDSS still keeps a very small series impedance, so the line is nearly a short circuit rather than absent:</p><pre><code class="language-julia hljs">src_line = net[&quot;line&quot;][&quot;_pio_vsource_source_impedance&quot;]
 lc = net[&quot;linecode&quot;][src_line[&quot;linecode&quot;]]
