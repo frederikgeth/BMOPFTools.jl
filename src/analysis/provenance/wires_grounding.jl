@@ -565,6 +565,10 @@ function _transformer_neutral_earthing(net)
             b isa AbstractString && _index_strings(tm) || continue
             pos = if record.subtype == "center_tap"
                 length(tm) >= 2 ? 2 : nothing
+            elseif record.subtype == "single_phase"
+                # The model grounds the coil's return end: the second terminal
+                # of a two-terminal map, so a reversed ["n","a"] earths `a`.
+                roles === nothing ? _xfmr_return_pos(tm) : _xfmr_return_pos(tm, roles.neutral)
             elseif roles === nothing
                 _neutral_pos(tm)
             else

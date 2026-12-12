@@ -521,13 +521,13 @@ shared = "Both paths share the deck's data: OpenDSS reads it directly, this pack
 [[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
 testsets = ["Coil polarity and leadlag clock against OpenDSS"]
-observable = "primitive admittance matrix, plus the materialized core shunt, of imported single-phase units with a polarity-reversed coil (secondary, primary, to ground, with a grounded return) and of Dy11 and Yd11 units (leadlag=lead); complex node voltages under unbalanced load behind a Dy11 and a reversed single-phase unit, in SI and per unit"
-unit = "S; V"
-threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages"
+observable = "primitive admittance matrix, plus the materialized core shunt, of imported single-phase units with a polarity-reversed coil (secondary, primary, to ground, with a grounded return) and of Dy11 and Yd11 units (leadlag=lead); complex node voltages under unbalanced load behind a Dy11 and a reversed single-phase unit, with and without rneut, in SI and per unit; the OPF's transformer earth current through rneut on the reversed coil, against minus the load current"
+unit = "S; V; A"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages; 1e-7 relative on the earth current"
 origin = "recomputed_live"
 claim = "agrees"
 execution = "ci"
-reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer and Circuit.AllBusVolts() after a snapshot power flow"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer, Circuit.AllBusVolts() after a snapshot power flow, and CktElement.Currents() of the load"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the unreversed record, or the clock-1 coupling PowerIO writes, misses the matrix oracle by more than 1e3 times the threshold."
 
 [[row.evidence.check]]

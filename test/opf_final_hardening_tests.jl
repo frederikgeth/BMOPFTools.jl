@@ -67,6 +67,19 @@ end
         @test_throws ArgumentError E._validate_native_transformers(net)
         @test_throws ArgumentError build_opf_model(net;per_unit=false)
     end
+    # A regulator's series and common windings share the coil's return, so a
+    # polarity-reversed coil is refused by the OPF and the Ybus primitive alike.
+    message(f) = try f(); "" catch e; e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+    for (fr,to) in ((["n","a"],["a","n"]), (["a","n"],["n","a"]))
+        net=transformer_fixture("single_phase_autotransformer",fr,to)
+        x=net["transformer"]["single_phase_autotransformer"]["x"]
+        @test occursin("polarity-reversed", message(() -> E._validate_native_transformers(net)))
+        @test occursin("polarity-reversed", message(() -> BMOPFTools._autotransformer_bond(x)))
+    end
+    fwd=transformer_fixture("single_phase_autotransformer",["a","n"],["a","n"])
+    @test E._validate_native_transformers(fwd) === nothing
+    @test BMOPFTools._autotransformer_bond(fwd["transformer"]["single_phase_autotransformer"]["x"]) ==
+        (("f","n"),("t","n"))
     # These were warn-and-ignore paths despite declaring neutral physics.
     for (kind,fr,to,field) in (
         ("single_phase",["a","b"],["a","b"],"r_neutral_from"),

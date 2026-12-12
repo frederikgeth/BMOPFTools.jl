@@ -247,10 +247,8 @@ function _autotransformer_bond(x)
     length(pf)==length(pt)==1 || throw(ArgumentError("single-phase regulator requires one coil per side"))
     qf=only(pf)[2]; qt=only(pt)[2]
     # The bond is the shared reference, so it must be each coil's return end.
-    for (tm,q) in ((tmf,qf),(tmt,qt))
-        np=_neutral_pos(tm)
-        np===nothing || q==np || throw(ArgumentError(
-            "single-phase regulator coils must be oriented phase then neutral"))
+    for tm in (tmf,tmt)
+        _check_regulator_coil_orientation(get(x,"id","between $(x["bus_from"]) and $(x["bus_to"])"), tm)
     end
     (qf===nothing)==(qt===nothing) || throw(ArgumentError("regulator shared reference must exist on both sides"))
     qf===nothing && return nothing # both references are implicit earth

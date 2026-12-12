@@ -785,6 +785,24 @@ function _xfmr_return_pos(terminal_map::AbstractVector, labels...)
 end
 
 """
+    _check_regulator_coil_orientation(tid, terminal_map[, neutral_labels])
+
+Throw an `ArgumentError` when a `single_phase_autotransformer` side has a
+neutral that is not its coil's return terminal. The series and common windings
+share that return, so a polarity-reversed coil (`["n","a"]`) has no regulator
+reading. The Ybus primitive and the OPF both call this check.
+"""
+function _check_regulator_coil_orientation(tid, terminal_map::AbstractVector, labels...)
+    pairs = _xfmr_winding_pairs(terminal_map, labels...)
+    length(pairs) == 1 || return nothing
+    np = _neutral_pos(terminal_map, labels...)
+    np === nothing || only(pairs)[2] == np || throw(ArgumentError(
+        "single-phase regulator '$tid': coils must be oriented phase then neutral; " *
+        "$(collect(terminal_map)) is a polarity-reversed coil"))
+    nothing
+end
+
+"""
     _xfmr_turns_ratio(xfmr) -> Float64
 
 Return N = v_nom_from / v_nom_to, defaulting to 1.0 if either field is missing
