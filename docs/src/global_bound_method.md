@@ -1,40 +1,180 @@
 # [Tech note: global lower bounds from local-solver multipliers](@id global-bound-method)
 
-Ipopt returns a candidate operating point and constraint multipliers. We use
-those multipliers to bound how much a different feasible dispatch could
-improve the objective. The default result is a floating-point estimate of
-that lower bound, and on small models the bound can be verified in exact
-arithmetic. A lower bound alone does not certify global optimality, because
-that also needs an upper bound from a point proved feasible, which the
-package does not provide yet (Section 7).
+This note is for a reader who knows the Lagrangian and the KKT conditions
+and wants to know how far a local OPF solution can be from the global
+optimum. It derives a lower bound on the global optimum from the
+multipliers of one local solve; nothing else is assumed.
 
-The multipliers define a quadratic function ``L`` that lies below the
-objective on the whole feasible set. If the candidate is feasible and
-complementary, ``L`` equals the objective there; if ``L`` is moreover convex
-along the directions the circuit laws allow and the candidate is stationary
-for it, the candidate minimizes ``L``, and so no feasible operating point can
-be cheaper. This is a classical sufficient condition for global optimality.
-In power systems, Phan ([ref. 53](references.md#refs)) evaluated the
-Lagrangian dual function at a local solver's multipliers, and the condition
-is known through the test of Molzahn, Lesieutre and DeMarco
-([ref. 30](references.md#refs)), implemented as `testGlobalOpt` in MATPOWER
-([ref. 49](references.md#refs)).
+The idea fits in one sentence. With multipliers of the right sign, the
+Lagrangian ``L`` lies below the objective at every feasible point, so the
+minimum of ``L`` over any set that contains the feasible set is a lower
+bound on the global optimum.
 
-We develop that condition into a lower bound for the explicit-neutral
-current-voltage OPF. Ohm's and Kirchhoff's laws are affine in this
-formulation, so we can eliminate them exactly and ask for convexity only along
-them, which certifies points that a test of the full current-voltage Hessian
-rejects (Section 3). Elimination substitutes the currents and so recovers the
-curvature of the power-injection form, which `testGlobalOpt` already tests.
-The argument applies to any quadratic program with affine
-equalities. On the ENWL low-voltage feeders it closes the gap for most
-operating points that import power and fails under strong export
-(Section 10). When
-the condition fails, we bound the Lagrangian over a box that contains every
-feasible point, so a failed test still yields a valid, if looser, bound
-(Section 4). Finally, we evaluate everything on the coefficients the solver
-actually received, either with floating-point error allowances or in exact
-rational arithmetic (Section 6).
+One local OPF solve that you have already run gives a number that no
+feasible operating point can beat. When the solver has found the global
+optimum and the curvature test below passes, that number meets the
+candidate's objective up to the solver tolerance. When the test fails, it is
+still a valid, looser bound. Computing it costs a sparse factorization of the circuit equations
+and an eigenvalue or factorization problem, not a relaxation solve. The
+default result is a floating-point estimate; on small models the bound can
+be proved in exact rational arithmetic.
+
+!!! warning "A lower bound is not yet a certificate"
+    The bound says that no feasible point is cheaper than ``\mathrm{LB}``.
+    It does not say that the solver's candidate is feasible, and solver
+    points satisfy the equalities only to a residual. Certifying global
+    optimality also needs an upper bound from a point *proved* feasible,
+    which the package does not provide yet (Section 7).
+
+The method applies rigorous bounding and αBB to the
+multipliers that a local OPF solve already returns, after eliminating the
+circuit laws exactly, so a bound costs a factorization and not a relaxation
+solve. Each ingredient is known (see [Where the ideas come
+from](@ref global-bound-attribution)); the combination, and its use on the
+model the solver actually received, is what this note adds. Whether the
+method is new beyond this combination is a claim for the multi-graph book
+(Section 8).
+
+`testGlobalOpt`, the closest existing tool, targets balanced
+single-phase-equivalent MATPOWER cases, in practice transmission test
+systems. The argument holds for any quadratic program with affine
+equalities. The package applies it to its own OPF models, reading the
+constraints from the solved JuMP model, and refuses a model with nonlinear
+rows or integer variables. That covers the explicit-neutral current-voltage
+OPF of unbalanced four-wire distribution feeders. On the 128 ENWL
+low-voltage feeders, solved with Ipopt at `tol = 1e-10`, it closes the gap
+for most operating points that import power and fails under strong export;
+at `tol = 1e-6` no gap falls below ``10^{-4}`` (Section 10).
+
+## A two-point example
+
+Keep one picture in mind throughout. A source at 1 pu feeds a constant-power
+load through one line; the objective is the source current ``I``. Exactly
+two operating points are feasible, ``I = 1`` (high voltage, the global
+optimum) and ``I = 3`` (low voltage), and a local solver can stop at either.
+Each stop returns its own multiplier, and so its own Lagrangian. Figure 1
+plots both along Ohm's law.
+
+![The objective line and the two feasible points at I = 1 and I = 3, with the Lagrangian of each local solution restricted to Ohm's law: a convex parabola with zero slope at I = 1 and minimum 1, and a concave parabola with zero slope at I = 3 that falls to −1.5 at the edge of the box.](assets/global_bounds/two_solutions.svg)
+
+*Figure 1.* The objective ``I`` and the Lagrangian of each local solution,
+restricted to Ohm's law. Both Lagrangians equal the objective at both
+feasible points, because the load row holds there; each has zero slope at
+its own generating point. The one from ``I = 1`` is convex with minimum 1,
+which certifies that point. The one from ``I = 3`` is concave and reaches
+−1.5 at the edge of the box, the Lagrangian bound of Section 4.
+
+At ``I = 1`` the Lagrangian is ``\tfrac12 (I - 1)^2 + 1``: convex, minimum
+1, equal to the objective, so the point is certified. At ``I = 3`` it is
+``-\tfrac12 (I - 3)^2 + 3``: concave, so it has no minimum on the line, and
+only the box ``0 \le I \le 4`` stops it, at −1.5. That is a valid bound
+(the optimum is 1) but a loose one, and the method correctly refuses to
+certify the low-voltage point. The package reports 0 for it, not −1.5,
+because the objective's own minimum over the box, ``I \ge 0``, is the
+larger of the two bounds (Section 4). Section 3 derives these numbers and runs
+them through JuMP and Ipopt.
+
+## Outline of the method
+
+Each step uses only the ones before it.
+
+1. **Weak duality** (Lemma 1, Section 2). For any multipliers of the right
+   sign, ``f \ge L`` on the feasible set. This needs only the signs: not
+   KKT, not optimality, not even a converged solve.
+2. **KKT plus a positive semidefinite Hessian is global** (Theorem 1). If
+   the candidate is a KKT point and ``\nabla^2 L \succeq 0``, then ``L`` is
+   convex, its minimum is at the candidate and equals ``f`` there, so no
+   feasible point is cheaper. This is the classical test.
+3. **Reduce to the affine set** (Theorem 2, Section 3). Ohm's and
+   Kirchhoff's laws are affine, so every feasible point lies on them, and
+   ``L`` need only be convex along them. Exact elimination gives a constant
+   ``c``, a reduced gradient ``g`` and a reduced Hessian ``M``; at a
+   feasible, complementary candidate the test becomes ``g = 0`` and
+   ``M \succeq 0``.
+4. **Box bound when the test fails** (Section 4). A box that contains every
+   feasible point makes the minimum of ``L`` finite again. Negative
+   curvature and a nonzero ``g`` are paid for with the box size, by an
+   eigenvalue penalty or an αBB diagonal shift.
+5. **Box construction** (Section 5). The box is derived only from rows the
+   model contains: variable bounds, quadratic caps, power rows and
+   bounds propagation.
+6. **Arithmetic** (Section 6). Everything is evaluated on the coefficients
+   the solver received, with floating-point allowances or in exact
+   rationals.
+7. **Limits** (Sections 7 and 11). The result is a lower bound only, and a
+   ceiling set by the Shor relaxation over the box caps what better
+   multipliers can achieve (Proposition 1).
+
+What makes the bound loose is read from the gap decomposition of Section 4,
+which has three parts. The first two come from the solver tolerance and shrink as it
+is tightened: complementarity (multipliers left on limits that are not
+quite active, and residuals of the dualized rows) and the anchor correction
+(the candidate satisfies the circuit laws only approximately). On the ENWL
+feeders at `tol = 1e-6` complementarity is the largest part (Section 10).
+The third part is the price of the box: a nonzero reduced gradient ``g``
+costs up to ``\|g\| R``, which is again a tolerance effect, and negative
+curvature in ``M`` costs ``\tfrac12 |\lambda_{\min}| R^2``, where ``R`` is
+the box radius. Only negative curvature survives a tighter solve.
+
+## Inputs and outcomes
+
+The method starts from one local solve (Figure 2) and ends in one of two
+ways (Figure 3).
+
+![Four boxes from left to right: a local solve with Ipopt, the candidate point and multipliers, the Lagrangian, and its reduced form c, g, M after eliminating the circuit laws; constraint rows read from the solver model feed the last two.](assets/global_bounds/flow_inputs.svg)
+
+*Figure 2.* What the method starts from. The multipliers of one local solve
+define the Lagrangian; eliminating the circuit laws reduces it to ``c``,
+``g`` and ``M``. The rows are read from the solver's own model, with the
+coefficients as solved.
+
+![A decision: if M is positive semidefinite and g is zero up to tolerance, the test passes and the bound meets the objective; otherwise the Lagrangian is bounded over a box, giving a looser bound and a gap, or an indeterminate result without a finite box. Both branches end in a lower bound that still needs a feasible upper bound.](assets/global_bounds/flow_logic.svg)
+
+*Figure 3.* From the reduced Lagrangian to a bound. The test is that of
+Theorem 2, which also asks that the candidate be feasible and
+complementary. The implementation
+always computes the box bound; when the test passes, that bound meets the
+candidate's objective up to the solver tolerance. Either way the output is a
+lower bound, and a certificate also needs a feasible upper bound.
+
+## [Where the ideas come from](@id global-bound-attribution)
+
+The curvature *test* and the *bound* when it fails come from different
+lines of work, and it helps to keep them apart. Figure 4 pairs each
+inherited ingredient with what this note adds to it; the table gives the
+sources, and the [main sources at the end of this
+page](@ref global-bound-references) list them in full.
+
+| Idea | Source | Used here |
+|---|---|---|
+| Weak duality: sign-valid multipliers give ``L \le f`` on the feasible set | classical Lagrangian duality | Lemma 1 |
+| KKT + ``\nabla^2 L \succeq 0`` ⇒ global optimum, for QCQPs | Moré (1993) [ref. 56](references.md#refs); Jeyakumar, Rubinov, Wu (2007) [ref. 57](references.md#refs) | Theorem 1 |
+| That condition as a test of OPF solutions (`testGlobalOpt`) | Molzahn, Lesieutre, DeMarco (2014) [ref. 30](references.md#refs); shipped with MATPOWER `sdp_pf` [ref. 49](references.md#refs) | Theorem 1, Section 8 |
+| Lagrangian bound of OPF at a local solver's multipliers | Phan (2012) [ref. 53](references.md#refs) | Sections 4 and 8 |
+| Rigorous bound from an approximate dual, paid for with primal bounds | Neumaier, Shcherbina (2004) [ref. 38](references.md#refs); Jansson, Chaykin, Keil (2008) [ref. 39](references.md#refs) | eigenvalue penalty, Section 4 |
+| Diagonal shift that convexifies over a box (αBB) | Adjiman, Dallwig, Floudas, Neumaier (1998) [ref. 60](references.md#refs) | shifted bound, Section 4 |
+| Box from the model's rows (feasibility-based bounds tightening) | Belotti, Cafieri, Lee, Liberti (2010) [ref. 44](references.md#refs) | Section 5 |
+| Ceiling of Lagrangian bounds for AC OPF | Zhang, Kim, Zavala (2022) [ref. 61](references.md#refs) | Proposition 1 |
+| Exact elimination of the circuit laws; box rules on the stored rows; exact-rational proof on the solver's coefficients; unbalanced four-wire scope | this note | Sections 3, 5, 6, 10 |
+
+![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; the same bounding applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not; a shift proved in exact rationals; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
+
+*Figure 4.* Inherited ingredients (left) and what this note adds to each
+(right).
+
+### Compared with `testGlobalOpt`
+
+| | `testGlobalOpt` (MATPOWER `sdp_pf`) | this method (`bound_opf_global_optimum`) |
+|---|---|---|
+| Curvature matrix | SDP dual matrix ``\mathbf{A}``: the Lagrangian Hessian in rectangular voltages | reduced Hessian ``M``: the same curvature, with the same inertia (Section 3) |
+| Cost | one sparse assembly and a shifted Cholesky factorization; no SDP solve | one sparse assembly, a sparse elimination and an eigenvalue problem or factorization per block; no SDP solve |
+| Output | pass or fail, with the complementarity value | a lower bound and the gap to the candidate, also when the test fails |
+| Solver residuals | judged by heuristic tolerances (a small identity shift) | priced into the bound, with rounding allowances or exact rationals (Sections 4 and 6) |
+| Input | MATPOWER case and multipliers, mapped to squared magnitudes and P/Q flows | the rows of the solved JuMP model, read as stored |
+| Scope | balanced single-phase-equivalent cases (transmission test systems) | this package's OPF models with affine and quadratic rows; run on unbalanced four-wire distribution feeders (ENWL) |
+
+The detailed comparison, with Phan's bound and the SDP-based methods, is in
+Section 8.
 
 ## 1. The question
 
@@ -99,7 +239,8 @@ we have ``g_i(x) \le u_i = b_i`` and the product is again nonnegative, and an
 equality row makes it zero. Subtracting nonnegative terms from ``f`` can only
 lower it. ∎
 
-The lemma needs nothing from the multipliers except their signs. A
+The lemma needs nothing from the multipliers except their signs; in
+particular it needs neither the KKT conditions nor a converged solve. A
 multiplier with the wrong sign for its side, or one on an infinite side, can
 be replaced by zero, so any multipliers at all give a valid ``L``. Good
 multipliers can make it tight, but the multipliers of a local optimum need
@@ -245,13 +386,13 @@ exactly, so that every number below can be checked against the very model the
 code sees. Substituting ``V = 1 - rI`` gives ``I^2 - 4I + 3 = 0``, whose roots
 are the familiar high- and low-voltage solutions ``(I, V) = (1, 3/4)`` and
 ``(3, 1/4)``. The feasible set consists of these two points, so both are
-local minima, and the global optimum is ``I = 1``. Figure 1 shows the
+local minima, and the global optimum is ``I = 1``. Figure 5 shows the
 geometry: the affine set is the line of Ohm's law, and it meets the load's
 hyperbola in exactly these two points.
 
 ![The (I, V) plane with Ohm's law V = 1 − I/4 as a straight line, the load V·I = 3/4 as a hyperbola, and their two intersections at (1, 3/4) and (3, 1/4) inside the variable box.](assets/global_bounds/circuit_plane.svg)
 
-*Figure 1.* The worked example in the ``(I, V)`` plane. Ohm's law is the
+*Figure 5.* The worked example in the ``(I, V)`` plane. Ohm's law is the
 affine set (a line); the load is a hyperbola. Their two intersections are
 the whole feasible set, so each is an isolated local minimum. The direction
 ``Z`` keeps Ohm's law and leaves the hyperbola.
@@ -291,16 +432,8 @@ objective ``(1 - V)/r`` and load row ``(V - V^2)/r = p``. Stationarity of
 ``V = 1/4`` it is ``y = -2`` and −16. Since ``dV = -r\, dI``, the Hessian in
 ``V`` is ``M / r^2``, so the two tests agree in sign at both points. The
 reduced test certifies what a power-injection test certifies; the full
-current-voltage Hessian is the one that misses.
-
-![The objective line and the two feasible points at I = 1 and I = 3, with the Lagrangian of each local solution restricted to Ohm's law: a convex parabola with zero slope at I = 1 and minimum 1, and a concave parabola with zero slope at I = 3 that falls to −1.5 at the edge of the box.](assets/global_bounds/two_solutions.svg)
-
-*Figure 2.* The objective ``I`` and the Lagrangian of each local solution,
-restricted to Ohm's law. Both Lagrangians equal the objective at both
-feasible points, because the load row holds there; each has zero slope at
-its own generating point. The one from ``I = 1`` is convex with minimum 1,
-which certifies that point. The one from ``I = 3`` is concave and reaches
-−1.5 at the edge of the box, the Lagrangian bound of Section 4.
+current-voltage Hessian is the one that misses. Figure 1, at the top of
+this note, plots the two Lagrangians along Ohm's law.
 
 The computation is short enough to repeat with any QCQP solver. With JuMP and
 Ipopt, from two starting points:
@@ -450,7 +583,7 @@ but looser.
 
 ![A concave function on the interval from −1 to 1 and two convex underestimators obtained by adding a multiple of w² − 1: with the optimal multiple, the free minimum is −1, the true minimum; with a larger multiple, it is −1.5625.](assets/global_bounds/curvature_payment.svg)
 
-*Figure 3.* The one-dimensional example. Adding ``\tfrac{S}{2}(w^2 - 1)``,
+*Figure 6.* The one-dimensional example. Adding ``\tfrac{S}{2}(w^2 - 1)``,
 which vanishes at the ends of the box and is negative inside, gives a convex
 function below ``\varphi`` on the box. With the optimal shift its free
 minimum is the true minimum −1; an oversized shift pushes the free minimum
@@ -789,6 +922,7 @@ coupled block, as in the two-variable example of Section 4.
 
 ## 7. What a lower bound proves
 
+This is the main limitation, stated in brief at the top of this note.
 A lower bound says how much better than the candidate ``\hat x`` any
 feasible point could be, so a small gap means nothing feasible is much cheaper. It cannot
 say that the candidate itself is feasible. A certificate needs an upper bound
@@ -1113,6 +1247,50 @@ all. Keeping its nonconvexity and minimizing it to global optimality, as
 Zhang, Kim and Zavala do with their per-component subproblems
 ([ref. 61](references.md#refs)), gives a partial Lagrangian dual that can
 exceed the Shor ceiling of Proposition 1.
+
+## [Main sources](@id global-bound-references)
+
+These are the sources of the attribution table, copied from the
+[bibliography](@ref refs) and numbered as there. The bibliography is the
+full list and also holds the other sources cited on this page.
+
+- [30] D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition
+  for Global Optimality of Solutions to the Optimal Power Flow Problem,"
+  *IEEE Transactions on Power Systems* 29 (2) (2014) 978–979,
+  doi:10.1109/TPWRS.2013.2288009.
+- [38] A. Neumaier, O. Shcherbina, "Safe bounds in linear and mixed-integer
+  linear programming," *Mathematical Programming* 99 (2) (2004) 283–296,
+  doi:10.1007/s10107-003-0433-3.
+- [39] C. Jansson, D. Chaykin, C. Keil, "Rigorous Error Bounds for the Optimal
+  Value in Semidefinite Programming," *SIAM Journal on Numerical Analysis*
+  46 (1) (2008) 180–200, doi:10.1137/050622870.
+- [44] P. Belotti, S. Cafieri, J. Lee, L. Liberti, "Feasibility-Based Bounds
+  Tightening via Fixed Points," in *Combinatorial Optimization and
+  Applications (COCOA 2010)*, Lecture Notes in Computer Science, Springer,
+  2010, 65–76, doi:10.1007/978-3-642-17458-2_7.
+- [49] R. D. Zimmerman, C. E. Murillo-Sánchez, R. J. Thomas, "MATPOWER:
+  Steady-State Operations, Planning, and Analysis Tools for Power Systems
+  Research and Education," *IEEE Transactions on Power Systems* 26 (1) (2011)
+  12–19, doi:10.1109/TPWRS.2010.2051168; `testGlobalOpt` is in the `sdp_pf`
+  Extras package by D. K. Molzahn, <https://github.com/MATPOWER/mx-sdp_pf>.
+- [53] D. T. Phan, "Lagrangian Duality and Branch-and-Bound Algorithms for
+  Optimal Power Flow," *Operations Research* 60 (2) (2012) 275–285,
+  doi:10.1287/opre.1110.1036.
+- [56] J. J. Moré, "Generalizations of the trust region problem,"
+  *Optimization Methods and Software* 2 (3–4) (1993) 189–209,
+  doi:10.1080/10556789308805542.
+- [57] V. Jeyakumar, A. M. Rubinov, Z. Y. Wu, "Non-convex quadratic
+  minimization problems with quadratic constraints: global optimality
+  conditions," *Mathematical Programming* 110 (3) (2007) 521–541,
+  doi:10.1007/s10107-006-0012-5.
+- [60] C. S. Adjiman, S. Dallwig, C. A. Floudas, A. Neumaier, "A global
+  optimization method, αBB, for general twice-differentiable constrained
+  NLPs — I. Theoretical advances," *Computers & Chemical Engineering*
+  22 (9) (1998) 1137–1158.
+- [61] W. Zhang, K. Kim, V. M. Zavala, "On the Tightness of the Lagrangian
+  Dual Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
+  Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
+  doi:10.1109/PESGM48719.2022.9917169.
 
 !!! note "Reading route and scope"
     For usage, the result fields and the Finding codes, see
