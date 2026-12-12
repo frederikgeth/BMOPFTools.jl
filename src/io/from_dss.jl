@@ -259,9 +259,12 @@ winding 2 is 11 for `leadlag=lead` (or `euro`) on a step-down unit and for
 between terminals `k` and `k−1`. That is the clock-1 coupling with
 the second and third phase terminals exchanged on both sides, so this pass
 exchanges them, together with each per-terminal `i_max` entry, and keeps the
-change only if [`transformer_phase_relation`](@ref) then reports clock 11. The
-repair is recorded in `_meta["powerio_intake_repairs"]`, and the leadlag
-check that follows reports the unit as verified.
+change only if [`transformer_phase_relation`](@ref) then reports clock 11. A
+unit whose deck gives no `leadlag` takes the OpenDSS default, `lag`, so a
+step-up unit without it is repaired too. The repair is recorded in
+`_meta["powerio_intake_repairs"]` with `leadlag_source` `authored` or
+`opendss_default`, and for an authored value the leadlag check that follows
+reports the unit as verified.
 """
 function _apply_dss_leadlag_clock!(net, dn)
     xfmr = get(net, "transformer", nothing)
@@ -270,8 +273,9 @@ function _apply_dss_leadlag_clock!(net, dn)
     labels = _neutral_labels(net)
     for item in dn.data.transformers
         raw = _powerio_extra(item, "leadlag")
-        raw === nothing && continue
-        leadlag = lowercase(strip(string(raw)))
+        # PowerIO keeps leadlag only when the deck states it; OpenDSS's
+        # default is lag, which sets clock 11 on a step-up unit.
+        leadlag = raw === nothing ? "lag" : lowercase(strip(string(raw)))
         conns = [lowercase(string(get(w, "conn", ""))) for w in item.windings]
         phases = try Int(item.phases) catch; nothing end
         phases == 3 && _dss_leadlag_source_clock(conns, leadlag, _dss_winding_v_refs(item)) == 11 || continue
@@ -302,6 +306,7 @@ function _apply_dss_leadlag_clock!(net, dn)
         end
         push!(repairs, Dict{String,Any}("component" => "transformer.$subtype.$name",
             "rule" => "dss_leadlag_clock_11_by_phase_exchange", "leadlag" => leadlag,
+            "leadlag_source" => raw === nothing ? "opendss_default" : "authored",
             "before" => before,
             "after" => Dict{String,Any}(k => deepcopy(x[k]) for k in keys(before))))
     end
