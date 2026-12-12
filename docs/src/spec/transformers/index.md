@@ -73,11 +73,11 @@ them is out of scope, not approximated.
 - **No capacitance.** Winding and bushing capacitances are neglected.
 - **Positive real ratios.** Nominal voltages and taps are positive; there is
   no negative ratio. A coil's orientation is fixed by its ordered terminal
-  pair. Only a **phase-to-phase** coil can be reversed through the data, by
-  swapping the two phases in its terminal map. A phase-to-neutral coil is
-  always oriented phase minus neutral, whatever the position of the neutral in
-  the map, so the subtypes cannot express a coil dotted at the neutral other
-  than the second half-winding of `center_tap`.
+  pair. A coil given by a **two-terminal** map is oriented first terminal
+  minus second, so it is reversed by swapping the two terminals: `["n","a"]`
+  is dotted at the neutral, as OpenDSS reads `bus.4.1`. A coil of a map with
+  more than two terminals is oriented phase minus neutral, so a polyphase wye
+  winding cannot be reversed as a whole (for example Yy6).
 
 ## 2. Coils, terminals and incidence
 

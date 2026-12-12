@@ -147,7 +147,11 @@ function _xfmr_ground_current(vr_v, vi_v, val, net, subtype, xfmr;
         xn = Float64(get(xfmr, "x_neutral_$(side)", 0.0))
         (rn == 0.0 && xn == 0.0) && continue
         tm   = Vector{String}(get(xfmr, tmkey, String[]))
-        npos = BMOPFTools._neutral_pos(tm, nlabels)
+        # The branch grounds each side's return terminal; for a single_phase
+        # two-terminal coil that is the second terminal (the phase end of a
+        # polarity-reversed ["n","a"]), as the model stamps it.
+        npos = subtype == "single_phase" ? BMOPFTools._xfmr_return_pos(tm, nlabels) :
+               BMOPFTools._neutral_pos(tm, nlabels)
         npos === nothing && continue
         b   = string(get(xfmr, bkey, ""))
         haskey(vr_v, (b, tm[npos])) || continue

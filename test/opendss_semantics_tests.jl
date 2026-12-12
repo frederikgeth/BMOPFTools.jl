@@ -114,14 +114,15 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
         @test_throws ArgumentError BMOPFTools._remap_opendss_terminals!(bad;
             grounded_references=Dict("b"=>["4","5"]))
 
-        # leadlag is checked, never repaired: lag/ansi (the OpenDSS default)
-        # match the converted Dy1 clock; lead/euro are a known 60° mismatch;
-        # unrecognized values stay indeterminate. All three classes stay serializable.
+        # leadlag sets the clock: lag/ansi (the OpenDSS default) give Dy1;
+        # lead/euro give Dy11, which the import represents by exchanging the
+        # second and third phase terminals on both sides, then verifies;
+        # unrecognized values stay indeterminate. All classes stay serializable.
         for (leadlag,status,blocking,note) in (
                 ("lag","verified",false,"source leadlag=lag verified"),
                 ("ansi","verified",false,"source leadlag=ansi verified"),
-                ("euro","known_mismatch",true,"SOURCE MISMATCH: leadlag=euro implies clock 11, converted clock 1"),
-                ("lead","known_mismatch",true,"SOURCE MISMATCH: leadlag=lead implies clock 11, converted clock 1"),
+                ("euro","verified",false,"source leadlag=euro verified"),
+                ("lead","verified",false,"source leadlag=lead verified"),
                 ("unsupported_value","indeterminate",true,"source leadlag=unsupported_value unverified"))
             net,_=load_variant(leadlag=leadlag)
             mapping=net["_meta"]["powerio_source_mapping"]
@@ -129,11 +130,14 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
             @test (mapping["by_field"]["leadlag"]["unmapped_scopes"]==["transformer:t"]) == blocking
             blocking || @test mapping["by_field"]["leadlag"]["status"]=="mapped_with_verification"
             ev=transformer_phase_relation(net,"delta_wye",net["transformer"]["delta_wye"]["t"])
-            @test ev["status"]=="known" && ev["clock"]==1 # the represented target relation
+            clock=leadlag in ("lead","euro") ? 11 : 1
+            @test ev["status"]=="known" && ev["clock"]==clock # the represented target relation
             @test ev["source_preservation"]["status"]==status
             @test ev["source_preservation"]["leadlag"]==leadlag
-            @test ev["source_preservation"]["source_clock"]==(status=="indeterminate" ? nothing :
-                status=="verified" ? 1 : 11)
+            @test ev["source_preservation"]["source_clock"]==(status=="indeterminate" ? nothing : clock)
+            repaired=any(r->get(r,"rule","")=="dss_leadlag_clock_11_by_phase_exchange",
+                get(net["_meta"],"powerio_intake_repairs",[]))
+            @test repaired == (clock==11)
             @test any(f->f.code=="EMIT.BMOPF.TRANSFORMER_EXTRA_DROPPED",powerio_findings(net))
             io=IOBuffer();write_bmopf(net,io)
             restored=parse_bmopf(String(take!(io));from_string=true)
@@ -207,7 +211,9 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 native_clock=mod(round(Int,-rad2deg(angle(seq("lv")/seq("mv")))/30),12)
                 rec=only(from_dss(p)["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
                 @test rec["source_clock"]==native_clock
-                @test rec["status"]==(ll in ("lag","ansi") ? "verified" : "known_mismatch")
+                # The imported model carries the clock OpenDSS measures.
+                @test rec["target_clock"]==native_clock
+                @test rec["status"]=="verified"
             end
         else
             @test_skip "OpenDSS primitive, neutral-voltage and leadlag oracles require OpenDSSDirect"

@@ -495,6 +495,11 @@ function _nk_transformers!(net, neutrals, audit)
                     bus = String(get(tx, bus_key, ""))
                     nt = get(neutrals, bus, nothing)
                     removed = nt !== nothing && nt in tm
+                    # A two-terminal coil is oriented by terminal order, so
+                    # `[n, a]` is the reversed coil V_n − V_a. Dropping the
+                    # neutral would leave `[a]`, the forward coil.
+                    removed && length(tm) == 2 && tm[1] == nt && throw(ArgumentError(
+                        "transformer '$id' $side coil has neutral '$nt' first (a polarity-reversed coil); orientation is not representable after reduction"))
                     _nk_strip_map!(tx, map_key, bus, neutrals,
                         "transformer '$id' $side"; audit,
                         vector_fields=Set(("i_max_$side", "s_max_$side")))

@@ -518,6 +518,18 @@ execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: the solved node voltages"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
 
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Coil polarity and leadlag clock against OpenDSS"]
+observable = "primitive admittance matrix, plus the materialized core shunt, of imported single-phase units with a polarity-reversed coil (secondary, primary, to ground, with a grounded return) and of Dy11 and Yd11 units (leadlag=lead); complex node voltages under unbalanced load behind a Dy11 and a reversed single-phase unit, with and without rneut, in SI and per unit; the OPF's transformer earth current through rneut on the reversed coil, against minus the load current"
+unit = "S; V; A"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages; 1e-7 relative on the earth current"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer, Circuit.AllBusVolts() after a snapshot power flow, and CktElement.Currents() of the load"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the unreversed record, or the clock-1 coupling PowerIO writes, misses the matrix oracle by more than 1e3 times the threshold."
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against classic and zone-local per-unit solves across an isolating unit, and across Yd and Dy."
@@ -732,6 +744,18 @@ alternative_detail = "The primitive admittance rejects the alternative by more t
 data_path = "The deck is imported with from_dss; OpenDSS solves the same deck. The primitive admittance is compared entry by entry after permuting to the same node order."
 shared = "Both sides read the same deck. The test also rebuilds winding 3's resistance by hand from the declared %R, voltage and winding 1's rating."
 open_question = "The physical question is open: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Coil polarity and leadlag clock against OpenDSS"]
+observable = "primitive admittance matrix, assembled from the coil incidence and impedance blocks, plus the materialized core shunt, of imported single-phase three-winding units with winding 2 or winding 3 polarity-reversed"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the record with phase-first maps misses the oracle by more than 1e3 times the threshold."
 
 [[row.evidence]]
 kind = "invariance"

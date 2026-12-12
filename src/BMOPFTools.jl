@@ -735,10 +735,11 @@ end
 Winding terminal pairs `(p, q)` for one side of a single-phase transformer /
 autotransformer, where each winding spans the terminal voltage `V_p − V_q`:
 
-- **line-to-neutral** (a terminal named `"n"` is present): one phase→neutral
-  winding per phase conductor, all sharing the neutral position `q`;
-- **line-to-line** (no neutral, exactly two terminals): a single winding across
-  the pair, `q` = the second terminal;
+- **two terminals** (`["a","n"]`, `["a","b"]`, `["n","a"]`): a single winding
+  across the pair, oriented by order, `p` = the first terminal and `q` = the
+  second; `["n","a"]` is a polarity-reversed coil;
+- **line-to-neutral** (more than two terminals, one named `"n"`): one
+  phase→neutral winding per phase conductor, all sharing the neutral position `q`;
 - otherwise (no neutral, ≠ 2 terminals): phase→ground windings (`q = nothing`,
   the implicit zero reference).
 
@@ -757,6 +758,9 @@ end
 function _xfmr_winding_pairs(terminal_map::AbstractVector,
                              np::Union{Int,Nothing})::Vector{Tuple{Int,Union{Int,Nothing}}}
     phases = [k for k in eachindex(terminal_map) if k != np]
+    # A two-terminal coil is oriented by terminal order: first minus second.
+    # `["n","a"]` is a polarity-reversed coil (OpenDSS `bus.4.1`), dotted at n.
+    length(terminal_map) == 2 && return [(1, 2)]
     if np !== nothing
         return [(p, np) for p in phases]
     elseif length(terminal_map) == 2
@@ -764,6 +768,38 @@ function _xfmr_winding_pairs(terminal_map::AbstractVector,
     else
         return [(p, nothing) for p in phases]
     end
+end
+
+"""
+    _xfmr_return_pos(terminal_map[, neutral_labels]) -> Union{Int,Nothing}
+
+Position of the shared return terminal of one side of a `single_phase` unit,
+where `r/x_neutral` grounds it. A two-terminal map with a neutral is one coil
+oriented by terminal order, so its return is the second terminal: for a
+polarity-reversed `["n","a"]` that is `a`, as OpenDSS's `rneut` grounds the
+second conductor of `bus.4.1`. Otherwise it is the neutral position.
+"""
+function _xfmr_return_pos(terminal_map::AbstractVector, labels...)
+    np = _neutral_pos(terminal_map, labels...)
+    np !== nothing && length(terminal_map) == 2 ? 2 : np
+end
+
+"""
+    _check_regulator_coil_orientation(tid, terminal_map[, neutral_labels])
+
+Throw an `ArgumentError` when a `single_phase_autotransformer` side has a
+neutral that is not its coil's return terminal. The series and common windings
+share that return, so a polarity-reversed coil (`["n","a"]`) has no regulator
+reading. The Ybus primitive and the OPF both call this check.
+"""
+function _check_regulator_coil_orientation(tid, terminal_map::AbstractVector, labels...)
+    pairs = _xfmr_winding_pairs(terminal_map, labels...)
+    length(pairs) == 1 || return nothing
+    np = _neutral_pos(terminal_map, labels...)
+    np === nothing || only(pairs)[2] == np || throw(ArgumentError(
+        "single-phase regulator '$tid': coils must be oriented phase then neutral; " *
+        "$(collect(terminal_map)) is a polarity-reversed coil"))
+    nothing
 end
 
 """
