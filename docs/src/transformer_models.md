@@ -191,18 +191,18 @@ For the two-bus (two-winding) subtypes, `s_rating` plays two roles:
    | Subtype | Capped coils | Per-coil cap `S_coil` |
    |---|---|---|
    | `single_phase` | each from-side coil | `s_rating / n_coils` |
-   | `center_tap` | the HV coil | `s_rating` (the whole nameplate) |
+   | `center_tap` | the HV coil, and each LV half winding | `s_rating` (the whole nameplate) on the HV coil; `s_rating / 2` on each half winding (IEEE C57.12.00-2021 Table 7) |
    | `wye_delta` (Yd) | the wye coils, on the **from** side | `s_rating / n_ph` |
    | `delta_wye` (Dy) | the wye coils, on the **to** side | `s_rating / n_ph` |
    | `single_phase_autotransformer` | the from-side through power | `s_rating` |
    | `open_delta_regulator` | each regulator's from-side line-to-line pair | `s_rating` per regulator |
 
-   The cap is enforced in `solve_pf` as well as in the OPF. A supplied
-   `s_rating` must be finite and strictly positive; an **absent** `s_rating`
-   leaves the unit uncapped. Because the normal records for these subtypes
-   carry the field, they normally have this loading cap; to solve without the
-   limit (for example a power flow compared against limit-free OpenDSS), remove
-   `s_rating` from the network dict first. Keep in mind that a from-side coil
+   The OPF enforces the cap. [`solve_pf`](@ref) does not: loading beyond
+   nameplate is a normal operating state (IEC 60076-1 §5.1.4), so the power
+   flow returns each capped coil's apparent power `s` and its share `s_max`, and
+   [`solution_check`](@ref) reports a coil above its share as
+   `E.SOL.THERMAL_VIOLATION`. A supplied `s_rating` must be finite and strictly
+   positive; an **absent** `s_rating` leaves the unit uncapped. Keep in mind that a from-side coil
    carries load *plus* copper losses, so at exactly-rated delivery a from-side
    cap binds slightly below the secondary nameplate throughput (by the loss
    margin). See
@@ -211,8 +211,8 @@ For the two-bus (two-winding) subtypes, `s_rating` plays two roles:
 For `n_winding` transformers, the top-level nameplate does **not** automatically
 create a loading cap. Declare finite per-winding `s_max` (the winding's own VA)
 or `i_max` inside each winding entry to impose the corresponding supported
-coil limits; both are kept in `solve_pf` too, where they play the role of the
-winding nameplate. A winding with neither finite cap remains without its own thermal
+coil limits in the OPF. `solve_pf` drops the winding `i_max` and reports the
+winding power against `s_max`, as it does for `s_rating`. A winding with neither finite cap remains without its own thermal
 constraint, even if the transformer has `s_rating`; other winding or network
 constraints can still bound its operating point. Explicit `Inf` means unbounded
 and zero is a restriction. See `W.OPS.XFMR_UNCONSTRAINED` in the

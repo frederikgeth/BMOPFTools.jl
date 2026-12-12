@@ -525,8 +525,11 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         xfmr, "_current_coupling_from_factor", 1.0))
     i_max_fr   = Float64.(get(xfmr, "i_max_from", Float64[]))
     i_max_to_v = Float64.(get(xfmr, "i_max_to",   Float64[]))
-    # Split-phase: the single HV coil carries the whole nameplate (VA, p.u.).
+    # Split-phase: the single HV coil carries the whole nameplate (VA, p.u.),
+    # and each LV half winding half of it (IEEE C57.12.00-2021 Table 7), in the
+    # LV power coordinate.
     s_per      = Float64(get(xfmr, "s_rating", 0.0))
+    s_leg      = Float64(get(xfmr, "_s_rating_to_pu", s_per)) / 2
 
     # Require exactly 2 HV and 3 LV terminals.
     length(tmfr) == 2 && length(tmto) == 3 || begin
@@ -535,6 +538,23 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
 
     t_fr_ph = tmfr[1]; t_fr_n  = tmfr[2]   # HV phase, HV neutral
     t_lv_1  = tmto[1]; t_lv_n  = tmto[2]; t_lv_2 = tmto[3]  # leg-1, center-tap, leg-2
+
+    # Half-winding caps: each LV leg's coil power |v_leg · conj(I_leg)| is at
+    # most half the nameplate. Leg 2 is dotted at the center tap; the sign does
+    # not change the magnitude.
+    function cap_legs!()
+        s_leg > 0.0 || return nothing
+        for (k, a, b, ir, ii) in ((1, t_lv_1, t_lv_n, Il1r, Il1i), (3, t_lv_n, t_lv_2, Il2r, Il2i))
+            _apparent_power_limit!(model,
+                @expression(model, vr[(b_to, a)] - vr[(b_to, b)]),
+                @expression(model, vi[(b_to, a)] - vi[(b_to, b)]),
+                ir, ii, s_leg; base_name = "$(tid)_lv$(k)",
+                ledger = scoil, key = (tid, "to", k),
+                register_constraint=(family, cref) -> register(
+                    Symbol("transformer_", family), (tid, "to", k), cref))
+        end
+        nothing
+    end
 
     # Winding impedances in their own-side units (Ω).
     # r_series_from / x_series_from  — HV winding (Ω, HV-side)
@@ -722,6 +742,7 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
                 register_constraint=(family, cref) -> register(
                     Symbol("transformer_", family), (tid, "from", 1), cref))
         end
+        cap_legs!()
         return
     end
 
@@ -838,6 +859,7 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
                                    Symbol("transformer_", family),
                                    (tid, "from", 1), cref))
     end
+    cap_legs!()
     kadd(b_fr, t_fr_n, Isr, Isi)   # HV neutral: series return
 
     # Excitation is already included in the LV terminal-current variables.
