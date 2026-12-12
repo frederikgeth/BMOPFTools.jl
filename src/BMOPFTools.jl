@@ -809,9 +809,10 @@ Check the shared reference of a `single_phase_autotransformer` whose coil on one
 side has no reference terminal (a coil to earth), as the units without the bond
 in a one-bond wye bank do. That coil's return closes at the other side's
 reference terminal, so the two describe one circuit only if that terminal is at
-earth potential: it must be a perfectly grounded terminal of its bus. Throws an
-`ArgumentError` otherwise; a unit with a reference on both sides, or on
-neither, passes.
+earth potential: it must be a perfectly grounded terminal of its own bus. The
+check does not follow closed switches or other units' bonds, so a terminal
+earthed only through them is refused. Throws an `ArgumentError` otherwise; a
+unit with a reference on both sides, or on neither, passes.
 """
 function _check_regulator_earth_reference(net, tid, x, labels...)
     tmf = string.(get(x, "terminal_map_from", String[]))

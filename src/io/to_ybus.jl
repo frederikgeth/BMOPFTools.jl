@@ -53,6 +53,11 @@ Raises `ArgumentError` for unknown subtypes, invalid ratios, or leakage at/below
 for supported small/zero-leakage couplings. `shunt_only=true` explicitly returns
 only finite shunts for inspection (ordinary two-winding, center-tap and regulator subtypes);
 that block alone is not a complete network element.
+
+A `single_phase_autotransformer` whose coil on one side has no reference
+terminal is stamped with that coil returning to earth. The primitive has no
+network to check against, so it does not test that the other side's reference
+terminal is earthed; [`ybus_passive`](@ref) does.
 """
 function transformer_yprim(xfmr::Dict{String,Any}, subtype::AbstractString;
                            cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing,
