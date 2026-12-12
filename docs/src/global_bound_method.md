@@ -1,12 +1,16 @@
 # [Tech note: global lower bounds from local-solver multipliers](@id global-bound-method)
 
-**The idea in one sentence.** With multipliers of the right sign, the
+This note is for a reader who knows the Lagrangian and the KKT conditions
+and wants to know how far a local OPF solution can be from the global
+optimum. It derives a lower bound on the global optimum from the
+multipliers of one local solve; nothing else is assumed.
+
+The idea fits in one sentence. With multipliers of the right sign, the
 Lagrangian ``L`` lies below the objective at every feasible point, so the
 minimum of ``L`` over any set that contains the feasible set is a lower
 bound on the global optimum.
 
-You need the Lagrangian and the KKT conditions; nothing else is assumed. In
-return, one local OPF solve that you have already run gives a number that no
+One local OPF solve that you have already run gives a number that no
 feasible operating point can beat. When the solver has found the global
 optimum and the curvature test below passes, that number meets the
 candidate's objective up to the solver tolerance. When the test fails, it is
@@ -22,14 +26,16 @@ be proved in exact rational arithmetic.
     optimality also needs an upper bound from a point *proved* feasible,
     which the package does not provide yet (Section 7).
 
-**What is new.** The method applies rigorous bounding and αBB to the
+The method applies rigorous bounding and αBB to the
 multipliers that a local OPF solve already returns, after eliminating the
 circuit laws exactly, so a bound costs a factorization and not a relaxation
 solve. Each ingredient is known (see [Where the ideas come
 from](@ref global-bound-attribution)); the combination, and its use on the
-model the solver actually received, is what this note adds.
+model the solver actually received, is what this note adds. Whether the
+method is new beyond this combination is a claim for the multi-graph book
+(Section 8).
 
-**Scope.** `testGlobalOpt`, the closest existing tool, targets balanced
+`testGlobalOpt`, the closest existing tool, targets balanced
 single-phase-equivalent MATPOWER cases, in practice transmission test
 systems. The argument holds for any quadratic program with affine
 equalities. The package applies it to its own OPF models, reading the
@@ -40,7 +46,7 @@ low-voltage feeders, solved with Ipopt at `tol = 1e-10`, it closes the gap
 for most operating points that import power and fails under strong export;
 at `tol = 1e-6` no gap falls below ``10^{-4}`` (Section 10).
 
-## The anchor example: two points, two Lagrangians
+## A two-point example
 
 Keep one picture in mind throughout. A source at 1 pu feeds a constant-power
 load through one line; the objective is the source current ``I``. Exactly
@@ -63,12 +69,14 @@ At ``I = 1`` the Lagrangian is ``\tfrac12 (I - 1)^2 + 1``: convex, minimum
 ``-\tfrac12 (I - 3)^2 + 3``: concave, so it has no minimum on the line, and
 only the box ``0 \le I \le 4`` stops it, at −1.5. That is a valid bound
 (the optimum is 1) but a loose one, and the method correctly refuses to
-certify the low-voltage point. Section 3 derives these numbers and runs
+certify the low-voltage point. The package reports 0 for it, not −1.5,
+because the objective's own minimum over the box, ``I \ge 0``, is the
+larger of the two bounds (Section 4). Section 3 derives these numbers and runs
 them through JuMP and Ipopt.
 
-## The method as a ladder
+## Outline of the method
 
-Each rung uses only the one below it.
+Each step uses only the ones before it.
 
 1. **Weak duality** (Lemma 1, Section 2). For any multipliers of the right
    sign, ``f \ge L`` on the feasible set. This needs only the signs: not
@@ -80,8 +88,9 @@ Each rung uses only the one below it.
 3. **Reduce to the affine set** (Theorem 2, Section 3). Ohm's and
    Kirchhoff's laws are affine, so every feasible point lies on them, and
    ``L`` need only be convex along them. Exact elimination gives a constant
-   ``c``, a reduced gradient ``g`` and a reduced Hessian ``M``; the test
-   becomes ``g = 0`` and ``M \succeq 0``.
+   ``c``, a reduced gradient ``g`` and a reduced Hessian ``M``; at a
+   feasible, complementary candidate the test becomes ``g = 0`` and
+   ``M \succeq 0``.
 4. **Box bound when the test fails** (Section 4). A box that contains every
    feasible point makes the minimum of ``L`` finite again. Negative
    curvature and a nonzero ``g`` are paid for with the box size, by an
@@ -96,8 +105,8 @@ Each rung uses only the one below it.
    ceiling set by the Shor relaxation over the box caps what better
    multipliers can achieve (Proposition 1).
 
-**What makes the bound loose.** The gap decomposition of Section 4 has
-three parts. The first two come from the solver tolerance and shrink as it
+What makes the bound loose is read from the gap decomposition of Section 4,
+which has three parts. The first two come from the solver tolerance and shrink as it
 is tightened: complementarity (multipliers left on limits that are not
 quite active, and residuals of the dualized rows) and the anchor correction
 (the candidate satisfies the circuit laws only approximately). On the ENWL
@@ -107,7 +116,7 @@ costs up to ``\|g\| R``, which is again a tolerance effect, and negative
 curvature in ``M`` costs ``\tfrac12 |\lambda_{\min}| R^2``, where ``R`` is
 the box radius. Only negative curvature survives a tighter solve.
 
-## How it runs
+## Inputs and outcomes
 
 The method starts from one local solve (Figure 2) and ends in one of two
 ways (Figure 3).
@@ -121,7 +130,9 @@ coefficients as solved.
 
 ![A decision: if M is positive semidefinite and g is zero up to tolerance, the test passes and the bound meets the objective; otherwise the Lagrangian is bounded over a box, giving a looser bound and a gap, or an indeterminate result without a finite box. Both branches end in a lower bound that still needs a feasible upper bound.](assets/global_bounds/flow_logic.svg)
 
-*Figure 3.* From the reduced Lagrangian to a bound. The implementation
+*Figure 3.* From the reduced Lagrangian to a bound. The test is that of
+Theorem 2, which also asks that the candidate be feasible and
+complementary. The implementation
 always computes the box bound; when the test passes, that bound meets the
 candidate's objective up to the solver tolerance. Either way the output is a
 lower bound, and a certificate also needs a feasible upper bound.
@@ -146,7 +157,7 @@ page](@ref global-bound-references) list them in full.
 | Ceiling of Lagrangian bounds for AC OPF | Zhang, Kim, Zavala (2022) [ref. 61](references.md#refs) | Proposition 1 |
 | Exact elimination of the circuit laws; box rules on the stored rows; exact-rational proof on the solver's coefficients; unbalanced four-wire scope | this note | Sections 3, 5, 6, 10 |
 
-![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; a bound when the test fails with solver residuals priced in; a shift proved in exact rationals; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
+![Two columns joined by arrows. Inherited: Lagrangian bound at a local solver's multipliers in OPF (Phan 2012); KKT plus PSD Hessian test (Molzahn, Lesieutre, DeMarco 2014); rigorous bounds from approximate duals (Neumaier–Shcherbina 2004, Jansson et al. 2008); αBB diagonal shift (Adjiman et al. 1998); feasibility-based bounds tightening (Belotti et al. 2010). Added in this note: application to the unbalanced current-voltage OPF; the test along the circuit laws after exact elimination; the same bounding applied to the reduced Lagrangian of a local OPF solve, whether the test passes or not; a shift proved in exact rationals; a box from the solver model's own rows.](assets/global_bounds/flow_contributions.svg)
 
 *Figure 4.* Inherited ingredients (left) and what this note adds to each
 (right).

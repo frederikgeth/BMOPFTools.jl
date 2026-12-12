@@ -43,8 +43,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from generate_transformer_diagrams import INK, MUTE, REPO, VAR, Svg  # noqa: E402
-from generate_transformer_diagrams import MATH_FONT  # noqa: E402
+from generate_transformer_diagrams import INK, MATH_FONT, MUTE, REPO, VAR, Svg  # noqa: E402
 from generate_droop_encoding_diagrams import GREEN, ORANGE, Axes  # noqa: E402
 
 OUT = REPO / "docs" / "src" / "assets" / "global_bounds"
@@ -273,8 +272,7 @@ def flow_box(s: Svg, x, y, w, h, lines, *, stroke=INK, fill=SOFT, head=None,
     for k, (kind, t) in enumerate(rows):
         yy = y0 + k * LINE
         if kind == "head":
-            s.text(x + w / 2, yy, t, size=size + 1, color=stroke if stroke != INK
-                   else INK, anchor="middle", weight="bold")
+            s.text(x + w / 2, yy, t, size=size + 1, color=stroke, anchor="middle", weight="bold")
         elif kind == "math":
             s.math(x + w / 2, yy, t, color=color, size=size + 2, anchor="middle")
         else:
@@ -387,7 +385,8 @@ def flow_contributions() -> Svg:
          "curvature tested along the circuit", "laws, after exact elimination"),
         ("rigorous bounds: pay for dual", "residuals with primal bounds",
          "Neumaier–Shcherbina (2004), Jansson et al. (2008)",
-         "a failed test still yields a bound;", "solver residuals priced into it"),
+         "applied to the reduced Lagrangian of a",
+         "local OPF solve, whether the test passes or not"),
         ("convexify with a diagonal", "shift on a box (αBB)", "Adjiman et al. (1998)",
          "shift proved in exact rationals", "on the stored coefficients"),
         ("feasibility-based bounds", "tightening (FBBT)", "Belotti et al. (2010)",
@@ -405,8 +404,9 @@ def flow_contributions() -> Svg:
             "1998); feasibility-based bounds tightening (Belotti et al. 2010). "
             "Right, what this note adds to each: application to the "
             "current-voltage OPF on unbalanced feeders; the curvature test along "
-            "the circuit laws after exact elimination; a bound when the test "
-            "fails, with solver residuals priced in; a shift proved in exact "
+            "the circuit laws after exact elimination; the same bounding applied "
+            "to the reduced Lagrangian of a local OPF solve, whether the test "
+            "passes or not; a shift proved in exact "
             "rational arithmetic; and a box derived from the solver model's own "
             "rows.")
     lx, lw, rx, rw = 14, 330, 436, 330
