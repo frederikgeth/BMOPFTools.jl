@@ -1767,7 +1767,7 @@ export opf_piecewise_linear_expression
               verbose::Bool=false, solver_options=(),
               model_hook!=nothing, solution_hook!=nothing,
               marginal_prices=false, duals=false,
-              global_bound=false) -> Dict{String,Any}
+              global_bound=false, objective_scale=:auto) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
@@ -1798,6 +1798,13 @@ can stop at that residual and still report `LOCALLY_SOLVED`; for such a solve,
 pass a tight `constr_viol_tol` or solve in SI, and check the physical residual.
 [Choosing a scaling mode](@ref scaling-modes) compares the modes and their
 risks.
+
+An objective whose largest gradient entry at the start is below 1 is divided by
+that entry before the solver sees it (`objective_scale = :auto`), so that small
+prices do not fall below the solver's absolute tolerances. Results,
+duals and `JuMP.objective_value` are those of the unscaled problem. Pass a
+positive number to fix the scale, or `:off` to hand the solver the objective as
+written; see [Objective scaling](@ref objective-scaling).
 
 ## Solver control and formulation extension
 
@@ -1922,7 +1929,7 @@ export solve_opf
 """
     solve_feasibility_opf(net::Dict{String,Any}; optimizer=nothing, t_index::Int=1,
                           softplus::Symbol=:user_defined,
-                          build_spec=OpfBuildSpec())
+                          build_spec=OpfBuildSpec(), objective_scale=:auto)
         -> Dict{String,Any}
 
 Feasibility-relaxed variant of [`solve_opf`](@ref). Adds elastic slack current
@@ -1937,6 +1944,8 @@ global infeasibility certificate. Use [`diagnose_infeasibility`](@ref) to
 interpret the result.
 
 Requires JuMP and a compatible optimizer (same as `solve_opf`).
+`objective_scale` scales the slack objective as in `solve_opf`
+([Objective scaling](@ref objective-scaling)).
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
@@ -1957,7 +1966,7 @@ export solve_feasibility_opf
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
-             build_spec=OpfBuildSpec()) -> Dict{String,Any}
+             build_spec=OpfBuildSpec(), objective_scale=:auto) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
@@ -4227,7 +4236,7 @@ Typical multi-period skeleton:
 
 ```julia
 using JuMP, Ipopt
-model = JuMP.Model(Ipopt.Optimizer)
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer))
 duration_hours = fill(1.0, T)  # replace with each period's actual duration
 ctxs  = [build_opf_model(net; t_index=t, model=model, add_objective=false,
                          model_hook! = storage_ports!) for t in 1:T]
@@ -4263,6 +4272,32 @@ below.
 """
 function build_opf_model end
 export build_opf_model
+
+"""
+    with_objective_scaling(optimizer; objective_scale=:auto)
+
+Wrap a JuMP optimizer so that the objective is divided by a scale before the
+solver sees it, and objective values, objective bounds and duals are multiplied
+back. Pass the result to `JuMP.Model`:
+
+```julia
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer))
+```
+
+[`solve_opf`](@ref), [`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) and
+[`build_opf_model`](@ref) do this for the models they create; use it for a model
+you create yourself, such as one shared by several snapshots. `objective_scale`
+is `:auto` (the largest entry of the objective's gradient at the start values
+when it is below 1, otherwise 1; computed each time the model is solved), a
+positive number used as given, or
+`:off`, which returns `optimizer` unchanged. A solver without MathOptInterface's
+incremental interface is returned unwrapped. See
+[Objective scaling](@ref objective-scaling).
+
+Implemented in the `BMOPFOpfExt` extension (requires JuMP).
+"""
+function with_objective_scaling end
+export with_objective_scaling
 
 """
     enforce_kcl!(ctx) -> ctx

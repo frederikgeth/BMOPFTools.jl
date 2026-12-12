@@ -1034,6 +1034,19 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "objective-scaling-closed-form"
+test = "test/objective_scaling_tests.jl"
+testsets = [
+  "closed-form QP through the layer",
+]
+observable = "primal optimum, objective and both multipliers of min a(x−3)² + a·y² subject to x + y = 1 and x ≤ 1.5 at a = 1e-7, with automatic and fixed scales; the recorded scale against the hand-derived start gradient 4a"
+unit = "dimensionless"
+threshold = "1e-7 relative at SOLVER_TIGHT tolerances; the scale to 1e-12 relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
@@ -1159,6 +1172,28 @@ execution = "ci"
 reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7, on the hand-written formulation of scripts/global_optimality/certify_global_optimality.jl (stored in test/global_optimality_tests.jl)"
 
 # ---------------------------------------------------------------------------
+
+[[row.evidence]]
+kind = "invariance"
+note = "Objective scaling (`objective_scale`): the dispatch and its duals do not depend on the size of the prices, in SI or per unit."
+
+[[row.evidence.check]]
+id = "objective-scaling-price-invariance"
+test = "test/objective_scaling_tests.jl"
+testsets = [
+  "invariance under a positive rescale of every price",
+  "SI matches per-unit at small prices",
+]
+observable = "objective and every physical dual of `S1_vpos_max` at prices of 4e-7 currency/kWh against the solve at 4e-4 currency/kWh times 1e-3 (SI and per unit, both with a start gradient below 1); SI objective against per-unit objective at prices of 4e-4 currency/kWh"
+unit = "currency/h; dual units"
+threshold = "1e-9 relative for the rescale (duals with a floor of 1e-9 of the largest dual); 1e-5 relative SI against per unit"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+alternative = "the objective handed to the solver as written, whose gradient at small prices is close to Ipopt's absolute tolerances"
+rejects_alternative = true
+controls = ["negative: a fixed scale too large for the objective"]
+alternative_detail = "With a fixed scale of 1 at prices of 1.3e-7 currency/kWh the SI solve reports LOCALLY_SOLVED 0.7 % from the per-unit optimum, outside the 1e-5 bound, and profile_solution raises W.SOL.OBJECTIVE_NEGLIGIBLE."
 
 [[row]]
 id = "ibr"

@@ -131,7 +131,7 @@ is a complete, executed instance of the pattern.
 
 ```julia
 using JuMP, Ipopt
-model = JuMP.Model(Ipopt.Optimizer)
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer))
 ctxs  = [build_opf_model(nets[t]; model=model, add_objective=false,
                          model_hook! = battery_port!(t)) for t in 1:T]
 

@@ -98,7 +98,8 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                                            solver_options=(),
                                            model_hook!::Union{Function,Nothing}=nothing,
                                            solution_hook!::Union{Function,Nothing}=nothing,
-                                           v_floor_pu::Union{Real,Nothing}=nothing)
+                                           v_floor_pu::Union{Real,Nothing}=nothing,
+                                           objective_scale=:auto)
     floor_pu = _check_v_floor(v_floor_pu)
     # cs_r/cs_i are created inside build! and read again in extract!; share them
     # across the two hooks via this closed-over scratch dict.
@@ -109,7 +110,7 @@ function BMOPFTools.solve_feasibility_opf(net::Dict{String,Any};
                      softplus=softplus, droop_encoding=droop_encoding,
                      droop_pruning=droop_pruning,
                      build_spec=build_spec,
-                     problem=:feasibility_opf,
+                     problem=:feasibility_opf, objective_scale,
                      configure! = _configure_feasibility!,
                      build! = ctx -> build_feasibility!(ctx, slack;
                                                         v_floor_pu=floor_pu),

@@ -491,6 +491,8 @@ them. Every public name is listed either above or here.
   [`solve_feasibility_opf`](@ref), [`diagnose_infeasibility`](@ref),
   [`build_opf_model`](@ref), [`enforce_kcl!`](@ref), [`optimize_opf!`](@ref),
   [`generation_cost`](@ref), [`extract_result`](@ref).
+- **Objective scaling** ([Scaling, initialization and diagnostics](@ref objective-scaling)):
+  [`with_objective_scaling`](@ref).
 - **Re-solving** ([Repeated solves](repeated_solves.md)): [`resolve_opf!`](@ref).
 - **Case families** ([Case development](tutorial_case_development.md)):
   [`CaseScenario`](@ref), [`materialize_scenario`](@ref), [`run_case_sweep`](@ref),
