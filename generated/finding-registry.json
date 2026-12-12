@@ -3906,7 +3906,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`.",
+      "meaning": "The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. When the proposed basic columns are dependent, the detail gives the size and numerical rank of the basic block, the equality rows left unselected, and the basic columns that entered on a small pivot (`small_pivot_columns`, also in the result's diagnostics whenever there are any).",
       "contract_id": null,
       "knowledge_ids": []
     },
