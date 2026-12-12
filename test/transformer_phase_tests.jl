@@ -141,6 +141,11 @@ end
         @test transformer_phase_relation(net,"single_phase",x)["status"]=="partial"
         @test transformer_phase_relation(net,"single_phase",x;
             phase_order=Dict(b=>["red","gold","blue"] for b in ("f","t")))["clock"]==6
+        # A supplied phase_order without the coil's label is refused, not guessed.
+        bad=transformer_phase_relation(net,"single_phase",x;
+            phase_order=Dict(b=>["a","b","c"] for b in ("f","t")))
+        @test bad["status"]=="unknown" && bad["reason"]=="invalid_phase_correspondence"
+        @test bad["clock"]===nothing
         # HV restatement: the winding with the higher rated line voltage is the
         # reference; a step-up unit reports 12 − clock.
         for kind in ("delta_wye","wye_delta"), (vf,vt) in ((11000.,400.),(400.,11000.))
@@ -165,6 +170,11 @@ end
         x["windings"][2]["v_nom"]=12000.
         ev=transformer_phase_relation(net,"n_winding",x)
         @test ev["hv_winding"]==2 && ev["hv_clock"]==mod(12-ev["clock"],12)
+        # A rounded 6350 V wye (10998.6 V line) against an 11 kV delta is an
+        # equal rating: the authored reference is kept.
+        x["windings"][2]["v_nom"]=11000.
+        ev=transformer_phase_relation(net,"n_winding",x)
+        @test ev["hv_winding"]==1 && ev["hv_clock"]==ev["clock"]
         # Without rated voltages nothing is restated.
         net,x=_pr_net();delete!(x,"v_nom_from")
         @test !haskey(transformer_phase_relation(net,"delta_wye",x),"hv_clock")

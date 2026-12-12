@@ -171,10 +171,11 @@ function _phase_line_voltage(w, subtype)
 end
 
 # Rated voltages within this relative difference count as equal. A wye coil
-# voltage is stored line-to-neutral, so equal line voltages come back from
-# √3·v_nom with rounding error of a few ulp; 1e-9 is far below any real
-# difference between two ratings.
-const _HV_EQUAL_RTOL = 1e-9
+# voltage is stored line-to-neutral, so an equal line voltage comes back from
+# √3·v_nom with the rounding of the authored value: 6350 V against 11 kV differs
+# by 1.3e-4. Two windings with genuinely different ratings differ by far more
+# than 0.1 %.
+const _HV_EQUAL_RTOL = 1e-3
 
 # The relation restated from the higher-voltage winding, as IEC 60076-1 §7
 # names vector groups: the higher-voltage winding is the reference, the clock is
@@ -200,11 +201,13 @@ end
 Describe the ideal effective phase relation from one authored winding to another.
 Returns JSON-compatible connection/provenance evidence, a string `display_label`,
 and `status` (`known`, `partial`, `unknown`, or `unsupported`). A clock is present
-only for a uniform balanced three-phase displacement; failed inference is never 0.
+only for a uniform balanced three-phase displacement or for a single coil per
+side (below); failed inference is never 0.
 
 `phase_order` maps bus IDs to three explicitly corresponding phase labels in
-0°, −120°, +120° order. Absent an explicit map, only complete `1/2/3`, `a/b/c`
-or `A/B/C` conventions supply angles. Role membership alone supplies no angle.
+0°, −120°, +120° order. Absent an explicit map, only the `1/2/3`, `a/b/c` or
+`A/B/C` conventions supply angles: complete for three-phase windings, a subset
+for a single coil. Role membership alone supplies no angle.
 Indices refer to original windings (1=from, 2=to for two-bus subtypes); uppercase
 connection letters denote the reference winding, not necessarily HV. The
 optional declared nameplate string is preserved separately and never used to
@@ -214,13 +217,16 @@ A `single_phase` unit with one coil per side (a one- or two-terminal map, the
 coil running from its first terminal to its second) has a clock too: 0 when the
 two coils are in phase and 6 when one is reversed against the terminal labels,
 as in IEC 60076-1 §7.2.2 (`Ii0`, `Ii6`). A coil across two phases on one side
-and from a phase to neutral on the other gives an odd clock.
+and from a phase to neutral on the other gives an odd clock. Coils on different
+phases (for example `a`–`n` against `b`–`n`) give the displacement between those
+phases, such as 4 or 8, which is not an IEC designation.
 
 When both windings carry a rated voltage, a known relation also reports
 `hv_winding`, `hv_clock` and `hv_vector_group`: the same relation restated from
 the higher-voltage winding (by `v_nom_from`/`v_nom_to`, or by line-to-line
 rating for `n_winding`), which is how IEC 60076-1 names vector groups. For a step-up unit
-`hv_clock` is `12 − clock`. Equal ratings keep the authored reference.
+`hv_clock` is `(12 − clock) mod 12`. Ratings within 0.1 % of each other count as
+equal and keep the authored reference.
 """
 function transformer_phase_relation(net::Dict{String,Any}, subtype::String, xfmr::Dict{String,Any};
         phase_order=Dict(), from_winding::Int=1, to_winding::Int=2,

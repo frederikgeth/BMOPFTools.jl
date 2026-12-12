@@ -212,16 +212,22 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 D.dss("Clear");D.dss("Redirect \"$p\"")
                 seq(b)=(D.Circuit.SetActiveBus(b); v=D.Bus.Voltages(); a=cis(2π/3); v[1]+a*v[2]+a^2*v[3])
                 native_clock=mod(round(Int,-rad2deg(angle(seq("lv")/seq("mv")))/30),12)
-                rec=only(from_dss(p)["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
+                imported=from_dss(p)
+                rec=only(imported["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
                 # Counterfactual: a winding-order reading of leadlag would
                 # miss the step-up units.
                 kv2 > kv1 && @test native_clock == (ll in ("lag","ansi") ? 11 : 1)
                 # OpenDSS's leadlag is stated from the higher-voltage winding,
-                # so the HV restatement of the imported relation is 1 for lag
-                # and 11 for lead at every voltage order.
-                imported=from_dss(p); st=only(keys(imported["transformer"]))
+                # so the HV restatement of the measured clock is 1 for lag and
+                # 11 for lead at every voltage order.
+                st=only(keys(imported["transformer"]))
                 hv=transformer_phase_relation(imported,st,imported["transformer"][st]["t"])
-                @test hv["hv_clock"]==(ll in ("lag","ansi") ? 1 : 11)
+                native_hv=kv2 > kv1 ? mod(12-native_clock,12) : native_clock
+                @test native_hv==(ll in ("lag","ansi") ? 1 : 11)
+                @test hv["hv_clock"]==native_hv
+                @test hv["hv_winding"]==(kv2 > kv1 ? 2 : 1)
+                hv_conn=(kv2 > kv1 ? c2 : c1)
+                @test first(hv["hv_vector_group"])==(hv_conn=="delta" ? 'D' : 'Y')
                 @test rec["source_clock"]==native_clock
                 # The imported model carries the clock OpenDSS measures.
                 @test rec["target_clock"]==native_clock

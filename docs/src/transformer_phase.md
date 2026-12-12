@@ -57,11 +57,13 @@ When both windings carry a rated voltage, a `known` relation also gives
 `hv_winding`, `hv_clock` and `hv_vector_group`: the same relation with the
 higher-voltage winding as the reference. On a step-down unit they repeat
 `clock`. On a step-up unit (winding 1 the lower-voltage winding) `hv_clock` is
-`12 − clock`, so a unit authored low voltage first as Yd11 reports
+`(12 − clock) mod 12`, so a unit authored low voltage first as Yd11 reports
 `hv_vector_group = "Dyn1"`. The comparison uses `v_nom_from`/`v_nom_to`, which
 are line-to-line ratings for `wye_delta`/`delta_wye` and coil voltages for
-`single_phase`; an `n_winding` wye coil voltage is scaled by √3 first. Equal
-ratings keep the authored reference, as OpenDSS does.
+`single_phase`; an `n_winding` wye coil voltage is scaled by √3 first. Ratings
+within 0.1 % of each other count as equal and keep the authored reference, as
+OpenDSS does for equal ratings; the margin absorbs a rounded line-to-neutral
+value such as 6350 V for 11 kV.
 
 **Coil voltages.** The relation concerns ideal, balanced, three-phase winding
 voltages with positive real turns ratios and taps. Loaded voltage drops are not part of
@@ -101,7 +103,9 @@ terminal to its second, a lone terminal is a coil to earth, and a neutral sits
 at zero. Two phase-to-neutral coils give clock 0 when both run phase to
 neutral, and clock 6 when one is reversed (`["n", "a"]`): the `Ii0` and `Ii6`
 of IEC 60076-1 §7.2.2. A coil across two phases on one side and from a phase
-to neutral on the other is displaced by 30°, which gives an odd clock. A
+to neutral on the other is displaced by 30°, which gives an odd clock. Coils
+on different phases (`a`–`n` against `b`–`n`) give the displacement between
+those phases, 4 or 8, which is not an IEC designation. A
 single coil needs only its own phase labels to lie in one conventional set
 (`1/2/3`, `a/b/c`, `A/B/C`) or in the supplied `phase_order`.
 
