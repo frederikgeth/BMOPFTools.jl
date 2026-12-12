@@ -227,6 +227,7 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
         "rank" => part.rank, "nullity" => part.nullity,
         "eliminated_slacks" => length(part.eliminated),
         "relaxed_rows" => copy(part.eliminated_rows))
+    part.pivot_tolerance === nothing || (diag["basis_pivot_tolerance"] = part.pivot_tolerance)
     # Basic columns that entered on a small pivot: the basic block is then
     # close to singular, which costs the bound its accuracy or the basis its
     # verification below.

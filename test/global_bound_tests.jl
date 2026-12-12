@@ -799,35 +799,29 @@ function _gb_pivot_witness_rows!(m)
     return x
 end
 
-@testset "Global bound: a basis proposed on a small pivot is reported" begin
+@testset "Global bound: a small pivot is kept out of the basis" begin
     m = Model()
     x = _gb_pivot_witness_rows!(m)
     @objective(m, Min, x)
     _gb_solve!(m)
     snap = _GBL._qcqp_snapshot(m)
     part = _GBL._qcqp_partition(snap, _GBL._qcqp_box(snap))
-    # The partition counts the ε pivot toward the rank and reports it.
+    # The ε pivot on y is refused as a rank decision: z takes the row.
     @test part.rank == 2
-    @test snap.names[part.basic] == ["witness_x", "witness_y"]
-    small = only(part.small_pivots)
-    @test snap.names[small.column] == "witness_y"
-    @test small.pivot < _GBL._GB_SMALL_PIVOT
+    @test snap.names[part.basic] == ["witness_x", "witness_z"]
+    @test isempty(part.small_pivots)
+    @test part.pivot_tolerance == _GBL._GB_SMALL_PIVOT
 
-    # The bound computed on that basis is valid but loses its accuracy to the
-    # 1/ε in the elimination: the box bound (x ≥ −2, from the first row) is
-    # what is returned. The diagnostics name the column.
+    # On that basis the Lagrangian bound meets the closed-form optimum.
     r = _GBL._qcqp_lower_bound(snap)
     @test r.status == :bounded
-    @test r.lower_bound <= GB_PIVOT_WITNESS_OPTIMUM
-    @test r.diagnostics["bound_source"] == "objective_box"
-    d = r.diagnostics["small_pivot_columns"]
-    @test d["threshold"] == _GBL._GB_SMALL_PIVOT
-    @test d["count"] == 1
-    @test only(d["columns"])["variable"] == "witness_y"
-    @test only(d["columns"])["pivot"] == small.pivot
+    @test r.diagnostics["bound_source"] == "lagrangian"
+    @test r.diagnostics["basis_pivot_tolerance"] == _GBL._GB_SMALL_PIVOT
+    @test !haskey(r.diagnostics, "small_pivot_columns")
+    @test _gb_tight(r.lower_bound, GB_PIVOT_WITNESS_OPTIMUM)
 
-    # On the public API the diagnostic survives serialization. The witness
-    # rows are decoupled from the network.
+    # The same on the public API, with the witness rows decoupled from the
+    # network: the network's bound is unchanged by them.
     ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer,
                           model_hook! = c -> _gb_pivot_witness_rows!(opf_model(c)))
     for (k, v) in SOLVER_TIGHT
@@ -835,14 +829,44 @@ end
     end
     optimize_opf!(ctx)
     b = BMOPFTools.bound_opf_global_optimum(ctx)
-    @test only(b.diagnostics["small_pivot_columns"]["columns"])["variable"] == "witness_y"
+    @test b.status == :bounded
+    @test b.diagnostics["bound_source"] == "lagrangian"
+    @test !haskey(b.diagnostics, "small_pivot_columns")
     back = JSON3.read(JSON3.write(BMOPFTools.global_bound_to_dict(b)), Dict{String,Any})
-    @test only(back["diagnostics"]["small_pivot_columns"]["columns"])["variable"] == "witness_y"
+    @test back["diagnostics"]["basis_pivot_tolerance"] == _GBL._GB_SMALL_PIVOT
+    g = GB_GUROBI["radial3_vmax.json"]
+    @test b.lower_bound <= g + max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
 
-    # A sound basis reports no small pivot.
+    # A sound basis is not factorized again.
     ok = BMOPFTools.bound_opf_global_optimum(_gb_engine(_gb_case("radial3_vmax.json"); per_unit=true))
+    @test !haskey(ok.diagnostics, "basis_pivot_tolerance")
     @test !haskey(ok.diagnostics, "small_pivot_columns")
-    @test !haskey(ok.diagnostics, "dependent_basis")
+end
+
+@testset "Global bound: a small pivot that carries the rank is kept and reported" begin
+    # Without z the rows x + y = 0 and x + (1 + ε) y = 0 have rank 2 only
+    # through ε: the single feasible point is x = y = 0, so the optimum of
+    # min x is 0. Refusing the ε pivot would lose a row, so the first basis
+    # stays, the column is reported, and the bound remains valid.
+    m = Model()
+    @variable(m, x, base_name = "witness_x")
+    @variable(m, -1 <= y <= 1, base_name = "witness_y")
+    @constraint(m, x + y == 0)
+    @constraint(m, x + (1 + GB_PIVOT_WITNESS_EPS) * y == 0)
+    @objective(m, Min, x)
+    snap = _gb_snap_at(m, [0.0, 0.0])
+    part = _GBL._qcqp_partition(snap, _GBL._qcqp_box(snap))
+    @test part.rank == 2
+    @test part.pivot_tolerance === nothing
+    @test snap.names[only(part.small_pivots).column] == "witness_y"
+    r = _GBL._qcqp_lower_bound(snap; multipliers=:zero)
+    @test r.status == :bounded
+    @test r.lower_bound <= 0.0
+    d = r.diagnostics["small_pivot_columns"]
+    @test d["threshold"] == _GBL._GB_SMALL_PIVOT
+    @test d["count"] == 1
+    @test only(d["columns"])["variable"] == "witness_y"
+    @test only(d["columns"])["pivot"] < _GBL._GB_SMALL_PIVOT
 end
 
 @testset "Global bound: independent rows of a basic block" begin

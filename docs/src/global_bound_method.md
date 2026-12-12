@@ -862,7 +862,11 @@ rounding (``\gamma_n``-style bounds plus an underflow term per product
 ([ref. 43](references.md#refs))), for the box propagation, and for the
 elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. The QR orders unboxed variables first so that they become
-basic where the rows allow. The eigenvalue comes from an eigensolver whose
+basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
+largest coefficient of its row is left out of the basis when another column
+can take its place without losing rank: such a column (a current tied to the
+rest of the network only through line charging, for example) would make the
+basic block close to singular. The eigenvalue comes from an eigensolver whose
 own error is covered by a heuristic allowance. On the largest
 reduced ENWL feeder (9,374 variables) this path takes under a second.
 
