@@ -116,8 +116,10 @@ incidence of [Foundations §2](index.md#2.-Coils,-terminals-and-incidence),
 entering at the coil's terminal $p_k$ and leaving at $q_k$. A neutral shared by
 several pairs therefore carries minus the sum of their pair currents; a ground
 return contributes no terminal current. A neutral grounding branch adds
-$\textcolor{brown}{y^{\text{n}}_{x,\sigma}}\textcolor{blue}{U_{b,n}}$ at that
-side's neutral terminal; it requires the side to have a neutral.
+$\textcolor{brown}{y^{\text{n}}_{x,\sigma}}\textcolor{blue}{U_{b,r}}$ at that
+side's return terminal $r$: the second terminal of a two-terminal map (the
+phase terminal of a reversed `[n, a]`), the neutral otherwise. It requires the
+side to have a neutral.
 
 ### Lossless limit
 
@@ -138,10 +140,10 @@ fails only in network configurations that leave a current or a voltage
 undetermined; see [Lossless and degenerate cases](edge_cases.md).
 
 **Polarity.** Both coils are dotted at their terminal $p_k$, which gives the
-in-phase unit. A **phase-to-phase** coil is reversed by swapping its two
-terminals in the map (`[a, b]` to `[b, a]`), which gives the 180° unit; the
-ratio stays positive. A phase-to-neutral coil cannot be reversed this way:
-`[a, n]` and `[n, a]` describe the same coil, $\textcolor{blue}{U_a}-\textcolor{blue}{U_n}$.
+in-phase unit. Any two-terminal coil is reversed by swapping its two terminals
+in the map (`[a, b]` to `[b, a]`, or `[a, n]` to `[n, a]`), which gives the
+180° unit; the ratio stays positive. `[n, a]` is the coil
+$\textcolor{blue}{U_n}-\textcolor{blue}{U_a}$, dotted at the neutral.
 
 **Wye–wye and other banks.** A three-phase wye–wye bank is this subtype with
 three pairs. Open wye–open delta banks are built from two single-pair units;
