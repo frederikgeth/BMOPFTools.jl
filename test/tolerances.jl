@@ -89,6 +89,18 @@ referral error it guards against was 3.4e-2 at tap 1.05.
 const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
 
 """
+Relative tolerance on an imported two-bus transformer's primitive admittance
+(series primitive plus its materialized core shunt) against OpenDSS's
+`CktElement.YPrim()` at off-nominal winding-2 taps: the largest entry
+difference over the largest entry. Measured 5.9e-16 (roundoff) on the
+`transformer_interoperability` fixtures in December 2026; the bound matches the
+1e-11 the nominal-tap primitive comparison in the same file uses. The error it
+guards against, nominal-base ohms on a tapped secondary, was 4.7e-2 to 1.1e-1
+at taps 0.95 and 1.05.
+"""
+const ORACLE_YPRIM_TRANSFORMER_RTOL = 1e-11
+
+"""
 Coarse agreement with OpenDSS after a lossy round trip or a projected
 operating point, in volts and relative. It absorbs the known floor between the
 two tools (voltage-dependent load evaluation, and OpenDSS clamping

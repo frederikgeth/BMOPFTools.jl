@@ -1700,9 +1700,12 @@ end
     # Yd/Dy fixtures declare the wye neutral as an explicit bus terminal with
     # EXTERNAL grounding reactors, so the OpenDSS element node set matches the
     # BMOPF one directly; the padded delta ground conductor (node 0) is dropped
-    # by the merge below. Residual differences (the dropped %imag magnetizing
-    # susceptance and the phase-to-ground vs across-coil core-loss stamp) are
-    # ≲1e-4 relative — well inside the 1e-2 gate.
+    # by the merge below. The residual is the core branch: from_dss imports it
+    # as a separate `powerio_core_*` shunt, absent from this primitive. It is
+    # 7e-4 of the largest entry for these decks (1.4e-5 for the center tap),
+    # inside the 1e-2 gate. The series part agrees to about 1e-8; the exact
+    # element comparison, core shunt included and at off-nominal taps on
+    # either winding, is in test/transformer_opendss_tests.jl.
     odsnode = Dict(0=>"0", 1=>"a", 2=>"b", 3=>"c", 4=>"n", 5=>"n")
     function ods_yprim(path)
         OpenDSSDirect.dss("Clear")

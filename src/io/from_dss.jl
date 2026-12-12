@@ -958,6 +958,7 @@ function from_dss(path::AbstractString;
     _remap_opendss_terminals!(net; grounded_references=Dict(
         lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses))
     _normalize_transformer_no_load_shunts!(net, dn)
+    _normalize_transformer_secondary_taps!(net, dn)
     _restore_dss_intake_fidelity!(net, dn)
 
     # n_ref is a perfectly grounded winding/source return, not a physical
@@ -1266,6 +1267,87 @@ function _remap_terminal_maps!(net::Dict{String,Any},
 end
 
 const _NO_LOAD_SHUNT_SUBTYPES = ("center_tap", "single_phase", "wye_delta", "delta_wye")
+
+# Source windings of each OpenDSS transformer, keyed by lower-case name.
+function _dss_transformer_windings(dn)
+    out = Dict{String,Vector{Any}}()
+    for t in get(dn.data, :transformers, [])
+        out[lowercase(string(t.name))] = collect(Any, get(t, :windings, []))
+    end
+    out
+end
+
+# PowerIO splits an OpenDSS multi-phase wye bank into records named `<name>_<k>`.
+function _dss_source_windings(windings, id)
+    w = get(windings, lowercase(id), nothing)
+    w === nothing || return w
+    m = match(r"^(.*)_\d+$", lowercase(id))
+    m === nothing ? nothing : get(windings, m.captures[1], nothing)
+end
+
+_dss_winding_tap(w) = Float64(something(get(w, :tap, nothing), 1.0))
+
+"""
+    _normalize_transformer_secondary_taps!(net, dn)
+
+Correct the leakage of two-bus transformers tapped on a secondary winding.
+
+OpenDSS holds each winding's per-unit leakage constant on that winding's tapped
+voltage base, so winding `k` carries `t_k²` times its nominal-base ohms. The
+BMOPF two-bus subtypes have one `tap`, applied to the from winding, and PowerIO
+folds the winding taps into it as `tap = t₁/t₂` with nominal-base ohms. With
+that folding the from-referred leakage is `(t₁/t₂)²·(z₁ + N₀²z₂)`, while
+OpenDSS's is `t₁²·(z₁ + N₀²z₂)`. Multiplying both stored series impedances by
+`t₂²` makes the two equal for `single_phase`, `wye_delta`, `delta_wye` and
+`center_tap` (where both secondary half-windings must carry the same tap).
+The excitation is left alone: both of its import paths already use the tapped
+winding-2 voltage, and the OpenDSS primitive comparison in
+`test/transformer_opendss_tests.jl` covers it at winding-2 taps.
+
+Throws `ArgumentError` for unequal secondary taps on a center-tap unit, which
+the single-tap schema cannot represent, and when the folded tap disagrees with
+the source taps (the folding assumption no longer holds).
+"""
+function _normalize_transformer_secondary_taps!(net::Dict{String,Any}, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa Dict || return net
+    windings = _dss_transformer_windings(dn)
+    for subtype in _NO_LOAD_SHUNT_SUBTYPES
+        coll = get(xfmr, subtype, nothing)
+        coll isa Dict || continue
+        for (tid, x) in coll
+            x isa Dict || continue
+            src = _dss_source_windings(windings, string(tid))
+            src === nothing && continue
+            nw = subtype == "center_tap" ? 3 : 2
+            length(src) == nw || continue
+            taps = _dss_winding_tap.(src)
+            if subtype == "center_tap" && taps[3] != taps[2]
+                throw(ArgumentError("transformer $tid: center-tap half-windings carry unequal " *
+                    "taps ($(taps[2]), $(taps[3])); the single-tap center_tap model cannot represent them"))
+            end
+            # The from side is the source winding on bus_from (DSS winding 1
+            # unless the exporter reoriented the unit).
+            buses = lowercase.(string.(get.(src, :bus, "")))
+            swapped = nw == 2 && buses[1] != buses[2] &&
+                lowercase(string(get(x, "bus_from", ""))) == buses[2]
+            tf, t2 = swapped ? (taps[2], taps[1]) : (taps[1], taps[2])
+            t2 == 1.0 && continue
+            folded = Float64(get(x, "tap", 1.0))
+            isapprox(folded, tf / t2; rtol=_SECONDARY_TAP_FOLD_RTOL) || throw(ArgumentError(
+                "transformer $tid: imported tap $folded is not the folded winding-tap ratio " *
+                "$tf/$t2; cannot correct the secondary-tap leakage"))
+            for key in ("r_series_from", "x_series_from", "r_series_to", "x_series_to")
+                haskey(x, key) && (x[key] = Float64(x[key]) * t2^2)
+            end
+        end
+    end
+    net
+end
+
+# The folded tap is t₁/t₂ computed in floating point by PowerIO; agreement to
+# a few ulps is expected. A looser match would hide a change of convention.
+const _SECONDARY_TAP_FOLD_RTOL = 1e-12
 
 # PMD exchange supports numeric terminal 4 as the conventional neutral. A
 # declared case convention or per-bus neutral takes precedence over that default.

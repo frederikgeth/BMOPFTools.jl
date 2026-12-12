@@ -496,8 +496,20 @@ shared = "The BMOPF transformer record is written by hand from the deck's specif
 
 [[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
+testsets = ["Imported secondary-winding taps against the OpenDSS primitive"]
+observable = "primitive admittance matrix, plus the materialized core shunt, of single-phase, center-tap, wye-delta and delta-wye transformers imported with from_dss, with off-nominal taps on winding 2 (both half-windings of the center tap) and on both windings, with and without excitation"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The check establishes that the imported record refers the tapped secondary leakage as OpenDSS does; it does not establish that OpenDSS's tapped-base convention describes a physical unit."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
 testsets = ["Loaded imported OpenDSS states at fixed taps (#393)"]
-observable = "complex node voltages under load, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the perfectly grounded n_ref returns) disposed of by name, the returns held at earth"
+observable = "complex node voltages under load at off-nominal taps on winding 1 or winding 2, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the perfectly grounded n_ref returns) disposed of by name, the returns held at earth"
 unit = "V"
 threshold = "2e-5 V absolute or 1e-7 relative, whichever is larger"
 origin = "recomputed_live"
