@@ -595,14 +595,16 @@ end
         # KCL at t_2: the transformer current excludes the excitation, which is
         # a separate bus shunt drawing y·u2 from t_n to t_2.
         @test abs(I2 - y * u2 + Il2) < 1e-7 * abs(Il2)
-        # Two phase terminals support two grounded-wye coils or two opposite
-        # delta coils. An ordinary single-phase winding has one line-line coil.
-        for (configuration, incidence) in (("WYE", [1 0; 0 1]), ("DELTA", [2 -2; -2 2]))
+        # A two-terminal n_winding map is one coil, first terminal to second,
+        # in either configuration and with any labels (OpenDSS reads a one-phase
+        # delta winding, and a winding to an internal node, the same way).
+        for (configuration, labels) in (("WYE", ["a", "b"]), ("DELTA", ["a", "b"]), ("WYE", ["a", "5"]))
+            incidence = [1 -1; -1 1]
             nw = JSON3.read(read(joinpath(@__DIR__, "data", "ideal_nwinding.json"), String), Dict{String,Any})
             t = only(values(nw["transformer"]["n_winding"]))
             for w in t["windings"]
-                w["terminal_map"] = ["a", "b"]
-                nw["bus"][w["bus"]]["terminal_names"] = ["a", "b"]
+                w["terminal_map"] = labels
+                nw["bus"][w["bus"]]["terminal_names"] = labels
             end
             t["windings"][2]["configuration"] = configuration
             delete!(t, "g_no_load"); delete!(t, "b_no_load")

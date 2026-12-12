@@ -1019,9 +1019,10 @@ function _validate_nw_ybus_domain(x)
         tm=get(w,"terminal_map",nothing)
         tm isa AbstractVector && all(t->t isa AbstractString,tm) || throw(ArgumentError("invalid n_winding terminal map"))
         labels=lowercase.(tm)
-        allunique(labels) && all(t->t in ("a","b","c","n"),labels) ||
+        single_coil=length(labels)==2   # one coil, first terminal to second
+        allunique(labels) && (single_coil || all(t->t in ("a","b","c","n"),labels)) ||
             throw(ArgumentError("n_winding terminal labels must be distinct a/b/c/n"))
-        ph=count(!=("n"),labels)
+        ph=single_coil ? 1 : count(!=("n"),labels)
         1<=ph<=3 || throw(ArgumentError("n_winding requires one to three phases"))
         if phase_count===nothing
             phase_count=ph
@@ -1030,7 +1031,7 @@ function _validate_nw_ybus_domain(x)
         end
         connection=uppercase(string(get(w,"configuration","WYE")))
         connection in ("WYE","DELTA") || throw(ArgumentError("n_winding supports WYE and DELTA only"))
-        if connection=="DELTA"
+        if connection=="DELTA" && !single_coil
             ph==3 && !("n" in labels) || throw(ArgumentError("n_winding DELTA requires three phases and no neutral"))
             roll=get(w,"delta_roll",1)
             roll isa Integer && !(roll isa Bool) && roll in (-1,1) ||

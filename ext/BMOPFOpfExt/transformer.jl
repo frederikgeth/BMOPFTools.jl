@@ -80,14 +80,17 @@ function _validate_native_transformers(net)
                     declared = get(get(buses,get(w,"bus",""),Dict()),"terminal_names",String[])
                     tm isa AbstractVector && !isempty(tm) && length(unique(tm)) == length(tm) && all(t -> t in declared,tm) ||
                         throw(ArgumentError("Transformer '$tid' winding $k: invalid terminal map."))
-                    all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
-                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only."))
+                    # A two-terminal map is one coil, first terminal to second,
+                    # with any labels; longer maps are read by label.
+                    single_coil = length(tm) == 2
+                    single_coil || all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
+                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only, except in a two-terminal (single-coil) map."))
                     phases, neutral = BMOPFTools._nw_phase_terminals(string.(tm))
                     count = length(phases)
                     count > 0 && (phase_count === nothing || phase_count == count) ||
                         throw(ArgumentError("Transformer '$tid': each winding must have the same positive phase count."))
                     phase_count = count
-                    if uppercase(string(get(w,"configuration","WYE"))) == "DELTA"
+                    if !single_coil && uppercase(string(get(w,"configuration","WYE"))) == "DELTA"
                         count >= 2 && neutral === nothing || throw(ArgumentError(
                             "Transformer '$tid' winding $k: DELTA needs at least two phases and no neutral."))
                     end

@@ -469,7 +469,11 @@ function _materialize_transformer_core_shunts!(net::Dict{String,Any})
             else
                 _neutral_terminal(terminals, roles.neutral)
             end
-            pairs = if subtype == "center_tap" && winding > 1
+            pairs = if subtype == "n_winding" && length(terminals) == 2
+                # One coil from the first terminal to the second, whatever the
+                # labels or configuration (see `_nw_phase_terminals`).
+                [(1, 2)]
+            elseif subtype == "center_tap" && winding > 1
                 length(terminals) == 3 || throw(ArgumentError("center tap requires three secondary terminals"))
                 [(winding - 1, winding)]
             elseif subtype == "open_delta_regulator"

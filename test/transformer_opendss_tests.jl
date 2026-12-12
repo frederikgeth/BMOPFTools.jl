@@ -449,6 +449,93 @@ const _POLARITY_DECKS = [
     end
 end
 
+# Zig-zag connections built from coils of different legs in series: each leg
+# of the earthing unit is a single-phase unit from a phase to a midpoint (zig)
+# and, reversed, from the neutral to the next leg's midpoint (zag); the Dzn
+# unit adds a delta primary coil to every leg. Midpoints are buses' internal
+# nodes 5-7, kept by number on import.
+const _ZIGZAG_KV = round(0.4/3; digits=6)
+const _ZIGZAG_EXC = "ppm_antifloat=0 %imag=0.5 %noloadloss=0.2"
+_zigzag_leg(k) = (k, 4+k, 4+mod1(k-1,3))
+const _ZIGZAG_DECKS = [
+    "ZN earthing" => "New Transformer.t phases=3 windings=2 buses=(h.1.2.3, s.1.2.3) conns=(wye,delta) kvs=(11,0.4) kvas=(500,500) %Rs=(0.5,0.5) xhl=4 $_ZIGZAG_EXC\n" *
+        join(["New Transformer.z$k phases=1 windings=2 buses=(s.$p.$m, s.4.$q) conns=(wye,wye) kvs=($_ZIGZAG_KV,$_ZIGZAG_KV) kvas=(50,50) %Rs=(0.4,0.4) xhl=3 $_ZIGZAG_EXC\n"
+              for (k,(p,m,q)) in ((k,_zigzag_leg(k)) for k in 1:3)]),
+    "Dzn" => join(["New Transformer.t$k phases=1 windings=3 buses=(h.$k.$(mod1(k+1,3)), s.$p.$m, s.4.$q) conns=(delta,wye,wye) kvs=(11,$_ZIGZAG_KV,$_ZIGZAG_KV) kvas=(100,100,100) %Rs=(0.4,0.5,0.5) xhl=3 xht=3.2 xlt=1.5 $_ZIGZAG_EXC\n"
+              for (k,(p,m,q)) in ((k,_zigzag_leg(k)) for k in 1:3)]),
+]
+
+@testset "Zig-zag and earthing transformers against OpenDSS" begin
+    aliases=Dict("a"=>"1","b"=>"2","c"=>"3","n"=>"4","n_ref"=>"0")
+    head="Clear\nSet DefaultBaseFreq=50\nNew Circuit.c phases=3 bus1=h.1.2.3 basekv=11 pu=1 r1=0.01 x1=0.1 r0=0.01 x0=0.1\n"
+    # A grounding resistor on the zig-zag neutral, a phase-to-ground load that
+    # returns through it, a phase-to-neutral and a phase-to-phase load.
+    loads="New Reactor.g phases=1 bus1=s.4 bus2=s.0 r=0.5 x=0.2\n" *
+        "New Load.l1 phases=1 bus1=s.1.0 kv=0.23 kw=5 kvar=1.5 model=1 vminpu=0 vmaxpu=2\n" *
+        "New Load.l2 phases=1 bus1=s.2.4 kv=0.23 kw=12 kvar=2 model=1 vminpu=0 vmaxpu=2\n" *
+        "New Load.l3 phases=1 bus1=s.2.3 kv=0.4 kw=10 kvar=3 model=1 vminpu=0 vmaxpu=2\n" *
+        "Set voltagebases=[11,0.4]\ncalcvoltagebases\nset tolerance=1e-12\nset maxiterations=100\nsolve\n"
+    # Primitive admittance of one leg unit, with its core shunt, against the
+    # one OpenDSS reports: a coil to an internal node, a reversed coil, and a
+    # one-phase delta coil in a three-winding unit.
+    legs=[
+        "ZN leg" => "New Transformer.tx phases=1 windings=2 buses=(s.1.5, s.4.6) conns=(wye,wye) kvs=($_ZIGZAG_KV,$_ZIGZAG_KV) kvas=(50,50) %Rs=(0.4,0.4) xhl=3 $_ZIGZAG_EXC\n",
+        "Dzn leg" => "New Transformer.tx phases=1 windings=3 buses=(h.1.2, s.1.5, s.4.7) conns=(delta,wye,wye) kvs=(11,$_ZIGZAG_KV,$_ZIGZAG_KV) kvas=(100,100,100) %Rs=(0.4,0.5,0.5) xhl=3 xht=3.2 xlt=1.5 $_ZIGZAG_EXC\n",
+    ]
+    for (label,deck) in legs
+        mktempdir() do dir
+            p=joinpath(dir,"leg.dss"); write(p,_POLARITY_HEAD*deck*"solve\n")
+            OpenDSSDirect.dss("redirect \"$p\"")
+            imported=from_dss(p)
+            subtype,x=only([(st,r) for (st,g) in imported["transformer"] for (_,r) in g])
+            inode,I=_interop_record_primitive(x,subtype)
+            inode=[(b,get(aliases,t,t)) for (b,t) in inode]
+            _interop_add_shunts!(I,inode,imported;aliases)
+            reference=_interop_ods_primitive(inode)
+            @test norm(I-reference,Inf) <= ORACLE_YPRIM_TRANSFORMER_RTOL*norm(reference,Inf)
+        end
+    end
+    for (label,body) in _ZIGZAG_DECKS
+        mktempdir() do dir
+            p=joinpath(dir,"zigzag.dss"); write(p,head*body*loads)
+            OpenDSSDirect.dss("redirect \"$p\"")
+            @test OpenDSSDirect.Solution.Converged()
+            reference=node_voltages(OpenDSSDirect.Circuit.AllNodeNames(),OpenDSSDirect.Circuit.AllBusVolts();rename=lowercase)
+            net=from_dss(p)
+            # The midpoints keep their node numbers and the case is coherent.
+            @test issubset(["5","6","7"],net["bus"]["s"]["terminal_names"])
+            codes=[f.code for f in analyze(net).findings]
+            for code in ("E.CONN.SELF_LOOP","E.VOLT.LEVEL_MISMATCH","E.CONV.BUS_ROLE_CONFLICT","E.TMAP.WINDING_ROLES",
+                         "W.INT.UNDETERMINED_WINDING_NODE")
+                @test !(code in codes)
+            end
+            # Without a magnetizing branch the earthing unit's midpoints shift
+            # together freely, and only they are reported. The Dzn primaries
+            # fix their midpoints.
+            pbare=joinpath(dir,"bare.dss")
+            write(pbare,replace(head*body*loads,_ZIGZAG_EXC=>"ppm_antifloat=0 %imag=0 %noloadloss=0"))
+            bare=from_dss(pbare)
+            free=[f for f in analyze(bare).findings if f.code=="W.INT.UNDETERMINED_WINDING_NODE"]
+            if label=="ZN earthing"
+                @test length(free)==1 && sort(only(free).detail["terminals"])==[["s","5"],["s","6"],["s","7"]]
+            else
+                @test isempty(free)
+            end
+            for per_unit in (true,false)
+                result=solve_opf(deepcopy(net);optimizer=Ipopt.Optimizer,per_unit,
+                    solver_options=("print_level"=>0,"tol"=>1e-10,"constr_viol_tol"=>1e-10,"bound_relax_factor"=>0.))
+                @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
+                candidate=collect_node_voltages("$bus.$(get(aliases,terminal,terminal))"=>complex(v["vr"],v["vi"])
+                    for (bus,values) in result["bus"] for (terminal,v) in values)
+                extra=sort!([node for node in keys(candidate) if endswith(node,".n_ref") || endswith(node,".0") || startswith(node,"_pio_")])
+                comparison=compare_node_voltages(reference,candidate;atol=LOADED_STATE_ATOL_V,rtol=UNEQUAL_LEG_STATE_RTOL,extra)
+                voltage_comparison_ok(comparison) || @warn "$label per_unit=$per_unit: $(describe(comparison))"
+                @test voltage_comparison_ok(comparison)
+            end
+        end
+    end
+end
+
 @testset "Three-phase wye-bank legacy excitation compatibility (#279)" begin
     path=joinpath(@__DIR__,"data","transformer_interoperability","wye_bank.dss")
     for primary_tap in (.95,1.06), secondary_tap in (1.,1.03)

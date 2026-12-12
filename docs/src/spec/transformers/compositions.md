@@ -14,6 +14,8 @@ of the constituent subtype pages; nothing new is introduced.
 | open delta–open delta | two `single_phase` objects, one coil pair each | both coils phase-to-phase |
 | three-winding (for example wye–wye–delta, wye–delta–delta) | one `n_winding` object, three windings | full short-circuit matrix |
 | single-phase units in a wye–delta or delta–wye bank | `wye_delta` or `delta_wye` | legs are independent in every subtype |
+| zig-zag earthing transformer (ZN) | three `single_phase` objects on one bus | a zig and a reversed zag coil per leg |
+| zig-zag power winding (Dzn, Yzn) | three single-phase `n_winding` objects | one primary coil and the zig and zag coils per leg |
 
 ## 1. Wye–wye
 
@@ -94,15 +96,57 @@ zero-sequence current circulate and holds an unearthed wye neutral in place
 (see the [ungrounded wye](wye_delta.md#Lossless-limit)). It needs a bus of its
 own, with a ground reference on one terminal or through the rest of the case.
 
-## 5. Not composable
+## 5. Zig-zag and earthing transformers
+
+A zig-zag winding puts two coils of **different legs** in series on each
+phase: from phase $p_k$ through the zig coil on leg $k$ to a midpoint $m_k$,
+then through the zag coil on leg $k+1$, reversed, to the neutral. Each leg is
+one unit whose coils share a core, and the midpoints are extra terminals of the
+bus. With $n$ the neutral, leg $k$ carries the coils
+
+| Coil | Terminal map | Orientation |
+|---|---|---|
+| zig | `[p_k, m_k]` | phase to midpoint |
+| zag | `[n, m_{k-1}]` | reversed: dotted at the neutral |
+
+A two-terminal map is one coil from its first terminal to its second (see
+[Foundations, Assumptions](index.md#Assumptions)), so the reversed zag coil is the map
+`[n, m_{k-1}]`. Each coil carries $1/\sqrt3$ of the phase-to-neutral voltage,
+and `v_nom` is that coil voltage.
+
+- **Earthing transformer (ZN).** Leg $k$ is a `single_phase` object with
+  `bus_from = bus_to`, `terminal_map_from = [p_k, m_k]` and
+  `terminal_map_to = [n, m_{k-1}]`. Positive- and negative-sequence currents
+  see the magnetizing impedance; zero-sequence current flows through the
+  leakage alone, so the unit holds the neutral of an unearthed (delta) system
+  in place and carries the earth-fault current. An impedance from $n$ to earth
+  is an ordinary shunt.
+- **Zig-zag power winding (Dzn, Yzn).** Leg $k$ is an `n_winding` object with
+  three single-coil windings: the primary coil (for a delta primary
+  `[a, b]`, `[b, c]`, `[c, a]`), the zig coil and the zag coil, with the
+  pairwise short-circuit reactances of the three.
+
+The midpoint voltages are set only through the cores. An earthing unit without
+a magnetizing branch leaves their common value undetermined, because every leg
+relation constrains only differences between midpoints; a no-load shunt, or a
+primary winding on every leg, fixes it.
+
+## 6. Not composable
 
 These connections are not expressible with the current subtypes and have no
-page: zig-zag and grounding transformers (two coils of different legs in
-series per phase), closed-delta regulator banks, and autotransformers with a
-fixed large ratio or a tertiary.
+page: closed-delta regulator banks, autotransformers with a fixed large ratio
+or a tertiary, and a polyphase wye winding reversed as a whole (for example
+Yy6).
 
 ## Implementation in BMOPFTools
 
 `test/transformer_spec_equations_tests.jl` solves a delta–delta `n_winding`
 unit, a wye–delta–delta unit and an open wye–open delta pair of `single_phase`
-units and checks the relations on this page.
+units and checks the relations on this page. `test/transformer_opendss_tests.jl`
+imports a ZN earthing transformer and a Dzn unit from OpenDSS, compares each
+leg's primitive admittance with OpenDSS's, and compares the loaded node
+voltages, earthing resistor and midpoints included, in SI and per unit.
+`analyze` reports terminals whose voltage nothing fixes, such as the midpoints
+of an earthing unit without a magnetizing branch, as
+`W.INT.UNDETERMINED_WINDING_NODE`; the same test checks that an unexcited ZN
+unit raises it for its three midpoints and a Dzn unit does not.
