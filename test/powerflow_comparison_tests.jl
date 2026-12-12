@@ -2060,6 +2060,15 @@ end
     end
 end
 
+"""
+Relative tolerance on the total losses of `pf_center_tap_loaded.dss` at the
+optimized tap (about 0.914) against OpenDSS solved at that tap. Measured
+2.0e-4 (235.212 W against 235.164 W, December 2026), so the margin is 5. It
+replaces a tolerance of 8 % that was set for a center-tap leakage deviation
+which the coupled-coil model no longer has.
+"""
+const CT_TAP_OPT_LOSS_RTOL = 1e-3
+
 @testset "PF comparison — optimized tap vs OpenDSS (center_tap: drop + unbalance + losses)" begin
     # Split-phase OLTC on the HV winding. The loaded fixture is a 5 km feeder with
     # heavy, UNEQUAL 120 V leg loads → strong voltage drop and leg unbalance, plus
@@ -2089,17 +2098,12 @@ end
                  for (bid, td) in res["bus"] for (t, tv) in td if haskey(phmap, t))
     _cmp_volts(_ods_volts_tap(path, "t1", 1, tstar), V_bm; label="ct-tap-opt: ")
 
-    # Losses must be passive and match OpenDSS at the optimized tap — the explicit
-    # acceptance bar: correct losses under high drop + unbalance. The core loss
-    # now matches OpenDSS exactly (≈55 W, shunt across winding 2 = LV leg 1, on
-    # the boosted LV — verified against OpenDSS's Yprim and its element loss); the
-    # residual is a pre-existing center_tap leakage-model deviation (~5 % of the
-    # copper loss) that only surfaces at THIS extreme boost point — the fixed-tap
-    # center_tap loss comparisons still hold at 3 %. rtol widened from 0.05
-    # accordingly (0.05 was calibrated to the earlier, mis-placed smaller core
-    # loss on the HV side).
+    # Losses must be passive and match OpenDSS at the optimized tap: correct
+    # losses under high drop and unbalance. The core loss sits across winding 2
+    # (LV leg 1, on the boosted LV), as in OpenDSS's Yprim.
     @test res["losses"]["p_loss"] > 0
-    @test isapprox(res["losses"]["p_loss"], _ods_losses_tap(path, "t1", 1, tstar); rtol=0.08)
+    @test isapprox(res["losses"]["p_loss"], _ods_losses_tap(path, "t1", 1, tstar);
+                   rtol=CT_TAP_OPT_LOSS_RTOL)
 end
 
 @testset "center_tap free tap — internal exactness (T-model ≡ fixed Yprim at t*)" begin
