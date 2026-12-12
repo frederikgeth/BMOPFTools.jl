@@ -1,0 +1,3 @@
+- `center_tap` transformers take an optional second-leg impedance, `r_series_to_2` and `x_series_to_2` (ohms, LV side), for half-windings with different leakage or resistance. Records without them keep equal legs. The Ybus primitive, both OPF center-tap forms, per-unit scaling, the leakage policy and the realizability check use it.
+- `from_dss` imports OpenDSS center taps with unequal legs. A winding-3 `%r` different from winding 2's was silently given winding 2's value. A unit with `XHT ≠ XHL` came in as an `n_winding` record, which cannot dot winding 3 at the center tap, with a primitive admittance 65–68 % off OpenDSS's. Both now match OpenDSS within 1e-11.
+- `to_dss` writes a center tap's second leg back as winding 3's `%r`, `XHT` and `XLT`, so it round-trips.

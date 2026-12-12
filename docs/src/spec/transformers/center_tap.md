@@ -24,7 +24,8 @@ center-tap meanings:
 | `v_nom_to` | number | V | ✔ | **per-leg** (half-winding) voltage, for example 120 V for a 120/240 V unit |
 | `s_rating` | number | VA | ✔ | nameplate of the whole unit |
 | `r_series_from`, `x_series_from` | number | Ω | | HV star arm $\textcolor{brown}{Z_{1,x}}$, HV ohms |
-| `r_series_to`, `x_series_to` | number | Ω | | star arm of **each** LV half-winding $\textcolor{brown}{Z_{2,x}}$, LV ohms |
+| `r_series_to`, `x_series_to` | number | Ω | | star arm of LV leg 1 (winding 2) $\textcolor{brown}{Z_{2,x}}$, LV ohms |
+| `r_series_to_2`, `x_series_to_2` | number | Ω | | star arm of LV leg 2 (winding 3) $\textcolor{brown}{Z_{3,x}}$, LV ohms; each defaults to its leg-1 value |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance, entirely across leg 1 $(t_1,t_n)$ |
 | `no_load_shunt` | object | – | | alternative: `{winding, g, b}` with winding 1 (HV coil), 2 (leg 1) or 3 (leg 2); see [Foundations §4](index.md#4.-Loss-elements) |
 | `r_neutral_from`, `x_neutral_from` | number | Ω | | internal grounding of the HV return terminal |
@@ -46,8 +47,9 @@ and its general star has three arms:
 \textcolor{red}{X_{3}}=\tfrac12(X_{HT}+X_{LT}-X_{HL}).
 ```
 
-This subtype stores **one** LV arm for both half-windings, so it assumes the two
-half-windings are placed symmetrically about the HV coil, $X_{HL}=X_{HT}$. Then
+Each arm is converted to ohms on its own side's base. When the two
+half-windings sit symmetrically about the HV coil, $X_{HL}=X_{HT}$ and the two
+LV arms are equal; the leg-2 fields can then be omitted. Then
 
 ```math
 \textcolor{red}{X_{2}}=\textcolor{red}{X_{3}}=\tfrac12 X_{LT},
@@ -55,19 +57,22 @@ half-windings are placed symmetrically about the HV coil, $X_{HL}=X_{HT}$. Then
 \textcolor{red}{X_{1}}=X_{HL}-\tfrac12 X_{LT},
 ```
 
-each converted to ohms on its own side's base. The HV arm can be zero
-($X_{LT}=2X_{HL}$) or negative ($X_{LT}>2X_{HL}$, for example with interleaved
-half-windings). On the LV coil base the two reactance eigenvalues are
-$X_2$ and $X_2+2X_1/N_0^2$. Both must be nonnegative for a passive
-inductive leakage model. The second reaches zero when the negative HV arm
-cancels the two LV arms in parallel. The LV arm is zero only when
-the half-windings have no leakage between them, $X_{LT}=0$. A unit with
-$X_{HL}\neq X_{HT}$ has unequal LV arms and is outside this subtype. It is
-**not** expressible as an [`n_winding`](n_winding.md) unit either: that needs
+The HV arm can be zero ($X_{LT}=2X_{HL}$ with equal legs) or negative, for
+example with interleaved half-windings. On the LV coil base the two ports have
+the reactance matrix
+
+```math
+\begin{bmatrix} X_1/N_0^2+X_2 & X_1/N_0^2\\ X_1/N_0^2 & X_1/N_0^2+X_3 \end{bmatrix},
+```
+
+whose eigenvalues are $X_2$ and $X_2+2X_1/N_0^2$ for equal legs. Both must be
+nonnegative for a passive inductive leakage model. The matrix becomes singular
+when the negative HV arm cancels the two LV arms in parallel. An LV arm is zero
+only when the half-windings have no leakage between them. A unit with unequal
+legs is **not** expressible as an [`n_winding`](n_winding.md) unit: that needs
 the second half-winding as a coil dotted at the shared neutral, and an
-`n_winding` wye coil is always oriented phase minus neutral. These subtypes
-have no encoding for such a unit. Storing the full $X_{HL}$ on the HV side with no LV
-leakage drops the leg-to-leg leakage.
+`n_winding` wye coil is always oriented phase minus neutral. Storing the full
+$X_{HL}$ on the HV side with no LV leakage drops the leg-to-leg leakage.
 
 ## 2. Input symbols
 
@@ -76,7 +81,8 @@ leakage drops the leg-to-leg leakage.
 | `v_nom_from`/`v_nom_to` | $\textcolor{red}{N_0}=\textcolor{red}{U^{\text{nom}}_i}/\textcolor{red}{U^{\text{nom}}_j}$ | HV volts per leg volt |
 | `tap` | $\textcolor{red}{\tau_x}$ | $\textcolor{red}{N}=\textcolor{red}{N_0}\textcolor{red}{\tau_x}$ |
 | `r/x_series_from` | $\textcolor{brown}{Z_{1,x}}$ | HV star arm |
-| `r/x_series_to` | $\textcolor{brown}{Z_{2,x}}$ | each LV star arm |
+| `r/x_series_to` | $\textcolor{brown}{Z_{2,x}}$ | leg-1 LV star arm |
+| `r/x_series_to_2` | $\textcolor{brown}{Z_{3,x}}$ | leg-2 LV star arm, $\textcolor{brown}{Z_{2,x}}$ when absent |
 | `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | across leg 1 |
 | `r/x_neutral_from` | $\textcolor{brown}{y^{\text{n}}_{x,\text{fr}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent |
 | `r/x_neutral_to` | $\textcolor{brown}{y^{\text{n}}_{x,\text{to}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent |
@@ -114,7 +120,7 @@ All three coils share one leg variable. With the HV coil tapped,
 ```math
 \textcolor{blue}{U^{\text{hv}}_x}-\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}\textcolor{blue}{I_{s,x}}
 =\textcolor{red}{N}\bigl(\textcolor{blue}{u_{1,x}}-\textcolor{brown}{Z_{2,x}}\textcolor{blue}{J_{1,x}}\bigr)
-=\textcolor{red}{N}\bigl(\textcolor{blue}{u_{2,x}}+\textcolor{brown}{Z_{2,x}}\textcolor{blue}{I_{2,x}}\bigr),
+=\textcolor{red}{N}\bigl(\textcolor{blue}{u_{2,x}}+\textcolor{brown}{Z_{3,x}}\textcolor{blue}{I_{2,x}}\bigr),
 ```
 
 ```math
@@ -131,7 +137,7 @@ which is where the signs on the leg-2 terms come from.
 =\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}\,\textcolor{blue}{I_{s,x}}-\textcolor{red}{N}\,\textcolor{brown}{Z_{2,x}}\,\textcolor{blue}{J_{1,x}},
 \qquad
 \textcolor{blue}{U^{\text{hv}}_x}-\textcolor{red}{N}\,\textcolor{blue}{u_{2,x}}
-=\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}\,\textcolor{blue}{I_{s,x}}+\textcolor{red}{N}\,\textcolor{brown}{Z_{2,x}}\,\textcolor{blue}{I_{2,x}} .
+=\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}\,\textcolor{blue}{I_{s,x}}+\textcolor{red}{N}\,\textcolor{brown}{Z_{3,x}}\,\textcolor{blue}{I_{2,x}} .
 ```
 
 For a variable tap, substitute
@@ -176,13 +182,22 @@ property of the bus.
 ### Why the legs are coupled
 
 The leg voltages differ only through the LV arms:
-$\textcolor{red}{N}(\textcolor{blue}{u_{1,x}}-\textcolor{blue}{u_{2,x}})=\textcolor{red}{N}\textcolor{brown}{Z_{2,x}}(\textcolor{blue}{J_{1,x}}+\textcolor{blue}{I_{2,x}})$.
+$\textcolor{red}{N}(\textcolor{blue}{u_{1,x}}-\textcolor{blue}{u_{2,x}})=\textcolor{red}{N}(\textcolor{brown}{Z_{2,x}}\textcolor{blue}{J_{1,x}}+\textcolor{brown}{Z_{3,x}}\textcolor{blue}{I_{2,x}})$.
 Both legs share the HV drop $\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}\textcolor{blue}{I_{s,x}}$,
 and $\textcolor{blue}{I_{s,x}}$ carries the load of **both** legs. A model that
 gives each leg its own two-winding transformer charges each leg only for its own
 current and spreads the leg voltages apart under unbalanced load.
 
 ### Lossless limit
+
+The table assumes equal legs, $\textcolor{brown}{Z_{3,x}}=\textcolor{brown}{Z_{2,x}}$.
+With unequal legs, a rigid voltage relation needs two zero arms: the HV arm
+and one leg fix that leg's voltage to $\textcolor{blue}{U^{\text{hv}}_x}/\textcolor{red}{N}$,
+and two zero legs give $\textcolor{blue}{u_{1,x}}=\textcolor{blue}{u_{2,x}}$.
+The star is singular when
+$\textcolor{red}{\tau_x}^2\textcolor{brown}{Z_{1,x}}(\textcolor{brown}{Z_{2,x}}+\textcolor{brown}{Z_{3,x}})/\textcolor{red}{N}^2+\textcolor{brown}{Z_{2,x}}\textcolor{brown}{Z_{3,x}}=0$.
+Its rigid relation then has complex coefficients, and the OPF builder refuses
+an exactly cancelling unit with unequal legs.
 
 | Data | Result |
 |---|---|

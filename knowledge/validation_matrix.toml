@@ -555,7 +555,7 @@ threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load cur
 
 [[row.evidence]]
 kind = "opendss"
-note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. The node voltages are held to the default threshold."
+note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. Unequal half-windings (XHT different from XHL, a winding-3 %r different from winding 2's, both, and both with tapped windings and excitation): the primitive, the to_dss round trip, and loaded states with unequal leg loads, solved with the fixed primitive and with a pinned free tap, in SI and per unit. The node voltages are held to the default threshold except where a check states its own."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -609,6 +609,32 @@ fixtures = [
   "test/data/pf_comparison/pf_dy_xfmr.dss",
 ]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Unequal center-tap legs against OpenDSS"]
+observable = "primitive admittance matrix of the imported unit plus its materialized core shunt; the same matrix after a to_dss and from_dss round trip"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+fixtures = ["test/data/transformer_interoperability/center_tap.dss"]
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the record without its leg-2 fields misses the oracle by more than 1e3 times the threshold."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Unequal center-tap legs against OpenDSS"]
+observable = "complex node voltages under unequal leg loads, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the n_ref returns) disposed of by name"
+unit = "V"
+threshold = "2e-5 V absolute or 1e-7 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
+fixtures = ["test/data/transformer_interoperability/center_tap.dss"]
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss."
 
 [[row.evidence]]
 kind = "invariance"

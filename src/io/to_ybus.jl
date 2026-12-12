@@ -457,7 +457,7 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
     # Stored ohms use nominal winding bases. Changing primary turns scales its
     # leakage by tap², as in the single-phase and OpenDSS primitives.
     Z1 *= _xfmr_tap_mult(xfmr)^2
-    Z2 = Float64(get(xfmr, "r_series_to",   0.0)) + im*Float64(get(xfmr, "x_series_to",   0.0))
+    Z2, Z3 = _center_tap_leg_ohms(xfmr)   # leg 1 (winding 2), leg 2 (winding 3)
     G0 = Float64(get(xfmr, "g_no_load", 0.0))
     B0 = Float64(get(xfmr, "b_no_load", 0.0))
 
@@ -478,9 +478,9 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
     _stamp_ct_yn!(Y) = (Y[2,2] += yn_fr; Y[4,4] += yn_to)
 
     # 3-port star admittance (all referred to LV).
-    # Arms: HV (impedance Z1/N², admitted y1=N²/Z1), LV1 (Z2, y2), LV2 (Z2, y2).
+    # Arms: HV (impedance Z1/N², admitted y1=N²/Z1), LV1 (Z2, y2), LV2 (Z3, y3).
     # LV-leg-2 winding spans V_c→V_g (same direction as leg-1 V_a→V_g).
-    if !series || iszero(Z1) || iszero(Z2)
+    if !series || iszero(Z1) || iszero(Z2) || iszero(Z3)
         # A zero star arm makes the coupling (partly) ideal, which has no
         # admittance form: the series block is singular. Still stamp the no-load
         # shunt (previously dropped) so a zero-leakage unit keeps its core loss.
@@ -495,10 +495,11 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
 
     y1 = N^2 / Z1
     y2 = 1.0  / Z2
-    Ys = y1 + y2 + y2   # total star admittance
+    y3 = 1.0  / Z3
+    Ys = y1 + y2 + y3   # total star admittance
 
     # 3×3 star-equivalent admittance (winding ordering: [HV-ref, LV1, LV2])
-    yv = (y1, y2, y2)
+    yv = (y1, y2, y3)
     Y3 = zeros(ComplexF64, 3, 3)
     for i in 1:3, j in 1:3
         Y3[i,j] = i == j ? yv[i] * (Ys - yv[i]) / Ys : -yv[i] * yv[j] / Ys
@@ -993,8 +994,8 @@ function _center_tap_port_blocks(x)
     inc=_WindingIncidence[
         (w1_nodes=h,w1_coeffs=[1/n,-1/n],w2_nodes=[(t,tt[1]),(t,tt[2])],w2_coeffs=[1.,-1.],ratio=1.),
         (w1_nodes=h,w1_coeffs=[1/n,-1/n],w2_nodes=[(t,tt[2]),(t,tt[3])],w2_coeffs=[1.,-1.],ratio=1.)]
-    z=_xfmr_leakage_values(x,"center_tap"); zh=z[1]; zl=z[2]
-    [(inc,ComplexF64[zh+zl zh; zh zh+zl])]
+    z=_xfmr_leakage_values(x,"center_tap"); zh=z[1]; zl1=z[2]; zl2=z[3]
+    [(inc,ComplexF64[zh+zl1 zh; zh zh+zl2])]
 end
 
 # Validate the geometry actually interpreted by the n-winding Ybus seam.

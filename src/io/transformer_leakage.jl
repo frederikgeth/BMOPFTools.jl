@@ -56,6 +56,37 @@ function _xfmr_series_ohms(x, side)
     complex(Float64(vals[1]), Float64(vals[2]))
 end
 
+"""
+    _center_tap_leg_ohms(x) -> (z_leg1, z_leg2)
+
+Series impedances (Ω, LV side) of a `center_tap` unit's two half-windings.
+Leg 1 is winding 2, between `terminal_map_to[1]` and the center terminal; leg 2
+is winding 3, between the center terminal and `terminal_map_to[3]`.
+`r/x_series_to` give leg 1. `r/x_series_to_2` give leg 2; each defaults to its
+leg-1 counterpart, so a record without them has equal legs.
+"""
+function _center_tap_leg_ohms(x)
+    z1 = _xfmr_series_ohms(x, "to")
+    vals = [get(x, "r_series_to_2", real(z1)), get(x, "x_series_to_2", imag(z1))]
+    all(v -> v isa Real && !(v isa Bool) && isfinite(v), vals) ||
+        throw(ArgumentError("center_tap second-leg series impedance must be finite real ohms"))
+    (z1, complex(Float64(vals[1]), Float64(vals[2])))
+end
+
+"""
+    _center_tap_star_common(zh, zl1, zl2)
+
+The star of a `center_tap` unit (arms `zh`, `zl1`, `zl2`, all referred to the LV
+side) has no admittance form when its arm admittances sum to zero, that is when
+`zh·(zl1 + zl2) + zl1·zl2 = 0`. Returns that sum of products divided by the mean
+leg impedance, which reduces to `2zh + zl` for equal legs.
+"""
+function _center_tap_star_common(zh, zl1, zl2)
+    scale = (abs(zl1) + abs(zl2)) / 2
+    iszero(scale) && return zh
+    (zh * (zl1 + zl2) + zl1 * zl2) / scale
+end
+
 function _xfmr_checked_ratio(r)
     isfinite(r) && !iszero(r) || throw(ArgumentError("transformer coil ratio must be finite and nonzero"))
     r
@@ -112,16 +143,16 @@ end
 # rigid voltage relation.
 function _center_tap_exact_cancellation(x)
     zh = _xfmr_series_ohms(x, "from")
-    zl = _xfmr_series_ohms(x, "to")
-    iszero(zh) && return iszero(zl)
-    iszero(zl) && return false
-    real(zh) * real(zl) > 0 && return false
-    imag(zh) * imag(zl) > 0 && return false
+    zl1, zl2 = _center_tap_leg_ohms(x)
+    iszero(zh) && return iszero(zl1) && iszero(zl2)
+    (iszero(zl1) || iszero(zl2)) && return false
     q = _decimal_rational
+    cq(z) = complex(q(real(z)), q(imag(z)))
     vh2 = q(get(x, "v_nom_from", 1.0))^2
     vl2 = q(get(x, "v_nom_to", 1.0))^2
-    iszero(2 * q(real(zh)) * vl2 + q(real(zl)) * vh2) &&
-        iszero(2 * q(imag(zh)) * vl2 + q(imag(zl)) * vh2)
+    # zh referred to the LV side is Z_h·V_l²/V_h²; multiply through by V_h².
+    h, a, b = cq(zh), cq(zl1), cq(zl2)
+    iszero(h * vl2 * (a + b) + a * b * vh2)
 end
 
 # Effective impedances use the SAME reference as the associated primitive row.
@@ -144,9 +175,10 @@ function _xfmr_leakage_values(x, subtype)
             return ComplexF64[t^2 * (zf + n^2 * zt)]
         elseif subtype == "center_tap"
             zh = zf / n^2
+            zl1, zl2 = _center_tap_leg_ohms(x)
             # The fixed primitive divides by the arms and by their common
             # mode. The bordered model retains the full two-port impedance.
-            return ComplexF64[zh, zt, 2zh + zt]
+            return ComplexF64[zh, zl1, zl2, _center_tap_star_common(zh, zl1, zl2)]
         end
         yd = subtype == "wye_delta"
         np = length(get(x, yd ? "terminal_map_to" : "terminal_map_from", []))
