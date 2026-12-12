@@ -9,8 +9,8 @@ You need the Lagrangian and the KKT conditions; nothing else is assumed. In
 return, one local OPF solve that you have already run gives a number that no
 feasible operating point can beat. When the solver has found the global
 optimum and the curvature test below passes, that number meets the
-candidate's objective. When the test fails, it is still a valid, looser
-bound. Computing it costs a sparse factorization of the circuit equations
+candidate's objective up to the solver tolerance. When the test fails, it is
+still a valid, looser bound. Computing it costs a sparse factorization of the circuit equations
 and an eigenvalue or factorization problem, not a relaxation solve. The
 default result is a floating-point estimate; on small models the bound can
 be proved in exact rational arithmetic.
@@ -31,12 +31,14 @@ model the solver actually received, is what this note adds.
 
 **Scope.** `testGlobalOpt`, the closest existing tool, targets balanced
 single-phase-equivalent MATPOWER cases, in practice transmission test
-systems. This method reads its constraints from the solver's own JuMP model,
-so it applies to any quadratically constrained model, and it runs on the
-explicit-neutral current-voltage OPF of unbalanced four-wire distribution
-feeders: on the 128 ENWL low-voltage feeders it closes the gap for most
-operating points that import power and fails under strong export
-(Section 10).
+systems. The argument holds for any quadratic program with affine
+equalities. The package applies it to its own OPF models, reading the
+constraints from the solved JuMP model, and refuses a model with nonlinear
+rows or integer variables. That covers the explicit-neutral current-voltage
+OPF of unbalanced four-wire distribution feeders. On the 128 ENWL
+low-voltage feeders, solved with Ipopt at `tol = 1e-10`, it closes the gap
+for most operating points that import power and fails under strong export;
+at `tol = 1e-6` no gap falls below ``10^{-4}`` (Section 10).
 
 ## The anchor example: two points, two Lagrangians
 
@@ -94,11 +96,16 @@ Each rung uses only the one below it.
    ceiling set by the Shor relaxation over the box caps what better
    multipliers can achieve (Proposition 1).
 
-**What makes the bound loose.** Three things, and the gap decomposition of
-Section 4 reports each: a large reduced gradient ``g`` (a loose solver
-tolerance, costing up to ``\|g\| R``), negative curvature in ``M`` (costing
-``\tfrac12 |\lambda_{\min}| R^2``), and a big box (the radius ``R`` that
-multiplies both).
+**What makes the bound loose.** The gap decomposition of Section 4 has
+three parts. The first two come from the solver tolerance and shrink as it
+is tightened: complementarity (multipliers left on limits that are not
+quite active, and residuals of the dualized rows) and the anchor correction
+(the candidate satisfies the circuit laws only approximately). On the ENWL
+feeders at `tol = 1e-6` complementarity is the largest part (Section 10).
+The third part is the price of the box: a nonzero reduced gradient ``g``
+costs up to ``\|g\| R``, which is again a tolerance effect, and negative
+curvature in ``M`` costs ``\tfrac12 |\lambda_{\min}| R^2``, where ``R`` is
+the box radius. Only negative curvature survives a tighter solve.
 
 ## How it runs
 
@@ -124,7 +131,7 @@ lower bound, and a certificate also needs a feasible upper bound.
 The curvature *test* and the *bound* when it fails come from different
 lines of work, and it helps to keep them apart. Figure 4 pairs each
 inherited ingredient with what this note adds to it; the table gives the
-sources, and the [references at the end of this
+sources, and the [main sources at the end of this
 page](@ref global-bound-references) list them in full.
 
 | Idea | Source | Used here |
@@ -153,7 +160,7 @@ page](@ref global-bound-references) list them in full.
 | Output | pass or fail, with the complementarity value | a lower bound and the gap to the candidate, also when the test fails |
 | Solver residuals | judged by heuristic tolerances (a small identity shift) | priced into the bound, with rounding allowances or exact rationals (Sections 4 and 6) |
 | Input | MATPOWER case and multipliers, mapped to squared magnitudes and P/Q flows | the rows of the solved JuMP model, read as stored |
-| Scope | balanced single-phase-equivalent cases (transmission test systems) | any QCQP; run on unbalanced four-wire distribution feeders (ENWL) |
+| Scope | balanced single-phase-equivalent cases (transmission test systems) | this package's OPF models with affine and quadratic rows; run on unbalanced four-wire distribution feeders (ENWL) |
 
 The detailed comparison, with Phan's bound and the SDP-based methods, is in
 Section 8.
@@ -1230,19 +1237,11 @@ Zhang, Kim and Zavala do with their per-component subproblems
 ([ref. 61](references.md#refs)), gives a partial Lagrangian dual that can
 exceed the Shor ceiling of Proposition 1.
 
-!!! note "Reading route and scope"
-    For usage, the result fields and the Finding codes, see
-    [Global lower bounds](global_bounds.md); for a worked session on a
-    feeder, see the tutorial
-    [Is the local optimum global?](tutorial_global_bounds.md). Numbered
-    citations refer to the [bibliography](@ref refs). The method is an
-    experimental diagnostic without a PSK identity, so this page asserts no
-    claim tracked in the multi-graph book.
+## [Main sources](@id global-bound-references)
 
-## [References cited on this page](@id global-bound-references)
-
-The numbers are those of the [bibliography](@ref refs), which also lists
-the other sources cited on this page.
+These are the sources of the attribution table, copied from the
+[bibliography](@ref refs) and numbered as there. The bibliography is the
+full list and also holds the other sources cited on this page.
 
 - [30] D. K. Molzahn, B. C. Lesieutre, C. L. DeMarco, "A Sufficient Condition
   for Global Optimality of Solutions to the Optimal Power Flow Problem,"
@@ -1279,5 +1278,14 @@ the other sources cited on this page.
   22 (9) (1998) 1137–1158.
 - [61] W. Zhang, K. Kim, V. M. Zavala, "On the Tightness of the Lagrangian
   Dual Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
-  Energy Society General Meeting (PESGM)*, 2022, 1–5,
+  Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
   doi:10.1109/PESGM48719.2022.9917169.
+
+!!! note "Reading route and scope"
+    For usage, the result fields and the Finding codes, see
+    [Global lower bounds](global_bounds.md); for a worked session on a
+    feeder, see the tutorial
+    [Is the local optimum global?](tutorial_global_bounds.md). Numbered
+    citations refer to the [bibliography](@ref refs). The method is an
+    experimental diagnostic without a PSK identity, so this page asserts no
+    claim tracked in the multi-graph book.
