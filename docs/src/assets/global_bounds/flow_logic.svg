@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 330" width="780" height="330" role="img" aria-labelledby="title desc">
+  <title id="title">From the reduced Lagrangian to a bound</title>
+  <desc id="desc">A decision. If the reduced Hessian M is positive semidefinite and the reduced gradient g is zero up to tolerance, the Lagrangian is convex along the circuit laws, its minimum equals the candidate's objective, and the candidate is the global optimum up to tolerance. Otherwise the Lagrangian is bounded over a box that contains every feasible point, which gives a valid but looser lower bound and leaves a gap to the candidate's objective; without a finite box the result is indeterminate. Either way the output is a lower bound; a certificate also needs a feasible upper bound.</desc>
+  <rect x="0.5" y="0.5" width="779" height="329" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="14" y="128" width="140" height="74" rx="6" fill="#eaf0fb" stroke="#1a47c8" stroke-width="1.4"/>
+  <text x="84" y="153" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1a47c8" text-anchor="middle" font-weight="bold">Reduced form</text>
+  <text x="84" y="169" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="14" fill="#1f2328" text-anchor="middle" xml:space="preserve"><tspan font-size="14" font-style="italic">c</tspan><tspan font-size="14" font-style="normal">,  </tspan><tspan font-size="14" font-style="italic">g</tspan><tspan font-size="14" font-style="normal">,  </tspan><tspan font-size="14" font-style="italic">M</tspan></text>
+  <text x="84" y="185" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">after elimination</text>
+  <path d="M 184 165 L 268 109 L 352 165 L 268 221 Z" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.4" stroke-linejoin="round"/>
+  <text x="268" y="157" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">M ⪰ 0 and</text>
+  <text x="268" y="175" font-family="'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="normal">g ≈ 0 ?</text>
+  <text x="268" y="193" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="middle" font-weight="normal">(Theorem 2)</text>
+  <polyline points="157,165 181,165" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 181 165 L 172 160.5 L 172 169.5 Z" fill="#1f2328" stroke="#1f2328" stroke-width="1" stroke-linejoin="round"/>
+  <rect x="410" y="18" width="196" height="92" rx="6" fill="#eaf5ec" stroke="#1a7f37" stroke-width="1.4"/>
+  <text x="508" y="44" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1a7f37" text-anchor="middle" font-weight="bold">Test passes</text>
+  <text x="508" y="60" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">L is convex along the</text>
+  <text x="508" y="76" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">circuit laws: LB = f(x̂)</text>
+  <text x="508" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">up to tolerance</text>
+  <polyline points="268,109 268,64 407,64" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 407 64 L 398 59.5 L 398 68.5 Z" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" stroke-linejoin="round"/>
+  <text x="288" y="84" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a7f37" text-anchor="middle" font-weight="bold">yes</text>
+  <rect x="410" y="196" width="196" height="110" rx="6" fill="#fbefe6" stroke="#bc4c00" stroke-width="1.4"/>
+  <text x="508" y="223" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#bc4c00" text-anchor="middle" font-weight="bold">Test fails</text>
+  <text x="508" y="239" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">bound L over a box ⊇ F</text>
+  <text x="508" y="255" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">(Sections 4 and 5):</text>
+  <text x="508" y="271" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">valid, looser; gap</text>
+  <text x="508" y="287" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">f(x̂) − LB &gt; 0</text>
+  <polyline points="268,221 268,251 407,251" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 407 251 L 398 246.5 L 398 255.5 Z" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" stroke-linejoin="round"/>
+  <text x="286" y="241" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#bc4c00" text-anchor="middle" font-weight="bold">no</text>
+  <text x="508" y="322" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="middle" font-weight="normal">no finite box → indeterminate</text>
+  <rect x="640" y="112" width="126" height="106" rx="6" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.4"/>
+  <text x="703" y="137" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">Lower bound LB</text>
+  <text x="703" y="153" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">no feasible point</text>
+  <text x="703" y="169" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">is cheaper; still</text>
+  <text x="703" y="185" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">needs a feasible</text>
+  <text x="703" y="201" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">upper bound (§7)</text>
+  <polyline points="606,64 703,64 703,109" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 703 109 L 707.5 100 L 698.5 100 Z" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" stroke-linejoin="round"/>
+  <polyline points="606,251 703,251 703,221" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 703 221 L 698.5 230 L 707.5 230 Z" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" stroke-linejoin="round"/>
+</svg>

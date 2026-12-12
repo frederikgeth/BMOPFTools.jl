@@ -14,7 +14,15 @@ Writes ``docs/src/assets/global_bounds/*.svg``:
   only the box bounds it;
 * ``curvature_payment.svg``: a concave reduced Lagrangian on an interval, the
   eigenvalue bound, and two diagonal-shift underestimators (one optimal, one
-  too large), whose free minima are the shifted bounds.
+  too large), whose free minima are the shifted bounds;
+* ``flow_inputs.svg``: what the method starts from: one local solve, its
+  candidate and multipliers, the Lagrangian, and its reduction to the
+  circuit laws;
+* ``flow_logic.svg``: the decision logic: the curvature test passes (the
+  bound meets the objective) or fails (the Lagrangian is bounded over a box,
+  leaving a gap), and either way the result is a lower bound only;
+* ``flow_contributions.svg``: which ingredients are inherited, and from whom,
+  and what this note adds to each.
 
 The curves are closed forms evaluated here (Python standard library only),
 independently of the Julia implementation. The drawing primitives and palette
@@ -36,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_transformer_diagrams import INK, MUTE, REPO, VAR, Svg  # noqa: E402
+from generate_transformer_diagrams import MATH_FONT  # noqa: E402
 from generate_droop_encoding_diagrams import GREEN, ORANGE, Axes  # noqa: E402
 
 OUT = REPO / "docs" / "src" / "assets" / "global_bounds"
@@ -243,10 +252,185 @@ def curvature_payment() -> Svg:
     return s
 
 
+# Flow diagrams ---------------------------------------------------------------
+
+LINE = 16                                   # text line pitch in flow boxes
+SOFT = "#f6f8fa"                            # neutral box fill
+GREEN_FILL = "#eaf5ec"
+ORANGE_FILL = "#fbefe6"
+BLUE_FILL = "#eaf0fb"
+
+
+def flow_box(s: Svg, x, y, w, h, lines, *, stroke=INK, fill=SOFT, head=None,
+             size=12, color=INK):
+    """A rounded box with a bold first line (``head``) and centered lines.
+
+    A line given as ``("math", text)`` is drawn with the math helper."""
+    s.rect(x, y, w, h, fill=fill, stroke=stroke, width=1.4, rx=6)
+    rows = ([("head", head)] if head else []) + [
+        l if isinstance(l, tuple) else ("text", l) for l in lines]
+    y0 = y + h / 2 - (len(rows) - 1) * LINE / 2 + 4
+    for k, (kind, t) in enumerate(rows):
+        yy = y0 + k * LINE
+        if kind == "head":
+            s.text(x + w / 2, yy, t, size=size + 1, color=stroke if stroke != INK
+                   else INK, anchor="middle", weight="bold")
+        elif kind == "math":
+            s.math(x + w / 2, yy, t, color=color, size=size + 2, anchor="middle")
+        else:
+            s.text(x + w / 2, yy, t, size=size, color=color, anchor="middle")
+
+
+def flow_arrow(s: Svg, *pts, color=INK, label=None, label_at=None, dash=None):
+    """A polyline ending in an arrowhead, with an optional label."""
+    s.wire(*pts, color=color, width=1.6, dash=dash)
+    (x0, y0), (x1, y1) = pts[-2], pts[-1]
+    dx, dy = x1 - x0, y1 - y0
+    n = (dx * dx + dy * dy) ** 0.5
+    ux, uy = dx / n, dy / n
+    a, b = 9.0, 4.5
+    p1 = (x1 - a * ux + b * uy, y1 - a * uy - b * ux)
+    p2 = (x1 - a * ux - b * uy, y1 - a * uy + b * ux)
+    s.path(f"M {x1:g} {y1:g} L {p1[0]:g} {p1[1]:g} L {p2[0]:g} {p2[1]:g} Z",
+           color=color, width=1.0, fill=color)
+    if label:
+        lx, ly = label_at
+        s.text(lx, ly, label, size=12, color=color, anchor="middle", weight="bold")
+
+
+def flow_inputs() -> Svg:
+    s = Svg(780, 200, "What the method starts from",
+            "Four boxes from left to right. A local solve of the OPF with Ipopt "
+            "returns a candidate operating point and constraint multipliers. The "
+            "multipliers, with their signs projected, define the Lagrangian, "
+            "which lies below the objective on the feasible set. Eliminating the "
+            "affine circuit laws reduces the Lagrangian to a constant c, a "
+            "reduced gradient g and a reduced Hessian M. The constraints are read "
+            "from the solver's own model, with the coefficients as solved.")
+    w, h, gap, x0, y = 165, 96, 32, 12, 30
+    boxes = [
+        ("Local solve", ["Ipopt on the JuMP", "model of the OPF", "(nonconvex QCQP)"]),
+        ("Candidate", ["operating point x̂", "and multipliers y", "(signs projected)"]),
+        ("Lagrangian", [("math", "L = f − Σ y_{i}(g_{i} − b_{i})"),
+                        "a floor under f", "on the feasible set"]),
+        ("Reduced form", ["eliminate Ohm and", "Kirchhoff exactly:", ("math", "c,  g,  M")]),
+    ]
+    for k, (head, lines) in enumerate(boxes):
+        x = x0 + k * (w + gap)
+        flow_box(s, x, y, w, h, lines, head=head,
+                 fill=BLUE_FILL if k == 3 else SOFT, stroke=VAR if k == 3 else INK)
+        if k:
+            flow_arrow(s, (x - gap + 3, y + h / 2), (x - 3, y + h / 2))
+    # The model rows feed the Lagrangian and the reduction as they were solved.
+    xa, xb = x0 + 2 * (w + gap), x0 + 4 * w + 3 * gap
+    s.rect(xa, 152, xb - xa, 30, fill="none", stroke=MUTE, width=1.0, rx=6, dash="4 3")
+    s.text((xa + xb) / 2, 171, "constraint rows read from the solver model, coefficients as solved",
+           size=11, color=MUTE, anchor="middle")
+    for xc in (xa + w / 2, xa + w + gap + w / 2):
+        flow_arrow(s, (xc, 151), (xc, y + h + 3), color=MUTE, dash="4 3")
+    return s
+
+
+def flow_logic() -> Svg:
+    s = Svg(780, 330, "From the reduced Lagrangian to a bound",
+            "A decision. If the reduced Hessian M is positive semidefinite and "
+            "the reduced gradient g is zero up to tolerance, the Lagrangian is "
+            "convex along the circuit laws, its minimum equals the candidate's "
+            "objective, and the candidate is the global optimum up to tolerance. "
+            "Otherwise the Lagrangian is bounded over a box that contains every "
+            "feasible point, which gives a valid but looser lower bound and "
+            "leaves a gap to the candidate's objective; without a finite box the "
+            "result is indeterminate. Either way the output is a lower bound; a "
+            "certificate also needs a feasible upper bound.")
+    # input
+    flow_box(s, 14, 128, 140, 74, [("math", "c,  g,  M"), "after elimination"],
+             head="Reduced form", fill=BLUE_FILL, stroke=VAR)
+    # decision diamond
+    cx, cy, dw, dh = 268, 165, 168, 112
+    s.path(f"M {cx - dw / 2:g} {cy:g} L {cx:g} {cy - dh / 2:g} L {cx + dw / 2:g} {cy:g} "
+           f"L {cx:g} {cy + dh / 2:g} Z", color=INK, width=1.4, fill=SOFT)
+    s.text(cx, cy - 8, "M ⪰ 0 and", size=13, color=INK, anchor="middle", font=MATH_FONT)
+    s.text(cx, cy + 10, "g ≈ 0 ?", size=13, color=INK, anchor="middle", font=MATH_FONT)
+    s.text(cx, cy + 28, "(Theorem 2)", size=11, color=MUTE, anchor="middle")
+    flow_arrow(s, (157, cy), (cx - dw / 2 - 3, cy))
+    # pass branch
+    bx, bw, bh = 410, 196, 92
+    flow_box(s, bx, 18, bw, bh, ["L is convex along the", "circuit laws: LB = f(x̂)",
+                                 "up to tolerance"],
+             head="Test passes", fill=GREEN_FILL, stroke=GREEN)
+    flow_arrow(s, (cx, cy - dh / 2), (cx, 64), (bx - 3, 64), color=GREEN,
+               label="yes", label_at=(cx + 20, 84))
+    # fail branch
+    flow_box(s, bx, 196, bw, 110, ["bound L over a box ⊇ F", "(Sections 4 and 5):",
+                                  "valid, looser; gap", "f(x̂) − LB > 0"],
+             head="Test fails", fill=ORANGE_FILL, stroke=ORANGE)
+    flow_arrow(s, (cx, cy + dh / 2), (cx, 251), (bx - 3, 251), color=ORANGE,
+               label="no", label_at=(cx + 18, 241))
+    s.text(bx + bw / 2, 322, "no finite box → indeterminate", size=11, color=MUTE,
+           anchor="middle")
+    # output
+    ox, ow = 640, 126
+    flow_box(s, ox, 112, ow, 106, ["no feasible point", "is cheaper; still", "needs a feasible",
+                                   "upper bound (§7)"],
+             head="Lower bound LB")
+    flow_arrow(s, (bx + bw, 64), (ox + ow / 2, 64), (ox + ow / 2, 109), color=GREEN)
+    flow_arrow(s, (bx + bw, 251), (ox + ow / 2, 251), (ox + ow / 2, 221), color=ORANGE)
+    return s
+
+
+def flow_contributions() -> Svg:
+    rows = [
+        ("Lagrangian bound at a local", "solver's multipliers in OPF", "Phan (2012)",
+         "applied to the explicit-neutral", "current-voltage OPF, unbalanced"),
+        ("KKT + PSD Lagrangian Hessian", "⇒ global; as an OPF test",
+         "Molzahn, Lesieutre, DeMarco (2014)",
+         "curvature tested along the circuit", "laws, after exact elimination"),
+        ("rigorous bounds: pay for dual", "residuals with primal bounds",
+         "Neumaier–Shcherbina (2004), Jansson et al. (2008)",
+         "a failed test still yields a bound;", "solver residuals priced into it"),
+        ("convexify with a diagonal", "shift on a box (αBB)", "Adjiman et al. (1998)",
+         "shift proved in exact rationals", "on the stored coefficients"),
+        ("feasibility-based bounds", "tightening (FBBT)", "Belotti et al. (2010)",
+         "box derived from the solver", "model's own rows (caps, power rows)"),
+    ]
+    rh, pitch, top = 62, 72, 58
+    h = top + len(rows) * pitch + 4
+    s = Svg(780, h, "Inherited ingredients and what this note adds",
+            "Two columns joined by arrows. Left, the inherited ingredients with "
+            "their sources: the Lagrangian bound at a local solver's multipliers "
+            "in OPF (Phan 2012); the KKT plus positive semidefinite Hessian test "
+            "(Molzahn, Lesieutre and DeMarco 2014, testGlobalOpt); rigorous "
+            "bounding from approximate duals (Neumaier and Shcherbina 2004, "
+            "Jansson et al. 2008); the alpha-BB diagonal shift (Adjiman et al. "
+            "1998); feasibility-based bounds tightening (Belotti et al. 2010). "
+            "Right, what this note adds to each: application to the "
+            "current-voltage OPF on unbalanced feeders; the curvature test along "
+            "the circuit laws after exact elimination; a bound when the test "
+            "fails, with solver residuals priced in; a shift proved in exact "
+            "rational arithmetic; and a box derived from the solver model's own "
+            "rows.")
+    lx, lw, rx, rw = 14, 330, 436, 330
+    s.text(lx + lw / 2, 36, "Inherited", size=14, color=INK, anchor="middle", weight="bold")
+    s.text(rx + rw / 2, 36, "Added in this note", size=14, color=VAR, anchor="middle",
+           weight="bold")
+    for k, (a1, a2, src, b1, b2) in enumerate(rows):
+        y = top + k * pitch
+        s.rect(lx, y, lw, rh, fill=SOFT, stroke=INK, width=1.2, rx=6)
+        s.text(lx + lw / 2, y + 19, a1, size=12, color=INK, anchor="middle")
+        s.text(lx + lw / 2, y + 35, a2, size=12, color=INK, anchor="middle")
+        s.text(lx + lw / 2, y + 52, src, size=11, color=MUTE, anchor="middle", italic=True)
+        flow_box(s, rx, y, rw, rh, [b1, b2], fill=BLUE_FILL, stroke=VAR, color=INK)
+        flow_arrow(s, (lx + lw + 4, y + rh / 2), (rx - 4, y + rh / 2), color=VAR)
+    return s
+
+
 FIGURES = {
     "circuit_plane.svg": circuit_plane,
     "two_solutions.svg": two_solutions,
     "curvature_payment.svg": curvature_payment,
+    "flow_inputs.svg": flow_inputs,
+    "flow_logic.svg": flow_logic,
+    "flow_contributions.svg": flow_contributions,
 }
 
 
