@@ -237,10 +237,12 @@ const _OPFEXT = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
 
         @test p_key in registered
         @test q_key in registered
-        @test pg_key in registered
+        # The curve monitors the phase-to-neutral voltage, so only that
+        # magnitude is built: a magnitude no curve reads has no variable.
         @test diff_key in registered
+        @test !(pg_key in registered)
         @test all(opf_object(ctx, key) isa JuMP.VariableRef
-                  for key in (p_key, q_key, pg_key, diff_key))
+                  for key in (p_key, q_key, diff_key))
         @test opf_neutral_labels(ctx) == Set(["n"])
 
         # Power auxiliaries are part of the semantic registry even when an

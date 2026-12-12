@@ -2277,6 +2277,12 @@ end
 magnitude, or the corresponding `:_averaged` form for the actual shared
 controller input when phase magnitudes are averaged. The averaged key refers
 to a registered expression rather than a per-phase voltage variable.
+
+A magnitude exists in the model only when a Volt-var or Volt-watt curve of
+the IBR monitors it. For a `SINGLE_PHASE` IBR (`controller = :single`),
+`:single_pg` is registered when a curve reads the phase-to-ground voltage and
+`:single_diff` when a curve reads the terminal-pair voltage; an IBR without a
+control curve registers neither.
 """
 function opf_ibr_voltage_magnitude_key(
     ibr::AbstractString,
