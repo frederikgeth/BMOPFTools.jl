@@ -4162,18 +4162,17 @@ end
                 @test !haskey(comp, f)
             end
         end
-        # Fixed generator setpoints survive; the transformer nameplate contract
-        # (always enforced) survives.
+        # Fixed generator setpoints survive; the transformer nameplate survives
+        # (solve_pf reports it, solve_opf enforces it).
         @test net["generator"]["g1"]["p_min"] == [5.0e3]
         @test net["generator"]["g1"]["p_max"] == [5.0e3]
         @test net["transformer"]["single_phase"]["t1"]["s_rating"] == 5.0e4
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # PF5d: the s_rating exception, pinned both ways (issue #355). The nameplate
-    # coil cap IS enforced in a power flow — a load beyond s_rating is
-    # LOCALLY_INFEASIBLE, not an overload report — and deleting s_rating from
-    # the input net is the documented escape hatch.
+    # PF5d: s_rating in a power flow. A load beyond s_rating solves and is
+    # reported as an overloaded coil; the OPF cannot serve it; without
+    # s_rating the same state solves with no cap.
     # ─────────────────────────────────────────────────────────────────────────
     @testset "PF5d: solve_pf reports transformer s_rating instead of enforcing it" begin
         mknet() = parse_bmopf("""

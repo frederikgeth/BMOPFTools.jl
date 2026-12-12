@@ -1,6 +1,12 @@
 using Test, BMOPFTools, JuMP, Ipopt, JSON3
 
 # Fixture/shared report helper is loaded by transformer_loading_tests.jl first.
+# The center-tap leg rows use the same bounds as the existing HV-coil
+# comparisons in this file (2e-3 VA, 2e-6): the solve runs at tol 1e-10, and
+# the coil power is rebuilt from rounded result voltages and currents.
+const COIL_S_ATOL = 2e-3
+const COIL_S_RTOL = 2e-6
+
 @testset "Transformer coil loading: independent electrical evidence (#413)" begin
     @testset "native subtype sides, coil-voltage oracle and coordinate parity" begin
         for kind in ("single_phase","center_tap","wye_delta","delta_wye")
@@ -29,7 +35,7 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
                         S=complex(va["vr"]-vb["vr"],va["vi"]-vb["vi"])*conj(complex(i["cr"],i["ci"]))
                         @test row["side"]=="to" && row["coil"]==string(k)
                         @test row["terminals"]==[a,b]
-                        @test row["s_VA"] ≈ abs(S) atol=2e-3 rtol=2e-6
+                        @test isapprox(row["s_VA"],abs(S);atol=COIL_S_ATOL,rtol=COIL_S_RTOL)
                         @test row["cap_VA"] ≈ xf["s_rating"]/2
                     end
                 else

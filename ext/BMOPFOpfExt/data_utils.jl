@@ -416,7 +416,8 @@ function _apparent_power_limit!(model, vr_k, vi_k, cr_k, ci_k, slim::Union{Real,
     q_v = @variable(model, base_name = "q_$(base_name)")
     # Start the auxiliaries ON their defining equalities. Left at zero they
     # make every power-link row start violated by the element's full loading
-    # (transformer nameplates are always enforced, so that is every transformer).
+    # (every rated transformer, in the power flow too, where the rows are built
+    # for the report).
     start(x) = x isa Real ? Float64(x) : JuMP.value(
         v -> JuMP.is_fixed(v) ? JuMP.fix_value(v) : something(JuMP.start_value(v), 0.0), x)
     v0r, v0i, c0r, c0i = start(vr_k), start(vi_k), start(cr_k), start(ci_k)

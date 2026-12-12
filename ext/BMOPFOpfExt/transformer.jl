@@ -281,7 +281,7 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     i_max_to_v = Float64.(get(xfmr, "i_max_to",   Float64[]))
     # Per-phase share of the nameplate (VA, per-unitized upstream). n_c windings
     # carry the total 3-phase rating, so each coil is rated s_rating / n_c. The
-    # nameplate is a required transformer field and is always enforced.
+    # OPF enforces it; solve_pf builds it report-only.
     s_rating   = Float64(get(xfmr, "s_rating", 0.0))
     s_per      = (s_rating > 0.0 && n_c > 0) ? s_rating / n_c : 0.0
 

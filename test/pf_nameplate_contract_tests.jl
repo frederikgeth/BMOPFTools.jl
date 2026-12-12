@@ -43,9 +43,18 @@ _solved(r) = r["termination_status"] in SOLVED_STATUSES
     end
 end
 
+"""
+Relative bound for the closed-form winding power of the n_winding case: its
+leakage reactance (1e-6 per unit) shifts the load voltage by about 1e-6, so 1e-4
+leaves room for solver tolerance without hiding a missing load.
+"""
+const LEAKAGE_DROP_RTOL = 1e-4
+
 @testset "PF drops n_winding current limits and reports winding loading" begin
-    # A 1:1 single-phase two-winding unit with a 10 A winding limit carries a
-    # 2.3 kW load at 230 V (10 A): solve_pf ignores i_max, and the OPF keeps it.
+    # A 1:1 single-phase two-winding unit with an 8 A winding limit and a 2 kVA
+    # winding rating carries a 2.3 kW constant-impedance load at 230 V (10 A):
+    # solve_pf ignores i_max and reports the winding power, and the OPF keeps
+    # each limit on its own.
     net=BMOPFTools._deep_convert(Dict{String,Any}(
         "bus"=>Dict(b=>Dict("terminal_names"=>["a","n"],"perfectly_grounded_terminals"=>["n"]) for b in ("f","t")),
         "voltage_source"=>Dict("s"=>Dict("bus"=>"f","terminal_map"=>["a"],"v_magnitude"=>[230.],"v_angle"=>[0.])),
@@ -60,10 +69,17 @@ end
         @test _solved(result)
         w2=result["transformer"]["tx"]["w2"]["1"]
         @test w2["s_max"]≈2000.
-        @test w2["s"]>2000.
+        # Closed form 230²/23 Ω = 2300 VA; the 1e-6 leakage drop is far below
+        # LEAKAGE_DROP_RTOL.
+        @test isapprox(w2["s"],2300.;rtol=LEAKAGE_DROP_RTOL)
         findings=Finding[];solution_check(net,result,findings)
         @test any(f->f.code=="E.SOL.THERMAL_VIOLATION",findings)
-        @test !_solved(solve_opf(net;optimizer=Ipopt.Optimizer,per_unit,solver_options=SOLVER_TIGHT))
+        opf(n)=_solved(solve_opf(n;optimizer=Ipopt.Optimizer,per_unit,solver_options=SOLVER_TIGHT))
+        strip(n,f)=(m=deepcopy(n);foreach(w->delete!(w,f),m["transformer"]["n_winding"]["tx"]["windings"]);m)
+        @test !opf(net)
+        @test !opf(strip(net,"s_max"))                    # i_max alone binds
+        @test !opf(strip(net,"i_max"))                    # s_max alone binds
+        @test opf(strip(strip(net,"s_max"),"i_max"))
     end
 end
 
