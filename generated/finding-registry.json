@@ -3101,6 +3101,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.SOL.OBJECTIVE_NEGLIGIBLE",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The objective's largest start gradient entry divided by `objective_scale` (both from `result[\"opt_profile\"]`) is below 1e-2: the objective is too small, in the units the solver saw, to be optimized reliably at an interior-point solver's absolute tolerances, so the solver can stop at a feasible point that is not optimal and report success. Raised when a fixed `objective_scale` is too large for the objective; `objective_scale=:auto` makes the ratio 1. Not assessed without a scaling record (`objective_scale=:off`, a third-party result) or when the start gradient is zero. Evidence records the gradient, the scale, their ratio and the threshold.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.SOL.COMPLEMENTARITY_WEAK",
       "severity": "WARNING",
       "namespace": "SOL",

@@ -26,9 +26,6 @@ MathOptComplements = "3144fb79-1414-4d28-b1d1-63dadd798e24"
 BMOPFMathOptComplementsExt = ["JuMP", "MathOptComplements"]
 BMOPFOpfExt = ["JuMP"]
 
-[apps]
-bmopf-mcp = { submodule = "MCPServer" }
-
 [compat]
 Dates = "1"
 Graphs = "1"
@@ -47,3 +44,6 @@ Statistics = "1"
 StatsFuns = "1, 2"
 TOML = "1"
 julia = "1.10"
+
+[apps.bmopf-mcp]
+submodule = "MCPServer"

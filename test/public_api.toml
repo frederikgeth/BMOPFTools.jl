@@ -274,6 +274,7 @@ exported = [
     "transformer_yprim",
     "voltage_level_analysis",
     "warnings",
+    "with_objective_scaling",
     "write_bmopf",
     "write_case_log",
     "write_result",

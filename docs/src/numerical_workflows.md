@@ -94,6 +94,64 @@ next to long mains; see the
    compare and report those.
 4. **The solver path depends on the base**, as the next section explains.
 
+### [Objective scaling](@id objective-scaling)
+
+An interior-point solver's stopping tests are absolute in the units the solver
+sees, for the objective as for the constraints. Prices of a few 1e-4
+currency/kWh give an objective whose gradient, in SI coordinates, is close to
+Ipopt's tolerances. The solver then cannot tell the objective from zero: it
+stops at its iteration limit, or at a feasible point that is not optimal while
+reporting `LOCALLY_SOLVED`. Per-unit coordinates make the gradient larger but
+do not remove the dependence on the size of the prices: a thousandth of those
+prices fails in per-unit the same way.
+
+[`solve_opf`](@ref), [`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) and
+[`build_opf_model`](@ref) therefore divide the objective by a scale before the
+solver sees it. A layer between JuMP and the solver applies it and multiplies
+the objective value, the objective bound and every dual by the same scale on
+the way back. A positive scale changes neither the minimizer nor the sign of a
+multiplier, so the result, `JuMP.objective_value`, `JuMP.dual`,
+[`opf_dual`](@ref), the physical duals and the marginal prices are those of the
+unscaled problem. The JuMP model keeps the objective as written.
+
+| `objective_scale` | Scale |
+|:--|:--|
+| `:auto` (default) | The largest entry of the objective's gradient at the start values when it is below 1, so the solver sees a largest start gradient of 1; computed each time the model is solved, for an affine or quadratic objective. A larger gradient, a nonlinear objective, a zero gradient at the start, or no objective keep 1. |
+| a positive number | That number, for an objective of any type. |
+| `:off` | No layer: the solver receives the objective as written, and nothing is recorded. |
+
+`:auto` does not scale a large objective down. Dividing it would shrink the
+multipliers, and the solver's absolute complementarity tolerance would then
+stop it earlier: on the feeder of the [units tutorial](tutorial_units.md),
+whose per-unit start gradient is 250, dividing by 250 left the per-unit
+voltages 6.9 mV from the SI solve instead of 0.14 mV. Ipopt scales a gradient
+above 100 down itself (its `nlp_scaling_max_gradient`).
+
+The scale, the start gradient and the reason a scale stayed 1 are recorded in
+[`result["opt_profile"]`](results.md#opt_profile-—-optimization-profile-screens).
+[`profile_solution`](@ref) raises `W.SOL.OBJECTIVE_NEGLIGIBLE` when the start
+gradient divided by the scale is below 1e-2, which a fixed scale that is too
+large can cause.
+
+On a reduced ENWL feeder whose source is priced at 4e-4 currency/kWh, the
+unscaled SI solve ends after 2463 iterations at an objective of −0.2926
+(`ALMOST_LOCALLY_SOLVED`). With `:auto` it ends after 49 iterations at
+−0.3493, the per-unit optimum to 1e-7. On the test case of
+`test/objective_scaling_tests.jl`, a fixed scale of 1 at prices of 1.3e-7
+currency/kWh reports `LOCALLY_SOLVED` 0.7 % from the optimum. With `:auto`, a
+rescale of every price by 1e-3 that keeps the start gradient below 1 leaves
+the scaled problem unchanged, so the objective and every physical dual scale
+by 1e-3 to within 1e-9.
+
+Two cases receive no scaling. A model you create yourself and pass as
+`model` to [`build_opf_model`](@ref) gets none unless you create it with
+[`with_objective_scaling`](@ref). A solver without MathOptInterface's
+incremental interface is passed through unwrapped.
+
+```@docs
+with_objective_scaling
+```
+
 ### Power-base sensitivity
 
 Keep the power base fixed and explicit when comparing solver settings: changing

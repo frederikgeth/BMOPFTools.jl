@@ -89,6 +89,7 @@ slack currents, and minimizes their squared magnitude in amperes.
 | `feasibility_opf.jl` | Elastic KCL-slack diagnostic formulation                         |
 | `pf.jl`              | Determined power flow                                            |
 | `opti_kron.jl`       | Opti-KRON network-reduction models                               |
+| `objective_scaling.jl` | MOI layer dividing the objective by a scale before the solver |
 """
 module BMOPFOpfExt
 
@@ -137,6 +138,7 @@ _uses_ipopt_options(model) = JuMP.solver_name(model) in _IPOPT_OPTION_SOLVERS
 _ipopt_options_reach_solver(model) =
     _uses_ipopt_options(model) || occursin("Ipopt", JuMP.solver_name(model))
 
+include("objective_scaling.jl")
 include("data_utils.jl")
 include("control_curves.jl")
 include("variables.jl")
@@ -291,10 +293,12 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                solution_hook!::Union{Function,Nothing}=nothing,
                                marginal_prices::Union{Bool,Symbol}=false,
                                duals::Bool=false,
-                               global_bound::Union{Bool,Symbol}=false)
+                               global_bound::Union{Bool,Symbol}=false,
+                               objective_scale=:auto)
     _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:opf, marginal_prices, duals, global_bound,
+                     objective_scale,
                      build_spec=build_spec,
                      build! = build_opf!,
                      relu_eps=volt_var_watt_eps,
