@@ -36,6 +36,9 @@ coils; a case where they differ is invalid. Pair $k$ joins the $k$-th coil of
 each side. `r/x_neutral` grounds the side's return terminal: the second
 terminal of a two-terminal map, the neutral otherwise. For a reversed coil that
 is the phase terminal, which is where OpenDSS's `rneut` sits for `bus.4.1`.
+An explicit zero impedance grounds that terminal solidly, $V=0$ with a free
+earth current; absent fields leave it to the network
+([edge cases](edge_cases.md)).
 
 ## 2. Input symbols
 
@@ -46,7 +49,7 @@ is the phase terminal, which is where OpenDSS's `rneut` sits for `bus.4.1`.
 | `r/x_series_from` | $\textcolor{brown}{Z^{\text{fr}}_x}$ | at nominal turns |
 | `r/x_series_to` | $\textcolor{brown}{Z^{\text{to}}_x}$ | |
 | `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | sum over the $\textcolor{red}{n_c}$ to coils; each carries $\textcolor{brown}{Y_{0,x}}/\textcolor{red}{n_c}$ |
-| `r/x_neutral_σ` | $\textcolor{brown}{y^{\text{n}}_{x,\sigma}}$ | $1/(R+\textcolor{brown}{j}X)$ |
+| `r/x_neutral_σ` | $\textcolor{brown}{y^{\text{n}}_{x,\sigma}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent; $R=X=0$ is a solid ground |
 | `s_rating` | $\textcolor{red}{S^{\max}_x}$ | |
 
 ## 3. Variables

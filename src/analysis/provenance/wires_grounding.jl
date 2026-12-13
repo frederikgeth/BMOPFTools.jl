@@ -540,8 +540,10 @@ end
 # neutral impedance (`r/x_neutral_from`/`to`, OpenDSS rneut/xneut). The network
 # builders stamp y_n = 1/(R_n + jX_n) from that terminal to earth, so it is a
 # finite voltage reference for its galvanic island exactly like a one-terminal
-# grounding shunt. A side without a neutral terminal has no such branch (the
-# builders ignore the fields there). Subtypes whose builders do not stamp the
+# grounding shunt. An explicit zero impedance is a solid ground, recorded as
+# z = 0 (the builders treat that terminal as perfectly grounded). A side
+# without a neutral terminal has no such branch (the builders ignore the
+# fields there). Subtypes whose builders do not stamp the
 # branch at all are excluded: n_winding grounding is an explicit network shunt
 # by contract, and regulators and autotransformers do not read the fields.
 const _NEUTRAL_IMPEDANCE_SUBTYPES = ("single_phase", "center_tap", "wye_delta", "delta_wye")
@@ -559,8 +561,11 @@ function _transformer_neutral_earthing(net)
         for side in ("from", "to")
             r = get(c, "r_neutral_$side", 0.0); x = get(c, "x_neutral_$side", 0.0)
             r isa Real && x isa Real || continue
-            z = hypot(Float64(r), Float64(x))
-            isfinite(z) && z > 0 || continue
+            # Absent: no branch. Explicit zero: a solid ground (z = 0).
+            g = _xfmr_neutral_grounding(c, side)
+            g === nothing && continue
+            z = g === :solid ? 0.0 : hypot(Float64(r), Float64(x))
+            isfinite(z) || continue
             b = get(c, "bus_$side", nothing); tm = get(c, "terminal_map_$side", nothing)
             b isa AbstractString && _index_strings(tm) || continue
             pos = if record.subtype == "center_tap"

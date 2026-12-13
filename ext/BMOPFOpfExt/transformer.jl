@@ -323,23 +323,22 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # neutral-node diagonal gains exactly y_n). Stand-alone transformer
     # property — external groundings stay on buses/shunts. Applies only when
     # the side actually has a shared neutral terminal (L-N maps).
-    rn_fr = Float64(get(xfmr, "r_neutral_from", 0.0))
-    xn_fr = Float64(get(xfmr, "x_neutral_from", 0.0))
-    rn_to = Float64(get(xfmr, "r_neutral_to",   0.0))
-    xn_to = Float64(get(xfmr, "x_neutral_to",   0.0))
     # The grounded terminal is each side's return end (the second terminal of
     # a two-terminal coil, so a polarity-reversed coil grounds its phase end).
+    # Absent fields: no branch. An explicit zero impedance is a solid ground,
+    # built as a perfectly grounded terminal (`_grounded_terminals`), so nothing
+    # is stamped. A side with no return terminal has coils to ground, already a
+    # solid ground, so a zero there is consistent; a finite value is refused.
     n_pos_fr = BMOPFTools._xfmr_return_pos(tmfr, nlabels)
     n_pos_to = BMOPFTools._xfmr_return_pos(tmto, nlabels)
-    for (side, rn, xn, n_pos) in (("from", rn_fr, xn_fr, n_pos_fr),
-                                  ("to",   rn_to, xn_to, n_pos_to))
+    for (side, n_pos) in (("from", n_pos_fr), ("to", n_pos_to))
         b, tm = side == "from" ? (b_fr, tmfr) : (b_to, tmto)
-        (rn != 0.0 || xn != 0.0) || continue
+        yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
+        yn isa Complex || continue
         if n_pos === nothing
             throw(ArgumentError("single_phase '$tid': r/x_neutral_$(side) requires a shared neutral terminal."))
         end
-        zn2 = rn^2 + xn^2
-        Gn  = rn / zn2; Bn = -xn / zn2      # y_n = 1/(R_n + jX_n)
+        Gn  = real(yn); Bn = imag(yn)       # y_n = 1/(R_n + jX_n)
         t_n = tm[n_pos]
         igr = @expression(model, Gn * vr[(b, t_n)] - Bn * vi[(b, t_n)])
         igi = @expression(model, Gn * vi[(b, t_n)] + Bn * vr[(b, t_n)])
@@ -611,13 +610,12 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # NOTE: this is accepted for compatibility with OpenDSS-sourced data; a future
     # data-cleanup pass should express it as an explicit external `shunt` object so
     # the transformer zoo stays simpler (see the data-cleanup notes).
-    for (rn_key, xn_key, b_nt, t_nt) in
-            (("r_neutral_from", "x_neutral_from", b_fr, t_fr_n),
-             ("r_neutral_to",   "x_neutral_to",   b_to, t_lv_n))
-        rn = Float64(get(xfmr, rn_key, 0.0)); xn = Float64(get(xfmr, xn_key, 0.0))
-        (rn != 0.0 || xn != 0.0) || continue
-        zn2 = rn^2 + xn^2
-        Gn  = rn / zn2; Bn = -xn / zn2      # y_n = 1/(R_n + jX_n) = G_n + jB_n
+    # An explicit zero impedance is a solid ground, built as a perfectly
+    # grounded terminal (`_grounded_terminals`), so nothing is stamped here.
+    for (side, b_nt, t_nt) in (("from", b_fr, t_fr_n), ("to", b_to, t_lv_n))
+        yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
+        yn isa Complex || continue
+        Gn  = real(yn); Bn = imag(yn)       # y_n = 1/(R_n + jX_n) = G_n + jB_n
         igr = @expression(model, Gn * vr[(b_nt, t_nt)] - Bn * vi[(b_nt, t_nt)])
         igi = @expression(model, Gn * vi[(b_nt, t_nt)] + Bn * vr[(b_nt, t_nt)])
         kadd(b_nt, t_nt, -igr, -igi)        # grounding current leaves the node to earth
@@ -1008,22 +1006,22 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # solidly on the neutral node). Stand-alone transformer property — external
     # groundings stay on buses/shunts. The delta side has no neutral; its
     # fields are ignored (warned).
-    rn_key_w = wye_is_from ? "r_neutral_from" : "r_neutral_to"
-    xn_key_w = wye_is_from ? "x_neutral_from" : "x_neutral_to"
-    rn_key_d = wye_is_from ? "r_neutral_to"   : "r_neutral_from"
-    xn_key_d = wye_is_from ? "x_neutral_to"   : "x_neutral_from"
-    Rn = Float64(get(xfmr, rn_key_w, 0.0))
-    Xn = Float64(get(xfmr, xn_key_w, 0.0))
-    if get(xfmr, rn_key_d, 0.0) != 0.0 || get(xfmr, xn_key_d, 0.0) != 0.0
+    # Absent fields: no branch. An explicit zero impedance is a solid ground,
+    # built as a perfectly grounded terminal (`_grounded_terminals`), so it
+    # stamps nothing here. A zero on the delta side, or on a wye side with no
+    # neutral terminal (coils already returning to ground), changes nothing and
+    # is accepted, as OpenDSS ignores rneut there; a finite value is refused.
+    yn_w = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "from" : "to")
+    yn_d = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "to" : "from")
+    if yn_d isa Complex
         throw(ArgumentError("Transformer '$tid': neutral impedance on the DELTA side is unsupported."))
     end
-    has_zn = (Rn != 0.0 || Xn != 0.0)
-    if has_zn && n_pos === nothing
+    if yn_w isa Complex && n_pos === nothing
         throw(ArgumentError("Transformer '$tid': neutral impedance requires a wye neutral terminal."))
     end
-    zn2 = Rn^2 + Xn^2
-    Gn  = has_zn ? Rn / zn2 : 0.0     # y_n = 1/(R_n + jX_n) = G_n + jB_n
-    Bn  = has_zn ? -Xn / zn2 : 0.0
+    has_zn = yn_w isa Complex
+    Gn  = has_zn ? real(yn_w) : 0.0   # y_n = 1/(R_n + jX_n) = G_n + jB_n
+    Bn  = has_zn ? imag(yn_w) : 0.0
 
     # Voltage constraints.
     # For Yd (wye_is_from=true):  V_del[k] - V_del[k_next] = n_eff*(V_wye[k] - V_n)

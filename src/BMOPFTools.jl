@@ -785,6 +785,43 @@ function _xfmr_return_pos(terminal_map::AbstractVector, labels...)
 end
 
 """
+    _xfmr_neutral_grounding(xfmr, side) -> Union{Nothing,Symbol,ComplexF64}
+
+Read the internal winding-neutral grounding of one side (`"from"` or `"to"`)
+of a two-winding transformer record from `r_neutral_<side>` and
+`x_neutral_<side>` (ohms, OpenDSS `rneut`/`xneut`):
+
+- both fields absent: `nothing`, no grounding branch (the neutral floats
+  unless the network grounds it);
+- an explicit zero impedance, `R_n = X_n = 0` (a missing partner field reads
+  as 0): `:solid`, a solid connection of the side's return terminal to earth.
+  It is the limit of the branch as the impedance goes to zero: the terminal
+  voltage goes to 0 while the earth current stays finite;
+- otherwise the branch admittance `y_n = 1/(R_n + jX_n)`.
+
+Every reader of the fields (OPF builders, Ybus primitives and assembly, result
+writer, grounding analysis) calls this, so zero means the same everywhere.
+"""
+function _xfmr_neutral_grounding(xfmr, side::AbstractString)
+    rk = "r_neutral_$side"; xk = "x_neutral_$side"
+    (haskey(xfmr, rk) || haskey(xfmr, xk)) || return nothing
+    rn = Float64(get(xfmr, rk, 0.0)); xn = Float64(get(xfmr, xk, 0.0))
+    rn == 0.0 && xn == 0.0 && return :solid
+    return inv(complex(rn, xn))
+end
+
+"""
+    _transformer_solid_neutral_terminals(net) -> Set{Tuple{String,String}}
+
+`(bus, terminal)` pairs that a transformer grounds solidly through an explicit
+zero neutral impedance (see [`_xfmr_neutral_grounding`](@ref)). The OPF and
+the passive Ybus treat them as perfectly grounded terminals: `V = 0` with a
+free current to earth.
+"""
+_transformer_solid_neutral_terminals(net) =
+    Set{Tuple{String,String}}(k for (k, z) in _transformer_neutral_earthing(net) if z == 0.0)
+
+"""
     _check_regulator_coil_orientation(tid, terminal_map[, neutral_labels])
 
 Throw an `ArgumentError` when a `single_phase_autotransformer` side has a

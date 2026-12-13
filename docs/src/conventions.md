@@ -589,7 +589,7 @@ Fields shared across subtypes, beyond the impedances:
 | `tap_min`, `tap_max` | same | With `tap_min < tap_max` the tap becomes a continuous OPF variable |
 | `tap_ratio`, `tap_ratio_min`, `tap_ratio_max` | the two regulator subtypes | Regulator ratio and its optional optimization bounds |
 | `i_max_from`, `i_max_to` | all two-bus subtypes | Winding current limits (A) |
-| `r_neutral_from`, `x_neutral_from`, `r_neutral_to`, `x_neutral_to` | `single_phase`, `center_tap`, `wye_delta`, `delta_wye` | Impedance from a winding's neutral point to earth (OpenDSS `rneut`/`xneut`), Ω |
+| `r_neutral_from`, `x_neutral_from`, `r_neutral_to`, `x_neutral_to` | `single_phase`, `center_tap`, `wye_delta`, `delta_wye` | Impedance from a winding's neutral point to earth (OpenDSS `rneut`/`xneut`), Ω. Absent: no grounding branch. An explicit zero impedance: a solid ground ([edge cases](spec/transformers/edge_cases.md)) |
 | `no_load_shunt` | all | Explicit core branch `{winding, g, b}`, per coil in S; the preferred form for new data, and mutually exclusive with `g/b_no_load` on one unit |
 | `s_rating` | all | Nameplate (VA): the impedance base, and for two-bus subtypes a loading cap (see [the nameplate cap](@ref transformer-nameplate-cap)) |
 

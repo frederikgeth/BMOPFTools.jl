@@ -3899,6 +3899,7 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
     include("powerio_v09_tests.jl")
     include("powerio_regression_tests.jl")
     include("opendss_semantics_tests.jl")
+    include("transformer_neutral_grounding_tests.jl")
     include("transformer_interoperability_tests.jl")
 
     # -----------------------------------------------------------------------

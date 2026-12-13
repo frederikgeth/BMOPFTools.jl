@@ -35,8 +35,15 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         @test isempty(BMOPFTools._transformer_neutral_earthing(delta_side))
         @test "E.INT.NO_VOLTAGE_REFERENCE" in _pg_codes(_pg_analyze(delta_side).findings)
 
-        # Boundary: zero and non-finite impedances are not finite references.
-        for bad in (0.0, Inf, NaN)
+        # Boundary: an explicit zero impedance is a solid ground (issue #725),
+        # so the island is referenced with z = 0.
+        solid = deepcopy(bare)
+        solid["transformer"]["delta_wye"]["t1"]["r_neutral_to"] = 0.0
+        @test BMOPFTools._transformer_neutral_earthing(solid) == Dict(("lv", "n") => 0.0)
+        @test !("E.INT.NO_VOLTAGE_REFERENCE" in _pg_codes(_pg_analyze(solid).findings))
+
+        # Boundary: non-finite impedances are not references.
+        for bad in (Inf, NaN)
             z = deepcopy(bare)
             z["transformer"]["delta_wye"]["t1"]["r_neutral_to"] = bad
             @test isempty(BMOPFTools._transformer_neutral_earthing(z))
