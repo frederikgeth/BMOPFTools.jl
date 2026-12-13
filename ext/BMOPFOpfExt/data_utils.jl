@@ -22,12 +22,15 @@ end
 
 Set of (bus_id, terminal) pairs that are perfectly grounded (vr=vi=0).
 
-Includes both:
-  - terminals declared in a bus's `perfectly_grounded_terminals`, and
+Includes:
+  - terminals declared in a bus's `perfectly_grounded_terminals`,
   - the **neutral terminal of every voltage-source bus**, which the source
-    pins to 0 V as the system ground reference (see `_add_source_constraints!`).
+    pins to 0 V as the system ground reference (see `_add_source_constraints!`),
+    and
+  - every transformer return terminal grounded through an explicit zero
+    neutral impedance (`r/x_neutral_* = 0`), a solid ground.
 
-Both kinds are V=0 references AND physical earth connections, so both must get a
+All kinds are V=0 references AND physical earth connections, so both must get a
 free ground-injection current (`cr_gnd`) and a KCL equation. Omitting the source
 neutral here is what previously left an earth-return circuit with no return path:
 the source neutral could only return `-Σcr_src` (rigidly the phase-slack sum), so
@@ -53,6 +56,10 @@ function _grounded_terminals(net::Dict{String,Any})
         nt  = BMOPFTools._declared_bus_neutral(roles, get(buses, bus, nothing))
         nt === nothing || push!(grounded, (bus, string(nt)))
     end
+    # A transformer neutral with an explicit zero grounding impedance
+    # (`r/x_neutral_* = 0`) is solidly grounded: V = 0 with a free earth current,
+    # the z → 0 limit of the grounding branch.
+    union!(grounded, BMOPFTools._transformer_solid_neutral_terminals(net))
     grounded
 end
 

@@ -1,0 +1,35 @@
+! Delta-wye (Dy) transformer with an explicit ZERO winding neutral grounding
+! impedance (OpenDSS rneut=0 xneut=0): issue #725 cross-check.
+!
+! Derived from test/data/pf_comparison/pf_dy_xfmr_rneut.dss (rneut=2 xneut=1)
+! with only the neutral impedance and circuit name changed. The LV neutral
+! lv.4 has no external grounding, so its only earth path is the transformer.
+! OpenDSS reads rneut=0, xneut=0 as a solid ground: its Yprim adds 1e6 S to the
+! lv.4 diagonal (checked with OpenDSSDirect, Dec 2026). BMOPFTools grounds the
+! terminal exactly (V = 0, free earth current). The unbalanced loads drive
+! neutral current through that tie, so lv.4 sits near 0 V in both engines.
+! from_dss carries rneut/xneut through as r_neutral_to=0, x_neutral_to=0.
+
+
+Clear
+Set DefaultBaseFreq=50
+
+New Circuit.dy_rneut_zero basekv=11.0 pu=1.0 angle=0 phases=3 bus1=hv.1.2.3 model=ideal
+
+New Transformer.t1 phases=3 windings=2
+~ wdg=1 bus=hv.1.2.3   conn=delta kv=11.0  %r=1.0 kva=500
+~ wdg=2 bus=lv.1.2.3.4 conn=wye   kv=0.415 %r=1.0 kva=500 rneut=0 xneut=0
+~ xhl=4.0
+~ %noloadloss=0.3
+~ %imag=0
+
+! Unbalanced constant-power wye loads (3:1:2) -> neutral current through rneut.
+New Load.ld1 bus1=lv.1.4 kv=0.240 kw=180 kvar=60 phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld2 bus1=lv.2.4 kv=0.240 kw=60  kvar=20 phases=1 model=1 Vminpu=0 Vmaxpu=2
+New Load.ld3 bus1=lv.3.4 kv=0.240 kw=120 kvar=40 phases=1 model=1 Vminpu=0 Vmaxpu=2
+
+Set VoltageBases=[11.0, 0.415]
+CalcVoltageBases
+Set Tolerance=1e-8
+Set MaxIterations=100
+Solve

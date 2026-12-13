@@ -68,8 +68,9 @@ function _uf_union!(uf::_UF, a::_Node, b::_Node)
     ra < rb ? (uf.parent[rb] = ra) : (uf.parent[ra] = rb)
 end
 
-# Earth-reference terminals for the passive Ybus: ONLY the terminals a bus
-# declares `perfectly_grounded_terminals`. These are exact `V = 0` ties to earth
+# Earth-reference terminals for the passive Ybus: the terminals a bus
+# declares `perfectly_grounded_terminals`, and transformer neutrals grounded
+# through an explicit zero neutral impedance. These are exact `V = 0` ties to earth
 # and collapse onto the reference (they get no matrix row).
 #
 # Unlike the OPF extension's `_grounded_terminals`, this deliberately does NOT
@@ -86,6 +87,9 @@ function _ybus_grounded_terminals(net::Dict{String,Any})
             push!(grounded, (bid, string(t)))
         end
     end
+    # A transformer neutral grounded through an explicit zero impedance
+    # (`r/x_neutral_* = 0`) is the same exact V = 0 tie, made inside the unit.
+    union!(grounded, _transformer_solid_neutral_terminals(net))
     grounded
 end
 

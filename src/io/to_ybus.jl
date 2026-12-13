@@ -174,12 +174,13 @@ end
 # Winding neutral grounding admittance (OpenDSS rneut/xneut) for one side:
 # y_n = 1/(R_n + jX_n) from the winding's neutral terminal to earth, INTERNAL
 # to the transformer (matches OpenDSS's Yprim, where the neutral-node diagonal
-# gains exactly y_n). Returns 0 when the fields are absent/zero.
+# gains exactly y_n). Returns 0 when the fields are absent, and also for an
+# explicit zero impedance: that is a solid ground, which has no finite
+# admittance. The primitive leaves it out and `ybus_passive` collapses the
+# terminal onto earth (`_ybus_grounded_terminals`).
 function _xfmr_yn(xfmr, side::String)
-    rn = Float64(get(xfmr, "r_neutral_$(side)", 0.0))
-    xn = Float64(get(xfmr, "x_neutral_$(side)", 0.0))
-    (rn == 0.0 && xn == 0.0) && return 0.0 + 0.0im
-    1.0 / (rn + im * xn)
+    yn = _xfmr_neutral_grounding(xfmr, side)
+    yn isa Complex ? ComplexF64(yn) : 0.0 + 0.0im
 end
 
 # ── ideal-ratio winding incidence (shared seam) ─────────────────────────────

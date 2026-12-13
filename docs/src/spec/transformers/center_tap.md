@@ -86,8 +86,8 @@ $X_{HL}$ on the HV side with no LV leakage drops the leg-to-leg leakage.
 | `r/x_series_to` | $\textcolor{brown}{Z_{2,x}}$ | leg-1 LV star arm |
 | `r/x_series_to_2` | $\textcolor{brown}{Z_{3,x}}$ | leg-2 LV star arm, $\textcolor{brown}{Z_{2,x}}$ when absent |
 | `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | across leg 1 |
-| `r/x_neutral_from` | $\textcolor{brown}{y^{\text{n}}_{x,\text{fr}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent |
-| `r/x_neutral_to` | $\textcolor{brown}{y^{\text{n}}_{x,\text{to}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent |
+| `r/x_neutral_from` | $\textcolor{brown}{y^{\text{n}}_{x,\text{fr}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent; $R=X=0$ is a solid ground |
+| `r/x_neutral_to` | $\textcolor{brown}{y^{\text{n}}_{x,\text{to}}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent; $R=X=0$ is a solid ground |
 | `s_rating` | $\textcolor{red}{S^{\max}_x}$ | |
 
 ## 3. Variables

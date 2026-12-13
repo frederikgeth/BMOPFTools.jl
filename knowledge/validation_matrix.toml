@@ -483,6 +483,15 @@ fixtures = [
 shared = "Some cited test sets compare a hand-built network written from the deck's specification, others the deck imported with from_dss. The attribution test on the conversion row compares the two on five decks; agreement of node voltages there does not show that the conversion is exact (#553)."
 
 [[row.evidence.check]]
+test = "test/transformer_neutral_grounding_tests.jl"
+testsets = ["delta_wye rneut = 0 agrees with OpenDSS"]
+observable = "complex node voltages of the LV bus, neutral included, of an imported Dy deck whose wye neutral is earthed only through rneut = xneut = 0, in SI and per unit"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL)"
+fixtures = ["test/data/transformer_neutral_grounding/dy_rneut_zero.dss"]
+shared = "OpenDSS stamps 1e6 S for a zero neutral impedance where BMOPFTools grounds the terminal exactly; the difference is the neutral current over 1e6 S, far below the threshold. The deck is imported with from_dss, so a conversion error that both engines read the same way would not show."
+
+[[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
 testsets = ["OpenDSS nominal transformer bases and excitation (#393, #279)"]
 observable = "primitive admittance matrix of single-phase, center-tap, wye-delta and delta-wye transformers, at three taps, with and without excitation"

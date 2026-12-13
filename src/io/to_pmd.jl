@@ -474,7 +474,8 @@ function _transformer_to_pmd(xfmr::Dict{String,Any}, subtype::String,
             "PMD has no per-winding current limit on the ENGINEERING transformer."
     end
     for k in ("r_neutral_from", "x_neutral_from", "r_neutral_to", "x_neutral_to")
-        get(xfmr, k, 0.0) != 0.0 && @warn "to_pmd: transformer field `$k` " *
+        # Any set field grounds the neutral (an explicit zero solidly).
+        haskey(xfmr, k) && @warn "to_pmd: transformer field `$k` " *
             "(internal winding neutral grounding, OpenDSS rneut/xneut) dropped — " *
             "not mapped by this exporter; the neutral loses its earth path."
     end
