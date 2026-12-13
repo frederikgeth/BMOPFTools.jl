@@ -994,6 +994,20 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-full-space-stage"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: full-space stage, closed forms",
+  "Global bound: full-space stage on engine cases and random models",
+]
+observable = "bound of the full-space stage against the closed-form optimum 1/3 of a three-variable equality-constrained convex QP, against the closed-form optimum of a 200-row chain model (valid side) and the dense-path bound, against the closed-form bound −1 of min x s.t. x² = 1 after the stage refuses, against independent Gurobi bounds on radial3_vmax and fourwire2_vmax, and against the exact objective of a feasible point on 200 random nonconvex models"
+unit = "objective units"
+threshold = "within max(1e-6, 1e-6·|g|) of the Gurobi bound g; within 1e-10·max(1, |value|) below the closed-form values 1/3 and −1; within 1e-10 relative of the dense-path bound on the chain; never above the closed-form optimum or the exact feasible objective (no tolerance); on the random models, within 1e-4 relative of the candidate or not below the basis-path bound"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-verified-closed-form"
 test = "test/global_bound_verified_tests.jl"
 testsets = [

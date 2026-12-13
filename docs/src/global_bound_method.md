@@ -864,7 +864,17 @@ elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. Beyond `dense_limit` rows that bound comes from comparison
 matrices of the sparse LU factors or, where they refuse, from a norm estimate
 by a few solves with the factors, which is one more reason the result is an
-estimate ([Global lower bounds](global_bounds.md)). The QR orders unboxed variables first so that they become
+estimate ([Global lower bounds](global_bounds.md)). Above `dense_limit`
+equalities the estimate first tries a stage without a basis. By Finsler's
+lemma (Section 3), ``M \succ 0`` exactly when
+``\nabla^2 L + \sigma A^\top A \succ 0`` for a large enough ``\sigma``, and the
+penalty ``\tfrac{\sigma}{2}\|A x - b\|^2`` is zero on ``\mathcal{A}``, so the
+penalized Lagrangian bounds the objective on the feasible set as ``L`` does.
+The stage factorizes the penalized Hessian by a sparse Cholesky on every
+coordinate except a kept set of boxed coordinates whose pivots are not
+safely positive, and applies the eigenvalue penalty to the kept block. It
+refuses where the penalized Hessian has negative eigenvalues, and the
+elimination described here then runs. The QR orders unboxed variables first so that they become
 basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
 largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the

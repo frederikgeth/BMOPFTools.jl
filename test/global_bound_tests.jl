@@ -968,7 +968,7 @@ end
     @objective(m, Min, sum(w[i] * z[i] for i in 1:n))
     _gb_solve!(m)
     opt = -sum(abs, w)
-    res = _gb_bound(m; dense_limit=0)
+    res = _gb_bound(m; dense_limit=0, full_space=:never)
     @test res.status == :bounded
     @test res.diagnostics["elimination"] == "sparse"
     @test res.diagnostics["solve_error_ratio"] < _GBL._GB_SOLVE_ERROR_LIMIT
@@ -979,6 +979,142 @@ end
     @test dn.diagnostics["elimination"] == "dense"
     @test dn.lower_bound <= opt
     @test abs(res.lower_bound - dn.lower_bound) <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+end
+
+@testset "Global bound: full-space stage, closed forms" begin
+    # Convex QP with one affine equality: min Σ (xᵢ − i/4)² with Σ xᵢ = 1/2 on
+    # [−1, 1]³. The targets sum to 3/2, so the projection onto the plane
+    # moves each coordinate by −1/3 (inside the box): optimum 3·(1/3)² = 1/3.
+    m = Model()
+    @variable(m, -1 <= x[1:3] <= 1)
+    @constraint(m, sum(x) == 0.5)
+    @objective(m, Min, sum((x[i] - i / 4)^2 for i in 1:3))
+    _gb_solve!(m)
+    fs = _gb_bound(m; full_space=:always)
+    @test fs.status == :bounded
+    @test fs.diagnostics["elimination"] == "full_space"
+    @test fs.diagnostics["full_space"]["status"] == "accepted"
+    @test fs.diagnostics["full_space"]["kept_coordinates"] == 0
+    att = fs.diagnostics["full_space"]["attempts"]
+    @test length(att) == fs.diagnostics["full_space"]["weights_tried"] >= 1
+    @test att[end]["outcome"] == "bound"
+    # No kept coordinate: nothing of the kept block is charged (sentinels).
+    kr = fs.diagnostics["full_space"]["kept_block_rounding"]
+    @test kr["entrywise_bound"] == 0 && kr["residual_term_estimate"] == 0 && kr["residual_term_bound"] == 0
+    @test _gb_tight(fs.lower_bound, 1 / 3)
+    # Zero multipliers are valid: the penalty alone holds the equality.
+    fz = _gb_bound(m; full_space=:always, multipliers=:zero)
+    @test fz.status == :bounded && fz.dual_fallback
+    @test fz.lower_bound <= 1 / 3
+
+    # `:auto` takes the stage above `dense_limit` affine equalities, `:never`
+    # does not, and the default leaves a small model on the basis path.
+    @test _gb_bound(m; dense_limit=0).diagnostics["elimination"] == "full_space"
+    @test _gb_bound(m; dense_limit=0, full_space=:never).diagnostics["elimination"] == "sparse"
+    @test _gb_bound(m).diagnostics["elimination"] == "dense"
+    @test !haskey(_gb_bound(m).diagnostics, "full_space")
+    @test_throws ArgumentError _gb_bound(m; full_space=:sometimes)
+
+    # The chain model of the sparse-path test set: the Lagrangian is affine,
+    # so every zᵢ is a flat boxed coordinate on the affine set and all 200
+    # are kept. Optimum −Σ|wᵢ| (closed form).
+    n = 200
+    w = [1 + (i % 7) / 7 for i in 1:n]
+    mc = Model()
+    @variable(mc, xc[1:n]); @variable(mc, -1 <= z[1:n] <= 1)
+    @constraint(mc, [i in 1:n], xc[i] + (i > 1 ? xc[i-1] : 0.0) + (i > 2 ? xc[i-2] : 0.0) == z[i])
+    @objective(mc, Min, sum(w[i] * z[i] for i in 1:n))
+    _gb_solve!(mc)
+    opt = -sum(abs, w)
+    fc = _gb_bound(mc; full_space=:always)
+    @test fc.diagnostics["elimination"] == "full_space"
+    @test fc.diagnostics["full_space"]["kept_coordinates"] == n
+    @test fc.lower_bound <= opt
+    dn = _gb_bound(mc; full_space=:never)
+    @test abs(fc.lower_bound - dn.lower_bound) <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+
+    # min x s.t. x² = 1 from x = 1: the Lagrangian is concave (L″ = −1), so
+    # the stage refuses and the basis path gives its closed-form bound −1.
+    mw = Model()
+    @variable(mw, xw, start = 1.0)
+    @constraint(mw, xw^2 == 1)
+    @objective(mw, Min, xw)
+    _gb_solve!(mw)
+    rw = _gb_bound(mw; full_space=:always)
+    @test rw.status == :bounded
+    @test rw.diagnostics["elimination"] == "dense"
+    @test rw.diagnostics["full_space"]["status"] == "refused"
+    @test rw.diagnostics["full_space"]["weights_tried"] == length(_GBL._GB_FS_WEIGHTS)
+    @test _gb_tight(rw.lower_bound, -1.0)
+end
+
+@testset "Global bound: full-space stage, kept-set proposal" begin
+    # Ks = [1 0 0; 0 1 1; 0 1 1]: the block on coordinates 2, 3 has
+    # eigenvalues 2 and 0 (a flat direction). Keeping one of the two leaves a
+    # positive definite block; coordinate 1 is never kept.
+    Ks = SparseArrays.sparse([1.0 0 0; 0 1 1; 0 1 1])
+    ks = _GBL._gb_fs_kept_set(Ks, [true, true, true], falses(3), _GBL._GB_FS_PIVOT)
+    @test ks.factor !== nothing
+    @test ks.negative == 0
+    @test count(ks.C) == 1 && !ks.C[1]
+    # With coordinates 2 and 3 unboxed neither can be kept, and coordinate 1
+    # is not their neighbor: no positive definite block exists.
+    ku = _GBL._gb_fs_kept_set(Ks, [true, false, false], falses(3), _GBL._GB_FS_PIVOT)
+    @test ku.factor === nothing
+    @test ku.flagged_unboxed >= 1
+    # An unboxed coordinate is replaced by its boxed neighbor.
+    kn = _GBL._gb_fs_kept_set(Ks, [true, true, false], falses(3), _GBL._GB_FS_PIVOT)
+    @test kn.factor !== nothing
+    @test kn.C == [false, true, false]
+    # [1 2; 2 1] has eigenvalues 3 and −1: one negative pivot (1 − 4 = −3 or
+    # its symmetric counterpart), and the proposal stops.
+    kneg = _GBL._gb_fs_kept_set(SparseArrays.sparse([1.0 2; 2 1]), [true, true], falses(2),
+                                _GBL._GB_FS_PIVOT)
+    @test kneg.factor === nothing
+    @test kneg.negative == 1
+end
+
+@testset "Global bound: full-space stage on engine cases and random models" begin
+    # Against the independent Gurobi bounds, as for the basis path.
+    for file in ("radial3_vmax.json", "fourwire2_vmax.json"), per_unit in (false, true)
+        @testset "$file per_unit=$per_unit" begin
+            ctx = _gb_engine(_gb_case(file); per_unit)
+            b = BMOPFTools.bound_opf_global_optimum(ctx; full_space=:always)
+            @test b.status == :bounded
+            @test b.diagnostics["elimination"] == "full_space"
+            g = GB_GUROBI[file]
+            tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
+            @test g - tol <= b.lower_bound <= g + tol
+        end
+    end
+    # Never above the exact objective of a point feasible by construction,
+    # for arbitrary candidates and multipliers. Where the stage refuses, the
+    # basis path answers; both are counted.
+    rng = Random.MersenneTwister(731)
+    accepted = 0
+    for _ in 1:200
+        m, xs, lo, hi = _gb_random_qcqp(rng)
+        s0 = _GBL._qcqp_snapshot(m)
+        best = _gb_feasible_objective(s0, xs, lo, hi, rng)
+        for anchor in (xs, [lo[i] + rand(rng) * (hi[i] - lo[i]) for i in eachindex(xs)]),
+            mult in (:zero, 3 .* randn(rng, length(s0.rows)))
+            r = _GBL._qcqp_lower_bound(_gb_snap_at(m, anchor); multipliers=mult, full_space=:always)
+            r.status == :bounded || continue
+            @test Rational{BigInt}(r.lower_bound) <= best
+            # The stage costs at most its acceptance gap: the bound is either
+            # within that gap of the candidate, or not below the basis path's.
+            rn = _GBL._qcqp_lower_bound(_gb_snap_at(m, anchor); multipliers=mult, full_space=:never)
+            if rn.status == :bounded
+                c = r.candidate_objective
+                @test r.lower_bound >= min(rn.lower_bound, c - _GBL._GB_FS_ACCEPT_GAP_RTOL * abs(c))
+            end
+            if r.diagnostics["elimination"] == "full_space"
+                accepted += 1
+                @test Rational{BigInt}(r.terms["lagrangian_bound"]) <= best
+            end
+        end
+    end
+    @test accepted > 0
 end
 
 @testset "Global bound: finalized context required" begin
@@ -1009,7 +1145,7 @@ end
     # The sparse path (forced by dense_limit=1) is valid and, with its
     # norm-wise error bound, no tighter than the dense componentwise one;
     # both meet the Gurobi bound within tolerance here.
-    sp = BMOPFTools.bound_opf_global_optimum(ctx; dense_limit=1)
+    sp = BMOPFTools.bound_opf_global_optimum(ctx; dense_limit=1, full_space=:never)
     @test sp.status == :bounded
     @test sp.diagnostics["elimination"] == "sparse"
     @test bs.diagnostics["elimination"] == "dense"
