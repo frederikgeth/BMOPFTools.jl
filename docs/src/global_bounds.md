@@ -204,9 +204,13 @@ factors, but it ignores cancellation in the triangular solves and grows with
 the length of the elimination chains: on two 3,410-bus MV/LV models (basic
 blocks of about 54,000 rows) it exceeded its limit of 1 by factors of 6·10⁴
 and 5·10⁶. The second is an estimate of ``\| |B^{-1}|\, s \|_\infty`` from a
-few solves with the factors (Hager's method in Higham's form, the
-forward-error estimate of LAPACK's `xGERFS`), multiplied by 3 and used for
-every component. It is not a proof: the estimator returns a lower bound on
+few solves with the factors (the block 1-norm estimator of Higham and
+Tisseur with four columns, applied to the forward-error estimate of LAPACK's
+`xGERFS`), multiplied by 3 and used for every component. Four columns and
+not one: the one-column estimator (Hager's method) starts from the uniform
+vector, and on a matrix where that leaves many entries zero up to rounding
+its result depends on the sign rounding gives them (1 or 134, for a norm of
+134, on the band triangle of the tests, differing between platforms). It is not a proof: the estimator returns a lower bound on
 the norm that is usually, not always, within that factor. It is used only
 when one step of iterative refinement changes the solves by less than 10⁻⁴
 relative (about 5·10⁻¹⁵ on those two models). Where both pass, each
