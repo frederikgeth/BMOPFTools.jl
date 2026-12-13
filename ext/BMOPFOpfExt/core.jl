@@ -2239,8 +2239,22 @@ function _register_native_variable_bounds!(ctx::OpfContext)
     return ctx
 end
 
-"""Register power auxiliaries created while transformer constraints are built."""
+"""
+Register auxiliaries created while device constraints are built: transformer
+coil powers (`:s_coil_xf`, keyed as `transformer_coil_p/q` or `nwind_coil_p/q`)
+and any variable a builder adds to a `ctx.vars` family after the context was
+created, such as the free wye-delta tap reciprocal `:inv_neff`. Idempotent.
+"""
 function _register_dynamic_auxiliary_variables!(ctx::OpfContext)
+    for (family, collection) in ctx.vars
+        family === :s_coil_xf && continue
+        collection isa AbstractDict || continue
+        for (index, object) in collection
+            object isa JuMP.VariableRef || continue
+            key = BMOPFTools.OpfModelKey(:variable, Symbol(family), index)
+            haskey(ctx.objects, key) || BMOPFTools.register_opf_object!(ctx, key, object)
+        end
+    end
     ledger = get(ctx.vars, :s_coil_xf, nothing)
     ledger isa AbstractDict || return ctx
     for (index, entry) in ledger
@@ -2878,6 +2892,7 @@ function BMOPFTools.add_opf_device_constraints!(ctx::OpfContext)
             # staged-model diagnostics do not have to mutate the model by
             # enforcing KCL merely to obtain complete variable semantics.
             _register_dynamic_auxiliary_variables!(ctx)
+            _register_native_variable_bounds!(ctx)
         end;
         required=(:start_values,))
 end

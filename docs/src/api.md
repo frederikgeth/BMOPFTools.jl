@@ -341,6 +341,7 @@ opf_generator_current_key
 opf_voltage_source_current_key
 opf_transformer_current_key
 opf_transformer_tap_key
+opf_transformer_tap_reciprocal_key
 opf_nwinding_current_key
 opf_ibr_current_key
 opf_ibr_power_key
