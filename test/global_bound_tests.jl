@@ -905,6 +905,82 @@ end
     end
 end
 
+# Largest row sum of |B⁻¹| D_s from a dense inverse: the quantity the sparse
+# path's norm estimate targets, computed independently of the estimator.
+_gb_exact_error_norm(B, s) = maximum(abs.(inv(Matrix(B))) * s)
+
+@testset "Global bound: norm estimate of the sparse elimination error (#731)" begin
+    # B = I + N + N² (N the lower shift): B⁻¹ = (I − N)(I + N³ + N⁶ + …), with
+    # entries +1 at column distances 3k and −1 at 3k + 1. The last row has
+    # ⌊(n−1)/3⌋ + 1 entries +1 and ⌊(n−2)/3⌋ + 1 entries −1, so
+    # ‖|B⁻¹|𝟙‖∞ = 134 for n = 200 (closed form).
+    n = 200
+    B = SparseArrays.spdiagm(0 => ones(n), -1 => ones(n - 1), -2 => ones(n - 2))
+    exact = (n - 1) ÷ 3 + (n - 2) ÷ 3 + 2
+    @test exact == 134
+    ee = _GBL._gb_sparse_error_estimate(B, LinearAlgebra.lu(B), ones(n))
+    # The estimator returns a lower bound on the norm; u carries the factor.
+    @test exact / _GBL._GB_NORM_ESTIMATE_FACTOR <= ee.estimate <= exact * (1 + ee.ratio)
+    @test ee.u >= exact
+    @test ee.ratio < _GBL._GB_SOLVE_ERROR_LIMIT
+
+    # The comparison matrix of the same triangle is I − N − N²: its inverse
+    # has the Fibonacci numbers down each column, so the bound it gives grows
+    # like 1.618ⁿ while the norm above grows like 2n/3. F₂₀₀ > 10⁴¹.
+    Mc = _GBL._comparison(B)
+    grown = maximum(LinearAlgebra.LowerTriangular(Mc) \ ones(n))
+    @test grown > 1e41
+
+    # Random sparse blocks, diagonally dominant by construction: against the
+    # dense inverse.
+    rng = Random.MersenneTwister(731)
+    for _ in 1:5
+        m = 120
+        R = SparseArrays.sprandn(rng, m, m, 0.05)
+        Bm = R + SparseArrays.spdiagm(0 => 1 .+ vec(sum(abs, R; dims=2)))
+        sv = 10.0 .^ (-6 .* rand(rng, m))
+        ex = _gb_exact_error_norm(Bm, sv)
+        em = _GBL._gb_sparse_error_estimate(Bm, LinearAlgebra.lu(Bm), sv)
+        @test ex / _GBL._GB_NORM_ESTIMATE_FACTOR <= em.estimate <= ex * (1 + em.ratio)
+        @test em.u >= ex
+    end
+
+    # The Hilbert matrix of order 13 has a 2-norm condition number above
+    # 10¹⁷ (Todd 1954 gives the growth e^{3.5n}), beyond 1/eps: solves with
+    # its factors do not survive a refinement step, and the estimate refuses.
+    H = SparseArrays.sparse([1 / (i + j - 1) for i in 1:13, j in 1:13])
+    FH = LinearAlgebra.lu(H; check=false)
+    eh = _GBL._gb_sparse_error_estimate(H, FH, ones(13))
+    @test eh.u === nothing
+    @test !(eh.ratio < _GBL._GB_SOLVE_ERROR_LIMIT)
+end
+
+@testset "Global bound: a long elimination chain on the sparse path (#731)" begin
+    # min Σ wᵢ zᵢ over −1 ≤ zᵢ ≤ 1 with xᵢ + xᵢ₋₁ + xᵢ₋₂ = zᵢ and free x: the
+    # x block is the triangle I + N + N² of the previous test set, always
+    # solvable for x, so the optimum is −Σ|wᵢ| (closed form). The model is
+    # linear: with the solver's multipliers the bound is tight.
+    n = 200
+    w = [1 + (i % 7) / 7 for i in 1:n]
+    m = Model()
+    @variable(m, x[1:n]); @variable(m, -1 <= z[1:n] <= 1)
+    @constraint(m, [i in 1:n], x[i] + (i > 1 ? x[i-1] : 0.0) + (i > 2 ? x[i-2] : 0.0) == z[i])
+    @objective(m, Min, sum(w[i] * z[i] for i in 1:n))
+    _gb_solve!(m)
+    opt = -sum(abs, w)
+    res = _gb_bound(m; dense_limit=0)
+    @test res.status == :bounded
+    @test res.diagnostics["elimination"] == "sparse"
+    @test res.diagnostics["solve_error_ratio"] < _GBL._GB_SOLVE_ERROR_LIMIT
+    @test res.lower_bound <= opt
+    # Ipopt's multipliers at SOLVER_TIGHT leave a complementarity residual;
+    # the dense path, which has the componentwise proof, sets the reference.
+    dn = _gb_bound(m)
+    @test dn.diagnostics["elimination"] == "dense"
+    @test dn.lower_bound <= opt
+    @test abs(res.lower_bound - dn.lower_bound) <= GB_ROUNDING_MARGIN_RTOL * abs(opt)
+end
+
 @testset "Global bound: finalized context required" begin
     ctx = build_opf_model(_gb_case("radial3_vmax.json"); optimizer=Ipopt.Optimizer)
     @test_throws ArgumentError BMOPFTools.bound_opf_global_optimum(ctx)

@@ -3660,8 +3660,10 @@ which, with both values in `terms["lagrangian_bound"]` and
   entries are projected to zero).
 - `dense_limit` — largest basic block (number of independent affine
   equalities) handled with a dense approximate inverse, which gives
-  componentwise error bounds. Larger blocks use the sparse LU and a
-  comparison-matrix bound on the inverse norm.
+  componentwise error bounds. Larger blocks use the sparse LU with a
+  comparison-matrix bound on the elimination error and, where that bound
+  refuses, a norm estimate from solves with the factors
+  (`diagnostics["error_test"]` names the one used).
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
