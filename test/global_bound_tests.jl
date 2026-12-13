@@ -924,6 +924,28 @@ _gb_exact_error_norm(B, s) = maximum(abs.(inv(Matrix(B))) * s)
     @test ee.u >= exact
     @test ee.ratio < _GBL._GB_SOLVE_ERROR_LIMIT
 
+    # Two thirds of the entries of B⁻ᵀ𝟙 are zero up to rounding, and a
+    # one-column estimator follows the sign rounding gives them: it returned
+    # 1.23 for the norm 134 on Linux at n = 200 and on macOS at n = 201. The
+    # block estimator must not depend on that, so neighboring orders, the
+    # transpose (the first column of B⁻¹ has the same entries as its last
+    # row, so the same closed form) and row and column permutations (which
+    # permute |B⁻¹| and leave the norm unchanged) are all checked.
+    prng = Random.MersenneTwister(734)
+    for m in (199, 200, 201, 202)
+        Bm = SparseArrays.spdiagm(0 => ones(m), -1 => ones(m - 1), -2 => ones(m - 2))
+        ex = (m - 1) ÷ 3 + (m - 2) ÷ 3 + 2
+        variants = Any[Bm, SparseArrays.sparse(Bm')]
+        for _ in 1:3
+            push!(variants, Bm[Random.randperm(prng, m), Random.randperm(prng, m)])
+        end
+        for V in variants
+            ev = _GBL._gb_sparse_error_estimate(V, LinearAlgebra.lu(V), ones(m))
+            @test ex / _GBL._GB_NORM_ESTIMATE_FACTOR <= ev.estimate <= ex * (1 + ev.ratio)
+            @test ev.u >= ex
+        end
+    end
+
     # The comparison matrix of the same triangle is I − N − N²: its inverse
     # has the Fibonacci numbers down each column, so the bound it gives grows
     # like 1.618ⁿ while the norm above grows like 2n/3. F₂₀₀ > 10⁴¹.
