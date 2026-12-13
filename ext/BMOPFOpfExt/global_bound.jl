@@ -1224,6 +1224,13 @@ equality, and nowhere else (no bound, no other row, not in the objective) is
 eliminated together with that row, repeatedly. That row can always be
 satisfied by the variable, so dropping both is an exact projection of the
 feasible set (earth currents at grounded terminals are the common case).
+
+A basic column whose pivot is below `_GB_SMALL_PIVOT` makes the basic block
+close to singular. When the first factorization has one, the columns are
+selected again with that value as the rank tolerance, and the second basis is
+kept if it has the same rank and leaves no more unboxed columns nonbasic
+(`pivot_tolerance` then holds the value). Otherwise the first basis stays and
+`small_pivots` lists the columns with their pivots.
 """
 function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     n = length(snap.variables)
@@ -1277,6 +1284,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     end
     A = SparseArrays.sparse(I, J, V, length(kept), n)
     active = setdiff(1:n, eliminated)
+    pivot_tol = nothing          # SPQR's default rank tolerance unless raised below
     order = vcat(filter(j -> !boxed[j], active), filter(j -> boxed[j], active))
     if size(A, 1) == 0
         basic = Int[]
@@ -1292,6 +1300,20 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
         rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
         if any(j -> !boxed[j], setdiff(active, basic))
             rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_FIXED)
+        end
+        # A basis with a small pivot is close to singular. Factorize again
+        # with those pivots treated as zero, so that a later column takes the
+        # row instead, and keep that basis when it loses nothing: the same
+        # rank, and no more unboxed columns left nonbasic.
+        if any(<(_GB_SMALL_PIVOT), pivots)
+            unboxed_out(cols) = count(j -> !boxed[j], setdiff(active, cols))
+            for ordering in (SparseArrays.SPQR.ORDERING_DEFAULT, SparseArrays.SPQR.ORDERING_FIXED)
+                rk2, basic2, pivots2 = _qr_basic_columns(As, order, ordering; tol=_GB_SMALL_PIVOT)
+                if rk2 == rk && unboxed_out(basic2) <= unboxed_out(basic)
+                    basic, pivots, pivot_tol = basic2, pivots2, _GB_SMALL_PIVOT
+                    break
+                end
+            end
         end
         nonbasic = sort(setdiff(active, basic))
     end
@@ -1312,7 +1334,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     end
     return (A=A, b=b, rows=[r.id for r in kept], rank=rk,
             nullity=length(active) - rk, active=active,
-            basic=basic, nonbasic=nonbasic, small_pivots=small,
+            basic=basic, nonbasic=nonbasic, small_pivots=small, pivot_tolerance=pivot_tol,
             eliminated=eliminated,
             eliminated_rows=[r.id for (k, r) in enumerate(eqs) if dropped[k]],
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
@@ -1334,8 +1356,10 @@ function _row_maxabs(A::SparseArrays.SparseMatrixCSC)
 end
 
 """
-A pivot of the partition's sparse QR below this value is reported with its
-column (`small_pivots`). The rows are scaled to unit max-norm first, so a
+A pivot of the partition's sparse QR below this value marks its column as
+unfit for the basis: the partition factorizes again with this value as the
+rank tolerance, and reports the columns (`small_pivots`) where it has to keep
+them. The rows are scaled to unit max-norm first, so a
 pivot is relative to the largest coefficient of its row: below 1e-6 the
 column is independent of the columns before it only through coefficients six
 orders smaller than that. SPQR's own rank tolerance is far lower (about
@@ -1352,8 +1376,11 @@ const _GB_SMALL_PIVOT = 1e-6
 # returns a "squeezed" staircase R: the basic columns are the leading entries
 # of its first `rank` rows, mapped through the column permutation. Returned
 # sorted, with the magnitude of each one's pivot (its leading entry of R).
-function _qr_basic_columns(As, order, ordering)
-    F = LinearAlgebra.qr(As; ordering=ordering)
+# `tol` replaces SPQR's rank tolerance: a column whose remaining 2-norm is at
+# most `tol` is treated as dependent on the columns before it.
+function _qr_basic_columns(As, order, ordering; tol=nothing)
+    F = tol === nothing ? LinearAlgebra.qr(As; ordering=ordering) :
+                          LinearAlgebra.qr(As; ordering=ordering, tol=tol)
     rk = LinearAlgebra.rank(F)
     perm = isempty(F.pcol) ? order : order[F.pcol]
     Rt = SparseArrays.sparse(F.R')
