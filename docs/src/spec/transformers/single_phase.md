@@ -37,6 +37,8 @@ each side. `r/x_neutral` grounds the side's return terminal: the second
 terminal of a two-terminal map, the neutral otherwise. For a reversed coil that
 is the phase terminal, which is where OpenDSS's `rneut` sits for `bus.4.1`.
 
+An **absent** `r_neutral_*`/`x_neutral_*` means no grounding branch. An **explicit zero** is the `z → 0` limit of that branch, which is a solid ground, not an open neutral; the builders do not stamp an infinite admittance, so they warn rather than drop the field silently.
+
 ## 2. Input symbols
 
 | Field | Symbol | Notes |

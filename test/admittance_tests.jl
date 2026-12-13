@@ -671,6 +671,24 @@ end
         Dc[2, 2] = 0.0; Dc[4, 4] = 0.0
         @test maximum(abs.(Dc)) < 1e-12
 
+        # An explicit 0 + j0 is NOT the absent field: it is the z → 0 limit of the
+        # grounding branch, i.e. a solid ground. The builders do not stamp an
+        # infinite admittance, so they must warn instead of dropping it silently.
+        sp_zero = merge(sp, Dict{String,Any}(
+            "r_neutral_from" => 0.0, "x_neutral_from" => 0.0,
+            "r_neutral_to"   => 0.0, "x_neutral_to"   => 0.0))
+        _, Y_zero = @test_logs (:warn, r"explicit zero") (:warn, r"explicit zero") \
+            transformer_yprim(sp_zero, "single_phase")
+        @test Y_zero ≈ Y0s                       # behaviour is unchanged, only warned
+        yd_zero = merge(yd, Dict{String,Any}("r_neutral_from" => 0.0, "x_neutral_from" => 0.0))
+        _, Y_dz = @test_logs (:warn, r"explicit zero") transformer_yprim(yd_zero, "wye_delta")
+        @test Y_dz ≈ Y0m
+        ct_zero = merge(ct, Dict{String,Any}("r_neutral_to" => 0.0, "x_neutral_to" => 0.0))
+        _, Y_cz = @test_logs (:warn, r"explicit zero") transformer_yprim(ct_zero, "center_tap")
+        @test Y_cz ≈ Y0c
+        # Absent fields stay silent (no branch, no warning).
+        @test_logs transformer_yprim(sp, "single_phase")
+
         # Ignored (warned) placements: delta side, and a side with no neutral.
         yd_del = merge(yd, Dict{String,Any}("r_neutral_to" => 2.0))
         _, Yd_del = @test_logs (:warn, r"DELTA side") transformer_yprim(yd_del, "wye_delta")

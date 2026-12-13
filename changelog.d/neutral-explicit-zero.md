@@ -1,0 +1,1 @@
+- A transformer record that sets an explicit `r_neutral_*`/`x_neutral_*` of zero is no longer dropped silently: the Ybus and OPF builders warn that an explicit zero means a solid ground, which they do not model. An absent field still means no grounding branch, and the built Yprim is unchanged.

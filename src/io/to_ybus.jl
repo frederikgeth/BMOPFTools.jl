@@ -174,13 +174,31 @@ end
 # Winding neutral grounding admittance (OpenDSS rneut/xneut) for one side:
 # y_n = 1/(R_n + jX_n) from the winding's neutral terminal to earth, INTERNAL
 # to the transformer (matches OpenDSS's Yprim, where the neutral-node diagonal
-# gains exactly y_n). Returns 0 when the fields are absent/zero.
+# gains exactly y_n). Returns 0 when the fields are absent/zero; an explicit
+# zero is warned about by each builder (see `_xfmr_yn_explicit_zero`).
 function _xfmr_yn(xfmr, side::String)
     rn = Float64(get(xfmr, "r_neutral_$(side)", 0.0))
     xn = Float64(get(xfmr, "x_neutral_$(side)", 0.0))
     (rn == 0.0 && xn == 0.0) && return 0.0 + 0.0im
     1.0 / (rn + im * xn)
 end
+
+# True when the caller WROTE a zero neutral impedance for `side` (both fields
+# present and zero), as opposed to omitting them. The two are different models:
+# an absent field means no grounding branch, while z = 0 is the limit of a
+# grounding branch, which is a solid ground, not an open neutral. We do not
+# stamp an infinite admittance, so every builder warns instead of dropping the
+# explicit zero silently (see the `solid ground` text in each caller).
+function _xfmr_yn_explicit_zero(xfmr, side::String)
+    rk = "r_neutral_$(side)"
+    xk = "x_neutral_$(side)"
+    (haskey(xfmr, rk) || haskey(xfmr, xk)) || return false
+    Float64(get(xfmr, rk, 0.0)) == 0.0 && Float64(get(xfmr, xk, 0.0)) == 0.0
+end
+
+const _XFM_ZERO_MSG = "explicit zero neutral impedance means a solid ground, " *
+    "which this builder does not model; the field is ignored. Omit the field " *
+    "for no grounding branch, or give a small positive impedance for a near-solid ground."
 
 # ── ideal-ratio winding incidence (shared seam) ─────────────────────────────
 #
@@ -396,6 +414,10 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     # to sides whose windings share a neutral (L-N maps).
     yn_fr = _xfmr_yn(xfmr, "from")
     yn_to = _xfmr_yn(xfmr, "to")
+    _xfmr_yn_explicit_zero(xfmr, "from") &&
+        @warn "single_phase transformer: r/x_neutral_from is explicit zero — " * _XFM_ZERO_MSG
+    _xfmr_yn_explicit_zero(xfmr, "to") &&
+        @warn "single_phase transformer: r/x_neutral_to is explicit zero — " * _XFM_ZERO_MSG
     use_yn_fr = !iszero(yn_fr) && _xfmr_return_pos(tm_fr) !== nothing
     use_yn_to = !iszero(yn_to) && _xfmr_return_pos(tm_to) !== nothing
     (!iszero(yn_fr) && !use_yn_fr) &&
@@ -479,6 +501,10 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
     # (node 4). Both terminals always exist for a center_tap, so no arity guard.
     yn_fr = _xfmr_yn(xfmr, "from")
     yn_to = _xfmr_yn(xfmr, "to")
+    _xfmr_yn_explicit_zero(xfmr, "from") &&
+        @warn "center_tap transformer: r/x_neutral_from is explicit zero — " * _XFM_ZERO_MSG
+    _xfmr_yn_explicit_zero(xfmr, "to") &&
+        @warn "center_tap transformer: r/x_neutral_to is explicit zero — " * _XFM_ZERO_MSG
 
     # Nodes: [HV-phase, HV-neutral, LV-leg1, LV-center-tap, LV-leg2]
     nodes = Tuple{String,String}[
@@ -629,6 +655,8 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     yn_del = _xfmr_yn(xfmr, wye_is_from ? "to" : "from")
     iszero(yn_del) ||
         @warn "wye_delta/delta_wye transformer: neutral impedance set on the DELTA side, which has no neutral; ignored."
+    _xfmr_yn_explicit_zero(xfmr, wye_is_from ? "from" : "to") &&
+        @warn "wye_delta/delta_wye transformer: r/x_neutral on the wye side is explicit zero — " * _XFM_ZERO_MSG
     use_yn = !iszero(yn_wye) && n_pos !== nothing
     (!iszero(yn_wye) && !use_yn) &&
         @warn "wye_delta/delta_wye transformer: r/x_neutral set but the wye side has no neutral terminal; ignored."
