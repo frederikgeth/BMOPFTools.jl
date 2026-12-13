@@ -10,6 +10,7 @@
 
 using JuMP
 import JSON3
+import LinearAlgebra
 import Random
 import SparseArrays
 
@@ -879,6 +880,29 @@ end
     # Only the listed columns count: the first row is zero on column 3.
     A = SparseArrays.sparse([1.0 1.0 0.0; 0.0 0.0 1.0])
     @test _GBL._gb_independent_rows(A, [3]) == (1, [2])
+end
+
+@testset "Global bound: sparse QR runs on one BLAS thread and restores the count" begin
+    # Issue #730. Expected values are the thread counts themselves: one inside
+    # the wrapper, the caller's count after it, also when the body throws.
+    before = LinearAlgebra.BLAS.get_num_threads()
+    try
+        LinearAlgebra.BLAS.set_num_threads(2)
+        outer = LinearAlgebra.BLAS.get_num_threads()
+        @test _GBL._gb_one_blas_thread(() -> LinearAlgebra.BLAS.get_num_threads()) == 1
+        @test LinearAlgebra.BLAS.get_num_threads() == outer
+        @test_throws ErrorException _GBL._gb_one_blas_thread(() -> error("stop"))
+        @test LinearAlgebra.BLAS.get_num_threads() == outer
+        # The partition leaves the count as it found it.
+        m = Model(); @variable(m, -1 <= x[1:3] <= 1); @constraint(m, x[1] + x[2] + x[3] == 0)
+        @objective(m, Min, x[1])
+        snap = _GBL._qcqp_snapshot(m)
+        part = _GBL._qcqp_partition(snap, _GBL._qcqp_box(snap))
+        @test part.rank == 1
+        @test LinearAlgebra.BLAS.get_num_threads() == outer
+    finally
+        LinearAlgebra.BLAS.set_num_threads(before)
+    end
 end
 
 @testset "Global bound: finalized context required" begin

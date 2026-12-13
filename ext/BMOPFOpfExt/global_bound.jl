@@ -1323,7 +1323,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     # Unboxed coordinates that no partition can make basic: the rank
     # deficiency of the unboxed columns.
     unboxed_rank = isempty(unboxed) || size(A, 1) == 0 ? 0 :
-        LinearAlgebra.rank(LinearAlgebra.qr(A[:, unboxed]))
+        _gb_one_blas_thread(() -> LinearAlgebra.rank(LinearAlgebra.qr(A[:, unboxed])))
     x0 = snap.primal
     Rw = if all(boxed[nonbasic])
         x0 === nothing ? nothing :
@@ -1372,6 +1372,24 @@ about 1e-2 once those columns are left out of the basis.
 """
 const _GB_SMALL_PIVOT = 1e-6
 
+# Runs `f` with BLAS on one thread and restores the previous thread count,
+# also when `f` throws. The sparse QR (SPQR) calls BLAS on many small frontal
+# matrices. With threaded OpenBLAS the fixed-order factorization of a
+# 53,902 × 57,386 block did not finish in hours in a process that had solved
+# the OPF before, and took 77 s on one thread (issue #730). The thread count
+# is a process-wide setting: BLAS calls of other tasks run on one thread
+# while `f` runs.
+function _gb_one_blas_thread(f)
+    n = LinearAlgebra.BLAS.get_num_threads()
+    n == 1 && return f()
+    LinearAlgebra.BLAS.set_num_threads(1)
+    try
+        return f()
+    finally
+        LinearAlgebra.BLAS.set_num_threads(n)
+    end
+end
+
 # Basic columns of a sparse QR. SPQR keeps rank-deficient columns in place and
 # returns a "squeezed" staircase R: the basic columns are the leading entries
 # of its first `rank` rows, mapped through the column permutation. Returned
@@ -1379,8 +1397,10 @@ const _GB_SMALL_PIVOT = 1e-6
 # `tol` replaces SPQR's rank tolerance: a column whose remaining 2-norm is at
 # most `tol` is treated as dependent on the columns before it.
 function _qr_basic_columns(As, order, ordering; tol=nothing)
-    F = tol === nothing ? LinearAlgebra.qr(As; ordering=ordering) :
+    F = _gb_one_blas_thread() do
+        tol === nothing ? LinearAlgebra.qr(As; ordering=ordering) :
                           LinearAlgebra.qr(As; ordering=ordering, tol=tol)
+    end
     rk = LinearAlgebra.rank(F)
     perm = isempty(F.pcol) ? order : order[F.pcol]
     Rt = SparseArrays.sparse(F.R')
@@ -1401,7 +1421,8 @@ function _gb_independent_rows(A, J)
     cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
           for q in 1:size(AJ, 2)]
     AJt = SparseArrays.sparse((AJ * SparseArrays.spdiagm(0 => cs))')
-    Fr = LinearAlgebra.qr(AJt)   # fill-reducing ordering; no preference needed
+    # Fill-reducing ordering; no preference needed.
+    Fr = _gb_one_blas_thread(() -> LinearAlgebra.qr(AJt))
     rk = LinearAlgebra.rank(Fr)
     Rt = SparseArrays.sparse(Fr.R')
     perm = isempty(Fr.pcol) ? collect(1:size(AJt, 2)) : Fr.pcol
