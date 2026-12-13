@@ -223,7 +223,7 @@
       "namespace": "CONN",
       "catalogue_section": "CONN",
       "section_title": "connectivity & topology",
-      "meaning": "A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error.",
+      "meaning": "A line, switch, or transformer has identical `bus_from` and `bus_to` — a zero-length branch that creates a degenerate KVL constraint and is almost always a wiring error. A transformer whose sides share a bus on disjoint terminal sets (each leg of a zig-zag unit) couples conductors of that bus and is not a self-loop; a shared terminal keeps it one.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2277,6 +2277,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.INT.UNDETERMINED_WINDING_NODE",
+      "severity": "WARNING",
+      "namespace": "INT",
+      "catalogue_section": "INT",
+      "section_title": "structural integrity",
+      "meaning": "Terminals that only transformer windings, shunts and capacitors reach (no line, switch, load, generator, IBR or source, and not perfectly grounded) admit a voltage pattern that changes no current in any of those elements, so nothing in the case fixes their voltage. The usual instance is the midpoints of a zig-zag winding (internal nodes such as `5`–`7`) with no magnetizing branch: shifting all midpoints together leaves every coil current unchanged, and a solver returns arbitrary midpoint voltages, different between SI and per unit. The test is exact for the passive elements: the summed primitive admittance over the group's terminals is checked for a null vector, with a relative singular-value floor of 1e-9. A group that contains an ideal (bordered) unit is not judged. `detail` lists `terminals`, `buses` and `transformers`. Give one unit a magnetizing branch (`no_load_shunt`, OpenDSS `%imag`/`%noloadloss`), or connect the terminals.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.INT.FLOATING_LOAD_TERMINAL",
       "severity": "WARNING",
       "namespace": "INT",
@@ -3091,6 +3101,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "W.SOL.OBJECTIVE_NEGLIGIBLE",
+      "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "The objective's largest start gradient entry divided by `objective_scale` (both from `result[\"opt_profile\"]`) is below 1e-2: the objective is too small, in the units the solver saw, to be optimized reliably at an interior-point solver's absolute tolerances, so the solver can stop at a feasible point that is not optimal and report success. Raised when a fixed `objective_scale` is too large for the objective; `objective_scale=:auto` makes the ratio 1. Not assessed without a scaling record (`objective_scale=:off`, a third-party result) or when the start gradient is zero. Evidence records the gradient, the scale, their ratio and the threshold.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.SOL.COMPLEMENTARITY_WEAK",
       "severity": "WARNING",
       "namespace": "SOL",
@@ -3886,7 +3906,7 @@
       "namespace": "GLOBAL",
       "catalogue_section": "GLOBAL",
       "section_title": "global lower bounds",
-      "meaning": "The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`.",
+      "meaning": "The basic block of the affine equalities failed its invertibility test or is singular, or the basic block or the estimated dense workspace exceeds `max_basic_size` / `max_workspace_bytes`; the result is `indeterminate`. When the proposed basic columns are dependent, the detail gives the size and numerical rank of the basic block, the equality rows left unselected, and the basic columns that entered on a small pivot (`small_pivot_columns`, also in the result's diagnostics whenever there are any).",
       "contract_id": null,
       "knowledge_ids": []
     },

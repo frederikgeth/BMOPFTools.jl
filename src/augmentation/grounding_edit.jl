@@ -243,14 +243,14 @@ end
 function _grounding_internal(net, bid)
     for (subtype, sub) in get(net, "transformer", Dict()), (_, c) in (sub isa AbstractDict ? sub : Dict())
         c isa AbstractDict || continue
-        nz(keys...) = any(k -> (v = get(c, k, 0.0); v isa Real && !iszero(v)), keys)
         if subtype in WINDING_LIST_SUBTYPES
             any(w -> w isa AbstractDict && get(w, "bus", nothing) == bid &&
                 any(k -> (v = get(w, k, 0.0); v isa Real && !iszero(v)),
                     ("r_neutral", "x_neutral")), get(c, "windings", [])) && return true
         else
-            get(c, "bus_from", nothing) == bid && nz("r_neutral_from", "x_neutral_from") && return true
-            get(c, "bus_to", nothing) == bid && nz("r_neutral_to", "x_neutral_to") && return true
+            # Set fields ground the neutral, an explicit zero solidly.
+            get(c, "bus_from", nothing) == bid && _xfmr_neutral_grounding(c, "from") !== nothing && return true
+            get(c, "bus_to", nothing) == bid && _xfmr_neutral_grounding(c, "to") !== nothing && return true
         end
     end
     false

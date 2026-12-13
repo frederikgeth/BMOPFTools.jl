@@ -53,6 +53,7 @@ makedocs(
                 "Device parameter indexing" => "device_indexing.md",
                 "Branch and winding maps" => "connection_maps.md",
                 "Transformer phase relations" => "transformer_phase.md",
+                "Transformer modeling choices" => "transformer_modeling_reference.md",
             ],
             # BMOPFTools behavior per data-model element. The external Task Force
             # specification owns the foundational model for the elements it covers;

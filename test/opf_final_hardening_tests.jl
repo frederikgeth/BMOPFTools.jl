@@ -56,6 +56,8 @@ end
     end
     for (kind,fr,to) in (("center_tap",["a","n"],["a","n"]),
                          ("wye_delta",["a","n"],["a","b","c"]),
+                         ("wye_delta",["a","b","n"],["a","b"]),
+                         ("delta_wye",["a","b"],["a","b","n"]),
                          ("single_phase",["a","n"],["a","b","c","n"]),
                          ("single_phase",["n"],["n"]),
                          ("single_phase_autotransformer",["n"],["a","n"]),
@@ -65,6 +67,19 @@ end
         @test_throws ArgumentError E._validate_native_transformers(net)
         @test_throws ArgumentError build_opf_model(net;per_unit=false)
     end
+    # A regulator's series and common windings share the coil's return, so a
+    # polarity-reversed coil is refused by the OPF and the Ybus primitive alike.
+    message(f) = try f(); "" catch e; e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+    for (fr,to) in ((["n","a"],["a","n"]), (["a","n"],["n","a"]))
+        net=transformer_fixture("single_phase_autotransformer",fr,to)
+        x=net["transformer"]["single_phase_autotransformer"]["x"]
+        @test occursin("polarity-reversed", message(() -> E._validate_native_transformers(net)))
+        @test occursin("polarity-reversed", message(() -> BMOPFTools._autotransformer_bond(x)))
+    end
+    fwd=transformer_fixture("single_phase_autotransformer",["a","n"],["a","n"])
+    @test E._validate_native_transformers(fwd) === nothing
+    @test BMOPFTools._autotransformer_bond(fwd["transformer"]["single_phase_autotransformer"]["x"]) ==
+        (("f","n"),("t","n"))
     # These were warn-and-ignore paths despite declaring neutral physics.
     for (kind,fr,to,field) in (
         ("single_phase",["a","b"],["a","b"],"r_neutral_from"),
@@ -98,11 +113,18 @@ end
     ctx=build_opf_model(net;per_unit=false)
     @test any(k.family == :nwind_current_thermal for k in opf_object_keys(ctx))
     @test any(k.family == :nwind_apparent_power_circle for k in opf_object_keys(ctx))
-    for tm in (["n"], ["a","b","n"], ["1","n"])
+    for tm in (["n"], ["a","b","n"], ["1","b","n"])
         bad=deepcopy(net)
         bad["bus"]["t"]["terminal_names"]=["a","b","c","1","n"]
         bad["transformer"]["n_winding"]["x"]["windings"][2]["terminal_map"]=tm
         @test_throws ArgumentError build_opf_model(bad;per_unit=false)
+    end
+    # A two-terminal map is one coil, first terminal to second, with any labels.
+    for tm in (["1","n"], ["n","1"], ["a","b"])
+        ok=deepcopy(net)
+        ok["bus"]["t"]["terminal_names"]=["a","b","c","1","n"]
+        ok["transformer"]["n_winding"]["x"]["windings"][2]["terminal_map"]=tm
+        @test build_opf_model(ok;per_unit=false) isa Any
     end
     xf["windings"][1]["i_max"]=-1.0
     @test_throws ArgumentError build_opf_model(net;per_unit=false)

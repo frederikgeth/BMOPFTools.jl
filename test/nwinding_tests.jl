@@ -330,8 +330,9 @@ if _HAS_JUMP_IPOPT
         @test 0.9 * vpn(4.16) < lva < vpn(4.16)
 
         # Per-winding current limit `i_max`: the unconstrained winding-2 (MV)
-        # coil current sets the scale; a loose cap (2×) is inert, a tight cap
-        # (0.5×) cannot be met with the fixed load → the solve is infeasible.
+        # coil current sets the scale; a loose cap (2×) is inert. The power
+        # flow drops current limits, so a tight cap (0.5×) is inert there too;
+        # the OPF cannot meet it with the fixed load.
         i2 = res["transformer"]["t1"]["w2"]["1"]["cm"]
         @test i2 > 0
         loose = deepcopy(net); loose["transformer"]["n_winding"]["t1"]["windings"][2]["i_max"] = 2 * i2
@@ -341,10 +342,14 @@ if _HAS_JUMP_IPOPT
 
         tight = deepcopy(net); tight["transformer"]["n_winding"]["t1"]["windings"][2]["i_max"] = 0.5 * i2
         rt = solve_pf(tight; optimizer = Ipopt.Optimizer)
+        @test rt["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        # Same equations as the loose case, so the same point.
+        @test rt["transformer"]["t1"]["w2"]["1"]["cm"] ≈ rl["transformer"]["t1"]["w2"]["1"]["cm"]
+        ro = solve_opf(tight; optimizer = Ipopt.Optimizer)
         # Either Ipopt flags infeasibility, or it clamps at the limit — never
         # returns the unconstrained (over-limit) current as a clean solve.
-        @test rt["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL") ||
-              rt["transformer"]["t1"]["w2"]["1"]["cm"] <= 0.5 * i2 * (1 + 1e-3)
+        @test ro["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL") ||
+              ro["transformer"]["t1"]["w2"]["1"]["cm"] <= 0.5 * i2 * (1 + 1e-3)
 
         # Regression (issue #271): the no-load (magnetizing) shunt branch
         # guarded on an undefined variable `nW` (the local is `n`), so any

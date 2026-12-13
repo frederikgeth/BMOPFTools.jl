@@ -225,25 +225,102 @@ function _powerio_float(value)
     parsed === nothing || !isfinite(parsed) ? nothing : parsed
 end
 
-# OpenDSS `LeadLag` (PSK-000006). Measured with OpenDSS for two-winding,
-# three-phase units (winding 2 relative to winding 1): a mixed wye/delta pair
-# gives clock 1 for `lag`/`ansi` (the OpenDSS default) and clock 11 for
-# `lead`/`euro`; equal connections give clock 0 for every value. Any other
-# shape or value has no source clock here.
-function _dss_leadlag_source_clock(conns, leadlag)
+# OpenDSS `LeadLag` (PSK-000006) states how the lower-voltage winding sits
+# relative to the higher-voltage one: `lag`/`ansi` (the default) means it lags
+# by 30°, `lead`/`euro` that it leads. Measured with OpenDSS for two-winding,
+# three-phase units, the clock of winding 2 relative to winding 1 is therefore
+# 1 for `lag` and 11 for `lead` when winding 1 has the higher (or an equal)
+# rated voltage, and the reverse when winding 2 has the higher one. Equal
+# connections give clock 0 for every value. Any other shape or value, or a
+# mixed pair without rated voltages, has no source clock here.
+function _dss_leadlag_source_clock(conns, leadlag, v_refs=nothing)
     length(conns) == 2 && all(in(("wye", "delta")), conns) || return nothing
     conns[1] == conns[2] && return 0
-    leadlag in ("lag", "ansi") && return 1
-    leadlag in ("lead", "euro") && return 11
-    nothing
+    clock = leadlag in ("lag", "ansi") ? 1 : leadlag in ("lead", "euro") ? 11 : nothing
+    clock === nothing && return nothing
+    v_refs isa AbstractVector && length(v_refs) == 2 &&
+        all(v -> v isa Real && isfinite(v) && v > 0, v_refs) || return nothing
+    v_refs[2] > v_refs[1] ? 12 - clock : clock
+end
+
+# Rated winding voltages of a PowerIO transformer item, or `nothing` entries
+# where the source gives none.
+_dss_winding_v_refs(item) = [let v = get(w, "v_ref", nothing)
+    v isa Real ? Float64(v) : nothing end for w in item.windings]
+
+"""
+    _apply_dss_leadlag_clock!(net, dn)
+
+Give a converted two-winding wye–delta unit the clock its OpenDSS `leadlag`
+sets. PowerIO writes every such unit with the clock-1 coupling. OpenDSS
+refers `leadlag` to the higher-voltage winding, so the clock from winding 1 to
+winding 2 is 11 for `leadlag=lead` (or `euro`) on a step-down unit and for
+`lag` (or `ansi`) on a step-up unit: wye phase `k` couples to the delta coil
+between terminals `k` and `k−1`. That is the clock-1 coupling with
+the second and third phase terminals exchanged on both sides, so this pass
+exchanges them, together with each per-terminal `i_max` entry, and keeps the
+change only if [`transformer_phase_relation`](@ref) then reports clock 11. A
+unit whose deck gives no `leadlag` takes the OpenDSS default, `lag`, so a
+step-up unit without it is repaired too. The repair is recorded in
+`_meta["powerio_intake_repairs"]` with `leadlag_source` `authored` or
+`opendss_default`, and for an authored value the leadlag check that follows
+reports the unit as verified.
+"""
+function _apply_dss_leadlag_clock!(net, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa AbstractDict || return net
+    repairs = get!(get!(net, "_meta", Dict{String,Any}()), "powerio_intake_repairs", Dict{String,Any}[])
+    labels = _neutral_labels(net)
+    for item in dn.data.transformers
+        raw = _powerio_extra(item, "leadlag")
+        # PowerIO keeps leadlag only when the deck states it; OpenDSS's
+        # default is lag, which sets clock 11 on a step-up unit.
+        leadlag = raw === nothing ? "lag" : lowercase(strip(string(raw)))
+        conns = [lowercase(string(get(w, "conn", ""))) for w in item.windings]
+        phases = try Int(item.phases) catch; nothing end
+        phases == 3 && _dss_leadlag_source_clock(conns, leadlag, _dss_winding_v_refs(item)) == 11 || continue
+        name = lowercase(strip(string(item.name)))
+        target = nothing
+        for subtype in ("wye_delta", "delta_wye")
+            x = get(get(xfmr, subtype, Dict()), name, nothing)
+            x isa AbstractDict && (target = (subtype, x))
+        end
+        target === nothing && continue
+        subtype, x = target
+        transformer_phase_relation(net, subtype, x)["clock"] == 1 || continue
+        before = Dict{String,Any}(k => deepcopy(x[k]) for k in
+            ("terminal_map_from", "terminal_map_to", "i_max_from", "i_max_to") if haskey(x, k))
+        for side in ("from", "to")
+            tm = x["terminal_map_$side"]
+            ph = _phase_positions(tm, labels)
+            length(ph) == 3 || throw(ArgumentError(
+                "transformer $name: leadlag=$leadlag needs three phase terminals on each side"))
+            perm = collect(eachindex(tm)); perm[ph[2]], perm[ph[3]] = ph[3], ph[2]
+            x["terminal_map_$side"] = tm[perm]
+            lim = get(x, "i_max_$side", nothing)
+            lim isa AbstractVector && length(lim) == length(tm) && (x["i_max_$side"] = lim[perm])
+        end
+        if transformer_phase_relation(net, subtype, x)["clock"] != 11
+            merge!(x, before)
+            continue
+        end
+        push!(repairs, Dict{String,Any}("component" => "transformer.$subtype.$name",
+            "rule" => "dss_leadlag_clock_11_by_phase_exchange", "leadlag" => leadlag,
+            "leadlag_source" => raw === nothing ? "opendss_default" : "authored",
+            "before" => before,
+            "after" => Dict{String,Any}(k => deepcopy(x[k]) for k in keys(before))))
+    end
+    isempty(repairs) && delete!(net["_meta"], "powerio_intake_repairs")
+    net
 end
 
 """
 Compare each authored OpenDSS `leadlag` against the converted transformer's
 ideal phase relation. The source clock comes from the source winding
 connections and `leadlag`; the target clock comes from
-[`transformer_phase_relation`](@ref) on the converted model. Nothing is
-repaired or permuted: a disagreement is recorded as `known_mismatch`.
+[`transformer_phase_relation`](@ref) on the converted model, after
+`_apply_dss_leadlag_clock!` has given clock-11 units their phase exchange. A
+remaining disagreement is recorded as `known_mismatch`.
 """
 function _dss_leadlag_records(dn, net)
     records = Dict{String,Any}[]
@@ -255,7 +332,7 @@ function _dss_leadlag_records(dn, net)
         windings = collect(item.windings)
         conns = [lowercase(string(get(w, "conn", ""))) for w in windings]
         phases = try Int(item.phases) catch; nothing end
-        source_clock = phases == 3 ? _dss_leadlag_source_clock(conns, leadlag) : nothing
+        source_clock = phases == 3 ? _dss_leadlag_source_clock(conns, leadlag, _dss_winding_v_refs(item)) : nothing
         record = Dict{String,Any}(
             "scope" => _powerio_scope("transformer", name),
             "leadlag" => leadlag, "source_connections" => conns,
@@ -957,7 +1034,9 @@ function from_dss(path::AbstractString;
     _canonicalize_identifiers!(net)
     _remap_opendss_terminals!(net; grounded_references=Dict(
         lowercase(string(b.id)) => String.(b.grounded) for b in dn.data.buses))
+    _recover_center_tap_legs!(net, dn)
     _normalize_transformer_no_load_shunts!(net, dn)
+    _normalize_transformer_secondary_taps!(net, dn)
     _restore_dss_intake_fidelity!(net, dn)
 
     # n_ref is a perfectly grounded winding/source return, not a physical
@@ -985,6 +1064,7 @@ function from_dss(path::AbstractString;
         _powerio_diagnostic_records(diagnostics; fold_ids=true)
     net["_meta"]["powerio_source"]   = abspath_dss
     net["_meta"]["powerio_source_metadata"] = _powerio_source_metadata(dn)
+    _apply_dss_leadlag_clock!(net, dn)
     leadlag_records = _dss_leadlag_records(dn, net)
     source_mapping = _powerio_bmopf_field_mapping(dn, net; diagnostics=diagnostics,
                                                   leadlag_records=leadlag_records)
@@ -1127,7 +1207,7 @@ function _canonicalize_identifiers!(net::Dict{String,Any})
                 # Winding-list (n_winding) transformers reference their buses via
                 # windings[i].bus, which the bus_from/bus_to fold does not reach.
                 if subtype in WINDING_LIST_SUBTYPES
-                    for w in get(c, "windings", Any[])
+                    for w in (ws = get(c, "windings", nothing); ws isa AbstractVector ? ws : ())
                         w isa AbstractDict && foldref!(w, "bus")
                     end
                 end
@@ -1154,13 +1234,18 @@ A grounded reference may be named 4, 5, or another number in the source IR; it
 must never be identified by a fixed global `5 → n` substitution.
 
 `grounded_references` maps each bus id to the source IR's grounded terminal
-names. When it is omitted, no `n_ref` is created: a perfectly grounded `"4"`
-stays the conductor neutral `n`, and a bus carrying an unexplained terminal
-(such as `"5"`) is left unmapped rather than guessed.
+names. A further numbered node that is neither listed there nor perfectly
+grounded, and that only transformer windings reach (the midpoint of a zig-zag
+winding, for example), is an internal conductor: it keeps its node number, and
+the rest of the bus is mapped as usual. A node another component also reaches
+leaves the bus unmapped. When `grounded_references` is omitted, no `n_ref` is created: a
+perfectly grounded `"4"` stays the conductor neutral `n`, and a bus carrying an
+unexplained terminal (such as `"5"`) is left unmapped rather than guessed.
 """
 function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=nothing)
     rename_maps = Dict{String,Dict{String,String}}()
     reference_records = Dict{String,Any}()
+    winding_only = _dss_winding_only_terminals(net)
 
     for (bus_id, bus) in get(net, "bus", Dict())
         bus isa Dict || continue
@@ -1174,11 +1259,21 @@ function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=no
         # becomes n_ref (a grounded "4" is a grounded conductor neutral).
         refs = grounded_references === nothing ? String[] :
             String.(get(grounded_references,bus_id,String[]))
-        all(n -> haskey(_DSS_TERMINAL_MAP,n) || n in refs, str_names) || continue
+        # With the source IR, a further ungrounded node (5, 6, ...) that only
+        # transformer windings touch (the midpoint of a zig-zag winding) is no
+        # reference candidate: it is an internal conductor and keeps its node
+        # number. A node a load, source, shunt, line or switch also reaches
+        # (a second neutral, a separate earth wire) is not guessed: as without
+        # the source IR, it leaves the bus unmapped.
+        internal(n) = grounded_references !== nothing && !(n in refs) &&
+            !(n in string.(get(bus,"perfectly_grounded_terminals",String[]))) &&
+            all(isdigit, n) && n != "0" &&
+            (bus_id, n) in winding_only
+        all(n -> haskey(_DSS_TERMINAL_MAP,n) || n in refs || internal(n), str_names) || continue
         any(n -> n in ("1", "2", "3"), str_names) || continue
         length(refs) <= 1 || throw(ArgumentError("OpenDSS bus '$bus_id' has ambiguous materialized ground references"))
 
-        rmap = Dict(n => n in refs ? _GROUNDED_REFERENCE_LABEL : _DSS_TERMINAL_MAP[n] for n in str_names)
+        rmap = Dict(n => n in refs ? _GROUNDED_REFERENCE_LABEL : get(_DSS_TERMINAL_MAP, n, n) for n in str_names)
         bus["terminal_names"] = unique(rmap[n] for n in str_names)
         delete!(bus,"neutral_terminal")
         "n" in values(rmap) ? (bus["neutral_terminal"]="n") :
@@ -1203,6 +1298,45 @@ function _remap_opendss_terminals!(net::Dict{String,Any}; grounded_references=no
             "knowledge_ids"=>["PSK-000002"], "by_bus"=>reference_records,
             "status"=>"preserved_as_distinct_perfectly_grounded_returns")
     end
+end
+
+"""
+    _dss_winding_only_terminals(net) -> Set{Tuple{String,String}}
+
+The `(bus, terminal)` pairs that transformer windings reach and no other
+component does: the candidates for an internal winding node such as a zig-zag
+midpoint.
+"""
+function _dss_winding_only_terminals(net::Dict{String,Any})
+    winding = Set{Tuple{String,String}}(); other = Set{Tuple{String,String}}()
+    touch!(set, bus, tm) = tm isa AbstractVector &&
+        foreach(t -> push!(set, (string(bus), string(t))), tm)
+    for comp_type in ("load", "generator", "voltage_source", "shunt", "ibr", "capacitor")
+        for (id, c) in get(net, comp_type, Dict())
+            c isa AbstractDict || continue
+            # PowerIO emits a unit's core branch as a `powerio_core_*` shunt
+            # across its coil: part of the winding, not another component.
+            core = comp_type == "shunt" && startswith(string(id), "powerio_core_")
+            touch!(core ? winding : other, get(c, "bus", ""), get(c, "terminal_map", nothing))
+        end
+    end
+    for comp_type in ("line", "switch"), (_, c) in get(net, comp_type, Dict())
+        c isa AbstractDict || continue
+        touch!(other, get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
+        touch!(other, get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
+    end
+    for (_, sub) in get(net, "transformer", Dict())
+        sub isa AbstractDict || continue
+        for (_, c) in sub
+            c isa AbstractDict || continue
+            touch!(winding, get(c, "bus_from", ""), get(c, "terminal_map_from", nothing))
+            touch!(winding, get(c, "bus_to", ""), get(c, "terminal_map_to", nothing))
+            for w in (ws = get(c, "windings", nothing); ws isa AbstractVector ? ws : ())
+                w isa AbstractDict && touch!(winding, get(w, "bus", ""), get(w, "terminal_map", nothing))
+            end
+        end
+    end
+    setdiff(winding, other)
 end
 
 function _remap_terminal_maps!(net::Dict{String,Any},
@@ -1266,6 +1400,211 @@ function _remap_terminal_maps!(net::Dict{String,Any},
 end
 
 const _NO_LOAD_SHUNT_SUBTYPES = ("center_tap", "single_phase", "wye_delta", "delta_wye")
+
+# Source windings of each OpenDSS transformer, keyed by lower-case name.
+function _dss_transformer_windings(dn)
+    out = Dict{String,Vector{Any}}()
+    for t in get(dn.data, :transformers, [])
+        out[lowercase(string(t.name))] = collect(Any, get(t, :windings, []))
+    end
+    out
+end
+
+# PowerIO splits an OpenDSS multi-phase wye bank into records named `<name>_<k>`.
+function _dss_source_windings(windings, id)
+    w = get(windings, lowercase(id), nothing)
+    w === nothing || return w
+    m = match(r"^(.*)_\d+$", lowercase(id))
+    m === nothing ? nothing : get(windings, m.captures[1], nothing)
+end
+
+_dss_winding_tap(w) = Float64(something(get(w, :tap, nothing), 1.0))
+
+"""
+    _recover_center_tap_legs!(net, dn)
+
+Give each imported OpenDSS center-tap transformer its own second-leg impedance.
+
+An OpenDSS split-phase unit is a single-phase, three-winding transformer whose
+windings 2 and 3 share a bus and a center terminal (`t.1.4` and `t.4.2`). Its
+leakage is the star equivalent of the pairwise short-circuit reactances,
+`x₁ = (x₁₂ + x₁₃ − x₂₃)/2`, `x₂ = (x₁₂ + x₂₃ − x₁₃)/2` and
+`x₃ = (x₁₃ + x₂₃ − x₁₂)/2`. These and the winding `%r` values are percentages
+on the winding-1 power base, so the arm of winding `k` is
+`(r_k + j·x_k)/100 · V_k²/S₁` ohms. The legs differ when `XHT ≠ XHL` or when
+the two half-windings carry different `%r`.
+
+PowerIO exports such a unit as a `center_tap` with the winding-2 impedance on
+both legs, or, when `XHT ≠ XHL`, as an `n_winding` record. An `n_winding` coil
+cannot be dotted at its second terminal, which winding 3 needs, so that record
+is not the same transformer. This pass recomputes the star arms from the
+source windings. It sets `r/x_series_to_2` when leg 2 differs from leg 1, and
+turns the `n_winding` record back into a `center_tap` that uses PowerIO's
+`center_tap` field mapping: neutral grounding from windings 1 and 2, tap
+`t₁/t₂`, and the winding-2 core shunt, stamped across leg 1 and owned by the
+`center_tap`.
+
+It throws `ArgumentError` when a value PowerIO exported disagrees with the
+source-derived one, because that would mean the conventions above have changed.
+Units of any other shape are left alone.
+"""
+function _recover_center_tap_legs!(net::Dict{String,Any}, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa Dict || return net
+    for item in dn.data.transformers
+        src = collect(get(item, :windings, []))
+        length(src) == 3 && Int(get(item, :phases, 0)) == 1 || continue
+        all(w -> lowercase(string(get(w, :conn, ""))) == "wye", src) || continue
+        tm = [string.(collect(get(w, :terminal_map, []))) for w in src]
+        all(t -> length(t) == 2, tm) || continue
+        buses = [lowercase(string(get(w, :bus, ""))) for w in src]
+        buses[2] == buses[3] && buses[1] != buses[2] || continue
+        tm[2][2] == tm[3][1] && tm[2][1] != tm[3][2] || continue
+        v = [Float64(get(w, :v_ref, NaN)) for w in src]
+        v[2] == v[3] || continue
+        xsc = Float64.(collect(get(item, :xsc_pct, [])))
+        length(xsc) == 3 || continue
+        name = lowercase(string(item.name))
+        s1 = Float64(get(src[1], :s_rating, NaN))
+        rp = [Float64(get(w, :r_pct, NaN)) for w in src]
+        all(isfinite, vcat(v, xsc, rp, s1)) && s1 > 0 && all(>(0), v) || throw(ArgumentError(
+            "DSS center-tap transformer $name has nonfinite or nonpositive winding data"))
+        x12, x13, x23 = xsc
+        xs = ((x12 + x13 - x23) / 2, (x12 + x23 - x13) / 2, (x13 + x23 - x12) / 2)
+        arm(k) = complex(rp[k], xs[k]) / 100 * v[k]^2 / s1
+        zh, z2, z3 = arm(1), arm(2), arm(3)
+        agree(a, b) = isapprox(a, b; rtol=_CENTER_TAP_RECOVERY_RTOL)
+
+        ct = get(get(xfmr, "center_tap", Dict()), name, nothing)
+        nw = get(get(xfmr, "n_winding", Dict()), name, nothing)
+        if ct isa Dict
+            for (key, val) in (("r_series_from", real(zh)), ("x_series_from", imag(zh)),
+                               ("r_series_to", real(z2)), ("x_series_to", imag(z2)))
+                agree(Float64(get(ct, key, 0.0)), val) || throw(ArgumentError(
+                    "transformer $name: exported $key $(get(ct, key, 0.0)) differs from the " *
+                    "source-derived $val; the center-tap leg recovery assumptions no longer hold"))
+            end
+            z3 == z2 && continue
+            ct["r_series_to_2"] = real(z3)
+            ct["x_series_to_2"] = imag(z3)
+        elseif nw isa Dict
+            ws = get(nw, "windings", [])
+            length(ws) == 3 && all(w -> w isa AbstractDict, ws) || continue
+            wt = [string.(get(w, "terminal_map", String[])) for w in ws]
+            all(t -> length(t) == 2, wt) && wt[2][2] == wt[3][1] || throw(ArgumentError(
+                "transformer $name: exported n_winding terminals do not match its center-tap windings"))
+            xsc_out = get(nw, "x_sc", Dict())
+            agree(Float64(get(xsc_out, "1_2", NaN)), x12 / 100 * v[1]^2 / s1) || throw(ArgumentError(
+                "transformer $name: exported x_sc 1_2 differs from the source-derived value; " *
+                "the center-tap leg recovery assumptions no longer hold"))
+            taps = _dss_winding_tap.(src)
+            rec = Dict{String,Any}(
+                "bus_from" => string(ws[1]["bus"]), "bus_to" => string(ws[2]["bus"]),
+                "terminal_map_from" => wt[1], "terminal_map_to" => [wt[2][1], wt[2][2], wt[3][2]],
+                "v_nom_from" => ws[1]["v_nom"], "v_nom_to" => ws[2]["v_nom"],
+                "r_series_from" => real(zh), "x_series_from" => imag(zh),
+                "r_series_to" => real(z2), "x_series_to" => imag(z2))
+            z3 == z2 || (rec["r_series_to_2"] = real(z3); rec["x_series_to_2"] = imag(z3))
+            haskey(nw, "s_rating") && (rec["s_rating"] = nw["s_rating"])
+            taps[1] / taps[2] == 1.0 || (rec["tap"] = taps[1] / taps[2])
+            for (k, side) in ((1, "from"), (2, "to")), f in ("r", "x")
+                haskey(ws[k], "$(f)_neutral") && (rec["$(f)_neutral_$side"] = ws[k]["$(f)_neutral"])
+            end
+            delete!(xfmr["n_winding"], name)
+            isempty(xfmr["n_winding"]) && delete!(xfmr, "n_winding")
+            get!(xfmr, "center_tap", Dict{String,Any}())[name] = rec
+            # Re-own the winding-2 core shunt. It was materialized before the
+            # terminal remap, when the n_winding neutral was not yet
+            # recognizable, so it grounds each terminal instead of spanning the
+            # coil. Stamp it across leg 1, where a center_tap places it.
+            records = get(get(net, "_meta", Dict()), "explicit_transformer_core_shunts", nothing)
+            old = records isa AbstractDict ? pop!(records, "n_winding/$name", nothing) : nothing
+            if old isa AbstractDict
+                source = old["source"]
+                get(source, "winding", 0) == 2 || throw(ArgumentError(
+                    "transformer $name: center-tap core shunt is not on winding 2"))
+                shunts = get!(net, "shunt", Dict{String,Any}())
+                delete!(shunts, string(old["shunt_id"]))
+                sid = "powerio_core_center_tap_$name"
+                haskey(shunts, sid) && throw(ArgumentError("shunt $sid already exists"))
+                g, b = Float64(source["g"]), Float64(source["b"])
+                shunts[sid] = Dict{String,Any}("bus" => rec["bus_to"], "terminal_map" => copy(wt[2]),
+                    "G_1_1" => g, "G_2_2" => g, "G_1_2" => -g, "G_2_1" => -g,
+                    "B_1_1" => b, "B_2_2" => b, "B_1_2" => -b, "B_2_1" => -b)
+                old["shunt_id"] = sid; old["subtype"] = "center_tap"
+                records["center_tap/$name"] = old
+            end
+        end
+    end
+    net
+end
+
+# Source-derived and exported impedances come from the same percentages through
+# different floating-point paths; agreement to a few ulps is expected.
+const _CENTER_TAP_RECOVERY_RTOL = 1e-12
+
+"""
+    _normalize_transformer_secondary_taps!(net, dn)
+
+Correct the leakage of two-bus transformers tapped on a secondary winding.
+
+OpenDSS holds each winding's per-unit leakage constant on that winding's tapped
+voltage base, so winding `k` carries `t_k²` times its nominal-base ohms. The
+BMOPF two-bus subtypes have one `tap`, applied to the from winding, and PowerIO
+folds the winding taps into it as `tap = t₁/t₂` with nominal-base ohms. With
+that folding the from-referred leakage is `(t₁/t₂)²·(z₁ + N₀²z₂)`, while
+OpenDSS's is `t₁²·(z₁ + N₀²z₂)`. Multiplying both stored series impedances by
+`t₂²` makes the two equal for `single_phase`, `wye_delta`, `delta_wye` and
+`center_tap` (where both secondary half-windings must carry the same tap).
+The excitation is left alone: both of its import paths already use the tapped
+winding-2 voltage, and the OpenDSS primitive comparison in
+`test/transformer_opendss_tests.jl` covers it at winding-2 taps.
+
+Throws `ArgumentError` for unequal secondary taps on a center-tap unit, which
+the single-tap schema cannot represent, and when the folded tap disagrees with
+the source taps (the folding assumption no longer holds).
+"""
+function _normalize_transformer_secondary_taps!(net::Dict{String,Any}, dn)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa Dict || return net
+    windings = _dss_transformer_windings(dn)
+    for subtype in _NO_LOAD_SHUNT_SUBTYPES
+        coll = get(xfmr, subtype, nothing)
+        coll isa Dict || continue
+        for (tid, x) in coll
+            x isa Dict || continue
+            src = _dss_source_windings(windings, string(tid))
+            src === nothing && continue
+            nw = subtype == "center_tap" ? 3 : 2
+            length(src) == nw || continue
+            taps = _dss_winding_tap.(src)
+            if subtype == "center_tap" && taps[3] != taps[2]
+                throw(ArgumentError("transformer $tid: center-tap half-windings carry unequal " *
+                    "taps ($(taps[2]), $(taps[3])); the single-tap center_tap model cannot represent them"))
+            end
+            # The from side is the source winding on bus_from (DSS winding 1
+            # unless the exporter reoriented the unit).
+            buses = lowercase.(string.(get.(src, :bus, "")))
+            swapped = nw == 2 && buses[1] != buses[2] &&
+                lowercase(string(get(x, "bus_from", ""))) == buses[2]
+            tf, t2 = swapped ? (taps[2], taps[1]) : (taps[1], taps[2])
+            t2 == 1.0 && continue
+            folded = Float64(get(x, "tap", 1.0))
+            isapprox(folded, tf / t2; rtol=_SECONDARY_TAP_FOLD_RTOL) || throw(ArgumentError(
+                "transformer $tid: imported tap $folded is not the folded winding-tap ratio " *
+                "$tf/$t2; cannot correct the secondary-tap leakage"))
+            for key in ("r_series_from", "x_series_from", "r_series_to", "x_series_to",
+                        "r_series_to_2", "x_series_to_2")
+                haskey(x, key) && (x[key] = Float64(x[key]) * t2^2)
+            end
+        end
+    end
+    net
+end
+
+# The folded tap is t₁/t₂ computed in floating point by PowerIO; agreement to
+# a few ulps is expected. A looser match would hide a change of convention.
+const _SECONDARY_TAP_FOLD_RTOL = 1e-12
 
 # PMD exchange supports numeric terminal 4 as the conventional neutral. A
 # declared case convention or per-bus neutral takes precedence over that default.

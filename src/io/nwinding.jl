@@ -20,7 +20,11 @@
 # `v_nom` is its line-to-neutral coil voltage and its terminal_map carries a
 # neutral, while a DELTA winding's `v_nom` is its line-to-line coil voltage and
 # it carries no neutral. `delta_roll` (±1, DELTA only) selects the coil rotation
-# (vector group); OpenDSS's standard delta corresponds to `delta_roll = -1`.
+# (vector group). OpenDSS has no single delta rotation: under its default
+# `LeadLag=ANSI` winding 2 lags winding 1 by 30°, which is the forward rotation
+# (+1) for a delta winding 2 (Yd1) and the backward one (−1) for a delta
+# winding 1 (Dy1), as in the two-winding Yprim builders. Check the resulting
+# clock with `transformer_phase_relation`.
 #
 # Impedance referral base. r_winding[k] and x_sc are in Ω on the per-winding COIL
 # base `z_coil = n_ph · v_nom² / S_rating` — line-to-neutral for WYE (= V_LL²/S)
@@ -48,7 +52,11 @@ function _nw_windings(xfmr::Dict{String,Any})
             bus          = string(get(w, "bus", "")),
             terminal_map = Vector{String}(string.(get(w, "terminal_map", String[]))),
             v_nom        = Float64(get(w, "v_nom", 1.0)),        # JSON key: v_nom
-            connection   = uppercase(string(get(w, "configuration", "WYE"))),  # JSON key: configuration
+            # A two-terminal winding is one coil whatever its configuration
+            # (OpenDSS reads a one-phase delta winding as the coil between its
+            # two nodes), so it is handled as a WYE coil.
+            connection   = length(get(w, "terminal_map", String[])) == 2 ? "WYE" :
+                           uppercase(string(get(w, "configuration", "WYE"))),  # JSON key: configuration
             r_winding    = Float64(get(w, "r_winding", 0.0)),
             delta_roll   = Int(get(w, "delta_roll", 1)),
             i_max        = imx isa Real ? Float64(imx) : nothing,  # optional per-winding current limit (A)
@@ -77,8 +85,15 @@ end
 Split a winding terminal map into its ordered phase terminals (`a`/`b`/`c`,
 case-insensitive) and its single neutral terminal (`n`), or `nothing` if absent.
 Self-contained; does not call the shared `_phase_positions` helper.
+
+A two-terminal map, of any labels and either configuration, is one coil
+oriented by terminal order: the first terminal is its dotted end and the
+second its return. `["n","a"]` therefore returns `(["n"], "a")`, a
+polarity-reversed coil, as OpenDSS reads `bus.4.1`, and `["a","5"]` is a coil
+from phase `a` to the internal terminal `5` (one half of a zig-zag leg).
 """
 function _nw_phase_terminals(terminal_map::Vector{String})
+    length(terminal_map) == 2 && return ([terminal_map[1]], terminal_map[2])
     phases  = String[]
     neutral = nothing
     for t in terminal_map
@@ -97,9 +112,9 @@ end
 
 The far-end phase position of the delta coil on leg `pk`. The coil spans phase
 terminal `pk` and the returned position: forward (`roll ≥ 0`) connects `pk → pk+1`
-(wrapping `nph → 1`), backward (`roll < 0`) connects `pk → pk-1`. Forward is the
-default 1→2→3→1 OpenDSS delta arrangement; `roll = -1` reverses it to match the
-opposite vector-group rotation.
+(wrapping `nph → 1`), backward (`roll < 0`) connects `pk → pk-1`. Which one
+reproduces an OpenDSS unit depends on the delta winding's position and on
+`LeadLag` (see the header of this file).
 """
 _nw_delta_other(pk::Int, nph::Int, roll::Int=1) =
     roll >= 0 ? (pk % nph) + 1 : ((pk - 2 + nph) % nph) + 1

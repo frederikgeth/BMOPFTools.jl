@@ -1,6 +1,12 @@
 using Test, BMOPFTools, JuMP, Ipopt, JSON3
 
 # Fixture/shared report helper is loaded by transformer_loading_tests.jl first.
+# The center-tap leg rows use the same bounds as the existing HV-coil
+# comparisons in this file (2e-3 VA, 2e-6): the solve runs at tol 1e-10, and
+# the coil power is rebuilt from rounded result voltages and currents.
+const COIL_S_ATOL = 2e-3
+const COIL_S_RTOL = 2e-6
+
 @testset "Transformer coil loading: independent electrical evidence (#413)" begin
     @testset "native subtype sides, coil-voltage oracle and coordinate parity" begin
         for kind in ("single_phase","center_tap","wye_delta","delta_wye")
@@ -17,7 +23,24 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
                 xf=net["transformer"][kind]["tx"]
                 bus=xf["bus_"*suffix]; tm=xf["terminal_map_"*suffix]
                 indices=kind in ("single_phase","center_tap") ? [1] : [1,2,3]
-                @test length(loading["coils"])==length(indices)
+                if kind=="center_tap"
+                    # Two LV half-winding rows follow the HV row, each capped at
+                    # half the nameplate; the coil-voltage oracle uses the raw
+                    # LV map (leg 2 runs from the center tap to x2).
+                    @test length(loading["coils"])==3
+                    lv=xf["terminal_map_to"]
+                    for (row,(k,a,b)) in zip(loading["coils"][2:3],((1,lv[1],lv[2]),(3,lv[2],lv[3])))
+                        va=r["bus"][xf["bus_to"]][a]; vb=r["bus"][xf["bus_to"]][b]
+                        i=r["transformer"]["tx"]["to"][string(k)]
+                        S=complex(va["vr"]-vb["vr"],va["vi"]-vb["vi"])*conj(complex(i["cr"],i["ci"]))
+                        @test row["side"]=="to" && row["coil"]==string(k)
+                        @test row["terminals"]==[a,b]
+                        @test isapprox(row["s_VA"],abs(S);atol=COIL_S_ATOL,rtol=COIL_S_RTOL)
+                        @test row["cap_VA"] ≈ xf["s_rating"]/2
+                    end
+                else
+                    @test length(loading["coils"])==length(indices)
+                end
                 for (row,k) in zip(loading["coils"],indices)
                     # The retained fixtures use last-terminal neutral on the
                     # capped side. This oracle uses raw maps, not report slots.
@@ -70,12 +93,15 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
     end
     for pu in (false,true)
         net,_=coil413_fixture(); before=deepcopy(net)
+        # The power flow reports the overload: the loaded coil is a violation
+        # in the profile, the others stay within their share.
         rated=solve_pf(net;per_unit=pu)
-        @test rated["termination_status"]=="LOCALLY_INFEASIBLE"
+        @test rated["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
         loading=profile_solution(net,rated).results[:transformer_loading]
-        @test loading["candidate_status"] in ("diagnostic_candidate","no_candidate")
-        @test all(c -> c["comparison_status"]=="unassessed",loading["coils"])
-        # Reproduce the retained #355 witness explicitly in test setup. The
+        @test loading["candidate_status"]=="supplied_feasible_candidate"
+        @test [c["comparison_status"] for c in loading["coils"]] ==
+              ["violation","within_reported_cap","within_reported_cap"]
+        # Without s_rating the same state has no cap to compare against. The
         # profiler itself never edits ratings or retries a solve.
         free=deepcopy(net);delete!(free["transformer"]["single_phase"]["tx"],"s_rating")
         r=solve_pf(free;per_unit=pu)

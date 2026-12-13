@@ -410,6 +410,25 @@ end
         @test_throws ArgumentError transformer_yprim(xfmr, "bogus")
     end
 
+    @testset "wye_delta and delta_wye are three-phase only" begin
+        # Two delta conductors would make both "coils" span the same pair.
+        base = Dict{String,Any}("bus_from"=>"f", "bus_to"=>"t",
+            "v_nom_from"=>11000.0, "v_nom_to"=>400.0,
+            "r_series_from"=>1.0, "x_series_from"=>4.0)
+        for (sub, fr, to) in (("wye_delta", ["a","b","n"], ["a","b"]),
+                              ("delta_wye", ["a","b"], ["a","b","n"]),
+                              ("wye_delta", ["a","b","c","d","n"], ["a","b","c","d"]))
+            x = merge(base, Dict{String,Any}("terminal_map_from"=>fr, "terminal_map_to"=>to))
+            @test_throws ArgumentError transformer_yprim(x, sub)
+            @test_throws ArgumentError transformer_yprim(x, sub; shunt_only=true)
+        end
+        # The three-phase case is unchanged.
+        x = merge(base, Dict{String,Any}("terminal_map_from"=>["a","b","c","n"],
+                                          "terminal_map_to"=>["a","b","c"]))
+        nodes, Y = transformer_yprim(x, "wye_delta")
+        @test length(nodes) == 7
+    end
+
     # ─── OPF self-consistency: single_phase ───────────────────────────────────
     # Recover the OPF winding current variables from I=Y·V and verify the
     # IVR constraints from transformer.jl are satisfied.

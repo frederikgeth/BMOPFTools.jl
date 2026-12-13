@@ -2367,6 +2367,9 @@ function solution_check(net::Dict{String,Any},
     # ── Exact droop encoding: the solver's complementarity certificate ───────
     _check_complementarity(result, findings, out)
 
+    # ── Objective size as the solver saw it ──────────────────────────────────
+    _check_objective_scaling(result, findings, out)
+
     # ── Reported objective against the reported dispatch ─────────────────────
     out["objective_check"] = _check_reported_objective(net, result, findings; tolerances)
 
@@ -2902,6 +2905,43 @@ _fmt_mw(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MW" :
 _fmt_va(v::Float64) = abs(v) >= 1e6 ? "$(round(v/1e6; digits=3)) MVA" :
                        abs(v) >= 1e3 ? "$(round(v/1e3; digits=3)) kVA" :
                                        "$(round(v; digits=2)) VA"
+
+"""
+Smallest largest-entry of the objective's start gradient, as the solver saw
+it, that `profile_solution` accepts without `W.SOL.OBJECTIVE_NEGLIGIBLE`. On
+the 127 solvable reduced ENWL benchmark cases (BMOPFDraftData, December 2026)
+every per-unit Ipopt solve was optimal at a start gradient of about 0.2, and
+every one fell 0.5 % to 9 % short of the optimum at about 2e-4. The threshold
+lies between the two; where in that range the failures begin was not measured.
+"""
+const _OBJECTIVE_GRADIENT_MIN = 1e-2
+
+# The solver profile records the objective's largest start gradient entry
+# (unscaled) and the scale it was divided by (`objective_scale` of the solve).
+# Their ratio is what the solver saw. A zero gradient, or no record, is not
+# assessed.
+function _check_objective_scaling(result, findings, out)
+    p = get(result, "opt_profile", nothing)
+    p isa AbstractDict || return
+    g = get(p, "objective_gradient_start", nothing)
+    s = get(p, "objective_scale", nothing)
+    (g isa Real && s isa Real && isfinite(g) && isfinite(s) && g > 0 && s > 0) || return
+    seen = g / s
+    out["objective_gradient_seen"] = seen
+    seen < _OBJECTIVE_GRADIENT_MIN || return
+    push!(findings, Finding(WARNING, "W.SOL.OBJECTIVE_NEGLIGIBLE", :solution,
+        :network, nothing,
+        "The objective's largest start gradient entry, as the solver saw it, is " *
+        "$(round(seen; sigdigits=3)), below $(_OBJECTIVE_GRADIENT_MIN). An " *
+        "interior-point solver can stop at a feasible point that is not optimal " *
+        "and still report success. Solve with objective_scale=:auto (the " *
+        "default) or a smaller fixed scale.",
+        Dict{String,Any}("objective_gradient_start" => g, "objective_scale" => s,
+            "objective_gradient_seen" => seen,
+            "objective_scale_mode" => get(p, "objective_scale_mode", nothing),
+            "threshold" => _OBJECTIVE_GRADIENT_MIN)))
+    return
+end
 
 # The exact droop encoding (`droop_encoding = :complementarity`) reports
 # `result["complementarity"]`: the number of hinge pairs, the pairs found

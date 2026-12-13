@@ -538,6 +538,7 @@ model:
 | `n_multiplier_rows_screened`, `n_dual_sign_violations` | Scalar inequality rows with a dual, and those whose dual has the sign that contradicts the row above the weak-activity threshold |
 | `complementarity_gap`, `complementarity_gap_relative`, `max_row_complementarity_relative` | The sum over those rows of the absolute products of multiplier and slack, in objective units, with the slack taken on the side the multiplier's sign selects (for an interval row, the lower side for a positive multiplier, the upper side for a negative one); the same as a fraction of the objective's magnitude; and the largest single product as that fraction. `nothing` for the fractions when the objective vanishes. This measures complementarity only, not stationarity, so it bounds neither the error of the duals nor of anything read from them |
 | `barrier_iterations`, `solve_time_s`, `units` | Solver iterations, time (s), and whether the model was built in `"SI"` or `"per_unit"` |
+| `objective_scale`, `objective_scale_mode`, `objective_gradient_start`, `objective_scale_reason` | The number the objective was divided by before the solver saw it; `"auto"` or `"fixed"`; the largest entry of the objective's gradient at the start, in the model's units and unscaled (`nothing` for a nonlinear objective); and why an automatic scale stayed 1 (`"no_objective"`, `"nonlinear_objective"`, `"zero_gradient"`, `"gradient_at_least_one"`, otherwise `nothing`). All `nothing` with `objective_scale = :off`. See [Objective scaling](@ref objective-scaling) |
 
 The multiplier elasticity is dimensionless: the dual times the row's magnitude
 at the solution, divided by the objective's magnitude. Unlike a raw dual, it
@@ -743,7 +744,7 @@ A 100 kVA three-coil bank can show 40% aggregate loading while one coil is at
 | Native subtype | Result slots represented | Native nameplate meaning (context only) |
 |---|---|---|
 | `single_phase` | `fr`, one index per from-side winding pair | Total nameplate shared over coils |
-| `center_tap` | `fr/1`, HV coil | Whole nameplate on the HV coil |
+| `center_tap` | `fr/1`, HV coil; `to/1` and `to/3`, the two LV half windings | Whole nameplate on the HV coil, half on each half winding |
 | `wye_delta` | `fr`, wye phase positions | Total shared over wye coils |
 | `delta_wye` | `to`, wye phase positions | Total shared over wye coils |
 | `single_phase_autotransformer` | `fr/1`, through-power winding | Whole regulator nameplate |

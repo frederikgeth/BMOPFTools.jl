@@ -26,14 +26,19 @@ An entry under `transformer.single_phase`, keyed by its ID $x$.
 | `tap`, `tap_min`, `tap_max` | number | – | | From-side tap multiplier; free when `tap_min < tap_max` |
 | `i_max_from`, `i_max_to` | number[] | A | | Current limits, indexed by coil pair |
 
-**Coil pairs from the terminal map.** On each side, if the map contains a
-neutral terminal $n$, coil $k$ spans $(p_k,n)$ for every phase terminal $p_k$.
-If the map has exactly two terminals and no neutral, there is one coil across
-them (phase-to-phase). Otherwise each phase terminal $p_k$ has a coil to ground.
-Both sides must give the same number of coils; a case where they differ is
-invalid. Pair $k$ joins the $k$-th coil of each side. A neutral-referenced
-coil is oriented phase minus neutral wherever the neutral stands in the map; a
-two-terminal map without a neutral is oriented first terminal minus second.
+**Coil pairs from the terminal map.** On each side, a map with exactly two
+terminals is one coil from the first terminal to the second: `["a","n"]`,
+`["a","b"]`, and the polarity-reversed `["n","a"]`, dotted at the neutral. A
+longer map that contains a neutral terminal $n$ has a coil $(p_k,n)$ for every
+phase terminal $p_k$, oriented phase minus neutral. Otherwise each phase
+terminal $p_k$ has a coil to ground. Both sides must give the same number of
+coils; a case where they differ is invalid. Pair $k$ joins the $k$-th coil of
+each side. `r/x_neutral` grounds the side's return terminal: the second
+terminal of a two-terminal map, the neutral otherwise. For a reversed coil that
+is the phase terminal, which is where OpenDSS's `rneut` sits for `bus.4.1`.
+An explicit zero impedance grounds that terminal solidly, $V=0$ with a free
+earth current; absent fields leave it to the network
+([edge cases](edge_cases.md)).
 
 ## 2. Input symbols
 
@@ -44,7 +49,7 @@ two-terminal map without a neutral is oriented first terminal minus second.
 | `r/x_series_from` | $\textcolor{brown}{Z^{\text{fr}}_x}$ | at nominal turns |
 | `r/x_series_to` | $\textcolor{brown}{Z^{\text{to}}_x}$ | |
 | `g/b_no_load` | $\textcolor{brown}{Y_{0,x}}$ | sum over the $\textcolor{red}{n_c}$ to coils; each carries $\textcolor{brown}{Y_{0,x}}/\textcolor{red}{n_c}$ |
-| `r/x_neutral_σ` | $\textcolor{brown}{y^{\text{n}}_{x,\sigma}}$ | $1/(R+\textcolor{brown}{j}X)$ |
+| `r/x_neutral_σ` | $\textcolor{brown}{y^{\text{n}}_{x,\sigma}}$ | $1/(R+\textcolor{brown}{j}X)$; zero when absent; $R=X=0$ is a solid ground |
 | `s_rating` | $\textcolor{red}{S^{\max}_x}$ | |
 
 ## 3. Variables
@@ -114,14 +119,16 @@ incidence of [Foundations §2](index.md#2.-Coils,-terminals-and-incidence),
 entering at the coil's terminal $p_k$ and leaving at $q_k$. A neutral shared by
 several pairs therefore carries minus the sum of their pair currents; a ground
 return contributes no terminal current. A neutral grounding branch adds
-$\textcolor{brown}{y^{\text{n}}_{x,\sigma}}\textcolor{blue}{U_{b,n}}$ at that
-side's neutral terminal; it requires the side to have a neutral.
+$\textcolor{brown}{y^{\text{n}}_{x,\sigma}}\textcolor{blue}{U_{b,r}}$ at that
+side's return terminal $r$: the second terminal of a two-terminal map (the
+phase terminal of a reversed `[n, a]`), the neutral otherwise. It requires the
+side to have a neutral.
 
 ### Lossless limit
 
 The equations hold unchanged when any loss element is zero.
 
-![The same equations with the leakage placed as a T, a Γ, a reverse Γ, and the ideal pair.](assets/single_phase_variants.svg)
+![The same equations with leakage on both coils, all on the from coil (Γ), all on the to coil (reverse Γ), and the ideal pair.](assets/single_phase_variants.svg)
 
 | Data | Result |
 |---|---|
@@ -136,10 +143,10 @@ fails only in network configurations that leave a current or a voltage
 undetermined; see [Lossless and degenerate cases](edge_cases.md).
 
 **Polarity.** Both coils are dotted at their terminal $p_k$, which gives the
-in-phase unit. A **phase-to-phase** coil is reversed by swapping its two
-terminals in the map (`[a, b]` to `[b, a]`), which gives the 180° unit; the
-ratio stays positive. A phase-to-neutral coil cannot be reversed this way:
-`[a, n]` and `[n, a]` describe the same coil, $\textcolor{blue}{U_a}-\textcolor{blue}{U_n}$.
+in-phase unit. Any two-terminal coil is reversed by swapping its two terminals
+in the map (`[a, b]` to `[b, a]`, or `[a, n]` to `[n, a]`), which gives the
+180° unit; the ratio stays positive. `[n, a]` is the coil
+$\textcolor{blue}{U_n}-\textcolor{blue}{U_a}$, dotted at the neutral.
 
 **Wye–wye and other banks.** A three-phase wye–wye bank is this subtype with
 three pairs. Open wye–open delta banks are built from two single-pair units;

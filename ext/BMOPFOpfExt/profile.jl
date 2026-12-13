@@ -155,7 +155,18 @@ function _optimization_profile(model::JuMP.Model;
         "dimension_method" => "variable_minus_equality_count",
         "n_unassessed_inequalities" => 0, "n_missing_active_duals" => 0,
         "tol_active" => tol_active, "tol_primal" => tol_primal,
+        "objective_scale" => nothing, "objective_scale_mode" => nothing,
+        "objective_gradient_start" => nothing, "objective_scale_reason" => nothing,
     )
+
+    # --- objective scaling (see objective_scaling.jl) ---
+    rec = _objective_scaling_record(model)
+    if rec !== nothing
+        prof["objective_scale"] = rec.scale
+        prof["objective_scale_mode"] = rec.mode
+        prof["objective_gradient_start"] = rec.gradient_max
+        prof["objective_scale_reason"] = rec.reason
+    end
 
     # --- counts / DOF (always available) ---
     try

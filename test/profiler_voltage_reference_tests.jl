@@ -35,8 +35,15 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         @test isempty(BMOPFTools._transformer_neutral_earthing(delta_side))
         @test "E.INT.NO_VOLTAGE_REFERENCE" in _pg_codes(_pg_analyze(delta_side).findings)
 
-        # Boundary: zero and non-finite impedances are not finite references.
-        for bad in (0.0, Inf, NaN)
+        # Boundary: an explicit zero impedance is a solid ground (issue #725),
+        # so the island is referenced with z = 0.
+        solid = deepcopy(bare)
+        solid["transformer"]["delta_wye"]["t1"]["r_neutral_to"] = 0.0
+        @test BMOPFTools._transformer_neutral_earthing(solid) == Dict(("lv", "n") => 0.0)
+        @test !("E.INT.NO_VOLTAGE_REFERENCE" in _pg_codes(_pg_analyze(solid).findings))
+
+        # Boundary: non-finite impedances are not references.
+        for bad in (Inf, NaN)
             z = deepcopy(bare)
             z["transformer"]["delta_wye"]["t1"]["r_neutral_to"] = bad
             @test isempty(BMOPFTools._transformer_neutral_earthing(z))
@@ -129,6 +136,9 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
                 "terminal_map_to" => ["a","n"], "v_nom_from" => 240.0, "v_nom_to" => 240.0,
                 "s_rating" => 1e4, "r_neutral_from" => 5.0))))
         @test haskey(BMOPFTools._transformer_neutral_earthing(island("single_phase")), ("p", "n"))
+        # A polarity-reversed coil ["n","a"] grounds its return end, `a`.
+        rev = island("single_phase"); rev["transformer"]["single_phase"]["t"]["terminal_map_from"] = ["n","a"]
+        @test collect(keys(BMOPFTools._transformer_neutral_earthing(rev))) == [("p", "a")]
         for subtype in ("single_phase_autotransformer", "open_delta_regulator")
             net = island(subtype)
             @test isempty(BMOPFTools._transformer_neutral_earthing(net))

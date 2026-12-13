@@ -123,6 +123,7 @@ these native families:
 | Voltage-source current | `opf_voltage_source_current_key` |
 | Two-winding transformer current | `opf_transformer_current_key` |
 | Scalar or open-delta regulator tap | `opf_transformer_tap_key` |
+| Reciprocal ratio of a free wye-delta or delta-wye tap | `opf_transformer_tap_reciprocal_key` |
 | N-winding transformer current | `opf_nwinding_current_key` |
 | IBR current | `opf_ibr_current_key` |
 | IBR active or reactive power auxiliary | `opf_ibr_power_key` |

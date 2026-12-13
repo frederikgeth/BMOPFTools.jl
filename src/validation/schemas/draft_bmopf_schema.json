@@ -1466,21 +1466,29 @@
                         "$ref": "#/$defs/nonnegative_number",
                         "description": "Transformer series reactance on the 'to' side [Ohm]"
                     },
+                    "r_series_to_2": {
+                        "$ref": "#/$defs/nonnegative_number",
+                        "description": "center_tap only: series resistance [Ohm] of the second LV half-winding (OpenDSS winding 3, between the center terminal and the third 'to' terminal). Defaults to r_series_to, so a record without it has equal legs."
+                    },
+                    "x_series_to_2": {
+                        "type": "number",
+                        "description": "center_tap only: series reactance [Ohm] of the second LV half-winding's star arm (OpenDSS winding 3). Defaults to x_series_to. A star arm can be negative when the leakage reactance matrix is positive semidefinite."
+                    },
                     "r_neutral_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding resistance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut); stand-alone transformer property, external groundings stay on buses/shunts"
+                        "description": "Winding neutral grounding resistance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground; stand-alone transformer property, external groundings stay on buses/shunts"
                     },
                     "x_neutral_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding reactance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut)"
+                        "description": "Winding neutral grounding reactance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground"
                     },
                     "r_neutral_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding resistance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut); stand-alone transformer property, external groundings stay on buses/shunts"
+                        "description": "Winding neutral grounding resistance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground; stand-alone transformer property, external groundings stay on buses/shunts"
                     },
                     "x_neutral_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding reactance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut)"
+                        "description": "Winding neutral grounding reactance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground"
                     },
                     "bus_from": {
                         "type": "string",
@@ -1597,19 +1605,19 @@
                     },
                     "r_neutral_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding resistance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut); stand-alone transformer property, external groundings stay on buses/shunts"
+                        "description": "Winding neutral grounding resistance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground; stand-alone transformer property, external groundings stay on buses/shunts"
                     },
                     "x_neutral_from": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding reactance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut)"
+                        "description": "Winding neutral grounding reactance on the 'from' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground"
                     },
                     "r_neutral_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding resistance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut); stand-alone transformer property, external groundings stay on buses/shunts"
+                        "description": "Winding neutral grounding resistance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS rneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground; stand-alone transformer property, external groundings stay on buses/shunts"
                     },
                     "x_neutral_to": {
                         "$ref": "#/$defs/nonnegative_number",
-                        "description": "Winding neutral grounding reactance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut)"
+                        "description": "Winding neutral grounding reactance on the 'to' side [Ohm]: internal grounding branch from the winding's shared neutral terminal to earth (OpenDSS xneut). Absent (with its partner field): no branch; an explicit zero impedance (both zero, or one zero and the other absent): a solid ground"
                     },
                     "i_max_from": {
                         "type": "array",

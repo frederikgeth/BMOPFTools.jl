@@ -16,11 +16,17 @@
 # Y ≠ Yᴴ. The symbolic blocks are documented in the spec page
 # docs/src/spec/transformer-admittance.md.
 #
-# All four subtypes are supported:
-#   single_phase  — per-phase YY, Γ-model referred to HV (§2 of the note)
-#   wye_delta     — Yd 3-phase, connection-matrix form (§3)
-#   delta_wye     — Dy 3-phase, connection-matrix form (§3)
-#   center_tap    — 3-winding star-equivalent T-model (§4)
+# Builders (sections of docs/src/spec/transformer-admittance.md):
+#   single_phase  — per-coil YY, leakage referred to the from side (§2)
+#   center_tap    — 3-winding star-equivalent T-model (§3)
+#   wye_delta     — Yd 3-phase, connection-matrix form (§4)
+#   delta_wye     — Dy 3-phase, connection-matrix form (§4)
+#   n_winding     — general WYE/DELTA, ZB-matrix form (§5, `nwinding_yprim`)
+#   single_phase_autotransformer, open_delta_regulator — regulators (§6)
+#
+# Imported OpenDSS core losses are materialized as separate network shunts
+# (`powerio_core_*`), so an imported unit's primitive here has no core branch;
+# add that shunt to compare with OpenDSS's element `Yprim`.
 
 """
     transformer_yprim(xfmr, subtype; cutoffs=YbusCutoffs(), shunt_only=false) -> (nodes, Y)
@@ -47,6 +53,11 @@ Raises `ArgumentError` for unknown subtypes, invalid ratios, or leakage at/below
 for supported small/zero-leakage couplings. `shunt_only=true` explicitly returns
 only finite shunts for inspection (ordinary two-winding, center-tap and regulator subtypes);
 that block alone is not a complete network element.
+
+A `single_phase_autotransformer` whose coil on one side has no reference
+terminal is stamped with that coil returning to earth. The primitive has no
+network to check against, so it does not test that the other side's reference
+terminal is earthed; [`ybus_passive`](@ref) does.
 """
 function transformer_yprim(xfmr::Dict{String,Any}, subtype::AbstractString;
                            cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing,
@@ -163,12 +174,13 @@ end
 # Winding neutral grounding admittance (OpenDSS rneut/xneut) for one side:
 # y_n = 1/(R_n + jX_n) from the winding's neutral terminal to earth, INTERNAL
 # to the transformer (matches OpenDSS's Yprim, where the neutral-node diagonal
-# gains exactly y_n). Returns 0 when the fields are absent/zero.
+# gains exactly y_n). Returns 0 when the fields are absent, and also for an
+# explicit zero impedance: that is a solid ground, which has no finite
+# admittance. The primitive leaves it out and `ybus_passive` collapses the
+# terminal onto earth (`_ybus_grounded_terminals`).
 function _xfmr_yn(xfmr, side::String)
-    rn = Float64(get(xfmr, "r_neutral_$(side)", 0.0))
-    xn = Float64(get(xfmr, "x_neutral_$(side)", 0.0))
-    (rn == 0.0 && xn == 0.0) && return 0.0 + 0.0im
-    1.0 / (rn + im * xn)
+    yn = _xfmr_neutral_grounding(xfmr, side)
+    yn isa Complex ? ComplexF64(yn) : 0.0 + 0.0im
 end
 
 # ── ideal-ratio winding incidence (shared seam) ─────────────────────────────
@@ -240,8 +252,14 @@ function _autotransformer_bond(x)
     pf=_xfmr_winding_pairs(tmf); pt=_xfmr_winding_pairs(tmt)
     length(pf)==length(pt)==1 || throw(ArgumentError("single-phase regulator requires one coil per side"))
     qf=only(pf)[2]; qt=only(pt)[2]
-    (qf===nothing)==(qt===nothing) || throw(ArgumentError("regulator shared reference must exist on both sides"))
-    qf===nothing && return nothing # both references are implicit earth
+    # The bond is the shared reference, so it must be each coil's return end.
+    for tm in (tmf,tmt)
+        _check_regulator_coil_orientation(get(x,"id","between $(x["bus_from"]) and $(x["bus_to"])"), tm)
+    end
+    # With a reference on one side only, the other coil returns to earth, and
+    # its return closes at that reference: no bond, provided the reference is
+    # earthed (`_check_regulator_earth_reference`, which needs the network).
+    (qf===nothing || qt===nothing) && return nothing
     ((string(x["bus_from"]),tmf[qf]),(string(x["bus_to"]),tmt[qt]))
 end
 
@@ -379,8 +397,8 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     # to sides whose windings share a neutral (L-N maps).
     yn_fr = _xfmr_yn(xfmr, "from")
     yn_to = _xfmr_yn(xfmr, "to")
-    use_yn_fr = !iszero(yn_fr) && _neutral_pos(tm_fr) !== nothing
-    use_yn_to = !iszero(yn_to) && _neutral_pos(tm_to) !== nothing
+    use_yn_fr = !iszero(yn_fr) && _xfmr_return_pos(tm_fr) !== nothing
+    use_yn_to = !iszero(yn_to) && _xfmr_return_pos(tm_to) !== nothing
     (!iszero(yn_fr) && !use_yn_fr) &&
         @warn "single_phase transformer: r/x_neutral_from set but the from side has no shared neutral terminal; ignored."
     (!iszero(yn_to) && !use_yn_to) &&
@@ -424,10 +442,10 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     end
 
     # Neutral-grounding branch: diagonal stamp at the shared neutral terminal.
-    use_yn_fr && (Y[nidx!(b_fr, tm_fr[_neutral_pos(tm_fr)]),
-                    nidx!(b_fr, tm_fr[_neutral_pos(tm_fr)])] += yn_fr)
-    use_yn_to && (Y[nidx!(b_to, tm_to[_neutral_pos(tm_to)]),
-                    nidx!(b_to, tm_to[_neutral_pos(tm_to)])] += yn_to)
+    use_yn_fr && (Y[nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)]),
+                    nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)])] += yn_fr)
+    use_yn_to && (Y[nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)]),
+                    nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)])] += yn_to)
 
     nodes, Y
 end
@@ -451,7 +469,7 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
     # Stored ohms use nominal winding bases. Changing primary turns scales its
     # leakage by tap², as in the single-phase and OpenDSS primitives.
     Z1 *= _xfmr_tap_mult(xfmr)^2
-    Z2 = Float64(get(xfmr, "r_series_to",   0.0)) + im*Float64(get(xfmr, "x_series_to",   0.0))
+    Z2, Z3 = _center_tap_leg_ohms(xfmr)   # leg 1 (winding 2), leg 2 (winding 3)
     G0 = Float64(get(xfmr, "g_no_load", 0.0))
     B0 = Float64(get(xfmr, "b_no_load", 0.0))
 
@@ -472,9 +490,9 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
     _stamp_ct_yn!(Y) = (Y[2,2] += yn_fr; Y[4,4] += yn_to)
 
     # 3-port star admittance (all referred to LV).
-    # Arms: HV (impedance Z1/N², admitted y1=N²/Z1), LV1 (Z2, y2), LV2 (Z2, y2).
+    # Arms: HV (impedance Z1/N², admitted y1=N²/Z1), LV1 (Z2, y2), LV2 (Z3, y3).
     # LV-leg-2 winding spans V_c→V_g (same direction as leg-1 V_a→V_g).
-    if !series || iszero(Z1) || iszero(Z2)
+    if !series || iszero(Z1) || iszero(Z2) || iszero(Z3)
         # A zero star arm makes the coupling (partly) ideal, which has no
         # admittance form: the series block is singular. Still stamp the no-load
         # shunt (previously dropped) so a zero-leakage unit keeps its core loss.
@@ -489,10 +507,11 @@ function _yprim_center_tap(xfmr::Dict{String,Any}; series::Bool=true)
 
     y1 = N^2 / Z1
     y2 = 1.0  / Z2
-    Ys = y1 + y2 + y2   # total star admittance
+    y3 = 1.0  / Z3
+    Ys = y1 + y2 + y3   # total star admittance
 
     # 3×3 star-equivalent admittance (winding ordering: [HV-ref, LV1, LV2])
-    yv = (y1, y2, y2)
+    yv = (y1, y2, y3)
     Y3 = zeros(ComplexF64, 3, 3)
     for i in 1:3, j in 1:3
         Y3[i,j] = i == j ? yv[i] * (Ys - yv[i]) / Ys : -yv[i] * yv[j] / Ys
@@ -526,6 +545,26 @@ end
 
 # ── wye_delta / delta_wye ───────────────────────────────────────────────────
 
+"""
+    _check_yd_three_phase(tid, tm_wye, tm_delta; nlabels=nothing)
+
+Refuse a `wye_delta`/`delta_wye` unit that is not three-phase. The delta
+coupling (coil k across conductors k and k±1, ratio `√3/N`) and the √3 in the
+effective ratio are three-phase geometry; with two delta conductors both
+"coils" span the same pair and the result has no physical meaning. A unit with
+a different phase count must be modeled as `single_phase` coils or an
+`n_winding` record.
+"""
+function _check_yd_three_phase(tid, tm_wye, tm_delta; nlabels=nothing)
+    nph = length(nlabels === nothing ? _phase_positions(tm_wye) :
+                 _phase_positions(tm_wye, nlabels))
+    (length(tm_delta) == 3 && nph == 3) || throw(ArgumentError(
+        "Transformer '$tid': wye_delta and delta_wye are three-phase subtypes " *
+        "(found $nph wye phase(s) and $(length(tm_delta)) delta conductor(s)); " *
+        "model other phase counts with single_phase coils or an n_winding record."))
+    return nothing
+end
+
 function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     if wye_is_from
         b_wye  = get(xfmr, "bus_from", "")
@@ -540,6 +579,7 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     end
 
     (isempty(tm_wye) || isempty(tm_del)) && return (Tuple{String,String}[], zeros(ComplexF64,0,0))
+    _check_yd_three_phase(get(xfmr, "id", "between $(b_wye) and $(b_del)"), tm_wye, tm_del)
 
     N     = _xfmr_turns_ratio(xfmr) * _xfmr_tap_mult(xfmr)
     # Delta-coil / wye-coil voltage ratio: V_del_coil = n_eff·V_wye_pn
@@ -966,8 +1006,8 @@ function _center_tap_port_blocks(x)
     inc=_WindingIncidence[
         (w1_nodes=h,w1_coeffs=[1/n,-1/n],w2_nodes=[(t,tt[1]),(t,tt[2])],w2_coeffs=[1.,-1.],ratio=1.),
         (w1_nodes=h,w1_coeffs=[1/n,-1/n],w2_nodes=[(t,tt[2]),(t,tt[3])],w2_coeffs=[1.,-1.],ratio=1.)]
-    z=_xfmr_leakage_values(x,"center_tap"); zh=z[1]; zl=z[2]
-    [(inc,ComplexF64[zh+zl zh; zh zh+zl])]
+    z=_xfmr_leakage_values(x,"center_tap"); zh=z[1]; zl1=z[2]; zl2=z[3]
+    [(inc,ComplexF64[zh+zl1 zh; zh zh+zl2])]
 end
 
 # Validate the geometry actually interpreted by the n-winding Ybus seam.
@@ -987,9 +1027,10 @@ function _validate_nw_ybus_domain(x)
         tm=get(w,"terminal_map",nothing)
         tm isa AbstractVector && all(t->t isa AbstractString,tm) || throw(ArgumentError("invalid n_winding terminal map"))
         labels=lowercase.(tm)
-        allunique(labels) && all(t->t in ("a","b","c","n"),labels) ||
+        single_coil=length(labels)==2   # one coil, first terminal to second
+        allunique(labels) && (single_coil || all(t->t in ("a","b","c","n"),labels)) ||
             throw(ArgumentError("n_winding terminal labels must be distinct a/b/c/n"))
-        ph=count(!=("n"),labels)
+        ph=single_coil ? 1 : count(!=("n"),labels)
         1<=ph<=3 || throw(ArgumentError("n_winding requires one to three phases"))
         if phase_count===nothing
             phase_count=ph
@@ -998,7 +1039,7 @@ function _validate_nw_ybus_domain(x)
         end
         connection=uppercase(string(get(w,"configuration","WYE")))
         connection in ("WYE","DELTA") || throw(ArgumentError("n_winding supports WYE and DELTA only"))
-        if connection=="DELTA"
+        if connection=="DELTA" && !single_coil
             ph==3 && !("n" in labels) || throw(ArgumentError("n_winding DELTA requires three phases and no neutral"))
             roll=get(w,"delta_roll",1)
             roll isa Integer && !(roll isa Bool) && roll in (-1,1) ||

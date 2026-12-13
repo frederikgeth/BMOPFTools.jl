@@ -619,11 +619,15 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                 on_lower_bound=cref -> _register_semantic_constraint!(ctx,
                     :ibr_voltage_magnitude_lower_bound,
                     (String(inv_id), reference, 1), cref))
-            U_pg = magnitude_variable(:single_pg,
-                vr[(bus, t_ph)], vi[(bus, t_ph)])
-            U_diff = magnitude_variable(:single_diff, dvr, dvi)
-            BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
-            BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
+            # Each magnitude is built only when a curve monitors it: an unused
+            # one would add a variable and a quadratic equality that nothing
+            # reads (the FOUR_LEG branch builds its magnitudes the same way).
+            monitors(pg) = any(c -> c !== nothing && (c.quantity == :PG) == pg, (vv, vw))
+            U_pg = monitors(true) ? magnitude_variable(:single_pg,
+                vr[(bus, t_ph)], vi[(bus, t_ph)]) : nothing
+            U_diff = monitors(false) ? magnitude_variable(:single_diff, dvr, dvi) : nothing
+            U_pg === nothing || BMOPFTools.register_opf_object!(ctx, key_pg, U_pg)
+            U_diff === nothing || BMOPFTools.register_opf_object!(ctx, key_diff, U_diff)
             single_U(c) = c === nothing ? nothing : (c.quantity == :PG ? U_pg : U_diff)
             single_window(c) = c === nothing || !_needs_droop_window(ctx) ? nothing :
                 _monitored_window(ctx, bus, t_ph, c.quantity == :PG ? nothing : t_ref)

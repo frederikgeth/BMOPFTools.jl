@@ -121,8 +121,7 @@ proposal, or where it records a choice that has not been reviewed.
    `delta_wye` (the to side of `delta_wye`). With leakage these are different
    feasible sets: the two powers differ by the leakage drop, and by the
    leakage loss between the two sides.
-9. **Shapes without a page.** Zig-zag and grounding transformers, closed-delta
-   regulator banks, to-side taps, and taps or internal neutral impedance on
+9. **Shapes without a page.** Closed-delta regulator banks, to-side taps, and taps or internal neutral impedance on
    `n_winding` are not covered. The 0.2.0 proposal gives `n_winding` windings
    a tap and a neutral impedance. Delta–delta, open wye–open delta and
    three-winding units need no new subtype; see

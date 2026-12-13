@@ -204,9 +204,10 @@ overvoltage comes back inside 253 V. The **controllable compensator** is an IBR 
 (STATCOM-like); its **180 kVAr** band gives headroom in *both* directions so the
 device rating does not bind. Both sit at the SWER end, `swer_2` — the classic
 location for a SWER line reactor. `Vpf` solves a power flow and returns the `lv_1` voltage and the result.
-[`solve_pf`](@ref) treats each transformer's `s_rating` as a hard cap, so `Vpf`
-lifts the caps first: a power flow should report the operating point, and the
-loading is checked afterward. `Vopf` solves an OPF
+[`solve_pf`](@ref) does not cap transformers at their `s_rating`: it reports
+the operating point, and each coil's loading `s` against its nameplate share
+`s_max` comes back in the result, so overloads are checked afterward. `Vopf`
+solves an OPF
 in which imported power at the source is priced: with the loads and PV fixed,
 that objective minimizes network losses, so the compensator is dispatched to the
 least-loss setting that keeps every customer inside the voltage window. It returns
@@ -228,11 +229,7 @@ price!(n) = (for (_, vs) in n["voltage_source"]
     vs["cost"] = fill(1.0, length(vs["v_magnitude"])); end; n)
 
 function Vpf(n)
-    m = deepcopy(n)       # solve_pf caps transformers at s_rating; lift the caps
-    for (_, sub) in m["transformer"], (_, x) in sub
-        x["s_rating"] = 1e9   # VA; far above any loading here
-    end
-    r = solve_pf(m; optimizer=OPT)
+    r = solve_pf(n; optimizer=OPT)   # reports transformer loading, no cap
     st = r["termination_status"]
     st in ("LOCALLY_SOLVED", "OPTIMAL") || error("PF did not solve: status = ", st)
     vpn(r, "lv_1", "a"), r

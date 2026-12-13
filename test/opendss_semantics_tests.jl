@@ -114,14 +114,15 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
         @test_throws ArgumentError BMOPFTools._remap_opendss_terminals!(bad;
             grounded_references=Dict("b"=>["4","5"]))
 
-        # leadlag is checked, never repaired: lag/ansi (the OpenDSS default)
-        # match the converted Dy1 clock; lead/euro are a known 60° mismatch;
-        # unrecognized values stay indeterminate. All three classes stay serializable.
+        # leadlag sets the clock: lag/ansi (the OpenDSS default) give Dy1;
+        # lead/euro give Dy11, which the import represents by exchanging the
+        # second and third phase terminals on both sides, then verifies;
+        # unrecognized values stay indeterminate. All classes stay serializable.
         for (leadlag,status,blocking,note) in (
                 ("lag","verified",false,"source leadlag=lag verified"),
                 ("ansi","verified",false,"source leadlag=ansi verified"),
-                ("euro","known_mismatch",true,"SOURCE MISMATCH: leadlag=euro implies clock 11, converted clock 1"),
-                ("lead","known_mismatch",true,"SOURCE MISMATCH: leadlag=lead implies clock 11, converted clock 1"),
+                ("euro","verified",false,"source leadlag=euro verified"),
+                ("lead","verified",false,"source leadlag=lead verified"),
                 ("unsupported_value","indeterminate",true,"source leadlag=unsupported_value unverified"))
             net,_=load_variant(leadlag=leadlag)
             mapping=net["_meta"]["powerio_source_mapping"]
@@ -129,11 +130,14 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
             @test (mapping["by_field"]["leadlag"]["unmapped_scopes"]==["transformer:t"]) == blocking
             blocking || @test mapping["by_field"]["leadlag"]["status"]=="mapped_with_verification"
             ev=transformer_phase_relation(net,"delta_wye",net["transformer"]["delta_wye"]["t"])
-            @test ev["status"]=="known" && ev["clock"]==1 # the represented target relation
+            clock=leadlag in ("lead","euro") ? 11 : 1
+            @test ev["status"]=="known" && ev["clock"]==clock # the represented target relation
             @test ev["source_preservation"]["status"]==status
             @test ev["source_preservation"]["leadlag"]==leadlag
-            @test ev["source_preservation"]["source_clock"]==(status=="indeterminate" ? nothing :
-                status=="verified" ? 1 : 11)
+            @test ev["source_preservation"]["source_clock"]==(status=="indeterminate" ? nothing : clock)
+            repaired=any(r->get(r,"rule","")=="dss_leadlag_clock_11_by_phase_exchange",
+                get(net["_meta"],"powerio_intake_repairs",[]))
+            @test repaired == (clock==11)
             @test any(f->f.code=="EMIT.BMOPF.TRANSFORMER_EXTRA_DROPPED",powerio_findings(net))
             io=IOBuffer();write_bmopf(net,io)
             restored=parse_bmopf(String(take!(io));from_string=true)
@@ -189,25 +193,45 @@ const STAR_NEUTRAL_ATOL_V = 2e-3
                 end
             end
             # Source-clock table used by from_dss, measured against OpenDSS for
-            # both mixed connection orders and every recognized leadlag value.
-            for (c1,c2) in (("delta","wye"),("wye","delta")), ll in ("lag","ansi","lead","euro")
+            # both mixed connection orders, every recognized leadlag value, and
+            # step-down, step-up and equal-voltage units: OpenDSS refers
+            # leadlag to the higher-voltage winding.
+            for (c1,c2) in (("delta","wye"),("wye","delta")), ll in ("lag","ansi","lead","euro"),
+                    (kv1,kv2) in ((11,0.433),(0.433,11),(11,11))
                 deck="""
                 Clear
                 Set DefaultBaseFrequency=50
-                New Circuit.c basekv=11 pu=1 angle=0 frequency=50 bus1=mv model=ideal
+                New Circuit.c basekv=$kv1 pu=1 angle=0 frequency=50 bus1=mv model=ideal
                 New Transformer.t phases=3 windings=2 leadlag=$ll xhl=4
-                ~ wdg=1 bus=mv conn=$c1 kv=11 kva=100 %r=0.5
-                ~ wdg=2 bus=lv conn=$c2 kv=0.433 kva=100 %r=0.5
-                New Load.x bus1=lv.1.2.3 phases=3 kv=0.433 kw=0.001 conn=delta
+                ~ wdg=1 bus=mv conn=$c1 kv=$kv1 kva=100 %r=0.5
+                ~ wdg=2 bus=lv conn=$c2 kv=$kv2 kva=100 %r=0.5
+                New Load.x bus1=lv.1.2.3 phases=3 kv=$kv2 kw=0.001 conn=delta
                 Solve
                 """
                 p=joinpath(dir,"clock.dss"); write(p,deck)
                 D.dss("Clear");D.dss("Redirect \"$p\"")
                 seq(b)=(D.Circuit.SetActiveBus(b); v=D.Bus.Voltages(); a=cis(2π/3); v[1]+a*v[2]+a^2*v[3])
                 native_clock=mod(round(Int,-rad2deg(angle(seq("lv")/seq("mv")))/30),12)
-                rec=only(from_dss(p)["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
+                imported=from_dss(p)
+                rec=only(imported["_meta"]["powerio_source_semantics"]["transformer_phase_relations"])
+                # Counterfactual: a winding-order reading of leadlag would
+                # miss the step-up units.
+                kv2 > kv1 && @test native_clock == (ll in ("lag","ansi") ? 11 : 1)
+                # OpenDSS's leadlag is stated from the higher-voltage winding,
+                # so the HV restatement of the measured clock is 1 for lag and
+                # 11 for lead at every voltage order.
+                st=only(keys(imported["transformer"]))
+                hv=transformer_phase_relation(imported,st,imported["transformer"][st]["t"])
+                native_hv=kv2 > kv1 ? mod(12-native_clock,12) : native_clock
+                @test native_hv==(ll in ("lag","ansi") ? 1 : 11)
+                @test hv["hv_clock"]==native_hv
+                @test hv["hv_winding"]==(kv2 > kv1 ? 2 : 1)
+                hv_conn=(kv2 > kv1 ? c2 : c1)
+                @test first(hv["hv_vector_group"])==(hv_conn=="delta" ? 'D' : 'Y')
                 @test rec["source_clock"]==native_clock
-                @test rec["status"]==(ll in ("lag","ansi") ? "verified" : "known_mismatch")
+                # The imported model carries the clock OpenDSS measures.
+                @test rec["target_clock"]==native_clock
+                @test rec["status"]=="verified"
             end
         else
             @test_skip "OpenDSS primitive, neutral-voltage and leadlag oracles require OpenDSSDirect"

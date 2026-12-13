@@ -571,55 +571,90 @@ end
 end
 
 @testset "Global bound box: IBR monitored magnitudes are boxed (engine)" begin
-    # A single-phase PV without a control profile still creates its monitored
-    # magnitude variables (phase-to-ground and phase-to-neutral). At b2 the
-    # phase-to-ground caps of 245 V and the perfectly grounded neutral bound
-    # both by 245 V, and the global bound becomes applicable.
-    function pv_case(; caps=true)
+    # A single-phase PV builds a monitored magnitude only for a quantity that
+    # one of its curves reads: none without a control profile, and here one
+    # phase-to-ground (Volt-var) and one phase-to-neutral (Volt-watt). At b2
+    # the phase-to-ground cap of 245 V and the perfectly grounded neutral
+    # bound both by 245 V, and the global bound stays applicable.
+    function pv_case(; caps=true, profile=true)
         net = parse_bmopf(joinpath(@__DIR__, "data", "global_optimality", "fourwire2_vmax.json"))
         caps || delete!(net["bus"]["b2"], "v_max")
         net["ibr"] = Dict{String,Any}("pv" => Dict{String,Any}(
             "bus" => "b2", "terminal_map" => ["1", "n"], "topology" => "SINGLE_PHASE",
             "prime_mover" => "PV", "s_max" => [5000.0], "p_min" => [0.0],
             "p_max" => [4000.0], "q_min" => [-2000.0], "q_max" => [2000.0], "cost" => [0.0]))
+        if profile
+            net["control_profile"] = Dict{String,Any}("vvw" => Dict{String,Any}(
+                "volt_var" => Dict{String,Any}("voltage_reference" => "PG_PER_PHASE",
+                    "breakpoints" => [207.0, 220.0, 240.0, 258.0],
+                    "q_limits" => [-0.60, 0.44], "q_unit" => "VA_FRACTION",
+                    "q_ref" => "VAR_MAX"),
+                "volt_watt" => Dict{String,Any}("voltage_reference" => "PN_PER_PHASE",
+                    "breakpoints" => [253.0, 260.0], "p_limits" => [1.0, 0.2])))
+            net["ibr"]["pv"]["control_profile"] = "vvw"
+        end
         return net
     end
-    function solve_tight(net)
-        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false)
+    function solve_tight(net; kwargs...)
+        ctx = build_opf_model(net; optimizer=Ipopt.Optimizer, per_unit=false, kwargs...)
         for (k, v) in SOLVER_TIGHT
             set_attribute(opf_model(ctx), k, v)
         end
         optimize_opf!(ctx)
         return ctx
     end
+    magnitude_key(ref) = opf_ibr_voltage_magnitude_key("pv", 1; reference=ref,
+                                                       controller=:single)
+    n_definitions(snap) =
+        count(r -> occursin("ibr_voltage_magnitude_definition", r.id), snap.rows)
     vmax = 245.0
-    ctx = solve_tight(pv_case())
+    ctx = solve_tight(pv_case(); droop_encoding=:convex_hull)
     snap = _GBX._qcqp_snapshot(ctx)
     box = _GBX._qcqp_box(snap)
+    @test n_definitions(snap) == 2
     for ref in (:single_pg, :single_diff)
-        u = opf_object(ctx, opf_ibr_voltage_magnitude_key("pv", 1; reference=ref,
-                                                         controller=:single))
-        j = _gb_idx(snap, u)
+        j = _gb_idx(snap, opf_object(ctx, magnitude_key(ref)))
         @test box.hi[j] == vmax
         @test startswith(box.hi_source[j], "magnitude(")
     end
     b = BMOPFTools.bound_opf_global_optimum(ctx)
     @test b.status == :bounded
 
-    # Without the caps no finite magnitude follows from the stored rows, so the
-    # magnitudes stay unboxed. Each occurs in no affine row, only in its
-    # definition u² = |V|², so its block of the reduced Hessian is the 1×1
-    # curvature −2y of that row's multiplier y. The solver's y is roundoff
-    # (about 1e-17, either sign), so the outcome is fixed here by supplying
-    # the multipliers: the solver's, with y on the two definitions replaced.
+    # Without a control profile nothing reads a magnitude: no variable, no
+    # definition row, no registered object.
+    plain = solve_tight(pv_case(profile=false))
+    registered = Set(opf_object_keys(plain; kind=:variable))
+    @test !(magnitude_key(:single_pg) in registered)
+    @test !(magnitude_key(:single_diff) in registered)
+    plain_snap = _GBX._qcqp_snapshot(plain)
+    @test n_definitions(plain_snap) == 0
+    @test length(plain_snap.variables) == length(snap.variables) - 2
+    @test BMOPFTools.bound_opf_global_optimum(plain).status == :bounded
+
+    # Without the caps no finite magnitude follows from the stored rows, so a
+    # magnitude stays unboxed. The two built here (the engine's `umag_var`,
+    # added through the model hook so that no curve row reads them) occur in
+    # no affine row, only in their definition u² = |V|², so each one's block
+    # of the reduced Hessian is the 1×1 curvature −2y of that row's
+    # multiplier y. The solver's y is roundoff (about 1e-17, either sign), so
+    # the outcome is fixed here by supplying the multipliers: the solver's,
+    # with y on the two definitions replaced.
     # y = 0: zero curvature, not positive definite, so the bound refuses
     # rather than guess a radius. y = −1/1000: curvature 1/500 > 0, a benign
     # unboxed block, accepted; weak duality holds for any multiplier, so the
     # bound stays below the candidate's objective.
-    ctx = solve_tight(pv_case(caps=false))
+    definitions = ConstraintRef[]
+    function add_magnitudes!(c)
+        vr, vi = c.vars[:vr], c.vars[:vi]
+        keep!(cref) = push!(definitions, cref)
+        _GBX.umag_var(opf_model(c), vr[("b2", "1")], vi[("b2", "1")]; on_definition=keep!)
+        _GBX.umag_var(opf_model(c), vr[("b2", "1")] - vr[("b2", "n")],
+                      vi[("b2", "1")] - vi[("b2", "n")]; on_definition=keep!)
+    end
+    ctx = solve_tight(pv_case(caps=false, profile=false); model_hook! = add_magnitudes!)
     snap = _GBX._qcqp_snapshot(ctx)
-    defs = findall(r -> occursin("ibr_voltage_magnitude_definition", r.id), snap.rows)
-    @test length(defs) == 2
+    defs = [findfirst(r -> r.ref == c, snap.rows) for c in definitions]
+    @test length(defs) == 2 && all(!isnothing, defs)
     ys0 = [r.dual === nothing || !isfinite(r.dual) ? 0.0 : r.dual for r in snap.rows]
     with_def(y) = (ys = copy(ys0); ys[defs] .= y; ys)
     b = BMOPFTools.bound_opf_global_optimum(ctx; multipliers=with_def(0.0))

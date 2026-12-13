@@ -26,7 +26,7 @@ module BMOPFTools
 # test/package_quality_tests.jl checks that no implicit import remains.
 using Dates: Dates, @dateformat_str, DateTime, UTC, now
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
-    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svdvals
+    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svd, svdvals
 using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, sparse
 using Logging: Logging, NullLogger, with_logger
 using Statistics: Statistics, mean, median, std
@@ -735,10 +735,11 @@ end
 Winding terminal pairs `(p, q)` for one side of a single-phase transformer /
 autotransformer, where each winding spans the terminal voltage `V_p − V_q`:
 
-- **line-to-neutral** (a terminal named `"n"` is present): one phase→neutral
-  winding per phase conductor, all sharing the neutral position `q`;
-- **line-to-line** (no neutral, exactly two terminals): a single winding across
-  the pair, `q` = the second terminal;
+- **two terminals** (`["a","n"]`, `["a","b"]`, `["n","a"]`): a single winding
+  across the pair, oriented by order, `p` = the first terminal and `q` = the
+  second; `["n","a"]` is a polarity-reversed coil;
+- **line-to-neutral** (more than two terminals, one named `"n"`): one
+  phase→neutral winding per phase conductor, all sharing the neutral position `q`;
 - otherwise (no neutral, ≠ 2 terminals): phase→ground windings (`q = nothing`,
   the implicit zero reference).
 
@@ -757,6 +758,9 @@ end
 function _xfmr_winding_pairs(terminal_map::AbstractVector,
                              np::Union{Int,Nothing})::Vector{Tuple{Int,Union{Int,Nothing}}}
     phases = [k for k in eachindex(terminal_map) if k != np]
+    # A two-terminal coil is oriented by terminal order: first minus second.
+    # `["n","a"]` is a polarity-reversed coil (OpenDSS `bus.4.1`), dotted at n.
+    length(terminal_map) == 2 && return [(1, 2)]
     if np !== nothing
         return [(p, np) for p in phases]
     elseif length(terminal_map) == 2
@@ -764,6 +768,106 @@ function _xfmr_winding_pairs(terminal_map::AbstractVector,
     else
         return [(p, nothing) for p in phases]
     end
+end
+
+"""
+    _xfmr_return_pos(terminal_map[, neutral_labels]) -> Union{Int,Nothing}
+
+Position of the shared return terminal of one side of a `single_phase` unit,
+where `r/x_neutral` grounds it. A two-terminal map with a neutral is one coil
+oriented by terminal order, so its return is the second terminal: for a
+polarity-reversed `["n","a"]` that is `a`, as OpenDSS's `rneut` grounds the
+second conductor of `bus.4.1`. Otherwise it is the neutral position.
+"""
+function _xfmr_return_pos(terminal_map::AbstractVector, labels...)
+    np = _neutral_pos(terminal_map, labels...)
+    np !== nothing && length(terminal_map) == 2 ? 2 : np
+end
+
+"""
+    _xfmr_neutral_grounding(xfmr, side) -> Union{Nothing,Symbol,ComplexF64}
+
+Read the internal winding-neutral grounding of one side (`"from"` or `"to"`)
+of a two-winding transformer record from `r_neutral_<side>` and
+`x_neutral_<side>` (ohms, OpenDSS `rneut`/`xneut`):
+
+- both fields absent: `nothing`, no grounding branch (the neutral floats
+  unless the network grounds it);
+- an explicit zero impedance, `R_n = X_n = 0` (a missing partner field reads
+  as 0): `:solid`, a solid connection of the side's return terminal to earth.
+  It is the limit of the branch as the impedance goes to zero: the terminal
+  voltage goes to 0 while the earth current stays finite;
+- otherwise the branch admittance `y_n = 1/(R_n + jX_n)`.
+
+Every reader of the fields (OPF builders, Ybus primitives and assembly, result
+writer, grounding analysis) calls this, so zero means the same everywhere.
+"""
+function _xfmr_neutral_grounding(xfmr, side::AbstractString)
+    rk = "r_neutral_$side"; xk = "x_neutral_$side"
+    (haskey(xfmr, rk) || haskey(xfmr, xk)) || return nothing
+    rn = Float64(get(xfmr, rk, 0.0)); xn = Float64(get(xfmr, xk, 0.0))
+    rn == 0.0 && xn == 0.0 && return :solid
+    return inv(complex(rn, xn))
+end
+
+"""
+    _transformer_solid_neutral_terminals(net) -> Set{Tuple{String,String}}
+
+`(bus, terminal)` pairs that a transformer grounds solidly through an explicit
+zero neutral impedance (see [`_xfmr_neutral_grounding`](@ref)). The OPF and
+the passive Ybus treat them as perfectly grounded terminals: `V = 0` with a
+free current to earth.
+"""
+_transformer_solid_neutral_terminals(net) =
+    Set{Tuple{String,String}}(k for (k, z) in _transformer_neutral_earthing(net) if z == 0.0)
+
+"""
+    _check_regulator_coil_orientation(tid, terminal_map[, neutral_labels])
+
+Throw an `ArgumentError` when a `single_phase_autotransformer` side has a
+neutral that is not its coil's return terminal. The series and common windings
+share that return, so a polarity-reversed coil (`["n","a"]`) has no regulator
+reading. The Ybus primitive and the OPF both call this check.
+"""
+function _check_regulator_coil_orientation(tid, terminal_map::AbstractVector, labels...)
+    pairs = _xfmr_winding_pairs(terminal_map, labels...)
+    length(pairs) == 1 || return nothing
+    np = _neutral_pos(terminal_map, labels...)
+    np === nothing || only(pairs)[2] == np || throw(ArgumentError(
+        "single-phase regulator '$tid': coils must be oriented phase then neutral; " *
+        "$(collect(terminal_map)) is a polarity-reversed coil"))
+    nothing
+end
+
+"""
+    _check_regulator_earth_reference(net, tid, x[, neutral_labels])
+
+Check the shared reference of a `single_phase_autotransformer` whose coil on one
+side has no reference terminal (a coil to earth), as the units without the bond
+in a one-bond wye bank do. That coil's return closes at the other side's
+reference terminal, so the two describe one circuit only if that terminal is at
+earth potential: it must be a perfectly grounded terminal of its own bus. The
+check does not follow closed switches or other units' bonds, so a terminal
+earthed only through them is refused. Throws an `ArgumentError` otherwise; a
+unit with a reference on both sides, or on neither, passes.
+"""
+function _check_regulator_earth_reference(net, tid, x, labels...)
+    tmf = string.(get(x, "terminal_map_from", String[]))
+    tmt = string.(get(x, "terminal_map_to", String[]))
+    pf = _xfmr_winding_pairs(tmf, labels...); pt = _xfmr_winding_pairs(tmt, labels...)
+    length(pf) == length(pt) == 1 || return nothing
+    qf = only(pf)[2]; qt = only(pt)[2]
+    (qf === nothing) == (qt === nothing) && return nothing
+    side, terminal = qf === nothing ? ("to", tmt[qt]) : ("from", tmf[qf])
+    bus = string(get(x, "bus_$side", ""))
+    buses = get(net, "bus", Dict())
+    record = buses isa AbstractDict ? get(buses, bus, Dict()) : Dict()
+    grounded = string.(get(record, "perfectly_grounded_terminals", String[]))
+    terminal in grounded || throw(ArgumentError(
+        "single-phase regulator '$tid': the $(side == "from" ? "to" : "from") coil has no " *
+        "reference terminal, so it returns through $bus.$terminal, which must be a " *
+        "perfectly grounded terminal"))
+    nothing
 end
 
 """
@@ -1700,7 +1804,7 @@ export opf_piecewise_linear_expression
               verbose::Bool=false, solver_options=(),
               model_hook!=nothing, solution_hook!=nothing,
               marginal_prices=false, duals=false,
-              global_bound=false) -> Dict{String,Any}
+              global_bound=false, objective_scale=:auto) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
@@ -1731,6 +1835,13 @@ can stop at that residual and still report `LOCALLY_SOLVED`; for such a solve,
 pass a tight `constr_viol_tol` or solve in SI, and check the physical residual.
 [Choosing a scaling mode](@ref scaling-modes) compares the modes and their
 risks.
+
+An objective whose largest gradient entry at the start is below 1 is divided by
+that entry before the solver sees it (`objective_scale = :auto`), so that small
+prices do not fall below the solver's absolute tolerances. Results,
+duals and `JuMP.objective_value` are those of the unscaled problem. Pass a
+positive number to fix the scale, or `:off` to hand the solver the objective as
+written; see [Objective scaling](@ref objective-scaling).
 
 ## Solver control and formulation extension
 
@@ -1855,7 +1966,7 @@ export solve_opf
 """
     solve_feasibility_opf(net::Dict{String,Any}; optimizer=nothing, t_index::Int=1,
                           softplus::Symbol=:user_defined,
-                          build_spec=OpfBuildSpec())
+                          build_spec=OpfBuildSpec(), objective_scale=:auto)
         -> Dict{String,Any}
 
 Feasibility-relaxed variant of [`solve_opf`](@ref). Adds elastic slack current
@@ -1870,6 +1981,8 @@ global infeasibility certificate. Use [`diagnose_infeasibility`](@ref) to
 interpret the result.
 
 Requires JuMP and a compatible optimizer (same as `solve_opf`).
+`objective_scale` scales the slack objective as in `solve_opf`
+([Objective scaling](@ref objective-scaling)).
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
@@ -1890,22 +2003,19 @@ export solve_feasibility_opf
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
-             build_spec=OpfBuildSpec()) -> Dict{String,Any}
+             build_spec=OpfBuildSpec(), objective_scale=:auto) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
-and operational bounds removed except transformer nameplate caps: fixed source voltages, constant-power injections, and
+and operational bounds removed: fixed source voltages, constant-power injections, and
 exact KCL fully determine the nodal state.
 
-Device current/thermal limits and voltage bounds are ignored **except for a
-transformer's `s_rating`**. Its per-coil apparent-power cap remains enforced;
-a lightly loaded bank can have one overloaded coil. A local infeasibility
-status is not by itself evidence of a numerical failure or voltage collapse.
-
-For a comparison with limit-free power flow, remove `s_rating` from transformer
-records in a copy of the network before calling `solve_pf`. This removes the
-nameplate constraint; it does not change the stored ohmic leakage parameters.
-Use `solve_opf` or independent post-solve checks when operational limits matter.
+Device current/thermal limits and voltage bounds are ignored. A transformer's
+nameplate (`s_rating`, or an `n_winding` winding's `s_max`) is reported, not
+imposed: each capped coil's apparent power `s` and its share `s_max` are in the
+result, and [`solution_check`](@ref) reports a coil above its share as
+`E.SOL.THERMAL_VIOLATION`. A lightly loaded bank can have one overloaded coil.
+Use `solve_opf` when operational limits must hold.
 
 Generators must be **fixed setpoints** (`p_min == p_max` and `q_min == q_max`); a
 non-degenerate range is rejected, since a power flow has no objective to choose a
@@ -2169,6 +2279,18 @@ function opf_transformer_tap_key(transformer::AbstractString,
     return OpfModelKey(:variable, :tap, index)
 end
 
+"""
+    opf_transformer_tap_reciprocal_key(transformer)
+
+Return the key of the reciprocal-ratio auxiliary `inv_neff` of a `wye_delta`
+or `delta_wye` transformer with a free tap. The model pins it by
+`n_eff * inv_neff == 1` (constraint family `:transformer_tap_reciprocal`), and
+its bound rows are `:inv_neff_lower_bound` and `:inv_neff_upper_bound`. A fixed
+tap has no such variable.
+"""
+opf_transformer_tap_reciprocal_key(transformer::AbstractString) =
+    OpfModelKey(:variable, :inv_neff, String(transformer))
+
 """Return the native n-winding transformer-current key."""
 function opf_nwinding_current_key(transformer::AbstractString,
                                   winding::Integer, conductor::Integer;
@@ -2204,6 +2326,12 @@ end
 magnitude, or the corresponding `:_averaged` form for the actual shared
 controller input when phase magnitudes are averaged. The averaged key refers
 to a registered expression rather than a per-phase voltage variable.
+
+A magnitude exists in the model only when a Volt-var or Volt-watt curve of
+the IBR monitors it. For a `SINGLE_PHASE` IBR (`controller = :single`),
+`:single_pg` is registered when a curve reads the phase-to-ground voltage and
+`:single_diff` when a curve reads the terminal-pair voltage; an IBR without a
+control curve registers neither.
 """
 function opf_ibr_voltage_magnitude_key(
     ibr::AbstractString,
@@ -4104,6 +4232,7 @@ export opf_bus_voltage_key, opf_ground_current_key, opf_line_current_key
 export opf_switch_current_key, opf_load_current_key
 export opf_generator_current_key, opf_voltage_source_current_key
 export opf_transformer_current_key, opf_transformer_tap_key
+export opf_transformer_tap_reciprocal_key
 export opf_nwinding_current_key, opf_ibr_current_key
 export opf_ibr_power_key
 export opf_ibr_voltage_magnitude_key
@@ -4163,7 +4292,7 @@ Typical multi-period skeleton:
 
 ```julia
 using JuMP, Ipopt
-model = JuMP.Model(Ipopt.Optimizer)
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer))
 duration_hours = fill(1.0, T)  # replace with each period's actual duration
 ctxs  = [build_opf_model(net; t_index=t, model=model, add_objective=false,
                          model_hook! = storage_ports!) for t in 1:T]
@@ -4199,6 +4328,32 @@ below.
 """
 function build_opf_model end
 export build_opf_model
+
+"""
+    with_objective_scaling(optimizer; objective_scale=:auto)
+
+Wrap a JuMP optimizer so that the objective is divided by a scale before the
+solver sees it, and objective values, objective bounds and duals are multiplied
+back. Pass the result to `JuMP.Model`:
+
+```julia
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer))
+```
+
+[`solve_opf`](@ref), [`solve_pf`](@ref), [`solve_feasibility_opf`](@ref) and
+[`build_opf_model`](@ref) do this for the models they create; use it for a model
+you create yourself, such as one shared by several snapshots. `objective_scale`
+is `:auto` (the largest entry of the objective's gradient at the start values
+when it is below 1, otherwise 1; computed each time the model is solved), a
+positive number used as given, or
+`:off`, which returns `optimizer` unchanged. A solver without MathOptInterface's
+incremental interface is returned unwrapped. See
+[Objective scaling](@ref objective-scaling).
+
+Implemented in the `BMOPFOpfExt` extension (requires JuMP).
+"""
+function with_objective_scaling end
+export with_objective_scaling
 
 """
     enforce_kcl!(ctx) -> ctx

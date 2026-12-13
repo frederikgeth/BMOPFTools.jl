@@ -8,6 +8,14 @@ using Test, BMOPFTools, JuMP, Ipopt, JSON3
 
 const _SPEC_FIXTURES = joinpath(@__DIR__, "data", "transformer_interoperability")
 const _SPEC_TOL = SOLVER_TIGHT
+"""
+Relative KCL residual allowed when a solved power-flow point is pushed through
+`ybus_passive`: the solve stops at `SOLVER_TIGHT` (1e-11 constraint violation
+in SI), and the residual is measured against load currents of tens of amperes,
+so 1e-7 leaves room for the solver's error while catching a missing or wrong
+stamp, which shifts the residual to the size of the load current.
+"""
+const BANK_KCL_RTOL = 1e-7
 
 _spec_case(kind) = JSON3.read(read(joinpath(_SPEC_FIXTURES, kind * ".json"), String),
                               Dict{String,Any})
@@ -455,6 +463,48 @@ end
         @test BMOPFTools._decimal_rational(2.5e10) == 25_000_000_000
         @test BMOPFTools._decimal_rational(240) == 240
 
+        # Unequal legs (r/x_series_to_2). A rigid relation needs two zero
+        # arms: HV and leg 1 zero fix V_hv = N·v1, so two such units in
+        # parallel are rejected; one zero leg alone leaves no relation, so a
+        # parallel pair stays well posed.
+        for (z1, z2, z3, loop) in ((0.0im, 0.0im, 0.03 + 0.02im, true),
+                                   (0.1 + 0.08im, 0.0im, 0.03 + 0.02im, false))
+            net = _spec_case("center_tap"); x = net["transformer"]["center_tap"]["tx"]
+            _spec_set_leakage!(x, z1, z2); x["tap"] = 1.0
+            x["r_series_to_2"] = real(z3); x["x_series_to_2"] = imag(z3)
+            _spec_solve(deepcopy(net))
+            net["transformer"]["center_tap"]["tx2"] = deepcopy(x)
+            @test rejected(net) == loop
+        end
+        # Exact star cancellation with unequal legs: zh·(za + zb) + za·zb = 0
+        # with za = 1j, zb = 4j and zh = -0.8j on the LV side (-3.2j Ω on a
+        # 2:1 unit). Its rigid relation has complex coefficients, so the
+        # builder refuses it rather than leave it unchecked.
+        une = _spec_case("center_tap")
+        x = une["transformer"]["center_tap"]["tx"]
+        x["v_nom_from"] = 2 * x["v_nom_to"]; x["tap"] = 1.0
+        _spec_set_leakage!(x, -3.2im, 1.0im)
+        x["r_series_to_2"] = 0.0; x["x_series_to_2"] = 4.0
+        @test BMOPFTools._center_tap_exact_cancellation(x)
+        for pu in (false, true)
+            @test_throws "unequal legs" build_opf_model(une; per_unit=pu)
+        end
+        x["x_series_to_2"] = 4.0 + 1e-9
+        @test !BMOPFTools._center_tap_exact_cancellation(x)
+        # The leg-2 fields are schema-valid. On the boundary the LV-port
+        # reactance matrix [xh+x2 xh; xh xh+x3] = [0.2 -0.8; -0.8 3.2] is
+        # singular but not negative; a negative leg-2 arm makes it indefinite.
+        x["x_series_to_2"] = 4.0
+        checked = parse_bmopf(JSON3.write(une); from_string=true)
+        @test BMOPFTools.schema_check(checked, Finding[])["jsonschema_valid"]
+        findings = Finding[]
+        BMOPFTools.domain_rules_check(checked, findings)
+        @test !any(f -> f.code == "W.DOM.XFMR_X_NOT_PSD", findings)
+        checked["transformer"]["center_tap"]["tx"]["x_series_to_2"] = -0.5
+        findings = Finding[]
+        BMOPFTools.domain_rules_check(checked, findings)
+        @test any(f -> f.code == "W.DOM.XFMR_X_NOT_PSD", findings)
+
         # The common mode is small but finite. The IV formulation must build
         # both units and the bordered export must retain the nonzero drop.
         near = _spec_case("center_tap")
@@ -553,14 +603,16 @@ end
         # KCL at t_2: the transformer current excludes the excitation, which is
         # a separate bus shunt drawing y·u2 from t_n to t_2.
         @test abs(I2 - y * u2 + Il2) < 1e-7 * abs(Il2)
-        # Two phase terminals support two grounded-wye coils or two opposite
-        # delta coils. An ordinary single-phase winding has one line-line coil.
-        for (configuration, incidence) in (("WYE", [1 0; 0 1]), ("DELTA", [2 -2; -2 2]))
+        # A two-terminal n_winding map is one coil, first terminal to second,
+        # in either configuration and with any labels (OpenDSS reads a one-phase
+        # delta winding, and a winding to an internal node, the same way).
+        for (configuration, labels) in (("WYE", ["a", "b"]), ("DELTA", ["a", "b"]), ("WYE", ["a", "5"]))
+            incidence = [1 -1; -1 1]
             nw = JSON3.read(read(joinpath(@__DIR__, "data", "ideal_nwinding.json"), String), Dict{String,Any})
             t = only(values(nw["transformer"]["n_winding"]))
             for w in t["windings"]
-                w["terminal_map"] = ["a", "b"]
-                nw["bus"][w["bus"]]["terminal_names"] = ["a", "b"]
+                w["terminal_map"] = labels
+                nw["bus"][w["bus"]]["terminal_names"] = labels
             end
             t["windings"][2]["configuration"] = configuration
             delete!(t, "g_no_load"); delete!(t, "b_no_load")
@@ -583,10 +635,11 @@ end
         _spec_set_leakage!(xb, 0.0im, 0.0im); xb["tap"] = 1.0
         vto(net) = (r = _spec_solve(net); _spec_v(r, "t", "p") - _spec_v(r, "t", "n"))
         ref = vto(deepcopy(base))
-        # A neutral-referenced coil has one orientation: [p, n] and [n, p] agree.
+        # A two-terminal coil is oriented by terminal order: [n, p] is the
+        # reversed coil, so the ideal unit drives the opposite voltage.
         swapped = deepcopy(base)
         swapped["transformer"]["single_phase"]["tx"]["terminal_map_to"] = ["n", "p"]
-        @test vto(swapped) ≈ ref rtol=1e-8
+        @test vto(swapped) ≈ -ref rtol=1e-8
         # Unequal coil counts are rejected, not truncated.
         bad = deepcopy(base)
         bad["bus"]["t"]["terminal_names"] = ["p", "q", "n"]
@@ -629,6 +682,38 @@ end
             @test Vto ≈ (1.0 + 0.02k) * Vfr rtol=1e-8
             @test _spec_v(r3, "reg", string(k)) ≈ _spec_v(r, "reg", string(k)) rtol=1e-7
         end
+        # The nodal admittance stamps the same bank. With leakage on every
+        # unit (ybus_passive refuses ideal units), the solved voltages must
+        # satisfy KCL through Y at the regulated phase terminals, where the
+        # only other injection is the load current, I = conj(S / (V_k − V_n)).
+        leaky = bank([["1", "n"], ["2"], ["3"]])
+        for x in values(leaky["transformer"]["single_phase_autotransformer"])
+            x["r_series_from"] = 0.05; x["x_series_from"] = 0.2
+        end
+        rl = _spec_solve(leaky)
+        yb = ybus_passive(leaky)
+        V = zeros(ComplexF64, size(yb.Y, 1))
+        for ((b, t), i) in yb.index
+            i > 0 && (V[i] = _spec_v(rl, b, t))
+        end
+        injection = yb.Y * V
+        for k in 1:3
+            load = leaky["load"]["l$k"]
+            Vk = _spec_v(rl, "reg", string(k)) - _spec_v(rl, "reg", "n")
+            Iload = conj(complex(load["p_nom"][1], load["q_nom"][1]) / Vk)
+            @test abs(injection[yb.index[("reg", string(k))]] + Iload) <=
+                  BANK_KCL_RTOL * abs(Iload)
+        end
+        # The units without the bond return their to-coil current through the
+        # source neutral, so it must be earthed; otherwise both paths refuse.
+        floating = deepcopy(leaky)
+        floating["bus"]["src"]["perfectly_grounded_terminals"] = String[]
+        floating["shunt"] = Dict{String,Any}("g" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["n"], "G_1_1" => 10.0, "B_1_1" => 0.0))
+        msg(f) = try f(); "" catch e; e isa ArgumentError ? sprint(showerror, e) : rethrow() end
+        @test occursin("perfectly grounded", msg(() -> ybus_passive(floating)))
+        @test occursin("perfectly grounded",
+            msg(() -> solve_pf(floating; per_unit=false, solver_options=_SPEC_TOL)))
     end
 
     @testset "power balance (index.md §4)" begin

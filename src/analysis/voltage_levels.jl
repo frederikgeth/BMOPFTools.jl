@@ -174,6 +174,9 @@ function _build_voltage_adjacency(net::Dict{String,Any};
     roles = _index_roles(net)
 
     function add_adj!(a, b, etype, eid, ratio)
+        # A unit whose windings share one bus (a zig-zag leg) relates no two
+        # buses' levels; its coils span internal terminals, not bus voltages.
+        a == b && return
         push!(get!(adj, a, []), (b, etype, eid, ratio))
         push!(get!(adj, b, []), (a, etype, eid, 1.0/ratio))
     end

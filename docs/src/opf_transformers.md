@@ -90,8 +90,9 @@ total winding-terminal current boundary as the fixed primitive path. With legacy
 excitation, its LV leg-1 and neutral native variables and serialized currents are
 total terminal currents; the internal equations subtract excitation to recover the
 series current, and model hooks requiring that current must do the same. Both HV
-ratings are enforced in both paths. No ratings are inferred from nameplates,
-voltages or turns ratios.
+ratings are enforced in both paths, and so is the half-winding cap: each LV
+leg's apparent power is at most `s_rating / 2`. No other rating is inferred
+from nameplates, voltages or turns ratios.
 
 ## [Continuous tap optimization](@id Continuous-tap-optimisation)
 
@@ -210,8 +211,9 @@ primitive admittance $Y_\text{CT}$ (the same one the Ybus exporter builds; see
 element current into each of the five terminals
 $\mathbf I = Y_\text{CT}\,\mathbf V$ — and pins the per-winding current variables
 (HV series, leg-1, center, leg-2) to those injections for the `i_max` limits and
-loss accounting. $Y_\text{CT}$ is reconstructed from the symmetric star leakage
-arms $Z_1 = R_1+jX_1$ (HV) and $Z_2 = R_2+jX_2$ (each LV leg), with winding 3
+loss accounting. $Y_\text{CT}$ is reconstructed from the star leakage
+arms $Z_1 = R_1+jX_1$ (HV), $Z_2 = R_2+jX_2$ (LV leg 1) and $Z_3 = R_3+jX_3$
+(LV leg 2, `r/x_series_to_2`, equal to $Z_2$ when absent), with winding 3
 dotted at the center tap (leg-2 voltage span $V_{t_n} - V_{t_2}$). It matches
 OpenDSS's transformer `Yprim` to machine precision.
 
@@ -239,10 +241,10 @@ back to dimensional coordinates recovers the reciprocal physical primitive.
 The no-load shunt $Y_0$ is folded into $Y_\text{CT}$ across winding 2,
 the LV leg-1 span $(t_1,t_n)$, undivided, following the OpenDSS convention.
 
-*Two equivalent stamps.* The admittance stamp needs both star arms to be
+*Two equivalent stamps.* The admittance stamp needs all star arms to be
 nonzero (it inverts them) and a fixed ratio (it folds $N$ into the matrix). It
-is therefore used only when $Z_1 \ne 0$, $Z_2 \ne 0$, **and** the tap is fixed.
-A **free tap** (`tap_min < tap_max`), or **either arm equal to zero**, switches
+is therefore used only when $Z_1$, $Z_2$ and $Z_3$ are nonzero **and** the tap is fixed.
+A **free tap** (`tap_min < tap_max`), or **any arm equal to zero**, switches
 to the impedance form of the same model, which is linear in the leakages. With
 $U_\text{hv} = v_{t_\text{ph}} - v_{t_n}$, leg voltages
 $u_1 = v_{t_1} - v_{t_n}$ and $u_2 = v_{t_n} - v_{t_2}$, HV current $c_s$, and
@@ -251,7 +253,7 @@ leg-1 series current $c^\text{ser}_{\ell_1} = c_{\ell_1} - Y_0 u_1$:
 ```math
 U_\text{hv} - N u_1 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s - N Z_2\,c^\text{ser}_{\ell_1},
 \qquad
-U_\text{hv} - N u_2 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s + N Z_2\,c_{\ell_2},
+U_\text{hv} - N u_2 = \bigl(\tfrac{N}{N_0}\bigr)^2 Z_1\,c_s + N Z_3\,c_{\ell_2},
 ```
 
 with the ampere-turn balance $N c_s + c^\text{ser}_{\ell_1} - c_{\ell_2} = 0$,
@@ -267,9 +269,12 @@ At zero leakage both forms give the ideal $U_\text{hv} = N u_1 = N u_2$.
     ```
     x_series_from = (XHL + XHT − XLT) / 2 × Vhv² / (100 · s_rating)
     x_series_to   = (XHL + XLT − XHT) / 2 × Vlv² / (100 · s_rating)
+    x_series_to_2 = (XHT + XLT − XHL) / 2 × Vlv² / (100 · s_rating)
     ```
+    `x_series_to_2` can be omitted when `XHT = XHL`.
     Using the 2-winding shortcut (full `XHL` on the HV side, `x_series_to = 0`)
-    drops the LV-side leakage and spreads the legs apart under load.
+    drops the LV-side leakage and locks the two leg voltages together, so
+    unbalanced leg loading no longer separates them.
     PowerIO's BMOPF export carries the correct star split for
     [`from_dss`](@ref); BMOPFTools normalizes the no-load shunt convention.
 
@@ -371,7 +376,8 @@ than merely scaling it.
 
 A step voltage regulator is an autotransformer: its series and common windings
 share a bushing, so the from and to sides are galvanically tied, not isolated.
-With tap ratio $a$ (`tap_ratio`, regulated volts per source volt) the effective
+With tap ratio $a$ (`tap_ratio`: regulated volts per source volt for Type B,
+source volts per regulated volt for Type A) the effective
 from→to ratio is
 
 ```math
@@ -390,7 +396,7 @@ U_\text{fr} - n_\text{eff}\,U_\text{to}
 n_\text{eff}\,c^{x}_{x,\text{fr}} + c^{x}_{x,\text{to}} = 0 .
 ```
 
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z_2/n_\text{eff}^2$ in ohms and $Z_2$ referred to the source side, where $Z_1$ and $Z_2$ are the ohms at the nominal ratio. The source-referred series impedance $Z_1+Z_2$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10. The no-load branch $Y_0$ sits across the **from** coil.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z_2/n_\text{eff}^2$ in ohms and $Z_2$ referred to the source side, where $Z_1$ and $Z_2$ are the ohms at the nominal ratio. The source-referred series impedance $Z_1+Z_2$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10. The no-load branch $Y_0$ sits across the **from** coil.
 
 *The shared bushing.* The data model exposes the one physical reference
 bushing as two terminals, one on each bus. When both sides list a reference

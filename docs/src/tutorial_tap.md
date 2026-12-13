@@ -247,10 +247,7 @@ is solved, and the node voltages are compared with the OPF solution. For the
 within the shared OpenDSS-oracle tolerance of `test/tolerances.jl`
 (`ORACLE_PF_ATOL_V` = 0.01 V or `ORACLE_PF_RTOL` = 2e-4 relative, whichever is
 larger). The `center_tap` case, on a 5 km feeder with heavy unequal leg loads, also
-compares total losses, at rtol 0.08. That loss bound is wide because of a known
-`center_tap` leakage-model deviation at this extreme boost point, so OPF and
-OpenDSS losses there do not agree to the 3 % used for the fixed-tap `center_tap`
-comparisons. A further test asserts that the free-tap model reproduces a fixed-tap
+compares total losses, at rtol 1e-3; they agree within 2.0e-4. A further test asserts that the free-tap model reproduces a fixed-tap
 re-solve at ``t^\star`` to atol 1e-3 V. The
 [circuit-equation verification page](verification/circuit_equations.md) lists the
 transformer evidence as a whole.

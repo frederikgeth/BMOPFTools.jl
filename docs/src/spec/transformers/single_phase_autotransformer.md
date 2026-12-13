@@ -25,7 +25,7 @@ An entry under `transformer.single_phase_autotransformer`.
 | Field | Type | Unit | Req. | Description |
 |---|---|:--:|:--:|---|
 | `bus_from`, `bus_to` | string | – | ✔ | source bus $i$, regulated bus $j$ |
-| `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | `[phase, neutral]` (line-to-neutral) or `[phase, phase]` (line-to-line) |
+| `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | `[phase, neutral]` (line-to-neutral) or `[phase, phase]` (line-to-line); a polarity-reversed `[neutral, phase]` is refused, because the series and common windings share the coil's return |
 | `tap_ratio` | number | – | | regulation ratio $a$ (default 1): regulated volts per source volt for type B, source volts per regulated volt for type A |
 | `tap_ratio_min`, `tap_ratio_max` | number | – | | free tap when `tap_ratio_min < tap_ratio_max` |
 | `regulator_type` | string | – | | `"B"` (default, standard) or `"A"` |
@@ -67,7 +67,7 @@ the bond current $\textcolor{blue}{J^{\text{bond}}_x}$.
 \textcolor{red}{n^{\text{eff}}_x}\,\textcolor{blue}{J^{\text{fr}}_x}+\textcolor{blue}{J^{\text{to}}_x}=0 .
 ```
 
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it.
 For a variable ratio the constraint stays quadratic, since
 $\textcolor{red}{n^{\text{eff}}_x}$ multiplies only
 $\textcolor{blue}{V^{\text{to}}_x}$.
@@ -227,3 +227,13 @@ current is the extra from-side current index 2. The tap variable, when free, is
 $n^{\text{eff}}$ itself. The primitive admittance agrees with OpenDSS's
 `YPrim` for a two-winding transformer tapped on winding 2 (tap $a$ for type B,
 $1/a$ for type A) at taps 0.95 to 1.10.
+
+A unit whose coil on one side has no reference terminal, as in the one-bond
+wye bank, carries no bond. Its other side's reference terminal must be a
+perfectly grounded terminal of its own bus; `solve_opf`, `solve_pf` and
+[`ybus_passive`](@ref) refuse the unit otherwise. The check does not follow
+closed switches or other units' bonds: a reference terminal earthed only through
+them is refused, although both models would hold it at earth potential. For the one-bond bank with
+leakage, the power-flow voltages satisfy KCL through the `ybus_passive` matrix
+at the regulated phase terminals within 1e-7 of the load current
+(`test/transformer_spec_equations_tests.jl`).

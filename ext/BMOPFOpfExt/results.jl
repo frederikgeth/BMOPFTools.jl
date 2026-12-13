@@ -143,16 +143,20 @@ function _xfmr_ground_current(vr_v, vi_v, val, net, subtype, xfmr;
     # Internal neutral-grounding branches (rneut/xneut).
     for (side, bkey, tmkey) in (("from", "bus_from", "terminal_map_from"),
                                 ("to",   "bus_to",   "terminal_map_to"))
-        rn = Float64(get(xfmr, "r_neutral_$(side)", 0.0))
-        xn = Float64(get(xfmr, "x_neutral_$(side)", 0.0))
-        (rn == 0.0 && xn == 0.0) && continue
+        # A solid ground (explicit zero impedance) is a perfectly grounded
+        # terminal: its earth current is the bus ground current, not this one.
+        yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
+        yn isa Complex || continue
         tm   = Vector{String}(get(xfmr, tmkey, String[]))
-        npos = BMOPFTools._neutral_pos(tm, nlabels)
+        # The branch grounds each side's return terminal; for a single_phase
+        # two-terminal coil that is the second terminal (the phase end of a
+        # polarity-reversed ["n","a"]), as the model stamps it.
+        npos = subtype == "single_phase" ? BMOPFTools._xfmr_return_pos(tm, nlabels) :
+               BMOPFTools._neutral_pos(tm, nlabels)
         npos === nothing && continue
         b   = string(get(xfmr, bkey, ""))
         haskey(vr_v, (b, tm[npos])) || continue
-        zn2 = rn^2 + xn^2
-        gn  = rn / zn2; bn = -xn / zn2
+        gn  = real(yn); bn = imag(yn)
         vnr = val(vr_v[(b, tm[npos])]); vni = val(vi_v[(b, tm[npos])])
         scale = weight(b)
         cg_r += scale * (gn * vnr - bn * vni)

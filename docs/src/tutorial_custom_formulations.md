@@ -309,7 +309,7 @@ for (_, d) in netB["load"]
     d["p_nom"] = 0.4 .* Float64.(d["p_nom"])        # hour 2: light load
 end
 
-model = JuMP.Model(Ipopt.Optimizer); JuMP.set_silent(model)
+model = JuMP.Model(with_objective_scaling(Ipopt.Optimizer)); JuMP.set_silent(model)
 ctxs  = [build_opf_model(n; model = model, add_objective = false) for n in (netA, netB)]
 
 Δt_h = 1.0
@@ -336,8 +336,10 @@ The optimizer spends the whole budget in hour 1, where the load is higher,
 and idles the plant in the light hour. The run shows that the budget binds and
 where it is spent; why hour 1 wins is a question for the duals, not answered
 here. Note the contract details that make this correct rather than merely
-runnable: every snapshot is built into the same `model` with
-`add_objective = false`; the objective duration-weights each snapshot's
+runnable: the shared model is created with
+[`with_objective_scaling`](@ref), as the engine's own solves are
+([objective scaling](@ref objective-scaling)); every snapshot is built into it
+with `add_objective = false`; the objective duration-weights each snapshot's
 [`generation_cost`](@ref), which is a rate in \$/h (see the
 [units tutorial](tutorial_units.md)); [`optimize_opf!`](@ref) finalizes KCL
 for every snapshot and solves the shared model once; and each `ctx` extracts

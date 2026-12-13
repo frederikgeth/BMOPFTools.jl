@@ -53,7 +53,7 @@ Entries under `transformer.single_phase_autotransformer` and
 
 | Field | Symbol | Notes |
 |-------|:------:|-------|
-| `tap_ratio` | $\textcolor{red}{a}$ | regulated/source ratio |
+| `tap_ratio` | $\textcolor{red}{a}$ | regulated/source ratio for Type B, source/regulated for Type A |
 | `regulator_type` | — | selects $\textcolor{red}{n_{\text{eff}}}$ from $\textcolor{red}{a}$ |
 | `r/x_series_*` | $\textcolor{brown}{Z^{\text{fr}}_x},\ \textcolor{brown}{Z^{\text{to}}_x}$ | series leakage |
 | `g/b_no_load` | $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$ | no-load shunt |
@@ -97,15 +97,17 @@ where $\textcolor{blue}{V^{\sigma}_{x,k}}$ is phase-to-neutral (single-phase L-N
 line-to-line (open-delta, and single-phase L-L). A lossless ideal regulator collapses to
 $\textcolor{blue}{V^{\text{to}}}=\textcolor{red}{n_{\text{eff}}}^{-1}\textcolor{blue}{V^{\text{fr}}}$.
 
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance does vary with the tap, by a small amount that is usually unpublished. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
 
 The loss elements are two of the three in the transformer
 [loss equivalent circuit](transformer.md#The-loss-equivalent-circuit): the **series
 leakage** $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
 (from `r/x_series_from`, `r/x_series_to`) and the **no-load shunt**
 $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
-(from `g_no_load`, `b_no_load`). A regulator has **no** isolated secondary, so — unlike a
-transformer — the shunt sits on the **from** side; and it exposes no internal winding
+(from `g_no_load`, `b_no_load`). Unlike a transformer's, a regulator's
+`g/b_no_load` shunt sits on the **from** side, where OpenDSS's two-winding
+equivalent places it on winding 2; an explicit `no_load_shunt` with
+`winding = 2` gives the OpenDSS placement. The regulator also exposes no internal winding
 neutral, so there is no `r/x_neutral` grounding branch.
 
 ![Regulator (autotransformer) loss equivalent circuit: series winding impedance on each side forming the short-circuit impedance, a no-load shunt on the from side, and a single continuous neutral rail — the galvanic bond that makes the from and to sides one electrical node (not isolated).](assets/regulator_loss.svg)

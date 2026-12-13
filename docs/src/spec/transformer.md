@@ -40,7 +40,7 @@ leakage impedance only. BMOPFTools adds:
 | `r_series_from`, `x_series_from`, `r_series_to`, `x_series_to` | number | Ω | Per-winding series leakage, accepted for `wye_delta`/`delta_wye` as well. The specification's lumped `r_series`/`x_series` is migrated onto the wye winding (`r/x_series_from` for `wye_delta`, `r/x_series_to` for `delta_wye`) with the delta winding set to zero; supplying both forms for the same component is an error. |
 | `g_no_load`, `b_no_load` | number | S | Legacy excitation on winding 2: bank total for single-phase/Yd/Dy, per coil for n-winding, entire first secondary half-winding for center-tap |
 | `no_load_shunt` | object | S | Explicit `{winding, g, b}`, per coil of the selected winding; exclusive with the legacy fields |
-| `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | Winding-neutral grounding impedance (OpenDSS `rneut`/`xneut`) |
+| `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | Winding-neutral grounding impedance (OpenDSS `rneut`/`xneut`); absent is no branch, an explicit zero is a solid ground |
 | `tap`, `tap_min`, `tap_max` | number | – | From-side tap multiplier; a free OPF variable when `tap_min < tap_max` |
 
 The `n_winding` object carries a `windings` array (each with `bus`, `terminal_map`,
@@ -272,8 +272,9 @@ matrix of pairwise short-circuits, which is exactly what the `x_sc` field record
 ## 5. Inequality constraints
 
 The two-winding subtypes use the specification's
-[current circles and nameplate bound](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#5.-Inequality-constraints). The nameplate
-`s_rating` cap is enforced in the power flow as well as the OPF. For `n_winding`,
+[current circles and nameplate bound](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#5.-Inequality-constraints). The OPF enforces
+the nameplate `s_rating` cap; the power flow reports each coil's loading against
+it. A `center_tap` unit also caps each LV half winding at `s_rating / 2`. For `n_winding`,
 `s_rating` is not enforced; instead each winding's optional scalar `i_max` caps every
 phase-leg current magnitude, and its optional `s_max` caps each coil's apparent power at
 `s_max / n_phase`.

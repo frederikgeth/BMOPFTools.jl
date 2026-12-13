@@ -73,6 +73,22 @@ function _unregistered_opf_constraint_indices(ctx)
     return setdiff(model_indices, registered)
 end
 
+# Model variables that no registry key resolves to. A consumer that maps every
+# variable to a public key (NLPDiagnostics' physical scaling map) needs this empty.
+function _unregistered_opf_variable_indices(ctx)
+    registered = Set{Any}()
+    for key in opf_object_keys(ctx; kind=:variable)
+        object = try
+            opf_object(ctx, key)
+        catch
+            nothing
+        end
+        object isa JuMP.VariableRef && push!(registered, JuMP.index(object))
+    end
+    model_indices = Set{Any}(JuMP.index(v) for v in JuMP.all_variables(opf_model(ctx)))
+    return setdiff(model_indices, registered)
+end
+
 @testset "OPF — solve_opf extension" begin
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -4162,20 +4178,19 @@ end
                 @test !haskey(comp, f)
             end
         end
-        # Fixed generator setpoints survive; the transformer nameplate contract
-        # (always enforced) survives.
+        # Fixed generator setpoints survive; the transformer nameplate survives
+        # (solve_pf reports it, solve_opf enforces it).
         @test net["generator"]["g1"]["p_min"] == [5.0e3]
         @test net["generator"]["g1"]["p_max"] == [5.0e3]
         @test net["transformer"]["single_phase"]["t1"]["s_rating"] == 5.0e4
     end
 
     # ─────────────────────────────────────────────────────────────────────────
-    # PF5d: the s_rating exception, pinned both ways (issue #355). The nameplate
-    # coil cap IS enforced in a power flow — a load beyond s_rating is
-    # LOCALLY_INFEASIBLE, not an overload report — and deleting s_rating from
-    # the input net is the documented escape hatch.
+    # PF5d: s_rating in a power flow. A load beyond s_rating solves and is
+    # reported as an overloaded coil; the OPF cannot serve it; without
+    # s_rating the same state solves with no cap.
     # ─────────────────────────────────────────────────────────────────────────
-    @testset "PF5d: transformer s_rating stays enforced in solve_pf (#355)" begin
+    @testset "PF5d: solve_pf reports transformer s_rating instead of enforcing it" begin
         mknet() = parse_bmopf("""
         {"bus":{
             "src":{"terminal_names":["1","n"],"perfectly_grounded_terminals":["n"]},
@@ -4192,12 +4207,16 @@ end
              "p_nom":[10000.0],"q_nom":[0.0]}}}
         """; from_string=true)
 
-        # 10 kW load through a 5 kVA nameplate: the coil cap binds → infeasible.
+        # 10 kW load through a 5 kVA nameplate: the power flow solves and
+        # reports the coil above its nameplate; the OPF cannot serve the load.
         res = solve_pf(mknet())
-        @test res["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL")
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        coil = res["transformer"]["t1"]["fr"]["1"]
+        @test coil["s_max"] ≈ 5000.0
+        @test coil["s"] > coil["s_max"]
+        @test solve_opf(mknet())["termination_status"] ∉ ("LOCALLY_SOLVED", "OPTIMAL")
 
-        # The documented escape hatch: delete s_rating → the same PF solves and
-        # reports the overloaded state.
+        # Without s_rating the same state is reported with no cap.
         net = mknet()
         delete!(net["transformer"]["single_phase"]["t1"], "s_rating")
         res2 = solve_pf(net)
@@ -4748,6 +4767,67 @@ end
         rll = solve_opf(nll)
         @test rll["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
         @test 0.9 - 1e-6 <= rll["transformer"]["t1"]["tap"] <= 1.1 + 1e-6
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # T14b: a free wye-delta / delta-wye tap builds the auxiliary reciprocal
+    # ratio `inv_neff` (pinned by n_eff·inv_neff = 1). It and its two bound rows
+    # must carry registry keys, like `tap` and its bounds (issue #723).
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "T14b: free Yd/Dy tap — inv_neff is in the object registry" begin
+        function net_yd(subtype; free::Bool)
+            wye_from = subtype == "wye_delta"
+            hv_terms = wye_from ? """["1","2","3","n"]""" : """["1","2","3"]"""
+            lv_terms = wye_from ? """["1","2","3"]""" : """["1","2","3","n"]"""
+            hv_gnd = wye_from ? ""","perfectly_grounded_terminals":["n"]""" : ""
+            lv_gnd = wye_from ? "" : ""","perfectly_grounded_terminals":["n"]"""
+            tapf = free ? ""","tap":1.0,"tap_min":0.9,"tap_max":1.1""" : ""
+            shunt = wye_from ?
+                ""","shunt":{"g":{"bus":"lv","terminal_map":["1"],"G_1_1":1000.0,"B_1_1":0.0}}""" : ""
+            load = wye_from ?
+                """{"ld":{"bus":"lv","terminal_map":["1","2"],"configuration":"DELTA","p_nom":[50000.0],"q_nom":[10000.0]}}""" :
+                """{"ld":{"bus":"lv","terminal_map":["1","n"],"configuration":"WYE","p_nom":[50000.0],"q_nom":[10000.0]}}"""
+            parse_bmopf("""
+            {"bus":{"hv":{"terminal_names":$hv_terms$hv_gnd},
+                    "lv":{"terminal_names":$lv_terms$lv_gnd}},
+             "voltage_source":{"src":{"bus":"hv","terminal_map":["1","2","3"],
+                 "v_magnitude":[6350.0,6350.0,6350.0],"v_angle":[0.0,-2.0943951,2.0943951]}}$shunt,
+             "transformer":{"$subtype":{"yd":{"bus_from":"hv","bus_to":"lv",
+                 "terminal_map_from":$hv_terms,"terminal_map_to":$lv_terms,
+                 "v_nom_from":11000.0,"v_nom_to":415.0,"s_rating":500000.0,
+                 "r_series_from":2.42,"r_series_to":0.0034,"x_series_from":4.84,"x_series_to":0.0069$tapf}}},
+             "load":$load}
+            """; from_string=true)
+        end
+
+        key = opf_transformer_tap_reciprocal_key("yd")
+        lower = OpfModelKey(:constraint, :inv_neff_lower_bound, "yd")
+        upper = OpfModelKey(:constraint, :inv_neff_upper_bound, "yd")
+        for subtype in ("wye_delta", "delta_wye"), per_unit in (false, true)
+            @testset "$subtype, per_unit=$per_unit" begin
+                ctx = build_opf_model(net_yd(subtype; free=true);
+                                      per_unit=per_unit, add_objective=false)
+                keys = Set(opf_object_keys(ctx))
+                @test key in keys
+                @test lower in keys
+                @test upper in keys
+                @test OpfModelKey(:constraint, :transformer_tap_reciprocal, ("yd", 1)) in keys
+                v = opf_object(ctx, key)
+                @test v isa JuMP.VariableRef
+                @test opf_object(ctx, lower) == JuMP.LowerBoundRef(v)
+                @test opf_object(ctx, upper) == JuMP.UpperBoundRef(v)
+                @test isempty(_unregistered_opf_variable_indices(ctx))
+                @test isempty(_unregistered_opf_constraint_indices(ctx))
+
+                # A fixed tap folds 1/n_eff into a constant: no variable, no key.
+                ctx_fixed = build_opf_model(net_yd(subtype; free=false);
+                                            per_unit=per_unit, add_objective=false)
+                keys_fixed = Set(opf_object_keys(ctx_fixed))
+                @test !(key in keys_fixed)
+                @test !(lower in keys_fixed)
+                @test isempty(_unregistered_opf_variable_indices(ctx_fixed))
+            end
+        end
     end
 
     # ─────────────────────────────────────────────────────────────────────────

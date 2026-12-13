@@ -97,6 +97,37 @@ end
     @test kron_reduce_neutrals(out) == out
 end
 
+@testset "Kron refuses a polarity-reversed transformer coil" begin
+    # A two-terminal coil is oriented by terminal order: ["n","a"] is
+    # V_n − V_a. Removing the neutral would leave ["a"], the forward coil.
+    function onephase(map_to)
+        Dict{String,Any}(
+            "terminal_conventions" => Dict{String,Any}("phase" => ["a"], "neutral" => ["n"]),
+            "bus" => Dict(
+                "hv" => Dict{String,Any}("terminal_names" => ["a", "n"],
+                                         "perfectly_grounded_terminals" => ["n"]),
+                "lv" => Dict{String,Any}("terminal_names" => ["a", "n"],
+                                         "perfectly_grounded_terminals" => ["n"])),
+            "transformer" => Dict("single_phase" => Dict("tx" => Dict{String,Any}(
+                "bus_from" => "hv", "bus_to" => "lv",
+                "terminal_map_from" => ["a", "n"], "terminal_map_to" => map_to,
+                "v_nom_from" => 2400.0, "v_nom_to" => 240.0,
+                "r_series_from" => 0.5, "x_series_from" => 1.0))),
+            "voltage_source" => Dict("s" => Dict{String,Any}(
+                "bus" => "hv", "terminal_map" => ["a", "n"],
+                "v_magnitude" => [2400.0, 0.0], "v_angle" => [0.0, 0.0])))
+    end
+    forward = kron_reduce_neutrals(onephase(["a", "n"]))
+    @test forward["transformer"]["single_phase"]["tx"]["terminal_map_to"] == ["a"]
+    err = try
+        kron_reduce_neutrals(onephase(["n", "a"])); nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("polarity-reversed", sprint(showerror, err))
+end
+
 @testset "BMOPF explicit-neutral Kron reduction" begin
     net = _nk_fixture()
     for i in 1:3, j in 1:3

@@ -381,6 +381,11 @@ inventory; it is not always terminal 5. Intake uses the source IR's grounded
 terminal list, not a fixed numeric substitution. Regression tests in
 `test/opendss_semantics_tests.jl` check that the two returns remain distinct.
 
+Nodes 1–3 become `a`/`b`/`c` and node 4 becomes `n`. A further node that is
+neither grounded nor the materialized reference, such as the midpoint of a
+zig-zag winding, is an internal conductor and keeps its number (`5`, `6`, …);
+the terminal conventions classify it as a phase.
+
 For example, a transformer with `bus=lv conn=wye` and a feeder carrying node 4
 imports with winding map `[a,b,c,n_ref]`, feeder map `[a,b,c,n]`, and
 `perfectly_grounded_terminals=[n_ref]`. A 0.3 Ω shunt on `n` remains finite and
@@ -402,25 +407,42 @@ target alone. Re-import the original DSS input; historical
 ### Source phase relation and report qualification
 
 PowerIO 0.11.6 retains authored `leadlag` in transformer source extras but drops it
-from its BMOPF transformer export, which always encodes the ANSI relation. BMOPFTools
-does not invent a phase mapping or change the target's winding equations to
-compensate. Instead it **checks** each authored value: the source clock follows
-from the source winding connections and `leadlag`, and the target clock from
-[`transformer_phase_relation`](@ref) on the converted model.
+from its BMOPF transformer export, which always encodes the ANSI relation.
+OpenDSS refers `leadlag` to the higher-voltage winding: `lag` means the
+lower-voltage winding lags it by 30°, `lead` that it leads. On a step-down unit
+(winding 1 the higher-voltage winding, or equal voltages) `lead` therefore gives
+clock 11 from winding 1 to winding 2, and on a step-up unit `lag` does. In both
+cases OpenDSS couples wye phase `k` to the delta coil between terminals `k` and
+`k−1`. That is the clock-1 coupling with the
+second and third phase terminals exchanged on both sides, so `from_dss`
+exchanges them in `terminal_map_from` and `terminal_map_to`, together with any
+per-terminal `i_max` entries. It keeps the exchange only if
+[`transformer_phase_relation`](@ref) then reports clock 11, and records it in
+`_meta.powerio_intake_repairs`. A unit whose deck gives no `leadlag` takes the
+OpenDSS default, `lag`, so a step-up unit without it gets the exchange too; its
+repair record has `leadlag_source = "opendss_default"`, and it has no ledger
+row. It then **checks** each authored value: the
+source clock follows from the source winding connections and `leadlag`, and
+the target clock from [`transformer_phase_relation`](@ref) on the converted model.
 
 | Source connections | `leadlag` | Source clock (winding 2 vs 1) | Ledger outcome |
 |---|---|---|---|
-| mixed wye/delta, 3-phase, 2 windings | `lag`, `ansi` (OpenDSS default) | 1 | `verified` if the target clock is 1 → mapped, not blocking |
-| mixed wye/delta, 3-phase, 2 windings | `lead`, `euro` | 11 | `known_mismatch` (target clock 1) → blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ ≥ kv₂` | `lag`, `ansi` (OpenDSS default) | 1 | `verified` if the target clock is 1 → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ ≥ kv₂` | `lead`, `euro` | 11 | `verified` after the phase exchange → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lag`, `ansi` | 11 | `verified` after the phase exchange → mapped, not blocking |
+| mixed wye/delta, 3-phase, 2 windings, `kv₁ < kv₂` | `lead`, `euro` | 1 | `verified` if the target clock is 1 → mapped, not blocking |
 | equal connections (Yy, Dd) | any | 0 | `not_applicable` → mapped, not blocking |
-| any other shape, or an unrecognized value | — | — | `indeterminate` → blocking |
+| any other shape (including a mixed pair without rated winding voltages), or an unrecognized value | — | — | `indeterminate` → blocking |
 
-The source clocks were measured against OpenDSS for both connection orders and
-are re-checked by the test suite whenever OpenDSSDirect is available. A
-`known_mismatch` is a definite 60° error in the converted model's
-phase relation. It does not change magnitudes on a radial feeder fed from one
-side, but it does matter for meshed or parallel transformers and for any
-result compared by angle across the transformer.
+The source clocks were measured against OpenDSS for both connection orders,
+for step-down, step-up and equal-voltage units, and
+are re-checked by the test suite whenever OpenDSSDirect is available, which also
+checks that the imported model reports the clock OpenDSS measures and that its
+primitive admittance matches OpenDSS's. A `known_mismatch`, a target clock that
+still differs from the source after import, is a definite error in the converted
+model's phase relation. It does not change magnitudes on a radial feeder fed
+from one side, but it does matter for meshed or parallel transformers and for
+any result compared by angle across the transformer.
 
 `_meta.powerio_source_semantics.transformer_phase_relations` records the authored
 value, `source_clock`, `target_clock` and `status` per transformer. The
@@ -468,7 +490,7 @@ on the source when reproducible native solves are required.
 ### Transformer impedance on ingest
 
 PowerIO emits `wye_delta`/`delta_wye` units with a **single lumped**
-`r_series`/`x_series` rather than the per-winding T-model the OPF and Ybus
+`r_series`/`x_series` rather than the per-winding leakage the OPF and Ybus
 builders read. That lump is already referred to the **wye winding's** base
 (powerio-dist's `referred_resistance`/`referred_ohms` both take the wye
 winding's `v_wye2`/`zb`, whichever side it sits on).
@@ -608,7 +630,8 @@ Conventions (mirroring OpenDSS, the n-winding reference data model):
   voltage is line-to-neutral (`v_nom` = L-N, terminal map carries a neutral); a
   `DELTA` winding's coil voltage is line-to-line (`v_nom` = L-L, no neutral, and
   `delta_roll = ±1` picks the vector-group rotation — the default is `+1`, and
-  `-1` matches OpenDSS's standard delta). The
+  `-1` matches the delta OpenDSS builds for a delta-primary unit under its
+  default lag; OpenDSS picks the direction per unit). The
   `√3`/coil-base factor lives in `v_nom`, so `r_winding`/`x_sc` are on the coil
   base `n_ph·v_nom²/s_rating` and per-unit needs no `√3` correction.
 
@@ -703,10 +726,15 @@ configuration, so `to_pmd` writes a `SINGLE_PHASE` load as a PMD 2-terminal
 ### Transformer impedance bases
 
 PMD and OpenDSS give per-winding resistance `rw` (%) and pair-wise leakage
-`xsc`/`xhl/xlt/xht` (%), both on the winding's own kVA/kV² base.
-BMOPF stores ohms on each winding's own voltage base. The formulas below are
-for hand-built cases and for checking an import; [`from_dss`](@ref) receives
-ohms from PowerIO and performs none of these conversions itself.
+`xsc`/`xhl/xlt/xht` (%). OpenDSS states both on winding 1's kVA, with each
+winding's own kV² for that winding's base. BMOPF stores ohms on each winding's
+own voltage base. The formulas below are for hand-built cases and for checking
+an import. [`from_dss`](@ref) receives ohms from PowerIO and, where the export
+loses information, converts from the source percentages itself: it recovers
+the center-tap leg arms and restores `n_winding` resistances on winding 1's
+power base. When the windings have different kVA ratings, data from an IEC
+test report, which refers each pair's impedance to that pair's own reference
+power, must be rescaled by `S₁/S_pair` before entry.
 
 **`single_phase`** (2-winding, Γ-model):
 
@@ -727,8 +755,13 @@ the from winding: the 50 kVA 11 kV / 240 V unit in
 (`xhl/2` on each side) describes the same device at nominal tap. When comparing
 a hand conversion against an import, compare the from-referred sum, not the
 split (see the [transformer test-data tutorial](tutorial_transformer_tests.md)).
-The split becomes observable only under off-nominal taps, where the tapped
-winding's share scales as tap² ([transformer models](transformer_models.md)).
+The split is not observable at the terminals of a `single_phase`,
+`wye_delta` or `delta_wye` unit at any tap: the tapped winding's share scales
+as tap², but the leakage referred to the untapped side,
+`x_series_to + x_series_from / N0²`, does not change, and the core shunt sits
+at the terminals rather than between the two leakages
+([transformer models](transformer_models.md)). The split matters for
+`center_tap` and `n_winding` leakage stars and for per-coil loss reporting.
 
 **`center_tap`** (coupled-coil 3-winding — star-network leakage conversion required):
 
@@ -743,27 +776,40 @@ x_series_from = (XHL + XHT − XLT) / 2  ×  Z_base,from / 100
 x_series_to   = (XHL + XLT − XHT) / 2  ×  Z_base,to   / 100
 ```
 
+The second leg (winding 3) has its own arm, stored in `x_series_to_2`:
+
+```
+x_series_to_2 = (XHT + XLT − XHL) / 2  ×  Z_base,to   / 100
+```
+
+[`from_dss`](@ref) computes all three arms from the source windings. When
+`XHT ≠ XHL`, PowerIO exports the unit as an `n_winding` record, which cannot
+dot winding 3 at the center tap; `from_dss` turns it back into a `center_tap`.
+[`to_dss`](@ref) writes winding 3's `%r`, `XHT` and `XLT` from the leg-2 arm.
+
 For the common symmetric case `XHT = XHL` (both legs same leakage to HV),
 this simplifies to `x_series_from = (XHL − XLT/2) × Z_base,from / 100`
 and `x_series_to = (XLT/2) × Z_base,to / 100`.
 
 !!! warning
-    Using `XHL/2` for both sides (copying a 2-winding even split) produces
-    identical leg voltages regardless of load imbalance. The size of the
-    resulting leg-voltage error depends on the case and is not quantified
-    here.
+    Using `XHL/2` for both sides (copying a 2-winding even split) gives each
+    LV arm the value `XHL/2` instead of `XLT/2`, so the leg-to-leg leakage, and
+    with it the spread of the leg voltages under unbalanced load, is wrong. The
+    size of the resulting leg-voltage error depends on the case and is not
+    quantified here.
 
 Resistance maps directly per winding:
 
 ```
 r_series_from = rw₁ · Z_base,from      # wdg1 (HV)
-r_series_to   = rw₂ · Z_base,to        # wdg2 = wdg3 for a symmetric unit
+r_series_to   = rw₂ · Z_base,to        # wdg2 (leg 1)
+r_series_to_2 = rw₃ · Z_base,to        # wdg3 (leg 2); omit when rw₃ = rw₂
 ```
 
 Note: `v_nom_to` is the **per-leg** voltage (e.g. 120 V), not the full
 secondary span (240 V).
 
-**`wye_delta` / `delta_wye`** (2-winding, per-winding T-model):
+**`wye_delta` / `delta_wye`** (2-winding, leakage on each winding):
 
 These use the same per-winding field set as `single_phase` — separate
 `r/x_series_from` and `r/x_series_to` — matching the OpenDSS / PMD `eng2math`

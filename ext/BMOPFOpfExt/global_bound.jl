@@ -1224,6 +1224,13 @@ equality, and nowhere else (no bound, no other row, not in the objective) is
 eliminated together with that row, repeatedly. That row can always be
 satisfied by the variable, so dropping both is an exact projection of the
 feasible set (earth currents at grounded terminals are the common case).
+
+A basic column whose pivot is below `_GB_SMALL_PIVOT` makes the basic block
+close to singular. When the first factorization has one, the columns are
+selected again with that value as the rank tolerance, and the second basis is
+kept if it has the same rank and leaves no more unboxed columns nonbasic
+(`pivot_tolerance` then holds the value). Otherwise the first basis stays and
+`small_pivots` lists the columns with their pivots.
 """
 function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     n = length(snap.variables)
@@ -1277,9 +1284,11 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     end
     A = SparseArrays.sparse(I, J, V, length(kept), n)
     active = setdiff(1:n, eliminated)
+    pivot_tol = nothing          # SPQR's default rank tolerance unless raised below
     order = vcat(filter(j -> !boxed[j], active), filter(j -> boxed[j], active))
     if size(A, 1) == 0
         basic = Int[]
+        pivots = Float64[]
         nonbasic = copy(active)
         rk = 0
     else
@@ -1288,12 +1297,28 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
         # A fill-reducing ordering first (cheap at feeder scale); if it leaves
         # an unboxed column nonbasic, retry with the fixed order that puts the
         # unboxed columns first.
-        rk, basic = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
+        rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_DEFAULT)
         if any(j -> !boxed[j], setdiff(active, basic))
-            rk, basic = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_FIXED)
+            rk, basic, pivots = _qr_basic_columns(As, order, SparseArrays.SPQR.ORDERING_FIXED)
+        end
+        # A basis with a small pivot is close to singular. Factorize again
+        # with those pivots treated as zero, so that a later column takes the
+        # row instead, and keep that basis when it loses nothing: the same
+        # rank, and no more unboxed columns left nonbasic.
+        if any(<(_GB_SMALL_PIVOT), pivots)
+            unboxed_out(cols) = count(j -> !boxed[j], setdiff(active, cols))
+            for ordering in (SparseArrays.SPQR.ORDERING_DEFAULT, SparseArrays.SPQR.ORDERING_FIXED)
+                rk2, basic2, pivots2 = _qr_basic_columns(As, order, ordering; tol=_GB_SMALL_PIVOT)
+                if rk2 == rk && unboxed_out(basic2) <= unboxed_out(basic)
+                    basic, pivots, pivot_tol = basic2, pivots2, _GB_SMALL_PIVOT
+                    break
+                end
+            end
         end
         nonbasic = sort(setdiff(active, basic))
     end
+    small = sort!([(pivot=p, column=j) for (j, p) in zip(basic, pivots) if p < _GB_SMALL_PIVOT];
+                  by=t -> t.pivot)
     unboxed = filter(j -> !boxed[j], active)
     # Unboxed coordinates that no partition can make basic: the rank
     # deficiency of the unboxed columns.
@@ -1309,7 +1334,7 @@ function _qcqp_partition(snap::_QcqpSnapshot, box::_QcqpBox)
     end
     return (A=A, b=b, rows=[r.id for r in kept], rank=rk,
             nullity=length(active) - rk, active=active,
-            basic=basic, nonbasic=nonbasic,
+            basic=basic, nonbasic=nonbasic, small_pivots=small, pivot_tolerance=pivot_tol,
             eliminated=eliminated,
             eliminated_rows=[r.id for (k, r) in enumerate(eqs) if dropped[k]],
             unboxed_nonbasic=[j for j in nonbasic if !boxed[j]],
@@ -1330,15 +1355,57 @@ function _row_maxabs(A::SparseArrays.SparseMatrixCSC)
     return m
 end
 
+"""
+A pivot of the partition's sparse QR below this value marks its column as
+unfit for the basis: the partition factorizes again with this value as the
+rank tolerance, and reports the columns (`small_pivots`) where it has to keep
+them. The rows are scaled to unit max-norm first, so a
+pivot is relative to the largest coefficient of its row: below 1e-6 the
+column is independent of the columns before it only through coefficients six
+orders smaller than that. SPQR's own rank tolerance is far lower (about
+20·(m + n)·eps times the largest column norm), so such a column still counts
+toward the rank and becomes basic, although the basic block it gives is
+singular to working precision. On the two 3,410-bus MV/LV models where this
+was measured, 1e-6 separates two groups: pivots of 1e-10 to 1e-8 on columns
+tied to the rest only through line-charging terms, and a smallest pivot of
+about 1e-2 once those columns are left out of the basis.
+"""
+const _GB_SMALL_PIVOT = 1e-6
+
 # Basic columns of a sparse QR. SPQR keeps rank-deficient columns in place and
 # returns a "squeezed" staircase R: the basic columns are the leading entries
-# of its first `rank` rows, mapped through the column permutation.
-function _qr_basic_columns(As, order, ordering)
-    F = LinearAlgebra.qr(As; ordering=ordering)
+# of its first `rank` rows, mapped through the column permutation. Returned
+# sorted, with the magnitude of each one's pivot (its leading entry of R).
+# `tol` replaces SPQR's rank tolerance: a column whose remaining 2-norm is at
+# most `tol` is treated as dependent on the columns before it.
+function _qr_basic_columns(As, order, ordering; tol=nothing)
+    F = tol === nothing ? LinearAlgebra.qr(As; ordering=ordering) :
+                          LinearAlgebra.qr(As; ordering=ordering, tol=tol)
     rk = LinearAlgebra.rank(F)
     perm = isempty(F.pcol) ? order : order[F.pcol]
     Rt = SparseArrays.sparse(F.R')
     lead = [minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, k)]) for k in 1:rk]
+    pivots = [abs(Rt[lead[k], k]) for k in 1:rk]
+    p = sortperm(perm[lead])
+    return rk, perm[lead][p], pivots[p]
+end
+
+# Independent rows of `A[:, J]`, from a sparse QR of its transpose after row
+# and column equilibration (unscaled KCL rows with large coefficients fool
+# the rank decision). Returns the numerical rank and that many row indices,
+# sorted. A proposal: the caller verifies the block it builds from them.
+function _gb_independent_rows(A, J)
+    AJ = A[:, J]
+    rs = 1 ./ _row_maxabs(AJ)
+    AJ = SparseArrays.spdiagm(0 => rs) * AJ
+    cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
+          for q in 1:size(AJ, 2)]
+    AJt = SparseArrays.sparse((AJ * SparseArrays.spdiagm(0 => cs))')
+    Fr = LinearAlgebra.qr(AJt)   # fill-reducing ordering; no preference needed
+    rk = LinearAlgebra.rank(Fr)
+    Rt = SparseArrays.sparse(Fr.R')
+    perm = isempty(Fr.pcol) ? collect(1:size(AJt, 2)) : Fr.pcol
+    lead = [minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, q)]) for q in 1:rk]
     return rk, sort(perm[lead])
 end
 

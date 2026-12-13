@@ -108,6 +108,77 @@ end
             end
         end
     end
+    @testset "single-coil clock and the HV-referenced vector group" begin
+        # Independent no-load oracle: prescribe the from-side phase voltages
+        # at their label angles, earth the neutrals, solve the to-side phase
+        # terminal from the primitive with no current, and read its angle
+        # against its own label angle.
+        function coil_clock(fr,to)
+            net,x=_pr_net("single_phase");x["terminal_map_from"]=fr;x["terminal_map_to"]=to
+            nodes,Y=transformer_yprim(x,"single_phase")
+            nominal(t)=cis(-2π*(findfirst(==(t),["a","b","c"])-1)/3)
+            V=zeros(ComplexF64,length(nodes))
+            fixed=[i for (i,(b,t)) in enumerate(nodes) if b=="f" || t=="n"]
+            for i in fixed; t=nodes[i][2]; t=="n" || (V[i]=nominal(t)); end
+            free=setdiff(eachindex(nodes),fixed)
+            V[free]=-Y[free,free]\(Y[free,fixed]*V[fixed])
+            k=only(free); r=V[k]/nominal(nodes[k][2])
+            net,x,mod(round(Int,-rad2deg(angle(r))/30),12)
+        end
+        for (fr,to,iec) in ((["a","n"],["a","n"],0),(["a","n"],["n","a"],6),(["n","a"],["a","n"],6),
+                (["b","n"],["n","b"],6),(["a","b"],["a","n"],nothing),(["a","b"],["b","n"],nothing))
+            net,x,expected=coil_clock(fr,to)
+            ev=transformer_phase_relation(net,"single_phase",x)
+            @test ev["status"]=="known"
+            @test ev["clock"]==expected
+            iec===nothing || @test ev["clock"]==iec
+            @test ev["display_label"]=="Ii$(expected)"
+            @test JSON3.read(JSON3.write(ev),Dict{String,Any})==ev
+        end
+        # A label outside every convention and without phase_order stays partial.
+        net,x=_pr_net("single_phase";phases=["red","gold","blue"])
+        x["terminal_map_from"]=["red","n"];x["terminal_map_to"]=["n","red"]
+        @test transformer_phase_relation(net,"single_phase",x)["status"]=="partial"
+        @test transformer_phase_relation(net,"single_phase",x;
+            phase_order=Dict(b=>["red","gold","blue"] for b in ("f","t")))["clock"]==6
+        # A supplied phase_order without the coil's label is refused, not guessed.
+        bad=transformer_phase_relation(net,"single_phase",x;
+            phase_order=Dict(b=>["a","b","c"] for b in ("f","t")))
+        @test bad["status"]=="unknown" && bad["reason"]=="invalid_phase_correspondence"
+        @test bad["clock"]===nothing
+        # HV restatement: the winding with the higher rated line voltage is the
+        # reference; a step-up unit reports 12 − clock.
+        for kind in ("delta_wye","wye_delta"), (vf,vt) in ((11000.,400.),(400.,11000.))
+            net,x=_pr_net(kind);x["v_nom_from"]=vf;x["v_nom_to"]=vt
+            ev=transformer_phase_relation(net,kind,x)
+            @test ev["clock"]==1
+            stepup=vt>vf
+            @test ev["hv_winding"]==(stepup ? 2 : 1)
+            @test ev["hv_clock"]==(stepup ? 11 : 1)
+            letters=kind=="delta_wye" ? (stepup ? "YNd" : "Dyn") : (stepup ? "Dyn" : "YNd")
+            @test ev["hv_vector_group"]==letters*string(ev["hv_clock"])
+        end
+        # An n_winding wye winding stores its line-to-neutral coil voltage:
+        # 6.35 kV wye (11 kV line) is the higher-voltage winding against a
+        # 10 kV delta, so the relation is restated from winding 1.
+        net,_=_pr_net()
+        x=Dict{String,Any}("windings"=>[Dict{String,Any}("bus"=>b,"configuration"=>cfg,"delta_roll"=>1,
+            "v_nom"=>v,"r_winding"=>.01,"terminal_map"=>cfg=="WYE" ? ["a","b","c","n"] : ["a","b","c"])
+            for (b,cfg,v) in (("f","WYE",6350.),("t","DELTA",10000.))],"x_sc"=>Dict("1_2"=>.2))
+        net["transformer"]=Dict("n_winding"=>Dict("x"=>x))
+        @test transformer_phase_relation(net,"n_winding",x)["hv_winding"]==1
+        x["windings"][2]["v_nom"]=12000.
+        ev=transformer_phase_relation(net,"n_winding",x)
+        @test ev["hv_winding"]==2 && ev["hv_clock"]==mod(12-ev["clock"],12)
+        # A rounded 6350 V wye (10998.6 V line) against an 11 kV delta is an
+        # equal rating: the authored reference is kept.
+        x["windings"][2]["v_nom"]=11000.
+        ev=transformer_phase_relation(net,"n_winding",x)
+        @test ev["hv_winding"]==1 && ev["hv_clock"]==ev["clock"]
+        # Without rated voltages nothing is restated.
+        net,x=_pr_net();delete!(x,"v_nom_from")
+        @test !haskey(transformer_phase_relation(net,"delta_wye",x),"hv_clock")
+    end
     @testset "partial, unknown and unsupported never claim clock zero" begin
         cases=[("partial",(n,x)->(x["terminal_map_to"]=["a","n"])),
             ("unknown",(n,x)->(x["terminal_map_to"]=nothing)),

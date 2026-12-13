@@ -89,6 +89,29 @@ referral error it guards against was 3.4e-2 at tap 1.05.
 const ORACLE_YPRIM_REGULATOR_RTOL = 1e-6
 
 """
+Relative tolerance on an imported two-bus transformer's primitive admittance
+(series primitive plus its materialized core shunt) against OpenDSS's
+`CktElement.YPrim()` at off-nominal winding-2 taps: the largest entry
+difference over the largest entry. Measured 5.9e-16 (roundoff) on the
+`transformer_interoperability` fixtures in December 2026; the bound matches the
+1e-11 the nominal-tap primitive comparison in the same file uses. The error it
+guards against, nominal-base ohms on a tapped secondary, was 4.7e-2 to 1.1e-1
+at taps 0.95 and 1.05.
+"""
+const ORACLE_YPRIM_TRANSFORMER_RTOL = 1e-11
+
+"""
+Upper bound on OpenDSS's anti-float term (`ppm_antifloat`, default 1 ppm)
+relative to the largest entry of a transformer's `Yprim`. OpenDSS adds a small
+inductive susceptance on the diagonal at each terminal conductor; BMOPFTools
+deliberately omits it. Measured 1.0e-8 to 4.5e-8 on the `pf_comparison`
+transformer decks in December 2026. The bound keeps the term at parts-per-million
+scale while staying 700 times below the core branch (7e-4 of the largest entry),
+so a missing core shunt still fails the comparison.
+"""
+const ORACLE_ANTIFLOAT_REL_BOUND = 1e-6
+
+"""
 Coarse agreement with OpenDSS after a lossy round trip or a projected
 operating point, in volts and relative. It absorbs the known floor between the
 two tools (voltage-dependent load evaluation, and OpenDSS clamping
@@ -129,4 +152,4 @@ suite, counted from the parsed code by test/tolerance_policy_tests.jl. The
 test fails when the count rises above this; lower it when literals are
 replaced by named tolerances.
 """
-const RAW_TOLERANCE_LITERALS = 1119
+const RAW_TOLERANCE_LITERALS = 1116

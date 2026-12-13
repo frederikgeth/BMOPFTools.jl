@@ -32,6 +32,9 @@
 
 const _GB_SECTION = :global_bound
 
+# Most names listed in one finding detail (rows, columns).
+const _GB_DETAIL_LIMIT = 50
+
 _gb_finding(severity, code, message; detail=nothing) =
     BMOPFTools.Finding(severity, code, _GB_SECTION, :network, nothing, message, detail)
 
@@ -224,6 +227,14 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
         "rank" => part.rank, "nullity" => part.nullity,
         "eliminated_slacks" => length(part.eliminated),
         "relaxed_rows" => copy(part.eliminated_rows))
+    part.pivot_tolerance === nothing || (diag["basis_pivot_tolerance"] = part.pivot_tolerance)
+    # Basic columns that entered on a small pivot: the basic block is then
+    # close to singular, which costs the bound its accuracy or the basis its
+    # verification below.
+    isempty(part.small_pivots) || (diag["small_pivot_columns"] = Dict{String,Any}(
+        "threshold" => _GB_SMALL_PIVOT, "count" => length(part.small_pivots),
+        "columns" => [Dict{String,Any}("variable" => snap.names[t.column], "pivot" => t.pivot)
+                      for t in first(part.small_pivots, _GB_DETAIL_LIMIT)]))
     # Unboxed nonbasic coordinates are not refused here: a decoupled block of
     # the reduced Hessian that contains them is accepted below when it is
     # positive definite after its rounding allowance and the coordinates
@@ -334,22 +345,23 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
     rowsel = if r == 0
         Int[]
     else
-        # Equilibrate rows and columns first: the selection is a proposal (the
-        # inverse test below verifies the block on the original rows), and
-        # unscaled KCL rows with large coefficients fool the rank decision.
-        AJ = A[:, J]
-        rs = 1 ./ _row_maxabs(AJ)
-        AJ = SparseArrays.spdiagm(0 => rs) * AJ
-        cs = [let v = AJ[:, q].nzval; isempty(v) ? 1.0 : 1 / maximum(abs, v) end
-              for q in 1:size(AJ, 2)]
-        AJt = SparseArrays.sparse((AJ * SparseArrays.spdiagm(0 => cs))')
-        Fr = LinearAlgebra.qr(AJt)   # fill-reducing ordering; no preference needed
-        LinearAlgebra.rank(Fr) == r || return out(:indeterminate,
-            "the proposed basic columns are numerically dependent";
-            candidate_objective=fstar, diagnostics=diag)
-        Rt = SparseArrays.sparse(Fr.R')
-        perm = isempty(Fr.pcol) ? collect(1:size(AJt, 2)) : Fr.pcol
-        sort(perm[[minimum(SparseArrays.rowvals(Rt)[SparseArrays.nzrange(Rt, q)]) for q in 1:r]])
+        # The selection is a proposal (the inverse test below verifies the
+        # block on the original rows).
+        rr, rows = _gb_independent_rows(A, J)
+        if rr != r
+            # Fewer independent rows than basic columns: the proposed columns
+            # are dependent. Name the rows left over, and the columns that
+            # entered the basis on a small pivot (the usual cause).
+            diag["dependent_basis"] = Dict{String,Any}(
+                "basic_size" => r, "basic_rank" => rr,
+                "unselected_rows" => first([part.rows[i] for i in setdiff(1:size(A, 1), rows)],
+                                           _GB_DETAIL_LIMIT),
+                "small_pivot_columns" => get(diag, "small_pivot_columns", nothing))
+            return out(:indeterminate,
+                "the proposed basic columns are numerically dependent";
+                candidate_objective=fstar, diagnostics=diag)
+        end
+        rows
     end
     diag["omitted_equality_rows"] = size(A, 1) - length(rowsel)
     Bs = A[rowsel, J]
@@ -713,6 +725,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
                "W.GLOBAL.BASIS_UNVERIFIED"
         detail = haskey(res.diagnostics, "unboxed_nonbasic") ?
             Dict{String,Any}("variables" => res.diagnostics["unboxed_nonbasic"]) :
+            haskey(res.diagnostics, "dependent_basis") ? res.diagnostics["dependent_basis"] :
             haskey(res.diagnostics, "nonfinite_candidate") ?
             Dict{String,Any}("nonfinite_coordinates" => res.diagnostics["nonfinite_candidate"]) :
             haskey(res.diagnostics, "terms") ?

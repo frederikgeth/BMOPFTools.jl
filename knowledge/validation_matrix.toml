@@ -483,6 +483,15 @@ fixtures = [
 shared = "Some cited test sets compare a hand-built network written from the deck's specification, others the deck imported with from_dss. The attribution test on the conversion row compares the two on five decks; agreement of node voltages there does not show that the conversion is exact (#553)."
 
 [[row.evidence.check]]
+test = "test/transformer_neutral_grounding_tests.jl"
+testsets = ["delta_wye rneut = 0 agrees with OpenDSS"]
+observable = "complex node voltages of the LV bus, neutral included, of an imported Dy deck whose wye neutral is earthed only through rneut = xneut = 0, in SI and per unit"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL)"
+fixtures = ["test/data/transformer_neutral_grounding/dy_rneut_zero.dss"]
+shared = "OpenDSS stamps 1e6 S for a zero neutral impedance where BMOPFTools grounds the terminal exactly; the difference is the neutral current over 1e6 S, far below the threshold. The deck is imported with from_dss, so a conversion error that both engines read the same way would not show."
+
+[[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
 testsets = ["OpenDSS nominal transformer bases and excitation (#393, #279)"]
 observable = "primitive admittance matrix of single-phase, center-tap, wye-delta and delta-wye transformers, at three taps, with and without excitation"
@@ -496,8 +505,20 @@ shared = "The BMOPF transformer record is written by hand from the deck's specif
 
 [[row.evidence.check]]
 test = "test/transformer_opendss_tests.jl"
+testsets = ["Imported secondary-winding taps against the OpenDSS primitive"]
+observable = "primitive admittance matrix, plus the materialized core shunt, of single-phase, center-tap, wye-delta and delta-wye transformers imported with from_dss, with off-nominal taps on winding 2 (both half-windings of the center tap) and on both windings, with and without excitation"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The check establishes that the imported record refers the tapped secondary leakage as OpenDSS does; it does not establish that OpenDSS's tapped-base convention describes a physical unit."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
 testsets = ["Loaded imported OpenDSS states at fixed taps (#393)"]
-observable = "complex node voltages under load, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the perfectly grounded n_ref returns) disposed of by name, the returns held at earth"
+observable = "complex node voltages under load at off-nominal taps on winding 1 or winding 2, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the perfectly grounded n_ref returns) disposed of by name, the returns held at earth"
 unit = "V"
 threshold = "2e-5 V absolute or 1e-7 relative, whichever is larger"
 origin = "recomputed_live"
@@ -505,6 +526,30 @@ claim = "agrees"
 execution = "ci"
 reference = "OpenDSS, through OpenDSSDirect.jl: the solved node voltages"
 shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss. Each parser can make its own errors, and an error in the deck itself reaches both, so agreement shows that the two readings agree, not that either is right."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Coil polarity and leadlag clock against OpenDSS"]
+observable = "primitive admittance matrix, plus the materialized core shunt, of imported single-phase units with a polarity-reversed coil (secondary, primary, to ground, with a grounded return) and of Dy11 and Yd11 units (leadlag=lead), and of step-up Dy and Yd units (winding 1 the lower-voltage winding) under lag (clock 11) and lead (clock 1); complex node voltages under unbalanced load behind a Dy11 and a reversed single-phase unit, with and without rneut, in SI and per unit; the OPF's transformer earth current through rneut on the reversed coil, against minus the load current"
+unit = "S; V; A"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages; 1e-7 relative on the earth current"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer, Circuit.AllBusVolts() after a snapshot power flow, and CktElement.Currents() of the load"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the unreversed record, or the clock-1 coupling PowerIO writes, misses the matrix oracle by more than 1e3 times the threshold."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Zig-zag and earthing transformers against OpenDSS"]
+observable = "primitive admittance matrix, with the core shunt, of a zig-zag earthing leg (a coil to an internal node and a reversed coil on one bus); complex node voltages, midpoints and neutral included, of a ZN earthing transformer with a neutral resistor under unbalanced phase-to-ground, phase-to-neutral and phase-to-phase load, in SI and per unit"
+unit = "S; V"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
 
 [[row.evidence]]
 kind = "invariance"
@@ -543,7 +588,7 @@ threshold = "1e-8 relative to the winding voltage; 1e-7 relative to the load cur
 
 [[row.evidence]]
 kind = "opendss"
-note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. The node voltages are held to the default threshold."
+note = "The coupled-coil model under balanced, 240 V, single-leg and extreme one-leg loading, read through the importer; a combined three-phase and split-phase network at two source angles; and the primitive admittance matrix. Unequal half-windings (XHT different from XHL, a winding-3 %r different from winding 2's, both, and both with tapped windings and excitation): the primitive, the to_dss round trip, and loaded states with unequal leg loads, solved with the fixed primitive and with a pinned free tap, in SI and per unit. The node voltages are held to the default threshold except where a check states its own."
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -587,11 +632,42 @@ shared = "Both sides read the same deck: OpenDSS directly, this package through 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
 testsets = ["Transformer Yprim matches OpenDSS (single_phase, center_tap, Yd, Dy)"]
-observable = "primitive admittance matrix"
+observable = "primitive admittance matrix of the imported unit plus its materialized core shunt, against OpenDSS with ppm_antifloat=0; with the default setting, the difference is checked to be a diagonal inductive term of at most 1e-6 of the largest entry"
 unit = "S"
-threshold = "1e-2 relative"
-fixtures = ["test/data/pf_comparison/pf_center_tap_loaded.dss"]
+threshold = "1e-11 relative (infinity norm) on the matrix"
+fixtures = [
+  "test/data/pf_comparison/pf_1ph_xfmr.dss",
+  "test/data/pf_comparison/pf_center_tap_loaded.dss",
+  "test/data/pf_comparison/pf_yd_xfmr.dss",
+  "test/data/pf_comparison/pf_dy_xfmr.dss",
+]
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Unequal center-tap legs against OpenDSS"]
+observable = "primitive admittance matrix of the imported unit plus its materialized core shunt; the same matrix after a to_dss and from_dss round trip"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+fixtures = ["test/data/transformer_interoperability/center_tap.dss"]
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the record without its leg-2 fields misses the oracle by more than 1e3 times the threshold."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Unequal center-tap legs against OpenDSS"]
+observable = "complex node voltages under unequal leg loads, every OpenDSS node required; candidate-only nodes (the PowerIO source EMF bus and the n_ref returns) disposed of by name"
+unit = "V"
+threshold = "2e-5 V absolute or 1e-7 relative, whichever is larger"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: Circuit.AllBusVolts() after a snapshot power flow"
+fixtures = ["test/data/transformer_interoperability/center_tap.dss"]
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss."
 
 [[row.evidence]]
 kind = "invariance"
@@ -690,6 +766,30 @@ data_path = "The deck is imported with from_dss; OpenDSS solves the same deck. T
 shared = "Both sides read the same deck. The test also rebuilds winding 3's resistance by hand from the declared %R, voltage and winding 1's rating."
 open_question = "The physical question is open: the importer follows OpenDSS, and whether nameplate data from other sources mean each winding's own rating is not settled here."
 
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Coil polarity and leadlag clock against OpenDSS"]
+observable = "primitive admittance matrix, assembled from the coil incidence and impedance blocks, plus the materialized core shunt, of imported single-phase three-winding units with winding 2 or winding 3 polarity-reversed"
+unit = "S"
+threshold = "1e-11 relative (infinity norm) on the matrix"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. The same test shows that the record with phase-first maps misses the oracle by more than 1e3 times the threshold."
+
+[[row.evidence.check]]
+test = "test/transformer_opendss_tests.jl"
+testsets = ["Zig-zag and earthing transformers against OpenDSS"]
+observable = "primitive admittance matrix, with the core shunt, of a single-phase three-winding Dzn leg (a one-phase delta coil, a coil to an internal node, a reversed coil); complex node voltages of a Dzn unit built from three such legs under unbalanced load, in SI and per unit"
+unit = "S; V"
+threshold = "1e-11 relative (infinity norm) on the matrix; 2e-5 V absolute or 1e-7 relative, whichever is larger, on the voltages"
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of one leg unit, and Circuit.AllBusVolts() after a snapshot power flow"
+shared = "Both paths share the deck's data: OpenDSS reads it directly, this package through from_dss and PowerIO. Agreement shows that the zig-zag composition and its import agree with OpenDSS's reading of the same deck."
+
 [[row.evidence]]
 kind = "invariance"
 note = "SI against zone-local per unit across the multi-port unit."
@@ -718,9 +818,9 @@ testsets = [
   "open_delta_regulator (open_delta_regulator.md §4)",
   "wye regulator bank with one neutral bond (single_phase_autotransformer.md)",
 ]
-observable = "residual of each page equation; regulated voltage"
+observable = "residual of each page equation; regulated voltage; for the one-bond wye bank with leakage, KCL of the solved voltages through the ybus_passive matrix at the regulated phase terminals, against load currents recomputed from the load definition"
 unit = "V, A"
-threshold = "1e-8 relative; 1e-5 V absolute on the straight-through phase"
+threshold = "1e-8 relative; 1e-5 V absolute on the straight-through phase; 1e-7 of the load current on the bank KCL"
 
 [[row.evidence.check]]
 test = "test/powerflow_comparison_tests.jl"
@@ -775,6 +875,19 @@ controls = [
 alternative_detail = "OpenDSS holds each winding's per-unit leakage constant on its tapped voltage base, and its two-winding equivalent of a regulator is tapped on the regulated winding (tap a for Type B, 1/a for Type A), so the source-referred impedance r_from + r_to does not change with the tap. The package adopts this convention for OpenDSS parity; a physical regulator's impedance varies slightly with the tap. The single-phase unit agrees within 1.4e-8 at every tap, Type B and Type A, and the open-delta bank, whose two regulators share one set of series fields, within 1e-6 at every tap pair once its ohms are taken from the deck's kv. The alternative agrees at tap 1.0 and is 3.4 % off at 1.05 and 6.4 % at 1.10, which made the regulated magnitude fall 3.8 % less than OpenDSS's from no load to load at tap 1.05 (#559)."
 data_path = "The hand-built regulator record of the power-flow comparison, with its tap set to each value; OpenDSS loads the deck with the same tap. The primitive is compared entry by entry after permuting to OpenDSS's node order."
 shared = "The deck and the hand-built record are written from one specification, so a misreading of the specification would reach both sides. The reference is OpenDSS's two-winding equivalent at that tap placement; OpenDSS's physical series/common-winding representation is not compared."
+
+[[row.evidence.check]]
+test = "test/powerflow_comparison_tests.jl"
+testsets = ["Yprim — regulator excitation on winding 2 against OpenDSS"]
+observable = "primitive admittance matrix of the single-phase regulator plus its materialized no_load_shunt on winding 2, with excitation, at taps 0.95 and 1.10; the same admittance given as a from-side g/b_no_load is the control"
+unit = "S"
+threshold = "1e-6 relative (largest entry difference over the largest entry)"
+fixtures = ["test/data/pf_comparison/pf_autotransformer.dss"]
+origin = "recomputed_live"
+claim = "agrees"
+execution = "ci"
+reference = "OpenDSS, through OpenDSSDirect.jl: CktElement.YPrim() of the transformer with %noloadloss and %imag set"
+shared = "The deck and the hand-built record are written from one specification. The check establishes where OpenDSS's two-winding equivalent places a regulator's exciting branch and that no_load_shunt winding 2 reproduces it; it does not establish where a physical regulator's core loss sits."
 
 [[row.evidence.check]]
 test = "test/opf_review_opendss_tests.jl"
@@ -930,6 +1043,19 @@ origin = "derived"
 claim = "agrees"
 execution = "ci"
 
+[[row.evidence.check]]
+id = "objective-scaling-closed-form"
+test = "test/objective_scaling_tests.jl"
+testsets = [
+  "closed-form QP through the layer",
+]
+observable = "primal optimum, objective and both multipliers of min a(x−3)² + a·y² subject to x + y = 1 and x ≤ 1.5 at a = 1e-7, with automatic and fixed scales; the recorded scale against the hand-derived start gradient 4a"
+unit = "dimensionless"
+threshold = "1e-7 relative at SOLVER_TIGHT tolerances; the scale to 1e-12 relative"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
 [[row.evidence]]
 kind = "opendss"
 note = "A two-terminal line-to-line generator against the OpenDSS single-phase Generator, in SI and per unit."
@@ -1055,6 +1181,28 @@ execution = "ci"
 reference = "Gurobi 13.0.3, NonConvex = 2, MIPGap 1e-7, on the hand-written formulation of scripts/global_optimality/certify_global_optimality.jl (stored in test/global_optimality_tests.jl)"
 
 # ---------------------------------------------------------------------------
+
+[[row.evidence]]
+kind = "invariance"
+note = "Objective scaling (`objective_scale`): the dispatch and its duals do not depend on the size of the prices, in SI or per unit."
+
+[[row.evidence.check]]
+id = "objective-scaling-price-invariance"
+test = "test/objective_scaling_tests.jl"
+testsets = [
+  "invariance under a positive rescale of every price",
+  "SI matches per-unit at small prices",
+]
+observable = "objective and every physical dual of `S1_vpos_max` at prices of 4e-7 currency/kWh against the solve at 4e-4 currency/kWh times 1e-3 (SI and per unit, both with a start gradient below 1); SI objective against per-unit objective at prices of 4e-4 currency/kWh"
+unit = "currency/h; dual units"
+threshold = "1e-9 relative for the rescale (duals with a floor of 1e-9 of the largest dual); 1e-5 relative SI against per unit"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+alternative = "the objective handed to the solver as written, whose gradient at small prices is close to Ipopt's absolute tolerances"
+rejects_alternative = true
+controls = ["negative: a fixed scale too large for the objective"]
+alternative_detail = "With a fixed scale of 1 at prices of 1.3e-7 currency/kWh the SI solve reports LOCALLY_SOLVED 0.7 % from the per-unit optimum, outside the 1e-5 bound, and profile_solution raises W.SOL.OBJECTIVE_NEGLIGIBLE."
 
 [[row]]
 id = "ibr"
@@ -2201,9 +2349,9 @@ testsets = [
 ]
 
 [[limit]]
-name = "Transformer nameplate power (`s_rating`, always enforced)"
+name = "Transformer nameplate power (`s_rating`, enforced by the OPF, reported by the power flow)"
 class = "D"
-encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native); post-solve coil `|S| ≤ s_max`"
+encoding = "per-winding coil `P²+Q² ≤ (s_rating/n_ph)²` (native in the OPF); center-tap half windings `≤ (s_rating/2)²`; post-solve coil `|S| ≤ s_max`"
 source = ["ext/BMOPFOpfExt/transformer.jl", "ext/BMOPFOpfExt/results.jl"]
 
 [[limit.evidence]]
@@ -2219,6 +2367,24 @@ test = "test/pmd_opf_bounds_tests.jl"
 testsets = [
   "X1: s_rating binds — 10 kVA/phase, der_e 12.0048 kW, der_m 24.0095 kW",
 ]
+
+[[limit.evidence]]
+status = "rejects"
+test = "test/pf_nameplate_contract_tests.jl"
+testsets = [
+  "PF reports transformer loading instead of capping it",
+  "center-tap half windings carry half the nameplate",
+]
+note = "the OPF rejects an overloaded coil and a center-tap leg above half the nameplate (45 % served, 55 % rejected)"
+
+[[limit.evidence]]
+status = "post_solve"
+test = "test/pf_nameplate_contract_tests.jl"
+testsets = [
+  "PF reports transformer loading instead of capping it",
+  "PF drops n_winding current limits and reports winding loading",
+]
+note = "solve_pf reports the coil power against its share and solution_check raises E.SOL.THERMAL_VIOLATION"
 
 [[limit]]
 name = "n-winding per-winding power (`s_max`)"

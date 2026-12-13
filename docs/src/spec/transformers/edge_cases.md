@@ -162,9 +162,12 @@ zero-sequence load current has no path at all.
 
 ## Implementation in BMOPFTools
 
-The engine currently treats `r_neutral = x_neutral = 0` as **absent** (no
-branch), unlike the reading in §2. Express a solid neutral earth as bus or
-terminal grounding, not as a zero neutral impedance. The engine also holds the
+The engine follows the reading in §2. Absent `r/x_neutral` fields stamp no
+branch. An explicit `r_neutral = x_neutral = 0` grounds the side's return
+terminal solidly: the OPF and the passive Ybus treat that terminal as perfectly
+grounded, $V=0$ with a free current to earth, exactly as if the bus listed it
+in `perfectly_grounded_terminals`. A field present with its partner absent
+reads the partner as zero. The engine also holds the
 neutral terminal of a **voltage-source bus** at zero volts, so a wye winding
 connected directly to a source bus is never ungrounded there.
 

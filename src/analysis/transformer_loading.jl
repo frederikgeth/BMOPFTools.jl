@@ -47,8 +47,12 @@ function _transformer_coil_slots(net, subtype, xf)
                 add(side,k,bus,[tm[p],q === nothing ? nothing : tm[q]])
             end
         elseif subtype == "center_tap"
-            length(tm) == 2 && length(get(xf,"terminal_map_to",[]))==3 || return slots,"invalid_terminal_map"
+            lv = get(xf,"terminal_map_to",[])
+            length(tm) == 2 && lv isa AbstractVector && length(lv) == 3 || return slots,"invalid_terminal_map"
             add(side,1,bus,collect(tm))
+            # Each LV half winding carries its own half-nameplate cap.
+            add("to",1,get(xf,"bus_to",nothing),[lv[1],lv[2]])
+            add("to",3,get(xf,"bus_to",nothing),[lv[2],lv[3]])
         elseif subtype in ("wye_delta","delta_wye")
             nt = _neutral_pos(tm,nlabels)
             for k in _phase_positions(tm,nlabels)

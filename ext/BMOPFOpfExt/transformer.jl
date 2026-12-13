@@ -80,14 +80,17 @@ function _validate_native_transformers(net)
                     declared = get(get(buses,get(w,"bus",""),Dict()),"terminal_names",String[])
                     tm isa AbstractVector && !isempty(tm) && length(unique(tm)) == length(tm) && all(t -> t in declared,tm) ||
                         throw(ArgumentError("Transformer '$tid' winding $k: invalid terminal map."))
-                    all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
-                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only."))
+                    # A two-terminal map is one coil, first terminal to second,
+                    # with any labels; longer maps are read by label.
+                    single_coil = length(tm) == 2
+                    single_coil || all(t -> lowercase(string(t)) in ("a","b","c","n"), tm) ||
+                        throw(ArgumentError("Transformer '$tid' winding $k: native n_winding supports a/b/c phase labels and n neutral only, except in a two-terminal (single-coil) map."))
                     phases, neutral = BMOPFTools._nw_phase_terminals(string.(tm))
                     count = length(phases)
                     count > 0 && (phase_count === nothing || phase_count == count) ||
                         throw(ArgumentError("Transformer '$tid': each winding must have the same positive phase count."))
                     phase_count = count
-                    if uppercase(string(get(w,"configuration","WYE"))) == "DELTA"
+                    if !single_coil && uppercase(string(get(w,"configuration","WYE"))) == "DELTA"
                         count >= 2 && neutral === nothing || throw(ArgumentError(
                             "Transformer '$tid' winding $k: DELTA needs at least two phases and no neutral."))
                     end
@@ -109,8 +112,7 @@ function _validate_native_transformers(net)
                     "center_tap '$tid' requires two from terminals and three to terminals."))
             elseif subtype in ("wye_delta", "delta_wye")
                 wye, delta = subtype == "wye_delta" ? (fr,to) : (to,fr)
-                length(_phase_positions(wye,nlabels)) == length(delta) && length(delta) >= 2 ||
-                    throw(ArgumentError("Transformer '$tid': wye phases must match delta conductors."))
+                BMOPFTools._check_yd_three_phase(tid, wye, delta; nlabels)
             elseif subtype == "open_delta_regulator"
                 connection = uppercase(strip(string(get(xf,"connection",""))))
                 haskey(_OPEN_DELTA_PAIRS, connection) || throw(ArgumentError(
@@ -120,6 +122,8 @@ function _validate_native_transformers(net)
             elseif subtype == "single_phase_autotransformer"
                 all(tm -> length(BMOPFTools._xfmr_winding_pairs(tm,nlabels)) == 1, (fr,to)) ||
                     throw(ArgumentError("single_phase_autotransformer '$tid' needs exactly one winding on each side."))
+                foreach(tm -> BMOPFTools._check_regulator_coil_orientation(tid, tm, nlabels), (fr, to))
+                BMOPFTools._check_regulator_earth_reference(net, tid, xf, nlabels)
             elseif subtype == "single_phase"
                 count = length(BMOPFTools._xfmr_winding_pairs(fr,nlabels))
                 count > 0 && count == length(BMOPFTools._xfmr_winding_pairs(to,nlabels)) || throw(ArgumentError(
@@ -168,13 +172,13 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=true, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
-                              constraint_context=constraint_context)
+                              constraint_context=constraint_context, vars=vars)
     end
     for (tid, xfmr) in get(xfmr_dict, "delta_wye", Dict())
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=false, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
-                              constraint_context=constraint_context)
+                              constraint_context=constraint_context, vars=vars)
     end
 
     for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
@@ -278,7 +282,7 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     i_max_to_v = Float64.(get(xfmr, "i_max_to",   Float64[]))
     # Per-phase share of the nameplate (VA, per-unitized upstream). n_c windings
     # carry the total 3-phase rating, so each coil is rated s_rating / n_c. The
-    # nameplate is a required transformer field and is always enforced.
+    # OPF enforces it; solve_pf builds it report-only.
     s_rating   = Float64(get(xfmr, "s_rating", 0.0))
     s_per      = (s_rating > 0.0 && n_c > 0) ? s_rating / n_c : 0.0
 
@@ -319,21 +323,22 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # neutral-node diagonal gains exactly y_n). Stand-alone transformer
     # property — external groundings stay on buses/shunts. Applies only when
     # the side actually has a shared neutral terminal (L-N maps).
-    rn_fr = Float64(get(xfmr, "r_neutral_from", 0.0))
-    xn_fr = Float64(get(xfmr, "x_neutral_from", 0.0))
-    rn_to = Float64(get(xfmr, "r_neutral_to",   0.0))
-    xn_to = Float64(get(xfmr, "x_neutral_to",   0.0))
-    n_pos_fr = BMOPFTools._neutral_pos(tmfr, nlabels)
-    n_pos_to = BMOPFTools._neutral_pos(tmto, nlabels)
-    for (side, rn, xn, n_pos) in (("from", rn_fr, xn_fr, n_pos_fr),
-                                  ("to",   rn_to, xn_to, n_pos_to))
+    # The grounded terminal is each side's return end (the second terminal of
+    # a two-terminal coil, so a polarity-reversed coil grounds its phase end).
+    # Absent fields: no branch. An explicit zero impedance is a solid ground,
+    # built as a perfectly grounded terminal (`_grounded_terminals`), so nothing
+    # is stamped. A side with no return terminal has coils to ground, already a
+    # solid ground, so a zero there is consistent; a finite value is refused.
+    n_pos_fr = BMOPFTools._xfmr_return_pos(tmfr, nlabels)
+    n_pos_to = BMOPFTools._xfmr_return_pos(tmto, nlabels)
+    for (side, n_pos) in (("from", n_pos_fr), ("to", n_pos_to))
         b, tm = side == "from" ? (b_fr, tmfr) : (b_to, tmto)
-        (rn != 0.0 || xn != 0.0) || continue
+        yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
+        yn isa Complex || continue
         if n_pos === nothing
             throw(ArgumentError("single_phase '$tid': r/x_neutral_$(side) requires a shared neutral terminal."))
         end
-        zn2 = rn^2 + xn^2
-        Gn  = rn / zn2; Bn = -xn / zn2      # y_n = 1/(R_n + jX_n)
+        Gn  = real(yn); Bn = imag(yn)       # y_n = 1/(R_n + jX_n)
         t_n = tm[n_pos]
         igr = @expression(model, Gn * vr[(b, t_n)] - Bn * vi[(b, t_n)])
         igi = @expression(model, Gn * vi[(b, t_n)] + Bn * vr[(b, t_n)])
@@ -520,8 +525,11 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         xfmr, "_current_coupling_from_factor", 1.0))
     i_max_fr   = Float64.(get(xfmr, "i_max_from", Float64[]))
     i_max_to_v = Float64.(get(xfmr, "i_max_to",   Float64[]))
-    # Split-phase: the single HV coil carries the whole nameplate (VA, p.u.).
+    # Split-phase: the single HV coil carries the whole nameplate (VA, p.u.),
+    # and each LV half winding half of it (IEEE C57.12.00-2021 Table 7), in the
+    # LV power coordinate.
     s_per      = Float64(get(xfmr, "s_rating", 0.0))
+    s_leg      = Float64(get(xfmr, "_s_rating_to_pu", s_per)) / 2
 
     # Require exactly 2 HV and 3 LV terminals.
     length(tmfr) == 2 && length(tmto) == 3 || begin
@@ -531,20 +539,40 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     t_fr_ph = tmfr[1]; t_fr_n  = tmfr[2]   # HV phase, HV neutral
     t_lv_1  = tmto[1]; t_lv_n  = tmto[2]; t_lv_2 = tmto[3]  # leg-1, center-tap, leg-2
 
+    # Half-winding caps: each LV leg's coil power |v_leg · conj(I_leg)| is at
+    # most half the nameplate. Leg 2 is dotted at the center tap; the sign does
+    # not change the magnitude.
+    function cap_legs!()
+        s_leg > 0.0 || return nothing
+        for (k, a, b, ir, ii) in ((1, t_lv_1, t_lv_n, Il1r, Il1i), (3, t_lv_n, t_lv_2, Il2r, Il2i))
+            _apparent_power_limit!(model,
+                @expression(model, vr[(b_to, a)] - vr[(b_to, b)]),
+                @expression(model, vi[(b_to, a)] - vi[(b_to, b)]),
+                ir, ii, s_leg; base_name = "$(tid)_lv$(k)",
+                ledger = scoil, key = (tid, "to", k),
+                register_constraint=(family, cref) -> register(
+                    Symbol("transformer_", family), (tid, "to", k), cref))
+        end
+        nothing
+    end
+
     # Winding impedances in their own-side units (Ω).
     # r_series_from / x_series_from  — HV winding (Ω, HV-side)
-    # r_series_to   / x_series_to    — each LV winding (Ω, LV-side); both legs same rating
+    # r_series_to   / x_series_to    — LV leg 1, winding 2 (Ω, LV-side)
+    # r_series_to_2 / x_series_to_2  — LV leg 2, winding 3 (Ω, LV-side);
+    #                                  each defaults to its leg-1 value
     R1 = Float64(get(xfmr, "r_series_from", 0.0))
     X1 = Float64(get(xfmr, "x_series_from", 0.0))
-    R2 = Float64(get(xfmr, "r_series_to",   0.0))
-    X2 = Float64(get(xfmr, "x_series_to",   0.0))
+    zl1, zl2 = BMOPFTools._center_tap_leg_ohms(xfmr)
+    R2, X2 = real(zl1), imag(zl1)
+    R3, X3 = real(zl2), imag(zl2)
     # The analytical Yprim path needs BOTH star arms finite: a zero arm makes
     # the coupling partly ideal (y = 1/Z → ∞) and the star reduction would
     # produce NaN. A zero arm is legitimate data (e.g. XHT = XHL + XLT gives an
     # exactly-zero LV arm), so any-zero-arm cases take the T-model branch below,
     # which is linear in the impedances and exact for zero arms.
     arm1 = (R1 != 0.0 || X1 != 0.0)
-    arm2 = (R2 != 0.0 || X2 != 0.0)
+    arm2 = (R2 != 0.0 || X2 != 0.0) && (R3 != 0.0 || X3 != 0.0)
 
     # Legacy no-load admittance across winding 2 (the first LV half-winding).
     G = Float64(get(xfmr, "g_no_load", 0.0))
@@ -582,13 +610,12 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # NOTE: this is accepted for compatibility with OpenDSS-sourced data; a future
     # data-cleanup pass should express it as an explicit external `shunt` object so
     # the transformer zoo stays simpler (see the data-cleanup notes).
-    for (rn_key, xn_key, b_nt, t_nt) in
-            (("r_neutral_from", "x_neutral_from", b_fr, t_fr_n),
-             ("r_neutral_to",   "x_neutral_to",   b_to, t_lv_n))
-        rn = Float64(get(xfmr, rn_key, 0.0)); xn = Float64(get(xfmr, xn_key, 0.0))
-        (rn != 0.0 || xn != 0.0) || continue
-        zn2 = rn^2 + xn^2
-        Gn  = rn / zn2; Bn = -xn / zn2      # y_n = 1/(R_n + jX_n) = G_n + jB_n
+    # An explicit zero impedance is a solid ground, built as a perfectly
+    # grounded terminal (`_grounded_terminals`), so nothing is stamped here.
+    for (side, b_nt, t_nt) in (("from", b_fr, t_fr_n), ("to", b_to, t_lv_n))
+        yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
+        yn isa Complex || continue
+        Gn  = real(yn); Bn = imag(yn)       # y_n = 1/(R_n + jX_n) = G_n + jB_n
         igr = @expression(model, Gn * vr[(b_nt, t_nt)] - Bn * vi[(b_nt, t_nt)])
         igi = @expression(model, Gn * vi[(b_nt, t_nt)] + Bn * vr[(b_nt, t_nt)])
         kadd(b_nt, t_nt, -igr, -igi)        # grounding current leaves the node to earth
@@ -616,16 +643,19 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # above); a zero arm previously produced y = Inf and NaN-poisoned the stamp.
     #
     # The star reduction also divides by the sum of the referred arm
-    # admittances, y1 + 2·y2. That sum is zero when Z1/N0² + Z2/2 = 0 (a
-    # negative HV arm that cancels the two LV arms in parallel; a passive,
-    # lossless set on the realizability boundary). The full secondary voltage is
-    # then rigidly 2·V_hv/N and no admittance exists, so that case, and its
-    # ill-conditioned neighborhood, take the T-model branch too.
+    # admittances, y1 + y2 + y3. That sum is zero when
+    # zh·(zl1 + zl2) + zl1·zl2 = 0 with zh = Z1/N0² (a negative HV arm that
+    # cancels the two LV arms in parallel; a passive, lossless set on the
+    # realizability boundary). The full secondary voltage is then rigid and no
+    # admittance exists, so that case, and its ill-conditioned neighborhood,
+    # take the T-model branch too.
     star_singular = false
     if arm1 && arm2
         zh = (R1 + im * X1) / N0^2
-        zl = current_from_factor * (R2 + im * X2)
-        star_singular = abs(2zh + zl) <= 1e-8 * (2abs(zh) + abs(zl))
+        za = current_from_factor * (R2 + im * X2)
+        zb = current_from_factor * (R3 + im * X3)
+        star_singular = abs(zh * (za + zb) + za * zb) <=
+            1e-8 * (abs(zh) * (abs(za) + abs(zb)) + abs(za) * abs(zb))
     end
     if arm1 && arm2 && !star_singular && tap === nothing
         Z1 = (N / N0)^2 * (R1 + im * X1)  # nominal HV ohms, turns-scaled
@@ -633,10 +663,12 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
         # LV impedance uses the LV power base, so referral to the HV-power
         # coordinate multiplies it by S_HV/S_LV.
         Z2 = current_from_factor * (R2 + im * X2)
+        Z3 = current_from_factor * (R3 + im * X3)
         y1 = N^2 / Z1
         y2 = 1.0 / Z2
-        Ys = y1 + 2 * y2
-        yv = (y1, y2, y2)
+        y3 = 1.0 / Z3
+        Ys = y1 + y2 + y3
+        yv = (y1, y2, y3)
         # 3×3 star-equivalent winding admittance (windings [HV, LV1, LV2]).
         Y3 = Matrix{ComplexF64}(undef, 3, 3)
         for a in 1:3, c in 1:3
@@ -709,6 +741,7 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
                 register_constraint=(family, cref) -> register(
                     Symbol("transformer_", family), (tid, "from", 1), cref))
         end
+        cap_legs!()
         return
     end
 
@@ -717,8 +750,8 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     # path above: with the HV core EMF E = V_hv − Z1·Is and the star node V* = E/N,
     #   leg1:  V_hv − N·v1 = Z1·Is − N·Z2·Il1
     #   leg2:  V_hv − N·v2 = Z1·Is + N·Z2·Il2   (winding 3 reversed at the center tap)
-    # where v1 = V_t1 − V_tn, v2 = V_tn − V_t2, Z1 = (N/N0)²(R1+jX1) and
-    # Z2 = R2+jX2 (each LV leg, LV Ω). The shared Z1·Is term carries the
+    # where v1 = V_t1 − V_tn, v2 = V_tn − V_t2, Z1 = (N/N0)²(R1+jX1),
+    # Z2 = R2+jX2 (leg 1, LV Ω) and leg 2 uses Z3 = R3+jX3 in place of Z2. The shared Z1·Is term carries the
     # half-winding mutual coupling that the 5×5 Yprim captured. At Z = 0 this
     # collapses to the ideal V_hv = N·v1 = N·v2. Eliminating N·Is by current
     # coupling below keeps the constraint set quadratic for a free tap.
@@ -744,30 +777,44 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
     register(:transformer_voltage_imag, (tid, "to", 1),
         @constraint(model, vi_hv - N * vi_l1 == z1i_Is - N * (R2 * Il1si + X2 * Il1sr)))
     register(:transformer_voltage_real, (tid, "to", 2),
-        @constraint(model, vr_hv - N * vr_l2 == z1r_Is + N * (R2 * Il2r - X2 * Il2i)))
+        @constraint(model, vr_hv - N * vr_l2 == z1r_Is + N * (R3 * Il2r - X3 * Il2i)))
     register(:transformer_voltage_imag, (tid, "to", 2),
-        @constraint(model, vi_hv - N * vi_l2 == z1i_Is + N * (R2 * Il2i + X2 * Il2r)))
+        @constraint(model, vi_hv - N * vi_l2 == z1i_Is + N * (R3 * Il2i + X3 * Il2r)))
 
     # Exact voltage relations of a fixed-ratio unit, recorded with the shared
     # ideal-row detector so that ideal units in parallel (or one bridged by
-    # another ideal path) are rejected as E.INT.IDEAL_LOOP:
-    #   both arms zero       V_hv = N·v1 and V_hv = N·v2
-    #   LV arm zero only     v1 = v2
-    #   singular star        V_hv = (N/2)·(V_t1 − V_t2)
+    # another ideal path) are rejected as E.INT.IDEAL_LOOP. A rigid relation
+    # needs two zero star arms (the terminals they join then coincide):
+    #   HV arm and leg 1 zero   V_hv = N·v1
+    #   HV arm and leg 2 zero   V_hv = N·v2
+    #   both legs zero          v1 = v2
+    #   singular star           V_hv = (N/2)·(V_t1 − V_t2)   (equal legs)
     if tap === nothing
         hvp = vr[(b_fr, t_fr_ph)]; hvn = vr[(b_fr, t_fr_n)]
         l1 = vr[(b_to, t_lv_1)]; ln = vr[(b_to, t_lv_n)]; l2 = vr[(b_to, t_lv_2)]
         owner = "Transformer '$tid'"
-        if !arm1 && !arm2
+        leg1_zero = R2 == 0.0 && X2 == 0.0
+        leg2_zero = R3 == 0.0 && X3 == 0.0
+        if !arm1 && leg1_zero
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N)), (ln, Float64(N))])
+        end
+        if !arm1 && leg2_zero
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (ln, -Float64(N)), (l2, Float64(N))])
-        elseif !arm2
+        end
+        if leg1_zero && leg2_zero && arm1
             _record_ideal_coupling_row!(model, owner,
                 Any[(l1, 1.0), (ln, -2.0), (l2, 1.0)])
-        elseif star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
+        end
+        if arm1 && arm2 && star_singular && get(() -> BMOPFTools._center_tap_exact_cancellation(xfmr),
                                     xfmr, "_exact_star_cancellation")
+            # With unequal legs the rigid relation has complex coefficients
+            # (y2·v1 + y3·v2 = (y2 + y3)·V_hv/N), which the real-row detector
+            # cannot record; refuse rather than leave the relation unchecked.
+            (R2 == R3 && X2 == X3) || throw(ArgumentError(
+                "center_tap '$tid': the star arms cancel exactly with unequal legs; " *
+                "this realizability-boundary case is not supported"))
             _record_ideal_coupling_row!(model, owner,
                 Any[(hvp, 1.0), (hvn, -1.0), (l1, -Float64(N) / 2), (l2, Float64(N) / 2)])
         end
@@ -811,6 +858,7 @@ function _add_center_tap_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kc
                                    Symbol("transformer_", family),
                                    (tid, "from", 1), cref))
     end
+    cap_legs!()
     kadd(b_fr, t_fr_n, Isr, Isi)   # HV neutral: series return
 
     # Excitation is already included in the LV terminal-current variables.
@@ -870,7 +918,8 @@ the model collapses to the previous ideal transform.  A legacy single
 """
 function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                                wye_is_from::Bool, tap=nothing, branch_inj=nothing,
-                               scoil=nothing, nlabels, constraint_context=nothing)
+                               scoil=nothing, nlabels, constraint_context=nothing,
+                               vars=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
     kadd = _xf_kadd(kcl_r, kcl_i, branch_inj, tid)
@@ -924,6 +973,9 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
                              lower_bound = 1.0 / hi, upper_bound = 1.0 / lo)
         s0 = JuMP.start_value(tap)
         s0 === nothing || JuMP.set_start_value(inv_neff, 1.0 / s0)
+        # Keep it in the variable collection beside `tap`, so the registry gives
+        # it a key (`:inv_neff`) and keys its two bound rows.
+        vars === nothing || (get!(vars, :inv_neff, Dict{Any,Any}())[tid] = inv_neff)
         register(:transformer_tap_reciprocal, (tid, 1),
             @constraint(model, n_eff * inv_neff == 1))
     end
@@ -958,22 +1010,22 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # solidly on the neutral node). Stand-alone transformer property — external
     # groundings stay on buses/shunts. The delta side has no neutral; its
     # fields are ignored (warned).
-    rn_key_w = wye_is_from ? "r_neutral_from" : "r_neutral_to"
-    xn_key_w = wye_is_from ? "x_neutral_from" : "x_neutral_to"
-    rn_key_d = wye_is_from ? "r_neutral_to"   : "r_neutral_from"
-    xn_key_d = wye_is_from ? "x_neutral_to"   : "x_neutral_from"
-    Rn = Float64(get(xfmr, rn_key_w, 0.0))
-    Xn = Float64(get(xfmr, xn_key_w, 0.0))
-    if get(xfmr, rn_key_d, 0.0) != 0.0 || get(xfmr, xn_key_d, 0.0) != 0.0
+    # Absent fields: no branch. An explicit zero impedance is a solid ground,
+    # built as a perfectly grounded terminal (`_grounded_terminals`), so it
+    # stamps nothing here. A zero on the delta side, or on a wye side with no
+    # neutral terminal (coils already returning to ground), changes nothing and
+    # is accepted, as OpenDSS ignores rneut there; a finite value is refused.
+    yn_w = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "from" : "to")
+    yn_d = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "to" : "from")
+    if yn_d isa Complex
         throw(ArgumentError("Transformer '$tid': neutral impedance on the DELTA side is unsupported."))
     end
-    has_zn = (Rn != 0.0 || Xn != 0.0)
-    if has_zn && n_pos === nothing
+    if yn_w isa Complex && n_pos === nothing
         throw(ArgumentError("Transformer '$tid': neutral impedance requires a wye neutral terminal."))
     end
-    zn2 = Rn^2 + Xn^2
-    Gn  = has_zn ? Rn / zn2 : 0.0     # y_n = 1/(R_n + jX_n) = G_n + jB_n
-    Bn  = has_zn ? -Xn / zn2 : 0.0
+    has_zn = yn_w isa Complex
+    Gn  = has_zn ? real(yn_w) : 0.0   # y_n = 1/(R_n + jX_n) = G_n + jB_n
+    Bn  = has_zn ? imag(yn_w) : 0.0
 
     # Voltage constraints.
     # For Yd (wye_is_from=true):  V_del[k] - V_del[k_next] = n_eff*(V_wye[k] - V_n)

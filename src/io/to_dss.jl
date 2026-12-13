@@ -217,6 +217,22 @@ function _restore_dss_export_fidelity(text, net)
             push!(commands,"Edit $(object_name("Transformer",id)) wdg=$k %r=$percent")
         end
     end
+    for (id,t) in get(get(net,"transformer",Dict()),"center_tap",Dict())
+        # PowerIO writes the leg-1 arm for both half-windings. Restore winding 3
+        # from the star arms: x_jk = x_j + x_k and %r_k, in percent on the
+        # winding-1 power base, the inverse of the from_dss leg recovery.
+        any(k -> haskey(t,k), ("r_series_to_2","x_series_to_2")) || continue
+        z1 = _xfmr_series_ohms(t,"from")
+        z2, z3 = _center_tap_leg_ohms(t)
+        z3 == z2 && continue
+        base=get(t,"s_rating",nothing); vf=get(t,"v_nom_from",nothing); vt=get(t,"v_nom_to",nothing)
+        all(v -> v isa Real && isfinite(v) && v>0, (base,vf,vt)) || throw(ArgumentError(
+            "DSS center_tap $id with unequal legs needs positive s_rating and nominal voltages"))
+        pct(z,v) = 100*z*base/v^2
+        p1, p2, p3 = pct(z1,vf), pct(z2,vt), pct(z3,vt)
+        push!(commands,"Edit $(object_name("Transformer",id)) wdg=3 %r=$(real(p3)) " *
+              "xht=$(imag(p1)+imag(p3)) xlt=$(imag(p2)+imag(p3))")
+    end
     isempty(commands) && return text
     # PowerIO's emitted deck ends in Solve. Insert before it so no stale-law
     # power flow is needed to obtain the corrected deck's solution.

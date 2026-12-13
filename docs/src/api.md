@@ -341,6 +341,7 @@ opf_generator_current_key
 opf_voltage_source_current_key
 opf_transformer_current_key
 opf_transformer_tap_key
+opf_transformer_tap_reciprocal_key
 opf_nwinding_current_key
 opf_ibr_current_key
 opf_ibr_power_key
@@ -491,6 +492,8 @@ them. Every public name is listed either above or here.
   [`solve_feasibility_opf`](@ref), [`diagnose_infeasibility`](@ref),
   [`build_opf_model`](@ref), [`enforce_kcl!`](@ref), [`optimize_opf!`](@ref),
   [`generation_cost`](@ref), [`extract_result`](@ref).
+- **Objective scaling** ([Scaling, initialization and diagnostics](@ref objective-scaling)):
+  [`with_objective_scaling`](@ref).
 - **Re-solving** ([Repeated solves](repeated_solves.md)): [`resolve_opf!`](@ref).
 - **Case families** ([Case development](tutorial_case_development.md)):
   [`CaseScenario`](@ref), [`materialize_scenario`](@ref), [`run_case_sweep`](@ref),

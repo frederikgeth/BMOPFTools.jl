@@ -87,12 +87,6 @@ accepted, with where each is described:
 - **W1 and X1.** The asserted dispatch is this package's optimum;
   PowerModelsDistribution's differs by a few watts. See [bound-binding
   optima](limits_dispatch.md#Bound-binding-optima).
-- **Center-tap leakage at an extreme boost point.** After an optimized tap,
-  total losses are asserted against OpenDSS within 8 %, where the fixed-tap
-  center-tap comparisons hold within 3 %. The test records the residual as
-  about 5 % of the copper loss, a known leakage deviation of the `center_tap`
-  model. See [split-phase transformer
-  depth](circuit_equations.md#Split-phase-transformer-depth).
 - **The load sweep stops at ×1.5.** OpenDSS stops converging on the deck
   between ×1.6 and ×1.7, and where the loadability limit lies has not been
   established.

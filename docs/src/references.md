@@ -226,3 +226,26 @@ source on each of them. Those pages end with a References section; the
     Bound for Alternating Current Optimal Power Flow," *2022 IEEE Power &
     Energy Society General Meeting (PESGM)*, 2022, pp. 1–5,
     doi:10.1109/PESGM48719.2022.9917169.
+62. IEC 60076-1:2011, *Power transformers — Part 1: General*.
+63. IEC 60076-8:1997, *Power transformers — Part 8: Application guide*.
+64. IEC 60076-5:2006, *Power transformers — Part 5: Ability to withstand
+    short circuit*.
+65. IEC 60076-7:2005, *Power transformers — Part 7: Loading guide for
+    oil-immersed power transformers*.
+66. IEC/IEEE 60076-21:2011 (IEEE Std C57.15-2009), *Power transformers —
+    Part 21: Standard requirements, terminology, and test code for
+    step-voltage regulators*.
+67. IEEE Std C57.12.00-2021, *IEEE Standard for General Requirements for
+    Liquid-Immersed Distribution, Power, and Regulating Transformers*.
+68. IEEE Std C57.12.70-2020, *IEEE Standard for Standard Terminal Markings and
+    Connections for Distribution and Power Transformers*.
+69. J. H. Harlow (ed.), *Electric Power Transformer Engineering*, 3rd ed., CRC
+    Press, 2012.
+70. C. Álvarez-Mariño, F. de León, X. M. López-Fernández, "Equivalent circuit
+    for the leakage inductance of multiwinding transformers: unification of
+    terminal and duality models," *IEEE Transactions on Power Delivery* 27 (1)
+    (2012) 353–361.
+71. ENTSO-E, *Phase Shift Transformers Modelling*, 2014.
+72. F. Geth, *Transformer Modeling from Tests: What Measurements Can and
+    Cannot Identify*, review draft 0.1.0-rc1, 2026,
+    <https://frederikgeth.github.io/transformer-testing-tutorial/>.

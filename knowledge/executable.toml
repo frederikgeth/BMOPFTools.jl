@@ -193,6 +193,15 @@
 # for profile_solution and verify_solution; a minimal-primal file profiles with
 # derived-value checks reported as not assessed. No new Finding, contract or
 # PSK domain; the PSK-000013 witness lists the reader as a source path.
+# Objective scaling (solve_opf, solve_pf, solve_feasibility_opf and
+# build_opf_model take objective_scale, :auto by default): a MathOptInterface
+# layer divides the objective by its largest start gradient entry, when below
+# 1, before the solver sees it and multiplies objective values, bounds and duals back, so
+# results are those of the unscaled problem. profile_solution raises
+# W.SOL.OBJECTIVE_NEGLIGIBLE (defined in docs/src/findings.md) when the
+# objective the solver saw was below 1e-2. with_objective_scaling(optimizer)
+# applies the same layer to a caller-built JuMP model. A solver option, one
+# API and a SOL Finding; no PSK claim, contract or JSON adapter.
 schema_version = "0.7.0"
 
 [[contract]]

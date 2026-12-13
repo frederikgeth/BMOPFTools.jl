@@ -570,8 +570,8 @@ model-level contract (conventions, approximations, nameplate cap) and
 |---|---|---|---|
 | `single_phase` | (2, 2) | Γ-equivalent, series Z referred to the from side | `r/x_series_from` (Ω), `r/x_series_to` (Ω), `g/b_no_load` (S) |
 | `center_tap` | (2, 3) | coupled-coil 3-winding (OpenDSS-consistent primitive admittance) | same field names — see note below |
-| `wye_delta` | (4, 3) | per-winding T behind ideal Yd transform | `r/x_series_from` (wye), `r/x_series_to` (delta), `g/b_no_load` (S) |
-| `delta_wye` | (3, 4) | per-winding T behind ideal Dy transform | `r/x_series_from` (delta), `r/x_series_to` (wye), `g/b_no_load` (S) |
+| `wye_delta` | (4, 3) | leakage on each winding behind ideal Yd transform | `r/x_series_from` (wye), `r/x_series_to` (delta), `g/b_no_load` (S) |
+| `delta_wye` | (3, 4) | leakage on each winding behind ideal Dy transform | `r/x_series_from` (delta), `r/x_series_to` (wye), `g/b_no_load` (S) |
 | `single_phase_autotransformer` | (2, 2) | step voltage regulator: YY core at fixed-tap effective ratio `n_eff`, **shared neutral** | `r/x_series_from`, `r/x_series_to`, `g/b_no_load`; ratio from `tap_ratio` + `regulator_type` |
 | `open_delta_regulator` | (4, 4) | monolithic open-delta: two line-to-line regulating windings + galvanic straight-through | per-regulator `r/x_series_*`; `connection`, `tap_ratio` (len 2), `regulator_type` |
 | `n_winding` | winding list (no `bus_from`/`bus_to`) | ZB short-circuit matrix referred to winding 1, WYE and/or DELTA windings | per-winding `r_winding` (Ω), pairwise `x_sc["i_j"]` (Ω), `g/b_no_load` (S) |
@@ -589,7 +589,7 @@ Fields shared across subtypes, beyond the impedances:
 | `tap_min`, `tap_max` | same | With `tap_min < tap_max` the tap becomes a continuous OPF variable |
 | `tap_ratio`, `tap_ratio_min`, `tap_ratio_max` | the two regulator subtypes | Regulator ratio and its optional optimization bounds |
 | `i_max_from`, `i_max_to` | all two-bus subtypes | Winding current limits (A) |
-| `r_neutral_from`, `x_neutral_from`, `r_neutral_to`, `x_neutral_to` | `single_phase`, `center_tap`, `wye_delta`, `delta_wye` | Impedance from a winding's neutral point to earth (OpenDSS `rneut`/`xneut`), Ω |
+| `r_neutral_from`, `x_neutral_from`, `r_neutral_to`, `x_neutral_to` | `single_phase`, `center_tap`, `wye_delta`, `delta_wye` | Impedance from a winding's neutral point to earth (OpenDSS `rneut`/`xneut`), Ω. Absent: no grounding branch. An explicit zero impedance: a solid ground ([edge cases](spec/transformers/edge_cases.md)) |
 | `no_load_shunt` | all | Explicit core branch `{winding, g, b}`, per coil in S; the preferred form for new data, and mutually exclusive with `g/b_no_load` on one unit |
 | `s_rating` | all | Nameplate (VA): the impedance base, and for two-bus subtypes a loading cap (see [the nameplate cap](@ref transformer-nameplate-cap)) |
 
@@ -619,17 +619,19 @@ and matches OpenDSS's transformer `Yprim` to machine precision. Unbalanced
 loading correctly produces different voltages on the two legs.
 
 !!! warning "Leakage from OpenDSS XHL/XLT/XHT"
-    For `center_tap`, `x_series_from`/`x_series_to` are the **star-network**
+    For `center_tap`, `x_series_from`/`x_series_to` (and `x_series_to_2` for a
+    second leg that differs from the first) are the **star-network**
     leakage values, not `XHL/2` — the OpenDSS pair-wise values must be converted
     via the Steinmetz star formula. Using the 2-winding shortcut (e.g. all of
-    `XHL` on the HV side, `x_series_to = 0`) drops the LV-side leakage and spreads
-    the leg voltages apart under load. PowerIO's BMOPF export carries the
-    correct star split, so [`from_dss`](@ref) needs no conversion; the formulas
-    matter for hand-built cases. See
+    `XHL` on the HV side, `x_series_to = 0`) drops the LV-side leakage and locks
+    the two leg voltages together, so unbalanced leg loading no longer
+    separates them. OpenDSS states the pair-wise values on winding 1's kVA
+    base; [`from_dss`](@ref) recovers the star arms from the imported windings,
+    and the formulas matter for hand-built cases. See
     [Conversion guide § Transformer impedance bases](conversion.md#Transformer-impedance-bases)
     for the exact formulas.
 
-**`wye_delta`/`delta_wye`**: a per-winding T-model behind the ideal Yd/Dy
+**`wye_delta`/`delta_wye`**: leakage on each winding behind the ideal Yd/Dy
 transform, matching the OpenDSS / PMD reference loss network.  Each winding
 carries its own series impedance (`r/x_series_from`, `r/x_series_to`).
 `v_nom_from` and `v_nom_to` are the **line-to-line nameplate voltages**
@@ -645,7 +647,8 @@ migrated onto the **wye** winding's fields (`_from` for `wye_delta`, `_to` for
 **`single_phase_autotransformer`**: a single-phase step voltage regulator
 modeled as an autotransformer (series + common winding sharing a node), so the
 from and to sides are galvanically tied — not isolated.  The ratio is the
-**fixed** `tap_ratio` ``a`` (regulated/source); `regulator_type` selects the ANSI
+**fixed** `tap_ratio` ``a`` (regulated/source for Type B, source/regulated for
+Type A); `regulator_type` selects the ANSI
 connection, giving the effective from→to ratio ``n_\text{eff}=1/a`` (Type B,
 default) or ``n_\text{eff}=a`` (Type A).  The OPF voltage/current constraints are
 the `single_phase` YY form with ``N:=n_\text{eff}`` and the tap-independent
@@ -688,9 +691,11 @@ isolating, like the other non-regulator subtypes — see the connectivity pass i
 [Analysis & reports](analysis.md)).  A winding's `configuration` is `WYE`
 **or** `DELTA`: a wye winding's `v_nom` is its line-to-neutral coil voltage, a
 delta winding's is its line-to-line coil voltage, and `delta_roll` (`+1`, the
-default, or `-1`, OpenDSS's standard delta) selects the vector-group rotation.
+default, or `-1`, the delta OpenDSS builds for a delta-primary unit under its
+default lag) selects the vector-group rotation.
 Each winding may carry its own scalar `s_max` (VA) and `i_max` (A) limits; the
-top-level `s_rating` is the impedance base and does not cap loading on its own.
+top-level `s_rating` records the nameplate: `x_sc` and `r_winding` are stored
+in ohms, so it is not an impedance base, and it does not cap loading.
 No tap field is accepted on an `n_winding` unit or its windings.  This is a **fully independent code path** from the
 two-bus subtypes, validated against OpenDSS's own 3- and 4-winding solves
 (including delta `Dyn`/`Dyyn`).  See the

@@ -2239,8 +2239,22 @@ function _register_native_variable_bounds!(ctx::OpfContext)
     return ctx
 end
 
-"""Register power auxiliaries created while transformer constraints are built."""
+"""
+Register auxiliaries created while device constraints are built: transformer
+coil powers (`:s_coil_xf`, keyed as `transformer_coil_p/q` or `nwind_coil_p/q`)
+and any variable a builder adds to a `ctx.vars` family after the context was
+created, such as the free wye-delta tap reciprocal `:inv_neff`. Idempotent.
+"""
 function _register_dynamic_auxiliary_variables!(ctx::OpfContext)
+    for (family, collection) in ctx.vars
+        family === :s_coil_xf && continue
+        collection isa AbstractDict || continue
+        for (index, object) in collection
+            object isa JuMP.VariableRef || continue
+            key = BMOPFTools.OpfModelKey(:variable, Symbol(family), index)
+            haskey(ctx.objects, key) || BMOPFTools.register_opf_object!(ctx, key, object)
+        end
+    end
     ledger = get(ctx.vars, :s_coil_xf, nothing)
     ledger isa AbstractDict || return ctx
     for (index, entry) in ledger
@@ -2610,6 +2624,8 @@ is an optional hook to set solver attributes on the freshly created model.
 User-facing knobs threaded through from the public solve entry points:
 - `verbose`        — when `false` (default), request silence if the optimizer
   supports MOI's `Silent` attribute; otherwise leave its output unchanged.
+- `objective_scale` — `:auto` (default), a positive number or `:off`; wraps the
+  optimizer with `_with_objective_scaling` (see `objective_scaling.jl`).
 - `solver_options` — iterable of `name => value` pairs applied as raw solver
   attributes *after* the problem's own `configure!`, so user options win.
 - `model_hook!`    — optional `hook!(ctx)` called after the standard `build!`
@@ -2645,7 +2661,8 @@ function _build_and_solve(net::Dict{String,Any};
                           marginal_prices::Union{Bool,Symbol}=false,
                           duals::Bool=false,
                           global_bound::Union{Bool,Symbol}=false,
-                          v_floor_pu::Union{Float64,Nothing}=nothing)
+                          v_floor_pu::Union{Float64,Nothing}=nothing,
+                          objective_scale=:auto)
 
     global_bound in (false, true, :estimate, :verified) || throw(ArgumentError(
         "global_bound must be false, true, :estimate or :verified, got $(repr(global_bound))"))
@@ -2653,7 +2670,7 @@ function _build_and_solve(net::Dict{String,Any};
         net, t_index, per_unit, s_base, scaling_policy;
         v_floor_pu=v_floor_pu)
 
-    model = JuMP.Model(optimizer)
+    model = JuMP.Model(_with_objective_scaling(optimizer, objective_scale))
     _silence_if_supported!(model, verbose)
     configure! === nothing || configure!(model)
     for (name, value) in solver_options
@@ -2926,6 +2943,7 @@ function BMOPFTools.add_opf_device_constraints!(ctx::OpfContext)
             # staged-model diagnostics do not have to mutate the model by
             # enforcing KCL merely to obtain complete variable semantics.
             _register_dynamic_auxiliary_variables!(ctx)
+            _register_native_variable_bounds!(ctx)
         end;
         required=(:start_values,))
 end
@@ -3219,12 +3237,13 @@ function BMOPFTools.build_opf_model(net::Dict{String,Any};
                                     droop_encoding::Symbol=:softplus,
                                     droop_pruning::Bool=false,
                                     kcl_guard::Bool=true,
-                                    verbose::Bool=false)
+                                    verbose::Bool=false,
+                                    objective_scale=:auto)
     ctx = BMOPFTools.initialize_opf_model(net; optimizer, t_index, per_unit,
                                           s_base, scaling_policy, model,
                                           build_spec, volt_var_watt_eps,
                                           softplus, droop_encoding, droop_pruning,
-                                          kcl_guard, verbose)
+                                          kcl_guard, verbose, objective_scale)
     build_opf!(ctx; add_objective=add_objective)
     model_hook! === nothing || model_hook!(ctx)
     return ctx
@@ -3244,14 +3263,17 @@ function BMOPFTools.initialize_opf_model(net::Dict{String,Any};
                                          droop_encoding::Symbol=:softplus,
                                          droop_pruning::Bool=false,
                                          kcl_guard::Bool=true,
-                                         verbose::Bool=false)
+                                         verbose::Bool=false,
+                                         objective_scale=:auto)
+    _check_objective_scale_mode(objective_scale)
     working, bases = _prepare_working_net(
         net, t_index, per_unit, s_base, scaling_policy)
     if model === nothing
         # Resolved only here: a caller passing `model` needs no default
         # optimizer, so Ipopt need not be loaded. An explicit `nothing` is
         # JuMP's model without an optimizer.
-        model = JuMP.Model(_resolve_optimizer(optimizer))
+        model = JuMP.Model(_with_objective_scaling(_resolve_optimizer(optimizer),
+                                                   objective_scale))
         _silence_if_supported!(model, verbose)
     end
     effective_s_base = bases === nothing ? s_base : bases.s_base

@@ -730,6 +730,9 @@ function _pu_scale_transformers!(net, bases)
             haskey(xfmr, "x_series_from") && (xfmr["x_series_from"] = Float64(xfmr["x_series_from"]) / zb_fr)
             haskey(xfmr, "r_series_to")   && (xfmr["r_series_to"]   = Float64(xfmr["r_series_to"])   / zb_to)
             haskey(xfmr, "x_series_to")   && (xfmr["x_series_to"]   = Float64(xfmr["x_series_to"])   / zb_to)
+            # center_tap second LV leg (winding 3), on the same LV base.
+            haskey(xfmr, "r_series_to_2") && (xfmr["r_series_to_2"] = Float64(xfmr["r_series_to_2"]) / zb_to)
+            haskey(xfmr, "x_series_to_2") && (xfmr["x_series_to_2"] = Float64(xfmr["x_series_to_2"]) / zb_to)
 
             # Winding neutral impedance (rneut/xneut): same side-base scaling as
             # the series leakage.
