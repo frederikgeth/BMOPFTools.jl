@@ -2242,6 +2242,18 @@ function opf_transformer_tap_key(transformer::AbstractString,
     return OpfModelKey(:variable, :tap, index)
 end
 
+"""
+    opf_transformer_tap_reciprocal_key(transformer)
+
+Return the key of the reciprocal-ratio auxiliary `inv_neff` of a `wye_delta`
+or `delta_wye` transformer with a free tap. The model pins it by
+`n_eff * inv_neff == 1` (constraint family `:transformer_tap_reciprocal`), and
+its bound rows are `:inv_neff_lower_bound` and `:inv_neff_upper_bound`. A fixed
+tap has no such variable.
+"""
+opf_transformer_tap_reciprocal_key(transformer::AbstractString) =
+    OpfModelKey(:variable, :inv_neff, String(transformer))
+
 """Return the native n-winding transformer-current key."""
 function opf_nwinding_current_key(transformer::AbstractString,
                                   winding::Integer, conductor::Integer;
@@ -4183,6 +4195,7 @@ export opf_bus_voltage_key, opf_ground_current_key, opf_line_current_key
 export opf_switch_current_key, opf_load_current_key
 export opf_generator_current_key, opf_voltage_source_current_key
 export opf_transformer_current_key, opf_transformer_tap_key
+export opf_transformer_tap_reciprocal_key
 export opf_nwinding_current_key, opf_ibr_current_key
 export opf_ibr_power_key
 export opf_ibr_voltage_magnitude_key

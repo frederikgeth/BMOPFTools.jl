@@ -73,6 +73,22 @@ function _unregistered_opf_constraint_indices(ctx)
     return setdiff(model_indices, registered)
 end
 
+# Model variables that no registry key resolves to. A consumer that maps every
+# variable to a public key (NLPDiagnostics' physical scaling map) needs this empty.
+function _unregistered_opf_variable_indices(ctx)
+    registered = Set{Any}()
+    for key in opf_object_keys(ctx; kind=:variable)
+        object = try
+            opf_object(ctx, key)
+        catch
+            nothing
+        end
+        object isa JuMP.VariableRef && push!(registered, JuMP.index(object))
+    end
+    model_indices = Set{Any}(JuMP.index(v) for v in JuMP.all_variables(opf_model(ctx)))
+    return setdiff(model_indices, registered)
+end
+
 @testset "OPF — solve_opf extension" begin
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -4751,6 +4767,67 @@ end
         rll = solve_opf(nll)
         @test rll["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
         @test 0.9 - 1e-6 <= rll["transformer"]["t1"]["tap"] <= 1.1 + 1e-6
+    end
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # T14b: a free wye-delta / delta-wye tap builds the auxiliary reciprocal
+    # ratio `inv_neff` (pinned by n_eff·inv_neff = 1). It and its two bound rows
+    # must carry registry keys, like `tap` and its bounds (issue #723).
+    # ─────────────────────────────────────────────────────────────────────────
+    @testset "T14b: free Yd/Dy tap — inv_neff is in the object registry" begin
+        function net_yd(subtype; free::Bool)
+            wye_from = subtype == "wye_delta"
+            hv_terms = wye_from ? """["1","2","3","n"]""" : """["1","2","3"]"""
+            lv_terms = wye_from ? """["1","2","3"]""" : """["1","2","3","n"]"""
+            hv_gnd = wye_from ? ""","perfectly_grounded_terminals":["n"]""" : ""
+            lv_gnd = wye_from ? "" : ""","perfectly_grounded_terminals":["n"]"""
+            tapf = free ? ""","tap":1.0,"tap_min":0.9,"tap_max":1.1""" : ""
+            shunt = wye_from ?
+                ""","shunt":{"g":{"bus":"lv","terminal_map":["1"],"G_1_1":1000.0,"B_1_1":0.0}}""" : ""
+            load = wye_from ?
+                """{"ld":{"bus":"lv","terminal_map":["1","2"],"configuration":"DELTA","p_nom":[50000.0],"q_nom":[10000.0]}}""" :
+                """{"ld":{"bus":"lv","terminal_map":["1","n"],"configuration":"WYE","p_nom":[50000.0],"q_nom":[10000.0]}}"""
+            parse_bmopf("""
+            {"bus":{"hv":{"terminal_names":$hv_terms$hv_gnd},
+                    "lv":{"terminal_names":$lv_terms$lv_gnd}},
+             "voltage_source":{"src":{"bus":"hv","terminal_map":["1","2","3"],
+                 "v_magnitude":[6350.0,6350.0,6350.0],"v_angle":[0.0,-2.0943951,2.0943951]}}$shunt,
+             "transformer":{"$subtype":{"yd":{"bus_from":"hv","bus_to":"lv",
+                 "terminal_map_from":$hv_terms,"terminal_map_to":$lv_terms,
+                 "v_nom_from":11000.0,"v_nom_to":415.0,"s_rating":500000.0,
+                 "r_series_from":2.42,"r_series_to":0.0034,"x_series_from":4.84,"x_series_to":0.0069$tapf}}},
+             "load":$load}
+            """; from_string=true)
+        end
+
+        key = opf_transformer_tap_reciprocal_key("yd")
+        lower = OpfModelKey(:constraint, :inv_neff_lower_bound, "yd")
+        upper = OpfModelKey(:constraint, :inv_neff_upper_bound, "yd")
+        for subtype in ("wye_delta", "delta_wye"), per_unit in (false, true)
+            @testset "$subtype, per_unit=$per_unit" begin
+                ctx = build_opf_model(net_yd(subtype; free=true);
+                                      per_unit=per_unit, add_objective=false)
+                keys = Set(opf_object_keys(ctx))
+                @test key in keys
+                @test lower in keys
+                @test upper in keys
+                @test OpfModelKey(:constraint, :transformer_tap_reciprocal, ("yd", 1)) in keys
+                v = opf_object(ctx, key)
+                @test v isa JuMP.VariableRef
+                @test opf_object(ctx, lower) == JuMP.LowerBoundRef(v)
+                @test opf_object(ctx, upper) == JuMP.UpperBoundRef(v)
+                @test isempty(_unregistered_opf_variable_indices(ctx))
+                @test isempty(_unregistered_opf_constraint_indices(ctx))
+
+                # A fixed tap folds 1/n_eff into a constant: no variable, no key.
+                ctx_fixed = build_opf_model(net_yd(subtype; free=false);
+                                            per_unit=per_unit, add_objective=false)
+                keys_fixed = Set(opf_object_keys(ctx_fixed))
+                @test !(key in keys_fixed)
+                @test !(lower in keys_fixed)
+                @test isempty(_unregistered_opf_variable_indices(ctx_fixed))
+            end
+        end
     end
 
     # ─────────────────────────────────────────────────────────────────────────

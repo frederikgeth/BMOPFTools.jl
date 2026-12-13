@@ -172,13 +172,13 @@ function _add_transformer_constraints!(model, net, vars, kcl_r, kcl_i;
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=true, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
-                              constraint_context=constraint_context)
+                              constraint_context=constraint_context, vars=vars)
     end
     for (tid, xfmr) in get(xfmr_dict, "delta_wye", Dict())
         _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                               wye_is_from=false, tap=get(tapd, tid, nothing),
                               branch_inj=branch_inj, scoil=s_coil, nlabels=nlabels,
-                              constraint_context=constraint_context)
+                              constraint_context=constraint_context, vars=vars)
     end
 
     for (tid, xfmr) in get(xfmr_dict, "single_phase_autotransformer", Dict())
@@ -920,7 +920,8 @@ the model collapses to the previous ideal transform.  A legacy single
 """
 function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl_i;
                                wye_is_from::Bool, tap=nothing, branch_inj=nothing,
-                               scoil=nothing, nlabels, constraint_context=nothing)
+                               scoil=nothing, nlabels, constraint_context=nothing,
+                               vars=nothing)
     register(family, index, cref) = _register_semantic_constraint!(
         constraint_context, family, index, cref)
     kadd = _xf_kadd(kcl_r, kcl_i, branch_inj, tid)
@@ -974,6 +975,9 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
                              lower_bound = 1.0 / hi, upper_bound = 1.0 / lo)
         s0 = JuMP.start_value(tap)
         s0 === nothing || JuMP.set_start_value(inv_neff, 1.0 / s0)
+        # Keep it in the variable collection beside `tap`, so the registry gives
+        # it a key (`:inv_neff`) and keys its two bound rows.
+        vars === nothing || (get!(vars, :inv_neff, Dict{Any,Any}())[tid] = inv_neff)
         register(:transformer_tap_reciprocal, (tid, 1),
             @constraint(model, n_eff * inv_neff == 1))
     end
