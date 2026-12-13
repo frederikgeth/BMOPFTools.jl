@@ -388,7 +388,8 @@ result = solve_opf(net; optimizer = POUNCE_OPT)
 
 POUNCE reports its solver name as `"POUNCE"`. Because it uses Ipopt's option
 names, the engine gives it the same defaults as Ipopt: the per-unit
-`constr_viol_tol` of [`solve_pf`](@ref) (see
+`constr_viol_tol` of [`solve_pf`](@ref), [`solve_opf`](@ref) and
+[`solve_feasibility_opf`](@ref) (see
 [Zero-degree-of-freedom solves](@ref solver-square-termination); POUNCE takes
 the same square-problem exit), the disabled acceptable termination of
 [`solve_feasibility_opf`](@ref), and the warm-start options of
@@ -807,31 +808,33 @@ Two facts make this matter in practice:
   `s_base = 1 MVA`, a residual of `1e-4` in a power row is **100 W**, and in a
   KCL row on a 230 V bus (`I_base ≈ 4.3 kA`) it is about **0.4 A**.
 
-With Ipopt in per unit, [`solve_pf`](@ref) therefore sets
-`constr_viol_tol = 1e-8` by default: `1e-8` equals Ipopt's default `tol` and is
-0.01 W at a 1 MVA base. The measurement behind this choice is recorded with
-the constant `_PF_PER_UNIT_CONSTR_VIOL_TOL` in `ext/BMOPFOpfExt/pf.jl`: on the
-OpenDSS comparison decks it changed no iteration count, and a load as little
-as 1 W beyond voltage collapse was reported `LOCALLY_INFEASIBLE` instead of
-solved with that power missing. A `"constr_viol_tol"` in
-`solver_options` overrides the default, and SI solves keep Ipopt's `1e-4`,
-which is then in watts and amperes. The setting is Ipopt-specific: with any
-other optimizer, including the ExaModels path, `solve_pf` warns and leaves the
-solver's own tolerance in place. The default is in per-unit coordinates, so
-its physical size grows with the power base: 0.01 W at 1 MVA but 10 W at
-1 GVA. It narrows the gap; it is not a physical-residual check. [`solve_opf`](@ref) and [`solve_feasibility_opf`](@ref)
-keep Ipopt's default in per unit: an OPF with every decision pinned is square
-too, and the same residual applies to it. (`solve_feasibility_opf` does
-switch off Ipopt's early "acceptable" termination; with another optimizer it
-warns instead.)
+With Ipopt in per unit, [`solve_pf`](@ref), [`solve_opf`](@ref) and
+[`solve_feasibility_opf`](@ref) therefore set `constr_viol_tol = 1e-8` by
+default: `1e-8` equals Ipopt's default `tol` and is 0.01 W at a 1 MVA base.
+The measurements behind this choice are recorded with the constant
+`_PER_UNIT_CONSTR_VIOL_TOL` in `ext/BMOPFOpfExt/core.jl`. On the OpenDSS
+comparison decks it changed no power-flow iteration count, and a load as
+little as 1 W beyond voltage collapse was reported `LOCALLY_INFEASIBLE`
+instead of solved with that power missing. For `solve_opf`, a center-tap
+transformer whose high-voltage current limit sat 1 % below the current its
+fixed loads draw had been reported `LOCALLY_SOLVED` in classic, consistent and
+zone-local per unit at a point that violates KCL by 1.55 A; the SI solve
+reports it `LOCALLY_INFEASIBLE`, and so does the per-unit solve at the new
+default. A `"constr_viol_tol"` in `solver_options` overrides the default, and
+SI solves keep Ipopt's `1e-4`, which is then in watts and amperes. The setting
+uses Ipopt's option names, which POUNCE shares: with any other optimizer,
+including the ExaModels path, the solve warns and leaves the solver's own
+tolerance in place. The default is in per-unit coordinates, so its physical
+size grows with the power base: 0.01 W at 1 MVA but 10 W at 1 GVA. It narrows
+the gap; it is not a physical-residual check. (`solve_feasibility_opf` also
+switches off Ipopt's early "acceptable" termination.)
 
 For most studies 100 W is negligible. It is not negligible when the result is
 compared against a reference power-flow solver, when small quantities are of
 interest (neutral voltages, losses on short lines), or when a constraint is
 homogeneous in a small voltage, so that its whole magnitude sits below the
-tolerance. In those cases, and for any square or fully pinned `solve_opf`,
-solve in SI (`per_unit = false`), or tighten both tolerances and consider a
-system base closer to the feeder's size:
+tolerance. In those cases solve in SI (`per_unit = false`), or tighten both
+tolerances and consider a system base closer to the feeder's size:
 
 ```julia
 result = solve_pf(net;
