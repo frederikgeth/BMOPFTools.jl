@@ -55,14 +55,22 @@ function _isolating_transformer_terminals(net::Dict{String,Any})
 end
 
 # Largest per-conductor current rating of a line or switch, following the OPF's
-# precedence (the element's own `i_max` overrides its linecode's).
-function _branch_ampacity(el::AbstractDict, lc)
-    v = get(el, "i_max", nothing)
-    v === nothing && lc isa AbstractDict && (v = get(lc, "i_max", nothing))
-    v === nothing && return nothing
-    vals = Float64[Float64(x) for x in (v isa AbstractVector ? v : (v,))
-                   if x isa Number && isfinite(x) && x > 0]
-    return isempty(vals) ? nothing : maximum(vals)
+# precedence (the element's own field overrides its linecode's). A branch rated
+# only by a per-conductor apparent power `s_max` gives `s_max / V_base`, the
+# conversion `augment_case` uses for power-to-current limits.
+function _branch_ampacity(el::AbstractDict, lc, v_base::Float64)
+    field(key) = begin
+        v = get(el, key, nothing)
+        v === nothing && lc isa AbstractDict && (v = get(lc, key, nothing))
+        v === nothing && return nothing
+        vals = Float64[Float64(x) for x in (v isa AbstractVector ? v : (v,))
+                       if x isa Number && isfinite(x) && x > 0]
+        isempty(vals) ? nothing : maximum(vals)
+    end
+    i = field("i_max")
+    i === nothing || return i
+    s = field("s_max")
+    return s === nothing ? nothing : s / v_base
 end
 
 """
@@ -79,7 +87,9 @@ isolating transformers. Power bases are constant inside each galvanic zone
    source, touches no isolating transformer, or has a voltage base above
    `lv_threshold` volts line-to-line (`√3·V_base > lv_threshold`).
 2. Every other zone gets `S_base = V_base × I_base`, where `I_base` is the
-   largest per-conductor `i_max` of the zone's lines and closed switches.
+   largest per-conductor `i_max` of the zone's lines and closed switches. A
+   branch with no `i_max` but a per-conductor `s_max` counts as
+   `s_max / V_base`.
    Branch currents in the zone are then at most about 1 per unit.
 3. A zone with no rated branch falls back to the largest per-conductor rated
    current of the isolating transformers that touch it (the winding's
@@ -149,7 +159,7 @@ function zonal_ampacity_bases(net::Dict{String,Any};
             k > 0 || continue
             lc = family == "line" ?
                 get(linecodes, string(get(br, "linecode", "")), nothing) : nothing
-            a = _branch_ampacity(br, lc)
+            a = _branch_ampacity(br, lc, vb[String(bus)])
             if a === nothing
                 n_unrated[k] += 1
             else
@@ -223,4 +233,59 @@ function _resolve_zonal_ampacity(net::Dict{String,Any}, policy::ZonalAmpacitySca
         voltage_bases=bases["voltage_bases"],
         power_bases=bases["power_bases"],
         derivation=derivation)
+end
+
+"""
+    _check_zone_current_bases(net, findings) -> Dict{String,Any}
+
+Provenance pass: report the low-voltage zones whose
+[`zonal_ampacity_bases`](@ref) power base would come from a fallback (a
+transformer rating or the default) because none of their lines or closed
+switches carries an `i_max` or `s_max`. Raises `W.SCALE.ZONE_CURRENT_BASE_FALLBACK` for
+zones of two or more buses; single-bus zones, such as a transformer terminal
+bus with no branch, are counted in the detail but do not raise it. The result
+is `"indeterminate"` when the bases cannot be computed from the data.
+"""
+function _check_zone_current_bases(net::Dict{String,Any},
+                                   findings::Vector{Finding})::Dict{String,Any}
+    bases = try
+        zonal_ampacity_bases(net)
+    catch err
+        err isa Union{ArgumentError,MethodError,InexactError,KeyError} || rethrow()
+        return Dict{String,Any}("status" => "indeterminate",
+                                "reason" => sprint(showerror, err))
+    end
+    fallback = [z for z in bases["zones"]
+                if z["base_source"] in ("transformer_rating", "default")]
+    escalated = [z for z in fallback if !z["single_bus"]]
+    counts = Dict{String,Int}("ampacity" => 0, "fixed" => 0,
+                              "transformer_rating" => 0, "default" => 0)
+    for z in bases["zones"]
+        counts[z["base_source"]] += 1
+    end
+    summary = Dict{String,Any}(
+        "status" => isempty(escalated) ? "complete" : "fallback",
+        "n_zones" => length(bases["zones"]),
+        "base_source_counts" => counts,
+        "n_fallback_zones" => length(escalated),
+        "n_single_bus_fallback_zones" => length(fallback) - length(escalated),
+        "fallback_bus_share" => sum((z["bus_share"] for z in escalated); init=0.0),
+    )
+    isempty(escalated) && return summary
+    zones = [Dict{String,Any}(k => z[k] for k in (
+                "zone", "n_buses", "bus_share", "base_source", "s_base",
+                "i_base", "n_unrated_branches"))
+             for z in escalated]
+    detail = merge(Dict{String,Any}("zones" => zones), summary)
+    n = length(escalated)
+    share = round(100 * summary["fallback_bus_share"]; digits=1)
+    push!(findings, Finding(WARNING, "W.SCALE.ZONE_CURRENT_BASE_FALLBACK",
+        :provenance, :network, nothing,
+        "$n low-voltage zone(s) behind an isolating transformer ($share % of " *
+        "buses) have no `i_max` or `s_max` on any line or closed switch, so " *
+        "`OpfScaling(:zonal_ampacity)` takes their current base from a " *
+        "transformer rating or the default power base instead of a branch " *
+        "rating. Their branch currents may then be far from 1 per unit.",
+        detail))
+    return summary
 end

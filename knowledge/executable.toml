@@ -208,6 +208,9 @@
 # problem nor the enforced limits, so there is no PSK claim, contract or JSON
 # adapter. The classic voltage-base propagation moved unchanged from
 # ext/BMOPFOpfExt/per_unit.jl to src/network/per_unit_bases.jl.
+# analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
+# docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
+# from a transformer rating or the default; a scaling diagnostic, no PSK claim.
 schema_version = "0.7.0"
 
 [[contract]]
