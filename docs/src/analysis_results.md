@@ -550,9 +550,9 @@ For example, a 100 kVA three-coil bank has a 33.3 kVA cap per coil. With 40 kW
 on coil 1 alone, nominal bank utilization is 40 %, but coil 1 is at 120 % with
 headroom −6.667 kVA.
 `W.PRE.XFMR_COIL_HEADROOM` flags negative nominal headroom;
-`I.PRE.XFMR_COIL_UNASSESSED` explains unsupported or incomplete cases: once per
-reason for transformers outside the screen's domain, and per transformer for
-missing or invalid data.
+`I.PRE.XFMR_COIL_UNASSESSED` explains transformers outside the screen's domain,
+once per reason, and `W.PRE.XFMR_COIL_UNASSESSED` reports per transformer
+missing or invalid data that keeps the screen from concluding.
 `W.OPS.XFMR_OVERLOADED` is the separate aggregate nominal-load warning above
 90 %.
 

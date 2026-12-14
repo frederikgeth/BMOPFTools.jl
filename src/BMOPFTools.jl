@@ -175,9 +175,17 @@ end
 
 Severity level for a [`Finding`](@ref).
 
-- `ERROR`   — will directly compromise OPF correctness or prevent execution
-- `WARNING` — degrades result quality or indicates suspicious data
-- `INFO`    — informational; worth knowing but not actionable
+- `ERROR`: the case, result, or relation is certainly wrong or undefined as
+  stated; do not rely on the affected claim.
+- `WARNING`: needs your judgment. A heuristic says something is likely wrong,
+  the package changed or did not enforce part of the input, or a check that
+  applies could not reach a conclusion.
+- `INFO`: true and expected, such as context, provenance, or a check that does
+  not apply to this case.
+
+Severity does not stop a function by itself. The
+[finding-code reference](@ref finding-severity) gives the rules for assigning
+a severity.
 """
 @enum Severity ERROR WARNING INFO
 
@@ -282,9 +290,9 @@ errors(r::SummaryReport)   = errors(r.findings)
 warnings(r::SummaryReport) = warnings(r.findings)
 infos(r::SummaryReport)    = infos(r.findings)
 
-@doc "Finding severity: will compromise OPF correctness or prevent execution." ERROR
-@doc "Finding severity: degrades result quality or indicates suspicious data." WARNING
-@doc "Finding severity: informational — worth knowing, not necessarily actionable." INFO
+@doc "Finding severity: certainly wrong or undefined as stated; do not rely on the affected claim. See [`Severity`](@ref)." ERROR
+@doc "Finding severity: needs your judgment (likely wrong, input changed or not enforced, or check indeterminate). See [`Severity`](@ref)." WARNING
+@doc "Finding severity: true and expected context, provenance, or a check that does not apply. See [`Severity`](@ref)." INFO
 
 # ---------------------------------------------------------------------------
 # Terminal-name conventions
@@ -1122,10 +1130,12 @@ include("report/render_solution_markdown.jl")
 include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
+include("report/result_tables.jl")
 include("execution/interface.jl")
 include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
+include("infeasibility/solve_guidance.jl")
 
 include("augmentation.jl")
 
@@ -1261,8 +1271,10 @@ Read `report.results[:verdict]` first. It states the assessed feasibility
 (`status`: `checks_passed`, `failed` or `indeterminate`) with the Finding
 codes that fail it, the tier of optimality evidence the result carries,
 whether the result is bound to this case, what was and was not assessed, and
-the tolerances in force. Some failed residual checks keep a WARNING severity,
-so decide on the verdict, not on `isempty(errors(report))`. The tolerances
+the tolerances in force. Every Finding that fails the verdict is an ERROR,
+but an empty `errors(report)` is not a passing verdict: a check that could not
+conclude raises at most a warning and leaves the verdict `indeterminate`. The
+tolerances
 come from the `[solution]` section of `config`
 (see [Tune profiler thresholds](@ref howto-thresholds)).
 
@@ -1907,7 +1919,7 @@ written; see [Objective scaling](@ref objective-scaling).
   power-balance check writes its **net terminal power** (SI, generator sign:
   positive = into the network) to `result["custom_injection"] =
   Dict("p"=>…, "q"=>…)`. Without this, a correct solve with a custom device
-  trips a spurious `W.SOL.POWER_BALANCE` because the balance can't see the
+  trips a spurious `E.SOL.POWER_BALANCE` because the balance can't see the
   device's injection.
 
   Example — extract a battery's dispatch (declared in `model_hook!` and captured
@@ -1960,6 +1972,10 @@ Returns a results dict with keys:
 - `"initialisation"` — per-bus, per-terminal Ipopt start values:
   `"vr_init"`, `"vi_init"`, `"vm_init"`, `"va_init"` (SI, same units as `"bus"`).
   Always present. Pass to [`profile_solution`](@ref) to diagnose convergence issues.
+- `"next_steps"` — present only when the termination status is not a success:
+  ordered `id`/`text`/`page`/`url` records naming the diagnostics to run next
+- `"check"` — present only with `check=:warn` or `check=:error`: the ERROR
+  Findings `analyze` reported before the solve
 """
 function solve_opf end
 export solve_opf
@@ -2004,7 +2020,8 @@ export solve_feasibility_opf
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
-             build_spec=OpfBuildSpec(), objective_scale=:auto) -> Dict{String,Any}
+             build_spec=OpfBuildSpec(), objective_scale=:auto,
+             check::Symbol=:none, check_config) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
@@ -2024,7 +2041,10 @@ dispatch within the range. IBRs under a `control_profile` are voltage-
 dependent and remain determined.
 
 Requires JuMP and a compatible optimizer (same as `solve_opf`). The result dict matches
-`solve_opf`'s structure plus `"is_power_flow" => true`.
+`solve_opf`'s structure plus `"is_power_flow" => true`, including
+`"next_steps"` after a solve that did not succeed. The `check` keyword
+(`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, with
+`check_config` as its configuration, as for `solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
@@ -4359,6 +4379,7 @@ export opf_dc_branch_current_key, opf_converter_dc_current_key
 export opf_dc_load_current_key, opf_dc_source_current_key
 export opf_dc_source_power_key
 export OpfDifferentiabilityReport, OpfKKTDiagnostic, OpfDifferentiationError
+export CaseCheckError
 export OpfScaling, OpfDiagnosticSchema
 export OpfBuildManifest, OpfDeviceBuilder, OpfBuildSpec
 export OpfCoefficientKey, OpfCoefficientProvider
@@ -4575,6 +4596,8 @@ export check_solved_network_feasibility
 export check_unit_base_serialization_invariance
 export errors, warnings, infos
 export profile_solution, render_solution, solution_check
+export bus_voltage_table, branch_current_table, device_power_table
+export voltage_profile, conductor_loading, VoltageProfile, ConductorLoading
 export parse_bmopf, write_bmopf
 export write_result, read_result
 export write_solution, read_solution, solution_document, read_solution_or_result

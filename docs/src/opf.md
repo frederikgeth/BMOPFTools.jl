@@ -1150,7 +1150,7 @@ review bounds that augmentation added as well as authored ones. Power-factor
 augmentation does not synthesize missing Q boxes and preserves explicit ones.
 
 `solution_check` checks supplied Q values against the case's declared Q bounds
-using `E.SOL.IBR_Q_VIOLATION` and `W.SOL.IBR_Q_ACTIVE`. These use the existing
+using `E.SOL.IBR_Q_VIOLATION` and `I.SOL.IBR_Q_ACTIVE`. These use the existing
 power-bound tolerance with a 1 var absolute floor; they do not authenticate the
 supplied result or substitute live coefficient-provider values for case data.
 The aggregate `n_inv_violations` and `n_inv_active` counts include both P- and

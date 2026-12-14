@@ -199,10 +199,15 @@ end
             missing===nothing ? delete!(r["ibr"]["pv"]["a"],field) : (r["ibr"]["pv"]["a"][field]=missing)
             f=Finding[];s=solution_check(n,r,f)
             @test only(s["minimum_power_factor"]["coils"])["status"]=="indeterminate"
-            @test any(x->x.code=="I.SOL.IBR_MINIMUM_PF_UNASSESSED",f)
+            @test any(x->x.code=="W.SOL.IBR_MINIMUM_PF_UNASSESSED" && x.severity==WARNING,f)
+            @test !any(x->x.code=="I.SOL.IBR_MINIMUM_PF_UNASSESSED",f)
         end
         r=supplied_minpf(n,400.,301.;status="LOCALLY_INFEASIBLE");f=Finding[]
         @test only(solution_check(n,r,f)["minimum_power_factor"]["coils"])["status"]=="indeterminate"
+        # No candidate: nothing to assess, so info rather than a warning.
+        @test any(x->x.code=="I.SOL.IBR_MINIMUM_PF_UNASSESSED" && x.severity==INFO &&
+            x.detail["unassessed_reason"]=="no_candidate",f)
+        @test !any(x->x.code=="W.SOL.IBR_MINIMUM_PF_UNASSESSED",f)
         r["primal_status"]="INFEASIBLE_POINT";f=Finding[]
         @test only(solution_check(n,r,f)["minimum_power_factor"]["coils"])["status"]=="failed"
         empty_result=supplied_minpf(n,400.,300.);empty_result["result_count"]=0;f=Finding[]
@@ -238,7 +243,7 @@ end
         @test p/hypot(p,q)≈abs(pf) rtol=1e-14
         for (reactive,deviates) in ((q,false),(q/2,true))
             fs=Finding[];solution_check(n,supplied_minpf(n,p,reactive),fs)
-            @test any(f->f.code=="W.SOL.IBR_PF_DEVIATION",fs)==deviates
+            @test any(f->f.code=="E.SOL.IBR_PF_DEVIATION",fs)==deviates
             @test JSON3.read(JSON3.write([f.detail for f in fs]))!==nothing
         end
     end

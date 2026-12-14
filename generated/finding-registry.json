@@ -78,8 +78,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "I.SCHEMA.OTHER",
-      "severity": "INFO",
+      "code": "E.SCHEMA.OTHER",
+      "severity": "ERROR",
       "namespace": "SCHEMA",
       "catalogue_section": "SCHEMA",
       "section_title": "unknown fields & metadata validation",
@@ -535,7 +535,17 @@
       "namespace": "PRE",
       "catalogue_section": "PRE",
       "section_title": "infeasibility pre-flight",
-      "meaning": "Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data is reported per transformer.",
+      "meaning": "Nominal per-coil transformer headroom is not assessed because the transformer is outside the screen's declared domain (`status` `inapplicable`): for example a meshed or reverse-fed supply, an unsupported component or load model, or a tap decision. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail[\"transformers\"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data raises `W.PRE.XFMR_COIL_UNASSESSED` instead.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.PRE.XFMR_COIL_UNASSESSED",
+      "severity": "WARNING",
+      "namespace": "PRE",
+      "catalogue_section": "PRE",
+      "section_title": "infeasibility pre-flight",
+      "meaning": "Nominal per-coil transformer headroom applies to this transformer but could not be estimated, because required data or a mapping is missing, non-finite, invalid or ambiguous (`status` `indeterminate`): for example the rating, fixed tap, terminal roles, source or branch map, or a load's nominal demand or voltage. Reported per transformer, with the structured status, reason and component context. No headroom conclusion is drawn; fix the named data to assess it.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2821,8 +2831,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.VOLT_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.VOLT_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2841,8 +2851,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.ANGLE_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.ANGLE_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2861,8 +2871,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.THERMAL_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.THERMAL_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2881,8 +2891,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.GEN_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.GEN_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2901,8 +2911,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.IBR_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.IBR_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2921,8 +2931,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.IBR_Q_ACTIVE",
-      "severity": "WARNING",
+      "code": "I.SOL.IBR_Q_ACTIVE",
+      "severity": "INFO",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2946,13 +2956,23 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "Minimum-PF compliance cannot be assessed because no candidate is available, dispatch is absent/nonfinite, or the policy is invalid. Missing data are never treated as zero or a passing check.",
+      "meaning": "Minimum-PF compliance is not assessed because there is no candidate solution to assess (`unassessed_reason` `no_candidate`).",
       "contract_id": null,
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.IBR_PF_DEVIATION",
+      "code": "W.SOL.IBR_MINIMUM_PF_UNASSESSED",
       "severity": "WARNING",
+      "namespace": "SOL",
+      "catalogue_section": "SOL",
+      "section_title": "solution profiling",
+      "meaning": "Minimum-PF compliance applies but cannot be assessed, because the IBR's dispatch is absent or non-finite (`missing_or_nonfinite_dispatch`) or the policy is invalid (`invalid_policy`). Missing data are never treated as zero or a passing check.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.SOL.IBR_PF_DEVIATION",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2961,8 +2981,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.LOAD_RESIDUAL",
-      "severity": "WARNING",
+      "code": "E.SOL.LOAD_RESIDUAL",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2971,8 +2991,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.LOAD_MODEL_RESIDUAL",
-      "severity": "WARNING",
+      "code": "E.SOL.LOAD_MODEL_RESIDUAL",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -2991,8 +3011,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.POWER_BALANCE",
-      "severity": "WARNING",
+      "code": "E.SOL.POWER_BALANCE",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -3001,8 +3021,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.DC_OHM_RESIDUAL",
-      "severity": "WARNING",
+      "code": "E.SOL.DC_OHM_RESIDUAL",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -3011,8 +3031,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.DC_LOSS_SHARE_MISMATCH",
-      "severity": "WARNING",
+      "code": "E.SOL.DC_LOSS_SHARE_MISMATCH",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -3041,8 +3061,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.NEG_LOSS",
-      "severity": "WARNING",
+      "code": "E.SOL.NEG_LOSS",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
@@ -3771,8 +3791,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.DC_VSET_RESIDUAL",
-      "severity": "WARNING",
+      "code": "E.SOL.DC_VSET_RESIDUAL",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
@@ -3791,8 +3811,8 @@
       "knowledge_ids": []
     },
     {
-      "code": "W.SOL.DC_CONVERTER_BALANCE",
-      "severity": "WARNING",
+      "code": "E.SOL.DC_CONVERTER_BALANCE",
+      "severity": "ERROR",
       "namespace": "SOL",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",

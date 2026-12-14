@@ -87,8 +87,12 @@ guidelines.
 - **Finding codes are a stable API.** Consumers match on `f.code`, never on
   message text. A new code needs a row in the
   [finding-code reference](../findings.md) with its trigger and rationale, and
-  the correct severity prefix (`E.` error, `W.` warning, `I.` info). Renaming or
-  removing a code is a **breaking change** — see [Versioning](versioning.md).
+  a severity prefix (`E.` error, `W.` warning, `I.` info) chosen by the
+  [severity rules](@ref finding-severity): an error needs a certain check, a
+  check that could not conclude is at least a warning, and a change to or
+  unenforced part of the input that can change a result is at least a warning.
+  Renaming or removing a code, which includes changing its severity, is a
+  **breaking change** — see [Versioning](versioning.md).
 
 ### Test tolerances
 

@@ -386,7 +386,7 @@ using Test, BMOPFTools
         f, r = run_schema()
         @test r["jsonschema_valid"]
         for code in ("E.SCHEMA.TYPE", "E.SCHEMA.ENUM", "E.SCHEMA.RANGE",
-                     "I.SCHEMA.OTHER", "I.SCHEMA.META_LICENSE_URI",
+                     "E.SCHEMA.OTHER", "I.SCHEMA.META_LICENSE_URI",
                      "W.SCHEMA.META_SOURCE_URL")
             @test !emitted(f, code)
         end
@@ -418,7 +418,7 @@ using Test, BMOPFTools
         f, r = run_schema(n -> n["line"] = Dict{String,Any}("x" => Dict{String,Any}(
             "bus_from" => "b", "bus_to" => "b",
             "terminal_map_from" => ["a"], "terminal_map_to" => ["a"])))
-        h = only(hits(f, "I.SCHEMA.OTHER"))
+        h = only(hits(f, "E.SCHEMA.OTHER"))
         @test !r["jsonschema_valid"]
         @test h.detail["reason"] == "oneOf"
         @test h.detail["path"] == "[line][x]"

@@ -115,7 +115,7 @@ power, branch currents or nodal KCL from the raw result.
 The load-law reconstruction evaluates each delta coil at its line-to-line
 voltage, between terminal k and terminal k+1 cyclically (across the pair for a
 two-terminal delta), as the engine builds the coils. A tightly solved delta ZIP
-or constant-impedance load raises no `W.SOL.LOAD_MODEL_RESIDUAL`, and a
+or constant-impedance load raises no `E.SOL.LOAD_MODEL_RESIDUAL`, and a
 tampered coil power does; `test/independence_tests.jl` pins both against the
 closed-form constant-impedance law.
 
