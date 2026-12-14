@@ -19,6 +19,7 @@ the drawing and the page in step when changing either.
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -99,9 +100,8 @@ def three_connections(g: Svg, vertical, horizontal, labels, top=70):
     xs = {"a": 50, "b": 110, "c": 170, "n": 230}
     for t, x in xs.items():
         g.terminal(x, top, t, side="top")
-    for k, t in enumerate("abc"):
-        vertical(g, xs[t], top, 220, f"{lab}_{{{t}}}" if lab else None,
-                 side="right" if t != "c" else "right")
+    for k, t in enumerate("abc", start=1):
+        vertical(g, xs[t], top, 220, f"{lab}_{{{k}}}" if lab else None, side="right")
     g.wire((xs["a"], 220), (xs["n"], 220))
     g.line(xs["n"], top, xs["n"], 220)
     for t in "abc":
@@ -116,9 +116,9 @@ def three_connections(g: Svg, vertical, horizontal, labels, top=70):
     g.line(xd["a"], top, xd["a"], ys["ca"])
     g.line(xd["b"], top, xd["b"], ys["bc"])
     g.line(xd["c"], top, xd["c"], ys["ca"])
-    horizontal(g, xd["a"], xd["b"], ys["ab"], f"{lab}_{{ab}}" if lab else None)
-    horizontal(g, xd["b"], xd["c"], ys["bc"], f"{lab}_{{bc}}" if lab else None)
-    horizontal(g, xd["a"], xd["c"], ys["ca"], f"{lab}_{{ca}}" if lab else None)
+    horizontal(g, xd["a"], xd["b"], ys["ab"], f"{lab}_{{1}}" if lab else None)
+    horizontal(g, xd["b"], xd["c"], ys["bc"], f"{lab}_{{2}}" if lab else None)
+    horizontal(g, xd["a"], xd["c"], ys["ca"], f"{lab}_{{3}}" if lab else None)
     for (p, q), y in (("ab", ys["ab"]), ("bc", ys["bc"]), ("ca", ys["ca"])):
         g.node(xd[p], y)
         g.node(xd[q], y)
@@ -228,22 +228,24 @@ def fig_switch() -> Svg:
 # ── Bus ───────────────────────────────────────────────────────────────────────
 def fig_bus() -> Svg:
     g = Svg(760, 360, "Bus terminals, voltage bounds and KCL",
-            "A bus with terminals a, b, c and n above earth. Element currents "
-            "entering terminal a sum to zero (KCL). Four kinds of voltage bound: "
-            "phase to ground |U_a|, phase to neutral |U_a - U_n|, phase to phase "
-            "|U_a - U_b|, and neutral |U_n|.")
+            "A bus with terminals a, b, c and n above earth. The currents from "
+            "terminal a into its elements sum to zero (KCL). Four kinds of "
+            "voltage bound: phase to ground |U_a|, phase to neutral |U_a - U_n| "
+            "and phase to phase |U_a - U_b|, each with a minimum and a maximum, "
+            "and neutral |U_n|, with a maximum only.")
     xb = 220
     ys = {"a": 70, "b": 130, "c": 190, "n": 250}
     yE = 315
     g.line(xb, ys["a"] - 25, xb, ys["n"] + 15, width=1.0, color=MUTE, dash="3 3")
     for t, y in ys.items():
         g.node(xb, y)
-        g.math(xb - 12, y - 8, t, color=INK, anchor="end", check=False)
+        g.math(xb - 12, y - 8, t, color=VAR, anchor="end", check=False)
     earth_rail(g, 60, 640, yE)
-    # KCL at terminal a: element currents enter the node
+    # KCL at terminal a: each current flows from the bus into an element,
+    # the notation page's direction for branch terminal currents.
     for dy, lab in ((-26, "I_{e_1,a}"), (0, "I_{e_2,a}"), (26, "I_{e_3,a}")):
         g.line(xb - 120, ys["a"] + dy, xb - 4, ys["a"], color=INK, width=1.2)
-        g.arrow(xb - 64, ys["a"] + dy / 2, 0, None)
+        g.arrow(xb - 64, ys["a"] + dy / 2, math.degrees(math.atan2(dy, -116)), None)
         g.math(xb - 126, ys["a"] + dy + 5, lab, color=VAR, size=13, anchor="end")
     g.math(xb - 100, ys["c"] + 10, "$\\sum_{e} I_{e,a} = 0$", color=VAR,
            anchor="middle")
@@ -270,7 +272,7 @@ def fig_bus() -> Svg:
         g.text(500, y, tag, size=12, color=INK)
         g.text(520, y, kind, size=12)
         g.math(625, y + 1, expr, color=VAR, size=14)
-    g.text(500, 260, "each kind has a min and a max", size=12)
+    g.text(500, 260, "1–3: a min and a max; 4: a max only", size=12)
     return g
 
 

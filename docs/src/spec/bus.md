@@ -8,7 +8,7 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
-![A bus with terminals a, b, c and n above earth. The element currents entering terminal a sum to zero (KCL), and four kinds of voltage bound apply: phase to ground |U_a|, phase to neutral |U_a − U_n|, phase to phase |U_a − U_b|, and neutral |U_n|, each with a minimum and a maximum.](assets/components/bus.svg)
+![A bus with terminals a, b, c and n above earth. The currents from terminal a into its elements sum to zero (KCL), and four kinds of voltage bound apply: phase to ground |U_a|, phase to neutral |U_a − U_n| and phase to phase |U_a − U_b|, each with a minimum and a maximum, and neutral |U_n|, with a maximum only.](assets/components/bus.svg)
 
 ## 4. Equality constraints
 

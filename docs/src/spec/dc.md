@@ -125,7 +125,7 @@ converter**: its AC side is the [IBR](ibr.md) model; its DC port injects into th
 shared DC node. Converters are **lossless** here — the DC-port power equals the AC
 active power.
 
-![Left: a converter between its AC coils and its DC port. Right: the droop law, active power against the DC port voltage taken in the direction of its setpoint.](dc/assets/dc_converter.svg)
+![Left: a converter between its AC coil and its DC port. Right: the droop law, active power against the DC port voltage taken in the direction of its setpoint.](dc/assets/dc_converter.svg)
 
 ### Coupling equality
 
