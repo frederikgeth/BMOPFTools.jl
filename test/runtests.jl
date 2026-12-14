@@ -4009,6 +4009,7 @@ include("mcp_execution_tests.jl")
     # Infeasibility diagnosis — deterministic dict paths plus a gated solve
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
+    include("solve_guidance_tests.jl")
     include("voltage_bound_coverage_tests.jl")
     include("finding_check_defect_tests.jl")
 

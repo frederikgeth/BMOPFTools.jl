@@ -1125,6 +1125,7 @@ include("execution/interface.jl")
 include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
+include("infeasibility/solve_guidance.jl")
 
 include("augmentation.jl")
 
@@ -1959,6 +1960,10 @@ Returns a results dict with keys:
 - `"initialisation"` — per-bus, per-terminal Ipopt start values:
   `"vr_init"`, `"vi_init"`, `"vm_init"`, `"va_init"` (SI, same units as `"bus"`).
   Always present. Pass to [`profile_solution`](@ref) to diagnose convergence issues.
+- `"next_steps"` — present only when the termination status is not a success:
+  ordered `id`/`text`/`page` records naming the diagnostics to run next
+- `"check"` — present only with `check=:warn` or `check=:error`: the ERROR
+  Findings `analyze` reported before the solve
 """
 function solve_opf end
 export solve_opf
@@ -2003,7 +2008,8 @@ export solve_feasibility_opf
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
-             build_spec=OpfBuildSpec(), objective_scale=:auto) -> Dict{String,Any}
+             build_spec=OpfBuildSpec(), objective_scale=:auto,
+             check::Symbol=:none) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
@@ -2023,7 +2029,10 @@ dispatch within the range. IBRs under a `control_profile` are voltage-
 dependent and remain determined.
 
 Requires JuMP and a compatible optimizer (same as `solve_opf`). The result dict matches
-`solve_opf`'s structure plus `"is_power_flow" => true`.
+`solve_opf`'s structure plus `"is_power_flow" => true`, including
+`"next_steps"` after a solve that did not succeed. The `check` keyword
+(`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, as for
+`solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
@@ -4255,6 +4264,7 @@ export opf_dc_branch_current_key, opf_converter_dc_current_key
 export opf_dc_load_current_key, opf_dc_source_current_key
 export opf_dc_source_power_key
 export OpfDifferentiabilityReport, OpfKKTDiagnostic, OpfDifferentiationError
+export CaseCheckError
 export OpfScaling, OpfDiagnosticSchema
 export OpfBuildManifest, OpfDeviceBuilder, OpfBuildSpec
 export OpfCoefficientKey, OpfCoefficientProvider

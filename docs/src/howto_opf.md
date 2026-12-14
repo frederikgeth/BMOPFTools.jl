@@ -195,6 +195,7 @@ solve_opf
 solve_pf
 solve_feasibility_opf
 diagnose_infeasibility
+CaseCheckError
 build_opf_model
 enforce_kcl!
 optimize_opf!

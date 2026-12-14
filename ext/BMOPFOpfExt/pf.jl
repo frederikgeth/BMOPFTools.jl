@@ -120,14 +120,16 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                               model_hook!::Union{Function,Nothing}=nothing,
                               solution_hook!::Union{Function,Nothing}=nothing,
                               v_floor_pu::Union{Real,Nothing}=nothing,
-                              objective_scale=:auto)
+                              objective_scale=:auto,
+                              check::Symbol=:none)
     droop_encoding === :convex_hull && throw(ArgumentError(
         "droop_encoding=:convex_hull relaxes each droop law to a set, which " *
         "does not determine a power flow; use :softplus, :quadratic_spline or " *
         ":cubic_spline"))
     floor_pu = _check_v_floor(v_floor_pu)
     scaled = _is_per_unit_solve(per_unit, scaling_policy)
-    _build_and_solve(net; optimizer=optimizer, t_index=t_index,
+    checked = BMOPFTools._pre_solve_check(net, check, t_index, "solve_pf")
+    result = _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:power_flow, objective_scale,
                      softplus=softplus, droop_encoding=droop_encoding,
@@ -137,6 +139,8 @@ function BMOPFTools.solve_pf(net::Dict{String,Any};
                      extract! = (ctx, result) -> (result["is_power_flow"] = true; nothing),
                      verbose, solver_options, model_hook!, solution_hook!,
                      v_floor_pu=floor_pu)
+    checked === nothing || (result["check"] = checked)
+    return result
 end
 
 """
