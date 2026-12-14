@@ -317,7 +317,7 @@ power base is that current times the zone's voltage base. Line currents in the
 zone are then at most about 1 per unit wherever that rating is enforced, and
 the base does not grow when a tie
 merges two zones, as a sum of transformer ratings would. The rule is computed
-by [`zonal_ampacity_bases`](@ref), which needs no model, so you can inspect
+by [`zonal_ampacity_bases`](@ref BMOPFTools.zonal_ampacity_bases), which needs no model, so you can inspect
 the bases first. On the tutorial feeder the 400 V zone's lines are rated
 250 A:
 
