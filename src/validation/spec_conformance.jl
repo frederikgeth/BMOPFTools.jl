@@ -289,6 +289,31 @@ function spec_conformance_check(net::Dict{String,Any},
     end
 
     # Raw branch/winding traversal: shape/reference ownership stays in integrity.
+    # --- shunts: matrix entries must index the terminal map ---
+    # The OPF and the admittance builders read entry (i, j) only for
+    # i, j <= length(terminal_map); an entry beyond the map is dropped.
+    for (id, sh) in get(net, "shunt", Dict())
+        sh isa AbstractDict || continue
+        n = length(get(sh, "terminal_map", String[]))
+        # The model reads only the canonical key `G_i_j`/`B_i_j` with
+        # 1 <= i, j <= n (`_pattern_keys_to_matrix`); a key like `G_01_1` or
+        # `G_0_1` is never read, whatever the map size.
+        outside = sort!([String(k) for (k, v) in sh
+            if (m = match(r"^[GB]_(\d+)_(\d+)$", String(k))) !== nothing &&
+               v isa Real && !iszero(v) &&
+               (let i = parse(Int, m[1]), j = parse(Int, m[2])
+                    max(i, j) > n || min(i, j) < 1 ||
+                        String(k) != string(k[1], "_", i, "_", j)
+                end)])
+        isempty(outside) && continue
+        n_issues += 1
+        push!(findings, Finding(WARNING, "W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP", :spec,
+            :shunt, id,
+            "shunt '$id' has nonzero matrix entries beyond its $n-terminal map " *
+            "(" * join(outside, ", ") * "); the model drops them.",
+            Dict{String,Any}("n_terminals" => n, "entries" => outside)))
+    end
+
     n_issues += _check_connection_maps!(net, findings)
 
     # --- IBR topology / prime-mover / arity (IBR extension §3.6') ---
