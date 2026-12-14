@@ -129,6 +129,11 @@ local optimality conditions within its tolerances. It does not show that the
 point is globally optimal, or that the model represents the physical network
 you intended.
 
+A status other than `OPTIMAL` or `LOCALLY_SOLVED` (or their `ALMOST_` forms)
+means that the solve did not succeed. The result then carries
+`result["next_steps"]`, the diagnostics to run next; see
+[When a solve does not succeed](@ref howto-opf-failed).
+
 ## 4. Verify the result against its case
 
 [`profile_solution`](@ref) recomputes checks from the case and the returned

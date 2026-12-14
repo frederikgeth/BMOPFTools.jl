@@ -78,6 +78,19 @@ r_bad = solve_opf(tight; optimizer = OPT)
 println("status : ", r_bad["termination_status"])
 ```
 
+The result names the diagnostics to run next under `next_steps`, in order.
+They are the three tools this page works through:
+
+```@example infeas
+@assert [s["id"] for s in r_bad["next_steps"]] == ["preflight", "feasibility_opf", "diagnose"] # hide
+@assert !haskey(r_ok, "next_steps") # hide
+for step in r_bad["next_steps"]
+    println(step["id"], ": ", step["text"])
+end
+```
+
+A solve that succeeds, such as `r_ok` above, carries no `next_steps`.
+
 `LOCALLY_INFEASIBLE` means Ipopt's restoration phase minimized the constraint
 violation and could not drive it to zero ([1](@ref refs-infeas)). On a
 nonconvex problem that is evidence, not proof: a different starting point could
@@ -127,6 +140,35 @@ feeder imports everything through the source, which is normal. Whether 222 V
 can be reached through 0.8 Ω of cable under 4 kW of load is a power-flow
 question that static analysis cannot answer. The feasibility-relaxed solver
 answers it: it exposes KCL imbalance while keeping the other hard constraints.
+
+To run these data checks as part of every solve, pass `check=:error`.
+`solve_opf` then runs [`analyze`](@ref), which includes the pre-flight, and
+refuses to call the solver when it reports an ERROR Finding. It throws a
+[`CaseCheckError`](@ref) that carries the Findings. The swapped bounds are
+refused before any solve, while the physically infeasible case passes the check
+and goes to the solver as before:
+
+```@example infeas
+refused = try
+    solve_opf(swapped; optimizer = OPT, check = :error)
+    nothing
+catch err
+    err isa CaseCheckError || rethrow()
+    err
+end
+@assert refused isa CaseCheckError # hide
+@assert "E.PRE.VBOUND_CONFLICT" in [f.code for f in refused.findings] # hide
+println("refused: ", unique(f.code for f in refused.findings))
+
+r_checked = solve_opf(tight; optimizer = OPT, check = :error)
+@assert isempty(r_checked["check"]["error_codes"]) # hide
+@assert r_checked["termination_status"] == "LOCALLY_INFEASIBLE" # hide
+println("checked: ", r_checked["check"]["error_codes"], " -> ", r_checked["termination_status"])
+```
+
+`check=:warn` solves in both cases, warns when there are ERROR Findings and
+records them in `result["check"]`. The default, `check=:none`, runs no
+analysis.
 
 ## 4. The elastic problem: `solve_feasibility_opf`
 

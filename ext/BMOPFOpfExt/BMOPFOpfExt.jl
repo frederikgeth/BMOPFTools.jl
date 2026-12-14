@@ -203,7 +203,8 @@ end
         volt_var_watt_eps=2e-3, softplus=:user_defined, droop_encoding=:softplus,
         droop_pruning=false, build_spec=OpfBuildSpec(), verbose=false, solver_options=(),
         model_hook!=nothing, solution_hook!=nothing,
-        marginal_prices=false, duals=false) -> Dict
+        marginal_prices=false, duals=false, check=:none,
+        check_config) -> Dict
 
 Four-wire rectangular current-voltage (IVR-EN) OPF on a BMOPF network dict.
 Minimizes the generation-cost rate subject to the network physics and every
@@ -243,6 +244,14 @@ migration records.
   its energy, loss, voltage, congestion and device parts.
 - `duals` — when `true`, write every supported constraint dual in physical
   units to `result["duals"]`, as [`opf_physical_duals`](@ref) returns them.
+- `check` — `:none` (default), `:warn` or `:error`. Unless `:none`, run
+  [`analyze`](@ref) on `net` first. With `:warn`, ERROR Findings raise a
+  warning and the case is solved anyway; with `:error`, they throw a
+  [`CaseCheckError`](@ref) and the solver is not called. Either mode records
+  the outcome in `result["check"]` (`mode`, `error_codes`, `errors`).
+- `check_config` — the analysis configuration the check passes to
+  [`analyze`](@ref) (see [`load_config`](@ref)), so that the check reports the
+  same Findings as `analyze(net; config)`. Defaults to the built-in thresholds.
 - `global_bound` — `true` or `:estimate` writes an estimate of a lower bound
   on the global optimum to `result["global_bound"]`, read from this solve's
   multipliers as in [`BMOPFTools.bound_opf_global_optimum`](@ref); `:verified`
@@ -261,6 +270,13 @@ admits proportionally more power (10 W at 1 GVA). SI solves keep Ipopt's
 default, which is then in watts and amperes. With an optimizer that does not
 take Ipopt's options, the default is skipped with a warning. See
 [Zero-degree-of-freedom solves](@ref solver-square-termination).
+
+When the termination status is not a success (`OPTIMAL`, `LOCALLY_SOLVED` or
+their `ALMOST_` forms), the result carries `result["next_steps"]`: an ordered
+list of `id`/`text`/`page`/`url` records naming the diagnostics to run next, such as
+[`infeasibility_preflight`](@ref), [`solve_feasibility_opf`](@ref) and
+[`diagnose_infeasibility`](@ref). Match on `id`. See
+[OPF result dictionary](@ref).
 
 The result also carries `result["provenance"]`: the fingerprint of the solved
 case, the solver and its options, and which objective the `objective` value
@@ -308,8 +324,12 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                                marginal_prices::Union{Bool,Symbol}=false,
                                duals::Bool=false,
                                global_bound::Union{Bool,Symbol}=false,
-                               objective_scale=:auto)
-    _build_and_solve(net; optimizer=optimizer, t_index=t_index,
+                               objective_scale=:auto,
+                               check::Symbol=:none,
+                               check_config::Dict=BMOPFTools._DEFAULT_CONFIG)
+    checked = BMOPFTools._pre_solve_check(net, check, t_index, "solve_opf";
+                                          config=check_config)
+    result = _build_and_solve(net; optimizer=optimizer, t_index=t_index,
                      per_unit=per_unit, s_base=s_base, scaling_policy,
                      problem=:opf, marginal_prices, duals, global_bound,
                      objective_scale,
@@ -321,6 +341,8 @@ function BMOPFTools.solve_opf(net::Dict{String,Any};
                      softplus=softplus, droop_encoding=droop_encoding,
                      droop_pruning=droop_pruning,
                      verbose, solver_options, model_hook!, solution_hook!)
+    checked === nothing || (result["check"] = checked)
+    return result
 end
 
 """
