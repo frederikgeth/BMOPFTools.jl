@@ -20,20 +20,30 @@ using JuMP: JuMP
 import Logging
 using PrecompileTools: @setup_workload, @compile_workload
 
+# The precompile workload, as a function so that a test can run it and notice
+# when an API change breaks it (the workload itself swallows errors). Returns
+# `true` when it solved, `false` when the bundled case or `BMOPFOpfExt` is
+# missing.
+function _precompile_workload(case::AbstractString)
+    isfile(case) || return false
+    isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt)) && return false
+    optimizer = JuMP.optimizer_with_attributes(Ipopt.Optimizer,
+        "print_level" => 0, "sb" => "yes")
+    net = BMOPFTools.parse_bmopf(case)
+    result = BMOPFTools.solve_opf(net; optimizer=optimizer)
+    BMOPFTools.profile_solution(net, result)
+    BMOPFTools.solve_pf(net; optimizer=optimizer)
+    return true
+end
+
+_precompile_case() = joinpath(pkgdir(BMOPFTools), "test", "data", "case_development",
+                              "feeder.json")
+
 @setup_workload begin
-    _precompile_case = joinpath(pkgdir(BMOPFTools), "test", "data", "case_development",
-                                "feeder.json")
     @compile_workload begin
         try
             Logging.with_logger(Logging.NullLogger()) do
-                isfile(_precompile_case) || return
-                isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt)) && return
-                optimizer = JuMP.optimizer_with_attributes(Ipopt.Optimizer,
-                    "print_level" => 0, "sb" => "yes")
-                net = BMOPFTools.parse_bmopf(_precompile_case)
-                result = BMOPFTools.solve_opf(net; optimizer=optimizer)
-                BMOPFTools.profile_solution(net, result)
-                BMOPFTools.solve_pf(net; optimizer=optimizer)
+                _precompile_workload(_precompile_case())
             end
         catch exception
             @debug "BMOPFIpoptExt precompile workload skipped" exception

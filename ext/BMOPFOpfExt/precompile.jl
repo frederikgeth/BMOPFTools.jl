@@ -10,16 +10,25 @@
 
 using PrecompileTools: @setup_workload, @compile_workload
 
+# The precompile workload, as a function so that a test can run it and notice
+# when an API change breaks it (the workload itself swallows errors). Returns
+# `true` when it ran, `false` when the bundled case is not present.
+function _precompile_workload(case::AbstractString)
+    isfile(case) || return false
+    net = BMOPFTools.parse_bmopf(case)
+    ctx = BMOPFTools.build_opf_model(net; model=JuMP.Model())
+    BMOPFTools.enforce_kcl!(ctx)
+    return true
+end
+
+_precompile_case() = joinpath(pkgdir(BMOPFTools), "test", "data", "case_development",
+                              "feeder.json")
+
 @setup_workload begin
-    _precompile_case = joinpath(pkgdir(BMOPFTools), "test", "data", "case_development",
-                                "feeder.json")
     @compile_workload begin
         try
             Logging.with_logger(Logging.NullLogger()) do
-                isfile(_precompile_case) || return
-                net = BMOPFTools.parse_bmopf(_precompile_case)
-                ctx = BMOPFTools.build_opf_model(net; model=JuMP.Model())
-                BMOPFTools.enforce_kcl!(ctx)
+                _precompile_workload(_precompile_case())
             end
         catch exception
             @debug "BMOPFOpfExt precompile workload skipped" exception
