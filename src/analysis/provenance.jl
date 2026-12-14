@@ -75,6 +75,7 @@ function provenance_analysis(net::Dict{String,Any},
     result["overlapping_voltage_bounds"]  = _check_bus_voltage_bound_overlap(net, findings)
     result["voltage_source_sequence"]     = _check_voltage_source_sequence(net, findings)
     result["i_max_incomplete"]            = _check_i_max_completeness(net, findings)
+    result["zone_current_bases"]          = _check_zone_current_bases(net, findings)
     result["switch_like_lines"]           = _check_switch_like_lines(net, findings;
                                                 cfg=_section("switch_like", _switch_like_cfg()))
     result["powerio_conversion"]          = _report_powerio_conversion(net, findings)

@@ -312,10 +312,11 @@ coefficient and the controller mode.
 Choosing a zone power base by hand gets hard on a feeder with hundreds of
 low-voltage zones. `OpfScaling(:zonal_ampacity)` derives one from the data: in
 a low-voltage zone fed by an isolating transformer, the current base is the
-largest per-conductor `i_max` of the zone's lines and closed switches, and the
-power base is that current times the zone's voltage base. Line currents in the
-zone are then at most about 1 per unit wherever that rating is enforced, and
-the base does not grow when a tie
+largest per-conductor `i_max` of the zone's lines and closed switches (a
+branch rated only by a per-conductor `s_max` counts as ``s_{max}/V_B``), and
+the power base is that current times the zone's voltage base. Line currents in
+the zone are then at most about 1 per unit wherever that rating is enforced,
+and the base does not grow when a tie
 merges two zones, as a sum of transformer ratings would. The rule is computed
 by [`zonal_ampacity_bases`](@ref BMOPFTools.zonal_ampacity_bases), which needs no model, so you can inspect
 the bases first. On the tutorial feeder the 400 V zone's lines are rated
