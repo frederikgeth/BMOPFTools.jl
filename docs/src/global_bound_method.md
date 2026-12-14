@@ -100,7 +100,10 @@ Each step uses only the ones before it.
    bounds propagation.
 6. **Arithmetic** (Section 6). Everything is evaluated on the coefficients
    the solver received, with floating-point allowances or in exact
-   rationals.
+   rationals. On large models the estimate first reaches the reduced
+   problem of step 3 without a basis, through a penalty on the circuit
+   laws, and falls back to the elimination where that does not give a
+   tight bound.
 7. **Limits** (Sections 7 and 11). The result is a lower bound only, and a
    ceiling set by the Shor relaxation over the box caps what better
    multipliers can achieve (Proposition 1).
@@ -486,8 +489,13 @@ space can be repaired in another way. One could add the redundant row
 multiplier; that adds a large multiple of ``A^\top A`` to the Hessian, and by
 Finsler's lemma, when ``M \succ 0``, a large enough multiple makes the full
 Hessian positive definite, so Theorem 1 applies to the augmented model.
-Exact elimination reaches the same conclusion without choosing the multiple,
-and it also covers the semidefinite case ``M \succeq 0``.
+The two routes trade one choice for another. Exact elimination needs a basis
+of ``A`` and no multiple, and it also covers the semidefinite case
+``M \succeq 0``. The penalty needs a multiple and no basis. The note develops
+the elimination first, because it gives the reduced form ``c``, ``g``, ``M``
+that Sections 4 and 5 bound. Section 6 returns to the penalty: on large
+models a basis is the expensive part of the computation, and the estimate
+tries the penalty route first there.
 
 ## 4. From a test to a bound
 
@@ -864,24 +872,17 @@ elimination, whose error with the basis a sparse QR proposes is bounded
 componentwise. Beyond `dense_limit` rows that bound comes from comparison
 matrices of the sparse LU factors or, where they refuse, from a norm estimate
 by a few solves with the factors, which is one more reason the result is an
-estimate ([Global lower bounds](global_bounds.md)). Above `dense_limit`
-equalities the estimate first tries a stage without a basis. By Finsler's
-lemma (Section 3), ``M \succ 0`` exactly when
-``\nabla^2 L + \sigma A^\top A \succ 0`` for a large enough ``\sigma``, and the
-penalty ``\tfrac{\sigma}{2}\|A x - b\|^2`` is zero on ``\mathcal{A}``, so the
-penalized Lagrangian bounds the objective on the feasible set as ``L`` does.
-The stage factorizes the penalized Hessian by a sparse Cholesky on every
-coordinate except a kept set of boxed coordinates whose pivots are not
-safely positive, and applies the eigenvalue penalty to the kept block. It
-refuses where the penalized Hessian has negative eigenvalues, and the
-elimination described here then runs. The QR orders unboxed variables first so that they become
+estimate ([Global lower bounds](global_bounds.md)). The QR orders unboxed variables first so that they become
 basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
 largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the
 rest of the network only through line charging, for example) would make the
 basic block close to singular. The eigenvalue comes from an eigensolver whose
 own error is covered by a heuristic allowance. On the largest
-reduced ENWL feeder (9,374 variables) this path takes under a second.
+reduced ENWL feeder (9,374 variables) the estimate takes about a second. On
+models with more than `dense_limit` affine equalities the estimate first
+tries the penalty route described at the end of this section, which needs
+no basis.
 
 The `:verified` path evaluates every step in exact rational arithmetic on the
 stored Float64 data. It reduces the affine rows to exact row echelon form, so
@@ -936,6 +937,219 @@ coupled block, as in the two-variable example of Section 4.
     offset. A singular block whose gradient leaves its range, or a block with
     negative curvature, has only the shift. Tight limits keep the offset
     small.
+
+### Without a basis: the penalized Hessian
+
+The elimination needs a basis of ``A`` and the block ``B^{-1} A_{:,K}``,
+which has one row per basic variable and one column per free coordinate and
+is dense. On a feeder model with 57,254 variables that is the expensive part
+of the estimate (145 s), and on one with 171,846 variables its workspace
+(58 GiB) exceeds the default limit; the measurements are in
+[Global lower bounds](@ref global-bounds). The penalty route of Section 3
+reaches the same reduced problem with a sparse factorization of a matrix the
+size of the model. The estimate tries it first on models with more than
+`dense_limit` affine equalities.
+
+**The penalized Lagrangian.** Here ``L`` dualizes every row, the circuit laws
+included, with the multipliers the solver reports, so that ``\nabla L`` is
+close to zero at the candidate ``\hat x``. Each affine equality is scaled by
+a power of two, which changes no rounding, so that its largest coefficient
+lies between 1 and 2; we write the scaled rows as ``\hat A x = \hat b``. For
+a weight ``\sigma > 0`` the penalty
+``\tfrac{\sigma}{2}\|\hat A x - \hat b\|^2`` is zero at every feasible point,
+so there
+
+```math
+f(x) \;\ge\; L(x) \;=\; q(x) := L(x) + \tfrac{\sigma}{2}\,\|\hat A x - \hat b\|^2,
+\qquad
+\nabla^2 q = K := \nabla^2 L + \sigma\, \hat A^\top \hat A .
+```
+
+Any lower bound on ``q`` over a set that contains the feasible points is a
+lower bound on the objective, for every ``\sigma > 0``. The weight decides
+how good the bound is, not whether it holds.
+
+**The worked example again.** In the example of Section 3 the scaled row is
+Ohm's law itself, ``V + rI = 1``, and in the order ``(V, I)``
+
+```math
+K = \begin{pmatrix} \sigma & \sigma r - y \\ \sigma r - y & \sigma r^2 \end{pmatrix}.
+```
+
+Both solutions are feasible stationary points, so ``\nabla q(\hat x) = 0``
+and ``q(\hat x + d) = f(\hat x) + \tfrac12 d^\top K d``. We minimize over the
+voltage displacement ``d_V`` first, which is possible because its pivot
+``\sigma`` is positive. What is left on the current is the Schur complement
+
+```math
+\sigma r^2 - \frac{(\sigma r - y)^2}{\sigma} \;=\; 2yr - \frac{y^2}{\sigma}
+\;=\; M - \frac{y^2}{\sigma} .
+```
+
+This is the reduced curvature ``M = 2yr`` of Section 3 minus a term that
+vanishes as ``\sigma`` grows (Figure 7). At the high-voltage solution
+(``y = 2``, ``M = 1``) it is ``1 - 4/\sigma``, positive exactly when
+``\sigma > 4``: that is the multiple Finsler's lemma asks for. The minimum
+over ``d_I`` is then 0, and the bound is 1, the objective. With a weight that
+is too small the bound is loose but still valid: at ``\sigma = 2`` the
+curvature is −1, the current can move by at most 3 inside its box
+``[0, 4]``, and the bound is ``1 - \tfrac12 \cdot 9 = -3.5``. At the
+low-voltage solution (``y = -2``, ``M = -1``) the curvature is
+``-1 - 4/\sigma``, negative for every weight, and the bound is
+``3 - \tfrac92 (1 + 4/\sigma) = -1.5 - 18/\sigma``.
+
+![The curvature left on the current, 2yr − y²/σ, against the penalty weight σ on a logarithmic axis: at the high-voltage solution it crosses zero at σ = 4 and rises to 1; at the low-voltage solution it stays below −1 and rises to it.](assets/global_bounds/penalty_curvature.svg)
+
+*Figure 7.* The worked example without a basis: the curvature left on the
+current after the voltage is minimized out of the penalized Lagrangian. It
+rises to the reduced curvature of Section 3 from below. At ``I = 1`` it is
+positive from ``\sigma = 4`` on; at ``I = 3`` no weight makes it positive.
+
+The low-voltage bound shows the price of this route. The elimination gives
+−1.5 there (Figure 1), and the penalty gives less for every weight, because
+the minimum over ``d_V`` ignored the voltage's box: ``d_V`` is free to
+leave Ohm's law at a cost proportional to ``\sigma``, and negative curvature
+makes that worthwhile. Where the curvature is nonnegative nothing is lost.
+The route is therefore tried first, and the elimination remains the method
+for negative curvature. The numbers above, from the solver's multipliers:
+
+```@example gbnote
+using LinearAlgebra
+
+# Curvature left on I after V is minimized out, and the bound over 0 ≤ I ≤ 4.
+function penalty_route(sol, σ)
+    K = [σ σ*r-sol.y; σ*r-sol.y σ*r^2]
+    left = K[2, 2] - K[1, 2]^2 / K[1, 1]
+    radius = max(sol.I - 0, 4 - sol.I)
+    return (curvature = left, bound = sol.I + min(0.0, left * radius^2 / 2))
+end
+high, low = sols
+@assert all(isapprox(penalty_route(s, σ).curvature, 2 * s.y * r - s.y^2 / σ; rtol = 1e-6)
+            for s in sols, σ in (2.0, 8.0, 1e6))
+@assert isapprox(penalty_route(high, 8.0).bound, 1.0; rtol = 1e-6)      # σ > 4: the objective
+@assert isapprox(penalty_route(high, 2.0).bound, -3.5; rtol = 1e-6)     # σ < 4: valid, loose
+@assert isapprox(penalty_route(low, 1e6).bound, -1.5 - 18 / 1e6; rtol = 1e-6)
+@assert all(penalty_route(low, σ).bound < -1.5 for σ in (2.0, 8.0, 1e6)) # below the elimination's −1.5
+[(σ = σ, high = penalty_route(high, σ), low = penalty_route(low, σ)) for σ in (2.0, 8.0, 1e6)]
+```
+
+**Factored and kept coordinates.** In a network model the coordinates are
+split into a factored set ``U``, minimized out as the voltage was, and a
+kept set ``C`` of boxed coordinates, bounded over their box as the current
+was. With ``d = x - \hat x`` and ``g = \nabla q(\hat x)``, substitute
+``d_U = z + W d_C + e`` for a vector ``z``, a matrix ``W`` and a new free
+vector ``e``. This is a change of variables, valid for any ``z`` and ``W``:
+
+```math
+\begin{aligned}
+q(\hat x + d) &= q(\hat x) + c_0 + \hat g^\top d_C + \tfrac12\, d_C^\top M_C\, d_C
+ + e^\top (r_z + R_W d_C) + \tfrac12\, e^\top K_{UU}\, e, \\
+c_0 &= g_U^\top z + \tfrac12 z^\top K_{UU} z, \qquad
+r_z = g_U + K_{UU} z, \qquad R_W = K_{UU} W + K_{UC}, \\
+\hat g &= g_C + W^\top r_z + K_{CU} z, \qquad
+M_C = K_{CC} + W^\top K_{UU} W + W^\top K_{UC} + K_{CU} W .
+\end{aligned}
+```
+
+With ``z = -K_{UU}^{-1} g_U`` and ``W = -K_{UU}^{-1} K_{UC}`` the residuals
+``r_z`` and ``R_W`` vanish and ``M_C`` is the Schur complement of the
+example. The solves are done in floating point, so the residuals are small
+and not zero, and the identity accounts for them: if
+``K_{UU} \succeq \theta D_U^2`` for some ``\theta > 0``, where ``D^2`` is the
+diagonal of ``K``, the two terms in ``e`` are together at least
+``-\|D_U^{-1}(r_z + R_W d_C)\|^2 / (2\theta)`` for every ``e``. The accuracy
+of the solves therefore changes how tight the bound is and not whether it
+holds. What the bound does rest on is the test
+``K_{UU} \succeq \theta D_U^2``: a sparse Cholesky factorization of the
+scaled block shifted by ``\theta = 10^{-9}`` must succeed, with allowances
+for its rounding. The kept block ``\hat g^\top d_C + \tfrac12 d_C^\top M_C
+d_C`` gets the eigenvalue penalty of Section 4, block by block, with the box
+radii of Section 5.
+
+A coordinate is kept when its pivot in that factorization is not above
+``\theta``: the penalty and the Lagrangian together give it no curvature
+once the others are fixed. These are flat directions of the Lagrangian
+inside the circuit laws, and the bound needs their box. On the
+57,254-variable model, 776 coordinates are kept. A coordinate without a
+finite box cannot be kept, since it has no radius; its boxed neighbors in
+``K`` are kept in its place, and when that leaves no positive definite block
+the route refuses.
+
+**Choosing the weight.** The example shows the lower limit: below a
+threshold the curvature left on the kept coordinates is negative. The route
+detects this before it forms ``M_C``, by counting the negative eigenvalues of
+``K`` from the signs of the pivots of an ``LDL^\top`` factorization of the
+unit-diagonal matrix shifted by ``10^{-6}`` (Sylvester's law of inertia; the
+shift keeps the pivots of flat directions away from zero, where the count
+would be unreliable). There is an upper limit too, and it comes from the
+arithmetic. A coordinate that only the Lagrangian curves has a pivot of
+order ``h/\sigma`` on the unit-diagonal scale, where ``h`` is the size of
+``\nabla^2 L``; when ``\sigma`` is large enough to push that below
+``\theta``, the coordinate is taken for flat. Between the two limits lies a
+window, and it can be narrow. On the 171,846-variable model, with the weight
+as a multiple of the largest entry of ``|\nabla^2 L|`` (measured on
+2026-12-14):
+
+| weight | outcome |
+|---|---|
+| 10² | refused: 24 negative eigenvalues |
+| 10³ | bound, 4,897 kept coordinates |
+| 10⁴ | refused: no positive definite block (9,347 coordinates flagged) |
+| 10⁵ | refused: no positive definite block (28,386 flagged) |
+| 10⁶ | refused: no positive definite block (65,562 flagged) |
+
+The estimate therefore tries the weights 10² to 10⁸ in decades. Every weight
+that gives a bound gives a valid one, so the largest is kept. The trials
+stop at a bound within 10⁻⁴ (relative) of the candidate's objective, and
+when two consecutive weights leave the kept block with negative curvature
+that the larger weight did not halve: by the monotonicity seen in Figure 7,
+a larger weight is then not expected to remove it.
+
+**What is bounded and what is estimated.** As in the rest of the estimate,
+computed quantities carry allowances, and not every allowance is a bound:
+
+| quantity | treatment |
+|---|---|
+| assembly of ``K``, ``g`` and ``q(\hat x)`` | ``\gamma_n``-style rounding bounds, as in the basis elimination |
+| ``K_{UU} \succeq \theta D_U^2`` | Cholesky of the shifted block, with bounds on its backward error, the scaling and the assembly |
+| residuals ``r_z``, ``R_W`` of the solves | computed and bounded; charged through ``\theta`` as above |
+| rounding of ``K_{CC} + K_{CU} W`` | bounded entrywise and charged with each coordinate's box radius, ``\tfrac12 \rho^\top \lvert E \rvert \rho``; an entry of ``M_C`` not above its own rounding bound is dropped and charged the same way, so that coordinates coupled only through rounding keep their own radius |
+| the term ``W^\top R_W`` of ``M_C`` | estimated, not bounded |
+| eigenvalue of each kept block | eigensolver with a heuristic allowance, as in the basis elimination |
+
+The fifth row needs a word. ``M_C`` is formed without storing ``W``, as
+``K_{CC} + K_{CU} W + W^\top R_W``, which is the same matrix. The last term
+multiplies ``W`` by the residual of its own solves, which is itself at
+rounding level, so a bound on it is a bound on rounding with ``W`` as the
+amplifier: on the 171,846-variable model that bound is 2.5 in objective
+units, where the estimate is 0.005 and the candidate's objective is 1,495.
+The term is estimated from the two parts of it that are computed. The
+antisymmetric part of ``K_{CU} W`` is exactly minus that of ``W^\top R_W``,
+and the diagonal of ``W^\top R_W`` is formed with the computed residual. The
+symmetric off-diagonal part is not observed; the factor 3 on the estimate is
+meant to cover it, and nothing proves that it does. Both figures are
+reported, in `diagnostics["full_space"]["kept_block_rounding"]`.
+
+**Choosing between the routes.** Both routes give valid bounds, so the
+estimate may take the larger (Figure 8). A bound from the penalty route
+within 10⁻⁴ (relative) of the candidate's objective is returned as it is.
+Otherwise the basis elimination runs as well: when the penalty route refused,
+its result is the answer, and when both gave a bound the larger is returned.
+
+![A flow from the Lagrangian through a decision on the number of affine equalities to the two routes: the penalized Hessian without a basis, and the basis elimination. The penalty route's bound is returned when it is within 10⁻⁴ of the candidate; otherwise the basis elimination runs as well and the larger bound is returned.](assets/global_bounds/flow_two_routes.svg)
+
+*Figure 8.* The two routes of the estimate. The penalty route runs first on
+models with more than `dense_limit` affine equalities. The basis elimination
+runs when that route refuses or leaves a gap above 10⁻⁴, and also on every
+smaller model.
+
+On models whose Lagrangian is convex along the circuit laws the two routes
+agree: on the twelve reduced ENWL feeders of
+`scripts/global_bound/benchmark_enwl.jl`, in both of its scenarios, the
+penalty route gave a bound on 22 of the 24 runs, and its relative gap
+differed from the basis elimination's by less than 3·10⁻⁶ (measured on
+2026-12-14 with `full_space = :always`). On the other two, where the gap is
+large with either route, the elimination's bound was returned.
 
 ## 7. What a lower bound proves
 
@@ -1194,6 +1408,23 @@ and did not finish in ten on the second, on models that Ipopt solves in a
 fraction of a second, and these are the smallest affected feeders, so a
 global solver is not a routine fallback there.
 
+### Larger models
+
+Beyond the ENWL feeders we measured four models from the same draft
+benchmark, at `tol = 1e-10` (2026-12-14; the table with times is under
+Performance in [Global lower bounds](global_bounds.md)). Two have loads and
+generators only: a 3,410-bus MV/LV feeder with 57,254 variables, and an LV
+network with 171,846 variables. On both the penalty route of Section 6 gives
+the result, with relative gaps of 1.2·10⁻⁸ and 3.2·10⁻⁶. On the first the
+basis elimination alone leaves 5.9·10⁻⁴; on the second it refuses on its
+workspace. The other two are 3,410-bus feeders with PV, one of them with
+free transformer taps. Their Lagrangians have negative curvature along the
+circuit laws, the penalty route gives nothing useful, and the result is the
+objective's box bound, several times the objective away from the candidate.
+The pattern of the ENWL feeders thus carries over: the bound closes where
+the multipliers leave no negative curvature, at any size we tried, and does
+not close where they do.
+
 For practice this gives a simple rule. Solve at a tight tolerance before
 calling the bound. A small gap then supports the candidate. The finding
 `I.GLOBAL.NEGATIVE_CURVATURE` with a large gap says that these multipliers
@@ -1238,6 +1469,18 @@ Smaller improvements are within reach:
   ones, instead of relaxing their box (Section 5);
 - optimize the diagonal shift, which would close gaps like −2.52 against −1
   in Section 4.
+
+Negative curvature on large models is open on the computational side as
+well. The penalty route of Section 6 cannot charge it well, because it
+minimizes over the factored coordinates without their boxes, so such models
+fall to the basis elimination and its cost. On two of the 3,410-bus models
+with PV the elimination itself refuses, because the basic columns it selects
+are numerically dependent, and only the objective's box bound is returned. A
+penalty route that keeps a box on the factored coordinates, or a basis
+selection that survives those models, would each remove one of the two
+obstacles. The estimated rounding term of the penalty route (Section 6) is
+a third: computing the residual of its solves in extended precision would
+turn the estimate into a bound.
 
 Three larger steps remain open. A verified feasible point near the candidate
 would supply the upper bound (Section 7).
