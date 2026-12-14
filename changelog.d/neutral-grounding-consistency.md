@@ -5,6 +5,8 @@
     case, while the OPF ignored it and left that neutral floating. `from_dss`
     now writes it as an explicit grounding at the winding's neutral: a shunt
     `1/(R_n + jX_n)`, or a perfectly grounded terminal for a zero impedance.
+    A single-phase wye winding (`lv.1.4`) is grounded at its second terminal,
+    where OpenDSS stamps `rneut`; on a delta winding the fields are dropped.
     The repair is recorded in `_meta["powerio_intake_repairs"]`, and the
     result agrees with OpenDSS.
   - **Declared neutral labels.** The transformer admittance primitives now

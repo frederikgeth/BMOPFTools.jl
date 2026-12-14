@@ -298,6 +298,57 @@ const NEUTRAL_LIMIT_ATOL_V = 1e-6
         end
     end
 
+    # A two-terminal wye winding (lv.1.4) is one coil, and OpenDSS stamps rneut
+    # on its second conductor, the neutral: from_dss lifts it as for a
+    # three-phase winding. On a delta winding OpenDSS ignores rneut.
+    @testset "single-phase n_winding rneut becomes an explicit grounding" begin
+        deck = joinpath(@__DIR__, "data", "transformer_neutral_grounding",
+                        "single_phase_nwinding_rneut.dss")
+        net = from_dss(deck)
+        xf = only(values(net["transformer"]["n_winding"]))
+        @test [w["terminal_map"] for w in xf["windings"]][2:3] == [["a", "n"], ["a", "n"]]
+        @test all(w -> !haskey(w, "r_neutral") && !haskey(w, "x_neutral"), xf["windings"])
+        sh = net["shunt"]["powerio_neutral_t1_w2"]
+        @test sh["bus"] == "lv1" && sh["terminal_map"] == ["n"]
+        @test isapprox(complex(sh["G_1_1"], sh["B_1_1"]), inv(complex(5.0, 1.0)); rtol=RTOL_IDENTITY)
+        @test "n" in net["bus"]["lv2"]["perfectly_grounded_terminals"]
+        @test !("n" in get(net["bus"]["lv1"], "perfectly_grounded_terminals", String[]))
+        if _HAS_ODS && _HAS_JUMP_IPOPT
+            D = OpenDSSDirect
+            D.dss("Clear"); D.dss("Redirect \"$deck\"")
+            @test D.Solution.Converged()
+            native = node_voltages(D.Circuit.AllNodeNames(), D.Circuit.AllBusVolts();
+                                   rename=lowercase)
+            labels = Dict("1" => "a", "4" => "n")
+            ref = Dict("$b.$k" => native["$b.$k"] for b in ("lv1", "lv2") for k in ("1", "4"))
+            # The finite grounding carries earth current: a visible shift.
+            @test abs(ref["lv1.4"]) > 100 * ORACLE_PF_ATOL_V
+            for pu in (false, true)
+                result = solve_pf(net; optimizer=Ipopt.Optimizer, per_unit=pu)
+                @test result["termination_status"] in SOLVED_STATUSES
+                cand = Dict("$b.$k" => complex(result["bus"][b][labels[k]]["vr"],
+                                                result["bus"][b][labels[k]]["vi"])
+                            for b in ("lv1", "lv2") for k in ("1", "4"))
+                cmp = compare_node_voltages(ref, cand; atol=ORACLE_PF_ATOL_V,
+                                            rtol=ORACLE_PF_RTOL)
+                voltage_comparison_ok(cmp) || @warn "1-ph n_winding rneut (pu=$pu): $(describe(cmp))"
+                @test voltage_comparison_ok(cmp)
+            end
+        end
+        # The same coil wired phase to phase as a delta winding has no neutral:
+        # the fields are dropped and nothing is grounded.
+        dnet = deepcopy(net)
+        dx = only(values(dnet["transformer"]["n_winding"]))
+        w2 = dx["windings"][2]
+        w2["configuration"] = "DELTA"; w2["r_neutral"] = 5.0; w2["x_neutral"] = 1.0
+        delete!(dnet["shunt"], "powerio_neutral_t1_w2")
+        empty!(dnet["_meta"]["powerio_intake_repairs"])
+        BMOPFTools._lift_transformer_neutral_grounding!(dnet)
+        @test !haskey(w2, "r_neutral") && !haskey(w2, "x_neutral")
+        @test !haskey(dnet["shunt"], "powerio_neutral_t1_w2")
+        @test only(dnet["_meta"]["powerio_intake_repairs"])["rule"] == "dss_rneut_dropped_no_neutral"
+    end
+
     @testset "serialization keeps an explicit zero" begin
         net = net_dy(wye=(0.0, 0.0))
         path = tempname() * ".json"
