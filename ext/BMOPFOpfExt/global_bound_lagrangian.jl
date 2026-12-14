@@ -193,7 +193,54 @@ function _qcqp_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap), k
     return _gb_box_fallback(_qcqp_lagrangian_lower_bound(snap; box=box, kwargs...), snap, box)
 end
 
+"""
+Relative gap to the candidate below which a bound of the full-space stage is
+returned without running the basis elimination. Both bounds are valid, so
+above it the basis elimination also runs and the larger bound is returned.
+The value is a cost trade-off, not an accuracy claim: on the ENWL reduced
+feeders with stressed DER the stage is accepted with a gap far above it while
+the basis elimination is tighter, and on the load-only 3,410-bus models the
+stage is below it at a tenth of the basis elimination's time.
+"""
+const _GB_FS_ACCEPT_GAP_RTOL = 1e-4
+
+# The full-space stage first where it applies (`full_space = :always`, or
+# `:auto` on a model with more affine equalities than `dense_limit`). Its
+# bound is returned when its gap to the candidate is small; otherwise the
+# basis path runs and the larger of the two bounds is returned. The attempt is
+# kept in `diagnostics["full_space"]`.
 function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
+                           multipliers=:solver, dense_limit::Int=4000,
+                           max_basic_size::Int=typemax(Int),
+                           max_workspace_bytes::Real=8 * 2.0^30,
+                           full_space::Symbol=:auto)
+    full_space in (:auto, :always, :never) || throw(ArgumentError(
+        "full_space must be :auto, :always or :never, got $(repr(full_space))"))
+    fs = _gb_fs_wanted(snap, full_space, dense_limit) ?
+        _gb_full_space_bound(snap, box; multipliers=multipliers,
+                             max_workspace_bytes=max_workspace_bytes) : nothing
+    fs_ok = fs !== nothing && fs.status == :bounded
+    if fs_ok
+        gap = fs.candidate_objective - fs.lower_bound
+        gap <= _GB_FS_ACCEPT_GAP_RTOL * abs(fs.candidate_objective) && return fs
+    end
+    res = _qcqp_basis_lower_bound(snap; box=box, multipliers=multipliers,
+                                  dense_limit=dense_limit, max_basic_size=max_basic_size,
+                                  max_workspace_bytes=max_workspace_bytes)
+    fs === nothing && return res
+    if fs_ok && res.status != :infeasible &&
+       !(res.status == :bounded && res.lower_bound >= fs.lower_bound)
+        fs.diagnostics["full_space"]["basis_path"] =
+            res.status == :bounded ? "looser" : "refused: " * string(res.reason)
+        return fs
+    end
+    res.diagnostics["full_space"] = fs.diagnostics["full_space"]
+    fs_ok && (res.diagnostics["full_space"]["basis_path"] = "tighter";
+              res.diagnostics["full_space"]["lower_bound"] = fs.lower_bound)
+    return res
+end
+
+function _qcqp_basis_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_box(snap),
                            multipliers=:solver, dense_limit::Int=4000,
                            max_basic_size::Int=typemax(Int),
                            max_workspace_bytes::Real=8 * 2.0^30)
@@ -697,7 +744,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
         multipliers=:solver, dense_limit::Int=4000,
         max_basic_size::Int=typemax(Int), max_workspace_bytes::Real=8 * 2.0^30,
         max_variables::Int=200, shift_attempts::Int=20,
-        negative_curvature_tolerance::Float64=1e-9)
+        negative_curvature_tolerance::Float64=1e-9, full_space::Symbol=:auto)
     method in (:estimate, :verified) || throw(ArgumentError(
         "method must be :estimate or :verified, got $(repr(method))"))
     t0 = time() - t_snap
@@ -715,7 +762,7 @@ function _gb_bound(ctx::OpfContext, snap::_QcqpSnapshot, t_snap::Float64;
                                    shift_attempts=shift_attempts) :
         _qcqp_lower_bound(snap; box=box, multipliers=multipliers,
                           dense_limit=dense_limit, max_basic_size=max_basic_size,
-                          max_workspace_bytes=max_workspace_bytes)
+                          max_workspace_bytes=max_workspace_bytes, full_space=full_space)
     rigor = method === :verified ? :verified : :estimate
     model = ctx.model
     findings = BMOPFTools.Finding[]

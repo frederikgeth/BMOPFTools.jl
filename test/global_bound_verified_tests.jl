@@ -290,9 +290,10 @@ end
             g = GBV_GUROBI[file]
             tol = max(GLOBAL_OPTIMALITY_GAP_ATOL, GLOBAL_OPTIMALITY_GAP_RTOL * abs(g))
             @test g - tol <= bv.lower_bound <= g + tol
-            # The Float64 estimate (dense, and sparse forced by dense_limit=1)
-            # agrees with the verified bound within the same tolerance.
-            for kw in ((;), (; dense_limit=1))
+            # The Float64 estimate (dense, sparse forced by dense_limit=1, and
+            # the full-space stage) agrees with the verified bound within the
+            # same tolerance.
+            for kw in ((;), (; dense_limit=1, full_space=:never), (; full_space=:always))
                 be = BMOPFTools.bound_opf_global_optimum(ctx; kw...)
                 @test be.rigor == :estimate
                 @test abs(be.lower_bound - bv.lower_bound) <= tol

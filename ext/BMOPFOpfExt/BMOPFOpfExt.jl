@@ -168,6 +168,7 @@ include("pf.jl")
 include("opti_kron.jl")
 include("global_bound.jl")
 include("global_bound_lagrangian.jl")
+include("global_bound_full_space.jl")
 include("global_bound_verified.jl")
 
 # Default for an `optimizer` keyword that is resolved only when the engine

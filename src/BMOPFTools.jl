@@ -3607,7 +3607,7 @@ end
     BMOPFTools.bound_opf_global_optimum(ctx; method=:estimate, multipliers=:solver,
         dense_limit=4000, max_basic_size=typemax(Int), max_workspace_bytes=8 * 2.0^30,
         max_variables=200, shift_attempts=20,
-        negative_curvature_tolerance=1e-9) -> OpfGlobalBound
+        negative_curvature_tolerance=1e-9, full_space=:auto) -> OpfGlobalBound
 
 Numerical estimate of a lower bound on the **global** optimum of a solved OPF,
 from the local solution and its multipliers. No extra optimization solve is
@@ -3664,6 +3664,18 @@ which, with both values in `terms["lagrangian_bound"]` and
   comparison-matrix bound on the elimination error and, where that bound
   refuses, a norm estimate from solves with the factors
   (`diagnostics["error_test"]` names the one used).
+- `full_space` — when the estimate tries its full-space stage before the
+  basis elimination: `:auto` (default) on a model with more affine equalities
+  than `dense_limit`, `:always`, or `:never`. The stage dualizes the affine
+  equalities too, adds a penalty that is zero on them, and factorizes the
+  penalized Lagrangian Hessian sparsely on every coordinate except a kept set
+  of boxed ones; it needs no basis. It gives a bound where the Lagrangian is
+  convex on the affine set apart from flat boxed coordinates, and refuses
+  where the penalized Hessian has negative eigenvalues; the basis elimination
+  then runs as before. It also runs when the stage's bound is more than 10⁻⁴
+  (relative) below the candidate, and the larger of the two bounds is
+  returned. `diagnostics["elimination"]` is `"full_space"` when the stage
+  gave the result, and `diagnostics["full_space"]` describes the attempt.
 - `max_basic_size` — refuse (`:indeterminate`) models whose basic block is
   larger, to cap time and memory.
 - `max_workspace_bytes` — refuse models whose estimated dense workspace
