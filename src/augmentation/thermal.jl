@@ -111,12 +111,43 @@ function _lookup_ampacity(r11_ohm_per_m::Float64, conductor_type::Symbol;
     (mm2, amp, note)
 end
 
+# ── Current-scale hints ─────────────────────────────────────────────────────
+# An inferred rating that is good enough to scale currents but not to bind as a
+# thermal limit. Linecodes, lines and switches have closed schemas, so hints
+# live in the free-form provenance block, keyed by component kind and id:
+#   meta.provenance.current_scale_hints[kind][id] =
+#       {"i_scale_A" => [A per conductor], "rule", "note", "enforced" => false}
+# zonal_ampacity_bases reads them when a branch has no i_max or s_max.
+
+const _CURRENT_INFERENCE_MODES = (:enforce, :scale_only)
+
+function _check_current_inference_mode(mode::Symbol, label::AbstractString)
+    mode in _CURRENT_INFERENCE_MODES || throw(ArgumentError(
+        "$label must be :enforce or :scale_only, got :$mode"))
+    return mode
+end
+
+function _write_current_scale_hint!(net::Dict{String,Any}, kind::AbstractString,
+                                    id::AbstractString, values::Vector{Float64},
+                                    rule::AbstractString, note::AbstractString)
+    meta = get!(net, "meta", Dict{String,Any}())
+    provenance = get!(meta, "provenance", Dict{String,Any}())
+    hints = get!(provenance, "current_scale_hints", Dict{String,Any}())
+    get!(hints, String(kind), Dict{String,Any}())[String(id)] = Dict{String,Any}(
+        "i_scale_A" => values, "rule" => String(rule), "note" => String(note),
+        "enforced" => false)
+    return nothing
+end
+
 function _apply_thermal!(net′::Dict{String,Any},
                           entries::Vector{TransformEntry},
                           r::AugmentationRecipe,
                           linecode_classifications::Dict{String,String};
                           config::Dict=_DEFAULT_CONFIG)
     r.apply_thermal || return
+    scale_only = _check_current_inference_mode(r.thermal_mode, "thermal_mode") ==
+                 :scale_only
+    field = scale_only ? "current_scale_hint" : "i_max"
     # Read the tolerance from the per-call config (a module-load-time constant
     # would silently ignore an augment_case(...; config=) override).
     tolerance = Float64(_thermal_cfg(config)["tolerance"])
@@ -132,7 +163,7 @@ function _apply_thermal!(net′::Dict{String,Any},
         confidence = _linecode_confidence(cls)
         _confidence_ok(confidence, r.thermal_min_confidence) || begin
             push!(entries, TransformEntry(
-                :linecode, lcid, "i_max", nothing, nothing,
+                :linecode, lcid, field, nothing, nothing,
                 _THERMAL_RULE, confidence,
                 "skipped: confidence $(confidence) below threshold " *
                 "$(r.thermal_min_confidence) (classification: $(cls))"))
@@ -143,7 +174,7 @@ function _apply_thermal!(net′::Dict{String,Any},
         r11 = get(lc, "R_series_1_1", nothing)
         (r11 isa Number && r11 > 0) || begin
             push!(entries, TransformEntry(
-                :linecode, lcid, "i_max", nothing, nothing,
+                :linecode, lcid, field, nothing, nothing,
                 _THERMAL_RULE, confidence,
                 "skipped: R_series_1_1 absent or non-positive"))
             continue
@@ -152,7 +183,7 @@ function _apply_thermal!(net′::Dict{String,Any},
         result = _lookup_ampacity(Float64(r11), r.conductor_type; tolerance)
         if result === nothing
             push!(entries, TransformEntry(
-                :linecode, lcid, "i_max", nothing, nothing,
+                :linecode, lcid, field, nothing, nothing,
                 _THERMAL_RULE, confidence,
                 "skipped: R₁₁=$(round(Float64(r11)*1000, digits=3)) mΩ/m " *
                 "outside lookup range (no match within $(round(tolerance*100))%)"))
@@ -165,7 +196,7 @@ function _apply_thermal!(net′::Dict{String,Any},
         n_cond = _count_conductors(lc)
         i_max_vec = fill(ampacity, n_cond)
 
-        lc["i_max"] = i_max_vec
+        scale_only || (lc["i_max"] = i_max_vec)
         # Linecodes have a closed schema; persist audit data in the declared
         # free-form provenance block instead of adding a non-schema field.
         meta = get!(net′, "meta", Dict{String,Any}())
@@ -177,10 +208,14 @@ function _apply_thermal!(net′::Dict{String,Any},
             "conductor_type_assumption" => string(r.conductor_type),
             "equal_conductor_ratings_assumed" => true,
             "material_and_installation_verified" => false,
-            "i_max_A" => i_max_vec)
+            "enforced" => !scale_only,
+            (scale_only ? "i_scale_A" : "i_max_A") => i_max_vec)
+        scale_only && _write_current_scale_hint!(net′, "linecode", lcid,
+            i_max_vec, _THERMAL_RULE, note)
         push!(entries, TransformEntry(
-            :linecode, lcid, "i_max", nothing, i_max_vec,
-            _THERMAL_RULE, :heuristic, note))
+            :linecode, lcid, field, nothing, i_max_vec,
+            _THERMAL_RULE, :heuristic,
+            scale_only ? note * "; recorded as a scale hint, not enforced" : note))
     end
 end
 

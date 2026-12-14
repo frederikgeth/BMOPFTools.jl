@@ -214,7 +214,9 @@ function _check_i_max_completeness(net::Dict{String,Any},
             :provenance, :line, nothing,
             "$(length(absent_lines)) line(s) have no `i_max` or `s_max` on the line " *
             "or its linecode (or no linecode at all) — their series current is left " *
-            "entirely unconstrained in the OPF, so no thermal limit is enforced on the branch.",
+            "entirely unconstrained in the OPF, so no thermal limit is enforced on the branch. " *
+            "They also give no current scale for zonal scaling (unless a scale hint is " *
+            "recorded) and no current bound for a global lower bound.",
             Dict{String,Any}("lines" => absent_lines)))
     end
 
@@ -249,7 +251,9 @@ function _check_i_max_completeness(net::Dict{String,Any},
             :provenance, :switch, nothing,
             "$(length(absent_switches)) closed switch(es) have no `i_max` or `s_max` " *
             "— their current is left entirely unconstrained in the OPF, so no thermal " *
-            "limit is enforced on the branch.",
+            "limit is enforced on the branch. They also give no current scale for zonal " *
+            "scaling (unless a scale hint is recorded) and no current bound for a " *
+            "global lower bound.",
             Dict{String,Any}("switches" => absent_switches)))
     end
 

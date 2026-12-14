@@ -421,7 +421,7 @@
         @test isapprox(tfr["s"], 8000.0; rtol = 5e-3)     # coil |S| at the nameplate
         # the post-solve profiler flags the (near-)active nameplate limit
         f = BMOPFTools.Finding[]; BMOPFTools.solution_check(net_cap, res_on, f)
-        @test any(x -> x.code in ("W.SOL.THERMAL_ACTIVE", "E.SOL.THERMAL_VIOLATION") &&
+        @test any(x -> x.code in ("I.SOL.THERMAL_ACTIVE", "E.SOL.THERMAL_VIOLATION") &&
                        x.component_type == :transformer, f)
     end
 

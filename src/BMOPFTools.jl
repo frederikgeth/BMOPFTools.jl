@@ -185,7 +185,7 @@ Severity level for a [`Finding`](@ref).
 
 Severity does not stop a function by itself. The
 [finding-code reference](@ref finding-severity) gives the rules for assigning
-a severity and lists the codes that predate them.
+a severity.
 """
 @enum Severity ERROR WARNING INFO
 
@@ -1118,6 +1118,7 @@ include("network/simplify.jl")
 include("network/opti_kron.jl")
 include("network/kron_reduce.jl")
 include("network/neutral_kron.jl")
+include("network/per_unit_bases.jl")
 
 include("report/formatting.jl")
 include("report/assessment_coverage.jl")
@@ -1129,10 +1130,12 @@ include("report/render_solution_markdown.jl")
 include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
+include("report/result_tables.jl")
 include("execution/interface.jl")
 include("execution/case_input.jl")
 
 include("infeasibility/infeasibility.jl")
+include("infeasibility/solve_guidance.jl")
 
 include("augmentation.jl")
 
@@ -1268,8 +1271,10 @@ Read `report.results[:verdict]` first. It states the assessed feasibility
 (`status`: `checks_passed`, `failed` or `indeterminate`) with the Finding
 codes that fail it, the tier of optimality evidence the result carries,
 whether the result is bound to this case, what was and was not assessed, and
-the tolerances in force. Some failed residual checks keep a WARNING severity,
-so decide on the verdict, not on `isempty(errors(report))`. The tolerances
+the tolerances in force. Every Finding that fails the verdict is an ERROR,
+but an empty `errors(report)` is not a passing verdict: a check that could not
+conclude raises at most a warning and leaves the verdict `indeterminate`. The
+tolerances
 come from the `[solution]` section of `config`
 (see [Tune profiler thresholds](@ref howto-thresholds)).
 
@@ -1914,7 +1919,7 @@ written; see [Objective scaling](@ref objective-scaling).
   power-balance check writes its **net terminal power** (SI, generator sign:
   positive = into the network) to `result["custom_injection"] =
   Dict("p"=>…, "q"=>…)`. Without this, a correct solve with a custom device
-  trips a spurious `W.SOL.POWER_BALANCE` because the balance can't see the
+  trips a spurious `E.SOL.POWER_BALANCE` because the balance can't see the
   device's injection.
 
   Example — extract a battery's dispatch (declared in `model_hook!` and captured
@@ -1967,6 +1972,10 @@ Returns a results dict with keys:
 - `"initialisation"` — per-bus, per-terminal Ipopt start values:
   `"vr_init"`, `"vi_init"`, `"vm_init"`, `"va_init"` (SI, same units as `"bus"`).
   Always present. Pass to [`profile_solution`](@ref) to diagnose convergence issues.
+- `"next_steps"` — present only when the termination status is not a success:
+  ordered `id`/`text`/`page`/`url` records naming the diagnostics to run next
+- `"check"` — present only with `check=:warn` or `check=:error`: the ERROR
+  Findings `analyze` reported before the solve
 """
 function solve_opf end
 export solve_opf
@@ -2011,7 +2020,8 @@ export solve_feasibility_opf
     solve_pf(net::Dict{String,Any}; optimizer=<default>, t_index::Int=1,
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
-             build_spec=OpfBuildSpec(), objective_scale=:auto) -> Dict{String,Any}
+             build_spec=OpfBuildSpec(), objective_scale=:auto,
+             check::Symbol=:none, check_config) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
@@ -2031,7 +2041,10 @@ dispatch within the range. IBRs under a `control_profile` are voltage-
 dependent and remain determined.
 
 Requires JuMP and a compatible optimizer (same as `solve_opf`). The result dict matches
-`solve_opf`'s structure plus `"is_power_flow" => true`.
+`solve_opf`'s structure plus `"is_power_flow" => true`, including
+`"next_steps"` after a solve that did not succeed. The `check` keyword
+(`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, with
+`check_config` as its configuration, as for `solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
@@ -2535,7 +2548,7 @@ end
 """
     ZonePerUnitScaling(; voltage_bases, power_bases,
                          dc_voltage_base=nothing, dc_power_base=nothing,
-                         name=:zone_local)
+                         name=:zone_local, derivation=nothing)
 
 Experimental coordinate policy with a voltage and power base for every AC bus.
 Power bases must be constant inside each galvanically continuous zone (buses
@@ -2559,6 +2572,11 @@ converters using `P`, `V`, or `droop` control are qualified with independent
 AC-bus and DC power bases. Other isolating transformer subtypes and custom or
 lossy converter builders remain unavailable until their covariance tests are
 in place.
+
+`derivation` is an optional record of how the bases were chosen. A policy that
+derives its bases from the network, such as
+[`OpfScaling(:zonal_ampacity)`](@ref OpfScaling), resolves to this type and
+stores its zone table there; [`opf_scaling_policy_data`](@ref) reports it.
 """
 struct ZonePerUnitScaling <: AbstractOpfScalingPolicy
     name::Symbol
@@ -2566,12 +2584,14 @@ struct ZonePerUnitScaling <: AbstractOpfScalingPolicy
     power_bases::Dict{String,Float64}
     dc_voltage_base::Union{Nothing,Float64}
     dc_power_base::Union{Nothing,Float64}
+    derivation::Union{Nothing,Dict{String,Any}}
     function ZonePerUnitScaling(;
             voltage_bases,
             power_bases,
             dc_voltage_base::Union{Nothing,Real}=nothing,
             dc_power_base::Union{Nothing,Real}=nothing,
-            name::Symbol=:zone_local)
+            name::Symbol=:zone_local,
+            derivation::Union{Nothing,AbstractDict}=nothing)
         isempty(String(name)) && throw(ArgumentError(
             "scaling policy name cannot be empty"))
         normalize_bases(values, label) = begin
@@ -2592,7 +2612,49 @@ struct ZonePerUnitScaling <: AbstractOpfScalingPolicy
             "dc_voltage_base must be finite and positive, got $dc_voltage_base"))
         dcs === nothing || (isfinite(dcs) && dcs > 0) || throw(ArgumentError(
             "dc_power_base must be finite and positive, got $dc_power_base"))
-        return new(name, vb, sb, dcv, dcs)
+        der = derivation === nothing ? nothing :
+            Dict{String,Any}(String(k) => deepcopy(v) for (k, v) in derivation)
+        return new(name, vb, sb, dcv, dcs, der)
+    end
+end
+
+"""
+    ZonalAmpacityScaling(; mv_power_base=1e6, fallback_power_base=1e6,
+                           lv_threshold=1000.0, name=:zonal_ampacity)
+
+Zone-local per-unit coordinates whose power bases are derived from the network
+when the model is built: low-voltage zones fed by an isolating transformer get
+`S_base = V_base × (largest line or switch i_max in the zone)`, and source
+zones, zones above `lv_threshold` volts line-to-line and zones that touch no
+isolating transformer get `mv_power_base`. Construct it with
+[`OpfScaling(:zonal_ampacity)`](@ref OpfScaling); the rule, its fallbacks and
+its zone table are described in [`zonal_ampacity_bases`](@ref).
+
+At build time the policy resolves to a [`ZonePerUnitScaling`](@ref
+BMOPFTools.ZonePerUnitScaling) whose `derivation` records the zone table, so
+[`opf_scaling_policy`](@ref) on a built model returns that resolved policy.
+"""
+struct ZonalAmpacityScaling <: AbstractOpfScalingPolicy
+    name::Symbol
+    mv_power_base::Float64
+    fallback_power_base::Float64
+    lv_threshold::Float64
+    function ZonalAmpacityScaling(;
+            mv_power_base::Real=1.0e6,
+            fallback_power_base::Real=1.0e6,
+            lv_threshold::Real=1000.0,
+            name::Symbol=:zonal_ampacity)
+        isempty(String(name)) && throw(ArgumentError(
+            "scaling policy name cannot be empty"))
+        check(x, label) = begin
+            v = Float64(x)
+            isfinite(v) && v > 0 || throw(ArgumentError(
+                "$label must be finite and positive, got $x"))
+            v
+        end
+        return new(name, check(mv_power_base, "mv_power_base"),
+                   check(fallback_power_base, "fallback_power_base"),
+                   check(lv_threshold, "lv_threshold"))
     end
 end
 
@@ -2617,9 +2679,19 @@ Supported forms are:
   * `OpfScaling(; voltage_bases, power_bases=...)` — **experimental**: explicit
     voltage bases with a power base per galvanic zone, which may change only
     across an isolating transformer. Returns `ZonePerUnitScaling`.
+  * `OpfScaling(:zonal_ampacity; mv_power_base=1e6, fallback_power_base=1e6,
+    lv_threshold=1000.0)` — zone-local bases derived from the network when the
+    model is built: low-voltage zones fed by an isolating transformer get
+    `V_base × (largest i_max in the zone)`, so their enforced branch currents
+    stay at or below about 1 per unit, and source and medium-voltage zones get
+    `mv_power_base`. **Experimental**, as for the zone-local form. See
+    [`zonal_ampacity_bases`](@ref) for the rule and its fallbacks. Returns
+    `ZonalAmpacityScaling`.
 
 Current, impedance, and admittance bases are always derived from voltage and
 power bases. Supplying both `power_base` and `power_bases` is rejected.
+`mv_power_base`, `fallback_power_base` and `lv_threshold` are accepted only by
+`:zonal_ampacity`.
 
 In every per-unit form, solver tolerances are measured in base units, and a
 physical literal in a `model_hook!` must be divided by
@@ -2635,9 +2707,34 @@ function OpfScaling(
     power_bases = nothing,
     dc_voltage_base::Union{Nothing,Real} = nothing,
     dc_power_base::Union{Nothing,Real} = nothing,
+    mv_power_base::Union{Nothing,Real} = nothing,
+    fallback_power_base::Union{Nothing,Real} = nothing,
+    lv_threshold::Union{Nothing,Real} = nothing,
 )
-    mode in (:si, :classic, :custom) || throw(ArgumentError(
-        "OPF scaling mode must be :si, :classic, or :custom, got :$mode",
+    mode in (:si, :classic, :custom, :zonal_ampacity) || throw(ArgumentError(
+        "OPF scaling mode must be :si, :classic, :custom, or :zonal_ampacity, " *
+        "got :$mode",
+    ))
+    zonal_kwargs = (mv_power_base, fallback_power_base, lv_threshold)
+    if mode == :zonal_ampacity
+        any(value -> !isnothing(value), (
+            power_base, voltage_bases, power_bases,
+            dc_voltage_base, dc_power_base,
+        )) && throw(ArgumentError(
+            "OpfScaling(:zonal_ampacity) derives its voltage and power bases " *
+            "from the network; use mv_power_base, fallback_power_base and " *
+            "lv_threshold to tune it",
+        ))
+        return ZonalAmpacityScaling(;
+            name=something(name, :zonal_ampacity),
+            mv_power_base=something(mv_power_base, 1.0e6),
+            fallback_power_base=something(fallback_power_base, 1.0e6),
+            lv_threshold=something(lv_threshold, 1000.0),
+        )
+    end
+    any(value -> !isnothing(value), zonal_kwargs) && throw(ArgumentError(
+        "mv_power_base, fallback_power_base and lv_threshold are only " *
+        "accepted by OpfScaling(:zonal_ampacity)",
     ))
     if mode == :si
         name === nothing || throw(ArgumentError(
@@ -2722,8 +2819,23 @@ function opf_scaling_policy_data(policy::AbstractOpfScalingPolicy)
             "derived_base_identities" => ["I=S/V", "Z=V^2/S", "Y=S/V^2"],
         )
     end
+    if policy isa ZonalAmpacityScaling
+        return Dict{String,Any}(
+            "kind" => "zonal_ampacity",
+            "name" => string(policy.name),
+            "dimensionless" => true,
+            "resolved" => false,
+            "mv_power_base" => policy.mv_power_base,
+            "fallback_power_base" => policy.fallback_power_base,
+            "lv_threshold" => policy.lv_threshold,
+            "voltage_base_source" => "network_propagation",
+            "derived_base_identities" => ["I(bus)=S(bus)/V(bus)",
+                                          "Z(bus)=V(bus)^2/S(bus)",
+                                          "Y(bus)=S(bus)/V(bus)^2"],
+        )
+    end
     zone = policy::ZonePerUnitScaling
-    return Dict{String,Any}(
+    data = Dict{String,Any}(
         "kind" => "zone_per_unit",
         "name" => string(zone.name),
         "dimensionless" => true,
@@ -2737,7 +2849,11 @@ function opf_scaling_policy_data(policy::AbstractOpfScalingPolicy)
         "qualification" =>
             "experimental_single_phase_center_tap_yd_dy_and_n_winding_transformer_slice",
     )
+    zone.derivation === nothing || (data["derivation"] = deepcopy(zone.derivation))
+    return data
 end
+
+include("network/zonal_ampacity.jl")
 
 """
     OpfDiagnosticSchema
@@ -4263,6 +4379,7 @@ export opf_dc_branch_current_key, opf_converter_dc_current_key
 export opf_dc_load_current_key, opf_dc_source_current_key
 export opf_dc_source_power_key
 export OpfDifferentiabilityReport, OpfKKTDiagnostic, OpfDifferentiationError
+export CaseCheckError
 export OpfScaling, OpfDiagnosticSchema
 export OpfBuildManifest, OpfDeviceBuilder, OpfBuildSpec
 export OpfCoefficientKey, OpfCoefficientProvider
@@ -4479,6 +4596,8 @@ export check_solved_network_feasibility
 export check_unit_base_serialization_invariance
 export errors, warnings, infos
 export profile_solution, render_solution, solution_check
+export bus_voltage_table, branch_current_table, device_power_table
+export voltage_profile, conductor_loading, VoltageProfile, ConductorLoading
 export parse_bmopf, write_bmopf
 export write_result, read_result
 export write_solution, read_solution, solution_document, read_solution_or_result
@@ -4599,8 +4718,8 @@ export resolve_opf!
 # `test/public_api.toml`.
 VERSION >= v"1.11.0-DEV.469" && eval(Meta.parse("""
     public AbstractOpfScalingPolicy, SIUnitsScaling, ClassicPerUnitScaling,
-        ConsistentPerUnitScaling, ZonePerUnitScaling,
-        opf_scaling_policy, opf_scaling_policy_data,
+        ConsistentPerUnitScaling, ZonePerUnitScaling, ZonalAmpacityScaling,
+        zonal_ampacity_bases, opf_scaling_policy, opf_scaling_policy_data,
         opf_ac_coordinate_bases, opf_dc_coordinate_bases,
         register_opf_constraint!,
         OpfSemanticBlock, register_opf_semantic_block!, opf_semantic_blocks,

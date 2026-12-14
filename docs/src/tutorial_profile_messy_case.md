@@ -86,8 +86,8 @@ report = analyze(net)
 println(length(errors(report)), " errors, ", length(warnings(report)), " warnings, ",
         length(infos(report)), " infos")
 @assert Set(f.code for f in errors(report)) == Set(["E.PROV.FLOATING_NEUTRAL", "E.INT.UNKNOWN_TERMINAL"]) # hide
-@assert Set(f.code for f in warnings(report)) == Set(["W.CONN.DANGLING", "W.PROV.I_MAX_ABSENT", "W.DOM.LOAD_PF_LOW", "W.INT.DEVICE_INDEXING_UNASSESSED", "W.INT.WYE_WITHOUT_NEUTRAL", "W.INT.FLOATING_LOAD_TERMINAL"]) # hide
-@assert length(errors(report)) + length(warnings(report)) == 8 # hide
+@assert Set(f.code for f in warnings(report)) == Set(["W.CONN.DANGLING", "W.PROV.I_MAX_ABSENT", "W.SCALE.ZONE_CURRENT_BASE_FALLBACK", "W.DOM.LOAD_PF_LOW", "W.INT.DEVICE_INDEXING_UNASSESSED", "W.INT.WYE_WITHOUT_NEUTRAL", "W.INT.FLOATING_LOAD_TERMINAL"]) # hide
+@assert length(errors(report)) + length(warnings(report)) == 9 # hide
 @assert !any(f.code == "E.INT.NO_VOLTAGE_REFERENCE" for f in report.findings) # hide
 nothing # hide
 ```
@@ -166,11 +166,11 @@ disclose.
 | `E.PROV.FLOATING_NEUTRAL` | fix | one defect: the lost star-point earth |
 | `E.INT.UNKNOWN_TERMINAL`, `W.INT.FLOATING_LOAD_TERMINAL`, `W.INT.WYE_WITHOUT_NEUTRAL`, `W.INT.DEVICE_INDEXING_UNASSESSED` on `shop` | fix | one defect: the terminal typo |
 | `W.DOM.LOAD_PF_LOW` on `h3` | fix | a power factor of 0.4 on a household is a unit error |
-| `W.PROV.I_MAX_ABSENT` | fix, or disclose | ratings are missing; restore them from the source, or state that thermal limits are not enforced |
+| `W.PROV.I_MAX_ABSENT`, `W.SCALE.ZONE_CURRENT_BASE_FALLBACK` | fix, or disclose | one defect: the missing ratings; restore them from the source, or state that thermal limits are not enforced. The second code is the same gap seen by [ampacity-based scaling](numerical_workflows.md#Ampacity-based-zone-bases), which then takes the LV zone's current base from the transformer rating |
 | `W.CONN.DANGLING` | decide | the spur carries nothing; remove it, or keep it and say so |
 
-Eight warnings and errors come down to four defects to repair and one judgment
-call. Four of the eight come from the terminal typo alone, which is why you
+Nine warnings and errors come down to four defects to repair and one judgment
+call. Four of the nine come from the terminal typo alone, which is why you
 sort by cause before touching the data.
 
 One defect produced no warning at all: the line length typed in kilometers.

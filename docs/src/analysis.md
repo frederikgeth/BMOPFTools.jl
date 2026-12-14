@@ -99,8 +99,8 @@ section, component type/id, a human message and an optional machine-readable
 `detail` dict. An `ERROR` means the case or result is certainly wrong or
 undefined as stated, a `WARNING` needs your judgment, and an `INFO` is context
 that needs no action if the case is as you intended. The
-[severity rules](@ref finding-severity) give the full definitions, how a code
-is assigned its severity, and the codes that predate those rules.
+[severity rules](@ref finding-severity) give the full definitions and how a
+code is assigned its severity.
 
 Filter with [`errors`](@ref) / [`warnings`](@ref) / [`infos`](@ref), and
 match on `f.code`, because message text is not stable. The complete catalog with

@@ -173,7 +173,10 @@ end
             f=Finding[]; r=BMOPFTools._transformer_headroom_preflight(n,f)
             @test all(e->e["reason"]==reason,r["transformers"])
             @test all(e->isempty(e["coils"]),r["transformers"])
-            @test all(x->x.code=="I.PRE.XFMR_COIL_UNASSESSED",f)
+            # Out of domain is info; missing or invalid data is a warning.
+            @test all(x->x.code==(x.detail["status"]=="indeterminate" ?
+                "W.PRE.XFMR_COIL_UNASSESSED" : "I.PRE.XFMR_COIL_UNASSESSED"),f)
+            @test all(x->x.severity==(x.code[1]=='W' ? WARNING : INFO),f)
             @test n==before
         end
         for kind in ("generator","ibr","shunt","capacitor","control_profile","dc_bus")

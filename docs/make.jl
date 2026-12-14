@@ -3,6 +3,10 @@ using BMOPFTools
 
 const REPOSITORY_ROOT = normpath(joinpath(@__DIR__, ".."))
 
+# Plots.jl (used by howto_results.md) draws through GR, which needs a headless
+# workstation type on CI.
+ENV["GKSwstype"] = "100"
+
 # The evidence-records page is generated from knowledge/validation_matrix.toml
 # (not committed): each record needs a heading with its own anchor, which an
 # `@eval` block cannot produce.
@@ -181,6 +185,7 @@ makedocs(
             # Guides and reference first, then worked studies.
             "Guide & reference" => [
                 "Run, control and extend a solve" => "howto_opf.md",
+                "Tabulate, export and plot a result" => "howto_results.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
                 "OPF model" => "opf.md",

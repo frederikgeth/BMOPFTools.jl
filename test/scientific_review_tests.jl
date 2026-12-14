@@ -48,7 +48,7 @@ using Test, BMOPFTools, JSON3, JSONSchema, LinearAlgebra
     timed["bus"]["study_bus"]["a"] = Dict("vr"=>230.0,"vi"=>0.0,"vm"=>230.0)
     timed["voltage_source"]["source"]["a"] = Dict("ps"=>1000.0,"qs"=>0.0)
     fs = Finding[]; s = solution_check(net, timed, fs)
-    @test any(f -> f.code == "W.SOL.POWER_BALANCE", fs)
+    @test any(f -> f.code == "E.SOL.POWER_BALANCE", fs)
     @test s["verification_status"] == "failed"
     wrong_source = deepcopy(good)
     wrong_source["bus"]["study_bus"]["a"] = Dict("vr"=>250.0,"vi"=>0.0,"vm"=>250.0)

@@ -95,6 +95,13 @@ Base.@kwdef struct AugmentationRecipe
     # :low    — any linecode including sequence-derived
     thermal_min_confidence :: Symbol = :medium
 
+    # What the thermal pass does with an inferred rating.
+    # :enforce    — write it as the linecode's i_max, an enforced thermal limit
+    # :scale_only — record it as a current-scale hint in
+    #               meta.provenance.current_scale_hints for
+    #               OpfScaling(:zonal_ampacity); no limit is added
+    thermal_mode :: Symbol = :enforce
+
     # ── Reactive capability ──────────────────────────────────────────────────
     # EN 50549-1:2019 requires cos φ ≥ 0.90 for LV-connected DERs.
     # Q_max = P_max × tan(arccos(0.90)) ≈ 0.484 × P_max (symmetric, P-based).

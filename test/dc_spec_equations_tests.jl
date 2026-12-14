@@ -396,7 +396,7 @@ end
             check(net, r) = (f = Finding[]; BMOPFTools.solution_check(net, r, f); f)
             codes(f) = [x.code for x in f]
             @test "E.SOL.DC_THERMAL_VIOLATION" ∉ codes(check(net, r))
-            @test "W.SOL.DC_CONVERTER_BALANCE" ∉ codes(check(net, r))
+            @test "E.SOL.DC_CONVERTER_BALANCE" ∉ codes(check(net, r))
             # Branch power: first conductor, 10 A at 110 V to earth = 1100 W.
             limited = fed(; branch=(; p_max=800.0))
             f = check(limited, pf(limited))
@@ -410,7 +410,7 @@ end
             bad = deepcopy(r)
             bad["ibr"]["c1"]["dc_port"]["i_dc"] *= -1
             bad["ibr"]["c1"]["dc_port"]["p_dc"] *= -1
-            hit = only(x for x in check(net, bad) if x.code == "W.SOL.DC_CONVERTER_BALANCE")
+            hit = only(x for x in check(net, bad) if x.code == "E.SOL.DC_CONVERTER_BALANCE")
             @test hit.detail["residual"] ≈ 2200.0 rtol=1e-6
             @test BMOPFTools.solution_check(net, bad, Finding[])["verification_status"] == "failed"
         end

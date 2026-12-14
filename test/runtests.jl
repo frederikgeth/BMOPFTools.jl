@@ -39,6 +39,7 @@ const _HAS_CCOPT = _HAS_JUMP && _HAS_IPOPT && _HAS_MADNLP &&
 const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
 const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
+const _HAS_RECIPESBASE = _try_using(:RecipesBase)
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
 # Remove the transformer nameplate power limit (`s_rating`) from a network so an
@@ -4009,6 +4010,8 @@ include("mcp_execution_tests.jl")
     # Infeasibility diagnosis — deterministic dict paths plus a gated solve
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
+    include("solve_guidance_tests.jl")
+    include("result_tables_tests.jl")
     include("voltage_bound_coverage_tests.jl")
     include("finding_check_defect_tests.jl")
 
@@ -4018,6 +4021,7 @@ include("mcp_execution_tests.jl")
     include("phase_relabel_tests.jl")
     include("neutral_only_terminal_map_tests.jl")
     include("neutral_only_voltage_level_tests.jl")
+    include("zone_current_base_finding_tests.jl")
 
     # -----------------------------------------------------------------------
     # OPF extension — requires JuMP and Ipopt
@@ -4026,7 +4030,9 @@ include("mcp_execution_tests.jl")
         if !_HAS_JUMP_IPOPT
             @test_skip "JuMP/Ipopt not in load path — skipping OPF tests"
         else
+            include("precompile_workload_tests.jl")
             include("scaling_policy_tests.jl")
+            include("zonal_ampacity_scaling_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")
             include("device_indexing_opf_tests.jl")
@@ -4141,6 +4147,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("current_scale_hint_tests.jl")
     end
 
     @testset "Fix case" begin

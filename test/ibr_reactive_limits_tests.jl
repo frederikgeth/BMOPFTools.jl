@@ -61,7 +61,7 @@ end
             f = Finding[]
             summary = solution_check(net, result, f)
             @test summary["n_inv_violations"] == 0
-            @test count(x -> x.code == "W.SOL.IBR_Q_ACTIVE", f) == length(phases)
+            @test count(x -> x.code == "I.SOL.IBR_Q_ACTIVE", f) == length(phases)
             restored = JSON3.read(JSON3.write(result), Dict{String,Any})
             f2 = Finding[]
             @test solution_check(net, restored, f2)["n_inv_violations"] == 0
@@ -109,7 +109,7 @@ end
             summary = solution_check(net, result, f)
             violations = filter(x -> x.code == "E.SOL.IBR_Q_VIOLATION", f)
             @test length(violations) == (abs(q) > 300 ? 1 : 0)
-            @test count(x -> x.code == "W.SOL.IBR_Q_ACTIVE", f) == (abs(q) == 300 ? 1 : 0)
+            @test count(x -> x.code == "I.SOL.IBR_Q_ACTIVE", f) == (abs(q) == 300 ? 1 : 0)
             @test summary["n_inv_violations"] == (abs(q) > 300 ? 1 : 0)
             @test result == before
             if !isempty(violations)
