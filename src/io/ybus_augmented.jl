@@ -195,7 +195,7 @@ function ybus_augmented(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(
     # Winding ports: u_w1 − ratio·u_w2 = Z*i, including finite small Z.
     for (subtype, xid, x) in promoted
         conductor = 0
-        for (inc, Z) in _xfmr_port_blocks(x, subtype)
+        for (inc, Z) in _xfmr_port_blocks(x, subtype; neutral_labels=_xfmr_neutral_labels(net))
             ids = Int[]; kept = Int[]
             for (k, ent) in enumerate(inc)
                 conductor += 1
