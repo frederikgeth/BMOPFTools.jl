@@ -112,9 +112,11 @@ neutral, so there is no `r/x_neutral` grounding branch.
 
 ![Regulator as modeled: a regulating pair at ratio n^eff:1 with leakage Z^fr and Z^to, the no-load shunt Y_0 across the from-side terminals, and a bond between the two q terminals, which are one bushing, carrying the current J^bond.](transformers/assets/regulator.svg)
 
-The one visible difference from the [transformer circuit](transformer.md#The-loss-equivalent-circuit)
-is the **bond** between the two $q$ terminals: a transformer's two sides are isolated,
-whereas a regulator's share one bushing, the signature of an autotransformer.
+Two differences from the [transformer circuit](transformer.md#The-loss-equivalent-circuit)
+are visible. The **bond** between the two $q$ terminals: a transformer's two sides are
+isolated, whereas a regulator's share one bushing, the signature of an autotransformer.
+And the no-load shunt on the from side, with no $\textcolor{brown}{y_n}$ grounding
+branch.
 
 ### The galvanic tie (what makes it a regulator)
 
