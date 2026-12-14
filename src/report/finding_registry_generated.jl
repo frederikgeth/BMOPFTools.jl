@@ -1538,7 +1538,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="PROV",
         catalogue_section="PROV",
         section_title="provenance & conventions",
-        meaning="One or more lines have **no** `i_max` on their linecode (or no linecode) — the series current is left entirely unconstrained in the OPF, so no thermal limit is enforced on the branch at all (distinct from `I_MAX_INCOMPLETE`, which is a partial limit). The branch also gives no current scale to `OpfScaling(:zonal_ampacity)` (see `W.SCALE.ZONE_CURRENT_BASE_FALLBACK`), and its current has no box bound for a global lower bound.",
+        meaning="One or more lines have **no** `i_max` on their linecode (or no linecode) — the series current is left entirely unconstrained in the OPF, so no thermal limit is enforced on the branch at all (distinct from `I_MAX_INCOMPLETE`, which is a partial limit). The branch also gives no current scale to `OpfScaling(:zonal_ampacity)` unless a scale-only [current-scale hint](augmentation_reference.md#Current-scale-hints) is recorded for it (see `W.SCALE.ZONE_CURRENT_BASE_FALLBACK`), and its current has no box bound for a global lower bound.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),
