@@ -10,6 +10,8 @@ This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md). BMOPFTools implements the
 specification's shunt model without extensions.
 
+![A shunt connecting terminals a, b, c and n to earth through an admittance matrix Y_s = G_s + jB_s, with one row and column per terminal; its terminal currents are I_s = Y_s U, with U the terminal voltages to earth.](assets/components/shunt.svg)
+
 ## Absent, zero and degenerate values
 
 | Case | Engine behavior | Finding | Test |

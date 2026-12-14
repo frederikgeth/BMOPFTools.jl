@@ -9,6 +9,8 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
+![Generator configurations: WYE, one coil from each phase to the neutral; DELTA, one coil per phase pair; SINGLE_PHASE, one coil from the first terminal to the second. The power box, apparent-power circle and current circle apply per coil.](assets/components/generator.svg)
+
 ## BMOPFTools extensions to the specification
 
 ### Cost field name

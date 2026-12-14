@@ -8,6 +8,8 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
+![A bus with terminals a, b, c and n above earth. The element currents entering terminal a sum to zero (KCL), and four kinds of voltage bound apply: phase to ground |U_a|, phase to neutral |U_a − U_n|, phase to phase |U_a − U_b|, and neutral |U_n|, each with a minimum and a maximum.](assets/components/bus.svg)
+
 ## 4. Equality constraints
 
 See [4. Equality constraints](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/bus/#4.-Equality-constraints)

@@ -19,6 +19,8 @@ The DC subsystem is a BMOPFTools extension with no counterpart in the Task Force
     [DC networks (staged draft)](dc/dc_network.md) and
     [AC/DC converters (staged draft)](dc/converter.md).
 
+![Three DC bus arrangements: a single pole with earth return, a pole with a metallic return, and a bipole with two poles and a metallic return.](dc/assets/dc_bus_arrangements.svg)
+
 ## DC buses
 
 ### Data model (`dc_bus`)
@@ -122,6 +124,8 @@ An IBR that references a `dc_bus` (via `dc_bus` + `dc_terminal_map`) becomes an 
 converter**: its AC side is the [IBR](ibr.md) model; its DC port injects into the
 shared DC node. Converters are **lossless** here — the DC-port power equals the AC
 active power.
+
+![Left: a converter between its AC coils and its DC port. Right: the droop law, active power against the DC port voltage taken in the direction of its setpoint.](dc/assets/dc_converter.svg)
 
 ### Coupling equality
 
