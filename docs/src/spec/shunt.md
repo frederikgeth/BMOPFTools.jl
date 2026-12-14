@@ -14,7 +14,7 @@ specification's shunt model without extensions.
 
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
-| No `G_` keys and no `B_` keys | The shunt is skipped; `G_1_1` and `B_1_1` are required | `E.COMP.MISSING_REQUIRED` | – |
+| No `G_` keys and no `B_` keys | The shunt is skipped; `G_1_1` and `B_1_1` are required | `E.COMP.MISSING_REQUIRED`, `I.RED.ZERO_SHUNTS` | – |
 | One entry `G_i_j` absent | Read from `G_j_i` (matrices may be stored upper-triangular), else zero | – | `ybus_tests.jl` |
 | Every entry zero | No current: the shunt is inert | `I.RED.ZERO_SHUNTS` | `finding_coverage_structure_tests.jl` |
 | Shunt on a perfectly grounded terminal | That terminal is held at 0 V, so its entries contribute nothing | `W.DOM.SHUNT_ON_GROUNDED` | `runtests.jl` |

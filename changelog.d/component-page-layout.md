@@ -6,4 +6,5 @@
   - **Findings:** a new table of the codes that check that component's data.
   - **Evidence:** a new section that summarizes the component's checks in
     the evidence matrix and names any that are missing.
-  - **Reconciliation notes and See also:** these now close every page.
+  - **See also:** closes every page. The bus, line and voltage-source pages
+    also gain Reconciliation notes, moved out of their Implementation sections.

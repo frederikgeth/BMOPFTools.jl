@@ -55,8 +55,8 @@ voltage has no defined angle, so these rows do not imply a voltage lower bound.
 |---|---|---|---|
 | `i_max` and `s_max` absent on the line and its linecode | No current or power limit | `W.OPS.LINE_UNCONSTRAINED`, `W.PROV.I_MAX_ABSENT` | `runtests.jl` |
 | `i_max` with fewer entries than conductors | The remaining conductors are not limited | `W.PROV.I_MAX_INCOMPLETE` | `finding_coverage_analysis_tests.jl` |
-| `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero | `W.DOM.ZERO_LIMIT` | `opf_engine_review_tests.jl` |
-| `i_max` or `s_max` entry negative | The OPF build refuses the line | `E.SCHEMA.RANGE` | `opf_final_hardening_tests.jl` |
+| `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero | `W.DOM.ZERO_LIMIT` | `runtests.jl` (the Finding, on a linecode); `opf_engine_review_tests.jl` (the zero-radius rows) |
+| `i_max` or `s_max` entry negative | The OPF build refuses the line | `E.SCHEMA.RANGE` | – |
 | `s_max` on the neutral | Stamped, but degenerate since the neutral voltage is near zero | `W.DOM.POWER_LIMIT_NEUTRAL` | – |
 | Zero series impedance (or `length` zero) | An ideal connection: the end voltages are equal | `W.DOM.ZERO_LENGTH`, `W.DOM.LC_ZERO_R` | `runtests.jl` |
 | Zero-impedance lines or closed switches in a loop | The OPF build refuses the case | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |

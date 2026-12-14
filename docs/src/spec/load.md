@@ -33,10 +33,10 @@ map is rejected rather than dropped.
 
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
-| `configuration` absent | Read as `WYE` by the OPF; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
+| `configuration` absent | Read as `WYE` by the OPF; the schema and validation require the field | `E.COMP.MISSING_REQUIRED`, `E.SCHEMA.REQUIRED` | – |
 | `p_nom` = `q_nom` = 0 | Stamped as given: the load draws no power | `W.RED.ZERO_LOADS` | `finding_coverage_structure_tests.jl` |
 | Negative `p_nom` | Stamped as given: the load injects power | `I.DOM.NEGATIVE_LOAD` | `runtests.jl` |
-| `p_nom`/`q_nom` length differs from the number of coils | The OPF build refuses the load | – | – |
+| `p_nom`/`q_nom` length differs from the number of coils | The OPF build refuses the load | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
 | `v_nom` absent on a voltage-dependent model | The OPF build refuses the load | `E.LOAD.VNOM_MISSING` | `runtests.jl` |
 | `v_nom` zero or negative | The OPF build refuses the load | `E.LOAD.VNOM_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
 | `v_nom` with one entry | Applies to every coil | – | – |
@@ -44,7 +44,7 @@ map is rejected rather than dropped.
 | ZIP fractions absent | All three absent: constant power. Some absent: those fractions are 0 | – | – |
 | Negative exponent | Used as given (a nonlinear term) | `W.LOAD.GAMMA_NEGATIVE` | `opf_domain_tests.jl` |
 | Voltage-dependent load on a bus without a lower voltage bound | Written in the log-magnitude form (see Cartesian bounds below), so the law holds for every positive voltage without a floor | `W.LOAD.NL_NO_VMIN` | `opf_domain_tests.jl` |
-| `DELTA` map with a neutral or a repeated phase | Refused | `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | `delta_load_geometry_tests.jl` |
+| `DELTA` map with a neutral or a repeated phase | Refused | `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | `delta_load_geometry_tests.jl`, `runtests.jl` |
 | Load on a terminal no branch uses | Built as given; the terminal voltage is decoupled from the network | `W.INT.FLOATING_LOAD_TERMINAL` | `runtests.jl` |
 
 ## Findings

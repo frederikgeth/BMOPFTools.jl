@@ -49,7 +49,7 @@ a [shunt](shunt.md) instead).
 
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
-| `configuration` absent | Read as `WYE` | – | – |
+| `configuration` absent | Read as `WYE` by the OPF; the schema and validation require the field | `E.COMP.MISSING_REQUIRED`, `E.SCHEMA.REQUIRED` | – |
 | `configuration` not `WYE`, `DELTA` or `SINGLE_PHASE` | Refused | `W.SPEC.BAD_CONFIG` | `capacitor_tests.jl` |
 | `v_nom` absent | Refused | `E.COMP.MISSING_REQUIRED` | `capacitor_tests.jl` |
 | `v_nom` zero or negative | Refused | `E.SPEC.CAP_VRATED` | `capacitor_tests.jl` |

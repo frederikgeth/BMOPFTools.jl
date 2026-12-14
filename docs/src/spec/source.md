@@ -88,11 +88,11 @@ $k$ at the source bus. Absent bounds leave a pure slack.
 ## Evidence
 
 Every test network is fed by a voltage source, so the reference and slack
-are exercised throughout. The checks that target the source are in row
-`generator` of the [evidence matrix](@ref validation-matrix): source and
-generator share the cost convention, checked in test set "T4b: uniform cost
-convention (source ≡ generator)" of `opf_tests.jl`. The grid-connection
-bounds have no check of their own in the evidence matrix.
+are exercised throughout. The evidence matrix has no row for the source.
+Source and generator share the cost convention, which test set "T4b: uniform
+cost convention (source ≡ generator)" of `opf_tests.jl` checks; the
+[evidence matrix](@ref validation-matrix) does not record that test set. The
+grid-connection bounds have no check of their own.
 
 ## Reconciliation notes
 
