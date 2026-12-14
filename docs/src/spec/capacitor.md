@@ -45,6 +45,36 @@ and generators. An unrecognized `configuration` is refused rather than read as
 negative `q_rated` entry is reported as `E.SPEC.CAP_NEGATIVE_Q` (model a reactor as
 a [shunt](shunt.md) instead).
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `configuration` absent | Read as `WYE` | – | – |
+| `configuration` not `WYE`, `DELTA` or `SINGLE_PHASE` | Refused | `W.SPEC.BAD_CONFIG` | `capacitor_tests.jl` |
+| `v_nom` absent | Refused | `E.COMP.MISSING_REQUIRED` | `capacitor_tests.jl` |
+| `v_nom` zero or negative | Refused | `E.SPEC.CAP_VRATED` | `capacitor_tests.jl` |
+| `q_rated` all zero | No current: the bank is inert | – | – |
+| `q_rated` entry negative | Stamped as given, as an inductive element | `E.SPEC.CAP_NEGATIVE_Q` | `capacitor_tests.jl` |
+| `q_rated` shorter or longer than the elements | Missing entries are zero; extra entries are ignored | `W.SPEC.CAP_QRATED_LENGTH` | `capacitor_tests.jl` |
+| `WYE` map without a resolvable neutral | No current: the bank is inert | `W.SPEC.CAP_WYE_NO_NEUTRAL` | `capacitor_tests.jl` |
+| `DELTA` map with other than three terminals | Two terminals: one element across the pair | `W.SPEC.CONFIG_ARITY` | `capacitor_tests.jl` |
+
+A capacitor has no current or power rating; `i_max` and `s_max` are not
+capacitor fields.
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check capacitor data are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `E.SPEC.CAP_VRATED` | E | `v_nom` zero or negative |
+| `E.SPEC.CAP_NEGATIVE_Q` | E | Negative `q_rated` entry |
+| `W.SPEC.CAP_QRATED_LENGTH` | W | `q_rated` length does not match the configuration |
+| `W.SPEC.CAP_WYE_NO_NEUTRAL` | W | `WYE` bank without a resolvable neutral |
+| `W.SPEC.BAD_CONFIG`, `W.SPEC.CONFIG_ARITY` | W | Unknown configuration, or a terminal count that does not match it |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -63,3 +93,16 @@ the KCL accumulator. No decision variable or defining equality is created
 |------------|---------------|
 | Susceptance matrix from nameplate | `_cap_bmatrix` (`src/io/capacitor.jl`) |
 | Current expression + KCL | `capacitor.jl:_add_capacitor_constraints!` (via `shunt.jl:_shunt_current!`) |
+
+## Evidence
+
+Row `capacitor` of the [evidence matrix](@ref validation-matrix) records the
+check: `WYE` and `DELTA` banks against the OpenDSS Capacitor element, in SI
+and per unit, with complex node voltages within 0.01 V or 2e-4 relative,
+whichever is larger (`powerflow_comparison_tests.jl`). The susceptance
+matrix from nameplate data is checked against hand-written stamps in
+`capacitor_tests.jl`.
+
+## See also
+
+- [Shunts](shunt.md): the general fixed admittance a capacitor is built on.

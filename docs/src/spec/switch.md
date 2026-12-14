@@ -21,6 +21,33 @@ A switch has no shunt, so one cone at the from end suffices. `s_max` is not in t
 bundled schema's switch properties, so data that uses it does not validate against
 the schema.
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `open_switch` absent | Read as closed; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
+| Open switch | Current fixed to zero; no voltage coupling and no limit rows | `E.SOL.OPEN_SWITCH_CURRENT` if a solution carries current | `solution_residual_tests.jl` |
+| Closed switches forming a loop | The OPF build refuses the case, since the loop's voltage equalities are dependent | `E.INT.IDEAL_LOOP` | `opf_review_regression_tests.jl` |
+| `i_max` absent | No current limit | `W.PROV.I_MAX_ABSENT_SWITCH` (closed switches) | – |
+| `i_max` with fewer entries than conductors | The remaining conductors are not limited | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | – |
+| `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero; the voltages stay tied | `W.DOM.ZERO_LIMIT` | `runtests.jl` |
+| `i_max` or `s_max` entry negative | The OPF build refuses the switch, open or closed | `E.SCHEMA.RANGE` | `opf_final_hardening_tests.jl` |
+| Terminal maps of unequal length | Refused | `E.INT.SWITCH_DIM_MISMATCH` | `connection_map_tests.jl` |
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check switch data are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `E.INT.SWITCH_DIM_MISMATCH` | E | Terminal maps of unequal length |
+| `E.INT.IDEAL_LOOP` | E | Closed switches (or zero-impedance lines) in a loop |
+| `W.DOM.ZERO_LIMIT` | W | Zero `i_max` or `s_max` entry |
+| `W.PROV.I_MAX_ABSENT_SWITCH`, `W.PROV.I_MAX_INCOMPLETE_SWITCH` | W | Closed switch without a full current rating |
+| `W.RED.DUAL_THERMAL_LIMIT` | W | Both `i_max` and `s_max` declared |
+| `E.SOL.OPEN_SWITCH_CURRENT` | E | Solved current through an open switch |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -47,3 +74,17 @@ the schema.
 |------------|---------------|
 | Switch current variables (open → fixed 0) | `variables.jl:_add_switch_variables!` |
 | Closed coupling, KCL, current and power limits | `branch.jl:_add_switch_constraints!` |
+
+## Evidence
+
+The evidence matrix has no row of its own for the switch. Its limits are
+checked in row `limits` of the [evidence matrix](@ref validation-matrix):
+`limit_boundary_tests.jl` places an `s_max` inside, on and outside the
+operating point and recomputes the apparent power from the solution, and
+`pmd_opf_bounds_tests.jl` drives a switch onto its `i_max` against a stored
+PowerModelsDistribution result. That the closed switch ties the voltages and
+the open one carries no current is checked in `solution_residual_tests.jl`.
+
+## See also
+
+- [Lines](line.md): the branch with an impedance.

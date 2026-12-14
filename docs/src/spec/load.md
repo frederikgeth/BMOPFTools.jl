@@ -29,6 +29,43 @@ three cyclic coils of the specification; two give **one** line-to-line coil acro
 the pair, with one `p_nom`/`q_nom` entry. A neutral or earth terminal in a `DELTA`
 map is rejected rather than dropped.
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `configuration` absent | Read as `WYE` by the OPF; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
+| `p_nom` = `q_nom` = 0 | Stamped as given: the load draws no power | `W.RED.ZERO_LOADS` | `finding_coverage_structure_tests.jl` |
+| Negative `p_nom` | Stamped as given: the load injects power | `I.DOM.NEGATIVE_LOAD` | `runtests.jl` |
+| `p_nom`/`q_nom` length differs from the number of coils | The OPF build refuses the load | – | – |
+| `v_nom` absent on a voltage-dependent model | The OPF build refuses the load | `E.LOAD.VNOM_MISSING` | `runtests.jl` |
+| `v_nom` zero or negative | The OPF build refuses the load | `E.LOAD.VNOM_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
+| `v_nom` with one entry | Applies to every coil | – | – |
+| ZIP fractions that do not sum to 1 | Used as given, not normalized | `W.LOAD.ZIP_SUM` | `runtests.jl` |
+| ZIP fractions absent | All three absent: constant power. Some absent: those fractions are 0 | – | – |
+| Negative exponent | Used as given (a nonlinear term) | `W.LOAD.GAMMA_NEGATIVE` | `opf_domain_tests.jl` |
+| Voltage-dependent load on a bus without a lower voltage bound | Written in the log-magnitude form (see Cartesian bounds below), so the law holds for every positive voltage without a floor | `W.LOAD.NL_NO_VMIN` | `opf_domain_tests.jl` |
+| `DELTA` map with a neutral or a repeated phase | Refused | `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | `delta_load_geometry_tests.jl` |
+| Load on a terminal no branch uses | Built as given; the terminal voltage is decoupled from the network | `W.INT.FLOATING_LOAD_TERMINAL` | `runtests.jl` |
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check load data and the load model are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `E.LOAD.VNOM_MISSING`, `E.LOAD.VNOM_ARITY`, `E.LOAD.VNOM_NONPOSITIVE` | E | `v_nom` absent, of the wrong length, or not positive on a voltage-dependent model |
+| `E.LOAD.ZIP_ARITY`, `E.LOAD.EXP_ARITY` | E | ZIP fractions or exponents of the wrong length |
+| `W.LOAD.ZIP_SUM` | W | ZIP fractions do not sum to 1 |
+| `W.LOAD.GAMMA_NEGATIVE`, `I.LOAD.GAMMA_RANGE` | W, I | Exponent negative, or outside the usual range |
+| `W.LOAD.VNOM_MISMATCH` | W | `v_nom` far from the bus voltage base |
+| `W.LOAD.NL_NO_VMIN` | W | Voltage-dependent load without a lower voltage bound |
+| `W.DOM.LOAD_PF_LOW` | W | Power factor below 0.70 |
+| `I.DOM.NEGATIVE_LOAD` | I | Negative `p_nom` |
+| `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | E | Invalid `DELTA` terminal map |
+| `W.INT.FLOATING_LOAD_TERMINAL` | W | Load terminal not used by any branch |
+| `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL` | E | Solved load power differs from its law |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -77,3 +114,25 @@ The operational voltage limits live on the bus, not here.
 |------------|---------------|
 | Load currents, KCL, per-config voltage drop | `load.jl:_add_load_constraints!` |
 | Power pinning (constant / ZIP / exponential) | `load.jl:_add_subload_power!`, `_component_terms`, `_rhs_expr` |
+
+## Evidence
+
+Row `load` of the [evidence matrix](@ref validation-matrix) records the
+checks:
+
+- **Closed form.** Constant power, constant impedance and constant current on
+  a resistive feeder: load-bus voltage within 0.01 V and power within 1e-4
+  relative (`opf_tests.jl`). The two-bus voltage against both roots of the
+  power-flow quadratic, within 1e-8 relative
+  (`two_bus_feasibility_tests.jl`). Each ZIP and exponential sub-load against
+  its law, within 1e-8 relative (`load_law_edit_opf_tests.jl`).
+- **OpenDSS.** ZIP with distinct active and reactive fractions, exponential
+  and delta-connected loads: complex node voltages within 0.01 V or 2e-4
+  relative, whichever is larger (`powerflow_comparison_tests.jl`).
+
+## See also
+
+- [Load-model tutorial](../tutorial_load_models.md): choosing a model and
+  fitting one to measurements.
+- [Generators](generator.md): the same bilinear power form for a
+  dispatchable injection.
