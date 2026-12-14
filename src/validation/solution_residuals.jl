@@ -66,7 +66,7 @@ function _resid_coils(family::Symbol, dev, net, labels, roles)
     tm = string.(get(dev, "terminal_map", String[]))
     isempty(tm) && return Tuple{String,String,Union{String,Nothing}}[]
     n = length(tm)
-    cyclic() = [(tm[k], tm[k], tm[mod1(k + 1, n)]) for k in 1:n]
+    cyclic() = [(tm[a], tm[a], tm[b]) for (a, b) in _three_leg_coil_pairs(n)]
     star() = begin
         np = _neutral_pos(tm, labels)
         tn = np === nothing ? nothing : tm[np]
@@ -284,7 +284,7 @@ function _resid_ideal_bonds(net, labels)
     end
     xfmrs = get(net, "transformer", Dict())
     for (xid, x) in get(xfmrs isa AbstractDict ? xfmrs : Dict(), "single_phase_autotransformer", Dict())
-        bond = try _autotransformer_bond(x) catch err; err isa InterruptException && rethrow(); nothing end
+        bond = try _autotransformer_bond(x; neutral_labels=labels) catch err; err isa InterruptException && rethrow(); nothing end
         bond === nothing || push!(pairs, (bond[1], bond[2], "autotransformer '$xid' reference bond"))
     end
     for (xid, x) in get(xfmrs isa AbstractDict ? xfmrs : Dict(), "open_delta_regulator", Dict())
@@ -346,6 +346,7 @@ function _nodal_balance_residuals(net, result, findings, tol)
     _stamp_passive!(I, J, S, passive, idx, cutoffs)
     xfmr_res = _record(result, "transformer")
     xfmrs = get(net, "transformer", Dict())
+    xlabels = _xfmr_neutral_labels(net)
     for (subtype, sub) in (xfmrs isa AbstractDict ? xfmrs : Dict())
         sub isa AbstractDict || continue
         for (xid, x) in sub
@@ -353,7 +354,8 @@ function _nodal_balance_residuals(net, result, findings, tol)
             rec = _record(xfmr_res, string(xid))
             free_tap = haskey(rec, "tap") || haskey(rec, "tap_ratio")
             prim = try
-                subtype == "n_winding" ? nwinding_yprim(x; cutoffs) : transformer_yprim(x, subtype; cutoffs)
+                subtype == "n_winding" ? nwinding_yprim(x; cutoffs) :
+                    transformer_yprim(x, subtype; cutoffs, neutral_labels=xlabels)
             catch err
                 err isa ArgumentError || rethrow()
                 nothing

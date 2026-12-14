@@ -66,6 +66,10 @@ function _validate_native_transformers(net)
         for (tid, xf) in devices
             xf isa AbstractDict || throw(ArgumentError("Transformer '$tid' must be a dictionary."))
             _validate_magnitude_fields(xf, "Transformer '$tid'")
+            # One rule for every builder and for validation
+            # (E.DOM.XFMR_NEUTRAL_UNSUPPORTED): refuse a neutral impedance that
+            # this subtype or this side cannot ground.
+            BMOPFTools._check_xfmr_neutral_grounding(tid, xf, subtype, nlabels)
             # Malformed tap bounds used to fix the tap silently; refuse them
             # with the rule validation reports (E.DOM.XFMR_TAP_BOUNDS_INVALID).
             tap_issues = BMOPFTools._xfmr_tap_bound_issues(subtype, xf)
@@ -339,16 +343,15 @@ function _add_yy_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # Absent fields: no branch. An explicit zero impedance is a solid ground,
     # built as a perfectly grounded terminal (`_grounded_terminals`), so nothing
     # is stamped. A side with no return terminal has coils to ground, already a
-    # solid ground, so a zero there is consistent; a finite value is refused.
+    # solid ground, so a zero there is consistent; a finite value is refused
+    # (`_check_xfmr_neutral_grounding`, the rule the admittance primitive uses).
+    BMOPFTools._check_xfmr_neutral_grounding(tid, xfmr, "single_phase", nlabels)
     n_pos_fr = BMOPFTools._xfmr_return_pos(tmfr, nlabels)
     n_pos_to = BMOPFTools._xfmr_return_pos(tmto, nlabels)
     for (side, n_pos) in (("from", n_pos_fr), ("to", n_pos_to))
         b, tm = side == "from" ? (b_fr, tmfr) : (b_to, tmto)
         yn = BMOPFTools._xfmr_neutral_grounding(xfmr, side)
         yn isa Complex || continue
-        if n_pos === nothing
-            throw(ArgumentError("single_phase '$tid': r/x_neutral_$(side) requires a shared neutral terminal."))
-        end
         Gn  = real(yn); Bn = imag(yn)       # y_n = 1/(R_n + jX_n)
         t_n = tm[n_pos]
         igr = @expression(model, Gn * vr[(b, t_n)] - Bn * vi[(b, t_n)])
@@ -1019,21 +1022,15 @@ function _add_yd_transformer!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_r, kcl
     # earth, INTERNAL to the transformer (verified against OpenDSS's Yprim:
     # the neutral-node diagonal gains exactly y_n; the star point itself stays
     # solidly on the neutral node). Stand-alone transformer property — external
-    # groundings stay on buses/shunts. The delta side has no neutral; its
-    # fields are ignored (warned).
+    # groundings stay on buses/shunts. The delta side has no neutral.
     # Absent fields: no branch. An explicit zero impedance is a solid ground,
     # built as a perfectly grounded terminal (`_grounded_terminals`), so it
     # stamps nothing here. A zero on the delta side, or on a wye side with no
     # neutral terminal (coils already returning to ground), changes nothing and
     # is accepted, as OpenDSS ignores rneut there; a finite value is refused.
+    BMOPFTools._check_xfmr_neutral_grounding(tid, xfmr,
+        wye_is_from ? "wye_delta" : "delta_wye", nlabels)
     yn_w = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "from" : "to")
-    yn_d = BMOPFTools._xfmr_neutral_grounding(xfmr, wye_is_from ? "to" : "from")
-    if yn_d isa Complex
-        throw(ArgumentError("Transformer '$tid': neutral impedance on the DELTA side is unsupported."))
-    end
-    if yn_w isa Complex && n_pos === nothing
-        throw(ArgumentError("Transformer '$tid': neutral impedance requires a wye neutral terminal."))
-    end
     has_zn = yn_w isa Complex
     Gn  = has_zn ? real(yn_w) : 0.0   # y_n = 1/(R_n + jX_n) = G_n + jB_n
     Bn  = has_zn ? imag(yn_w) : 0.0

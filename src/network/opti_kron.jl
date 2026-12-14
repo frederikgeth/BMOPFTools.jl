@@ -437,7 +437,7 @@ function _ok_power_targets(net, e::AbstractDict)
     nl = _neutral_labels(net)
     conf = uppercase(string(get(e, "configuration", get(e, "connection", "WYE"))))
     if conf in ("DELTA", "THREE_LEG")
-        return [[(tm[k], 0.5), (tm[mod1(k + 1, length(tm))], 0.5)] for k in eachindex(tm)]
+        return [[(tm[a], 0.5), (tm[b], 0.5)] for (a, b) in _three_leg_coil_pairs(length(tm))]
     end
     ph = tm[_phase_positions(tm, nl)]
     if conf == "SINGLE_PHASE" && length(tm) == 2 && length(ph) == 2

@@ -1,0 +1,5 @@
+- A two-terminal `THREE_LEG` IBR is now one line-to-line coil, as a two-terminal `DELTA` generator or load already is (#526).
+  - **Before:** walking the two terminals cyclically built two antiparallel coils on the same pair. Their difference was a circulating current that no terminal sees, and per-coil `cost`, `s_max` and `i_max` acted on it.
+  - **Now:** the IBR has one P/Q/cost entry, and the tighter of its one or two `i_max` entries bounds the coil current.
+  - The builder, objective, results, solution checks, OpenDSS projection, device indexing and Opti-KRON targets all use the same coil rule, and so do `augment_case`, `add_statcom!` and `materialize_scenario`, which write one-entry bounds for such a device.
+  - `W.SPEC.INV_TMAP_ARITY` still reports the off-specification map and now says how it is built.

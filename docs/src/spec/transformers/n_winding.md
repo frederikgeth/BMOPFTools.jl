@@ -214,4 +214,8 @@ and in either configuration. For longer maps the builder accepts only the
 terminal labels `a`/`b`/`c` (phases) and `n` (neutral) and identifies coils by
 them alone. `no_load_shunt` is placed across the same coils; a
 case-level `terminal_conventions` declaration does not change them for this
-subtype.
+subtype. The subtype has no internal neutral-grounding branch: a neutral is
+grounded by a shunt or a perfectly grounded terminal at its bus, and
+`r/x_neutral` on the unit raises `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` and is refused
+by the OPF build and the passive Ybus. `from_dss` writes an imported winding
+`rneut` in that form.

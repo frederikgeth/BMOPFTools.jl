@@ -67,6 +67,42 @@ optimistic.
 - [`augment_case`](@ref) (pass 3) instead fills `q_min`/`q_max` from a power
   factor, `|Q| ≤ P_max · tan(arccos 0.9)` by default.
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `p_min`, `p_max`, `q_min` or `q_max` absent | No bound on that side (not zero) | `W.PRE.GENERATOR_Q_BOUND_MISSING` when a phase has no Q bound and no `s_max` | `generator_reactive_bounds_tests.jl` |
+| Equal lower and upper bound | One equality row: a fixed dispatch | – | `opf_tests.jl` |
+| Lower bound above upper bound | Infeasible | `E.PRE.PBOUND_CONFLICT`, `E.PRE.QBOUND_CONFLICT` | `finding_coverage_analysis_tests.jl` |
+| `s_max` or `i_max` absent | No apparent-power or current circle | – | – |
+| `s_max` or `i_max` entry zero | That coil's power or current is pinned to zero | `W.DOM.ZERO_LIMIT` | `zero_rating_tests.jl` |
+| `s_max` or `i_max` entry negative | The OPF build refuses the generator | `E.DOM.GEN_SMAX_NONPOSITIVE`, `E.DOM.GEN_IMAX_NONPOSITIVE` | `zero_rating_tests.jl` |
+| `i_max` without a neutral entry on a star unit with two or more phases | The neutral conductor is not rated | `W.INT.IMAX_NO_NEUTRAL` | – |
+| `cost` absent | No objective term; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
+| `cost` zero | Contributes nothing to the objective | `W.BENCH.GEN_ZERO_COST` | `finding_coverage_structure_tests.jl` |
+| `cost` negative | The objective rewards injection | `W.DOM.GEN_COST_NEGATIVE` | `opf_tests.jl` |
+| Generator at the voltage-source bus | Built as given | `W.PRE.SOURCE_BUS_GENERATOR` without both upper bounds, else `I.PRE.SOURCE_BUS_GENERATOR` | `runtests.jl` |
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check generator data and the generator model are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `E.DOM.GEN_SMAX_NONPOSITIVE`, `E.DOM.GEN_IMAX_NONPOSITIVE` | E | Negative `s_max` or `i_max` entry |
+| `W.DOM.ZERO_LIMIT` | W | Zero `s_max` or `i_max` entry |
+| `E.PRE.PBOUND_CONFLICT`, `E.PRE.QBOUND_CONFLICT` | E | Lower bound above upper bound |
+| `W.PRE.GENERATOR_Q_BOUND_MISSING` | W | A phase without a reactive-power bound |
+| `W.PRE.SOURCE_BUS_GENERATOR`, `I.PRE.SOURCE_BUS_GENERATOR` | W, I | Generator at the source bus |
+| `W.DOM.GEN_COST_NEGATIVE`, `W.DOM.GEN_COST_HIGH` | W | Cost negative, or above 10 per kWh |
+| `W.DOM.COST_PHASE_NONUNIFORM` | W | Cost differs between phases |
+| `I.DOM.NEGATIVE_GENERATION` | I | `p_max` ≤ 0 |
+| `W.INT.IMAX_NO_NEUTRAL` | W | Star unit with no neutral current rating |
+| `W.RED.DUAL_THERMAL_LIMIT` | W | Both `i_max` and `s_max` declared |
+| `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | E | Invalid `DELTA` terminal map |
+| `E.SOL.GEN_VIOLATION` | E | Solved dispatch outside its bounds |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -100,3 +136,31 @@ optimistic.
 | Currents, KCL, P/Q box, s/i limits | `generator.jl:_add_generator_constraints!` |
 | Neutral-return current limit | `data_utils.jl:_neutral_current_limit!` |
 | Objective (per-phase `cost`) | `objective.jl:_generation_cost_expr` |
+
+## Evidence
+
+Row `generator` of the [evidence matrix](@ref validation-matrix) records the
+checks:
+
+- **Closed form.** A forced dispatch, where the bus voltage follows from the
+  net load, and a negative cost that drives the unit to its upper limit: bus
+  voltage within 0.01 V and dispatch within 1 W (`opf_tests.jl`).
+- **OpenDSS.** A two-terminal line-to-line generator against the OpenDSS
+  single-phase Generator, in SI and per unit: complex node voltages within
+  0.01 V or 2e-4 relative, whichever is larger
+  (`opf_review_opendss_tests.jl`).
+- **Other tools.** Total dispatch against stored PowerModelsDistribution
+  results, within 0.01 kW (`pmd_opf_bounds_tests.jl`,
+  `pmd_opf_port_tests.jl`). This is a regression between implementations,
+  not a certificate of global optimality.
+
+The current and apparent-power limits are checked in row `limits`, by
+driving a unit onto its limit and recomputing the limited quantity from the
+solution (`limit_boundary_tests.jl`).
+
+## See also
+
+- [Inverter-based resources](ibr.md): a dispatchable injection with a
+  control law and a converter rating.
+- [Loads](load.md): the same bilinear power form for a fixed injection.
+- [Current vs. apparent-power limits](../opf.md#Current-vs-apparent-power-limits).

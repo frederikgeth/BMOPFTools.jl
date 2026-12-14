@@ -73,6 +73,43 @@ rejected), and both must lie strictly within $(-\pi/2, \pi/2)$. The rows are sta
 multiplied by $\cos$ of the bound to keep coefficients bounded; an equal-endpoint
 window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `v_min` and `v_max` absent | No magnitude bound on the bus | `I.PRE.NO_VOLT_BOUNDS` when the bus has no magnitude bound of any kind | `voltage_bound_coverage_tests.jl` |
+| Only one of `v_min`, `v_max` | Only that side is bounded | – | – |
+| `v_min` zero | Accepted; the row never binds | – | `finding_coverage_domain_tests.jl` |
+| `v_min` or `v_max` negative | The OPF build refuses the bus | `E.DOM.VMIN_NEGATIVE`, `E.DOM.VMAX_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
+| `v_max` zero | The terminal is pinned to 0 V | `E.DOM.VMAX_NONPOSITIVE` | `finding_coverage_domain_tests.jl` |
+| `v_min` above `v_max` | Both rows are stamped, so the OPF is infeasible | `E.PRE.VBOUND_CONFLICT` | `runtests.jl` |
+| `v_min`/`v_max` of the wrong length, or a scalar | The OPF build refuses the bus | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
+| Bound on a perfectly grounded phase | That entry is skipped; the other entries keep their positions | – | `opf_tests.jl` |
+| `perfectly_grounded_terminals` lists a terminal not in `terminal_names` | Refused by validation | `E.INT.UNKNOWN_TERMINAL` | `terminal_usage_tests.jl` |
+| Terminal that nothing connects to | Still has voltage variables; its KCL row is empty | `W.INT.UNUSED_BUS_TERMINAL` | `runtests.jl` |
+| Sequence or `vuf_max` limit on a bus without three phases | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
+| Phase-to-neutral limit on a bus without a neutral | Not stamped | `W.DOM.BUS_LIMIT_NOT_APPLICABLE` | `opf_review_regression_tests.jl` |
+| Only one of `va_diff_min`, `va_diff_max`, or a bound outside $(-\pi/2, \pi/2)$ | The OPF build refuses the bus | `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` for a bound outside the range | `opf_engine_review_tests.jl` |
+| `va_diff_min` equal to `va_diff_max` | One equality row and the half-plane guard $c \ge 0$ | – | `opf_engine_review_tests.jl` |
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check bus data are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `E.DOM.VMIN_NEGATIVE`, `E.DOM.VMAX_NONPOSITIVE`, `E.DOM.VNMAX_NEGATIVE` | E | Magnitude bound of the wrong sign |
+| `E.PRE.VBOUND_CONFLICT`, `E.PROV.INCONSISTENT_BOUNDS` | E | Lower bound above upper bound |
+| `I.PRE.NO_VOLT_BOUNDS` | I | No magnitude bound of any kind |
+| `W.DOM.BUS_LIMIT_NOT_APPLICABLE`, `W.PROV.INAPPLICABLE_VOLTAGE_BOUNDS` | W | A limit the bus structure cannot carry |
+| `W.INT.DIM_MISMATCH` | W | Bound array of the wrong length |
+| `E.INT.UNKNOWN_TERMINAL` | E | A terminal reference that the bus does not declare |
+| `W.INT.UNUSED_BUS_TERMINAL` | W | Terminal that nothing connects to |
+| `E.INT.NO_VOLTAGE_REFERENCE` | E | Island with no source or ground |
+| `E.SOL.VOLT_VIOLATION`, `E.SOL.ANGLE_VIOLATION` | E | Solved voltage outside its bound |
+| `E.SOL.KCL_RESIDUAL` | E | Solved currents do not balance at a terminal |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -114,10 +151,33 @@ window adds the half-plane guard $c\ge 0$ to exclude the antipodal solution.
 | `vn_max`, vpn, vpp, angle, sym, `vuf_max` | `bus.jl:_add_bus_limit_constraints!` (blocks a–e) |
 | Angle-window validation and rows | `data_utils.jl:_angle_window`, `_angle_window_constraints!` |
 
-### Reconciliation notes (data model)
+## Evidence
+
+The bus constraints are exercised by every network test. The checks that
+target them are in rows `grounding` and `limits` of the
+[evidence matrix](@ref validation-matrix):
+
+- **Grounding, against OpenDSS.** A single-phase load whose neutral is
+  floating, earthed through 0.2 Ω, or solidly earthed: complex node voltages,
+  neutral included, within 0.01 V or 2e-4 relative, whichever is larger
+  (`powerflow_comparison_tests.jl`).
+- **Limits, recomputed from the solution.** The network is driven onto one
+  limit and the limited quantity recomputed from the solved phasors:
+  phase-to-neutral voltage within 0.01 V (`pmd_opf_bounds_tests.jl`),
+  positive-sequence voltage within 5 V on about 1050 V (`opf_tests.jl`), and
+  limits placed inside, on and outside the operating point within 1e-5
+  relative (`limit_boundary_tests.jl`).
+
+## Reconciliation notes
 
 !!! warning "Angle-difference fields absent from the schema"
     The intra-bus angle bound uses `va_diff_min`, `va_diff_max`, and the
     nominal-offset vector `va_nom`, but none of these fields are in the bundled
     schema's bus properties (which disallow additional properties). Data that uses
     them is enforced by the solver but does not validate against the schema.
+
+## See also
+
+- [Grounding](grounding.md): perfect grounding and its alternatives.
+- [Voltage sources](source.md): the bus terminals a source fixes.
+- [Bus voltage limits in the OPF](../opf.md#opf-bus-limits).

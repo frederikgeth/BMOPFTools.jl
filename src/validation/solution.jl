@@ -317,8 +317,8 @@ end
 The terminals under which the engine reports one power record per coil of a
 device, following its connection and the case's terminal roles:
 
-- a two-terminal `SINGLE_PHASE` unit, and a two-terminal `DELTA` unit, are one
-  coil keyed by the first terminal, even when both terminals are phases;
+- a two-terminal `SINGLE_PHASE`, `DELTA` or `THREE_LEG` unit is one coil keyed
+  by the first terminal, even when both terminals are phases;
 - a three-terminal `DELTA` / `THREE_LEG` unit has one coil per terminal;
 - a `WYE` / `FOUR_LEG` unit (and a voltage source) has one coil per **phase**
   terminal, the neutral being identified by the case's declared labels rather
@@ -332,7 +332,7 @@ function _result_coil_terminals(family, device, neutral_labels)
     phases() = [tm[p] for p in _phase_positions(tm, neutral_labels)]
     family == "voltage_source" && return phases()
     kind == "SINGLE_PHASE" && (family == "ibr" || length(tm) == 2) && return [tm[1]]
-    kind in ("DELTA", "THREE_LEG") && return length(tm) == 2 && kind == "DELTA" ? [tm[1]] : tm
+    kind in ("DELTA", "THREE_LEG") && return length(tm) == 2 ? [tm[1]] : tm
     return phases()
 end
 
@@ -1725,8 +1725,8 @@ function solution_check(net::Dict{String,Any},
             length(tm) >= 1 ? [(1, tm[1])] : Tuple{Int,String}[]
         elseif topo == "FOUR_LEG"
             [(idx, tm[ph]) for (idx, ph) in enumerate(_phase_positions(tm, device_labels))]
-        else  # THREE_LEG
-            [(k, tm[k]) for k in eachindex(tm)]
+        else  # THREE_LEG: one coil per cyclic pair, keyed by its first terminal
+            [(k, tm[a]) for (k, (a, _)) in enumerate(_three_leg_coil_pairs(length(tm)))]
         end
 
         # Reactive-priority evidence needs the device's resolved rules and its

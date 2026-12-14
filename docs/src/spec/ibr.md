@@ -57,7 +57,7 @@ exactly one entry per coil; a shorter one is rejected with an `ArgumentError`.
 Each coil $k$ injects a complex converter current $\textcolor{blue}{I_{r,k}}$,
 stacked into $\textcolor{blue}{\mathbf{I}_{r}}$. The number of currents follows the
 topology: one per phase conductor (`FOUR_LEG`), one per cyclic terminal pair
-(`THREE_LEG`), or one (`SINGLE_PHASE`).
+(`THREE_LEG`; one for a two-terminal map), or one (`SINGLE_PHASE`).
 
 ## 4. Equality constraints
 
@@ -165,7 +165,8 @@ The meaning of `i_max` depends on the topology:
   is stamped at the tighter value.
 - `THREE_LEG`: `i_max[k]` caps the cyclic pair current $I_{r,k}$, not the external
   conductor current (which is the difference of two adjacent pair currents and can
-  exceed the pair cap). There is no neutral.
+  exceed the pair cap). There is no neutral. A two-terminal map is one coil, and
+  its one or two entries bound that coil's current at the tighter value.
 
 **Shared-DC-link net power** (when `dc_link_coupled` without an external `dc_bus`):
 the per-phase active powers are coupled by a net balance, letting the converter

@@ -11,16 +11,30 @@
 # may replace a coefficient by a live parameter; that is its own business.
 
 """
+    _three_leg_coil_pairs(n) -> Vector{Tuple{Int,Int}}
+
+Terminal-map positions `(positive, reference)` of the coils of a `THREE_LEG`
+IBR with `n` terminals: each terminal against the next, cyclically, except that
+a two-terminal map is **one** line-to-line coil `(1, 2)`. Walking two terminals
+cyclically would give two antiparallel coils on the same pair, whose difference
+is a circulating current that no terminal sees. Generators and loads read a
+two-terminal `DELTA` map the same way.
+"""
+_three_leg_coil_pairs(n::Integer) =
+    n == 2 ? [(1, 2)] : [(k, mod1(k + 1, n)) for k in 1:n]
+
+"""
     _ibr_coil_count(inv, nlabels) -> Int
 
 Number of independently controlled coils of an IBR, which is also the number of
 current variable pairs and of P/Q bound entries: one for `SINGLE_PHASE`, one
-per cyclic phase pair for `THREE_LEG`, one per phase conductor for `FOUR_LEG`.
+per cyclic phase pair for `THREE_LEG` (one for a two-terminal map), one per
+phase conductor for `FOUR_LEG`.
 """
 function _ibr_coil_count(inv, nlabels)
     tm   = Vector{String}(get(inv, "terminal_map", String[]))
     topo = get(inv, "topology", "FOUR_LEG")
-    topo == "THREE_LEG" && return length(tm)
+    topo == "THREE_LEG" && return length(_three_leg_coil_pairs(length(tm)))
     topo == "SINGLE_PHASE" && return 1
     return length(_phase_positions(tm, nlabels))   # FOUR_LEG
 end
@@ -30,7 +44,8 @@ end
 
 The `(positive, reference)` terminal labels of each coil, in coil order, as the
 builder forms the coil voltage: `SINGLE_PHASE` is `tm[1]` against `tm[2]`;
-`THREE_LEG` is each terminal against the next, cyclically; `FOUR_LEG` is each
+`THREE_LEG` is each terminal against the next, cyclically (one coil for a
+two-terminal map, `_three_leg_coil_pairs`); `FOUR_LEG` is each
 phase terminal against the neutral terminal, or against earth (`nothing`) when
 the map has no neutral.
 """
@@ -41,8 +56,8 @@ function _ibr_coil_terminals(inv, nlabels)
         length(tm) >= 2 || throw(ArgumentError("SINGLE_PHASE needs two terminals"))
         return Tuple{String,Union{String,Nothing}}[(tm[1], tm[2])]
     elseif topo == "THREE_LEG"
-        n = length(tm)
-        return Tuple{String,Union{String,Nothing}}[(tm[k], tm[(k % n) + 1]) for k in 1:n]
+        return Tuple{String,Union{String,Nothing}}[(tm[a], tm[b])
+                                                   for (a, b) in _three_leg_coil_pairs(length(tm))]
     elseif topo == "FOUR_LEG"
         npos = _neutral_pos(tm, nlabels)
         ref = npos === nothing ? nothing : tm[npos]

@@ -291,7 +291,7 @@ function _ybus_nodes(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
     # Autotransformers have a shared reference bushing, unlike isolated YY.
     for (tid,x) in get(get(net,"transformer",Dict()),"single_phase_autotransformer",Dict())
         _check_regulator_earth_reference(net,tid,x,_neutral_labels(net))
-        bond = _autotransformer_bond(x)
+        bond = _autotransformer_bond(x; neutral_labels=_xfmr_neutral_labels(net))
         bond === nothing || _uf_union!(uf,bond...)
     end
 
@@ -562,16 +562,17 @@ function _scatter_transformers!(I, J, V, net, idx::_YbusIndex, cutoffs::YbusCuto
                                 skip::Set{Tuple{String,String}}=Set{Tuple{String,String}}())
     xfmrs = get(net, "transformer", Dict())
     xfmrs isa Dict || return
+    nlabels = _xfmr_neutral_labels(net)
     for (subtype, sub) in xfmrs
         sub isa Dict && !isempty(sub) || continue
         for (xid, x) in sub
             promoted = (string(subtype), string(xid)) in skip
             nodes, Y = if promoted
-                _transformer_shunt_yprim(x, subtype)
+                _transformer_shunt_yprim(x, subtype; neutral_labels=nlabels)
             elseif subtype == "n_winding"
                 nwinding_yprim(x; cutoffs)
             else
-                transformer_yprim(x, subtype; cutoffs)
+                transformer_yprim(x, subtype; cutoffs, neutral_labels=nlabels)
             end
             isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
         end

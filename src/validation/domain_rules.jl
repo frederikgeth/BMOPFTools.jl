@@ -36,6 +36,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_generator_cost(net, findings, thresholds, n_checks)
     _check_line_impedance(net, findings, thresholds, n_checks)
     _check_transformer_ratings(net, findings, thresholds, n_checks)
+    _check_transformer_neutral_grounding(net, findings, n_checks)
     _check_transformer_tap_bounds(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
@@ -1254,6 +1255,30 @@ function _check_transformer_tap_bounds(net, findings, n_checks)
                     (stored == lo ? "." : ", not at the stored $tap_key = $stored."),
                     Dict{String,Any}("subtype" => subtype, "regulator" => nreg == 2 ? k : nothing,
                                      "bound" => lo, "stored_tap" => stored)))
+            end
+        end
+    end
+end
+
+# A neutral impedance (`r/x_neutral_*`) that the OPF and the admittance
+# primitives both refuse (`_xfmr_neutral_grounding_issues`): report it before a
+# build fails on it.
+function _check_transformer_neutral_grounding(net, findings, n_checks)
+    xfmr = get(net, "transformer", Dict())
+    xfmr isa AbstractDict || return
+    largs = _nlabel_args(_xfmr_neutral_labels(net))
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for (id, t) in sub
+            t isa AbstractDict || continue
+            n_checks[] += 1
+            for issue in _xfmr_neutral_grounding_issues(t, subtype, largs...)
+                push!(findings, Finding(ERROR, "E.DOM.XFMR_NEUTRAL_UNSUPPORTED", :domain_rules,
+                    :transformer, id, _xfmr_neutral_issue_message(id, subtype, issue),
+                    Dict{String,Any}("subtype" => subtype, "side" => issue.side,
+                                     "reason" => string(issue.reason),
+                                     "fields" => issue.fields)))
             end
         end
     end

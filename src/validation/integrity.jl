@@ -869,7 +869,8 @@ function _check_undetermined_winding_nodes!(net, findings)
             blk = try
                 kind == "shunt" ? _shunt_yprim(x) :
                 kind == "capacitor" ? _capacitor_yprim(x; neutral_labels=nlabels) :
-                subtype == "n_winding" ? nwinding_yprim(x) : transformer_yprim(x, subtype)
+                subtype == "n_winding" ? nwinding_yprim(x) :
+                    transformer_yprim(x, subtype; neutral_labels=nlabels)
             catch err
                 err isa ArgumentError || rethrow()
                 judged = false; break

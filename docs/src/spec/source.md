@@ -21,6 +21,35 @@ With the bound fields absent the source is the pure slack of the specification. 
 them, it becomes a bounded grid connection; see
 [Optional grid-connection bounds](@ref source-grid-connection-bounds).
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| `v_magnitude` and `v_angle` of different lengths, or shorter than the map | Refused, unless every terminal beyond them is already grounded | `W.INT.DIM_MISMATCH` | `device_indexing_tests.jl` |
+| `v_magnitude` zero | The terminal is fixed to 0 V | – | – |
+| Source impedance | Not a field: the source is ideal. An OpenDSS import keeps the Thévenin impedance as provenance only | `W.PROV.DSS_DEFAULT_SOURCE_Z` for the OpenDSS default | – |
+| `cost` absent | No objective term | – | `augmentation_tests.jl` |
+| `p_min`, `p_max`, `q_min`, `q_max` absent | A pure slack | – | – |
+| Only some bound entries present | Only those entries are stamped | `W.INT.DIM_MISMATCH` unless the length is 0 or the phase count | `device_indexing_opf_tests.jl` |
+| More than one source | Every source is stamped; disagreeing references on one terminal are refused | `W.SPEC.N_SOURCES` | `opf_engine_review_tests.jl` |
+| Source on a perfectly grounded terminal | Refused as a conflicting reference, unless its magnitude is zero | – | `opf_engine_review_tests.jl` |
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check source data are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `W.SPEC.N_SOURCES` | W | Not exactly one source |
+| `W.SPEC.BAD_CONFIG` | W | Configuration other than `WYE` or `SINGLE_PHASE` |
+| `W.PRE.SOURCE_VOLTAGE_OOB`, `W.DOM.SOURCE_V_NEAR_BOUND` | W | Source magnitude outside, or near the edge of, the bus band |
+| `W.DOM.ANGLE_UNITS` | W | An angle above 2π, likely given in degrees |
+| `W.PROV.SOURCE_ZERO_SEQUENCE`, `W.PROV.SOURCE_NEGATIVE_SEQUENCE`, `W.PROV.SOURCE_INCOHERENT_ROTATION` | W | Source angles that are not a positive-sequence set |
+| `W.PROV.DSS_DEFAULT_SOURCE_Z` | W | OpenDSS default source impedance on import |
+| `W.INT.DIM_MISMATCH` | W | Reference or bound array of the wrong length |
+| `E.SOL.REFERENCE_VIOLATION` | E | Solved voltage differs from the source reference |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -56,9 +85,25 @@ $k$ at the source bus. Absent bounds leave a pure slack.
 | Voltage fixing, neutral fixing | `source.jl:_add_source_constraints!` |
 | Slack current + KCL, optional P/Q bounds | `source.jl:_add_source_constraints!` |
 
+## Evidence
+
+Every test network is fed by a voltage source, so the reference and slack
+are exercised throughout. The evidence matrix has no row for the source.
+Source and generator share the cost convention, which test set "T4b: uniform
+cost convention (source ≡ generator)" of `opf_tests.jl` checks; the
+[evidence matrix](@ref validation-matrix) does not record that test set. The
+grid-connection bounds have no check of their own.
+
+## Reconciliation notes
+
 !!! warning "Reconciliation note — source extension fields absent from schema"
     The fields `cost`, `configuration`, `p_min`, `p_max`, `q_min`, and `q_max` are
     read and enforced by the code, but the bundled draft schema's `voltage_source`
     object lists only `v_magnitude`, `v_angle`, `bus`, `terminal_map`, and
     `time_series`. Add these fields (with units currency/kWh, W, and var) to make
     priced and bounded sources expressible in conformant data.
+
+## See also
+
+- [Objective](objective.md): how the source `cost` enters the objective.
+- [Buses](bus.md): perfect grounding and the bus neutral.

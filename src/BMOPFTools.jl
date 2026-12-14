@@ -723,16 +723,16 @@ end
 """
     _ibr_phase_count(topology, terminal_map) -> (n_phase::Int, has_neutral::Bool)
 
-Number of phase currents and whether a neutral conductor is present for an IBR,
-given its `topology` and terminal map. Single source of truth mirrored by the
-OPF stamp (`ext/BMOPFOpfExt/ibr.jl`) and integrity's per-conductor `i_max`
-check: `THREE_LEG` carries one current per terminal with no neutral;
-`SINGLE_PHASE` one phase current (with a return when ≥2 terminals); `FOUR_LEG`
-one per non-neutral phase plus a neutral.
+Number of coils (one P/Q bound entry each) and whether a neutral conductor is
+present for an IBR, given its `topology` and terminal map. It matches the OPF
+stamp (`ext/BMOPFOpfExt/ibr.jl`): `THREE_LEG` has one coil per cyclic terminal
+pair and no neutral, so a two-terminal map is one coil
+([`_three_leg_coil_pairs`](@ref)); `SINGLE_PHASE` one coil (with a return when
+≥2 terminals); `FOUR_LEG` one per non-neutral phase plus a neutral.
 """
 function _ibr_phase_count(topology, terminal_map::AbstractVector)::Tuple{Int,Bool}
     n = length(terminal_map)
-    topology == "THREE_LEG"    && return (n, false)
+    topology == "THREE_LEG"    && return (length(_three_leg_coil_pairs(n)), false)
     topology == "SINGLE_PHASE" && return (1, n >= 2)
     return (max(n - 1, 0), true)   # FOUR_LEG (and unknown → default)
 end
@@ -816,6 +816,90 @@ function _xfmr_neutral_grounding(xfmr, side::AbstractString)
     rn = Float64(get(xfmr, rk, 0.0)); xn = Float64(get(xfmr, xk, 0.0))
     rn == 0.0 && xn == 0.0 && return :solid
     return inv(complex(rn, xn))
+end
+
+"""
+    _xfmr_neutral_grounding_issues(xfmr, subtype[, neutral_labels]) -> Vector
+
+The `r/x_neutral` fields of one transformer record that no builder can honor,
+one entry `(side, reason, fields)` per side or winding. The OPF build, the
+admittance primitives and validation (`E.DOM.XFMR_NEUTRAL_UNSUPPORTED`) all
+read this, so a case is accepted or refused the same way everywhere:
+
+- `:unsupported_subtype`: regulators and `n_winding` units have no internal
+  grounding branch. Ground the neutral with an explicit shunt or a perfectly
+  grounded terminal; `from_dss` does this for imported `n_winding` units.
+- `:delta_side`: a finite impedance on the delta side of `wye_delta` or
+  `delta_wye`, which has no neutral.
+- `:no_neutral_terminal`: a finite impedance on a side whose map has no
+  shared return terminal (`_xfmr_return_pos` for `single_phase`, the wye
+  neutral otherwise).
+
+An explicit zero (a solid ground) on a side without a neutral is accepted:
+its coils already return to ground, so it changes nothing, as in OpenDSS.
+`neutral_labels` are the case's neutral labels (`_neutral_labels(net)`);
+without them the naming convention identifies the neutral.
+"""
+function _xfmr_neutral_grounding_issues(xfmr, subtype::AbstractString, labels...)
+    out = NamedTuple{(:side, :reason, :fields),Tuple{String,Symbol,Vector{String}}}[]
+    xfmr isa AbstractDict || return out
+    present(side) = String[k for k in ("r_neutral_$side", "x_neutral_$side") if haskey(xfmr, k)]
+    if subtype in ("single_phase_autotransformer", "open_delta_regulator", "n_winding")
+        for side in ("from", "to")
+            f = present(side)
+            isempty(f) || push!(out, (side=side, reason=:unsupported_subtype, fields=f))
+        end
+        ws = subtype == "n_winding" ? get(xfmr, "windings", nothing) : nothing
+        if ws isa AbstractVector
+            for (k, w) in enumerate(ws)
+                w isa AbstractDict || continue
+                f = String["windings[$k].$key" for key in ("r_neutral", "x_neutral") if haskey(w, key)]
+                isempty(f) || push!(out, (side="winding $k", reason=:unsupported_subtype, fields=f))
+            end
+        end
+        return out
+    end
+    # A center_tap always has both returns (HV neutral, LV center tap).
+    subtype in ("single_phase", "wye_delta", "delta_wye") || return out
+    for side in ("from", "to")
+        f = present(side)
+        isempty(f) || all(k -> xfmr[k] isa Real, f) || continue   # schema reports the type
+        _xfmr_neutral_grounding(xfmr, side) isa Complex || continue
+        tm = get(xfmr, "terminal_map_$side", nothing)
+        tm isa AbstractVector || continue
+        reason = if subtype == "single_phase"
+            _xfmr_return_pos(tm, labels...) === nothing ? :no_neutral_terminal : nothing
+        elseif (subtype == "wye_delta") == (side == "to")
+            :delta_side
+        else
+            _neutral_pos(tm, labels...) === nothing ? :no_neutral_terminal : nothing
+        end
+        reason === nothing || push!(out, (side=side, reason=reason, fields=f))
+    end
+    out
+end
+
+function _xfmr_neutral_issue_message(tid, subtype, issue)
+    what = "Transformer '$tid' ($subtype): $(join(issue.fields, ", ")) on the $(issue.side)"
+    issue.reason === :unsupported_subtype &&
+        return "$what is not modeled: a $subtype unit has no internal neutral-grounding branch. " *
+               "Ground the neutral with an explicit shunt or a perfectly grounded terminal."
+    issue.reason === :delta_side &&
+        return "$what side sets a neutral impedance on the delta winding, which has no neutral."
+    "$what side sets a neutral impedance, but that side's terminal map has no shared neutral terminal."
+end
+
+"""
+    _check_xfmr_neutral_grounding(tid, xfmr, subtype[, neutral_labels])
+
+Throw `ArgumentError` for the first entry of
+[`_xfmr_neutral_grounding_issues`](@ref). The OPF build and the admittance
+primitives call this, so neither drops a grounding the other would build.
+"""
+function _check_xfmr_neutral_grounding(tid, xfmr, subtype::AbstractString, labels...)
+    issues = _xfmr_neutral_grounding_issues(xfmr, subtype, labels...)
+    isempty(issues) || throw(ArgumentError(_xfmr_neutral_issue_message(tid, subtype, first(issues))))
+    nothing
 end
 
 """
