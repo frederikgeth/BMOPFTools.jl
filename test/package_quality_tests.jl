@@ -5,7 +5,7 @@
 # tasks that block precompilation, undocumented public names). ExplicitImports
 # covers import hygiene. Both run on the core package and on each loaded
 # extension (BMOPFOpfExt with JuMP; BMOPFMathOptComplementsExt with JuMP and
-# MathOptComplements).
+# MathOptComplements; BMOPFRecipesBaseExt with RecipesBase).
 #
 # One stricter ExplicitImports check is not asserted: that every name taken from
 # another package is public there. JSON3 and MathOptInterface do not declare
@@ -22,7 +22,7 @@ using ExplicitImports
     end
 
     quality_modules = Module[BMOPFTools]
-    for name in (:BMOPFOpfExt, :BMOPFMathOptComplementsExt)
+    for name in (:BMOPFOpfExt, :BMOPFMathOptComplementsExt, :BMOPFRecipesBaseExt)
         ext = Base.get_extension(BMOPFTools, name)
         isnothing(ext) || push!(quality_modules, ext)
     end
