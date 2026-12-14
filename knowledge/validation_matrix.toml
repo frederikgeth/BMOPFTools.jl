@@ -980,6 +980,20 @@ claim = "agrees"
 execution = "ci"
 
 [[row.evidence.check]]
+id = "global-bound-sparse-error-estimate"
+test = "test/global_bound_tests.jl"
+testsets = [
+  "Global bound: norm estimate of the sparse elimination error (#731)",
+  "Global bound: a long elimination chain on the sparse path (#731)",
+]
+observable = "norm estimate of the sparse elimination error against the closed-form value (n−1)÷3 + (n−2)÷3 + 2 (134 at order 200) for the band triangle I + N + N² of orders 199 to 202, its transpose and row and column permutations, and against a dense inverse on random diagonally dominant blocks; refusal on the Hilbert matrix of order 13; on a 200-row chain model, the sparse-path bound against the closed-form optimum (valid side) and against the dense-path bound"
+unit = "dimensionless (norm); objective units (bound)"
+threshold = "estimate between one third of the norm and the norm; estimate times 3 not below the norm; bound never above the optimum and within 1e-10 relative of the dense-path bound"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
 id = "global-bound-verified-closed-form"
 test = "test/global_bound_verified_tests.jl"
 testsets = [

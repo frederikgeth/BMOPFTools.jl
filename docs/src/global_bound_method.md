@@ -861,7 +861,10 @@ The two paths differ in arithmetic and in their choice of basis. The default
 rounding (``\gamma_n``-style bounds plus an underflow term per product
 ([ref. 43](references.md#refs))), for the box propagation, and for the
 elimination, whose error with the basis a sparse QR proposes is bounded
-componentwise. The QR orders unboxed variables first so that they become
+componentwise. Beyond `dense_limit` rows that bound comes from comparison
+matrices of the sparse LU factors or, where they refuse, from a norm estimate
+by a few solves with the factors, which is one more reason the result is an
+estimate ([Global lower bounds](global_bounds.md)). The QR orders unboxed variables first so that they become
 basic where the rows allow. A column whose pivot is below 10⁻⁶ of the
 largest coefficient of its row is left out of the basis when another column
 can take its place without losing rank: such a column (a current tied to the

@@ -19,7 +19,8 @@
 #
 # Every quantity is computed in Float64 with a rounding allowance (γₙ-style
 # bounds plus an underflow term per product, an approximate-inverse test for
-# ‖B⁻¹‖). This is not an outward-rounded enclosure, and the eigensolver
+# ‖B⁻¹‖ on the dense path; on the sparse path a comparison-matrix bound or,
+# where that refuses, an estimate of ‖|B⁻¹| s‖∞ from solves). This is not an outward-rounded enclosure, and the eigensolver
 # allowance is heuristic, so results carry `rigor = :estimate`: a numerical
 # estimate of a lower bound, not a guarantee (issue #590 review). The exact
 # reference path is `method = :verified` (global_bound_verified.jl).
@@ -457,12 +458,26 @@ function _qcqp_lagrangian_lower_bound(snap::_QcqpSnapshot; box::_QcqpBox=_qcqp_b
             Cs = (abs.(C) * sb) .* (1 + g) .+ (r + 1) * _ETA
             u = Cs + vec(sum(absR; dims=2)) .* (maximum(Cs) / (1 - ρ∞))
         else
+            # Two bounds on |ẽ_J|: the comparison-matrix bound (componentwise,
+            # no cancellation, so it refuses long elimination chains) and a
+            # norm estimate from solves with the factors (one value for all
+            # components). Each is used where it passes; where both do, the
+            # smaller value per component.
             eb = _gb_sparse_error_bound(Bs, Bf, sb)
+            ee = _gb_sparse_error_estimate(Bs, Bf, sb)
             diag["inverse_residual"] = eb.residual
-            eb.u === nothing && return out(:indeterminate,
-                "the sparse basic block failed its error-bound test ($(eb.reason))";
-                candidate_objective=fstar, diagnostics=diag)
-            u = eb.u
+            diag["solve_error_ratio"] = ee.ratio
+            ee.u === nothing || (diag["elimination_error_estimate"] = ee.estimate)
+            if eb.u === nothing && ee.u === nothing
+                return out(:indeterminate,
+                    "the sparse basic block failed its error tests " *
+                    "($(eb.reason); $(ee.reason))";
+                    candidate_objective=fstar, diagnostics=diag)
+            end
+            diag["error_test"] = eb.u === nothing ? "norm_estimate" :
+                                 ee.u === nothing ? "comparison" : "comparison_and_norm_estimate"
+            u = eb.u === nothing ? fill(ee.u, r) :
+                ee.u === nothing ? eb.u : min.(eb.u, ee.u)
         end
     end
     E = LinearAlgebra.norm(u) * (1 + _gamma(r + 1))
@@ -824,6 +839,132 @@ function _gb_sparse_error_bound(Bs, F, s::Vector{Float64})
     u = similar(up)
     u[F.q] = up
     return (u=u, residual=ρ, reason="")
+end
+
+"""
+Solves with the sparse factors must carry at least this many correct digits
+(as a relative size of the first refinement correction) for the norm estimate
+of `_gb_sparse_error_estimate` to be used. The estimate's solves are refined
+once, so their own relative error is about the square of the ratio: below
+1e-4 that is 1e-8, far inside the factor `_GB_NORM_ESTIMATE_FACTOR`. On the
+3,410-bus blocks of issue #731 the ratio is of order 1e-12.
+"""
+const _GB_SOLVE_ERROR_LIMIT = 1e-4
+
+"""
+The 1-norm estimator returns a lower bound on the norm. Higham (Accuracy and
+Stability of Numerical Algorithms, 2nd ed., Section 15.3) reports the
+single-column estimator within a factor 3 of the norm in almost all tests,
+and the block estimator used here (Higham and Tisseur, "A Block Algorithm
+for Matrix 1-Norm Estimation", SIAM J. Matrix Anal. Appl., 2000) is at least
+as sharp on the matrices tried in the tests; matrices on which it is further
+off exist. The estimate is multiplied by this factor.
+"""
+const _GB_NORM_ESTIMATE_FACTOR = 3.0
+
+"""
+Columns of the block 1-norm estimator. One column is Hager's method, whose
+result on a matrix with many zero entries in `B⁻ᵀ𝟙` depends on the sign that
+rounding gives those zeros (on `I + N + N²` of order 200 it returns 1 or 134
+depending on the platform). The further columns start from ±1 vectors without
+that symmetry; four cost four solves per step and were enough on every
+variant of that matrix tried in the tests.
+"""
+const _GB_NORM_ESTIMATE_COLUMNS = 4
+
+# Deterministic ±1 entries for the estimator's start and replacement columns
+# (a 64-bit linear congruential generator, Knuth's MMIX constants): the same
+# on every platform, and no dependency on a random number library.
+mutable struct _GbSigns
+    state::UInt64
+end
+function _gb_sign!(g::_GbSigns)
+    g.state = g.state * 0x5851f42d4c957f2d + 0x14057b7ef767814f
+    return (g.state >> 63) == 0 ? 1.0 : -1.0
+end
+
+# Estimate of ‖|B⁻¹| s‖∞, a bound on every component of |e| for B e = rhs
+# with |rhs| ≤ s, from solves with the sparse LU `F` of `Bs`. This is the
+# forward-error estimate of LAPACK's xGERFS: ‖|B⁻¹| s‖∞ = ‖B⁻¹ D_s‖∞ =
+# ‖D_s B⁻ᵀ‖₁, estimated with the block 1-norm estimator of Higham and Tisseur
+# (2000, Algorithm 2.4), which needs a few solves with B and Bᵀ per step. Not
+# a proof: the estimator can underestimate (see `_GB_NORM_ESTIMATE_FACTOR`),
+# and the solves are trusted when one step of iterative refinement changes
+# them by less than `_GB_SOLVE_ERROR_LIMIT` relative (the refused case is a
+# block too ill conditioned for its factors). Returns `u` (one value for all
+# components, `nothing` when refused), the unscaled `estimate` and the
+# largest refinement `ratio` seen.
+function _gb_sparse_error_estimate(Bs, F, s::Vector{Float64};
+                                   columns::Int=_GB_NORM_ESTIMATE_COLUMNS)
+    n = length(s)
+    ratio = 0.0
+    Bt = SparseArrays.sparse(Bs')
+    Ft = F'
+    # One solve with one refinement step; records the relative correction.
+    function refined(Fx, Mx, v)
+        x = Fx \ v
+        d = Fx \ (v - Mx * x)
+        nx = LinearAlgebra.norm(x, Inf)
+        nd = LinearAlgebra.norm(d, Inf)
+        ratio = max(ratio, nx == 0 ? (nd == 0 ? 0.0 : Inf) : nd / nx)
+        return x + d
+    end
+    Y(v) = s .* refined(Ft, Bt, v)            # D_s B⁻ᵀ v
+    Yt(v) = refined(F, Bs, s .* v)            # B⁻¹ D_s v
+    refuse(why) = (u=nothing, estimate=NaN, ratio=ratio, reason=why)
+    notfinite = "a solve with the factors is not finite"
+    t = clamp(columns, 1, n)
+    signs = _GbSigns(0x9e3779b97f4a7c15)
+    parallel(a, b) = abs(LinearAlgebra.dot(a, b)) == n          # ±1 vectors
+    X = [j == 1 ? fill(1 / n, n) : [_gb_sign!(signs) / n for _ in 1:n] for j in 1:t]
+    S = [zeros(n) for _ in 1:t]
+    tried = falses(n)
+    ind = zeros(Int, t)
+    best = 0
+    est = 0.0
+    for it in 1:5
+        Ys = [Y(x) for x in X]
+        all(y -> all(isfinite, y), Ys) || return refuse(notfinite)
+        norms = [sum(abs, y) for y in Ys]
+        jb = argmax(norms)
+        (it > 1 && norms[jb] <= est) && break
+        (norms[jb] > est || it == 2) && (best = ind[jb])
+        est = norms[jb]
+        Sold = S
+        S = [[v < 0 ? -1.0 : 1.0 for v in y] for y in Ys]
+        # Every sign vector parallel to an earlier one: nothing new to learn.
+        all(sv -> any(o -> parallel(sv, o), Sold), S) && break
+        # A column parallel to another, or to an earlier one, is replaced.
+        for j in 1:t, _ in 1:8
+            (any(o -> parallel(S[j], o), Sold) ||
+             any(i -> parallel(S[j], S[i]), 1:j-1)) || break
+            S[j] = [_gb_sign!(signs) for _ in 1:n]
+        end
+        Zs = [Yt(sv) for sv in S]
+        all(z -> all(isfinite, z), Zs) || return refuse(notfinite)
+        h = [maximum(abs(z[i]) for z in Zs) for i in 1:n]
+        (it > 1 && best > 0 && maximum(h) == h[best]) && break
+        order = sortperm(h; rev=true)
+        all(i -> tried[i], view(order, 1:t)) && break
+        fresh = [i for i in order if !tried[i]]
+        ind = fresh[1:min(t, length(fresh))]
+        length(ind) < t && (ind = vcat(ind, order[1:t-length(ind)]))
+        X = [(e = zeros(n); e[i] = 1.0; e) for i in ind]
+        tried[ind] .= true
+    end
+    # Higham's alternating vector guards against the starting vectors' blind
+    # spots.
+    if n > 1
+        alt = [(isodd(i) ? 1.0 : -1.0) * (1 + (i - 1) / (n - 1)) for i in 1:n]
+        ya = Y(alt)
+        all(isfinite, ya) || return refuse(notfinite)
+        est = max(est, 2 * sum(abs, ya) / (3n))
+    end
+    (isfinite(ratio) && ratio < _GB_SOLVE_ERROR_LIMIT) || return refuse(
+        "a refinement step changed a solve by $(ratio) relative, limit $(_GB_SOLVE_ERROR_LIMIT)")
+    u = _GB_NORM_ESTIMATE_FACTOR * est * (1 + ratio)
+    isfinite(u) || return refuse("the norm estimate is not finite")
+    return (u=u, estimate=est, ratio=ratio, reason="")
 end
 
 function _comparison(Tm)

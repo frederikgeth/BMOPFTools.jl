@@ -47,7 +47,7 @@ converged for the gap to close (see [Reading the result](#Reading-the-result)).
 |---|---|---|
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
-| affine elimination | sparse QR proposes the basis; LU solve; componentwise error bound (approximate inverse or comparison matrices) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
+| affine elimination | sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
 | curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
 | scale | 9,374 variables in under a second (largest reduced ENWL feeder) | small models (`max_variables = 200` by default) |
@@ -84,6 +84,7 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound whose curvature block could not be accepted without one: they stop the Lagrangian bound. |
 | `diagnostics["lagrangian_refusal"]` | Why the Lagrangian bound refused, when the status is nevertheless `:bounded` because the objective's box bound is finite (`bound_source = "objective_box"`). |
 | `diagnostics["small_pivot_columns"]` | Basic columns of the affine elimination that entered on a pivot below `threshold` (relative to the largest coefficient of the row): `count`, and per column the variable name and the pivot. Such a column is independent of the others only through very small coefficients, so the basic block is close to singular: the Lagrangian bound then loses accuracy, or the basis is refused (`W.GLOBAL.BASIS_UNVERIFIED`, whose detail repeats this list). Listed only where no other column could take the row without losing rank. |
+| `diagnostics["error_test"]` | Sparse elimination only: which bound on the elimination error was used, `"comparison"`, `"norm_estimate"` or `"comparison_and_norm_estimate"` (see [Estimate and verified bound](#Estimate-and-verified-bound) and the paragraph on `dense_limit` below). `diagnostics["inverse_residual"]` is the comparison-matrix test value (it passes below 1), `diagnostics["solve_error_ratio"]` the largest relative change of a solve in one refinement step, and `diagnostics["elimination_error_estimate"]` the norm estimate before its factor. |
 | `diagnostics["basis_pivot_tolerance"]` | Present when the first basis had such a column and the columns were selected again with this pivot tolerance, which gave a basis of the same rank without it. |
 | `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
 | `diagnostics["boxed_block_treatment"]` | `:verified` only: per fully boxed block of the reduced Hessian, in block order, which bound was kept, `"diagonal_shift"` (the proved shift) or `"semidefinite_minimum"` (the zero-pivot proof, strictly larger); `diagnostics["semidefinite_boxed_blocks"]` counts the latter. A tie keeps the shift. |
@@ -141,7 +142,24 @@ therefore also a lower bound for the exact piecewise-linear laws (see
 [Droop curve encodings](relu_softplus_encoding.md)).
 
 The estimate uses a dense approximate inverse up to `dense_limit` (4000) and a
-sparse LU with comparison-matrix error bounds beyond it. `max_basic_size` and
+sparse LU beyond it. The sparse path bounds the elimination error in two
+ways. The comparison-matrix bound is componentwise and holds for the computed
+factors, but it ignores cancellation in the triangular solves and grows with
+the length of the elimination chains: on two 3,410-bus MV/LV models (basic
+blocks of about 54,000 rows) it exceeded its limit of 1 by factors of 6·10⁴
+and 5·10⁶. The second is an estimate of ``\| |B^{-1}|\, s \|_\infty`` from a
+few solves with the factors (the block 1-norm estimator of Higham and
+Tisseur with four columns, applied to the forward-error estimate of LAPACK's
+`xGERFS`), multiplied by 3 and used for every component. Four columns and
+not one: the one-column estimator (Hager's method) starts from the uniform
+vector, and on a matrix where that leaves many entries zero up to rounding
+its result depends on the sign rounding gives them (1 or 134, for a norm of
+134, on the band triangle of the tests, differing between platforms). It is not a proof: the estimator returns a lower bound on
+the norm that is usually, not always, within that factor. It is used only
+when one step of iterative refinement changes the solves by less than 10⁻⁴
+relative (about 5·10⁻¹⁵ on those two models). Where both pass, each
+component takes the smaller value; where both refuse, the result is
+`W.GLOBAL.BASIS_UNVERIFIED`. `max_basic_size` and
 `max_workspace_bytes` refuse models whose basic block or dense workspace is
 too large, before anything large is allocated.
 
