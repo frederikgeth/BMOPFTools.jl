@@ -382,10 +382,10 @@ def fig_yd_leg() -> Svg:
     g = Svg(700, 300, "Per-leg equivalent circuit of a wye–delta transformer",
             "One core leg: the wye coil with leakage Z^w, the delta coil with its "
             "coil leakage 3 Z^d, and for a wye–delta unit the no-load share Y_0/3 "
-            "across the delta coil terminals. The delta coil current is minus "
+            "across the delta coil terminals k and k+. The delta coil current is minus "
             "the wye coil current divided by n^eff.")
     winding_pair(g, x0=70, x1=630, ytop=80, ybot=240, zfr="Z^{w}",
-                 zto="3Z^{d}", left=("k", "n"), right=("k", "k^{-}"),
+                 zto="3Z^{d}", left=("k", "n"), right=("k", "k^{+}"),
                  jfr="J^{w}_{k}", jto="J^{d}_{k}", efr="E^{w}_{k}", eto="E^{d}_{k}",
                  vfr="V^{w}_{k}", vto="V^{d}_{k}", ifr="I^{w}_{k}", ito="",
                  ratio="1 : n^{eff}", shunt_label="Y_{0}/3")

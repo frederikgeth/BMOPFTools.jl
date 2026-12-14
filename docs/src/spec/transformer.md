@@ -182,8 +182,10 @@ the shared neutral.
 
 BMOPFTools uses the specification's
 [coupled-coil center-tap model](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Center-tap-(split-phase)), with
-$\textcolor{brown}{Z^{\text{fr}}_x}$ on the HV winding and
-$\textcolor{brown}{Z^{\text{to}}_x}$ on each LV leg, and adds:
+a star of leakage arms: $\textcolor{brown}{Z_{1,x}}$ on the HV winding (`r/x_series_from`),
+$\textcolor{brown}{Z_{2,x}}$ on LV leg 1 (`r/x_series_to`) and
+$\textcolor{brown}{Z_{3,x}}$ on LV leg 2 (`r/x_series_to_2`, defaulting to the leg-1 value);
+see [Center-tap](transformers/center_tap.md). It adds:
 
 - the tap-adjusted ratio $\textcolor{red}{N}_{\text{eff}}$;
 - the magnetizing shunt $\textcolor{brown}{Y_0}$ across winding 2, which is LV leg 1
@@ -230,11 +232,12 @@ impedance on the delta side is rejected.
 The same three loss elements ([The loss equivalent circuit](#The-loss-equivalent-circuit))
 appear in the per-leg circuit of a wye–delta unit, with
 $\textcolor{brown}{Z^{\text{w}}}=\textcolor{brown}{Z_{\text{wye}}}$ on the wye coil,
-the delta leakage on its coil base as $3\textcolor{brown}{Z^{\text{d}}}$, and the
+the delta leakage $\textcolor{brown}{Z^{\text{d}}}=\textcolor{brown}{Z_{\text{del}}}$
+carried by each delta coil as $3\textcolor{brown}{Z^{\text{d}}}$ (the factor $n_\phi=3$ above), and the
 $\sqrt{3}$ folded into the effective ratio $\textcolor{red}{n^{\text{eff}}}$
 ([Wye–delta](transformers/wye_delta.md) derives it):
 
-![Per-leg equivalent circuit of a wye–delta unit: the wye coil with leakage Z^w, the delta coil with leakage 3Z^d at ratio 1:n^eff, and the no-load shunt Y_0/3 across the delta coil's terminals k and k⁻.](transformers/assets/yd_leg.svg)
+![Per-leg equivalent circuit of a wye–delta unit: the wye coil with leakage Z^w, the delta coil with leakage 3Z^d at ratio 1:n^eff, and the no-load shunt Y_0/3 across the delta coil's terminals k and k⁺, the next phase.](transformers/assets/yd_leg.svg)
 
 ### General n-winding
 
