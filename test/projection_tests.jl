@@ -139,7 +139,10 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
                 pinned = snapshot["transformer"][kind]["tx"]
                 if bank
                     for k in 1:2
-                        @test BMOPFTools._odr_ratio_coeff_bounds(pinned,k) === nothing
+                        # Fixed: no free range. A solved arm is pinned by equal
+                        # bounds, which fix the tap at the bound (#752).
+                        spec = BMOPFTools._odr_ratio_coeff_bounds(pinned,k)
+                        @test spec === nothing || spec[1] == spec[2] == spec[3]
                         if !free_arms[k]
                             @test pinned["tap_ratio"][k] == xf["tap_ratio"][k]
                             @test pinned["tap_ratio_min"][k] == xf["tap_ratio_min"][k]

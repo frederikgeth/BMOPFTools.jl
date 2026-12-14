@@ -1,0 +1,140 @@
+# Tap-bound rule (#752). Both bounds, positive and ordered: a free tap. Equal
+# bounds: the tap is fixed at the bound, whatever the stored tap. No bounds: the
+# stored tap. Anything else is refused by the OPF build and reported as
+# E.DOM.XFMR_TAP_BOUNDS_INVALID; it used to fix the tap silently. Open-delta
+# bound vectors broadcast like `tap_ratio`.
+#
+# Expected values come from lossless units, where the tap is the pure ratio:
+# V_to = V_from / (N0·t) for a single-phase unit, and V_reg,LL = a·V_src,LL for
+# an open-delta regulator (the OpenDSS-validated fixed-tap model, opf_tests T15).
+
+using Test, BMOPFTools, JuMP, Ipopt
+
+# A lossless unit with no load (or a 5 kW load on an ideal unit) has no voltage
+# drop, so the closed form holds to the solver tolerance; 1e-6 relative is well
+# above SOLVER_TIGHT's 1e-11 and far below a 1 % tap step.
+const TAP_CLOSED_FORM_RTOL = 1e-6
+
+function tap_net_1ph(; bounds=Dict{String,Any}(), tap=1.0)
+    x = Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv",
+        "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"],
+        "v_nom_from" => 11000.0, "v_nom_to" => 240.0, "s_rating" => 50000.0, "tap" => tap)
+    merge!(x, bounds)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "hv" => Dict{String,Any}("terminal_names" => ["1", "n"], "perfectly_grounded_terminals" => ["n"]),
+            "lv" => Dict{String,Any}("terminal_names" => ["1", "n"], "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => Dict{String,Any}("src" => Dict{String,Any}("bus" => "hv",
+            "terminal_map" => ["1"], "v_magnitude" => [11000.0], "v_angle" => [0.0], "cost" => [1.0])),
+        "load" => Dict{String,Any}("ld" => Dict{String,Any}("bus" => "lv", "terminal_map" => ["1", "n"],
+            "configuration" => "SINGLE_PHASE", "p_nom" => [5000.0], "q_nom" => [0.0])),
+        "transformer" => Dict{String,Any}("single_phase" => Dict{String,Any}("t1" => x)))
+end
+
+function tap_net_yd(; bounds=Dict{String,Any}())
+    x = Dict{String,Any}("bus_from" => "hv", "bus_to" => "lv",
+        "terminal_map_from" => ["1", "2", "3", "n"], "terminal_map_to" => ["1", "2", "3"],
+        "v_nom_from" => 11000.0, "v_nom_to" => 415.0, "s_rating" => 500000.0,
+        "r_series_from" => 2.42, "x_series_from" => 4.84,
+        "r_series_to" => 0.0034, "x_series_to" => 0.0069, "tap" => 1.0)
+    merge!(x, bounds)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "hv" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"], "perfectly_grounded_terminals" => ["n"]),
+            "lv" => Dict{String,Any}("terminal_names" => ["1", "2", "3"])),
+        "voltage_source" => Dict{String,Any}("src" => Dict{String,Any}("bus" => "hv",
+            "terminal_map" => ["1", "2", "3"], "v_magnitude" => [6350.0, 6350.0, 6350.0],
+            "v_angle" => [0.0, -2.0943951, 2.0943951])),
+        "transformer" => Dict{String,Any}("wye_delta" => Dict{String,Any}("yd" => x)))
+end
+
+function tap_net_odr(; fields=Dict{String,Any}())
+    x = Dict{String,Any}("bus_from" => "src", "bus_to" => "reg",
+        "terminal_map_from" => ["1", "2", "3", "n"], "terminal_map_to" => ["1", "2", "3", "n"],
+        "connection" => "ABBC", "tap_ratio" => [1.0, 1.0], "regulator_type" => "B",
+        "s_rating" => 500000.0)
+    merge!(x, fields)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "src" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"], "perfectly_grounded_terminals" => ["n"]),
+            "reg" => Dict{String,Any}("terminal_names" => ["1", "2", "3", "n"], "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}("bus" => "src",
+            "terminal_map" => ["1", "2", "3"], "v_magnitude" => [2400.0, 2400.0, 2400.0],
+            "v_angle" => [0.0, -2.0943951, 2.0943951])),
+        "transformer" => Dict{String,Any}("open_delta_regulator" => Dict{String,Any}("od" => x)))
+end
+
+tap_dom(net) = (f = Finding[]; domain_rules_check(net, f); f)
+tap_hits(net, code) = filter(x -> x.code == code, tap_dom(net))
+solved(r) = r["termination_status"] in SOLVED_STATUSES
+vmag(r, b, t) = hypot(r["bus"][b][t]["vr"], r["bus"][b][t]["vi"])
+vll(r, b, p, q) = hypot(r["bus"][b][p]["vr"] - r["bus"][b][q]["vr"],
+                        r["bus"][b][p]["vi"] - r["bus"][b][q]["vi"])
+
+@testset "Transformer tap bounds (#752)" begin
+    @testset "malformed bounds: Finding and OPF refusal" begin
+        cases = [
+            (tap_net_1ph(bounds=Dict{String,Any}("tap_min" => 0.9)), "one_sided", nothing),
+            (tap_net_1ph(bounds=Dict{String,Any}("tap_max" => 1.1)), "one_sided", nothing),
+            (tap_net_1ph(bounds=Dict{String,Any}("tap_min" => 1.1, "tap_max" => 0.9)), "inverted", nothing),
+            (tap_net_yd(bounds=Dict{String,Any}("tap_min" => 0.0, "tap_max" => 1.1)), "nonpositive", nothing),
+            (tap_net_yd(bounds=Dict{String,Any}("tap_min" => 1.1, "tap_max" => 0.9)), "inverted", nothing),
+            (tap_net_odr(fields=Dict{String,Any}("tap_ratio_min" => [0.9, 1.0],
+                                                 "tap_ratio_max" => [1.1, 0.95])), "inverted", 2),
+            (tap_net_odr(fields=Dict{String,Any}("tap_ratio_min" => [0.9, 0.9, 0.9],
+                                                 "tap_ratio_max" => [1.1, 1.1, 1.1])), "malformed", nothing),
+        ]
+        for (net, reason, reg) in cases
+            hit = only(tap_hits(net, "E.DOM.XFMR_TAP_BOUNDS_INVALID"))
+            @test hit.detail["reason"] == reason
+            @test hit.detail["regulator"] == reg
+            @test_throws ArgumentError build_opf_model(net; per_unit=false, add_objective=false)
+        end
+    end
+
+    @testset "valid and absent bounds raise nothing" begin
+        for net in (tap_net_1ph(), tap_net_1ph(bounds=Dict{String,Any}("tap_min" => 0.9, "tap_max" => 1.1)),
+                    tap_net_yd(bounds=Dict{String,Any}("tap_min" => 0.9, "tap_max" => 1.1)),
+                    tap_net_odr(fields=Dict{String,Any}("tap_ratio_min" => [0.9], "tap_ratio_max" => [1.1])))
+            f = tap_dom(net)
+            @test !any(x -> x.code in ("E.DOM.XFMR_TAP_BOUNDS_INVALID",
+                                       "I.DOM.XFMR_TAP_FIXED_AT_BOUND"), f)
+        end
+    end
+
+    @testset "equal bounds fix the tap at the bound" begin
+        # Stored tap 1.0, bounds 0.98: the OPF must use 0.98. Ideal unit, so
+        # |V_lv| = 11000 / (N0 · 0.98) = 240 / 0.98 V exactly.
+        net = tap_net_1ph(bounds=Dict{String,Any}("tap_min" => 0.98, "tap_max" => 0.98))
+        hit = only(tap_hits(net, "I.DOM.XFMR_TAP_FIXED_AT_BOUND"))
+        @test hit.detail["bound"] == 0.98 && hit.detail["stored_tap"] == 1.0
+        for pu in (false, true)
+            r = solve_opf(net; optimizer=Ipopt.Optimizer, per_unit=pu, solver_options=SOLVER_TIGHT)
+            @test solved(r)
+            @test isapprox(r["transformer"]["t1"]["tap"], 0.98; rtol=TAP_CLOSED_FORM_RTOL)
+            @test isapprox(vmag(r, "lv", "1"), 240.0 / 0.98; rtol=TAP_CLOSED_FORM_RTOL)
+        end
+    end
+
+    @testset "open-delta: equal bounds per regulator and broadcast" begin
+        # Lossless open-delta, no load: V_reg,LL = a_j · V_src,LL on each pair.
+        for (fields, a) in (
+                (Dict{String,Any}("tap_ratio_min" => [1.05, 1.025], "tap_ratio_max" => [1.05, 1.025]), (1.05, 1.025)),
+                # One entry applies to both regulators, as for tap_ratio.
+                (Dict{String,Any}("tap_ratio_min" => [1.05], "tap_ratio_max" => [1.05]), (1.05, 1.05)),
+                (Dict{String,Any}("tap_ratio_min" => 1.04, "tap_ratio_max" => 1.04), (1.04, 1.04)))
+            net = tap_net_odr(; fields)
+            @test length(tap_hits(net, "I.DOM.XFMR_TAP_FIXED_AT_BOUND")) == 2
+            r = solve_opf(net; optimizer=Ipopt.Optimizer, solver_options=SOLVER_TIGHT)
+            @test solved(r)
+            @test isapprox(r["transformer"]["od"]["tap_ratio"], collect(a); rtol=TAP_CLOSED_FORM_RTOL)
+            @test isapprox(vll(r, "reg", "1", "2"), a[1] * vll(r, "src", "1", "2"); rtol=TAP_CLOSED_FORM_RTOL)
+            @test isapprox(vll(r, "reg", "2", "3"), a[2] * vll(r, "src", "2", "3"); rtol=TAP_CLOSED_FORM_RTOL)
+        end
+        # A one-entry free range frees both regulators (it used to free only
+        # regulator 1).
+        net = tap_net_odr(fields=Dict{String,Any}("tap_ratio_min" => [0.9], "tap_ratio_max" => [1.1]))
+        m = build_opf_model(net; per_unit=false, add_objective=false)
+        @test count(v -> startswith(JuMP.name(v), "tap_od_"), JuMP.all_variables(m.model)) == 2
+    end
+end

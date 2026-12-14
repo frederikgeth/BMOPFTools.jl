@@ -664,10 +664,10 @@ function _set_topology_aware_voltage_start_values!(
             uppercase(strip(String(get(transformer, "connection", "")))), nothing)
         pairs === nothing && continue
         length(phases_from) >= 3 && length(phases_to) >= 3 || continue
-        taps = Float64.(get(transformer, "tap_ratio", Float64[]))
         regulator_type = String(get(transformer, "regulator_type", "B"))
         for (j, (p, q)) in enumerate(pairs)
-            tap = length(taps) >= j ? taps[j] : 1.0
+            # A one-entry tap_ratio applies to both regulators, as in the builder.
+            tap = Float64(BMOPFTools._odr_entry(get(transformer, "tap_ratio", nothing), j, 1.0))
             ratio = BMOPFTools._autotransformer_neff(tap, regulator_type)
             terms = Pair{Tuple{String,String},Float64}[
                 (bus_from, map_from[phases_from[p]]) => 1.0,

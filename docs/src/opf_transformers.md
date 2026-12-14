@@ -102,9 +102,24 @@ follows the implicit free-variable pattern (bounds make it optimizable):
 
 | subtype | tap field | free when |
 |---|---|---|
-| `single_phase`, `center_tap`, `delta_wye`, `wye_delta` | `tap` (mult. on $N_0$) | `tap_min` < `tap_max` |
-| `single_phase_autotransformer` | `tap_ratio` | `tap_ratio_min` < `tap_ratio_max` |
-| `open_delta_regulator` | `tap_ratio` (per reg.) | `tap_ratio_min` < `tap_ratio_max` (element-wise) |
+| `single_phase`, `center_tap`, `delta_wye`, `wye_delta` | `tap` (mult. on $N_0$) | `0 < tap_min < tap_max` |
+| `single_phase_autotransformer` | `tap_ratio` | `0 < tap_ratio_min < tap_ratio_max` |
+| `open_delta_regulator` | `tap_ratio` (per reg.) | `0 < tap_ratio_min < tap_ratio_max` per regulator |
+
+The bound rule:
+
+- **No bounds:** the tap is fixed at `tap` (`tap_ratio`).
+- **Both bounds, positive and ordered:** the tap is free. An out-of-range `tap`
+  is clamped into the bounds as the start point.
+- **Equal bounds:** the tap is fixed at that value, even when the stored `tap`
+  differs; validation notes this as `I.DOM.XFMR_TAP_FIXED_AT_BOUND`.
+- **Anything else** (one bound only, inverted bounds, a bound ≤ 0, a
+  non-finite bound): the OPF build refuses the case, and validation reports
+  `E.DOM.XFMR_TAP_BOUNDS_INVALID` first. These cases used to fix the tap
+  silently.
+- **Open-delta:** `tap_ratio`, `tap_ratio_min` and `tap_ratio_max` each take
+  `[a1, a2]`, one entry per regulator; a single entry or a scalar applies to
+  both.
 
 A free tap adds **one variable per tap** equal to the effective from→to ratio
 coefficient ($N$ for `single_phase` and `center_tap`, $n_\text{eff}$

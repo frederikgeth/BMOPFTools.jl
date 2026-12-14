@@ -36,6 +36,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_generator_cost(net, findings, thresholds, n_checks)
     _check_line_impedance(net, findings, thresholds, n_checks)
     _check_transformer_ratings(net, findings, thresholds, n_checks)
+    _check_transformer_tap_bounds(net, findings, n_checks)
     _check_transformer_ideal(net, findings, thresholds, n_checks)
     _check_transformer_leakage_physical(net, findings, n_checks)
     _check_transformer_orientation(net, findings, n_checks)
@@ -1210,6 +1211,48 @@ function _ibr_boundvec(v)
     v isa AbstractVector && return Float64[Float64(x) for x in v if x isa Number]
     v isa Number && return Float64[Float64(v)]
     return Float64[]
+end
+
+# Tap bounds decide whether a tap is a free OPF variable. A malformed pair is
+# refused by the OPF build (`_xfmr_tap_bound_issues`); equal bounds fix the tap
+# at the bound, which can differ from the stored tap.
+function _check_transformer_tap_bounds(net, findings, n_checks)
+    xfmr = get(net, "transformer", Dict())
+    xfmr isa AbstractDict || return
+    for subtype in TRANSFORMER_SUBTYPES
+        sub = get(xfmr, subtype, nothing)
+        sub isa AbstractDict || continue
+        for (id, t) in sub
+            t isa AbstractDict || continue
+            n_checks[] += 1
+            issues = _xfmr_tap_bound_issues(subtype, t)
+            for issue in issues
+                push!(findings, Finding(ERROR, "E.DOM.XFMR_TAP_BOUNDS_INVALID", :domain_rules,
+                    :transformer, id, _xfmr_tap_bound_message(id, subtype, issue),
+                    Dict{String,Any}("subtype" => subtype, "reason" => string(issue.reason),
+                        "regulator" => issue.regulator,
+                        "tap_min" => issue.tap_min, "tap_max" => issue.tap_max)))
+            end
+            isempty(issues) || continue
+            ordinary = subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye")
+            lo_key, hi_key, tap_key = ordinary ? ("tap_min", "tap_max", "tap") :
+                ("tap_ratio_min", "tap_ratio_max", "tap_ratio")
+            haskey(t, lo_key) && haskey(t, hi_key) || continue
+            nreg = subtype == "open_delta_regulator" ? 2 : 1
+            for k in 1:nreg
+                lo = _odr_entry(t[lo_key], k, nothing); hi = _odr_entry(t[hi_key], k, nothing)
+                lo == hi || continue
+                stored = _odr_entry(get(t, tap_key, nothing), k, 1.0)
+                push!(findings, Finding(INFO, "I.DOM.XFMR_TAP_FIXED_AT_BOUND", :domain_rules,
+                    :transformer, id,
+                    "Transformer '$id' ($subtype)$(nreg == 2 ? " regulator $k" : ""): " *
+                    "$lo_key = $hi_key = $lo fixes the tap at $lo in the OPF" *
+                    (stored == lo ? "." : ", not at the stored $tap_key = $stored."),
+                    Dict{String,Any}("subtype" => subtype, "regulator" => nreg == 2 ? k : nothing,
+                                     "bound" => lo, "stored_tap" => stored)))
+            end
+        end
+    end
 end
 
 function _check_transformer_ratings(net, findings, thresh, n_checks)

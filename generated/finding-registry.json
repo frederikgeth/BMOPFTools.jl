@@ -750,6 +750,26 @@
       "knowledge_ids": []
     },
     {
+      "code": "E.DOM.XFMR_TAP_BOUNDS_INVALID",
+      "severity": "ERROR",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A transformer's tap bounds (`tap_min`/`tap_max`, or `tap_ratio_min`/`tap_ratio_max` on a regulator) do not form a valid range. Either only one bound is given, the lower exceeds the upper, a bound is zero or negative, a bound is not a finite number, or an open-delta bound vector has other than one or two entries. The OPF build refuses the case with the same rule; such bounds used to fix the tap silently. `detail` holds the `reason` (`one_sided`, `inverted`, `nonpositive`, `malformed`), the bounds and, for an open-delta unit, the `regulator`. **Fix:** give both bounds, positive and ordered, for a free tap, or neither for a fixed tap.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.DOM.XFMR_TAP_FIXED_AT_BOUND",
+      "severity": "INFO",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A transformer's tap bounds are equal, so the OPF fixes the tap at that value. `detail` holds the `bound` and the `stored_tap`; the message says when the stored `tap`/`tap_ratio` differs, since the OPF uses the bound.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "W.DOM.XFMR_RATIO_OOB",
       "severity": "WARNING",
       "namespace": "DOM",

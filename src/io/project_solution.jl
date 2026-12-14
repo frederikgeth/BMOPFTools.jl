@@ -169,8 +169,8 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
                     r = ratios[k]
                     if r !== missing && r isa Number
                         k <= length(base) ? (base[k] = Float64(r)) : push!(base, Float64(r))
-                        # Keep unreported/fixed arms unchanged. Equality bounds
-                        # remove this solved arm from the free-tap variables.
+                        # Keep unreported/fixed arms unchanged. Equal bounds fix
+                        # this solved arm at the solved ratio (#752).
                         for key in ("tap_ratio_min", "tap_ratio_max")
                             bounds = get(xfmr, key, nothing)
                             if bounds isa AbstractVector && k <= length(bounds)
