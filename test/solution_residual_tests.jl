@@ -417,14 +417,14 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         @test !("W.SOL.CASE_MISMATCH" in sr_codes(unbound))
     end
 
-    @testset "residual warnings fail the verdict" begin
+    @testset "failed residual checks are errors and fail the verdict" begin
         # The same operating point against a case whose load setpoint is
         # lower: a circuit solution that does not meet the setpoint. The
-        # setpoint residual keeps its WARNING severity and fails the verdict.
+        # setpoint residual is an ERROR and fails the verdict.
         lower = sr_net()
         lower["load"]["ld"]["p_nom"] = [SR_P - 10 * tol["load_residual_abs"]]
         report = profile_solution(lower, sr_result(lower))
-        @test isempty(errors(report))
+        @test [f.code for f in errors(report)] == ["E.SOL.LOAD_RESIDUAL"]
         @test report.results[:verdict]["status"] == "failed"
         @test report.results[:verdict]["feasibility"]["failing_codes"] == ["E.SOL.LOAD_RESIDUAL"]
         @test sr_check(report, "load_setpoints_and_models")["outcome"] == "failed"

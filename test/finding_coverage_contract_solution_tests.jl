@@ -457,7 +457,7 @@ end
             @test isempty(of_type(profile_with_rotation(0.0), :bus))
             active = of_type(profile_with_rotation(0.0995), :bus)
             @test !isempty(active)
-            @test all(f -> f.severity == WARNING && f.detail["flavour"] == "va_diff", active)
+            @test all(f -> f.severity == INFO && f.detail["flavour"] == "va_diff", active)
             @test "a-b" in Set(f.detail["pair"] for f in active)
             # Boundary: the near-active band is 1 % of the bound (0.001 rad).
             @test isempty(of_type(profile_with_rotation(0.098), :bus))
@@ -479,7 +479,7 @@ end
             active = of_type(profile_with_shift(0.0995), :line)
             # One finding per phase conductor; the neutral is not bounded.
             @test length(active) == 3
-            @test all(f -> f.severity == WARNING && f.component_id == "l1", active)
+            @test all(f -> f.severity == INFO && f.component_id == "l1", active)
             @test all(f -> f.detail["va_diff"] ≈ 0.0995, active)
             @test isempty(of_type(profile_with_shift(0.098), :line))
         end
@@ -509,7 +509,7 @@ end
         @test !_fccs_has(profile_at(2000.0), code)
         # p_max is 5250 W, so the near-active band starts at 5197.5 W.
         finding = _fccs_only(profile_at(5240.0), code)
-        @test finding.severity == WARNING
+        @test finding.severity == INFO
         @test finding.detail["terminal"] == "a"
         @test finding.detail["hi"] == 5250.0
         # Boundary on both sides of the 1 % band.

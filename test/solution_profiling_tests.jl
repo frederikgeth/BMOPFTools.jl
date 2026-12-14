@@ -623,7 +623,7 @@ end
     @test out1["worst_negative_loss_w"] ≈ -500.0
     @test out1["worst_negative_loss_id"] == "l1"
     nf = first(x for x in f1 if x.code == "E.SOL.NEG_LOSS")
-    @test nf.severity == WARNING
+    @test nf.severity == ERROR
     @test nf.component_type == :line
 
     # Reactive loss is allowed to be negative (capacitive) — must NOT flag.
