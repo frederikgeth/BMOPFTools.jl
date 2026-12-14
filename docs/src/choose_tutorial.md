@@ -57,6 +57,7 @@ To look up a Finding you do not recognize, see
 
 | I want to… | Start here | Then |
 |---|---|---|
+| Tabulate, export or plot a result: tightest voltage, most loaded conductor, voltage profile | [Tabulate, export and plot a result](howto_results.md) | [Tables and plots](@ref results-tables) |
 | Check a solved OPF that I do not yet trust | [Trust but verify](tutorial_trust_but_verify.md) | [Solution projection](solution_projection.md) |
 | Find out why a case does not solve | [Infeasibility diagnosis](tutorial_infeasibility.md) | [Trusting the solver](bounds/solver_trust.md) |
 | Check whether a local optimum is global (experimental) | [Is the local optimum global?](tutorial_global_bounds.md) | [Global lower bounds](global_bounds.md) |

@@ -67,6 +67,35 @@ type that the network does not have maps to an empty dictionary. The keys
 `marginal_prices`, `duals` and `global_bound` appear only when you ask for
 them, and the keys in the next section only from other entry points.
 
+## [Tables and plots](@id results-tables)
+
+Five functions flatten the nested dictionary into column tables (NamedTuples
+of equal-length vectors, which Tables.jl sinks such as `DataFrame` and
+`CSV.write` accept directly). A bound or rating the case does not declare is
+`missing`, never 0 or `Inf`. For worked examples, see
+[Tabulate, export and plot a result](@ref howto-results).
+
+| Function | One row per | Columns |
+|---|---|---|
+| [`bus_voltage_table`](@ref) | bus terminal | `bus`, `terminal`, `role`, `vm`, `va`, `v_min`, `v_max`, `vpn`, `vpn_min`, `vpn_max`, `margin` |
+| [`branch_current_table`](@ref) | line or switch conductor end | `type`, `id`, `terminal`, `side`, `cm`, `i_max`, `loading` |
+| [`device_power_table`](@ref) | load, generator or IBR coil | `type`, `id`, `bus`, `terminal`, `p`, `q`, `convention` |
+| [`voltage_profile`](@ref) (in `.table`) | phase terminal reachable from a source | `bus`, `terminal`, `distance`, `v`, `v_min`, `v_max`, `basis` |
+| [`conductor_loading`](@ref) (in `.table`) | rated conductor end, by loading | as `branch_current_table`; unrated ends in `.unrated` |
+
+With RecipesBase loaded (through Plots.jl, for example), `plot` draws a
+[`VoltageProfile`](@ref) and a [`ConductorLoading`](@ref).
+
+```@docs
+bus_voltage_table
+branch_current_table
+device_power_table
+voltage_profile
+VoltageProfile
+conductor_loading
+ConductorLoading
+```
+
 ## Top-level fields
 
 | Key | Type | Description |

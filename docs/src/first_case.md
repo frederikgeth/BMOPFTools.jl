@@ -156,6 +156,27 @@ could not assess. A report without errors does not certify that the result is
 valid in general: it says that the checks it ran passed for this case and this
 result. Keep the case and the result together when you interpret it.
 
+## 5. Find where the network is closest to its limits
+
+The result is a nested dictionary, keyed by component and terminal.
+[`bus_voltage_table`](@ref) flattens the voltages into one row per bus
+terminal, with the bounds the case declares and the margin to the nearest one:
+
+```@example first_case
+voltages = bus_voltage_table(net, result)
+rows = findall(!ismissing, voltages.margin)
+i = rows[argmin(voltages.margin[rows])]
+@assert voltages.bus[i] == "far" # hide
+println("Tightest terminal: bus ", voltages.bus[i], ", terminal ", voltages.terminal[i],
+        ", ", round(voltages.margin[i]; digits = 1), " V from its nearest bound")
+```
+
+The far end of the cable is closest to a voltage bound, as you would expect on
+a radial feeder fed from one end. The table works with `DataFrame` and
+`CSV.write`, and there are matching tables for conductor currents and device
+power, and plots of the voltage profile and conductor loading: see
+[Tabulate, export and plot a result](howto_results.md).
+
 ## Next steps
 
 - To learn what the declarations in a case mean, read

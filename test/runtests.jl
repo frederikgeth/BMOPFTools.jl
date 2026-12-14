@@ -39,6 +39,7 @@ const _HAS_CCOPT = _HAS_JUMP && _HAS_IPOPT && _HAS_MADNLP &&
 const _HAS_EXAMODELS = _HAS_JUMP && _try_using(:ExaModels) &&
                        _try_using(:NLPModelsIpopt)
 const _HAS_QUALITY_TOOLS = _try_using(:Aqua) && _try_using(:ExplicitImports)
+const _HAS_RECIPESBASE = _try_using(:RecipesBase)
 _HAS_JUMP && @assert !isnothing(Base.get_extension(BMOPFTools, :BMOPFOpfExt))
 
 # Remove the transformer nameplate power limit (`s_rating`) from a network so an
@@ -4010,6 +4011,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
     include("solve_guidance_tests.jl")
+    include("result_tables_tests.jl")
     include("voltage_bound_coverage_tests.jl")
     include("finding_check_defect_tests.jl")
 

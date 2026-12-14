@@ -1129,6 +1129,7 @@ include("report/render_solution_markdown.jl")
 include("report/render_json.jl")
 include("report/finding_registry.jl")
 include("report/finding_consolidation.jl")
+include("report/result_tables.jl")
 include("execution/interface.jl")
 include("execution/case_input.jl")
 
@@ -4491,6 +4492,8 @@ export check_solved_network_feasibility
 export check_unit_base_serialization_invariance
 export errors, warnings, infos
 export profile_solution, render_solution, solution_check
+export bus_voltage_table, branch_current_table, device_power_table
+export voltage_profile, conductor_loading, VoltageProfile, ConductorLoading
 export parse_bmopf, write_bmopf
 export write_result, read_result
 export write_solution, read_solution, solution_document, read_solution_or_result
