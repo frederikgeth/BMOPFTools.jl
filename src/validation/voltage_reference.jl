@@ -213,11 +213,12 @@ end
 # for WYE, the phase pairs for DELTA, the two terminals for SINGLE_PHASE.
 # A WYE bank without a resolvable neutral stamps nothing and ties nothing.
 function _reference_capacitors!(ev, net)
+    nlabels = _cap_neutral_labels(net)
     for (_, c) in _ref_table(net, "capacitor")
         c isa Dict{String,Any} || continue
         b = get(c, "bus", nothing); tm = get(c, "terminal_map", nothing)
         b isa AbstractString && _ref_strings(tm) || continue
-        B = try _cap_bmatrix(c)[2] catch; nothing end
+        B = try _cap_bmatrix(c; neutral_labels=nlabels)[2] catch; nothing end
         B === nothing && continue
         all(isfinite, B) || continue
         for i in 1:length(tm), j in i+1:length(tm)

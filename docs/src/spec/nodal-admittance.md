@@ -140,8 +140,10 @@ numbers, so the assembler assigns a deterministic integer ordering, exposed as
 row`, with `0` for the earth reference).
 
 **Earth reference.** Earth is the reference (not a matrix row). A terminal
-collapses onto it only if the bus declares it in `perfectly_grounded_terminals`.
-Its admittance contributions become diagonal self-terms. This deliberately
+collapses onto it if the bus declares it in `perfectly_grounded_terminals`, or
+if it is a transformer neutral grounded through an explicit zero
+`r/x_neutral` (a solid internal earth), or if it is aliased with such a
+terminal. Its admittance contributions become diagonal self-terms. This deliberately
 differs from the OPF's internal grounding set, which also pins voltage-source
 neutrals: whether such a neutral is earthed depends on the actual grounding
 element (a grounding reactor is imported as a *finite* [shunt](shunt.md), not a
@@ -157,7 +159,14 @@ keeps every impedance, exact zeros included, in its KVL rows.
 
 **Zero-impedance aliasing.** Closed switches and negligible-impedance lines
 (series impedance norm below `cutoffs.line_z_ohm` of [`YbusCutoffs`](@ref),
-default 1e-4 Ω) fuse their terminal pairs. Transformer windings use voltage/current equations:
+default 1e-4 Ω) fuse their terminal pairs. On any other line, a conductor whose
+series-impedance row is exactly zero (an ideal neutral, say) fuses its two end
+terminals, matching the OPF's `V_from = V_to` row for it, and only the remaining
+block of the impedance matrix is inverted. If that conductor's column is not
+zero too, its current still drives a voltage drop on another conductor, the line
+has no admittance form, and assembly raises an `ArgumentError`. The OPF fuses
+only exact-zero rows; the whole-line cutoff is specific to the admittance
+representation. Transformer windings use voltage/current equations:
 a unity nameplate ratio does not identify their terminal-to-earth voltages or
 bond isolated neutrals.
 
@@ -169,6 +178,16 @@ stamped admittance has an all-zero row (a singular `Y`). Local shunts can give a
 isolated terminal a nonzero row, so isolation alone does not imply a singular
 `Y`. [`connectivity_analysis`](@ref) reports open-switch endpoints without a
 closed path to a source as `open_switch_isolated_buses`.
+
+**Degenerate line and shunt data.** Line and shunt matrices are read as the OPF
+reads them. A shunt's `G_*` and `B_*` entries are taken one by one over its
+terminal map; an omitted entry is zero, and an entry beyond the map is ignored.
+A line is refused with an `ArgumentError`, as the OPF refuses it, when its series
+`R` and `X` matrices differ in size, when its terminal maps are not as long as
+its impedance matrix (validation: `E.INT.LINE_DIM_MISMATCH`), when its length is
+negative, or when it has no impedance source (a missing or unknown linecode;
+validation: `E.INT.UNKNOWN_LINECODE`). [`line_yprim`](@ref) also refuses a line
+with an ideal conductor, since its block alone cannot express the tie.
 
 Transformer borders replace only the **series** contribution. Finite
 magnetizing and internal neutral-grounding branches remain in the passive block,

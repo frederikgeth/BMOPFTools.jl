@@ -95,8 +95,10 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
         # Linecode values scale with length: a zero-length line stamps no shunt.
         net = _pg_sys("it_delta_island_capacitive"); net["line"]["run"]["length"] = 0.0
         @test !refd(net)
-        # Only the mapped conductor block is stamped: capacitance on a fourth
-        # linecode conductor that this three-wire line does not use is not there.
+        # A four-conductor linecode on this three-wire line is a dimension
+        # mismatch (E.INT.LINE_DIM_MISMATCH): the element primitive refuses it,
+        # as the OPF does, and capacitance on the unused fourth conductor is not
+        # read as a reference.
         net = bare()
         lc = net["linecode"]["cable"]
         for i in 1:4
@@ -104,7 +106,8 @@ isdefined(@__MODULE__, :_PG_PF) || include("profiler_test_helpers.jl")
             lc["X_series_$(i)_4"] = lc["X_series_4_$(i)"] = i == 4 ? 3e-4 : 1e-4
         end
         for i in 1:4, j in 1:4; lc["B_from_$(i)_$(j)"] = (i == 4 && j == 4) ? 1e-7 : 0.0; end
-        @test !leak(net) && !refd(net)
+        @test_throws ArgumentError leak(net)
+        @test !refd(net)
         # Sparse declarations: an omitted entry is zero. One diagonal entry is
         # a path to earth, and explicit zeros beside it change nothing.
         net = bare(); net["linecode"]["cable"]["B_from_1_1"] = 1e-7

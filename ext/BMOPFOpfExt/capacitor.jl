@@ -18,10 +18,11 @@ KCL accumulators — identical to a `shunt`.
 """
 function _add_capacitor_constraints!(net, vars, kcl_r, kcl_i)
     vr = vars[:vr]; vi = vars[:vi]
+    nlabels = BMOPFTools._cap_neutral_labels(net)
 
     for (_, cap) in get(net, "capacitor", Dict())
         cap isa Dict || continue
-        tm, B = BMOPFTools._cap_bmatrix(cap)
+        tm, B = BMOPFTools._cap_bmatrix(cap; neutral_labels=nlabels)
         isempty(tm) && continue
         all(iszero, B) && continue
         bus = get(cap, "bus", "")
