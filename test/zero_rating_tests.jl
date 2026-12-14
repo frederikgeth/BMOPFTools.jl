@@ -8,6 +8,11 @@
 # |S| = 0 or |I| = 0, and |I| = 0 gives S = U·I* = 0. Both devices have a
 # negative cost, so without the zero rating the optimum pushes them to their
 # limits; the unpinned phases show that the rating is what holds the output.
+#
+# The devices have no p_min. A lower bound of 0 would hold the pinned phase's
+# power at zero a second time, beside the zero rating; the two active
+# constraints make the multipliers non-unique, and Ipopt then stalls before
+# SOLVER_TIGHT's tolerance (iteration limit on Linux x86 CI).
 
 using Test, BMOPFTools, JuMP, Ipopt
 
@@ -36,13 +41,13 @@ function zero_rating_net()
             "terminal_map_from" => ["a", "b", "c"], "terminal_map_to" => ["a", "b", "c"])),
         "generator" => Dict{String,Any}("g" => Dict{String,Any}(
             "bus" => "b", "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
-            "p_min" => [0.0, 0.0, 0.0], "p_max" => [3000.0, 3000.0, 3000.0],
+            "p_max" => [3000.0, 3000.0, 3000.0],
             "q_min" => [-1000.0, -1000.0, -1000.0], "q_max" => [1000.0, 1000.0, 1000.0],
             "cost" => [-1.0, -1.0, -1.0])),
         "ibr" => Dict{String,Any}("pv" => Dict{String,Any}(
             "bus" => "b", "terminal_map" => ["a", "b", "c", "n"],
             "topology" => "FOUR_LEG", "prime_mover" => "PV",
-            "p_min" => [0.0, 0.0, 0.0], "p_max" => [2000.0, 2000.0, 2000.0],
+            "p_max" => [2000.0, 2000.0, 2000.0],
             "q_min" => [-1000.0, -1000.0, -1000.0], "q_max" => [1000.0, 1000.0, 1000.0],
             "s_max" => [5000.0, 5000.0, 5000.0], "cost" => [-1.0, -1.0, -1.0])))
 end
