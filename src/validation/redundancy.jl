@@ -18,6 +18,7 @@ function redundancy_check(net::Dict{String,Any},
     result["mergeable_lines"]    = _check_mergeable_lines(net, findings)
     result["parallel_lines"]     = _check_parallel_lines(net, findings)
     result["zero_shunts"]        = _check_zero_shunts(net, findings)
+    result["zero_capacitors"]    = _check_zero_capacitors(net, findings)
     result["unused_linecodes"]   = _check_unused_linecodes(net, findings)
     result["duplicate_linecodes"] = _check_duplicate_linecodes(net, findings)
     result["dc_redundancies"]    = _check_dc_redundancies(net, findings)
@@ -386,6 +387,26 @@ function _check_zero_shunts(net, findings)
             Dict{String,Any}("shunts" => zero_shunts)))
     end
     Dict{String,Any}("n" => length(zero_shunts), "ids" => zero_shunts)
+end
+
+# A capacitor whose every q_rated entry is zero has zero susceptance: inert.
+function _check_zero_capacitors(net, findings)
+    zero_caps = String[]
+    for (id, c) in get(net, "capacitor", Dict())
+        c isa AbstractDict || continue
+        q = get(c, "q_rated", nothing)
+        vals = q isa AbstractVector ? q : q isa Real ? [q] : nothing
+        (vals === nothing || isempty(vals)) && continue
+        all(x -> x isa Real && iszero(x), vals) && push!(zero_caps, String(id))
+    end
+    sort!(zero_caps)
+    if !isempty(zero_caps)
+        push!(findings, Finding(INFO, "I.RED.ZERO_CAPACITORS", :redundancy, :capacitor,
+            nothing,
+            "$(length(zero_caps)) capacitor(s) have all-zero q_rated — electrically inert.",
+            Dict{String,Any}("capacitors" => zero_caps)))
+    end
+    Dict{String,Any}("n" => length(zero_caps), "ids" => zero_caps)
 end
 
 function _check_unused_linecodes(net, findings)

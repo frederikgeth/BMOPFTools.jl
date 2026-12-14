@@ -289,6 +289,25 @@ function spec_conformance_check(net::Dict{String,Any},
     end
 
     # Raw branch/winding traversal: shape/reference ownership stays in integrity.
+    # --- shunts: matrix entries must index the terminal map ---
+    # The OPF and the admittance builders read entry (i, j) only for
+    # i, j <= length(terminal_map); an entry beyond the map is dropped.
+    for (id, sh) in get(net, "shunt", Dict())
+        sh isa AbstractDict || continue
+        n = length(get(sh, "terminal_map", String[]))
+        outside = sort!([String(k) for (k, v) in sh
+            if (m = match(r"^[GB]_(\d+)_(\d+)$", String(k))) !== nothing &&
+               max(parse(Int, m[1]), parse(Int, m[2])) > n &&
+               v isa Real && !iszero(v)])
+        isempty(outside) && continue
+        n_issues += 1
+        push!(findings, Finding(WARNING, "W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP", :spec,
+            :shunt, id,
+            "shunt '$id' has nonzero matrix entries beyond its $n-terminal map " *
+            "(" * join(outside, ", ") * "); the model drops them.",
+            Dict{String,Any}("n_terminals" => n, "entries" => outside)))
+    end
+
     n_issues += _check_connection_maps!(net, findings)
 
     # --- IBR topology / prime-mover / arity (IBR extension §3.6') ---

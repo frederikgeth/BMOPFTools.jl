@@ -58,6 +58,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_cost_phase_uniformity(net, findings, n_checks)
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
+    _check_source_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
     wire_geometry = _wire_geometry_thresholds(thresholds)
     _check_wire_data(net, findings, n_checks, wire_geometry)
@@ -755,6 +756,41 @@ function _check_shunt_on_grounded_terminal(net, findings, n_checks)
                 "is inert. Drop the redundant shunt, or remove the perfect ground " *
                 "if impedance grounding was intended.",
                 Dict{String,Any}("bus" => bus, "terminal" => t)))
+        end
+    end
+end
+
+"""
+    _check_source_on_grounded_terminal(net, findings, n_checks)
+
+Error when a voltage source sets a nonzero reference on a terminal listed in
+its bus's `perfectly_grounded_terminals`. That terminal is held at 0 V, so the
+OPF build refuses the conflicting reference. A zero reference on a grounded
+terminal (the usual grounded source neutral) is consistent and not reported.
+"""
+function _check_source_on_grounded_terminal(net, findings, n_checks)
+    buses = get(net, "bus", Dict())
+    for (sid, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        bus = string(get(vs, "bus", ""))
+        b = get(buses, bus, nothing)
+        b isa AbstractDict || continue
+        grounded = Set(string.(get(b, "perfectly_grounded_terminals", String[])))
+        isempty(grounded) && continue
+        tm = string.(get(vs, "terminal_map", String[]))
+        vm = get(vs, "v_magnitude", Float64[])
+        vm isa AbstractVector || continue
+        n_checks[] += 1
+        for (k, t) in enumerate(tm)
+            t in grounded && k <= length(vm) || continue
+            v = vm[k]
+            v isa Real && isfinite(v) && !iszero(v) || continue
+            push!(findings, Finding(ERROR, "E.DOM.SOURCE_ON_GROUNDED", :domain_rules,
+                :voltage_source, sid,
+                "Voltage source '$sid' sets terminal '$t' of bus '$bus' to " *
+                "$(v) V, but that terminal is perfectly grounded (0 V); the OPF " *
+                "build refuses the conflicting reference.",
+                Dict{String,Any}("bus" => bus, "terminal" => t, "v_magnitude" => v)))
         end
     end
 end

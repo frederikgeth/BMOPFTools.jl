@@ -920,6 +920,16 @@
       "knowledge_ids": []
     },
     {
+      "code": "E.DOM.SOURCE_ON_GROUNDED",
+      "severity": "ERROR",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A voltage source sets a nonzero `v_magnitude` on a terminal listed in its bus's `perfectly_grounded_terminals`. The terminal is held at 0 V, so the OPF build refuses the conflicting reference. A zero reference there, the usual grounded source neutral, is consistent and not reported. `detail` holds the `bus`, the `terminal` and the `v_magnitude`. **Fix:** remove the terminal from `perfectly_grounded_terminals`, or give the source a zero reference on it.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
       "code": "I.DOM.NEGATIVE_LOAD",
       "severity": "INFO",
       "namespace": "DOM",
@@ -1416,6 +1426,16 @@
       "catalogue_section": "RED",
       "section_title": "redundancy",
       "meaning": "Shunts whose every G/B matrix entry is zero — same.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "I.RED.ZERO_CAPACITORS",
+      "severity": "INFO",
+      "namespace": "RED",
+      "catalogue_section": "RED",
+      "section_title": "redundancy",
+      "meaning": "Capacitors whose every `q_rated` entry is zero: their susceptance is zero, so they are electrically inert. `detail[\"capacitors\"]` lists them.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -2637,6 +2657,16 @@
       "catalogue_section": "SPEC",
       "section_title": "TF-spec conformance",
       "meaning": "A capacitor's `q_rated` length is inconsistent with its configuration (SINGLE_PHASE → 1, WYE → #phases, DELTA → #pairs).",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP",
+      "severity": "WARNING",
+      "namespace": "SPEC",
+      "catalogue_section": "SPEC",
+      "section_title": "TF-spec conformance",
+      "meaning": "A shunt has a nonzero `G_i_j` or `B_i_j` entry with an index beyond its `terminal_map`. The OPF and the admittance builders read entries only for indices up to the number of mapped terminals, so the entry is dropped. `detail` holds `n_terminals` and the `entries`. **Fix:** extend the terminal map to the terminals the matrix describes, or remove the extra entries.",
       "contract_id": null,
       "knowledge_ids": []
     },
