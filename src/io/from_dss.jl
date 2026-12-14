@@ -1051,6 +1051,7 @@ function from_dss(path::AbstractString;
     # existing key) and every a/b/c/n bus resolves to an empty neutral set.
     delete!(net, "terminal_conventions")
     net["terminal_conventions"] = _terminal_conventions_dict(net)
+    _lift_transformer_neutral_grounding!(net)
 
     # Record the conversion's fidelity losses both ways: verbatim lines for
     # provenance, and the diagnostic records that `powerio_findings` reads back
@@ -1542,6 +1543,92 @@ end
 # Source-derived and exported impedances come from the same percentages through
 # different floating-point paths; agreement to a few ulps is expected.
 const _CENTER_TAP_RECOVERY_RTOL = 1e-12
+
+# The terminal OpenDSS grounds through a winding's `rneut`: the last conductor
+# of a wye winding. A two-terminal wye winding is one coil whose return is its
+# second terminal; a delta winding has no neutral, so `nothing`.
+function _nw_rneut_terminal(w, tm::Vector{String})
+    uppercase(string(get(w, "configuration", "WYE"))) == "WYE" || return nothing
+    length(tm) == 2 && return tm[2]
+    return last(_nw_phase_terminals(tm))
+end
+
+"""
+    _lift_transformer_neutral_grounding!(net)
+
+Give every imported winding-neutral grounding (OpenDSS `rneut`/`xneut`) a
+form the builders model ([`_xfmr_neutral_grounding_issues`](@ref)):
+
+- On an `n_winding` unit, a winding's `r/x_neutral` becomes an explicit
+  network grounding at the winding's neutral terminal: a one-terminal shunt
+  `y_n = 1/(R_n + jX_n)`, or for a zero impedance a perfectly grounded
+  terminal. This is the same admittance OpenDSS adds to the neutral node, so
+  the network is unchanged. A two-terminal wye winding is one coil, and
+  OpenDSS stamps `rneut` on its second conductor, the coil's return (for
+  `lv.1.4`, the neutral). On a delta winding, or a wye winding of three or
+  more terminals without a neutral terminal, OpenDSS ignores `rneut`, and the
+  fields are dropped.
+- On a two-winding unit, fields on a side that cannot be grounded (the delta
+  side, or a side without a shared neutral) are dropped, as OpenDSS ignores
+  them there.
+
+Each change is recorded in `_meta["powerio_intake_repairs"]`.
+"""
+function _lift_transformer_neutral_grounding!(net)
+    xfmr = get(net, "transformer", nothing)
+    xfmr isa AbstractDict || return net
+    largs = _nlabel_args(_xfmr_neutral_labels(net))
+    repairs = Dict{String,Any}[]
+    for (subtype, sub) in xfmr
+        sub isa AbstractDict || continue
+        for (tid, x) in sub
+            x isa AbstractDict || continue
+            if subtype == "n_winding"
+                for (k, w) in enumerate(get(x, "windings", []))
+                    w isa AbstractDict && any(f -> haskey(w, f), ("r_neutral", "x_neutral")) || continue
+                    before = Dict{String,Any}(f => w[f] for f in ("r_neutral", "x_neutral") if haskey(w, f))
+                    rn = Float64(get(w, "r_neutral", 0.0)); xn = Float64(get(w, "x_neutral", 0.0))
+                    delete!(w, "r_neutral"); delete!(w, "x_neutral")
+                    tm = string.(get(w, "terminal_map", String[]))
+                    nt = _nw_rneut_terminal(w, tm)
+                    rec = Dict{String,Any}("component" => "transformer.n_winding.$tid",
+                        "winding" => k, "before" => before)
+                    if nt === nothing
+                        rec["rule"] = "dss_rneut_dropped_no_neutral"
+                    elseif rn == 0.0 && xn == 0.0
+                        bus = net["bus"][string(w["bus"])]
+                        pg = get!(bus, "perfectly_grounded_terminals", String[])
+                        nt in pg || push!(pg, nt)
+                        rec["rule"] = "dss_rneut_to_perfect_ground"
+                        rec["after"] = Dict{String,Any}("bus" => string(w["bus"]), "terminal" => nt)
+                    else
+                        y = inv(complex(rn, xn))
+                        shunts = get!(net, "shunt", Dict{String,Any}())
+                        sid = "powerio_neutral_$(tid)_w$(k)"
+                        haskey(shunts, sid) && throw(ArgumentError("shunt $sid already exists"))
+                        shunts[sid] = Dict{String,Any}("bus" => string(w["bus"]),
+                            "terminal_map" => [nt], "G_1_1" => real(y), "B_1_1" => imag(y))
+                        rec["rule"] = "dss_rneut_to_grounding_shunt"
+                        rec["after"] = Dict{String,Any}("shunt" => sid)
+                    end
+                    push!(repairs, rec)
+                end
+            else
+                for issue in _xfmr_neutral_grounding_issues(x, subtype, largs...)
+                    issue.reason === :unsupported_subtype && continue   # validation reports it
+                    before = Dict{String,Any}(f => x[f] for f in issue.fields)
+                    foreach(f -> delete!(x, f), issue.fields)
+                    push!(repairs, Dict{String,Any}("component" => "transformer.$subtype.$tid",
+                        "rule" => "dss_rneut_dropped_no_neutral", "side" => issue.side,
+                        "before" => before))
+                end
+            end
+        end
+    end
+    isempty(repairs) || append!(get!(get!(net, "_meta", Dict{String,Any}()),
+                                     "powerio_intake_repairs", Dict{String,Any}[]), repairs)
+    net
+end
 
 """
     _normalize_transformer_secondary_taps!(net, dn)

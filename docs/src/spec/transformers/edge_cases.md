@@ -167,7 +167,14 @@ branch. An explicit `r_neutral = x_neutral = 0` grounds the side's return
 terminal solidly: the OPF and the passive Ybus treat that terminal as perfectly
 grounded, $V=0$ with a free current to earth, exactly as if the bus listed it
 in `perfectly_grounded_terminals`. A field present with its partner absent
-reads the partner as zero. The engine also holds the
+reads the partner as zero. A finite impedance needs a neutral to ground: on the
+delta side, or on a side whose map has no shared neutral terminal, the OPF
+build and the passive Ybus both refuse it, and validation reports
+`E.DOM.XFMR_NEUTRAL_UNSUPPORTED`. A zero there grounds nothing and is
+accepted. The neutral is found by the case's declared terminal roles in every
+builder. Regulators and `n_winding` units have no internal grounding branch;
+`from_dss` turns an imported winding `rneut` on an `n_winding` unit into a
+grounding shunt, or for a zero into a perfectly grounded terminal. The engine also holds the
 neutral terminal of a **voltage-source bus** at zero volts, so a wye winding
 connected directly to a source bus is never ungrounded there.
 
@@ -182,6 +189,7 @@ The engine checks the following situations.
 | `n_winding`: a real zero-leakage mode of $\textcolor{brown}{\mathbf{Z}_B}$ whose voltage relation is already implied (two delta windings coupled without leakage; ideal units in parallel) | model build | `E.INT.IDEAL_LOOP` |
 | center-tap or n-winding leakage reactance matrix with a negative eigenvalue | validation | `W.DOM.XFMR_X_NOT_PSD` |
 | downstream neutral of an open-delta bank with no explicit path | provenance analysis | `E.PROV.FLOATING_NEUTRAL` |
+| a neutral impedance with no neutral to ground (delta side, side without a neutral, regulator or `n_winding` unit) | validation, model build and Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
 
 The check is **sufficient, at model build, for the rows listed**; it is not a
 general test of well-posedness. It does not cover a free tap (a ratio that is a

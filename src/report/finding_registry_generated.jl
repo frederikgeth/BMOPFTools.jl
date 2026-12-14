@@ -669,6 +669,15 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         contract_id=nothing,
         knowledge_ids=String[],
     ),
+    "E.DOM.XFMR_NEUTRAL_UNSUPPORTED" => (
+        severity="ERROR",
+        namespace="DOM",
+        catalogue_section="DOM",
+        section_title="domain plausibility",
+        meaning="A transformer sets a winding-neutral grounding impedance (`r/x_neutral`, OpenDSS `rneut`/`xneut`) that the model cannot build: on a regulator or `n_winding` unit, which have no internal grounding branch, or a finite value on the delta side or on a side whose terminal map has no shared neutral terminal. The OPF build and the admittance primitives refuse the case with the same rule, so no tool drops a grounding another would model. An explicit zero (solid ground) on a side without a neutral is accepted: its coils already return to ground. `detail` names the `side` (or `winding k`), the `fields` and the `reason` (`unsupported_subtype`, `delta_side`, `no_neutral_terminal`). **Fix:** ground the neutral with an explicit shunt or a perfectly grounded terminal at the bus, or remove the fields where the side has no neutral. [`from_dss`](@ref) does this on import, as OpenDSS ignores `rneut` on a winding without a neutral.",
+        contract_id=nothing,
+        knowledge_ids=String[],
+    ),
     "W.DOM.XFMR_RATIO_OOB" => (
         severity="WARNING",
         namespace="DOM",

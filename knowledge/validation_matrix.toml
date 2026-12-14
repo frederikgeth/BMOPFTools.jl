@@ -744,6 +744,21 @@ rtol = 2e-4
 shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss. An error in reading the deck would reach both sides. The attribution test on the conversion row also compares the import with a hand-built network on five decks; voltage agreement cannot by itself establish that the conversion is exact or attribute a difference to one cause (#553)."
 
 [[row.evidence.check]]
+test = "test/transformer_neutral_grounding_tests.jl"
+testsets = [
+  "imported n_winding rneut becomes an explicit grounding",
+  "single-phase n_winding rneut becomes an explicit grounding",
+]
+observable = "complex node voltages of both LV buses, neutrals included, of two imported three-winding decks whose wye neutrals are earthed only through the unit (a three-phase Dyy unit with rneut = 5 ohm on winding 2; a single-phase unit with two-terminal wye windings, lv.1.4, and rneut = 5 + j1 ohm on winding 2; rneut = 0 on winding 3 of both), with a phase-to-earth load on each bus, in SI and per unit"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger (ORACLE_PF_ATOL_V, ORACLE_PF_RTOL)"
+fixtures = [
+  "test/data/transformer_neutral_grounding/three_winding_rneut.dss",
+  "test/data/transformer_neutral_grounding/single_phase_nwinding_rneut.dss",
+]
+shared = "Both sides read the same deck: OpenDSS directly, this package through from_dss, which writes each winding's rneut as an explicit network grounding (a shunt, a perfectly grounded terminal). The earth-return loads put about 12 V on the impedance-grounded neutral, so a dropped or misplaced grounding shows; an error in reading the deck that both engines share would not."
+
+[[row.evidence.check]]
 id = "unequal-kva-winding-base"
 test = "test/powerio_numerical_tests.jl"
 testsets = ["Unequal winding rating discrepancy against OpenDSS (#356)"]

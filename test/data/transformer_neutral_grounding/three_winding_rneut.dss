@@ -1,0 +1,20 @@
+! Three-winding Dyy unit whose two LV wye neutrals are earthed only through the
+! transformer: winding 2 through rneut = 5 ohm, winding 3 solidly (rneut = 0).
+! A phase-to-earth load on each LV bus returns its current through earth, so
+! it flows through the grounding: lv1.4 rises to about 5 ohm x 2 A, and lv2.4
+! stays at 0 V. The loads stay inside OpenDSS's 0.95-1.05 pu constant-power
+! band, so both tools solve the same load law. The phase-to-neutral loads return through the windings.
+! from_dss imports the unit as n_winding and lifts each rneut to an explicit
+! network grounding (a shunt, a perfectly grounded terminal).
+clear
+new circuit.c basekv=11 pu=1.0 bus1=src
+new transformer.t3 windings=3 buses=[src.1.2.3 lv1.1.2.3.4 lv2.1.2.3.4] conns=[delta wye wye] kvs=[11 0.4 0.4] kvas=[500 250 250] xhl=5 xht=5 xlt=5 %rs=[0.5 0.5 0.5]
+~ wdg=2 rneut=5 xneut=0
+~ wdg=3 rneut=0 xneut=0
+new load.l1 bus1=lv1.1.4 phases=1 kv=0.23 kw=50 kvar=10 model=1
+new load.l2 bus1=lv2.2.4 phases=1 kv=0.23 kw=30 kvar=10 model=1
+new load.e1 bus1=lv1.2.0 phases=1 kv=0.23 kw=0.5 kvar=0.1 model=1
+new load.e2 bus1=lv2.3.0 phases=1 kv=0.23 kw=0.5 kvar=0.1 model=1
+set voltagebases=[11 0.4]
+calcvoltagebases
+solve

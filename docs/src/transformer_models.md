@@ -252,7 +252,10 @@ impedance to vary over the tapping range in a way set by the design. The magneti
 A transformer's model never absorbs an external grounding. Concretely:
 
 - A grounded-wye star point earthed through OpenDSS `rneut`/`xneut` is modeled by
-  the transformer's own `r/x_neutral_*` fields (an internal branch to earth).
+  the transformer's own `r/x_neutral_*` fields (an internal branch to earth) on
+  the two-winding subtypes. On an `n_winding` unit `from_dss` writes it as an
+  explicit grounding at the winding's neutral terminal (a shunt, or a perfectly
+  grounded terminal for zero), which is the same admittance.
 - An OpenDSS earth node (`.0`) on a winding is routed to the **bus** neutral, and
   the bus's grounding (perfect, or an impedance shunt) does the earthing.
 - External grounding reactors import as first-class `shunt` elements.

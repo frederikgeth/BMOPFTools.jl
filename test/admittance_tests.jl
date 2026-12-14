@@ -671,13 +671,15 @@ end
         Dc[2, 2] = 0.0; Dc[4, 4] = 0.0
         @test maximum(abs.(Dc)) < 1e-12
 
-        # Ignored (warned) placements: delta side, and a side with no neutral.
+        # Refused placements, as in the OPF build: a finite impedance on the
+        # delta side, and on a side with no neutral. A zero there is accepted.
         yd_del = merge(yd, Dict{String,Any}("r_neutral_to" => 2.0))
-        _, Yd_del = @test_logs (:warn, r"DELTA side") transformer_yprim(yd_del, "wye_delta")
-        @test Yd_del ≈ Y0m
+        @test_throws ArgumentError transformer_yprim(yd_del, "wye_delta")
+        _, Yd_del0 = transformer_yprim(merge(yd, Dict{String,Any}("r_neutral_to" => 0.0)), "wye_delta")
+        @test Yd_del0 ≈ Y0m
         sp_ll = merge(sp, Dict{String,Any}(
             "terminal_map_from" => ["1","2"], "r_neutral_from" => 2.0))
-        @test_logs (:warn, r"no shared neutral") transformer_yprim(sp_ll, "single_phase")
+        @test_throws ArgumentError transformer_yprim(sp_ll, "single_phase")
     end
 
     # ─── zero-leakage units keep their no-load shunt ──────────────────────────

@@ -48,6 +48,11 @@ The regulator subtypes `"single_phase_autotransformer"` and
 `"open_delta_regulator"` use the fixed-tap effective ratio `n_eff`
 (`BMOPFTools._autotransformer_ratio`) in place of the nameplate turns ratio.
 
+`neutral_labels` are the case's neutral labels (`_neutral_labels(net)`, as the
+OPF resolves them); [`ybus_passive`](@ref) passes the declared ones. Without them the naming
+convention identifies each side's neutral. A neutral impedance (`r/x_neutral_*`)
+that the subtype or side cannot ground raises `ArgumentError`, as in the OPF.
+
 Raises `ArgumentError` for unknown subtypes, invalid ratios, or leakage at/below
 `cutoffs.xfmr_z_ohm` (see [`YbusCutoffs`](@ref)) on the effective coil reference basis. Use `ybus_augmented`
 for supported small/zero-leakage couplings. `shunt_only=true` explicitly returns
@@ -61,32 +66,48 @@ terminal is earthed; [`ybus_passive`](@ref) does.
 """
 function transformer_yprim(xfmr::Dict{String,Any}, subtype::AbstractString;
                            cutoffs::YbusCutoffs=YbusCutoffs(), config=nothing,
-                           shunt_only::Bool=false)
+                           shunt_only::Bool=false, neutral_labels=nothing)
     cutoffs = _ybus_cutoffs(cutoffs, config, :transformer_yprim)
     subtype in ("single_phase", "center_tap", "wye_delta", "delta_wye") &&
         _ybus_xfmr_turns_ratio(xfmr)
-    shunt_only && return _transformer_shunt_yprim(xfmr, subtype)
+    shunt_only && return _transformer_shunt_yprim(xfmr, subtype; neutral_labels)
     _require_finite_xfmr_primitive(xfmr, subtype, cutoffs)
-    subtype == "single_phase" && return _yprim_single_phase(xfmr)
+    _check_xfmr_neutral_grounding(_ybus_xfmr_name(xfmr), xfmr, subtype,
+                                  _nlabel_args(neutral_labels)...)
+    subtype == "single_phase" && return _yprim_single_phase(xfmr; neutral_labels)
     subtype == "center_tap"   && return _yprim_center_tap(xfmr)
-    subtype == "wye_delta"    && return _yprim_yd(xfmr; wye_is_from=true)
-    subtype == "delta_wye"    && return _yprim_yd(xfmr; wye_is_from=false)
-    subtype == "single_phase_autotransformer" && return _yprim_autotransformer(xfmr)
-    subtype == "open_delta_regulator"          && return _yprim_open_delta(xfmr)
+    subtype == "wye_delta"    && return _yprim_yd(xfmr; wye_is_from=true, neutral_labels)
+    subtype == "delta_wye"    && return _yprim_yd(xfmr; wye_is_from=false, neutral_labels)
+    subtype == "single_phase_autotransformer" && return _yprim_autotransformer(xfmr; neutral_labels)
+    subtype == "open_delta_regulator"          && return _yprim_open_delta(xfmr; neutral_labels)
     throw(ArgumentError("unknown transformer subtype: $(repr(subtype))"))
 end
+
+# Optional neutral-label argument for the role helpers (`_neutral_pos`,
+# `_xfmr_winding_pairs`, ...): none selects the naming convention.
+_nlabel_args(neutral_labels) = neutral_labels === nothing ? () : (neutral_labels,)
+_ybus_xfmr_name(x) = get(x, "id", "between $(get(x, "bus_from", "")) and $(get(x, "bus_to", ""))")
+
+# The neutral labels the network-level callers pass to the transformer
+# primitives: the declared `terminal_conventions` neutral labels, else `nothing`
+# (the naming convention). Inferred roles are the naming convention, so this
+# resolves the same neutral as the OPF's `_neutral_labels(net)`, and it also
+# works on a transformer-only dict without buses.
+_xfmr_neutral_labels(net) = _cap_neutral_labels(net)
 
 # Finite part retained when the series relation is represented by aliases or
 # constraint rows. Do not zero or mutate input impedances: the primitive itself
 # owns the shunt placement and can omit only its series contribution.
-function _transformer_shunt_yprim(xfmr, subtype)
-    subtype == "single_phase" && return _yprim_single_phase(xfmr; series=false)
-    subtype == "wye_delta" && return _yprim_yd(xfmr; wye_is_from=true, series=false)
-    subtype == "delta_wye" && return _yprim_yd(xfmr; wye_is_from=false, series=false)
+function _transformer_shunt_yprim(xfmr, subtype; neutral_labels=nothing)
+    _check_xfmr_neutral_grounding(_ybus_xfmr_name(xfmr), xfmr, subtype,
+                                  _nlabel_args(neutral_labels)...)
+    subtype == "single_phase" && return _yprim_single_phase(xfmr; series=false, neutral_labels)
+    subtype == "wye_delta" && return _yprim_yd(xfmr; wye_is_from=true, series=false, neutral_labels)
+    subtype == "delta_wye" && return _yprim_yd(xfmr; wye_is_from=false, series=false, neutral_labels)
     subtype == "n_winding" && return nwinding_yprim(xfmr; shunt_only=true)
     subtype == "center_tap" && return _yprim_center_tap(xfmr; series=false)
-    subtype == "single_phase_autotransformer" && return _yprim_autotransformer(xfmr; series=false)
-    subtype == "open_delta_regulator" && return _yprim_open_delta(xfmr; series=false)
+    subtype == "single_phase_autotransformer" && return _yprim_autotransformer(xfmr; series=false, neutral_labels)
+    subtype == "open_delta_regulator" && return _yprim_open_delta(xfmr; series=false, neutral_labels)
     throw(ArgumentError("shunt-only primitive is not supported for $subtype"))
 end
 
@@ -116,7 +137,7 @@ function export_yprim(net::Dict{String,Any})::Dict{String,Any}
         isempty(sub) && continue
         result[subtype] = Dict{String,Any}()
         for (tid, xfmr) in sub
-            nodes, Y = transformer_yprim(xfmr, subtype)
+            nodes, Y = transformer_yprim(xfmr, subtype; neutral_labels=_xfmr_neutral_labels(net))
             isempty(nodes) && continue
             result[subtype][tid] = Dict{String,Any}(
                 "nodes"  => [[b, t] for (b, t) in nodes],
@@ -221,40 +242,43 @@ Supports `"single_phase"` (w1 = from coil, w2 = to coil, ratio = N_eff),
 Returns an empty vector for degenerate inputs (missing terminal maps).
 """
 function _xfmr_winding_incidence(xfmr::Dict{String,Any},
-                                 subtype::AbstractString)::Vector{_WindingIncidence}
-    subtype == "single_phase" && return _winding_incidence_single_phase(xfmr)
-    subtype == "wye_delta"    && return _winding_incidence_yd(xfmr; wye_is_from=true)
-    subtype == "delta_wye"    && return _winding_incidence_yd(xfmr; wye_is_from=false)
+                                 subtype::AbstractString;
+                                 neutral_labels=nothing)::Vector{_WindingIncidence}
+    subtype == "single_phase" && return _winding_incidence_single_phase(xfmr; neutral_labels)
+    subtype == "wye_delta"    && return _winding_incidence_yd(xfmr; wye_is_from=true, neutral_labels)
+    subtype == "delta_wye"    && return _winding_incidence_yd(xfmr; wye_is_from=false, neutral_labels)
     subtype in ("single_phase_autotransformer", "open_delta_regulator") &&
-        return _winding_incidence_regulator(xfmr, subtype)
+        return _winding_incidence_regulator(xfmr, subtype; neutral_labels)
     throw(ArgumentError("no winding incidence for transformer subtype: $(repr(subtype))"))
 end
 
-function _winding_incidence_regulator(x, subtype)
+function _winding_incidence_regulator(x, subtype; neutral_labels=nothing)
     ratios = _ybus_regulator_ratios(x, subtype)
+    L = _nlabel_args(neutral_labels)
     if subtype == "single_phase_autotransformer"
-        inc = _winding_incidence_single_phase(x)
+        inc = _winding_incidence_single_phase(x; neutral_labels)
         length(inc) == 1 || throw(ArgumentError("single-phase regulator requires exactly one coil per side"))
-        _autotransformer_bond(x) # validate the shared reference domain
+        _autotransformer_bond(x; neutral_labels) # validate the shared reference domain
         return _WindingIncidence[merge(only(inc),(ratio=only(ratios),))]
     end
-    _open_delta_bond(x) # validates connection and phase counts
+    _open_delta_bond(x; neutral_labels) # validates connection and phase counts
     tmf=string.(x["terminal_map_from"]); tmt=string.(x["terminal_map_to"])
-    pf=_phase_positions(tmf); pt=_phase_positions(tmt)
+    pf=_phase_positions(tmf, L...); pt=_phase_positions(tmt, L...)
     pairs=_OPEN_DELTA_YPRIM_PAIRS[uppercase(strip(string(x["connection"])))]
     _WindingIncidence[(w1_nodes=[(x["bus_from"],tmf[pf[p]]),(x["bus_from"],tmf[pf[q]])],
         w1_coeffs=[1.,-1.], w2_nodes=[(x["bus_to"],tmt[pt[p]]),(x["bus_to"],tmt[pt[q]])],
         w2_coeffs=[1.,-1.], ratio=ratios[k]) for (k,(p,q)) in enumerate(pairs)]
 end
 
-function _autotransformer_bond(x)
+function _autotransformer_bond(x; neutral_labels=nothing)
+    L=_nlabel_args(neutral_labels)
     tmf=string.(get(x,"terminal_map_from",String[])); tmt=string.(get(x,"terminal_map_to",String[]))
-    pf=_xfmr_winding_pairs(tmf); pt=_xfmr_winding_pairs(tmt)
+    pf=_xfmr_winding_pairs(tmf, L...); pt=_xfmr_winding_pairs(tmt, L...)
     length(pf)==length(pt)==1 || throw(ArgumentError("single-phase regulator requires one coil per side"))
     qf=only(pf)[2]; qt=only(pt)[2]
     # The bond is the shared reference, so it must be each coil's return end.
     for tm in (tmf,tmt)
-        _check_regulator_coil_orientation(get(x,"id","between $(x["bus_from"]) and $(x["bus_to"])"), tm)
+        _check_regulator_coil_orientation(get(x,"id","between $(x["bus_from"]) and $(x["bus_to"])"), tm, L...)
     end
     # With a reference on one side only, the other coil returns to earth, and
     # its return closes at that reference: no bond, provided the reference is
@@ -274,15 +298,15 @@ end
 
 # Each block supplies coil incidence and the corresponding impedance matrix.
 # Ordinary/regulator cores are independent; multiport subtypes extend this seam.
-function _xfmr_port_blocks(x, subtype)
+function _xfmr_port_blocks(x, subtype; neutral_labels=nothing)
     subtype == "n_winding" && return _nwinding_port_blocks(x)
     subtype == "center_tap" && return _center_tap_port_blocks(x)
-    inc=_xfmr_winding_incidence(x,subtype)
+    inc=_xfmr_winding_incidence(x,subtype; neutral_labels)
     zs=_xfmr_leakage_values(x,subtype)
     [(_WindingIncidence[ent],fill(ComplexF64(zs[min(k,end)]),1,1)) for (k,ent) in enumerate(inc)]
 end
 
-function _winding_incidence_single_phase(xfmr::Dict{String,Any})
+function _winding_incidence_single_phase(xfmr::Dict{String,Any}; neutral_labels=nothing)
     b_fr  = get(xfmr, "bus_from", "")
     b_to  = get(xfmr, "bus_to",   "")
     tm_fr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
@@ -292,8 +316,8 @@ function _winding_incidence_single_phase(xfmr::Dict{String,Any})
     N = _xfmr_turns_ratio(xfmr) * _xfmr_tap_mult(xfmr)
     # One coupled winding per terminal pair (p, q): line-to-neutral (q = neutral),
     # line-to-line (q = second phase), or phase-to-ground (q absent).
-    pairs_fr = _xfmr_winding_pairs(tm_fr)
-    pairs_to = _xfmr_winding_pairs(tm_to)
+    pairs_fr = _xfmr_winding_pairs(tm_fr, _nlabel_args(neutral_labels)...)
+    pairs_to = _xfmr_winding_pairs(tm_to, _nlabel_args(neutral_labels)...)
 
     out = _WindingIncidence[]
     for k in 1:min(length(pairs_fr), length(pairs_to))
@@ -311,7 +335,7 @@ function _winding_incidence_single_phase(xfmr::Dict{String,Any})
     out
 end
 
-function _winding_incidence_yd(xfmr::Dict{String,Any}; wye_is_from::Bool)
+function _winding_incidence_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, neutral_labels=nothing)
     if wye_is_from
         b_wye  = get(xfmr, "bus_from", "")
         b_del  = get(xfmr, "bus_to",   "")
@@ -333,8 +357,8 @@ function _winding_incidence_yd(xfmr::Dict{String,Any}; wye_is_from::Bool)
     a     = 1.0 / n_eff
 
     n_ph   = length(tm_del)
-    n_pos  = _neutral_pos(tm_wye)
-    ph_idx = _phase_positions(tm_wye)
+    n_pos  = _neutral_pos(tm_wye, _nlabel_args(neutral_labels)...)
+    ph_idx = _phase_positions(tm_wye, _nlabel_args(neutral_labels)...)
 
     out = _WindingIncidence[]
     for k in 1:n_ph
@@ -356,7 +380,7 @@ end
 
 # ── single_phase ────────────────────────────────────────────────────────────
 
-function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
+function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true, neutral_labels=nothing)
     b_fr  = get(xfmr, "bus_from", "")
     b_to  = get(xfmr, "bus_to",   "")
     tm_fr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
@@ -371,7 +395,7 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     # voltage and the no-load shunt are taken across (V_p − V_q) via Y = Cᵀ·prim·C.
     # Coil incidences come from the shared seam `_xfmr_winding_incidence`
     # (w1 = from coil, w2 = to coil, ratio = N).
-    inc = _xfmr_winding_incidence(xfmr, "single_phase")
+    inc = _xfmr_winding_incidence(xfmr, "single_phase"; neutral_labels)
     n_c = length(inc)
 
     r1 = Float64(get(xfmr, "r_series_from", 0.0))
@@ -392,17 +416,16 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     Y0_per = n_c > 0 ? (G0 + im*B0) / n_c : 0.0 + 0.0im
 
     # Internal neutral-grounding branch (OpenDSS rneut/xneut): y_n from the
-    # side's shared neutral terminal to earth — a diagonal stamp, matching
-    # OpenDSS's Yprim and the OPF builder `_add_yy_transformer!`. Applies only
-    # to sides whose windings share a neutral (L-N maps).
+    # side's shared return terminal to earth — a diagonal stamp, matching
+    # OpenDSS's Yprim and the OPF builder `_add_yy_transformer!`. The callers
+    # refuse a finite y_n on a side without one (`_check_xfmr_neutral_grounding`).
+    L = _nlabel_args(neutral_labels)
     yn_fr = _xfmr_yn(xfmr, "from")
     yn_to = _xfmr_yn(xfmr, "to")
-    use_yn_fr = !iszero(yn_fr) && _xfmr_return_pos(tm_fr) !== nothing
-    use_yn_to = !iszero(yn_to) && _xfmr_return_pos(tm_to) !== nothing
-    (!iszero(yn_fr) && !use_yn_fr) &&
-        @warn "single_phase transformer: r/x_neutral_from set but the from side has no shared neutral terminal; ignored."
-    (!iszero(yn_to) && !use_yn_to) &&
-        @warn "single_phase transformer: r/x_neutral_to set but the to side has no shared neutral terminal; ignored."
+    rp_fr = _xfmr_return_pos(tm_fr, L...)
+    rp_to = _xfmr_return_pos(tm_to, L...)
+    use_yn_fr = !iszero(yn_fr) && rp_fr !== nothing
+    use_yn_to = !iszero(yn_to) && rp_to !== nothing
 
     nodes    = Tuple{String,String}[]
     node_idx = Dict{Tuple{String,String},Int}()
@@ -442,10 +465,8 @@ function _yprim_single_phase(xfmr::Dict{String,Any}; series::Bool=true)
     end
 
     # Neutral-grounding branch: diagonal stamp at the shared neutral terminal.
-    use_yn_fr && (Y[nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)]),
-                    nidx!(b_fr, tm_fr[_xfmr_return_pos(tm_fr)])] += yn_fr)
-    use_yn_to && (Y[nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)]),
-                    nidx!(b_to, tm_to[_xfmr_return_pos(tm_to)])] += yn_to)
+    use_yn_fr && (Y[nidx!(b_fr, tm_fr[rp_fr]), nidx!(b_fr, tm_fr[rp_fr])] += yn_fr)
+    use_yn_to && (Y[nidx!(b_to, tm_to[rp_to]), nidx!(b_to, tm_to[rp_to])] += yn_to)
 
     nodes, Y
 end
@@ -565,7 +586,8 @@ function _check_yd_three_phase(tid, tm_wye, tm_delta; nlabels=nothing)
     return nothing
 end
 
-function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
+function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true,
+                   neutral_labels=nothing)
     if wye_is_from
         b_wye  = get(xfmr, "bus_from", "")
         b_del  = get(xfmr, "bus_to",   "")
@@ -579,7 +601,8 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     end
 
     (isempty(tm_wye) || isempty(tm_del)) && return (Tuple{String,String}[], zeros(ComplexF64,0,0))
-    _check_yd_three_phase(get(xfmr, "id", "between $(b_wye) and $(b_del)"), tm_wye, tm_del)
+    _check_yd_three_phase(get(xfmr, "id", "between $(b_wye) and $(b_del)"), tm_wye, tm_del;
+                          nlabels=neutral_labels)
 
     N     = _xfmr_turns_ratio(xfmr) * _xfmr_tap_mult(xfmr)
     # Delta-coil / wye-coil voltage ratio: V_del_coil = n_eff·V_wye_pn
@@ -601,8 +624,8 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
     B0 = Float64(get(xfmr, "b_no_load", 0.0))
 
     n_ph  = length(tm_del)
-    n_pos = _neutral_pos(tm_wye)
-    ph_idx = _phase_positions(tm_wye)
+    n_pos = _neutral_pos(tm_wye, _nlabel_args(neutral_labels)...)
+    ph_idx = _phase_positions(tm_wye, _nlabel_args(neutral_labels)...)
 
     # Γ-equivalent series leakage referred to the WYE row of the primitive. The
     # delta-side r/x arrive on the delta BUS line-to-neutral base (1/n_ph of the
@@ -624,15 +647,11 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
 
     # Internal neutral-grounding branch (OpenDSS rneut/xneut) on the wye side:
     # y_n from the wye neutral terminal to earth — a diagonal stamp, matching
-    # OpenDSS's Yprim and the OPF builder `_add_yd_transformer!`. The delta
-    # side has no neutral; its fields are ignored (warned).
+    # OpenDSS's Yprim and the OPF builder `_add_yd_transformer!`. The callers
+    # refuse a finite y_n on the delta side or on a wye side without a neutral
+    # (`_check_xfmr_neutral_grounding`).
     yn_wye = _xfmr_yn(xfmr, wye_is_from ? "from" : "to")
-    yn_del = _xfmr_yn(xfmr, wye_is_from ? "to" : "from")
-    iszero(yn_del) ||
-        @warn "wye_delta/delta_wye transformer: neutral impedance set on the DELTA side, which has no neutral; ignored."
     use_yn = !iszero(yn_wye) && n_pos !== nothing
-    (!iszero(yn_wye) && !use_yn) &&
-        @warn "wye_delta/delta_wye transformer: r/x_neutral set but the wye side has no neutral terminal; ignored."
     Y = zeros(ComplexF64, n_tot, n_tot)
 
     # Node ordering: [wye terminals..., delta terminals...]
@@ -664,7 +683,7 @@ function _yprim_yd(xfmr::Dict{String,Any}; wye_is_from::Bool, series::Bool=true)
         # The coil incidences and ratio a come from the shared seam
         # `_xfmr_winding_incidence` (w1 = wye coil, w2 = delta coil, ratio = a).
         # Build C and y_prim, then Y = C' * y_prim * C.
-        inc = _xfmr_winding_incidence(xfmr, wye_is_from ? "wye_delta" : "delta_wye")
+        inc = _xfmr_winding_incidence(xfmr, wye_is_from ? "wye_delta" : "delta_wye"; neutral_labels)
         # Node positions, looked up per side (wye slice first, delta slice after).
         wye_of = Dict{Tuple{String,String},Int}((b_wye, t) => i for (i, t) in enumerate(tm_wye))
         del_of = Dict{Tuple{String,String},Int}((b_del, t) => n_wye + i for (i, t) in enumerate(tm_del))
@@ -744,18 +763,19 @@ _regulator_series_impedance(r1, x1, r2, x2) = complex(r1 + r2, x1 + x2)
 # and (V_to_ph − V_to_q), primitive yt·[1 −n_eff; −n_eff n_eff²] via Y = Cᵀ·yprim·C.
 # The winding reference q is the neutral (line-to-neutral SVR) or the second phase
 # (line-to-line SVR); both OPF and network Ybus impose the shared bushing bond.
-function _yprim_autotransformer(xfmr::Dict{String,Any}; series::Bool=true)
+function _yprim_autotransformer(xfmr::Dict{String,Any}; series::Bool=true, neutral_labels=nothing)
     b_fr  = get(xfmr, "bus_from", "")
     b_to  = get(xfmr, "bus_to",   "")
     tm_fr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
     tm_to = Vector{String}(get(xfmr, "terminal_map_to",   String[]))
 
-    pairs_fr = _xfmr_winding_pairs(tm_fr); pairs_to = _xfmr_winding_pairs(tm_to)
+    L = _nlabel_args(neutral_labels)
+    pairs_fr = _xfmr_winding_pairs(tm_fr, L...); pairs_to = _xfmr_winding_pairs(tm_to, L...)
     if isempty(pairs_fr) || isempty(pairs_to)
         @warn "single_phase_autotransformer: needs a phase conductor on each side."
         return (Tuple{String,String}[], zeros(ComplexF64, 0, 0))
     end
-    ent = only(_xfmr_winding_incidence(xfmr, "single_phase_autotransformer"))
+    ent = only(_xfmr_winding_incidence(xfmr, "single_phase_autotransformer"; neutral_labels))
     n_eff = ent.ratio
 
     r1 = Float64(get(xfmr, "r_series_from", 0.0))
@@ -813,7 +833,7 @@ const _OPEN_DELTA_YPRIM_PAIRS = Dict{String,Tuple{Tuple{Int,Int},Tuple{Int,Int}}
 # Monolithic open-delta regulator: two line-to-line regulating cores across the
 # phase pairs implied by `connection`, each with its own tap. No neutral winding
 # path. Nodes: [fr_1,fr_2,fr_3,(fr_n), to_1,to_2,to_3,(to_n)].
-function _yprim_open_delta(xfmr::Dict{String,Any}; series::Bool=true)
+function _yprim_open_delta(xfmr::Dict{String,Any}; series::Bool=true, neutral_labels=nothing)
     b_fr  = get(xfmr, "bus_from", "")
     b_to  = get(xfmr, "bus_to",   "")
     tm_fr = Vector{String}(get(xfmr, "terminal_map_from", String[]))
@@ -821,13 +841,14 @@ function _yprim_open_delta(xfmr::Dict{String,Any}; series::Bool=true)
 
     pairs = get(_OPEN_DELTA_YPRIM_PAIRS,
                 uppercase(strip(string(get(xfmr, "connection", "")))), nothing)
-    ph_fr = _phase_positions(tm_fr); ph_to = _phase_positions(tm_to)
+    L = _nlabel_args(neutral_labels)
+    ph_fr = _phase_positions(tm_fr, L...); ph_to = _phase_positions(tm_to, L...)
     if pairs === nothing || length(ph_fr) < 3 || length(ph_to) < 3
         @warn "open_delta_regulator: bad connection or <3 phase conductors."
         return (Tuple{String,String}[], zeros(ComplexF64, 0, 0))
     end
 
-    inc = _xfmr_winding_incidence(xfmr, "open_delta_regulator")
+    inc = _xfmr_winding_incidence(xfmr, "open_delta_regulator"; neutral_labels)
     n_eff = [e.ratio for e in inc]
 
     r1 = Float64(get(xfmr, "r_series_from", 0.0))
@@ -1045,11 +1066,11 @@ function _validate_nw_ybus_domain(x)
             roll isa Integer && !(roll isa Bool) && roll in (-1,1) ||
                 throw(ArgumentError("n_winding delta_roll must be +1 or -1"))
         end
-        any(k->haskey(w,k),("r_neutral","x_neutral")) &&
-            throw(ArgumentError("n_winding grounding must be an explicit network shunt"))
     end
-    any(k->haskey(x,k),("r_neutral_from","x_neutral_from","r_neutral_to","x_neutral_to")) &&
-        throw(ArgumentError("n_winding grounding must be an explicit network shunt"))
+    # A neutral impedance on an n_winding unit is refused here and in the OPF
+    # (`_check_xfmr_neutral_grounding`); from_dss lifts imported ones to explicit
+    # network groundings.
+    _check_xfmr_neutral_grounding(_ybus_xfmr_name(x), x, "n_winding")
     pairs=get(x,"x_sc",nothing)
     pairs isa AbstractDict || throw(ArgumentError("n_winding requires explicit pairwise x_sc"))
     expected=Set("$(i)_$(j)" for i in 1:length(raw) for j in i+1:length(raw))

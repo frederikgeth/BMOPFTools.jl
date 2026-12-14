@@ -1,0 +1,22 @@
+! Single-phase three-winding unit whose two LV windings are one coil each
+! (lv.1.4, a two-terminal wye winding). Winding 2 is earthed through
+! rneut = 5 + j1 ohm, winding 3 solidly (rneut = 0). OpenDSS stamps rneut on
+! the winding's second conductor, the neutral. A phase-to-earth load on each
+! LV bus returns its current through earth and so through the grounding:
+! lv1.4 rises to about 12 V, lv2.4 stays at 0 V. That shift puts the
+! phase-to-earth load on lv1 near 0.94 pu, so every load widens OpenDSS's
+! constant-power band (vminpu/vmaxpu) and both tools solve the same load law.
+! from_dss imports the unit as n_winding and lifts each rneut to an explicit
+! network grounding (a shunt, a perfectly grounded terminal).
+clear
+new circuit.c basekv=11 pu=1.0 bus1=src phases=3
+new transformer.t1 phases=1 windings=3 buses=[src.1.2 lv1.1.4 lv2.1.4] conns=[delta wye wye] kvs=[11 0.23 0.23] kvas=[100 50 50] xhl=4 xht=4 xlt=4 %rs=[0.5 0.5 0.5]
+~ wdg=2 rneut=5 xneut=1
+~ wdg=3 rneut=0 xneut=0
+new load.l1 bus1=lv1.1.4 phases=1 kv=0.23 kw=20 kvar=5 model=1 vminpu=0.7 vmaxpu=1.3
+new load.e1 bus1=lv1.1.0 phases=1 kv=0.23 kw=0.5 kvar=0.1 model=1 vminpu=0.7 vmaxpu=1.3
+new load.l2 bus1=lv2.1.4 phases=1 kv=0.23 kw=10 kvar=3 model=1 vminpu=0.7 vmaxpu=1.3
+new load.e2 bus1=lv2.1.0 phases=1 kv=0.23 kw=0.4 kvar=0.1 model=1 vminpu=0.7 vmaxpu=1.3
+set voltagebases=[11 0.4]
+calcvoltagebases
+solve
