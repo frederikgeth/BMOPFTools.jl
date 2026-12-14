@@ -180,8 +180,8 @@ summary = solution_check(feeder(), r, f)
 ```
 
 The healthy case raises only `I.SOL.BINDING_SUMMARY`, which counts the active
-and violated limits. `W.SOL.POWER_BALANCE` is raised when generation minus
-load, shunts and losses does not net to zero, and `W.SOL.NEG_LOSS` when a
+and violated limits. `E.SOL.POWER_BALANCE` is raised when generation minus
+load, shunts and losses does not net to zero, and `E.SOL.NEG_LOSS` when a
 passive branch appears to source active power. These complement the five
 checks above and do not replace them; the codes are listed in the
 [finding-code reference](findings.md#SOL-—-solution-profiling).

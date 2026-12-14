@@ -119,11 +119,11 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.power_bound_abs` | `1` | float | W, var | Absolute slack on active and reactive power bounds, where a relative slack vanishes on a bound of zero. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION`, `E.SOL.IBR_Q_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.apparent_power_rtol` | `1e-6` | float | — | Relative slack on the apparent-power circles of generators and IBRs. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
 | `solution.apparent_power_abs` | `1e-6` | float | VA | Absolute floor of the apparent-power slack. | `E.SOL.GEN_VIOLATION`, `E.SOL.IBR_VIOLATION` | `profile_solution`, `solution_check` |
-| `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `W.SOL.VOLT_ACTIVE`, `W.SOL.THERMAL_ACTIVE`, `W.SOL.GEN_ACTIVE`, `W.SOL.IBR_ACTIVE`, `W.SOL.IBR_Q_ACTIVE`, `W.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
-| `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `W.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
-| `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `W.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
-| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `W.SOL.LOAD_RESIDUAL`, `W.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
-| `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `W.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
+| `solution.active_fraction` | `0.01` | float | — | Reports a value within this fraction of a bound as active. | `I.SOL.VOLT_ACTIVE`, `I.SOL.THERMAL_ACTIVE`, `I.SOL.GEN_ACTIVE`, `I.SOL.IBR_ACTIVE`, `I.SOL.IBR_Q_ACTIVE`, `I.SOL.ANGLE_ACTIVE` | `profile_solution`, `solution_check` |
+| `solution.power_balance_rtol` | `0.01` | float | — | Reports a network power-balance error above this fraction of total load (reactive: of load or generation). | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
+| `solution.power_balance_abs` | `1` | float | W, var | Absolute floor of the power-balance tolerance. | `E.SOL.POWER_BALANCE` | `profile_solution`, `solution_check` |
+| `solution.load_residual_abs` | `1` | float | W, var | Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check. | `E.SOL.LOAD_RESIDUAL`, `E.SOL.LOAD_MODEL_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
+| `solution.pf_residual_rtol` | `0.001` | float | — | Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this. | `E.SOL.IBR_PF_DEVIATION` | `profile_solution`, `solution_check` |
 | `solution.equation_residuals` | `true` | bool | — | `false` skips the recomputed circuit equations (nodal current balance, line end currents, device power) and reports them as not assessed. For a result that is not meant to be a circuit solution. | `E.SOL.KCL_RESIDUAL`, `E.SOL.BRANCH_CURRENT_RESIDUAL`, `E.SOL.DEVICE_POWER_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_rtol` | `1e-6` | float | — | Kirchhoff's current law fails at a bus terminal whose residual exceeds `kcl_abs` plus this fraction of the numerical scale of the row: the sum of the admittance-voltage products and of the injected current magnitudes. The scale measures cancellation, not a physical current; see `current_residual_max_A`. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
 | `solution.kcl_abs` | `1e-6` | float | A | Absolute floor of the nodal current-balance tolerance. | `E.SOL.KCL_RESIDUAL` | `profile_solution`, `solution_check` |
@@ -229,11 +229,15 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `E.SOL.CONNECTION_VOLTAGE_RESIDUAL` | `solution.connection_voltage_rtol`, `solution.connection_voltage_abs` |
 | `E.SOL.DEVICE_POWER_RESIDUAL` | `solution.load_residual_abs`, `solution.equation_residuals`, `solution.device_power_rtol` |
 | `E.SOL.GEN_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
+| `E.SOL.IBR_PF_DEVIATION` | `solution.pf_residual_rtol` |
 | `E.SOL.IBR_Q_VIOLATION` | `solution.power_bound_abs` |
 | `E.SOL.IBR_VIOLATION` | `solution.power_bound_abs`, `solution.apparent_power_rtol`, `solution.apparent_power_abs` |
 | `E.SOL.KCL_RESIDUAL` | `solution.equation_residuals`, `solution.kcl_rtol`, `solution.kcl_abs`, `solution.current_residual_max_A` |
+| `E.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
+| `E.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
 | `E.SOL.OBJECTIVE_MISMATCH` | `solution.objective_rtol`, `solution.objective_abs` |
 | `E.SOL.PHASOR_INCONSISTENT` | `solution.bound_violation_rtol` |
+| `E.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
 | `E.SOL.REFERENCE_VIOLATION` | `solution.bound_violation_rtol` |
 | `E.SOL.THERMAL_VIOLATION` | `solution.bound_violation_rtol`, `solution.bound_violation_abs` |
 | `E.SOL.VOLT_VIOLATION` | `solution.bound_violation_rtol`, `solution.bound_violation_abs` |
@@ -255,9 +259,15 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.PROV.DSS_DEFAULT_PF` | `provenance.dss_defaults.pf` |
 | `I.PROV.DSS_DEFAULT_XFMR` | `provenance.dss_defaults.xhl_pu`, `provenance.dss_defaults.rw_pu` |
 | `I.PROV.LINE_SWITCH_LIKE` | `provenance.switch_like.z_per_m`, `provenance.switch_like.z_total` |
+| `I.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
+| `I.SOL.GEN_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.GLOBAL_BOUND` | `solution.global_gap_rtol` |
+| `I.SOL.IBR_ACTIVE` | `solution.active_fraction` |
+| `I.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
+| `I.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
+| `I.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 | `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
 | `W.DIV.LOAD_SYMMETRIC` | `diversity.min_components` |
 | `W.DOM.GEN_COST_HIGH` | `domain_rules.cost_max_per_kwh` |
@@ -284,18 +294,8 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.LOAD.VNOM_MISMATCH` | `domain_rules.load_vnom_ratio_min`, `domain_rules.load_vnom_ratio_max` |
 | `W.PROV.DSS_DEFAULT_SOURCE_Z` | `provenance.dss_defaults.source_mvasc3`, `provenance.dss_defaults.source_x1r1` |
 | `W.PROV.DSS_DEFAULT_Z` | `provenance.dss_defaults.line_z1_ohm_per_kft`, `provenance.dss_defaults.line_z0_ohm_per_kft` |
-| `W.SOL.ANGLE_ACTIVE` | `solution.active_fraction` |
-| `W.SOL.GEN_ACTIVE` | `solution.active_fraction` |
-| `W.SOL.IBR_ACTIVE` | `solution.active_fraction` |
-| `W.SOL.IBR_PF_DEVIATION` | `solution.pf_residual_rtol` |
-| `W.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `W.SOL.INIT_LARGE_ERROR` | `solution.init_rel_error_max` |
 | `W.SOL.INIT_LEVEL_MISMATCH` | `solution.init_ratio_max` |
-| `W.SOL.LOAD_MODEL_RESIDUAL` | `solution.load_residual_abs` |
-| `W.SOL.LOAD_RESIDUAL` | `solution.load_residual_abs` |
-| `W.SOL.POWER_BALANCE` | `solution.power_balance_rtol`, `solution.power_balance_abs` |
-| `W.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
-| `W.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 
 ## Retired keys
 

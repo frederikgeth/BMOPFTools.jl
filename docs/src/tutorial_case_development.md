@@ -128,8 +128,8 @@ Read the output in this order:
 3. **Independent checks.** Inspect coded Findings and the verification status
    (`row["verification"]["results"]["solution"]["verification_status"]`), including
    unassessed dimensions. Zero ERROR Findings alone is not a global feasibility or
-   optimality certificate. Warnings include both near-active limits and residual
-   concerns; distinguish them by code.
+   optimality certificate. Near-active limits are INFO and failed residual checks
+   are ERROR.
 4. **Physical comparison.** Inspect loss (W), PV dispatch/curtailment (W), limit counts,
    and voltage-zone summaries. These are reported quantities, not an automatic
    ranking of how useful the case is. Review missing or non-finite result data first.

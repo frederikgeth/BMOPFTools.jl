@@ -325,7 +325,7 @@ input network.
 `s`/`s_max` appear only on the coil the nameplate cap is stamped on (see
 [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits)); the
 opposite side carries currents only. `profile_solution` compares `s` against
-`s_max` and reports `E.SOL.THERMAL_VIOLATION` / `W.SOL.THERMAL_ACTIVE`.
+`s_max` and reports `E.SOL.THERMAL_VIOLATION` / `I.SOL.THERMAL_ACTIVE`.
 
 For ideal transformers the apparent power `S = V·I*` is conserved across
 windings (up to the ideal turns ratio). Series winding impedances
@@ -376,7 +376,7 @@ result["transformer"][xfmr_id]["loss"]  => Dict
 
 | Field | Unit | Description |
 |---|---|---|
-| `p_loss` | W | Active power dissipated by this element (≥ 0; a negative value is non-physical and is flagged by `W.SOL.NEG_LOSS`) |
+| `p_loss` | W | Active power dissipated by this element (≥ 0; a negative value is non-physical and is flagged by `E.SOL.NEG_LOSS`) |
 | `q_loss` | var | Net reactive absorption (negative = element is net-capacitive, e.g. line charging or transformer magnetizing) |
 | `s_through` | VA | Throughput scale `Σ|V_t||I_t|` over the element's terminals, used to size numerical tolerances (`p_loss` is a difference of large near-equal terminal powers, so its cancellation noise scales with this) |
 
@@ -610,9 +610,9 @@ formulation's devices) are counted as not assessed and reduce the coverage,
 not the status. A disabled check is reported as disabled.
 
 Decide on `status`, or on `feasibility.status` for primal feasibility alone,
-not on `isempty(errors(report))`: some failed residual checks keep a WARNING
-severity for compatibility (`W.SOL.POWER_BALANCE`, `W.SOL.LOAD_RESIDUAL` and
-the other residual warnings), and they fail the verdict. An objective that is
+not on `isempty(errors(report))`. Every Finding that fails the verdict is an
+ERROR, residual checks such as `E.SOL.POWER_BALANCE` and `E.SOL.LOAD_RESIDUAL`
+included, but an indeterminate check raises no error. An objective that is
 not the cost of the reported dispatch fails `objective.status` and `status`,
 not `feasibility.status`.
 
@@ -720,7 +720,7 @@ angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
 `profile_solution(net, result).results[:transformer_loading]` exposes per-coil
 loading alongside aggregates, in `render_solution` Markdown and in the
 `execute_solution_verification` JSON response. Its Findings are the
-`E.SOL.THERMAL_VIOLATION` and `W.SOL.THERMAL_ACTIVE` codes of `solution_check`,
+`E.SOL.THERMAL_VIOLATION` and `I.SOL.THERMAL_ACTIVE` codes of `solution_check`,
 with the same tolerances.
 
 Each `coils` row identifies transformer/subtype, constrained `side`, positional

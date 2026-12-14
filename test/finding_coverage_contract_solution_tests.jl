@@ -353,8 +353,8 @@ end
     @testset "Solution profiling base case" begin
         findings, _ = _fccs_profile(_fccs_net(), _fccs_result())
         for code in ("I.SOL.LOSS_FRACTION", "I.SOL.NEUTRAL_SHIFT", "W.SOL.NO_CANDIDATE",
-                     "W.SOL.VUF_UNDEFINED", "W.SOL.ANGLE_ACTIVE",
-                     "I.SOL.CONTROLLER_COMPLIANCE", "W.SOL.IBR_ACTIVE")
+                     "W.SOL.VUF_UNDEFINED", "I.SOL.ANGLE_ACTIVE",
+                     "I.SOL.CONTROLLER_COMPLIANCE", "I.SOL.IBR_ACTIVE")
             @test !(code in _fccs_codes(findings))
         end
     end
@@ -440,8 +440,8 @@ end
         @test !_fccs_has(first(_fccs_profile(_fccs_net(), result)), code)
     end
 
-    @testset "W.SOL.ANGLE_ACTIVE" begin
-        code = "W.SOL.ANGLE_ACTIVE"
+    @testset "I.SOL.ANGLE_ACTIVE" begin
+        code = "I.SOL.ANGLE_ACTIVE"
         of_type(findings, type) = filter(f -> f.code == code && f.component_type == type, findings)
 
         @testset "bus phase-pair bounds" begin
@@ -502,8 +502,8 @@ end
         @test length(summary["controller_compliance"]) == 1
     end
 
-    @testset "W.SOL.IBR_ACTIVE" begin
-        code = "W.SOL.IBR_ACTIVE"
+    @testset "I.SOL.IBR_ACTIVE" begin
+        code = "I.SOL.IBR_ACTIVE"
         net = _fccs_ibr_net(volt_watt=false)
         profile_at(pg) = first(_fccs_profile(net, _fccs_ibr_result(pg)))
         @test !_fccs_has(profile_at(2000.0), code)

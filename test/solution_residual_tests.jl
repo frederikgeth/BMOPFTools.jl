@@ -426,7 +426,7 @@ sr_residuals(report, key) = report.results[:solution]["equation_residuals"][key]
         report = profile_solution(lower, sr_result(lower))
         @test isempty(errors(report))
         @test report.results[:verdict]["status"] == "failed"
-        @test report.results[:verdict]["feasibility"]["failing_codes"] == ["W.SOL.LOAD_RESIDUAL"]
+        @test report.results[:verdict]["feasibility"]["failing_codes"] == ["E.SOL.LOAD_RESIDUAL"]
         @test sr_check(report, "load_setpoints_and_models")["outcome"] == "failed"
     end
 

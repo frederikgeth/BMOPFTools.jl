@@ -903,20 +903,20 @@ end
         @test res["custom_injection"]["p"] ≈ p_bat  rtol=1e-9
 
         # With custom_injection registered, profile_solution's balance closes:
-        # no spurious W.SOL.POWER_BALANCE for the hook device.
+        # no spurious E.SOL.POWER_BALANCE for the hook device.
         rep = profile_solution(net, res)
-        @test !any(f.code == "W.SOL.POWER_BALANCE" for f in rep.findings)
+        @test !any(f.code == "E.SOL.POWER_BALANCE" for f in rep.findings)
         sol = rep.results[:solution]
         @test sol["p_custom_injection"] ≈ p_bat   rtol=1e-3
 
         # Negative control: a hook device NOT registered via custom_injection is
-        # invisible to the balance and MUST trip W.SOL.POWER_BALANCE — proving the
+        # invisible to the balance and MUST trip E.SOL.POWER_BALANCE — proving the
         # registration is exactly what closes the balance.
         res2 = solve_opf(net; model_hook! = bat_model_hook!,
                               solution_hook! = (ctx, result) -> nothing)
         @test !haskey(res2, "custom_injection")
         rep2 = profile_solution(net, res2)
-        @test any(f.code == "W.SOL.POWER_BALANCE" for f in rep2.findings)
+        @test any(f.code == "E.SOL.POWER_BALANCE" for f in rep2.findings)
     end
 
     @testset "T-STAGED: build_opf_model matches solve_opf (single snapshot)" begin
@@ -1076,7 +1076,7 @@ end
         @test result["mock_ibr"]["pv_custom"]["p"] >
               net["ibr"]["pv_custom"]["s_max"][1]
         report = profile_solution(net, result)
-        @test !any(f.code == "W.SOL.POWER_BALANCE" for f in report.findings)
+        @test !any(f.code == "E.SOL.POWER_BALANCE" for f in report.findings)
 
         # A typed provider changes a custom builder coefficient without changing
         # the network dict or relying on the context's private representation.
@@ -3090,7 +3090,7 @@ end
         # solution_check must not flag PF deviation
         f = Finding[]
         solution_check(net′, res, f)
-        @test !any(f_ -> f_.code == "W.SOL.IBR_PF_DEVIATION", f)
+        @test !any(f_ -> f_.code == "E.SOL.IBR_PF_DEVIATION", f)
     end
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -3932,7 +3932,7 @@ end
         @test prof["power_balance_err"]   < max(0.01*abs(prof["p_load"]), 1.0)
         @test prof["q_power_balance_err"] < max(0.01*abs(prof["q_load"]),
                                                 0.01*abs(prof["q_gen"]), 1.0)
-        @test !any(fd -> fd.code == "W.SOL.POWER_BALANCE", f)
+        @test !any(fd -> fd.code == "E.SOL.POWER_BALANCE", f)
     end
 
     # ═════════════════════════════════════════════════════════════════════════
@@ -4963,10 +4963,10 @@ end
         @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
 
         # (a) Balance accounts the capacitor's reactive injection and the phase
-        # shunt's real draw — no spurious W.SOL.POWER_BALANCE.
+        # shunt's real draw — no spurious E.SOL.POWER_BALANCE.
         f = Finding[]
         out = solution_check(net, res, f)
-        @test !any(x -> x.code == "W.SOL.POWER_BALANCE", f)
+        @test !any(x -> x.code == "E.SOL.POWER_BALANCE", f)
         @test out["q_capacitor"] > 0.0        # ≈ 3 × B·|V|²
         @test out["p_shunt"] > 100.0          # G·|V|² on the phase shunt (SI W)
 
@@ -4975,7 +4975,7 @@ end
         net_s = deepcopy(net); net_s["linecode"]["lc"]["i_max"] = 0.5
         fs = Finding[]
         solution_check(net_s, res, fs)
-        @test any(x -> x.code in ("E.SOL.THERMAL_VIOLATION", "W.SOL.THERMAL_ACTIVE"), fs)
+        @test any(x -> x.code in ("E.SOL.THERMAL_VIOLATION", "I.SOL.THERMAL_ACTIVE"), fs)
 
         # (c) A NaN buried in a transformer per-winding result is caught by the
         # recursive scan (a fixed bus[id][terminal].field descent missed it).

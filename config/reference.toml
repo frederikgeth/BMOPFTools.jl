@@ -387,31 +387,31 @@ used_by = ["profile_solution", "solution_check"]
 ["solution.active_fraction"]
 effect = "Reports a value within this fraction of a bound as active."
 unit = ""
-findings = ["W.SOL.VOLT_ACTIVE", "W.SOL.THERMAL_ACTIVE", "W.SOL.GEN_ACTIVE", "W.SOL.IBR_ACTIVE", "W.SOL.IBR_Q_ACTIVE", "W.SOL.ANGLE_ACTIVE"]
+findings = ["I.SOL.VOLT_ACTIVE", "I.SOL.THERMAL_ACTIVE", "I.SOL.GEN_ACTIVE", "I.SOL.IBR_ACTIVE", "I.SOL.IBR_Q_ACTIVE", "I.SOL.ANGLE_ACTIVE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.power_balance_rtol"]
 effect = "Reports a network power-balance error above this fraction of total load (reactive: of load or generation)."
 unit = ""
-findings = ["W.SOL.POWER_BALANCE"]
+findings = ["E.SOL.POWER_BALANCE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.power_balance_abs"]
 effect = "Absolute floor of the power-balance tolerance."
 unit = "W, var"
-findings = ["W.SOL.POWER_BALANCE"]
+findings = ["E.SOL.POWER_BALANCE"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.load_residual_abs"]
 effect = "Reports a load whose reported power differs from its setpoint or its load law by more than this. Also the absolute floor of the device-power check."
 unit = "W, var"
-findings = ["W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
+findings = ["E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.DEVICE_POWER_RESIDUAL"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.pf_residual_rtol"]
 effect = "Reports a fixed-power-factor IBR whose residual, relative to its rating, exceeds this."
 unit = ""
-findings = ["W.SOL.IBR_PF_DEVIATION"]
+findings = ["E.SOL.IBR_PF_DEVIATION"]
 used_by = ["profile_solution", "solution_check"]
 
 ["solution.equation_residuals"]

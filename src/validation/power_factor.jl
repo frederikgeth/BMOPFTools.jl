@@ -174,8 +174,13 @@ function _minimum_pf_solution_check(net,result,findings;has_candidate)
                 push!(findings,Finding(ERROR,"E.SOL.IBR_MINIMUM_PF",:solution,:ibr,id,
                     "IBR '$id' coil $k violates its dispatched-power minimum-PF envelope.",detail))
             elseif status=="indeterminate"
-                push!(findings,Finding(INFO,"I.SOL.IBR_MINIMUM_PF_UNASSESSED",:solution,:ibr,id,
-                    "IBR '$id' coil $k minimum PF is unassessed: $reason.",detail))
+                # No candidate solution: nothing to assess, so info. An invalid
+                # policy or missing dispatch keeps an applicable check from
+                # concluding, so a warning (severity rule 2).
+                no_candidate=reason=="no_candidate"
+                push!(findings,Finding(no_candidate ? INFO : WARNING,
+                    no_candidate ? "I.SOL.IBR_MINIMUM_PF_UNASSESSED" : "W.SOL.IBR_MINIMUM_PF_UNASSESSED",
+                    :solution,:ibr,id,"IBR '$id' coil $k minimum PF is unassessed: $reason.",detail))
             end
         end
     end
