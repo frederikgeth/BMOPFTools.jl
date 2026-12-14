@@ -236,7 +236,7 @@ _bus_tag(bus) = (bus isa AbstractString && !isempty(bus)) ? " (`$bus`)" : ""
 # ── 2b. Voltage bound findings ────────────────────────────────────────────────
 
 function _sol_md_voltage(r::SolutionReport, io::IO)
-    volt_findings = filter(f -> f.code in ("E.SOL.VOLT_VIOLATION", "W.SOL.VOLT_ACTIVE"),
+    volt_findings = filter(f -> f.code in ("E.SOL.VOLT_VIOLATION", "I.SOL.VOLT_ACTIVE"),
                            r.findings)
     isempty(volt_findings) && return
     println(io, "## 2. Voltage Bounds\n")
@@ -267,7 +267,7 @@ end
 # ── 3. Thermal limit findings ─────────────────────────────────────────────────
 
 function _sol_md_thermal(r::SolutionReport, io::IO)
-    therm_findings = filter(f -> f.code in ("E.SOL.THERMAL_VIOLATION", "W.SOL.THERMAL_ACTIVE"),
+    therm_findings = filter(f -> f.code in ("E.SOL.THERMAL_VIOLATION", "I.SOL.THERMAL_ACTIVE"),
                             r.findings)
     if haskey(r.results,:transformer_loading)
         # VA coil evidence has its own table; do not render it as unknown amps.
@@ -324,7 +324,7 @@ function _sol_md_transformer_loading(r::SolutionReport, io::IO)
 end
 
 function _sol_md_generator(r::SolutionReport, io::IO)
-    gen_findings = filter(f -> f.code in ("E.SOL.GEN_VIOLATION", "W.SOL.GEN_ACTIVE"),
+    gen_findings = filter(f -> f.code in ("E.SOL.GEN_VIOLATION", "I.SOL.GEN_ACTIVE"),
                           r.findings)
     isempty(gen_findings) && return
     println(io, "## 4. Generator Dispatch\n")
@@ -349,8 +349,8 @@ end
 # ── 5. Constraint residuals ───────────────────────────────────────────────────
 
 function _sol_md_residuals(r::SolutionReport, io::IO)
-    resid_findings = filter(f -> f.code == "W.SOL.LOAD_RESIDUAL", r.findings)
-    bal_findings   = filter(f -> f.code == "W.SOL.POWER_BALANCE", r.findings)
+    resid_findings = filter(f -> f.code == "E.SOL.LOAD_RESIDUAL", r.findings)
+    bal_findings   = filter(f -> f.code == "E.SOL.POWER_BALANCE", r.findings)
     isempty(resid_findings) && isempty(bal_findings) && return
     println(io, "## 5. Constraint Residuals\n")
     if !isempty(bal_findings)

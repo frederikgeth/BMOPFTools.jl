@@ -180,7 +180,12 @@ function _transformer_headroom_preflight(net, findings)
             # the screen, not of this transformer. Reported once per reason below.
             push!(get!(out_of_domain,reason,Tuple{String,String}[]),(subtype,tid))
         else
-            push!(findings,Finding(INFO,"I.PRE.XFMR_COIL_UNASSESSED",:preflight,:transformer,tid,
+            # Out of the screen's domain is info; data that keeps an
+            # applicable screen from concluding is a warning (severity rule 2).
+            indeterminate=entry["status"]=="indeterminate"
+            push!(findings,Finding(indeterminate ? WARNING : INFO,
+                indeterminate ? "W.PRE.XFMR_COIL_UNASSESSED" : "I.PRE.XFMR_COIL_UNASSESSED",
+                :preflight,:transformer,tid,
                 "Transformer '$tid' nominal coil headroom is unassessed: $(entry["reason"]).",
                 Dict{String,Any}("status"=>entry["status"],"reason"=>entry["reason"],
                     "subtype"=>subtype,"context"=>get(entry,"context",Dict{String,Any}()))))

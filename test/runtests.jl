@@ -4010,6 +4010,7 @@ include("mcp_execution_tests.jl")
     # Infeasibility diagnosis — deterministic dict paths plus a gated solve
     # -----------------------------------------------------------------------
     include("infeasibility_tests.jl")
+    include("solve_guidance_tests.jl")
     include("result_tables_tests.jl")
     include("voltage_bound_coverage_tests.jl")
     include("finding_check_defect_tests.jl")
@@ -4028,6 +4029,7 @@ include("mcp_execution_tests.jl")
         if !_HAS_JUMP_IPOPT
             @test_skip "JuMP/Ipopt not in load path — skipping OPF tests"
         else
+            include("precompile_workload_tests.jl")
             include("scaling_policy_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")

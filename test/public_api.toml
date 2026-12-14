@@ -8,6 +8,7 @@
 exported = [
     "AugYbusResult",
     "AugmentationRecipe",
+    "CaseCheckError",
     "CaseScenario",
     "ConductorLoading",
     "DSSConversionError",

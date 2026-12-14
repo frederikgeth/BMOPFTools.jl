@@ -86,7 +86,7 @@ function _single_issue_to_finding!(findings::Vector{Finding}, issue)
         INFO, "I.SCHEMA.UNKNOWN_FIELDS",
         "Additional property not defined in schema at $path."
     else
-        INFO, "I.SCHEMA.OTHER",
+        ERROR, "E.SCHEMA.OTHER",
         "Schema violation ($reason) at $path."
     end
 

@@ -25,6 +25,7 @@ RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
 
 [extensions]
 BMOPFMathOptComplementsExt = ["JuMP", "MathOptComplements"]
+BMOPFIpoptExt = ["Ipopt", "JuMP"]
 BMOPFOpfExt = ["JuMP"]
 BMOPFRecipesBaseExt = "RecipesBase"
 

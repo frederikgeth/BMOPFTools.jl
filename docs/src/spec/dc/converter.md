@@ -260,8 +260,8 @@ powers.
   with the same cycle test (`_dc_voltage_master_loops`) as `solve_pf`.
 - **Solution check.** `solution_check` compares the DC port power, from the
   reported terminal voltages and port current, with the sum of the coil
-  powers (`W.SOL.DC_CONVERTER_BALANCE`), and a voltage master with its
-  setpoint (`W.SOL.DC_VSET_RESIDUAL`). It does not evaluate the droop law.
+  powers (`E.SOL.DC_CONVERTER_BALANCE`), and a voltage master with its
+  setpoint (`E.SOL.DC_VSET_RESIDUAL`). It does not evaluate the droop law.
 - **Droop.** The law is stamped on $s_r\,U^{\text{dc}}_r$, as on this page,
   in the hinge form with a smooth hinge of width
   $2\times10^{-3}$ times the span $U^{\text{hi}}-U^{\text{lo}}$ (the

@@ -69,10 +69,10 @@ include(joinpath(@__DIR__, "roundtrip_helpers.jl"))
         # rather than read with the load as zero.
         @test inject(r -> delete!(r["load"], "ld")) == Set(["W.SOL.INCOMPLETE_RESULT"])
         @test inject(r -> (r["load"]["ld"]["1"]["pd"] += 1000; r["load"]["ld"]["2"]["pd"] -= 1000)) ==
-              Set(["W.SOL.LOAD_RESIDUAL", power])
+              Set(["E.SOL.LOAD_RESIDUAL", power])
         @test inject(r -> (r["bus"]["b"]["1"]["vr"] *= 1.02)) ==
               Set(["E.SOL.PHASOR_INCONSISTENT", kcl, branch, power])
-        @test inject(r -> (r["losses"]["p_loss"] += 500)) == Set(["W.SOL.POWER_BALANCE"])
+        @test inject(r -> (r["losses"]["p_loss"] += 500)) == Set(["E.SOL.POWER_BALANCE"])
 
         # Faults in quantities the checker once took on trust. A line current
         # is read only by the line check; a voltage by all three; a load
@@ -95,7 +95,7 @@ end
 # A delta coil sits line to line, from terminal k to terminal k+1 cyclically
 # (one coil across the pair for a two-terminal delta). The checker once
 # evaluated the load law at the phase-to-ground voltage, so tightly solved
-# delta ZIP and constant-impedance loads raised false W.SOL.LOAD_MODEL_RESIDUAL
+# delta ZIP and constant-impedance loads raised false E.SOL.LOAD_MODEL_RESIDUAL
 # warnings (pd ≈ 7770 W against a "model" 2606 W). The closed-form
 # constant-impedance law p = p_nom·|V_k − V_k+1|²/v_nom², evaluated here from
 # the solved bus voltages, is the independent evidence that the engine is
@@ -129,7 +129,7 @@ end
         """; from_string=true)
     end
     model_warnings(net, r) =
-        [f for f in profile_solution(net, r).findings if f.code == "W.SOL.LOAD_MODEL_RESIDUAL"]
+        [f for f in profile_solution(net, r).findings if f.code == "E.SOL.LOAD_MODEL_RESIDUAL"]
 
     for (model, coeffs) in (("constant_impedance", ""), ("zip", zip_coeffs))
         @testset "$model" begin

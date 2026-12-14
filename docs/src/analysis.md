@@ -96,11 +96,11 @@ print(analyze(parse_bmopf(fixture)).results[:provenance]["convention"])
 
 Each [`Finding`](@ref) carries severity, a stable code, the producing
 section, component type/id, a human message and an optional machine-readable
-`detail` dict. Severity semantics:
-
-- `ERROR`: will compromise OPF correctness or prevent execution;
-- `WARNING`: degrades result quality or indicates suspicious data;
-- `INFO`: provenance or context worth knowing; not necessarily actionable.
+`detail` dict. An `ERROR` means the case or result is certainly wrong or
+undefined as stated, a `WARNING` needs your judgment, and an `INFO` is context
+that needs no action if the case is as you intended. The
+[severity rules](@ref finding-severity) give the full definitions and how a
+code is assigned its severity.
 
 Filter with [`errors`](@ref) / [`warnings`](@ref) / [`infos`](@ref), and
 match on `f.code`, because message text is not stable. The complete catalog with

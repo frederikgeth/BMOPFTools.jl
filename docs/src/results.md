@@ -126,6 +126,8 @@ ConductorLoading
 | `marginal_prices` | Dict | Only with `solve_opf(...; marginal_prices=true)` or `marginal_prices=:decomposed`, which also splits each price into parts: KCL duals per bus terminal, the marginal price of power per device coil, settlement totals, self-checks and `PRICE` findings, in physical units. See [Marginal prices](marginal_prices.md) |
 | `duals` | Dict | Only with `solve_opf(...; duals=true)`: every supported constraint dual as the sensitivity of the optimal objective to the row's right-hand side in SI units, grouped by constraint family with units, the same in every scaling mode. See [`opf_physical_duals`](@ref) |
 | `global_bound` | Dict | Only with `solve_opf(...; global_bound=true)` (or `:estimate`, `:verified`): a lower bound on the global optimum from this solve's multipliers, as [`BMOPFTools.global_bound_to_dict`](@ref) returns it, in objective units. Experimental; see [Global lower bounds](@ref global-bounds). [`profile_solution`](@ref) reads it as supplied optimality evidence |
+| `next_steps` | Vector | Only from `solve_opf` and `solve_pf`, and only when `termination_status` is not `OPTIMAL`, `LOCALLY_SOLVED` or their `ALMOST_` forms: the diagnostics to run next, in order, each a `Dict` with a stable `id`, a one-line `text`, the documentation source `page` and its published `url`. An infeasible status (`INFEASIBLE`, `LOCALLY_INFEASIBLE`, `ALMOST_INFEASIBLE`, `INFEASIBLE_OR_UNBOUNDED`) gives `preflight`, `feasibility_opf`, `diagnose`; a status that suggests an unbounded objective (`DUAL_INFEASIBLE`, `NORM_LIMIT`) gives `unbounded`, `numerics`, `solver_settings`; any other status first adds `numerics` and `solver_settings`, because the solver stopped without a verdict on feasibility. Match on `id`, not on `text`. See [Diagnosing infeasibility](@ref infeasibility-tutorial) |
+| `check` | Dict | Only with `check=:warn` or `check=:error`: the `mode`, the `error_codes` and the `errors` (`code`, `component_type`, `component_id`, `message`) that [`analyze`](@ref) reported before the solve; empty lists when it reported none. With `:error` and any ERROR Finding the solve throws [`CaseCheckError`](@ref) instead of returning |
 | `provenance` | Dict | What binds the result to its solve (see [`provenance`](#provenance-—-what-the-result-was-solved-on)) |
 | `initialisation` | Dict | Per-bus, per-terminal Ipopt start values (see below) |
 | `losses` | Dict | Network-total active/reactive losses; per-element losses live under each `line`/`transformer`/`dc_branch` (see below) |
@@ -354,7 +356,7 @@ input network.
 `s`/`s_max` appear only on the coil the nameplate cap is stamped on (see
 [current vs. apparent-power limits](opf.md#Current-vs-apparent-power-limits)); the
 opposite side carries currents only. `profile_solution` compares `s` against
-`s_max` and reports `E.SOL.THERMAL_VIOLATION` / `W.SOL.THERMAL_ACTIVE`.
+`s_max` and reports `E.SOL.THERMAL_VIOLATION` / `I.SOL.THERMAL_ACTIVE`.
 
 For ideal transformers the apparent power `S = V·I*` is conserved across
 windings (up to the ideal turns ratio). Series winding impedances
@@ -405,7 +407,7 @@ result["transformer"][xfmr_id]["loss"]  => Dict
 
 | Field | Unit | Description |
 |---|---|---|
-| `p_loss` | W | Active power dissipated by this element (≥ 0; a negative value is non-physical and is flagged by `W.SOL.NEG_LOSS`) |
+| `p_loss` | W | Active power dissipated by this element (≥ 0; a negative value is non-physical and is flagged by `E.SOL.NEG_LOSS`) |
 | `q_loss` | var | Net reactive absorption (negative = element is net-capacitive, e.g. line charging or transformer magnetizing) |
 | `s_through` | VA | Throughput scale `Σ|V_t||I_t|` over the element's terminals, used to size numerical tolerances (`p_loss` is a difference of large near-equal terminal powers, so its cancellation noise scales with this) |
 
@@ -638,12 +640,20 @@ the checker models (a transformer whose tap was a decision variable, a custom
 formulation's devices) are counted as not assessed and reduce the coverage,
 not the status. A disabled check is reported as disabled.
 
-Decide on `status`, or on `feasibility.status` for primal feasibility alone,
-not on `isempty(errors(report))`: some failed residual checks keep a WARNING
-severity for compatibility (`W.SOL.POWER_BALANCE`, `W.SOL.LOAD_RESIDUAL` and
-the other residual warnings), and they fail the verdict. An objective that is
-not the cost of the reported dispatch fails `objective.status` and `status`,
-not `feasibility.status`.
+The [severity](@ref finding-severity) of a solution Finding tells you how it
+bears on the verdict:
+
+| Severity | Effect on the verdict | Examples |
+|---|---|---|
+| `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
+| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
+| `INFO` | None | A bound within 1 % of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
+
+Every Finding that fails the verdict is an error, but an empty
+`errors(report)` is not a passing verdict: a check that could not conclude
+raises at most a warning. Decide on `status`, or on `feasibility.status` for
+primal feasibility alone. An objective that is not the cost of the reported
+dispatch fails `objective.status` and `status`, not `feasibility.status`.
 
 The feasibility checks are recomputed from the case. The optimality evidence
 is supplied by the solve: the multiplier screens of
@@ -749,7 +759,7 @@ angle from `vr`/`vi`; an inconsistent supplied `vm` is an error.
 `profile_solution(net, result).results[:transformer_loading]` exposes per-coil
 loading alongside aggregates, in `render_solution` Markdown and in the
 `execute_solution_verification` JSON response. Its Findings are the
-`E.SOL.THERMAL_VIOLATION` and `W.SOL.THERMAL_ACTIVE` codes of `solution_check`,
+`E.SOL.THERMAL_VIOLATION` and `I.SOL.THERMAL_ACTIVE` codes of `solution_check`,
 with the same tolerances.
 
 Each `coils` row identifies transformer/subtype, constrained `side`, positional

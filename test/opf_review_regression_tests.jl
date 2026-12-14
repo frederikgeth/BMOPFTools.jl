@@ -754,14 +754,14 @@
             result = solve_opf(net; per_unit=pu)
             @test result["losses"]["p_loss_dc"] ≈ result["dc_branch"]["line"]["loss"]["p_loss"] rtol=1e-9
             @test result["losses"]["p_loss_dc"] > 10.0
-            @test !("W.SOL.POWER_BALANCE" in codes(net, result))
+            @test !("E.SOL.POWER_BALANCE" in codes(net, result))
             # Without the reported share the validator recovers it per branch.
             stripped = deepcopy(result); delete!(stripped["losses"], "p_loss_dc")
-            @test !("W.SOL.POWER_BALANCE" in codes(net, stripped))
+            @test !("E.SOL.POWER_BALANCE" in codes(net, stripped))
             # A genuine imbalance is still reported.
             broken = deepcopy(result)
             broken["voltage_source"]["s1"]["a"]["ps"] += 500.0
-            @test "W.SOL.POWER_BALANCE" in codes(net, broken)
+            @test "E.SOL.POWER_BALANCE" in codes(net, broken)
         end
 
         # A two-terminal DELTA generator: one coil, tighter rating governs.
@@ -894,11 +894,11 @@
             "voltage_source" => D("s" => src2("f")),
             "line" => D("m" => line2("f", "t")), "load" => D("l" => load2("t")))
         result = solve_opf(deepcopy(ac); per_unit=false)
-        @test !("W.SOL.POWER_BALANCE" in report(ac, result).codes)
+        @test !("E.SOL.POWER_BALANCE" in report(ac, result).codes)
         broken = deepcopy(result); broken["voltage_source"]["s"]["p"]["ps"] -= 500.0
-        @test "W.SOL.POWER_BALANCE" in report(ac, broken).codes
+        @test "E.SOL.POWER_BALANCE" in report(ac, broken).codes
         broken["losses"]["p_loss_dc"] = 500.0
-        @test "W.SOL.POWER_BALANCE" in report(ac, broken).codes
+        @test "E.SOL.POWER_BALANCE" in report(ac, broken).codes
 
         # Line-to-line devices have ONE power record; the result is complete.
         ll_bus() = D("terminal_names" => ["a", "b", "n"], "perfectly_grounded_terminals" => ["n"])
@@ -1211,15 +1211,15 @@
         net = mvdc_tie(); net["dc_branch"]["line"]["r"] = [0.0, 0.0]
         result = solve_opf(deepcopy(net))
         @test solved(result)
-        @test !("W.SOL.POWER_BALANCE" in report(net, result).codes)
+        @test !("E.SOL.POWER_BALANCE" in report(net, result).codes)
         forged = deepcopy(result)
         forged["voltage_source"]["s1"]["a"]["ps"] -= 500.0
-        @test "W.SOL.POWER_BALANCE" in report(net, forged).codes
+        @test "E.SOL.POWER_BALANCE" in report(net, forged).codes
         forged["dc_bus"]["dcB"]["p"]["v_dc"] = forged["dc_bus"]["dcA"]["p"]["v_dc"] - 50.0
         forged["dc_branch"]["line"]["1"]["i_dc"] = 10.0
         checked = report(net, forged)
         @test checked.out["verification_status"] == "failed"
-        @test "W.SOL.DC_OHM_RESIDUAL" in checked.codes
+        @test "E.SOL.DC_OHM_RESIDUAL" in checked.codes
 
         # Missing or malformed DC evidence: indeterminate, never an error and
         # never a failed balance on a guessed zero.
@@ -1234,7 +1234,7 @@
             hollow = deepcopy(good); damage!(hollow)
             checked = report(lossy, hollow)
             @test checked.out["verification_status"] == "indeterminate"
-            @test !("W.SOL.POWER_BALANCE" in checked.codes)
+            @test !("E.SOL.POWER_BALANCE" in checked.codes)
             @test checked.out["power_balance_assessed"] == false
         end
     end
@@ -1359,8 +1359,8 @@
 
     @testset "new finding codes are registered and serialize" begin
         new_codes = ("E.INT.IDEAL_LOOP", "E.INT.DC_IDEAL_LOOP", "E.INT.DC_REFERENCE_CONFLICT",
-                     "W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH",
-                     "W.SOL.DC_VSET_RESIDUAL", "W.SOL.DC_CONVERTER_BALANCE",
+                     "E.SOL.DC_OHM_RESIDUAL", "E.SOL.DC_LOSS_SHARE_MISMATCH",
+                     "E.SOL.DC_VSET_RESIDUAL", "E.SOL.DC_CONVERTER_BALANCE",
                      "W.DOM.BUS_LIMIT_NOT_APPLICABLE", "W.CONV.PHASE_NAMED_AS_NEUTRAL")
         for code in new_codes
             entry = explain_finding(code)
@@ -1386,9 +1386,9 @@
         forged["dc_branch"]["line"]["1"]["i_dc"] = 10.0
         forged["losses"]["p_loss_dc"] = 500.0
         found = Finding[]; solution_check(forged_net, forged, found)
-        ohm = only(f for f in found if f.code == "W.SOL.DC_OHM_RESIDUAL")
+        ohm = only(f for f in found if f.code == "E.SOL.DC_OHM_RESIDUAL")
         @test ohm.detail["reported_drop_V"] ≈ 50.0 && ohm.detail["expected_drop_V"] == 0.0
-        share = only(f for f in found if f.code == "W.SOL.DC_LOSS_SHARE_MISMATCH")
+        share = only(f for f in found if f.code == "E.SOL.DC_LOSS_SHARE_MISMATCH")
         @test share.detail["reported_p_loss_dc"] == 500.0 && share.detail["derived_p_loss_dc"] == 0.0
     end
 
@@ -1834,7 +1834,7 @@
         @test hit.detail["v_dc_difference"] ≈ 790.0
         checked, found = tampered(by_master, 790.0)
         @test checked["verification_status"] == "failed" && checked["feasible"] == false
-        miss = only(f for f in found if f.code == "W.SOL.DC_VSET_RESIDUAL")
+        miss = only(f for f in found if f.code == "E.SOL.DC_VSET_RESIDUAL")
         @test miss.component_id == "m1" && miss.detail["residual"] ≈ -10.0
         # A genuine band: inside is fine for the bound, outside is a violation.
         checked, found = tampered(band, 810.0)

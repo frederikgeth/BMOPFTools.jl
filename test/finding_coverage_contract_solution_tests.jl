@@ -353,8 +353,8 @@ end
     @testset "Solution profiling base case" begin
         findings, _ = _fccs_profile(_fccs_net(), _fccs_result())
         for code in ("I.SOL.LOSS_FRACTION", "I.SOL.NEUTRAL_SHIFT", "W.SOL.NO_CANDIDATE",
-                     "W.SOL.VUF_UNDEFINED", "W.SOL.ANGLE_ACTIVE",
-                     "I.SOL.CONTROLLER_COMPLIANCE", "W.SOL.IBR_ACTIVE")
+                     "W.SOL.VUF_UNDEFINED", "I.SOL.ANGLE_ACTIVE",
+                     "I.SOL.CONTROLLER_COMPLIANCE", "I.SOL.IBR_ACTIVE")
             @test !(code in _fccs_codes(findings))
         end
     end
@@ -440,8 +440,8 @@ end
         @test !_fccs_has(first(_fccs_profile(_fccs_net(), result)), code)
     end
 
-    @testset "W.SOL.ANGLE_ACTIVE" begin
-        code = "W.SOL.ANGLE_ACTIVE"
+    @testset "I.SOL.ANGLE_ACTIVE" begin
+        code = "I.SOL.ANGLE_ACTIVE"
         of_type(findings, type) = filter(f -> f.code == code && f.component_type == type, findings)
 
         @testset "bus phase-pair bounds" begin
@@ -457,7 +457,7 @@ end
             @test isempty(of_type(profile_with_rotation(0.0), :bus))
             active = of_type(profile_with_rotation(0.0995), :bus)
             @test !isempty(active)
-            @test all(f -> f.severity == WARNING && f.detail["flavour"] == "va_diff", active)
+            @test all(f -> f.severity == INFO && f.detail["flavour"] == "va_diff", active)
             @test "a-b" in Set(f.detail["pair"] for f in active)
             # Boundary: the near-active band is 1 % of the bound (0.001 rad).
             @test isempty(of_type(profile_with_rotation(0.098), :bus))
@@ -479,7 +479,7 @@ end
             active = of_type(profile_with_shift(0.0995), :line)
             # One finding per phase conductor; the neutral is not bounded.
             @test length(active) == 3
-            @test all(f -> f.severity == WARNING && f.component_id == "l1", active)
+            @test all(f -> f.severity == INFO && f.component_id == "l1", active)
             @test all(f -> f.detail["va_diff"] ≈ 0.0995, active)
             @test isempty(of_type(profile_with_shift(0.098), :line))
         end
@@ -502,14 +502,14 @@ end
         @test length(summary["controller_compliance"]) == 1
     end
 
-    @testset "W.SOL.IBR_ACTIVE" begin
-        code = "W.SOL.IBR_ACTIVE"
+    @testset "I.SOL.IBR_ACTIVE" begin
+        code = "I.SOL.IBR_ACTIVE"
         net = _fccs_ibr_net(volt_watt=false)
         profile_at(pg) = first(_fccs_profile(net, _fccs_ibr_result(pg)))
         @test !_fccs_has(profile_at(2000.0), code)
         # p_max is 5250 W, so the near-active band starts at 5197.5 W.
         finding = _fccs_only(profile_at(5240.0), code)
-        @test finding.severity == WARNING
+        @test finding.severity == INFO
         @test finding.detail["terminal"] == "a"
         @test finding.detail["hi"] == 5250.0
         # Boundary on both sides of the 1 % band.
