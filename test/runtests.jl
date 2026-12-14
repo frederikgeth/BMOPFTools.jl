@@ -4031,6 +4031,7 @@ include("mcp_execution_tests.jl")
         else
             include("precompile_workload_tests.jl")
             include("scaling_policy_tests.jl")
+            include("zonal_ampacity_scaling_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")
             include("device_indexing_opf_tests.jl")

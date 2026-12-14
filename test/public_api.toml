@@ -303,6 +303,7 @@ public = [
     "LoadVoltageLaw",
     "OpfSemanticBlock",
     "SIUnitsScaling",
+    "ZonalAmpacityScaling",
     "ZonePerUnitScaling",
     "load_admittance",
     "load_components",
@@ -326,5 +327,6 @@ public = [
     "render_terminal",
     "stamp_load_admittance!",
     "voltage_zone_summary",
+    "zonal_ampacity_bases",
 ]
 
