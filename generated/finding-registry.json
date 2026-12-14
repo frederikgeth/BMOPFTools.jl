@@ -1025,7 +1025,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "An IBR P or Q box-bound magnitude exceeds `s_max` — that box bound can never bind because the apparent-power circle dominates; usually a units or sizing mistake.",
+      "meaning": "An IBR P or Q box-bound magnitude exceeds `s_max` — that box bound can never bind because the apparent-power circle dominates; usually a units or sizing mistake. Compared phase by phase against positive ratings only: a phase with a zero rating is pinned off (`W.DOM.ZERO_LIMIT`) and is not reported here.",
       "contract_id": null,
       "knowledge_ids": []
     },

@@ -1,0 +1,1 @@
+- An IBR with a zero entry in `s_max` again gets `W.DOM.INV_BOUND_EXCEEDS_SMAX` on its other phases. Since zero became a valid off rating, one zero entry had switched the check off for every phase. Each positive rating is now compared with its phase's P and Q bounds. A zero-rated phase is reported only as `W.DOM.ZERO_LIMIT`.

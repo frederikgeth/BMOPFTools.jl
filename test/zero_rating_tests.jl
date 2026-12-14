@@ -21,6 +21,10 @@ using Test, BMOPFTools, JuMP, Ipopt
 # 1e-6 W / 1e-6 A is far above that and far below the unpinned output (kW).
 const ZERO_RATING_ATOL_W = 1e-6
 const ZERO_RATING_ATOL_A = 1e-6
+# A rated phase runs at its p_max (2–3 kW here): the bound is active, so it
+# holds to the solver's tolerance. 1 W is far above that residual and far
+# below p_max, so it separates "at the limit" from any interior point.
+const ZERO_RATING_AT_LIMIT_W = 1.0
 
 function zero_rating_net()
     Dict{String,Any}(
@@ -82,10 +86,32 @@ dom_codes(net) = (f = Finding[]; domain_rules_check(net, f); f)
                 # The rated phases still run at p_max: the zero is what pins a.
                 pmax = net[comp][id]["p_max"][2]
                 for t in ("b", "c")
-                    @test rows[t]["pg"] >= pmax - 1.0
+                    @test rows[t]["pg"] >= pmax - ZERO_RATING_AT_LIMIT_W
                 end
             end
         end
+    end
+
+    # A zero entry used to switch off the bound-against-rating check on every
+    # phase. It now compares each positive rating and skips the zero one,
+    # whose output is pinned (W.DOM.ZERO_LIMIT), not out of reach.
+    @testset "partial zero s_max still checks the rated phases" begin
+        exceeds(f) = filter(x -> x.code == "W.DOM.INV_BOUND_EXCEEDS_SMAX", f)
+        net = zero_rating_net()
+        net["ibr"]["pv"]["s_max"] = [0.0, 1500.0, 5000.0]
+        # Phase b: p_max 2000 W > s_max 1500 VA. Phase a: p_max 2000 W against
+        # a zero rating, not reported. Phase c: within its rating.
+        h = only(exceeds(dom_codes(net)))
+        @test h.detail["field"] == "p_max"
+        @test h.detail["phases"] == [2]
+        # Boundary: the bound equal to the rating is reachable.
+        net["ibr"]["pv"]["s_max"] = [0.0, 2000.0, 5000.0]
+        @test isempty(exceeds(dom_codes(net)))
+        # A negative entry is the error, and the other phases are still checked.
+        net["ibr"]["pv"]["s_max"] = [-1.0, 1500.0, 5000.0]
+        f = dom_codes(net)
+        @test any(x -> x.code == "E.DOM.INV_SMAX_NONPOSITIVE", f)
+        @test only(exceeds(f)).detail["phases"] == [2]
     end
 
     @testset "negative entries remain errors" begin

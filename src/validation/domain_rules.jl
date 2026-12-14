@@ -1180,12 +1180,15 @@ function _check_ibr_capability(net, findings, n_checks)
         end
 
         # Per-phase bounds larger than that phase's apparent-power rating are
-        # unreachable inside the capability circle p² + q² ≤ s_max².
-        if smax_arr !== nothing && all(>(0), smax_arr)
+        # unreachable inside the capability circle p² + q² ≤ s_max². Only
+        # positive ratings are compared: a zero rating pins that phase's output
+        # (W.DOM.ZERO_LIMIT) and a negative one is the error above, and neither
+        # stops the check on the other phases.
+        if smax_arr !== nothing
             for (field, vv) in (("p_min", pmin_v), ("p_max", pmax_v),
                                 ("q_min", qmin_v), ("q_max", qmax_v))
                 n = min(length(vv), length(smax_arr))
-                bad = [k for k in 1:n if abs(vv[k]) > smax_arr[k]]
+                bad = [k for k in 1:n if smax_arr[k] > 0 && abs(vv[k]) > smax_arr[k]]
                 if !isempty(bad)
                     push!(findings, Finding(WARNING, "W.DOM.INV_BOUND_EXCEEDS_SMAX",
                         :domain_rules, :ibr, id,
