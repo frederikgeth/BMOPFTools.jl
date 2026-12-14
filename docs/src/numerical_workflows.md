@@ -338,9 +338,12 @@ free transformer taps an ampacity base of several MVA there slowed Ipopt
 down in benchmark runs. A network with a single galvanic zone therefore gets
 the classic 1 MVA coordinates unchanged.
 
-A low-voltage zone with no rated line or switch falls back to the largest
-rated current of the isolating transformers that touch it (`s_rating` divided
-by the phase count and the voltage base), and then to `fallback_power_base`.
+A low-voltage zone with no rated line or switch uses the largest
+[current-scale hint](augmentation_reference.md#Current-scale-hints) of its
+branches, if [`augment_case`](@ref) or [`fix_case`](@ref) recorded one in
+scale-only mode. Without hints it falls back to the largest rated current of
+the isolating transformers that touch it (`s_rating` divided by the phase
+count and the voltage base), and then to `fallback_power_base`.
 Each zone's record says which rule set its base (`"base_source"`), and the
 record travels with the model:
 

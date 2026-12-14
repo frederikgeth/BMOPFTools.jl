@@ -211,6 +211,10 @@
 # analyze raises W.SCALE.ZONE_CURRENT_BASE_FALLBACK (defined in
 # docs/src/findings.md) for multi-bus LV zones whose zonal_ampacity base comes
 # from a transformer rating or the default; a scaling diagnostic, no PSK claim.
+# AugmentationRecipe(thermal_mode=:scale_only) and
+# FixRecipe(adjacent_current_bound_mode=:scale_only) record inferred ratings as
+# meta.provenance.current_scale_hints for zonal_ampacity_bases instead of an
+# enforced i_max; enforcing stays the default. No PSK claim.
 schema_version = "0.7.0"
 
 [[contract]]

@@ -418,7 +418,7 @@ networks.
 | `W.PROV.I_MAX_INCOMPLETE` | W | One or more lines have fewer `i_max` entries than conductors — the thermal limit is only partially specified; the unspecified conductors are left unconstrained. |
 | `W.PROV.I_MAX_INCOMPLETE_SWITCH` | W | Same as above for switches. |
 | `W.PROV.I_MAX_INCOMPLETE_XFMR` | W | Same for transformers (`i_max_from`/`i_max_to` shorter than the winding conductor count). |
-| `W.PROV.I_MAX_ABSENT` | W | One or more lines have **no** `i_max` on their linecode (or no linecode) — the series current is left entirely unconstrained in the OPF, so no thermal limit is enforced on the branch at all (distinct from `I_MAX_INCOMPLETE`, which is a partial limit). The branch also gives no current scale to `OpfScaling(:zonal_ampacity)` (see `W.SCALE.ZONE_CURRENT_BASE_FALLBACK`), and its current has no box bound for a global lower bound. |
+| `W.PROV.I_MAX_ABSENT` | W | One or more lines have **no** `i_max` on their linecode (or no linecode) — the series current is left entirely unconstrained in the OPF, so no thermal limit is enforced on the branch at all (distinct from `I_MAX_INCOMPLETE`, which is a partial limit). The branch also gives no current scale to `OpfScaling(:zonal_ampacity)` unless a scale-only [current-scale hint](augmentation_reference.md#Current-scale-hints) is recorded for it (see `W.SCALE.ZONE_CURRENT_BASE_FALLBACK`), and its current has no box bound for a global lower bound. |
 | `W.PROV.I_MAX_ABSENT_SWITCH` | W | Same for **closed** switches with no `i_max`, with the same consequences for zonal scaling and global bounds. Open switches are excluded — their current is fixed to zero regardless. |
 
 ### Zone phase topology
@@ -491,7 +491,7 @@ the table).
 
 | Code | Sev | Trigger & rationale |
 |---|---|---|
-| `W.SCALE.ZONE_CURRENT_BASE_FALLBACK` | W | One or more low-voltage zones of two or more buses behind an isolating transformer have no `i_max` or `s_max` on any line or closed switch, so [`OpfScaling(:zonal_ampacity)`](numerical_workflows.md#Ampacity-based-zone-bases) takes their current base from the transformer rating or the default power base. `detail["zones"]` lists each zone with its bus share and fallback; single-bus zones are counted in `detail["n_single_bus_fallback_zones"]` and do not raise it. Raised by `analyze` whatever scaling the solve uses; it does not affect thermal limits. |
+| `W.SCALE.ZONE_CURRENT_BASE_FALLBACK` | W | One or more low-voltage zones of two or more buses behind an isolating transformer have no `i_max` or `s_max` on any line or closed switch, so [`OpfScaling(:zonal_ampacity)`](numerical_workflows.md#Ampacity-based-zone-bases) takes their current base from the transformer rating or the default power base. `detail["zones"]` lists each zone with its bus share and fallback; single-bus zones are counted in `detail["n_single_bus_fallback_zones"]` and do not raise it, nor does a zone whose base comes from a scale-only [current-scale hint](augmentation_reference.md#Current-scale-hints). Raised by `analyze` whatever scaling the solve uses; it does not affect thermal limits. |
 
 ## INT — structural integrity
 

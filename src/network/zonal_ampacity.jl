@@ -73,6 +73,21 @@ function _branch_ampacity(el::AbstractDict, lc, v_base::Float64)
     return s === nothing ? nothing : s / v_base
 end
 
+# Largest per-conductor current-scale hint recorded by `augment_case` or
+# `fix_case` in `:scale_only` mode (meta.provenance.current_scale_hints).
+function _current_scale_hint(hints, kind::AbstractString, id)
+    hints isa AbstractDict || return nothing
+    bykind = get(hints, kind, nothing)
+    bykind isa AbstractDict || return nothing
+    rec = get(bykind, string(id), nothing)
+    rec isa AbstractDict || return nothing
+    v = get(rec, "i_scale_A", nothing)
+    v === nothing && return nothing
+    vals = Float64[Float64(x) for x in (v isa AbstractVector ? v : (v,))
+                   if x isa Number && isfinite(x) && x > 0]
+    return isempty(vals) ? nothing : maximum(vals)
+end
+
 """
     zonal_ampacity_bases(net; mv_power_base=1e6, fallback_power_base=1e6,
                          lv_threshold=1000.0) -> Dict{String,Any}
@@ -91,7 +106,13 @@ isolating transformers. Power bases are constant inside each galvanic zone
    branch with no `i_max` but a per-conductor `s_max` counts as
    `s_max / V_base`.
    Branch currents in the zone are then at most about 1 per unit.
-3. A zone with no rated branch falls back to the largest per-conductor rated
+3. A zone with no rated branch uses the largest current-scale hint of its
+   branches, recorded in `meta.provenance.current_scale_hints` by
+   [`augment_case`](@ref) (`thermal_mode = :scale_only`) or [`fix_case`](@ref)
+   (`adjacent_current_bound_mode = :scale_only`); a line's own hint takes
+   precedence over its linecode's. A hint scales currents and is never an
+   enforced limit.
+4. A zone with neither falls back to the largest per-conductor rated
    current of the isolating transformers that touch it (the winding's
    `i_max_from`/`i_max_to` or `i_max` if declared, otherwise `s_rating`
    divided by the phase count and `V_base`), then to `fallback_power_base`.
@@ -99,10 +120,12 @@ isolating transformers. Power bases are constant inside each galvanic zone
 The result has keys `"voltage_bases"` and `"power_bases"` (bus => value) and
 `"zones"`, one record per zone with `"zone"` (its first bus name),
 `"n_buses"`, `"bus_share"`, `"v_base"`, `"s_base"`, `"i_base"`,
-`"base_source"` (`"fixed"`, `"ampacity"`, `"transformer_rating"` or
-`"default"`), `"fixed_reason"` (`"source_zone"`, `"above_lv_threshold"`,
-`"no_isolating_transformer"` or `nothing`), `"n_rated_branches"`,
-`"n_unrated_branches"` and `"single_bus"`. Zones are sorted by their first bus
+`"base_source"` (`"fixed"`, `"ampacity"`, `"inferred_scale"`,
+`"transformer_rating"` or `"default"`), `"fixed_reason"` (`"source_zone"`,
+`"above_lv_threshold"`, `"no_isolating_transformer"` or `nothing`),
+`"n_rated_branches"`, `"n_unrated_branches"` (branches without `i_max` or
+`s_max`), `"n_hinted_branches"` (unrated branches with a hint) and
+`"single_bus"`. Zones are sorted by their first bus
 name. `"parameters"` echoes the keyword arguments.
 
 A network with one galvanic zone gets `mv_power_base` everywhere, which is the
@@ -145,12 +168,16 @@ function zonal_ampacity_bases(net::Dict{String,Any};
     end
 
     amp_power = zeros(nz)        # V_base × largest i_max, VA
+    hint_power = zeros(nz)       # V_base × largest current-scale hint, VA
     n_rated = zeros(Int, nz)
     n_unrated = zeros(Int, nz)
+    n_hinted = zeros(Int, nz)
     linecodes = get(net, "linecode", Dict())
+    hints = get(get(get(net, "meta", Dict()), "provenance", Dict()),
+                "current_scale_hints", nothing)
     for (family, branches) in (("line", get(net, "line", Dict())),
                                ("switch", get(net, "switch", Dict())))
-        for (_, br) in branches
+        for (id, br) in branches
             br isa AbstractDict || continue
             family == "switch" && get(br, "open_switch", false) === true && continue
             bus = get(br, "bus_from", nothing)
@@ -162,6 +189,13 @@ function zonal_ampacity_bases(net::Dict{String,Any};
             a = _branch_ampacity(br, lc, vb[String(bus)])
             if a === nothing
                 n_unrated[k] += 1
+                h = _current_scale_hint(hints, family, id)
+                h === nothing && family == "line" &&
+                    (h = _current_scale_hint(hints, "linecode", get(br, "linecode", "")))
+                if h !== nothing
+                    n_hinted[k] += 1
+                    hint_power[k] = max(hint_power[k], vb[String(bus)] * h)
+                end
             else
                 n_rated[k] += 1
                 amp_power[k] = max(amp_power[k], vb[String(bus)] * a)
@@ -180,6 +214,8 @@ function zonal_ampacity_bases(net::Dict{String,Any};
             (mv, "fixed")
         elseif amp_power[k] > 0
             (amp_power[k], "ampacity")
+        elseif hint_power[k] > 0
+            (hint_power[k], "inferred_scale")
         elseif xfmr_current[k] > 0
             (v * xfmr_current[k], "transformer_rating")
         else
@@ -195,6 +231,7 @@ function zonal_ampacity_bases(net::Dict{String,Any};
             "base_source" => source, "fixed_reason" => reason,
             "n_rated_branches" => n_rated[k],
             "n_unrated_branches" => n_unrated[k],
+            "n_hinted_branches" => n_hinted[k],
             "single_bus" => length(z) == 1))
     end
     return Dict{String,Any}(
@@ -259,7 +296,7 @@ function _check_zone_current_bases(net::Dict{String,Any},
     fallback = [z for z in bases["zones"]
                 if z["base_source"] in ("transformer_rating", "default")]
     escalated = [z for z in fallback if !z["single_bus"]]
-    counts = Dict{String,Int}("ampacity" => 0, "fixed" => 0,
+    counts = Dict{String,Int}("ampacity" => 0, "fixed" => 0, "inferred_scale" => 0,
                               "transformer_rating" => 0, "default" => 0)
     for z in bases["zones"]
         counts[z["base_source"]] += 1
@@ -286,7 +323,9 @@ function _check_zone_current_bases(net::Dict{String,Any},
         "buses) have no `i_max` or `s_max` on any line or closed switch, so " *
         "`OpfScaling(:zonal_ampacity)` takes their current base from a " *
         "transformer rating or the default power base instead of a branch " *
-        "rating. Their branch currents may then be far from 1 per unit.",
+        "rating. Their branch currents may then be far from 1 per unit. Restore " *
+        "the ratings, or record inferred ones as scale hints with " *
+        "`augment_case` (`apply_thermal = true, thermal_mode = :scale_only`).",
         detail))
     return summary
 end

@@ -4147,6 +4147,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     @testset "Augmentation" begin
         include("augmentation_tests.jl")
+        include("current_scale_hint_tests.jl")
     end
 
     @testset "Fix case" begin
