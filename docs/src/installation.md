@@ -103,6 +103,14 @@ Pkg.add(["JuMP", "Ipopt"])
 using BMOPFTools, JuMP, Ipopt
 ```
 
+The first solve in a session takes longer than later ones, because Julia
+compiles code on first use. With JuMP and Ipopt loaded, BMOPFTools precompiles
+a small OPF when the packages are installed, so that most of this happens
+once. On the four-bus feeder of the [first-case walkthrough](first_case.md),
+the first `solve_opf` took about 6.5 s and later calls about 0.01 s (Apple M4
+Max, Julia 1.12.6, December 2026). Expect more on slower machines and when
+you use another solver, whose code is not precompiled.
+
 If you call a solve function before loading JuMP, the `MethodError` you get
 includes a hint naming the missing extension. Without an explicit
 `optimizer`, the engine takes the first loaded of Ipopt, MadNLP and POUNCE.

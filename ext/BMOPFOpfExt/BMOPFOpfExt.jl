@@ -99,6 +99,7 @@ using JuMP: JuMP, MOI, @constraint, @expression, @objective, @variable, coeffici
     fix, name, register, set_lower_bound, set_upper_bound, value
 using LinearAlgebra: LinearAlgebra, norm
 using SparseArrays: SparseArrays, sparse
+import Logging
 import SHA
 using StatsFuns: log1pexp, logistic
 
@@ -345,5 +346,7 @@ function build_opf!(ctx::OpfContext; add_objective::Bool=true)
     # Objective: minimize total generation cost.
     add_objective && BMOPFTools.set_opf_objective!(ctx)
 end
+
+include("precompile.jl")
 
 end # module BMOPFOpfExt
