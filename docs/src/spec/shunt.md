@@ -10,6 +10,34 @@ This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md). BMOPFTools implements the
 specification's shunt model without extensions.
 
+## Absent, zero and degenerate values
+
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| No `G_` keys and no `B_` keys | The shunt is skipped; `G_1_1` and `B_1_1` are required | `E.COMP.MISSING_REQUIRED`, `I.RED.ZERO_SHUNTS` | – |
+| One entry `G_i_j` absent | Read from `G_j_i` (matrices may be stored upper-triangular), else zero | – | `ybus_tests.jl` |
+| Every entry zero | No current: the shunt is inert | `I.RED.ZERO_SHUNTS` | `finding_coverage_structure_tests.jl` |
+| Shunt on a perfectly grounded terminal | That terminal is held at 0 V, so its entries contribute nothing | `W.DOM.SHUNT_ON_GROUNDED` | `runtests.jl` |
+| Matrix larger or smaller than the terminal map | Entries outside the map are ignored; missing entries are zero | – | `ybus_tests.jl` |
+| `G` or `B` not symmetric | Used as given | `E.PROV.NONRECIPROCAL` | `runtests.jl` |
+| `G` not positive semidefinite | Used as given (the shunt generates power) | `E.PROV.NEGATIVE_G` | `runtests.jl` |
+
+The [nodal admittance builders](nodal-admittance.md) read the same data the
+same way.
+
+## Findings
+
+The [Finding-code reference](../findings.md) has the full text. The codes
+that check shunt data are:
+
+| Code | Severity | Condition |
+|---|---|---|
+| `W.DOM.SHUNT_ON_GROUNDED` | W | Shunt on a terminal held at 0 V |
+| `E.PROV.NONRECIPROCAL` | E | `G` or `B` not symmetric |
+| `E.PROV.NEGATIVE_G` | E | `G` not positive semidefinite, or a negative diagonal |
+| `I.RED.ZERO_SHUNTS` | I | Every entry zero |
+| `I.PROV.SHUNT_LIKELY_CAPACITOR`, `I.PROV.SHUNT_LIKELY_REACTOR` | I | A pure positive or negative susceptance, which a [capacitor](capacitor.md) could describe from its nameplate |
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
@@ -36,3 +64,17 @@ specification's shunt model without extensions.
 |------------|---------------|
 | Shunt current expression | `shunt.jl:_shunt_current!` |
 | KCL contribution | `shunt.jl:_add_shunt_constraints!` |
+
+## Evidence
+
+The evidence matrix has no row of its own for the shunt. The shunt current
+is checked in closed form by test set "T7: standalone shunt — exact to-end
+voltage" in `opf_tests.jl`, and its admittance against the OpenDSS system
+matrix on the passive decks of `ybus_tests.jl`. The rows `line` and
+`capacitor` of the [evidence matrix](@ref validation-matrix) exercise the
+same code path through the line Π shunt and the capacitor.
+
+## See also
+
+- [Capacitors](capacitor.md): a shunt built from nameplate data.
+- [Grounding](grounding.md): a shunt as a grounding impedance.
