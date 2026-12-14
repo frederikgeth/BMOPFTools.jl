@@ -470,6 +470,31 @@ end
         @test all(v -> isapprox(v, expected; atol=0.05), l_mv["i_max"])
     end
 
+    @testset "T6e: Linecode-rated line keeps its linecode rating" begin
+        # Regression: the :enforce path skipped a line only when the line
+        # itself carried i_max, so a line rated through its linecode got a
+        # line-level i_max (the min of adjacent bounds) that overrode it.
+        # Shrinking the transformer to 100 kVA makes its LV-side bound
+        # 100e3 / (√3 × 400) ≈ 144 A, below the 250 A cable rating, so the
+        # old behavior tightened f1.
+        net = parse_bmopf(joinpath(@__DIR__, "data", "profiler_systems",
+                                   "eu_tn_four_wire.json"))
+        net["transformer"]["delta_wye"]["sub"]["s_rating"] = 100000.0
+        lc_rating = deepcopy(net["linecode"]["cable"]["i_max"])
+        @test 100000.0 / (sqrt(3) * 400.0) < minimum(lc_rating)
+        recipe = FixRecipe(apply_adjacent_current_bounds=true)
+        net′, mf = fix_case(net; recipe=recipe)
+
+        for lid in ("f1", "f2")
+            @test net′["line"][lid]["linecode"] == "cable"
+            @test !haskey(net′["line"][lid], "i_max")
+            @test !any(e -> e.component_type == :line &&
+                            e.component_id   == lid &&
+                            e.field          == "i_max", mf.entries)
+        end
+        @test net′["linecode"]["cable"]["i_max"] == lc_rating
+    end
+
     # ── T7: Perfect grounding (opt-in) ─────────────────────────────────────
 
     @testset "T7: Perfect grounding promoted" begin

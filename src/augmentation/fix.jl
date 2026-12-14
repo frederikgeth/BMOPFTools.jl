@@ -652,19 +652,19 @@ function _fix_adjacent_current_bounds!(net′, entries; mode::Symbol=:enforce)
         end
     end
 
-    # For each line/switch without i_max, find minimum adjacent bound. In
-    # :scale_only mode a line already rated through its linecode needs no hint.
+    # For each line/switch without an effective i_max, find the minimum
+    # adjacent bound. A line rated through its linecode already has one; a
+    # line-level i_max (or scale hint) written here would override, and could
+    # tighten, it.
     for (lid, l) in lines
         l isa Dict || continue
-        haskey(l, "i_max") && continue
-        mode == :scale_only && _element_i_max(l,
-            get(linecodes, string(get(l, "linecode", "")), Dict())) !== nothing &&
-            continue
+        lc = get(linecodes, string(get(l, "linecode", "")), Dict())
+        _element_i_max(l, lc) === nothing || continue
         _infer_and_write_i_max!(l, :line, lid, adj, entries; net=net′, mode)
     end
     for (sid, sw) in switches
         sw isa Dict || continue
-        haskey(sw, "i_max") && continue
+        _element_i_max(sw, Dict()) === nothing || continue
         _infer_and_write_i_max!(sw, :switch, sid, adj, entries; net=net′, mode)
     end
 end
