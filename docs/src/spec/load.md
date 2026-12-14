@@ -22,6 +22,13 @@ uppercase spellings (`CONSTANT_POWER`, …) are not accepted: the OPF refuses an
 unrecognized `model` value with an `ArgumentError`, and the bundled schema
 enumerates only the lowercase names.
 
+### `DELTA` terminal maps
+
+A `DELTA` load holds two or three distinct phase terminals. Three terminals give the
+three cyclic coils of the specification; two give **one** line-to-line coil across
+the pair, with one `p_nom`/`q_nom` entry. A neutral or earth terminal in a `DELTA`
+map is rejected rather than dropped.
+
 ## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)

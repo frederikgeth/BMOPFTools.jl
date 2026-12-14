@@ -4,8 +4,12 @@
 #
 # Each line is modeled as a nominal Π equivalent:
 #
-#   from-bus ─┬─[Y_sh_fr/2]─ ─ ─[Z_series]─ ─ ─[Y_sh_to/2]─┬─ to-bus
-#             └──(to ground)                   (to ground)──┘
+#   from-bus ─┬─[Y_sh_fr]─ ─ ─[Z_series]─ ─ ─[Y_sh_to]─┬─ to-bus
+#             └──(to ground)               (to ground)──┘
+#
+# Y_sh_fr = G_from + jB_from and Y_sh_to = G_to + jB_to are each the FULL
+# half-section admittance at that end (a geometry compile already puts ωC/2 on
+# each side); they are not halved again here.
 #
 # Series KVL (conductor k, total impedance Z = R + jX in Ω):
 #   vr_fr[k] − vr_to[k]  =  Σ_j ( R[k,j]·cr_fr[j] − X[k,j]·ci_fr[j] )

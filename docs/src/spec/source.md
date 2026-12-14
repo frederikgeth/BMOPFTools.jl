@@ -13,7 +13,7 @@ The foundational model is in the [Voltage sources page of the BMOPF specificatio
 | Field | Type | Unit | Description |
 |-------|------|:----:|-------------|
 | `cost` | number[] | currency/kWh | Per-phase price of imported active power. BMOPFTools reads this field in place of the specification's `energy_cost_rate`; see [Objective](objective.md). |
-| `configuration` | string | – | `"WYE"` (default) or `"SINGLE_PHASE"`; other values are rejected. |
+| `configuration` | string | – | `"WYE"` (default) or `"SINGLE_PHASE"`; other values are rejected. Both are built the same way: each phase terminal is fixed phase-to-neutral against the map's neutral, or the bus neutral when the map has none. A two-phase `["a","b"]` map is therefore two phase-to-neutral references, not one line-to-line source as for loads and generators. |
 | `p_min`, `p_max` | number[] | W | Optional per-phase active-power bounds (grid-connection limits). |
 | `q_min`, `q_max` | number[] | var | Optional per-phase reactive-power bounds. |
 

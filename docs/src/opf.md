@@ -192,9 +192,12 @@ so where return current flows.
 **1. A perfectly grounded terminal is tied to earth by an ideal conductor.**
 The set of grounded pairs $\mathcal{G}_\text{nd}$ contains
 
-- every terminal a bus lists in `perfectly_grounded_terminals`, and
+- every terminal a bus lists in `perfectly_grounded_terminals`,
 - the **neutral terminal of every voltage-source bus** (see
-  [Voltage sources](#Voltage-sources)).
+  [Voltage sources](#Voltage-sources)), and
+- every **transformer neutral with an explicit zero grounding impedance**
+  (`r/x_neutral_* = 0`, a solid internal earth; see
+  [Transformer models](transformer_models.md)).
 
 A grounded terminal keeps its voltage variables, fixed to zero, and keeps its
 KCL equation. What makes it a *ground* rather than a dead end is a free
@@ -1162,7 +1165,8 @@ cap $P_{n,k} \leq P^{\text{base}}_{n,k}\, f^{\mathrm{VW}}(U_{n,k})$ is added
 *on top*, so the effective limit is the tighter of the two. The base
 $P^{\text{base}}_{n,k}$ is selected by `p_ref`: the per-coil rating (`S_MAX`),
 the per-coil `p_max` (`P_MAX`), or the unit's scalar available power `p_avail`
-shared equally over its **coils** (`P_AVAILABLE`). A two-terminal
+split over its **coils** in proportion to their `s_max`, in equal shares when the
+ratings are missing or sum to zero (`P_AVAILABLE`). A two-terminal
 `SINGLE_PHASE` unit is one coil and keeps the whole of `p_avail`, whether its
 terminals are phase–neutral or phase–phase.
 

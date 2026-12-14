@@ -202,6 +202,8 @@ reported, even in parallel with an identical unit, where the sharing is then
 badly conditioned. Values computed upstream, such as ohms converted from a
 percentage, rarely cancel exactly and fall in this unreported class.
 
-The admittance exporters (`transformer_yprim`, `nwinding_yprim`) are the one
-place that inverts a leakage, so they reject ideal couplings; `ybus_augmented`
-keeps them as bordered constraint rows.
+The admittance builders invert a leakage, so they reject ideal couplings: the
+element exporters (`transformer_yprim`, `nwinding_yprim`) and the network
+assemblies `ybus_passive` and `ybus_linearized`, which also reject a leakage at or
+below their cutoff. `ybus_augmented` keeps ideal couplings as bordered constraint
+rows.

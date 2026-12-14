@@ -1,0 +1,16 @@
+- Documentation corrections where the model pages contradicted the engine:
+  - **Transformers.**
+    - The transformer page said the published equations hold "with N replaced by N_eff". Off the nominal tap the from-side leakage also scales with τ², so the combined leakage is `τ²·Z_fr + N_eff²·Z_to`.
+    - The center-tap T-model and the single-phase to-referred form are identical to their primitives at every tap, not only at the nominal tap.
+    - Neutral grounding is read by the single-phase, center-tap, Yd and Dy builders only, not by every builder.
+    - The staging notes said a zero neutral impedance is treated as absent; it is a solid ground.
+    - The n-winding `s_rating` is neither an impedance base nor a cap.
+    - The leakage-inversion note now names every admittance builder that inverts a leakage.
+    - The `transformer_yprim` description now says a solid (zero-impedance) neutral ground is left out of the block.
+  - **Generators.** A two-terminal `SINGLE_PHASE` generator is one coil between its terminals, phase-to-phase included, not "handled like WYE". The schema description of generator `i_max` no longer calls DELTA generators future work.
+  - **IBRs.** The Volt-Watt `P_AVAILABLE` base splits `p_avail` over the coils in proportion to `s_max`, not equally. IBR coil currents have no separate Cartesian box.
+  - **DC.** The DC droop is written on the port voltage taken in the direction of its setpoint, not on its magnitude.
+  - **Grounding.** The grounded set also includes source-bus neutrals and transformer neutrals with a zero grounding impedance.
+  - **Line impedance.** A line's impedance can be inline instead of in a linecode.
+  - **Newly documented.** A two-terminal `DELTA` load is one coil. A two-phase voltage-source map gives two phase-to-neutral references.
+  - **Code comments.** Stale comments in the bus, line and transformer builders are corrected.
