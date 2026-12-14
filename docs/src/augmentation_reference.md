@@ -334,7 +334,7 @@ free-form provenance block, keyed by component kind and id:
 per conductor), the `"rule"` that produced it, a `"note"`, and
 `"enforced" => false`. Each hint has a manifest entry with field
 `"current_scale_hint"`. Hints survive `write_bmopf`/`parse_bmopf`.
-[`zonal_ampacity_bases`](@ref) uses them for a zone whose branches carry no
+[`zonal_ampacity_bases`](@ref BMOPFTools.zonal_ampacity_bases) uses them for a zone whose branches carry no
 `i_max` or `s_max`, and reports that zone's `"base_source"` as
 `"inferred_scale"` (see
 [ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases)).
