@@ -1,8 +1,8 @@
-- The transformer and regulator model pages now show generated figures in place of five hand-drawn loss circuits, three of which disagreed with the model.
+- The transformer and regulator model pages now show generated figures in place of five loss circuits, four of them copied or adapted from the Task Force specification. Three of the five disagreed with the BMOPFTools model.
   - **Corrected.**
     - The delta–wye figure gave the short-circuit impedance as Z^fr + n_eff² Z^to; the page and the engine use Z_eff = n^eff Z_wye + (n_φ/n^eff) Z_del.
     - The single-phase and delta–wye figures drew the no-load shunt between a coil and its leakage. The engine places it across the to-side terminals, outside the leakage.
     - The center-tap figure labeled the second LV leakage Z₂; the page defines it as Z₃.
   - **New.** A winding-pair figure with a bracket spanning the two leakages shows that a short-circuit test measures only their referred sum, Z_sc = Z^fr + N² Z^to at the nominal tap.
-  - **Removed.** Six figures that no page embedded.
+  - **Removed.** Six figures that no page embedded, five of them copies of specification figures.
 - Five generated figures no longer have a label touching a curve, an arrow or a conductor: the pruned volt-var knots, the reactive-priority move, the circuit plane, the curvature payment and the price ports.
