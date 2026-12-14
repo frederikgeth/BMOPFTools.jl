@@ -66,7 +66,7 @@ function _resid_coils(family::Symbol, dev, net, labels, roles)
     tm = string.(get(dev, "terminal_map", String[]))
     isempty(tm) && return Tuple{String,String,Union{String,Nothing}}[]
     n = length(tm)
-    cyclic() = [(tm[k], tm[k], tm[mod1(k + 1, n)]) for k in 1:n]
+    cyclic() = [(tm[a], tm[a], tm[b]) for (a, b) in _three_leg_coil_pairs(n)]
     star() = begin
         np = _neutral_pos(tm, labels)
         tn = np === nothing ? nothing : tm[np]

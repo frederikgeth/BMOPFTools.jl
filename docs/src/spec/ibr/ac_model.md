@@ -338,8 +338,12 @@ $\textcolor{blue}{S_{r,k}}=0$ and makes the Volt-VAr law read $Q_{r,k}=0$.
   pinned coil powers), the builder does not stamp the law a second time.
 - **Entries.** A per-coil bound vector of the wrong length, a `SINGLE_PHASE`
   map with fewer than two terminals and an unknown topology are rejected with
-  an `ArgumentError`. A `THREE_LEG` map of two terminals is not rejected and
-  gives two antiparallel coils.
+  an `ArgumentError`. A `THREE_LEG` map of two terminals is reported
+  (`W.SPEC.INV_TMAP_ARITY`) and built as **one** line-to-line coil, as a
+  two-terminal `DELTA` generator or load is: one P/Q/cost entry, and the tighter
+  of the two current ratings bounds the one current. Walking the two terminals
+  cyclically would give two antiparallel coils whose difference circulates
+  unseen by any terminal.
 - **Fields outside these pages.** `dc_bus` and the other `dc_*` fields couple
   the converter to a DC network ([DC networks](../dc.md)) and then replace the
   DC-link balance. A minimum-power-factor policy is configured in `extras`

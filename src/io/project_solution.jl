@@ -31,10 +31,10 @@ function _projection_phase_order(comp_type::Symbol, dev::Dict{String,Any})
     tm = String.(get(dev, "terminal_map", String[]))
     if comp_type === :generator
         phs = get(dev, "configuration", "WYE") == "DELTA" ?
-              collect(eachindex(tm)) : _phase_positions(tm)
+              [a for (a, _) in _three_leg_coil_pairs(length(tm))] : _phase_positions(tm)
     else # :ibr
         topo = get(dev, "topology", "FOUR_LEG")
-        phs = topo == "THREE_LEG"   ? collect(eachindex(tm)) :
+        phs = topo == "THREE_LEG"   ? [a for (a, _) in _three_leg_coil_pairs(length(tm))] :
               topo == "SINGLE_PHASE" ? (isempty(tm) ? Int[] : [1]) :
               _phase_positions(tm)   # FOUR_LEG
     end

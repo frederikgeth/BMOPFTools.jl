@@ -320,7 +320,9 @@ function spec_conformance_check(net::Dict{String,Any},
             push!(findings, Finding(WARNING, "W.SPEC.INV_TMAP_ARITY", :spec,
                 :ibr, id,
                 "IBR '$id': topology $topo requires $arity terminal(s), " *
-                "terminal_map has $(length(tm)).",
+                "terminal_map has $(length(tm))." *
+                (topo == "THREE_LEG" && length(tm) == 2 ?
+                 " It is built as one line-to-line coil across the pair." : ""),
                 merge(_device_index_context(net,"ibr",id,c;roles=case_roles).evidence,
                     Dict{String,Any}("arity"=>length(tm),"field"=>"terminal_map",
                         "expected_lengths"=>[arity],"indexing_domain"=>"connection_terminals",

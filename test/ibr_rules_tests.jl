@@ -29,7 +29,9 @@ end
                               ("FOUR_LEG", ["a", "b", "n"]), ("FOUR_LEG", ["a", "b", "c", "n"]),
                               ("FOUR_LEG", ["a", "b"]),                 # no neutral: coils against earth
                               ("THREE_LEG", ["a", "b", "c"]), ("THREE_LEG", ["a", "b"])))
-        n = topo == "SINGLE_PHASE" ? 1 : topo == "THREE_LEG" ? length(tm) : count(!=("n"), tm)
+        # A two-terminal THREE_LEG map is one coil (#526).
+        n = topo == "SINGLE_PHASE" ? 1 : topo == "THREE_LEG" ? (length(tm) == 2 ? 1 : length(tm)) :
+            count(!=("n"), tm)
         inv = D("bus" => "x", "terminal_map" => tm, "topology" => topo)
         # Boxes: one shape per side for the whole device (a bound vector has one
         # entry per coil or is absent), values varied per coil.

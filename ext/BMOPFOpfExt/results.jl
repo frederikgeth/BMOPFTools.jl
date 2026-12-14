@@ -550,9 +550,8 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
             end
 
         elseif topo == "THREE_LEG"
-            n_c = length(tm)
-            for k in 1:n_c
-                t_pos = tm[k]; t_neg = tm[(k % n_c) + 1]
+            for (k, (a, b)) in enumerate(BMOPFTools._three_leg_coil_pairs(length(tm)))
+                t_pos = tm[a]; t_neg = tm[b]
                 cr = val(cri_v[(inv_id,k)]); ci = val(cii_v[(inv_id,k)])
                 vr_p = has_values ? val(vr_v[(bus, t_pos)]) : NaN
                 vi_p = has_values ? val(vi_v[(bus, t_pos)]) : NaN

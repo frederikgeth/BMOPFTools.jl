@@ -1051,7 +1051,10 @@ The voltage difference $\Delta v_k$ depends on the IBR **topology**:
   that carries the neutral role (by label, not by position); a map with no
   neutral is referenced to earth, like any other wye device.
 - **`THREE_LEG`** — line-to-line (delta), $\Delta v_k = v_{b,t_k} - v_{b,t_{k^+}}$
-  with cyclic index $k^+ = (k \bmod n) + 1$; no neutral current.
+  with cyclic index $k^+ = (k \bmod n) + 1$; no neutral current. A two-terminal
+  map is **one** coil $t_1\to t_2$ (with a `W.SPEC.INV_TMAP_ARITY` warning), as
+  for a two-terminal `DELTA` generator: one P/Q/cost entry, and the tighter
+  `i_max` entry bounds its current.
 - **`SINGLE_PHASE`** — phase-to-reference, $\Delta v = v_{b,t_1} - v_{b,t_2}$,
   a single current.
 

@@ -13,6 +13,7 @@
 #   * voltage bases around an unequal-ratio mesh  (pf_mesh_unequal_ratio.dss)
 #   * neutral phasors under a line angle window   (pf_4w_two_section.dss)
 #   * a two-terminal line-to-line generator       (pf_delta_gen_1ph.dss)
+#   * the same unit as a two-terminal THREE_LEG IBR (pf_delta_gen_1ph.dss)
 #   * line capacitance (π-model shunts)          (pf_cable_charging.dss)
 #
 # The DC-network, IBR-control, and feasibility-slack fixes have no OpenDSS
@@ -240,6 +241,45 @@ end
     _cmp_volts(V_ods, V_bm; label="delta gen rated: ")
     @test only(values(result["generator"]["g1"]))["crg"]^2 +
           only(values(result["generator"]["g1"]))["cig"]^2 ≈ I_ods^2 rtol=2e-3
+end
+
+@testset "OpenDSS oracle — two-terminal THREE_LEG IBR is one coil (#526)" begin
+    # The deck's line-to-line generator across terminals 1–2, written as a
+    # THREE_LEG IBR on the same pair. Walking two terminals cyclically gave two
+    # antiparallel coils whose difference circulated unseen by any terminal;
+    # the IBR is now one coil, like a two-terminal DELTA generator.
+    path = joinpath(_REVIEW_ORACLE_DIR, "pf_delta_gen_1ph.dss")
+    V_ods = _ods_volts(path)
+    OpenDSSDirect.Circuit.SetActiveElement("Generator.g1")
+    I_ods = abs(OpenDSSDirect.CktElement.Currents()[1])
+    function ibr_net(; i_max=nothing)
+        net = _net_3ph_line()
+        net["load"] = Dict{String,Any}("ld3" => Dict{String,Any}(
+            "bus" => "lb", "terminal_map" => ["3", "n"], "configuration" => "WYE",
+            "p_nom" => [5_000.0], "q_nom" => [1_000.0]))
+        inv = Dict{String,Any}(
+            "bus" => "lb", "terminal_map" => ["1", "2"], "topology" => "THREE_LEG",
+            "p_min" => [8_000.0], "p_max" => [8_000.0],
+            "q_min" => [0.0], "q_max" => [0.0], "s_max" => [20_000.0])
+        i_max === nothing || (inv["i_max"] = i_max)
+        net["ibr"] = Dict{String,Any}("pv" => inv)
+        net
+    end
+    for per_unit in (true, false)
+        V_bm, result = _review_pf_volts(ibr_net(); per_unit, solver=solve_opf)
+        _cmp_volts(V_ods, V_bm; label="THREE_LEG pair pu=$per_unit: ")
+        coils = result["ibr"]["pv"]
+        @test collect(keys(coils)) == ["1"]
+        @test only(values(coils))["pg"] ≈ 8_000.0 rtol=ORACLE_PF_RTOL
+    end
+    # One coil carries both conductor currents, so the tighter rating governs
+    # in either order (the deck's coil current sets the scale).
+    @test 15.0 < I_ods < 25.0
+    status(i_max) = solve_opf(ibr_net(; i_max); optimizer=Ipopt.Optimizer)["termination_status"]
+    @test status([1.5, 1.2] .* I_ods) in SOLVED_STATUSES
+    @test status([1.2, 1.5] .* I_ods) in SOLVED_STATUSES
+    @test !(status([1.5, 0.5] .* I_ods) in SOLVED_STATUSES)
+    @test !(status([0.5, 1.5] .* I_ods) in SOLVED_STATUSES)
 end
 
 # The deck's cable as a BMOPF network. OpenDSS's Cmatrix is the nodal
