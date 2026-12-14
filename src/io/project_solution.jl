@@ -21,8 +21,10 @@ Reproduce the phase ordering the OPF builder/extractor uses so that the k-th
 entry of `p_min`/`p_max`/`q_min`/`q_max` corresponds to phase terminal
 `terminal_map[phase_positions[k]]`.
 
-- generators: `WYE` → non-neutral positions; `DELTA` → every position.
-- IBRs: `FOUR_LEG` → non-neutral positions; `THREE_LEG` → every position;
+- generators: `WYE` → non-neutral positions; `DELTA` → the first position of
+  each coil (every position, or position 1 alone for a two-terminal map).
+- IBRs: `FOUR_LEG` → non-neutral positions; `THREE_LEG` → the first position
+  of each coil, as for a `DELTA` generator;
   `SINGLE_PHASE` → the first (phase) position only.
 
 Mirrors `generator.jl` / `ibr.jl` and `results.jl`.

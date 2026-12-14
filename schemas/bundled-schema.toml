@@ -19,8 +19,10 @@
 # Issue #725 states in the r/x_neutral_from/to descriptions that absent fields
 # mean no grounding branch and an explicit zero impedance a solid ground;
 # description text only, validation rules are unchanged.
+# The ibr per-coil array descriptions state that a two-terminal THREE_LEG map is
+# one coil; description text only, validation rules are unchanged.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "20697b219e0e67b25d5a28ded068df7f9ed92544b4b033da4994ef921a545758"
+sha256 = "ef9d7bff2e2379cdc2d5355ba1abb41c2e60136633fe0733e725805ceaa01fd8"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"
