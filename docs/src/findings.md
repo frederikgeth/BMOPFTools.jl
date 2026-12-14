@@ -4,7 +4,8 @@ This page lists every Finding code that BMOPFTools raises, grouped by
 family, with its severity, trigger, and rationale. Look a code up here when a
 report shows it. Codes are stable identifiers: filter on `f.code`, never on
 message text. The prefix gives the severity: `E.` error, `W.` warning, `I.`
-info (see [Analysis & reports](analysis.md) for what each severity means).
+info. [Severity](@ref finding-severity) below says what each level means and
+how a code is assigned one.
 To go from a Finding to the guide that resolves it, use the routes in
 [Inspect & prepare](inspect_prepare.md).
 
@@ -32,6 +33,62 @@ cataloged by [powerio](https://powerio.dev) rather than here. They report what
 the OpenDSS import could not carry into BMOPF, not the quality of what arrived,
 and the leading namespace is what tells them apart from the codes below. See
 [Ingest warnings](conversion.md#ingest-warnings).
+
+## [Severity](@id finding-severity)
+
+A Finding's severity says what it means for the claim you are about to rely
+on: that a case is well posed, that a result is feasible, or that a target
+model preserves a source model. Severity does not stop a function by itself.
+Where a function refuses to proceed on a Finding, its docstring says so; for
+example, [`to_dss`](@ref) refuses an export that raises
+`W.EXPORT.DSS_RATING_UNVERIFIED` unless `allow_unverified_ratings=true`.
+
+| Severity | Meaning | What to do |
+|---|---|---|
+| `ERROR`, prefix `E.` | The case, result, or relation is wrong or undefined as stated, and the check that found it is certain rather than heuristic. | Do not rely on the affected claim until the cause is fixed. |
+| `WARNING`, prefix `W.` | The Finding needs your judgment. A heuristic or threshold says something is likely wrong; or the package changed, dropped, or did not enforce something the input states; or a check that applies could not reach a conclusion. | Decide whether it stands, and record the decision ([Accept and track findings](howto_accept_findings.md)). |
+| `INFO`, prefix `I.` | The Finding is true and expected: context, provenance, or a check that does not apply to this case. | Nothing, if the case is as you intended. |
+
+A code is assigned its severity by these rules:
+
+1. A certain failure of a validity check is an error. A heuristic or a
+   threshold on its own raises at most a warning.
+2. A check that applies but could not reach a conclusion raises at least a
+   warning, so that a missing conclusion does not read as a passing one. A
+   case outside a check's declared domain, where no conclusion is needed, is
+   info.
+3. When the package changes, drops, ignores, or does not enforce part of the
+   input, and this can change a result, the Finding is at least a warning.
+4. A bound that is binding or nearly binding at a solution is info, because
+   binding constraints are expected at an optimum.
+5. When a condition matters more as the evidence grows, it gets a pair of
+   codes with the same name and different prefixes, each with its own row and
+   threshold. `W.DOM.LINE_IMPEDANCE_SPREAD` and `I.DOM.LINE_IMPEDANCE_SPREAD`
+   are split by the impedance ratio; `E.PROV.FLOATING_NEUTRAL` and
+   `W.PROV.FLOATING_NEUTRAL` by whether loads or generators use the neutral.
+6. The severity is part of the code, so changing it renames the code, which
+   is a breaking change under the [versioning policy](dev/versioning.md).
+
+Some codes predate these rules and do not follow them:
+
+- Nine solution checks are warnings but fail the
+  [`profile_solution`](@ref) verdict: `W.SOL.LOAD_RESIDUAL`,
+  `W.SOL.LOAD_MODEL_RESIDUAL`, `W.SOL.POWER_BALANCE`, `W.SOL.NEG_LOSS`,
+  `W.SOL.IBR_PF_DEVIATION`, `W.SOL.DC_OHM_RESIDUAL`,
+  `W.SOL.DC_LOSS_SHARE_MISMATCH`, `W.SOL.DC_VSET_RESIDUAL` and
+  `W.SOL.DC_CONVERTER_BALANCE`. Decide on `report.results[:verdict]`, not on
+  `errors(report)` alone.
+- `W.SOL.VOLT_ACTIVE`, `W.SOL.THERMAL_ACTIVE` and `W.SOL.GEN_ACTIVE` report
+  nearly binding bounds as warnings (rule 4).
+- `I.PRE.XFMR_COIL_UNASSESSED` and `I.SOL.IBR_MINIMUM_PF_UNASSESSED` are info
+  also when missing or invalid data, not the check's domain, prevents the
+  assessment (rule 2).
+- `I.SCHEMA.OTHER` is info, while the specific schema violations
+  (`E.SCHEMA.*`) are errors.
+
+Diagnostics imported from PowerIO keep the severity PowerIO recorded, and
+default to warning when the record has none. Their codes carry no `E.`, `W.`
+or `I.` prefix.
 
 ## EXPORT — explicit conversion admission
 

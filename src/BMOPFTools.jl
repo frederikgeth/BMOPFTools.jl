@@ -175,9 +175,17 @@ end
 
 Severity level for a [`Finding`](@ref).
 
-- `ERROR`   — will directly compromise OPF correctness or prevent execution
-- `WARNING` — degrades result quality or indicates suspicious data
-- `INFO`    — informational; worth knowing but not actionable
+- `ERROR`: the case, result, or relation is certainly wrong or undefined as
+  stated; do not rely on the affected claim.
+- `WARNING`: needs your judgment. A heuristic says something is likely wrong,
+  the package changed or did not enforce part of the input, or a check that
+  applies could not reach a conclusion.
+- `INFO`: true and expected, such as context, provenance, or a check that does
+  not apply to this case.
+
+Severity does not stop a function by itself. The
+[finding-code reference](@ref finding-severity) gives the rules for assigning
+a severity and lists the codes that predate them.
 """
 @enum Severity ERROR WARNING INFO
 
@@ -282,9 +290,9 @@ errors(r::SummaryReport)   = errors(r.findings)
 warnings(r::SummaryReport) = warnings(r.findings)
 infos(r::SummaryReport)    = infos(r.findings)
 
-@doc "Finding severity: will compromise OPF correctness or prevent execution." ERROR
-@doc "Finding severity: degrades result quality or indicates suspicious data." WARNING
-@doc "Finding severity: informational — worth knowing, not necessarily actionable." INFO
+@doc "Finding severity: certainly wrong or undefined as stated; do not rely on the affected claim. See [`Severity`](@ref)." ERROR
+@doc "Finding severity: needs your judgment (likely wrong, input changed or not enforced, or check indeterminate). See [`Severity`](@ref)." WARNING
+@doc "Finding severity: true and expected context, provenance, or a check that does not apply. See [`Severity`](@ref)." INFO
 
 # ---------------------------------------------------------------------------
 # Terminal-name conventions
