@@ -20,7 +20,7 @@ the model is built. [`solve_opf`](@ref), [`solve_pf`](@ref),
 | **Classic per-unit** | the default (`per_unit = true`, `s_base`), or `OpfScaling(:classic; power_base)` | almost always | Variables of order one across voltage levels and quantity types; bases propagated from the source automatically. | Solver tolerances are measured in base units ([risk 1](@ref scaling-risks)); physical literals in a hook must be scaled; raw duals are in per-unit. | default |
 | **SI** | `per_unit = false`, or `OpfScaling(:si)` | reproducing or benchmarking a raw-SI solve; reading solver tolerances directly in W, A and V | Absolute tolerances are physical; no base bookkeeping in hooks. | One model spans many orders of magnitude; networks with AC/DC converters are numerically fragile. | supported |
 | **Custom, one power base** | `OpfScaling(; voltage_bases, power_base)` | controlled conditioning experiments with your own voltage bases | Alternative coordinates that are reproducible and recorded. | Every AC bus must be declared, and the bases must pass the line, switch and transformer consistency checks. Not an expected improvement. | supported, for experiments |
-| **Zonal ampacity** | `OpfScaling(:zonal_ampacity)` | networks with many low-voltage zones behind isolating transformers, where one system base leaves LV branch currents far below 1 | Each LV zone's current base is its largest line or switch rating, so branch currents are at most about 1 per unit; source and medium-voltage zones keep 1 MVA. Bases are derived from the network when the model is built and recorded with it. | As for zone-local. A zone without rated branches falls back to a transformer rating or to 1 MVA. Cases with free taps or volt-var control can reach a different local optimum than under classic. | supported |
+| **Zonal ampacity** | `OpfScaling(:zonal_ampacity)` | networks with many low-voltage zones behind isolating transformers, where one system base leaves LV branch currents far below 1 | Each LV zone's current base is its largest line or switch rating, so enforced branch currents are at most about 1 per unit; source and medium-voltage zones keep 1 MVA. Bases are derived from the network when the model is built and recorded with it. | As for zone-local. A zone without rated branches falls back to a transformer rating or to 1 MVA. Cases with free taps or volt-var control can reach a different local optimum than under classic. | experimental, as zone-local |
 | **Zone-local** | `OpfScaling(; voltage_bases, power_bases)` | experimenting with power bases that change across isolating transformers, for example following transformer ratings | Order-one powers in zones of very different size. | There is no single power base: hooks must use [`opf_coordinate_bases`](@ref), and the absolute solver tolerance differs from zone to zone. Limited to the native device families listed [below](#Transformer-local-power-bases). | experimental |
 
 All five share the same rules:
@@ -314,7 +314,8 @@ low-voltage zones. `OpfScaling(:zonal_ampacity)` derives one from the data: in
 a low-voltage zone fed by an isolating transformer, the current base is the
 largest per-conductor `i_max` of the zone's lines and closed switches, and the
 power base is that current times the zone's voltage base. Line currents in the
-zone are then at most about 1 per unit, and the base does not grow when a tie
+zone are then at most about 1 per unit wherever that rating is enforced, and
+the base does not grow when a tie
 merges two zones, as a sum of transformer ratings would. The rule is computed
 by [`zonal_ampacity_bases`](@ref), which needs no model, so you can inspect
 the bases first. On the tutorial feeder the 400 V zone's lines are rated
@@ -355,7 +356,9 @@ different physical size in each zone. The scaling does not change enforced
 thermal limits; a missing `i_max` stays unenforced.
 
 The evidence for the rule is a benchmark recorded in December 2026: 74 OPF
-cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. With
+cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. The
+network data are restricted and are not distributed with BMOPFTools, so these
+numbers cannot be reproduced from this repository. With
 ampacity bases in every zone, the MV zone included, all 74 cases solved; with
 power bases from summed transformer ratings, 72 did. Six cases took more than
 15 % more iterations, four of them with free taps. On the five cases where the

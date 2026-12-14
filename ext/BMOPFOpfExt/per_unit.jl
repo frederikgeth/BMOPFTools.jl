@@ -57,7 +57,13 @@ function _check_transformer_voltage_bases(
             "ratio $nominal_ratio between $(repr(from_bus)) and $(repr(to_bus))")
 end
 
-function _validate_custom_voltage_bases!(net, v_base)
+# `transformer_ratios=false` skips only the turns-ratio check across isolating
+# transformers. Classic propagation does not satisfy it everywhere (a zone
+# reached twice through unequal ratios keeps its first base, and an unreached
+# zone gets the source base); the transformer stamping scales each side's
+# `v_nom` by its own bus base, so a ratio mismatch only gives a per-unit ratio
+# different from one, exactly as under the classic policy.
+function _validate_custom_voltage_bases!(net, v_base; transformer_ratios::Bool=true)
     expected = Set(String.(keys(get(net, "bus", Dict()))))
     supplied = Set(keys(v_base))
     missing_buses = sort!(collect(setdiff(expected, supplied)))
@@ -99,7 +105,7 @@ function _validate_custom_voltage_bases!(net, v_base)
                 _check_same_voltage_base(
                     v_base, from_bus, to_bus,
                     "galvanically continuous transformer/$subtype $(repr(id))")
-            else
+            elseif transformer_ratios
                 _check_transformer_voltage_bases(
                     v_base, from_bus, to_bus,
                     get(transformer, "v_nom_from", 1.0),
@@ -108,6 +114,7 @@ function _validate_custom_voltage_bases!(net, v_base)
             end
         end
     end
+    transformer_ratios || return v_base
     for (id, transformer) in get(transformers, "n_winding", Dict())
         windings = BMOPFTools._nw_windings(transformer)
         length(windings) < 2 && continue
@@ -207,10 +214,11 @@ function _validate_zone_power_bases!(net, power_bases)
 end
 
 function _compute_bases(
-        net::Dict{String,Any}, policy::BMOPFTools.ZonePerUnitScaling)
+        net::Dict{String,Any}, policy::BMOPFTools.ZonePerUnitScaling;
+        transformer_ratios::Bool=true)
     v_base = copy(policy.voltage_bases)
     s_base_bus = copy(policy.power_bases)
-    _validate_custom_voltage_bases!(net, v_base)
+    _validate_custom_voltage_bases!(net, v_base; transformer_ratios)
     _validate_zone_power_bases!(net, s_base_bus)
     z_base = Dict(bus => v_base[bus]^2 / s_base_bus[bus] for bus in keys(v_base))
     i_base = Dict(bus => s_base_bus[bus] / v_base[bus] for bus in keys(v_base))
@@ -235,10 +243,13 @@ function _compute_bases(
             scaling_policy=policy)
 end
 
-# Network-derived zone bases (#733): resolve to the concrete zone-local policy,
-# which validates and stamps them like any explicit `power_bases`.
+# Network-derived zone bases: resolve to the concrete zone-local policy, which
+# validates and stamps them like any explicit `power_bases`. Its voltage bases
+# are the classic ones, so the turns-ratio check that classic itself does not
+# meet is skipped (see `_validate_custom_voltage_bases!`).
 _compute_bases(net::Dict{String,Any}, policy::BMOPFTools.ZonalAmpacityScaling) =
-    _compute_bases(net, BMOPFTools._resolve_zonal_ampacity(net, policy))
+    _compute_bases(net, BMOPFTools._resolve_zonal_ampacity(net, policy);
+                   transformer_ratios=false)
 
 _compute_bases(net::Dict{String,Any}, s_base::Float64) =
     _compute_bases(net, BMOPFTools.ClassicPerUnitScaling(s_base))

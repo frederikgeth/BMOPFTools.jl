@@ -4,14 +4,24 @@
 # branch currents in low-voltage zones sit near 1 per unit. It never changes the
 # physical problem, so it carries no scientific claim of its own.
 
-# Isolating-transformer terminals, as (bus, s_rating or nothing, phase count).
-# The phase count turns a three-phase rating into a per-conductor current,
+# Isolating-transformer terminals, as (bus, s_rating or nothing, phase count,
+# winding current rating or nothing). A declared per-conductor winding current
+# (`i_max_from`/`i_max_to`, or an n-winding winding's `i_max`) is used as it is.
+# Otherwise the phase count turns the rating into a per-conductor current,
 # matching `S/(√3·V_LL) = S/(3·V_pn)`; a winding with fewer than three
-# terminals is single-phase.
+# terminals is treated as single-phase between phase and neutral (a
+# phase-to-phase winding then gets a current √3 too high; this only affects
+# the fallback scale).
 function _isolating_transformer_terminals(net::Dict{String,Any})
-    out = Tuple{String,Union{Nothing,Float64},Int}[]
+    out = Tuple{String,Union{Nothing,Float64},Int,Union{Nothing,Float64}}[]
     rating(x) = x isa Number && isfinite(x) && x > 0 ? Float64(x) : nothing
     nphase(tm) = length(tm) >= 3 ? 3 : 1
+    current(v) = begin
+        v === nothing && return nothing
+        vals = Float64[Float64(x) for x in (v isa AbstractVector ? v : (v,))
+                       if x isa Number && isfinite(x) && x > 0]
+        isempty(vals) ? nothing : maximum(vals)
+    end
     xfmrs = get(net, "transformer", Dict())
     for subtype in TRANSFORMER_SUBTYPES
         subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
@@ -24,8 +34,9 @@ function _isolating_transformer_terminals(net::Dict{String,Any})
                     w isa AbstractDict || continue
                     bus = get(w, "bus", nothing)
                     bus isa AbstractString || continue
-                    push!(out, (String(bus), rating(get(w, "s_rating", get(x, "s_rating", nothing))),
-                                nphase(get(w, "terminal_map", String[]))))
+                    push!(out, (String(bus), rating(get(x, "s_rating", nothing)),
+                                nphase(get(w, "terminal_map", String[])),
+                                current(get(w, "i_max", nothing))))
                 end
             else
                 s = rating(get(x, "s_rating", nothing))
@@ -35,7 +46,7 @@ function _isolating_transformer_terminals(net::Dict{String,Any})
                     # A center-tap secondary carries the rating on two legs.
                     np = subtype == "center_tap" && side == "to" ? 2 :
                          nphase(get(x, "terminal_map_$side", String[]))
-                    push!(out, (String(bus), s, np))
+                    push!(out, (String(bus), s, np, current(get(x, "i_max_$side", nothing))))
                 end
             end
         end
@@ -71,8 +82,9 @@ isolating transformers. Power bases are constant inside each galvanic zone
    largest per-conductor `i_max` of the zone's lines and closed switches.
    Branch currents in the zone are then at most about 1 per unit.
 3. A zone with no rated branch falls back to the largest per-conductor rated
-   current of the isolating transformers that touch it (`s_rating` divided by
-   the phase count and `V_base`), then to `fallback_power_base`.
+   current of the isolating transformers that touch it (the winding's
+   `i_max_from`/`i_max_to` or `i_max` if declared, otherwise `s_rating`
+   divided by the phase count and `V_base`), then to `fallback_power_base`.
 
 The result has keys `"voltage_bases"` and `"power_bases"` (bus => value) and
 `"zones"`, one record per zone with `"zone"` (its first bus name),
@@ -114,12 +126,12 @@ function zonal_ampacity_bases(net::Dict{String,Any};
 
     touches_xfmr = falses(nz)
     xfmr_current = zeros(nz)     # largest rated per-conductor current, A
-    for (bus, s, np) in _isolating_transformer_terminals(net)
+    for (bus, s, np, imax) in _isolating_transformer_terminals(net)
         k = get(zone_of, bus, 0)
         k > 0 || continue
         touches_xfmr[k] = true
-        s === nothing && continue
-        xfmr_current[k] = max(xfmr_current[k], s / (np * vb[bus]))
+        i = imax !== nothing ? imax : s === nothing ? 0.0 : s / (np * vb[bus])
+        xfmr_current[k] = max(xfmr_current[k], i)
     end
 
     amp_power = zeros(nz)        # V_base × largest i_max, VA

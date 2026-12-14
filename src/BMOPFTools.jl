@@ -2662,8 +2662,9 @@ Supported forms are:
   * `OpfScaling(:zonal_ampacity; mv_power_base=1e6, fallback_power_base=1e6,
     lv_threshold=1000.0)` — zone-local bases derived from the network when the
     model is built: low-voltage zones fed by an isolating transformer get
-    `V_base × (largest i_max in the zone)`, so their branch currents sit near
-    1 per unit, and source and medium-voltage zones get `mv_power_base`. See
+    `V_base × (largest i_max in the zone)`, so their enforced branch currents
+    stay at or below about 1 per unit, and source and medium-voltage zones get
+    `mv_power_base`. **Experimental**, as for the zone-local form. See
     [`zonal_ampacity_bases`](@ref) for the rule and its fallbacks. Returns
     `ZonalAmpacityScaling`.
 

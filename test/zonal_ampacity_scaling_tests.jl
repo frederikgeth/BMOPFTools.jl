@@ -145,6 +145,14 @@ end
         @test lv["i_base"] ≈ 50.0e3 / 240.0 rtol=RTOL_IDENTITY
         @test (lv["n_rated_branches"], lv["n_unrated_branches"]) == (0, 1)
 
+        # A declared winding current takes precedence over the kVA rating.
+        net["transformer"]["single_phase"]["tx"]["i_max_to"] = [150.0, 150.0]
+        lv = only(z for z in BMOPFTools.zonal_ampacity_bases(net)["zones"]
+                  if z["zone"] == "loadbus")
+        @test lv["base_source"] == "transformer_rating"
+        @test lv["i_base"] == 150.0
+        delete!(net["transformer"]["single_phase"]["tx"], "i_max_to")
+
         delete!(net["transformer"]["single_phase"]["tx"], "s_rating")
         b = BMOPFTools.zonal_ampacity_bases(net; fallback_power_base=7.5e4)
         lv = only(z for z in b["zones"] if z["zone"] == "loadbus")
@@ -285,5 +293,78 @@ end
         explicit = OpfScaling(voltage_bases=resolved.voltage_bases,
                               power_bases=resolved.power_bases)
         @test !haskey(BMOPFTools.opf_scaling_policy_data(explicit), "derivation")
+    end
+
+    @testset "networks whose classic bases miss a turns ratio" begin
+        # Classic propagation keeps the first base for a zone reached through
+        # transformers of unequal ratio, and gives an unreached zone the source
+        # base. The zonal policy uses the same voltage bases and must build
+        # wherever classic does.
+        ext = Base.get_extension(BMOPFTools, :BMOPFOpfExt)
+        coordinate_rtol = 1e-7
+        opt = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...)
+
+        parallel = _zonal_two_zone_net()
+        tx2 = deepcopy(parallel["transformer"]["single_phase"]["tx"])
+        tx2["v_nom_to"] = 230.0
+        parallel["transformer"]["single_phase"]["tx2"] = tx2
+        _, bases = ext._to_per_unit(parallel, OpfScaling(:zonal_ampacity))
+        # Whichever transformer classic reaches first sets the LV voltage base.
+        @test any(v -> isapprox(bases.v_base["lv"], v; rtol=RTOL_IDENTITY),
+                  (230.0, 240.0))
+        @test bases.s_base_bus["lv"] ≈ bases.v_base["lv"] * 100.0 rtol=RTOL_IDENTITY
+        zonal = solve_opf(parallel; optimizer=opt,
+                          scaling_policy=OpfScaling(:zonal_ampacity))
+        classic = solve_opf(parallel; optimizer=opt,
+                            scaling_policy=OpfScaling(:classic))
+        @test zonal["termination_status"] in SOLVED_STATUSES
+        @test classic["termination_status"] in SOLVED_STATUSES
+        @test zonal["objective"] ≈ classic["objective"] rtol=coordinate_rtol
+
+        island = _zonal_two_zone_net()
+        island["bus"]["i1"] = deepcopy(island["bus"]["hv"])
+        island["bus"]["i2"] = deepcopy(island["bus"]["lv"])
+        tx3 = deepcopy(island["transformer"]["single_phase"]["tx"])
+        tx3["bus_from"] = "i1"; tx3["bus_to"] = "i2"
+        island["transformer"]["single_phase"]["tx3"] = tx3
+        _, bases = ext._to_per_unit(island, OpfScaling(:zonal_ampacity))
+        # Both island buses inherit the 2.4 kV source base: above the threshold.
+        @test bases.s_base_bus["i1"] == 1.0e6
+        @test bases.s_base_bus["i2"] == 1.0e6
+
+        # An explicit zone-local policy with the same bases still gets the
+        # turns-ratio check.
+        resolved = BMOPFTools._resolve_zonal_ampacity(parallel,
+                                                      OpfScaling(:zonal_ampacity))
+        @test_throws ArgumentError ext._to_per_unit(parallel,
+            OpfScaling(voltage_bases=resolved.voltage_bases,
+                       power_bases=resolved.power_bases))
+    end
+
+    @testset "a binding line limit scales consistently" begin
+        # A generator at the load bus, cheaper than the source, exports power
+        # until the 100 A line limit binds. The limit is scaled by the LV
+        # zone's 24 kVA base under the zonal policy, so this checks the scaled
+        # i_max and the transformer coupling, not only the voltages.
+        coordinate_rtol = 1e-7
+        current_atol_A = 1e-4
+        net = _zonal_two_zone_net()
+        net["generator"] = Dict{String,Any}("g" => Dict{String,Any}(
+            "bus" => "loadbus", "terminal_map" => ["x", "n"],
+            "configuration" => "SINGLE_PHASE",
+            "p_min" => [0.0], "p_max" => [100.0e3],
+            "q_min" => [0.0], "q_max" => [0.0], "cost" => [0.01]))
+        opt = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...)
+        zonal = solve_opf(net; optimizer=opt,
+                          scaling_policy=OpfScaling(:zonal_ampacity))
+        classic = solve_opf(net; optimizer=opt, scaling_policy=OpfScaling(:classic))
+        @test zonal["termination_status"] in SOLVED_STATUSES
+        @test classic["termination_status"] in SOLVED_STATUSES
+        @test zonal["objective"] ≈ classic["objective"] rtol=coordinate_rtol
+        line_z = zonal["line"]["line"]["x"]
+        line_c = classic["line"]["line"]["x"]
+        # The limit binds: the phase current sits at the 100 A rating.
+        @test max(line_c["cm_fr"], line_c["cm_to"]) ≈ 100.0 atol=current_atol_A
+        @test max(line_z["cm_fr"], line_z["cm_to"]) ≈ 100.0 atol=current_atol_A
     end
 end
