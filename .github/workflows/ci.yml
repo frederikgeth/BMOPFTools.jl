@@ -38,6 +38,7 @@ jobs:
           for generator in scripts/diagrams/generate_*_diagrams.py; do
             python3 "$generator" --check
           done
+          python3 scripts/diagrams/figstyle.py --check
       - run: python3 scripts/check_release_metadata.py
 
   installation:

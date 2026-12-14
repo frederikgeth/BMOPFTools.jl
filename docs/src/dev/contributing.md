@@ -213,10 +213,28 @@ python3 scripts/check_llms_entrypoint.py    # llms.txt is present, documented, a
 python3 scripts/check_docs_markdown.py      # no accidental numbered list, no issue or pull request numbers
 python3 scripts/check_release_metadata.py   # bundled-schema fingerprint and dependency bounds
 for g in scripts/diagrams/generate_*_diagrams.py; do python3 "$g" --check; done  # figures match their generators
+python3 scripts/diagrams/figstyle.py --check  # the label cache holds no unused label
 ```
 
 A figure with a generator under `scripts/diagrams/` is derived output: change
-the script and rerun it, never the SVG.
+the script and rerun it, never the SVG. Every generator draws with the shared
+`scripts/diagrams/figstyle.py`, which gives all figures the style of the Task
+Force specification figures:
+
+- **Labels are typeset by LaTeX.** `Svg.math` takes `J^{fr}_{k}` markup or raw
+  LaTeX between dollar signs; `Svg.text` takes prose, with optional `$…$`
+  spans. A superscript of letters is set upright, as a label; a lone variable
+  letter in prose is set in math italic.
+- **Labels are stored as outlines.** Each label is rendered once by
+  `pdflatex` and `pdftocairo` into `scripts/diagrams/label_cache.json`, which
+  is committed. A `--check` run therefore needs no TeX. A new or changed label
+  needs both tools locally: run the generator without `--check`, then
+  `figstyle.py --prune` to drop labels no figure uses.
+- **Symbol colors are checked.** A math label drawn in a notation color must
+  match the kind recorded for it in `figstyle.SYMBOLS`; a figure that draws a
+  resistance brown fails its `--check`. A page that uses a symbol differently
+  registers it with `register_symbols`. Data series use colors outside the
+  notation palette.
 
 The documentation job then compares the committed `llms.txt` with the copy
 the docs build writes.

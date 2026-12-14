@@ -28,227 +28,17 @@ step when changing either.
 from __future__ import annotations
 
 import argparse
-import math
-import re
 import sys
 from pathlib import Path
-from xml.sax.saxutils import escape
 
-REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from figstyle import (  # noqa: E402,F401  (re-exported for older imports)
+    CORE, CPAR, INK, MATH_FONT, MUTE, OPT, PANEL, PAR, REPO, STR, TEXT_FONT, VAR,
+    Svg, run_generator,
+)
+
 OUT = REPO / "docs" / "src" / "spec" / "transformers" / "assets"
-
-# ── Palette (notation colors, tuned for contrast on white) ────────────────────
-INK = "#1f2328"        # wires, outlines
-MUTE = "#57606a"       # captions, annotations
-VAR = "#1a47c8"        # complex variable (blue)
-PAR = "#b3261e"        # real parameter (red)
-CPAR = "#8a4b0f"       # complex parameter (brown)
-CORE = "#e8eaed"       # ideal-core fill
-OPT = "#8c959f"        # optional element (dashed)
-PANEL = "#ffffff"
-
-MATH_FONT = "'STIX Two Math', 'Cambria Math', 'Times New Roman', Times, serif"
-TEXT_FONT = "Helvetica, Arial, sans-serif"
-
-
-# ── Minimal SVG builder ───────────────────────────────────────────────────────
-class Svg:
-    def __init__(self, w: float, h: float, title: str, desc: str):
-        self.w, self.h = w, h
-        self.title, self.desc = title, desc
-        self.items: list[str] = []
-
-    # primitives -------------------------------------------------------------
-    def add(self, s: str) -> None:
-        self.items.append(s)
-
-    def line(self, x1, y1, x2, y2, color=INK, width=1.6, dash=None):
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        self.add(f'<line x1="{x1:g}" y1="{y1:g}" x2="{x2:g}" y2="{y2:g}" '
-                 f'stroke="{color}" stroke-width="{width:g}"{d}/>')
-
-    def wire(self, *pts, color=INK, width=1.6, dash=None):
-        p = " ".join(f"{x:g},{y:g}" for x, y in pts)
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        self.add(f'<polyline points="{p}" fill="none" stroke="{color}" '
-                 f'stroke-width="{width:g}" stroke-linejoin="round"{d}/>')
-
-    def rect(self, x, y, w, h, fill="none", stroke=INK, width=1.6, rx=0, dash=None):
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        self.add(f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
-                 f'rx="{rx:g}" fill="{fill}" stroke="{stroke}" '
-                 f'stroke-width="{width:g}"{d}/>')
-
-    def circle(self, x, y, r, fill=INK, stroke="none", width=1.4):
-        self.add(f'<circle cx="{x:g}" cy="{y:g}" r="{r:g}" fill="{fill}" '
-                 f'stroke="{stroke}" stroke-width="{width:g}"/>')
-
-    def path(self, d, color=INK, width=1.6, fill="none", dash=None):
-        ds = f' stroke-dasharray="{dash}"' if dash else ""
-        self.add(f'<path d="{d}" fill="{fill}" stroke="{color}" '
-                 f'stroke-width="{width:g}" stroke-linejoin="round"{ds}/>')
-
-    def text(self, x, y, s, size=13, color=MUTE, anchor="start", weight="normal",
-             italic=False, font=TEXT_FONT):
-        st = ' font-style="italic"' if italic else ""
-        self.add(f'<text x="{x:g}" y="{y:g}" font-family="{font}" '
-                 f'font-size="{size:g}" fill="{color}" text-anchor="{anchor}" '
-                 f'font-weight="{weight}"{st}>{escape(s)}</text>')
-
-    def math(self, x, y, s, color=VAR, size=16, anchor="start"):
-        """Math label with a tiny markup: ``X_{sub}`` and ``X^{sup}``.
-
-        The leading run of each segment is italic (a symbol); subscripts and
-        superscripts are upright (descriptive labels such as ``fr``)."""
-        self.add(f'<text x="{x:g}" y="{y:g}" font-family="{MATH_FONT}" '
-                 f'font-size="{size:g}" fill="{color}" text-anchor="{anchor}" '
-                 f'xml:space="preserve">{_math_tspans(s, size)}</text>')
-
-    # electrical symbols --------------------------------------------------------
-    def node(self, x, y):
-        self.circle(x, y, 3.0)
-
-    def terminal(self, x, y, label, side="left", color=VAR):
-        self.circle(x, y, 4.2, fill=PANEL, stroke=INK, width=1.6)
-        if side == "left":
-            self.math(x - 10, y + 5, label, color=color, anchor="end")
-        elif side == "right":
-            self.math(x + 10, y + 5, label, color=color, anchor="start")
-        elif side == "top":
-            self.math(x, y - 11, label, color=color, anchor="middle")
-        else:
-            self.math(x, y + 22, label, color=color, anchor="middle")
-
-    def zbox_h(self, x1, x2, y, label, w=46, h=16, color=CPAR, dash=None,
-               label_above=True):
-        cx = (x1 + x2) / 2
-        self.line(x1, y, cx - w / 2, y, dash=dash)
-        self.line(cx + w / 2, y, x2, y, dash=dash)
-        self.rect(cx - w / 2, y - h / 2, w, h, fill=PANEL, dash=dash)
-        ly = y - h / 2 - 7 if label_above else y + h / 2 + 18
-        self.math(cx, ly, label, color=color, anchor="middle")
-
-    def zbox_v(self, x, y1, y2, label, w=16, h=40, color=CPAR, dash=None,
-               label_side="right"):
-        cy = (y1 + y2) / 2
-        self.line(x, y1, x, cy - h / 2, dash=dash)
-        self.line(x, cy + h / 2, x, y2, dash=dash)
-        self.rect(x - w / 2, cy - h / 2, w, h, fill=PANEL, dash=dash)
-        if label_side == "right":
-            self.math(x + w / 2 + 6, cy + 5, label, color=color, anchor="start")
-        else:
-            self.math(x - w / 2 - 6, cy + 5, label, color=color, anchor="end")
-
-    def coil_v(self, x, y1, y2, face=+1, bumps=4, dot=None):
-        """Vertical coil between (x,y1) and (x,y2); bumps bulge toward ``face``
-        (+1 right, -1 left). ``dot`` is "top" or "bottom" (polarity mark)."""
-        r = (y2 - y1) / (2 * bumps)
-        sweep = 1 if face > 0 else 0
-        d = f"M {x:g} {y1:g}"
-        for i in range(bumps):
-            d += f" A {r:g} {r:g} 0 0 {sweep} {x:g} {y1 + 2 * r * (i + 1):g}"
-        self.path(d, width=1.8)
-        if dot:
-            dy = y1 + 7 if dot == "top" else y2 - 7
-            self.circle(x - face * 10, dy, 3.4)
-
-    def core(self, x, y1, y2, gap=8):
-        self.rect(x - gap / 2, y1, gap, y2 - y1, fill=CORE, stroke=INK, width=1.2,
-                  rx=2)
-
-    def arrow(self, x, y, direction, label=None, color=VAR, offset=(0, -9),
-              anchor="middle", size=7):
-        """Filled arrowhead centred at (x,y) pointing ``direction`` (deg; 0 is
-        +x, 90 is +y/down)."""
-        a = math.radians(direction)
-        ux, uy = math.cos(a), math.sin(a)
-        px, py = -uy, ux
-        tip = (x + ux * size, y + uy * size)
-        b1 = (x - ux * size + px * size * 0.62, y - uy * size + py * size * 0.62)
-        b2 = (x - ux * size - px * size * 0.62, y - uy * size - py * size * 0.62)
-        self.add(f'<polygon points="{tip[0]:.2f},{tip[1]:.2f} {b1[0]:.2f},'
-                 f'{b1[1]:.2f} {b2[0]:.2f},{b2[1]:.2f}" fill="{color}"/>')
-        if label:
-            self.math(x + offset[0], y + offset[1], label, color=color,
-                      anchor=anchor)
-
-    def polarity(self, x, ytop, ybot, label, side="left", color=VAR):
-        """+/− marks at a coil or terminal pair, with the voltage label."""
-        self.text(x, ytop + 5, "+", size=16, color=color, anchor="middle")
-        self.text(x, ybot + 5, "−", size=16, color=color, anchor="middle")
-        ym = (ytop + ybot) / 2 + 5
-        if side == "left":
-            self.math(x - 8, ym, label, color=color, anchor="end")
-        elif side == "right":
-            self.math(x + 8, ym, label, color=color, anchor="start")
-        else:
-            self.math(x, ym, label, color=color, anchor="middle")
-
-    def ground(self, x, y, color=INK, dash=None):
-        self.line(x - 11, y, x + 11, y, color=color, width=1.8)
-        self.line(x - 7, y + 4.5, x + 7, y + 4.5, color=color, width=1.6)
-        self.line(x - 3, y + 9, x + 3, y + 9, color=color, width=1.4)
-
-    def xfmr_oneline(self, cx, cy, r=13, label=None, color=INK):
-        self.add(f'<circle cx="{cx - r * 0.6:g}" cy="{cy:g}" r="{r:g}" fill="none" '
-                 f'stroke="{color}" stroke-width="1.6"/>')
-        self.add(f'<circle cx="{cx + r * 0.6:g}" cy="{cy:g}" r="{r:g}" fill="none" '
-                 f'stroke="{color}" stroke-width="1.6"/>')
-        if label:
-            self.math(cx, cy - r - 8, label, color=PAR, anchor="middle", size=14)
-
-    # output ------------------------------------------------------------------
-    def render(self) -> str:
-        head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.w:g} '
-                f'{self.h:g}" width="{self.w:g}" height="{self.h:g}" role="img" '
-                f'aria-labelledby="title desc">\n'
-                f"  <title id=\"title\">{escape(self.title)}</title>\n"
-                f"  <desc id=\"desc\">{escape(self.desc)}</desc>\n"
-                f'  <rect x="0.5" y="0.5" width="{self.w - 1:g}" height="{self.h - 1:g}" '
-                f'rx="8" fill="{PANEL}" stroke="#d0d7de"/>\n')
-        body = "".join(f"  {s}\n" for s in self.items)
-        return head + body + "</svg>\n"
-
-
-def _math_tspans(s: str, size: float) -> str:
-    """Translate ``A_{b}^{c}`` markup into tspans (sub/sup shifted with dy)."""
-    out, i, base_italic = [], 0, True
-    small = size * 0.7
-    shift = 0.0
-    prev_script_width = None      # width of an immediately preceding script
-    while i < len(s):
-        ch = s[i]
-        if ch in "_^" and i + 1 < len(s) and s[i + 1] == "{":
-            j = s.index("}", i)
-            content = s[i + 2:j]
-            target = size * 0.3 if ch == "_" else -size * 0.42
-            dy = target - shift
-            # Stack a sub/superscript pair: move back over the first script.
-            dx = f' dx="{-prev_script_width:.2f}"' if prev_script_width else ""
-            out.append(f'<tspan{dx} dy="{dy:.2f}" font-size="{small:.1f}" '
-                       f'font-style="normal">{escape(content)}</tspan>')
-            shift = target
-            prev_script_width = None if prev_script_width else 0.5 * small * len(content)
-            i = j + 1
-            continue
-        prev_script_width = None
-        # plain run up to the next markup character
-        j = i
-        while j < len(s) and not (s[j] in "_^" and j + 1 < len(s) and s[j + 1] == "{"):
-            j += 1
-        run = s[i:j]
-        dy = -shift
-        # Latin letters are italic symbols; digits, operators, Greek capitals
-        # (Σ, Δ, Φ) and punctuation stay upright.
-        for k, tok in enumerate(re.findall(r"[A-Za-z]+|[^A-Za-z]+", run)):
-            italic = base_italic and tok[0].isascii() and tok[0].isalpha()
-            style = "italic" if italic else "normal"
-            dys = f' dy="{dy:.2f}"' if k == 0 and abs(dy) > 1e-9 else ""
-            out.append(f'<tspan{dys} font-size="{size:g}" font-style="{style}">'
-                       f"{escape(tok)}</tspan>")
-        shift = 0.0
-        i = j
-    return "".join(out)
 
 
 # ── Reusable sub-drawings ─────────────────────────────────────────────────────
@@ -449,8 +239,8 @@ def fig_single_phase_variants() -> Svg:
 
 def fig_center_tap() -> Svg:
     g = Svg(720, 400, "Center-tap transformer equivalent circuit",
-            "One HV coil with leakage Z_1 couples to two LV half-windings, each "
-            "with leakage Z_2. Winding 2 is dotted at leg terminal t1, winding 3 "
+            "One HV coil with leakage Z_1 couples to two LV half-windings with "
+            "leakages Z_2 (leg 1) and Z_3 (leg 2). Winding 2 is dotted at leg terminal t1, winding 3 "
             "is dotted at the center tap tn. The no-load shunt Y_0 spans the "
             "terminals t1 and tn.")
     xc, yt, yb = 330, 80, 320
@@ -478,7 +268,7 @@ def fig_center_tap() -> Svg:
     g.zbox_h(410, 490, yt, "Z_{2}")
     g.line(490, yt, xr, yt)
     g.line(xc + 34, yb, 410, yb)
-    g.zbox_h(410, 490, yb, "Z_{2}", label_above=False)
+    g.zbox_h(410, 490, yb, "Z_{3}", label_above=False)
     g.line(490, yb, xr, yb)
     xs = 540
     g.zbox_v(xs, yt, 200, "Y_{0}", h=34, label_side="left")
@@ -498,7 +288,7 @@ def fig_center_tap() -> Svg:
     g.text(xc - 58, yb + 26, "winding 1", size=11, anchor="end")
     g.text(390, 388, "winding 3 is dotted at the center tap:", size=12,
            anchor="end")
-    g.math(398, 388, "u_{2} = U_{tn} − U_{t2}", size=14)
+    g.math(398, 388, "u_{2} = U_{t_{n}} − U_{t_{2}}", size=14)
     return g
 
 
@@ -561,23 +351,23 @@ def fig_delta_wye() -> Svg:
 def fig_yd_leg() -> Svg:
     g = Svg(700, 300, "Per-leg equivalent circuit of a wye–delta transformer",
             "One core leg: the wye coil with leakage Z^w, the delta coil with its "
-            "coil-base leakage Z^d_coil, and for a wye–delta unit the no-load "
-            "shunt across the delta coil terminals. The delta coil current is "
-            "minus the wye coil current divided by n_eff.")
+            "coil leakage 3 Z^d, and for a wye–delta unit the no-load share Y_0/3 "
+            "across the delta coil terminals. The delta coil current is minus "
+            "the wye coil current divided by n^eff.")
     winding_pair(g, x0=70, x1=630, ytop=80, ybot=240, zfr="Z^{w}",
-                 zto="Z^{d}_{coil}", left=("k", "n"), right=("k", "k'"),
+                 zto="3Z^{d}", left=("k", "n"), right=("k", "k^{-}"),
                  jfr="J^{w}_{k}", jto="J^{d}_{k}", efr="E^{w}_{k}", eto="E^{d}_{k}",
                  vfr="V^{w}_{k}", vto="V^{d}_{k}", ifr="I^{w}_{k}", ito="",
-                 ratio="1 : n_{eff}", shunt_label="Y_{0}/3")
-    g.text(350, 290, "Delta terminal k receives J(k) − J(k″) from the series coils "
-           "plus the excitation current", size=12, anchor="middle")
+                 ratio="1 : n^{eff}", shunt_label="Y_{0}/3")
+    g.text(350, 290, "delta terminal k receives $J^{\\mathrm{d}}_{k}-J^{\\mathrm{d}}_{k^-}$ "
+           "from the coils, plus the excitation current", size=12, anchor="middle")
     return g
 
 
 def fig_nwinding_star() -> Svg:
     g = Svg(700, 420, "n-winding leakage star referred to winding 1",
             "Each winding k contributes a leakage arm Z_k between its referred "
-            "coil voltage V_k/N_k and a common core node. For a star-realizable "
+            "coil voltage V^r_k = V_k/N_k and a common core node e. For a star-realizable "
             "set the pairwise short-circuit impedance is Z_i + Z_j; in general "
             "the leakage is the matrix Z_B referred to winding 1.")
     cx, cy = 350, 210
@@ -597,7 +387,7 @@ def fig_nwinding_star() -> Svg:
             g.zbox_v(cx, my1, my2, f"Z_{{{k}}}", label_side="right")
             g.line(cx, my2, ex, ey)
         g.circle(ex, ey, 4.2, fill=PANEL, stroke=INK)
-        lab = f"V_{{{k}}} / N_{{{k}}}"
+        lab = f"$V^{{\\mathrm{{r}}}}_{{{k}}}$"
         if dx < 0:
             g.math(ex - 10, ey + 5, lab, anchor="end")
         elif dx > 0:
@@ -608,7 +398,7 @@ def fig_nwinding_star() -> Svg:
             g.math(ex, ey + 24, lab, anchor="middle")
     g.text(cx + 120, cy + 110, "windings 4 … n−1 not drawn", size=12, anchor="middle")
     g.text(30, 40, "referred to winding 1:", size=12, color=INK)
-    g.math(30, 66, "x_{sc}[i,j] = X_{i} + X_{j}", color=CPAR, size=15)
+    g.math(30, 66, "x_{ab} = x_{a} + x_{b}", color=PAR, size=15)
     g.text(30, 92, "(star-realizable sets only)", size=12)
     return g
 
@@ -621,12 +411,12 @@ def fig_regulator() -> Svg:
             "them; the sides are galvanically connected.")
     winding_pair(g, x0=70, x1=630, ytop=76, ybot=216, zfr="Z^{fr}", zto="Z^{to}",
                  shunt="left", left=("p", "q"), right=("p", "q"),
-                 ratio="n_{eff} : 1", ito="", jto="J^{to}", ifr="")
+                 ratio="n^{eff} : 1", ito="", jto="J^{to}", ifr="")
     g.wire((70, 216), (70, 280), (630, 280), (630, 216), width=2.6)
     g.arrow(350, 280, 0, "J^{bond}", offset=(0, -10))
     g.text(350, 304, "bond: the two q terminals are one bushing", size=12,
            anchor="middle")
-    g.math(350, 24, "type B: n_{eff} = 1/a      type A: n_{eff} = a", color=PAR,
+    g.math(350, 24, "type B: n^{eff} = 1/a      type A: n^{eff} = a", color=PAR,
            anchor="middle", size=14)
     return g
 
@@ -729,34 +519,12 @@ FIGURE_CONTRACTS = {
     "center_tap.svg": "u_2 = U(t_n) - U(t_2); Y_0 across terminals (t_1, t_n).",
     "wye_delta.svg": "delta coil k spans (k, k+1); I_del,k uses (k, k-1).",
     "delta_wye.svg": "delta coil k spans (k, k-1); I_del,k uses (k, k+1).",
-    "yd_leg.svg": "J^d_k = -J^w_k / n_eff; Y_0 across delta coils for Yd.",
+    "yd_leg.svg": "J^d_k = -J^w_k / n^eff; 3Z^d and Y_0/3 on each delta coil for Yd.",
 }
 
 
-def build() -> dict[str, str]:
-    return {name: fn().render() for name, fn in FIGURES.items()}
-
-
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true",
-                    help="fail if a committed figure is stale or missing")
-    args = ap.parse_args()
-    figs = build()
-    if args.check:
-        stale = [n for n, s in figs.items()
-                 if not (OUT / n).is_file() or (OUT / n).read_text() != s]
-        extra = sorted(p.name for p in OUT.glob("*.svg") if p.name not in figs)
-        for n in stale:
-            print(f"stale or missing: {OUT / n}", file=sys.stderr)
-        for n in extra:
-            print(f"not generated by this script: {OUT / n}", file=sys.stderr)
-        return 1 if stale or extra else 0
-    OUT.mkdir(parents=True, exist_ok=True)
-    for n, s in figs.items():
-        (OUT / n).write_text(s)
-    print(f"wrote {len(figs)} figures to {OUT.relative_to(REPO)}")
-    return 0
+    return run_generator(__doc__, FIGURES, OUT)
 
 
 if __name__ == "__main__":

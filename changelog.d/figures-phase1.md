@@ -1,0 +1,13 @@
+- Every generated documentation figure now has the look of the Task Force specification figures. All eight generators draw with a shared module, `scripts/diagrams/figstyle.py`.
+  - **Labels.**
+    - Labels are typeset by LaTeX in Computer Modern and stored as glyph outlines, so a figure no longer depends on the reader's fonts and its scripts no longer collide.
+    - A label superscript such as fr, d or eff is set upright, as on the pages.
+    - The rendered labels live in a committed cache, so the CI check still needs no TeX.
+  - **Symbol colors.** A math label drawn in a notation color is checked against a symbol registry. The check corrected these figures:
+    - the DC quantities and the monitored voltage, which are real, are now black;
+    - the price figures' rise/fall colors now come from a colorblind-safe data palette that no longer reuses the parameter red.
+  - **Figure notation.**
+    - Center tap: the leg-2 leakage is Z₃, and the leg-2 voltage reads `u₂ = U_{t_n} − U_{t_2}`.
+    - Yd leg: the delta coil carries 3Z^d, its neighbors are k⁻ and k⁺, and the ratio is written n^eff as on the pages.
+    - n-winding star: the arms are labeled V^r_k, and the short-circuit sum is `x_ab = x_a + x_b` in parameter red.
+  - **Panels.** Figures have a plain white panel without the card frame.
