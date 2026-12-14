@@ -78,8 +78,11 @@ Some codes predate these rules and do not follow them:
   `W.SOL.DC_LOSS_SHARE_MISMATCH`, `W.SOL.DC_VSET_RESIDUAL` and
   `W.SOL.DC_CONVERTER_BALANCE`. Decide on `report.results[:verdict]`, not on
   `errors(report)` alone.
-- `W.SOL.VOLT_ACTIVE`, `W.SOL.THERMAL_ACTIVE` and `W.SOL.GEN_ACTIVE` report
-  nearly binding bounds as warnings (rule 4).
+- `W.SOL.VOLT_ACTIVE`, `W.SOL.ANGLE_ACTIVE`, `W.SOL.THERMAL_ACTIVE`,
+  `W.SOL.GEN_ACTIVE`, `W.SOL.IBR_ACTIVE` and `W.SOL.IBR_Q_ACTIVE` report
+  nearly binding bounds as warnings (rule 4). `W.SOL.VOLTAGE_FLOOR_ACTIVE` is
+  not among them: the floor is a study bound the caller added, and a voltage
+  held up by it changes the result (rule 3).
 - `I.PRE.XFMR_COIL_UNASSESSED` and `I.SOL.IBR_MINIMUM_PF_UNASSESSED` are info
   also when missing or invalid data, not the check's domain, prevents the
   assessment (rule 2).
