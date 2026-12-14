@@ -197,7 +197,7 @@ references an external `dc_bus`, this net power is balanced through DC KCL — s
 - **Apparent-power circle via auxiliaries** (`pi`,`qi` pinned to $P,Q$), as for
   generators.
 - **Physical-root warm start.** The bilinear power has a spurious low-voltage /
-  high-current root; the code seeds each current at $\textcolor{blue}{I}\approx\overline{S}/\overline{U}$
+  high-current root; the code seeds each coil current at $\textcolor{blue}{J}\approx\overline{S}/\overline{U}$
   from the seeded nominal voltage (`_warmstart_ibr_current!`) to steer the solver onto the
   physical branch (important in per-unit).
 - **Smooth droop encoding.** Volt-VAr and Volt-Watt curves are piecewise-linear;
