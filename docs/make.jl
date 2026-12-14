@@ -22,7 +22,8 @@ makedocs(
         edit_link  = "main",                             # "Edit on GitHub" links point at main
         # assets/logo.svg and assets/logo-dark.svg are picked up automatically as the
         # sidebar logo; see scripts/logo/README.md for every logo variant.
-        assets     = ["assets/favicon.ico"],
+        # figures.css gives content figures a white backing on the dark theme.
+        assets     = ["assets/favicon.ico", "assets/figures.css"],
         # Exhaustive reference pages whose size is the point: findings.md is the
         # full finding catalog, api.md the full docstring index, and
         # augmentation_reference.md every fix/augment pass with the docstrings

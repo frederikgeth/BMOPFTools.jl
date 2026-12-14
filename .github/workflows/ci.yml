@@ -33,6 +33,11 @@ jobs:
       - run: python3 scripts/generate_config_reference.py --check
       - run: python3 scripts/generate_executable_knowledge.py --check
       - run: python3 scripts/assemble_changelog.py --check
+      - name: Generated documentation figures are up to date
+        run: |
+          for generator in scripts/diagrams/generate_*_diagrams.py; do
+            python3 "$generator" --check
+          done
       - run: python3 scripts/check_release_metadata.py
 
   installation:
