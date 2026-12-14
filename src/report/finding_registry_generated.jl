@@ -1772,7 +1772,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SCALE",
         catalogue_section="SCALE",
         section_title="zone-local scaling",
-        meaning="One or more low-voltage zones of two or more buses behind an isolating transformer have no `i_max` or `s_max` on any line or closed switch, so [`OpfScaling(:zonal_ampacity)`](numerical_workflows.md#Ampacity-based-zone-bases) takes their current base from the transformer rating or the default power base. `detail[\"zones\"]` lists each zone with its bus share and fallback; single-bus zones are counted in `detail[\"n_single_bus_fallback_zones\"]` and do not raise it. Raised by `analyze` whatever scaling the solve uses; it does not affect thermal limits.",
+        meaning="One or more low-voltage zones of two or more buses behind an isolating transformer have no `i_max` or `s_max` on any line or closed switch, so [`OpfScaling(:zonal_ampacity)`](numerical_workflows.md#Ampacity-based-zone-bases) takes their current base from the transformer rating or the default power base. `detail[\"zones\"]` lists each zone with its bus share and fallback; single-bus zones are counted in `detail[\"n_single_bus_fallback_zones\"]` and do not raise it, nor does a zone whose base comes from a scale-only [current-scale hint](augmentation_reference.md#Current-scale-hints). Raised by `analyze` whatever scaling the solve uses; it does not affect thermal limits.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

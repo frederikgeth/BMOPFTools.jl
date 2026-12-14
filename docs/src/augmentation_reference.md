@@ -46,7 +46,7 @@ idealization and grounding changes are opt-in approximations.
 | 3 | Remove zero loads | `apply_remove_zero_loads` | `true` | Deletes loads with `p_nom = q_nom = 0` on all phases, which are electrically inert. |
 | 4 | Low-impedance lines → switches | `apply_low_impedance_to_switch` | `false` | Idealizes lines below `low_impedance_threshold_ohm` (default `domain_rules.z_line_min_ohm` = 10⁻⁴ Ω, the threshold of `W.DOM.LINE_LOW_IMPEDANCE`) as switches. Retains current ratings; skips shunted lines and unsupported extra branch limits. Small finite impedance is still an approximation to zero. |
 | 5 | Source bus bounds | `apply_source_bus_bounds` | `true` | Removes satisfied `v_*`, `vpn_*`, and `vpp_*` magnitude bounds only when the required terminal voltages are explicitly fixed. Retains inconsistent, unknown, sequence and angle bounds; preserves `va_nom`. |
-| 6 | Adjacent current bounds | `apply_adjacent_current_bounds` | `false` | Infers `i_max` for lines/switches that lack it from directly adjacent elements (one hop). Transformers contribute `s_rating / (√3 × V_ref)`; lines and switches propagate their own `i_max`. Takes the minimum over all adjacent bounds. |
+| 6 | Adjacent current bounds | `apply_adjacent_current_bounds` | `false` | Infers `i_max` for lines/switches that lack it from directly adjacent elements (one hop). Transformers contribute `s_rating / (√3 × V_ref)`; lines and switches propagate their own `i_max`. Takes the minimum over all adjacent bounds. With `adjacent_current_bound_mode = :scale_only` the bound is recorded as a [current-scale hint](#Current-scale-hints) instead, and no limit is added. |
 | 7 | Perfect grounding | `apply_perfect_grounding` | `false` | Promotes grounding shunts whose `1/\|Y₁₁\| < threshold` (default 0.1 Ω) to `perfectly_grounded_terminals` and removes the shunt. **Changes OPF physics** (forces `V_n = 0`). |
 | 8 | Remove earthed ideal conductors | `apply_remove_earthed_ideal_conductors` | `true` | Drops ideal conductors whose two ends are both perfectly grounded. Exact. |
 | 9 | Capacitive shunts → capacitors | `apply_shunt_to_capacitor` | `false` | Re-represents a purely capacitive shunt as a first-class `capacitor`, only when the round trip is exact. |
@@ -314,8 +314,31 @@ written rating is tagged `:heuristic` (rule `heuristic_ampacity_estimate`); the
 skipped linecode, where they report its impedance classification.
 `meta.provenance.thermal_estimates[linecode_id]` records the impedance
 classification, assumed construction category, equal-conductor-rating
-assumption, and lack of material/installation verification; it survives
-`write_bmopf`/`parse_bmopf`.
+assumption, lack of material/installation verification, and whether the value
+was enforced; it survives `write_bmopf`/`parse_bmopf`.
+
+#### Current-scale hints
+
+A rating read off R₁₁ is good enough to set the current scale of a zone, and
+too uncertain to bind as a thermal limit. With
+`AugmentationRecipe(apply_thermal = true, thermal_mode = :scale_only)` the pass
+writes no `i_max`: it records the estimate as a current-scale hint, and the
+OPF's feasible set is unchanged. [`fix_case`](@ref) offers the same choice for
+adjacent current bounds (`adjacent_current_bound_mode = :scale_only`). The
+default for both is `:enforce`, which writes `i_max` as before; any other value
+raises an `ArgumentError`, even when the pass is off.
+
+Linecodes, lines and switches have closed schemas, so hints live in the
+free-form provenance block, keyed by component kind and id:
+`meta.provenance.current_scale_hints[kind][id]` holds `"i_scale_A"` (amperes
+per conductor), the `"rule"` that produced it, a `"note"`, and
+`"enforced" => false`. Each hint has a manifest entry with field
+`"current_scale_hint"`. Hints survive `write_bmopf`/`parse_bmopf`.
+[`zonal_ampacity_bases`](@ref) uses them for a zone whose branches carry no
+`i_max` or `s_max`, and reports that zone's `"base_source"` as
+`"inferred_scale"` (see
+[ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases)).
+The missing thermal limit is still reported by `W.PROV.I_MAX_ABSENT`.
 
 **Neutral conductor rating.** The neutral conductor is assigned the same
 `i_max` as the phase conductors. IEC 60364-5-52:2009 §523 permits a reduced

@@ -20,6 +20,11 @@ Base.@kwdef struct FixRecipe
     apply_snap_transformer_impedance :: Bool = false  # opt-in: tiny placeholder leakage → 0
     apply_generator_s_max         :: Bool    = false  # opt-in: infer generator s_max (#560)
 
+    # What the adjacent-current-bound pass does with an inferred bound:
+    # :enforce writes it as the element's i_max; :scale_only records it as a
+    # current-scale hint (meta.provenance.current_scale_hints) and adds no limit.
+    adjacent_current_bound_mode   :: Symbol  = :enforce
+
     # ── Thresholds ────────────────────────────────────────────────────────────
     # Absolute total series impedance (Ω) below which a line is replaced by a
     # closed switch.  Applied per conductor: norm of diagonal Z × length.
@@ -105,6 +110,8 @@ result = solve_opf(net″)
 function fix_case(net::Dict{String,Any};
                   recipe::FixRecipe = FixRecipe())::Tuple{Dict{String,Any},
                                                           TransformationManifest}
+    _check_current_inference_mode(recipe.adjacent_current_bound_mode,
+                                  "adjacent_current_bound_mode")
     net′   = deepcopy(net)
     _materialize_roles_if_valid!(net′)
     entries = TransformEntry[]
@@ -134,7 +141,8 @@ function fix_case(net::Dict{String,Any};
 
     # Pass 6 — adjacent current bounds (opt-in)
     recipe.apply_adjacent_current_bounds &&
-        _fix_adjacent_current_bounds!(net′, entries)
+        _fix_adjacent_current_bounds!(net′, entries;
+                                      mode=recipe.adjacent_current_bound_mode)
 
     # Pass 7 — perfect grounding (opt-in)
     recipe.apply_perfect_grounding &&
@@ -587,7 +595,8 @@ function _fix_source_bus_bounds!(net′, entries)
 end
 
 # Pass 6: adjacent current bounds (opt-in)
-function _fix_adjacent_current_bounds!(net′, entries)
+function _fix_adjacent_current_bounds!(net′, entries; mode::Symbol=:enforce)
+    _check_current_inference_mode(mode, "adjacent_current_bound_mode")
     lines    = get(net′, "line",     Dict())
     switches = get(net′, "switch",   Dict())
 
@@ -643,16 +652,20 @@ function _fix_adjacent_current_bounds!(net′, entries)
         end
     end
 
-    # For each line/switch without i_max, find minimum adjacent bound
+    # For each line/switch without i_max, find minimum adjacent bound. In
+    # :scale_only mode a line already rated through its linecode needs no hint.
     for (lid, l) in lines
         l isa Dict || continue
         haskey(l, "i_max") && continue
-        _infer_and_write_i_max!(l, :line, lid, adj, entries)
+        mode == :scale_only && _element_i_max(l,
+            get(linecodes, string(get(l, "linecode", "")), Dict())) !== nothing &&
+            continue
+        _infer_and_write_i_max!(l, :line, lid, adj, entries; net=net′, mode)
     end
     for (sid, sw) in switches
         sw isa Dict || continue
         haskey(sw, "i_max") && continue
-        _infer_and_write_i_max!(sw, :switch, sid, adj, entries)
+        _infer_and_write_i_max!(sw, :switch, sid, adj, entries; net=net′, mode)
     end
 end
 
@@ -666,7 +679,8 @@ function _element_i_max(el::Dict, lc::Dict)::Union{Float64,Nothing}
     nothing
 end
 
-function _infer_and_write_i_max!(el, etype, eid, adj, entries)
+function _infer_and_write_i_max!(el, etype, eid, adj, entries;
+                                 net=nothing, mode::Symbol=:enforce)
     bf = get(el, "bus_from", nothing)
     bt = get(el, "bus_to",   nothing)
     neighbors = vcat(
@@ -691,12 +705,19 @@ function _infer_and_write_i_max!(el, etype, eid, adj, entries)
     # i_max is per-conductor in the data model (and the solution checker only
     # honors vectors) — apply the bound uniformly across the conductors.
     n_cond = length(get(el, "terminal_map_from", String[]))
-    el["i_max"] = fill(derived, max(n_cond, 1))
+    values = fill(derived, max(n_cond, 1))
+    note = "min of adjacent bounds $(round.(bounds, sigdigits=4)) A " *
+           "from [$(join(sources, ", "))]"
+    rule = "adjacent_current_bound+IEC60076-7"
+    if mode == :scale_only
+        _write_current_scale_hint!(net, string(etype), eid, values, rule, note)
+        push!(entries, TransformEntry(etype, eid, "current_scale_hint", nothing,
+            values, rule, :medium, note * "; recorded as a scale hint, not enforced"))
+        return
+    end
+    el["i_max"] = values
     push!(entries, TransformEntry(
-        etype, eid, "i_max", nothing, derived,
-        "adjacent_current_bound+IEC60076-7", :medium,
-        "min of adjacent bounds $(round.(bounds, sigdigits=4)) A " *
-        "from [$(join(sources, ", "))]"))
+        etype, eid, "i_max", nothing, derived, rule, :medium, note))
 end
 
 # Pass 7: high-admittance grounding shunts → perfectly_grounded_terminals

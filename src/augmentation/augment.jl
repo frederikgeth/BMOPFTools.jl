@@ -64,6 +64,7 @@ function augment_case(net::Dict{String,Any};
                        config::Dict = _DEFAULT_CONFIG)::Tuple{Dict{String,Any}, TransformationManifest}
 
     _check_config(config)
+    _check_current_inference_mode(recipe.thermal_mode, "thermal_mode")
     analysis = _normalize_analysis(analysis, ("voltage_levels", "provenance"),
                                    "augment_case")
     net′   = deepcopy(net)

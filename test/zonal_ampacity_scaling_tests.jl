@@ -367,4 +367,27 @@ end
         @test max(line_c["cm_fr"], line_c["cm_to"]) ≈ 100.0 atol=current_atol_A
         @test max(line_z["cm_fr"], line_z["cm_to"]) ≈ 100.0 atol=current_atol_A
     end
+
+    @testset "scale hints change coordinates, not the optimum" begin
+        # The unrated feeder with an R₁₁ scale hint: the zonal policy uses the
+        # hint, no thermal limit is added, and the optimum matches classic.
+        coordinate_rtol = 1e-7
+        fixture = joinpath(@__DIR__, "data", "profiler_systems",
+                           "eu_tn_four_wire.json")
+        net = parse_bmopf(fixture)
+        delete!(net["linecode"]["cable"], "i_max")
+        net, _ = augment_case(net; recipe=AugmentationRecipe(apply_thermal=true,
+            thermal_mode=:scale_only, thermal_min_confidence=:low))
+        ctx = build_opf_model(net; scaling_policy=OpfScaling(:zonal_ampacity))
+        zones = opf_diagnostic_schema(ctx).scaling["derivation"]["zones"]
+        @test only(z for z in zones if z["zone"] == "lv0")["base_source"] ==
+              "inferred_scale"
+        opt = optimizer_with_attributes(Ipopt.Optimizer, SOLVER_TIGHT...)
+        zonal = solve_opf(net; optimizer=opt,
+                          scaling_policy=OpfScaling(:zonal_ampacity))
+        classic = solve_opf(net; optimizer=opt, scaling_policy=OpfScaling(:classic))
+        @test zonal["termination_status"] in SOLVED_STATUSES
+        @test classic["termination_status"] in SOLVED_STATUSES
+        @test zonal["objective"] ≈ classic["objective"] rtol=coordinate_rtol
+    end
 end
