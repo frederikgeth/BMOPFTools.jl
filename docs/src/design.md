@@ -40,7 +40,8 @@ Validation, analysis and solution profiling all report their results as
 [`Finding`](@ref) values. Each Finding has a dot-separated code. For the codes
 BMOPFTools raises, the first part is the severity: `E.` for an error, `W.` for
 a warning and `I.` for information. For example,
-`W.CONV.TERMINAL_ROLES_INFERRED` is a warning from the convention checks. A case
+`W.CONV.TERMINAL_ROLES_INFERRED` is a warning from the convention checks. The
+[severity rules](@ref finding-severity) say what each level means. A case
 imported with `from_dss` also carries the importer's own diagnostics, which keep
 their PowerIO namespaces such as `EMIT.` and `READ.`.
 

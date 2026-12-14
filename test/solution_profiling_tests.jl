@@ -192,7 +192,7 @@ end
     out = solution_check(net, result, findings)
 
     @test !("E.SOL.VOLT_VIOLATION" in codes(findings))
-    @test "W.SOL.VOLT_ACTIVE" in codes(findings)
+    @test "I.SOL.VOLT_ACTIVE" in codes(findings)
     @test out["n_volt_active"] > 0
 end
 
@@ -232,7 +232,7 @@ end
     out = solution_check(net, result, findings)
 
     @test !("E.SOL.THERMAL_VIOLATION" in codes(findings))
-    @test "W.SOL.THERMAL_ACTIVE" in codes(findings)
+    @test "I.SOL.THERMAL_ACTIVE" in codes(findings)
     @test out["n_thermal_active"] > 0
 end
 
@@ -268,7 +268,7 @@ end
     out = solution_check(net, result, findings)
 
     @test !("E.SOL.GEN_VIOLATION" in codes(findings))
-    @test "W.SOL.GEN_ACTIVE" in codes(findings)
+    @test "I.SOL.GEN_ACTIVE" in codes(findings)
     @test out["n_gen_active"] > 0
 end
 
@@ -283,9 +283,9 @@ end
     findings = Finding[]
     solution_check(net, result, findings)
 
-    @test "W.SOL.LOAD_RESIDUAL" in codes(findings)
+    @test "E.SOL.LOAD_RESIDUAL" in codes(findings)
 
-    f = first(filter(f -> f.code == "W.SOL.LOAD_RESIDUAL", findings))
+    f = first(filter(f -> f.code == "E.SOL.LOAD_RESIDUAL", findings))
     @test f.component_id == "ld1"
     @test f.detail["terminal"] == "a"
     @test f.detail["p_err"] ≈ 500.0
@@ -504,7 +504,7 @@ end
     out = solution_check(net, result, findings)
 
     @test !("E.SOL.GEN_VIOLATION" in codes(findings))
-    @test "W.SOL.GEN_ACTIVE" in codes(findings)
+    @test "I.SOL.GEN_ACTIVE" in codes(findings)
     @test out["n_gen_violations"] == 0
 
     # …but a genuine overshoot (relative 5e-3) is still flagged. (The threshold
@@ -602,15 +602,15 @@ end
 
     # p_gen = IBR 1875 + slack 1875 = 3750 W; load 3000 + loss 750 = 3750 W.
     @test out["p_gen"] ≈ 3750.0  atol=1e-6
-    @test !("W.SOL.POWER_BALANCE" in codes(findings))
+    @test !("E.SOL.POWER_BALANCE" in codes(findings))
 end
 
-@testset "SOL — W.SOL.NEG_LOSS negative active branch loss" begin
+@testset "SOL — E.SOL.NEG_LOSS negative active branch loss" begin
     # Clean baseline: no per-element "loss" dicts → check is inert, no flag.
     net = _base_net()
     base = _base_result()
     f0 = Finding[]; out0 = solution_check(net, base, f0)
-    @test !("W.SOL.NEG_LOSS" in codes(f0))
+    @test !("E.SOL.NEG_LOSS" in codes(f0))
     @test out0["n_negative_losses"] == 0
 
     # A line reporting negative active loss beyond the throughput-relative band.
@@ -618,12 +618,12 @@ end
     neg["line"]["l1"]["loss"] =
         Dict{String,Any}("p_loss" => -500.0, "q_loss" => 0.0, "s_through" => 1.0e5)
     f1 = Finding[]; out1 = solution_check(net, neg, f1)
-    @test "W.SOL.NEG_LOSS" in codes(f1)
+    @test "E.SOL.NEG_LOSS" in codes(f1)
     @test out1["n_negative_losses"] == 1
     @test out1["worst_negative_loss_w"] ≈ -500.0
     @test out1["worst_negative_loss_id"] == "l1"
-    nf = first(x for x in f1 if x.code == "W.SOL.NEG_LOSS")
-    @test nf.severity == WARNING
+    nf = first(x for x in f1 if x.code == "E.SOL.NEG_LOSS")
+    @test nf.severity == ERROR
     @test nf.component_type == :line
 
     # Reactive loss is allowed to be negative (capacitive) — must NOT flag.
@@ -631,7 +631,7 @@ end
     cap["line"]["l1"]["loss"] =
         Dict{String,Any}("p_loss" => 250.0, "q_loss" => -800.0, "s_through" => 1.0e5)
     f2 = Finding[]; solution_check(net, cap, f2)
-    @test !("W.SOL.NEG_LOSS" in codes(f2))
+    @test !("E.SOL.NEG_LOSS" in codes(f2))
 
     # Sub-tolerance negative (numerical noise) — must NOT flag. Throughput 1e5 VA
     # ⇒ relative floor 1e-4·1e5 = 10 W; a −5 W residual is below it.
@@ -639,7 +639,7 @@ end
     noise["line"]["l1"]["loss"] =
         Dict{String,Any}("p_loss" => -5.0, "q_loss" => 0.0, "s_through" => 1.0e5)
     f3 = Finding[]; solution_check(net, noise, f3)
-    @test !("W.SOL.NEG_LOSS" in codes(f3))
+    @test !("E.SOL.NEG_LOSS" in codes(f3))
 
     # Transformer path: same rule, component_type :transformer.
     xf = _base_result()
@@ -647,9 +647,9 @@ end
         "loss" => Dict{String,Any}("p_loss" => -2000.0, "q_loss" => 0.0,
                                    "s_through" => 1.0e6))
     f4 = Finding[]; out4 = solution_check(net, xf, f4)
-    @test "W.SOL.NEG_LOSS" in codes(f4)
+    @test "E.SOL.NEG_LOSS" in codes(f4)
     @test out4["worst_negative_loss_id"] == "t1"
-    @test first(x for x in f4 if x.code == "W.SOL.NEG_LOSS").component_type == :transformer
+    @test first(x for x in f4 if x.code == "E.SOL.NEG_LOSS").component_type == :transformer
 end
 
 @testset "SOL — voltage zone per-bus drill-down" begin
@@ -693,7 +693,7 @@ end
     net2["bus"]["b1"]["vpn_max"] = [232.0, 232.0, 232.0]
     f2 = Finding[]; solution_check(net2, _base_result(), f2)
     @test !("E.SOL.VOLT_VIOLATION" in codes(f2))
-    @test any(x.code == "W.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpn" for x in f2)
+    @test any(x.code == "I.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpn" for x in f2)
 end
 
 # ── Phase-to-phase voltage bounds (vpp_min / vpp_max) ─────────────────────────
@@ -709,7 +709,7 @@ end
     net2 = _base_net()
     net2["bus"]["b1"]["vpp_max"] = [400.0, 400.0, 400.0]  # 398 within 1 %
     f2 = Finding[]; solution_check(net2, _base_result(), f2)
-    @test any(x.code == "W.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpp" for x in f2)
+    @test any(x.code == "I.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpp" for x in f2)
 end
 
 # ── Sequence voltage bounds (vpos / vneg / vzero) ─────────────────────────────
@@ -725,7 +725,7 @@ end
     net_a = _base_net()
     net_a["bus"]["b1"]["vpos_max"] = 231.0
     fa = Finding[]; solution_check(net_a, _base_result(), fa)
-    @test any(x.code == "W.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpos" for x in fa)
+    @test any(x.code == "I.SOL.VOLT_ACTIVE" && x.detail["flavour"] == "vpos" for x in fa)
 
     # Unbalance phase a → non-zero negative & zero sequence; tight caps → violation.
     net2 = _base_net()
@@ -786,7 +786,7 @@ end
     res3["switch"] = Dict{String,Any}("sw1" => Dict{String,Any}(
         "a" => Dict("cm"=>99.5), "b" => Dict("cm"=>99.5), "c" => Dict("cm"=>99.5)))
     f3 = Finding[]; solution_check(net2, res3, f3)
-    @test any(x.code == "W.SOL.THERMAL_ACTIVE" && x.component_type == :switch for x in f3)
+    @test any(x.code == "I.SOL.THERMAL_ACTIVE" && x.component_type == :switch for x in f3)
 end
 
 # ── IBR dispatch bounds, apparent-power circle, PF residual ──────────────
@@ -813,7 +813,7 @@ end
     f = Finding[]; out = solution_check(net, result, f)
     @test out["n_inv_violations"] > 0
     @test "E.SOL.IBR_VIOLATION" in codes(f)                     # P bound + s_max circle
-    @test "W.SOL.IBR_PF_DEVIATION" in codes(f)                  # constant-PF residual
+    @test "E.SOL.IBR_PF_DEVIATION" in codes(f)                  # constant-PF residual
     # both the P-bound and the apparent-power-circle messages are present
     msgs = join((x.message for x in f if x.code == "E.SOL.IBR_VIOLATION"), " ")
     @test occursin("violates", msgs)
@@ -824,7 +824,7 @@ end
 @testset "SOL — voltage-dependent load model residuals" begin
     # Four single-phase VD loads on b1; the solved bus voltage is exactly Vnom so
     # each model predicts its nominal power, but the result reports 1500 W ≠ model
-    # → W.SOL.LOAD_MODEL_RESIDUAL for each, exercising every _load_model_power arm.
+    # → E.SOL.LOAD_MODEL_RESIDUAL for each, exercising every _load_model_power arm.
     net = _base_net()
     mkload(model, extra) = merge!(Dict{String,Any}(
         "bus" => "b1", "terminal_map" => ["a","n"], "configuration" => "SINGLE_PHASE",
@@ -845,7 +845,7 @@ end
 
     f = Finding[]; out = solution_check(net, result, f)
     @test out["n_load_model_residuals"] == 4
-    @test "W.SOL.LOAD_MODEL_RESIDUAL" in codes(f)
+    @test "E.SOL.LOAD_MODEL_RESIDUAL" in codes(f)
     @test "I.SOL.LOAD_VD_SUMMARY" in codes(f)                   # aggregate VD summary
     @test out["vd_p_real_total"] ≈ 6000.0                       # 4 × 1500 W
     @test out["vd_p_nom_total"]  ≈ 4000.0                       # 4 × 1000 W
@@ -861,7 +861,7 @@ end
     f = Finding[]
     out = solution_check(net, result, f)                        # must not throw
     @test out["n_load_model_residuals"] == 0
-    @test !("W.SOL.LOAD_MODEL_RESIDUAL" in codes(f))
+    @test !("E.SOL.LOAD_MODEL_RESIDUAL" in codes(f))
 end
 
 # ── Reactive-power balance ────────────────────────────────────────────────────
@@ -874,7 +874,7 @@ end
     end
     f = Finding[]; out = solution_check(net, result, f)
     @test out["q_power_balance_err"] > 1.0
-    @test any(x.code == "W.SOL.POWER_BALANCE" &&
+    @test any(x.code == "E.SOL.POWER_BALANCE" &&
               get(x.detail, "flavour", "") == "reactive" for x in f)
 end
 

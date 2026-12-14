@@ -155,11 +155,11 @@ const _SOL_FINDING_CHECKS = (
         ("E.SOL.PHASOR_INCONSISTENT", "E.SOL.CURRENT_MAGNITUDE_INCONSISTENT", "E.SOL.NAN_IN_RESULT"),
         ("W.SOL.INCOMPLETE_RESULT",)),
     ("load_setpoints_and_models",
-        ("W.SOL.LOAD_RESIDUAL", "W.SOL.LOAD_MODEL_RESIDUAL", "W.SOL.IBR_PF_DEVIATION"), ()),
-    ("aggregate_power_balance", ("W.SOL.POWER_BALANCE", "W.SOL.NEG_LOSS"), ()),
+        ("E.SOL.LOAD_RESIDUAL", "E.SOL.LOAD_MODEL_RESIDUAL", "E.SOL.IBR_PF_DEVIATION"), ()),
+    ("aggregate_power_balance", ("E.SOL.POWER_BALANCE", "E.SOL.NEG_LOSS"), ()),
     ("dc_network",
-        ("W.SOL.DC_OHM_RESIDUAL", "W.SOL.DC_LOSS_SHARE_MISMATCH", "W.SOL.DC_VSET_RESIDUAL",
-         "W.SOL.DC_CONVERTER_BALANCE"), ()),
+        ("E.SOL.DC_OHM_RESIDUAL", "E.SOL.DC_LOSS_SHARE_MISMATCH", "E.SOL.DC_VSET_RESIDUAL",
+         "E.SOL.DC_CONVERTER_BALANCE"), ()),
 )
 
 const _SOL_EQUATION_CHECKS = (

@@ -134,12 +134,12 @@ function _transformer_loading_summary(net, result, solution, findings)
                            for f in ("s","s_max") if _coil_number(get(v,f,nothing)) === nothing]
                 codes = sort!(unique([f.code for f in findings if
                     f.component_type == :transformer && f.component_id == tid &&
-                    f.code in ("E.SOL.THERMAL_VIOLATION","W.SOL.THERMAL_ACTIVE") &&
+                    f.code in ("E.SOL.THERMAL_VIOLATION","I.SOL.THERMAL_ACTIVE") &&
                     get(f.detail,"side",nothing) == slot.side &&
                     get(f.detail,"winding",nothing) == slot.coil && haskey(f.detail,"s_max")]))
                 assessed = evidence == "supplied_feasible_candidate" && isempty(missing)
                 comparison = !assessed ? "unassessed" : "E.SOL.THERMAL_VIOLATION" in codes ?
-                    "violation" : "W.SOL.THERMAL_ACTIVE" in codes ? "active" : "within_reported_cap"
+                    "violation" : "I.SOL.THERMAL_ACTIVE" in codes ? "active" : "within_reported_cap"
                 row = Dict{String,Any}("transformer"=>tid,"subtype"=>subtype,
                     "side"=>slot.side,"coil"=>slot.coil,"bus"=>slot.bus,"terminals"=>slot.terminals,
                     "evidence"=>"supplied_s_and_s_max","candidate_status"=>evidence,

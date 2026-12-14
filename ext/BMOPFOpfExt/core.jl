@@ -2734,7 +2734,12 @@ function _build_and_solve(net::Dict{String,Any};
         objective=problem === :opf ? (default_objective ? "generation_cost" : "custom") :
                   string(problem))
 
-    bases !== nothing ? _from_per_unit(result, bases, ctx.net) : result
+    out = bases !== nothing ? _from_per_unit(result, bases, ctx.net) : result
+    if problem in (:opf, :power_flow)
+        steps = BMOPFTools._solve_next_steps(string(out["termination_status"]))
+        steps === nothing || (out["next_steps"] = steps)
+    end
+    return out
 end
 
 # What a result needs to be read apart from the session that produced it: the
