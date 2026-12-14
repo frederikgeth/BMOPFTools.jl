@@ -79,6 +79,12 @@ optimistic.
   variables `pg`,`qg` are pinned to the bilinear $P,Q$ and bounded by
   $\text{pg}^2+\text{qg}^2\le\textcolor{red}{S^{\max}}^2$.
 - **Current circle + box.** `crg^2+cig^2 ≤ i_max^2` plus `_limit_current_box!`.
+- **A zero rating.** An `s_max` or `i_max` entry of exactly zero is a point
+  circle: the builder writes the components as equalities (`_soc_norm!`), so
+  that coil's power or current is pinned to zero. This is a valid "off"
+  rating; validation reports it as `W.DOM.ZERO_LIMIT`, in case the zero was
+  meant as "no limit". A negative entry leaves no operating point and raises
+  `E.DOM.GEN_SMAX_NONPOSITIVE` or `E.DOM.GEN_IMAX_NONPOSITIVE`.
 - **Neutral-conductor limit.** With a trailing `i_max` entry (≥2 phases and a
   neutral in the terminal map, so `i_max` has one entry more than the phases), the return
   current $-\sum_k\textcolor{blue}{I_{g,k}}$ is bounded via `_neutral_current_limit!`.

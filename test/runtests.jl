@@ -951,9 +951,9 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             @test any(fi -> fi.code == "W.INT.DIM_MISMATCH" &&
                             fi.component_id == "pv1", f_dim)
 
-            # Non-positive entry → domain error.
+            # Negative entry → domain error (zero is a warning, #751).
             net_neg = parse_bmopf(INV_FIXTURE; from_string=true)
-            net_neg["ibr"]["pv1"]["i_max"] = [20.0, 0.0, 20.0]
+            net_neg["ibr"]["pv1"]["i_max"] = [20.0, -1.0, 20.0]
             f_neg = Finding[]
             domain_rules_check(net_neg, f_neg)
             @test any(fi -> fi.code == "E.DOM.IBR_IMAX_NONPOSITIVE" &&
@@ -993,9 +993,10 @@ const SYNTHETIC_FEEDER_FIXTURE = read(
             @test any(fi -> fi.code == "W.INT.DIM_MISMATCH" &&
                             fi.component_id == "workshop_generator", f_dim)
 
-            # Non-positive entries → domain errors (one per field).
+            # Negative entries → domain errors (one per field; zero is a
+            # warning, #751).
             net_neg = parse_bmopf(SYNTHETIC_FEEDER_FIXTURE; from_string=true)
-            net_neg["generator"]["workshop_generator"]["i_max"] = [50.0, 0.0, 50.0]
+            net_neg["generator"]["workshop_generator"]["i_max"] = [50.0, -1.0, 50.0]
             net_neg["generator"]["workshop_generator"]["s_max"] = [60000.0, -1.0, 60000.0]
             f_neg = Finding[]
             domain_rules_check(net_neg, f_neg)
@@ -4054,6 +4055,7 @@ include("mcp_execution_tests.jl")
             include("ibr_reactive_limits_tests.jl")
             include("three_leg_physics_tests.jl")
             include("ibr_minimum_pf_tests.jl")
+            include("zero_rating_tests.jl")
             include("declared_bus_neutral_tests.jl")
             include("pf_nameplate_contract_tests.jl")
             include("pf_ibr_droop_tests.jl")
