@@ -92,6 +92,15 @@ using JSON3: JSON3
         summary = BMOPFTools._check_zone_current_bases(net, findings)
         @test summary["status"] == "indeterminate"
         @test isempty(findings)
+        # A non-Boolean switch state reaches `&&` in the zone partition.
+        net = deepcopy(clean)
+        net["bus"]["lv3"] = deepcopy(net["bus"]["lv2"])
+        net["switch"] = Dict{String,Any}("s" => Dict{String,Any}(
+            "bus_from" => "lv2", "bus_to" => "lv3",
+            "terminal_map_from" => ["a", "b", "c", "n"],
+            "terminal_map_to" => ["a", "b", "c", "n"], "open_switch" => "false"))
+        @test BMOPFTools._check_zone_current_bases(net, Finding[])["status"] ==
+              "indeterminate"
     end
 
     @testset "Finding detail serializes" begin

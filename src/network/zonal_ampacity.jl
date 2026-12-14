@@ -251,7 +251,8 @@ function _check_zone_current_bases(net::Dict{String,Any},
     bases = try
         zonal_ampacity_bases(net)
     catch err
-        err isa Union{ArgumentError,MethodError,InexactError,KeyError} || rethrow()
+        err isa Union{ArgumentError,MethodError,InexactError,KeyError,TypeError} ||
+            rethrow()
         return Dict{String,Any}("status" => "indeterminate",
                                 "reason" => sprint(showerror, err))
     end
