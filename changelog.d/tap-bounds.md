@@ -11,3 +11,7 @@
     `tap_ratio_max` now applies to both regulators, as `tap_ratio` does. It
     used to free only regulator 1, or neither. The warm start and the topology
     start values now also broadcast a one-entry `tap_ratio` to regulator 2.
+    `project_solution` fixes each regulator at its own solved ratio for these
+    bound forms, and the bundled schema accepts them.
+  - Editing the bundled JSON schema now recompiles the package, so a cached
+    build no longer validates against the previous schema.

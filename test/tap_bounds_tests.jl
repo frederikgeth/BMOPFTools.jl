@@ -124,6 +124,12 @@ vll(r, b, p, q) = hypot(r["bus"][b][p]["vr"] - r["bus"][b][q]["vr"],
                 (Dict{String,Any}("tap_ratio_min" => [1.05], "tap_ratio_max" => [1.05]), (1.05, 1.05)),
                 (Dict{String,Any}("tap_ratio_min" => 1.04, "tap_ratio_max" => 1.04), (1.04, 1.04)))
             net = tap_net_odr(; fields)
+            # The schema accepts the scalar and one-entry forms the engine reads.
+            # Declaring the draft spec makes schema_check run the JSON Schema layer.
+            declared = merge(net, Dict{String,Any}("meta" => Dict{String,Any}("\$schema" =>
+                "https://raw.githubusercontent.com/frederikgeth/bmopf-report/main/draft_schema_and_networks/draft_bmopf_schema.json")))
+            schema = schema_check(declared, Finding[])
+            @test schema["jsonschema_ran"] && schema["jsonschema_valid"]
             @test length(tap_hits(net, "I.DOM.XFMR_TAP_FIXED_AT_BOUND")) == 2
             r = solve_opf(net; optimizer=Ipopt.Optimizer, solver_options=SOLVER_TIGHT)
             @test solved(r)

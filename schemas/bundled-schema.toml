@@ -22,8 +22,13 @@
 # The generator i_max description states the implemented DELTA rule (one entry
 # per coil) instead of calling DELTA generators future work; description text
 # only, validation rules are unchanged.
+# The open-delta tap_ratio_min/tap_ratio_max accept a number or a one- or
+# two-entry array (one entry or a number applies to both regulators, as the
+# engine reads it), and the three tap-bound descriptions state the bound rule:
+# both or neither, min < max free, equal bounds fix the tap at the bound, any
+# other pair refused. This widens one validation rule.
 path = "src/validation/schemas/draft_bmopf_schema.json"
-sha256 = "0362460f3a1de51fc2bda05faac2026213a82cfd0b57fcd9ee202e0b9fb2e35f"
+sha256 = "5baeaa6fb5e2b7c8046094a63011fd8b031697919a026048136f5238664ceb20"
 schema_version = "0.1.0"
 package_source_commit = "6406bf0bb47c3b94ead24c8093e6b43bf7808d8c"
 upstream_url = "https://github.com/frederikgeth/bmopf-report/blob/main/draft_schema_and_networks/draft_bmopf_schema.json"

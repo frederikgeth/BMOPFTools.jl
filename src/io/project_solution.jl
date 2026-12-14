@@ -171,13 +171,17 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
                         k <= length(base) ? (base[k] = Float64(r)) : push!(base, Float64(r))
                         # Keep unreported/fixed arms unchanged. Equal bounds fix
                         # this solved arm at the solved ratio (#752).
+                        # A scalar or one-entry bound applies to both arms
+                        # (`_odr_entry`), so expand it to one entry per arm
+                        # before pinning; otherwise pinning arm 1 would also pin
+                        # arm 2 at arm 1's ratio, or leave both arms free.
                         for key in ("tap_ratio_min", "tap_ratio_max")
                             bounds = get(xfmr, key, nothing)
-                            if bounds isa AbstractVector && k <= length(bounds)
-                                bounds = Float64.(bounds)
-                                bounds[k] = Float64(r)
-                                xfmr[key] = bounds
-                            end
+                            bounds === nothing && continue
+                            bounds isa AbstractVector && isempty(bounds) && continue
+                            bounds = Float64[_odr_entry(bounds, j, nothing) for j in 1:2]
+                            bounds[k] = Float64(r)
+                            xfmr[key] = bounds
                         end
                         applied = true
                     end
