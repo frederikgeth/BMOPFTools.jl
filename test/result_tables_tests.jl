@@ -97,6 +97,21 @@ _find(t; kw...) = only(r for r in _rows(t) if all(getfield(r, k) == v for (k, v)
         res_ref["bus"]["src"] = Dict{String,Any}("1" => _tv(230.0, 0.0), "n_ref" => _tv(0.0, 0.0))
         @test _find(bus_voltage_table(grounded, res_ref); bus="src", terminal="n_ref").role == "earth"
         @test_throws ArgumentError bus_voltage_table(net, Dict{String,Any}())
+
+        # Bounds follow the OPF's indexing: every terminal but the neutral and
+        # the earth labels. A non-finite bound is no bound, and a terminal the
+        # OPF fixes (a source terminal, a grounded one) has no margin.
+        edge = deepcopy(net)
+        edge["bus"]["b1"]["v_max"] = [Inf]
+        edge["bus"]["b1"]["vpn_min"] = [Inf]
+        edge["bus"]["src"]["v_min"] = [235.0]
+        te = bus_voltage_table(edge, _TABLE_RESULT)
+        e1 = _find(te; bus="b1", terminal="1")
+        @test e1.v_max === missing && e1.vpn_min === missing
+        @test e1.margin == 20.0                        # only v_min = 200 V remains
+        s1 = _find(te; bus="src", terminal="1")
+        @test s1.v_min == 235.0                         # declared, shown
+        @test s1.margin === missing                     # source-fixed: not applied
     end
 
     @testset "branch_current_table" begin
@@ -141,6 +156,24 @@ _find(t; kw...) = only(r for r in _rows(t) if all(getfield(r, k) == v for (k, v)
         opened = deepcopy(net)
         opened["switch"]["s1"]["open_switch"] = true
         @test Set(voltage_profile(opened, _TABLE_RESULT).table.bus) == Set(["src", "b1"])
+    end
+
+    @testset "distance search" begin
+        # A ladder with a shortcut: the search must take the shorter route, so
+        # it checks the heap order rather than insertion order.
+        h = Tuple{Float64,String}[]
+        for x in [(5.0, "e"), (1.0, "a"), (3.0, "c"), (2.0, "b"), (4.0, "d"), (0.5, "z")]
+            BMOPFTools._heap_push!(h, x)
+        end
+        @test [BMOPFTools._heap_pop!(h)[2] for _ in 1:6] == ["z", "a", "b", "c", "d", "e"]
+        mesh = deepcopy(net)
+        mesh["line"]["short"] = Dict{String,Any}("bus_from" => "src", "bus_to" => "far",
+            "terminal_map_from" => ["1", "n"], "terminal_map_to" => ["1", "n"],
+            "linecode" => "lc", "length" => 10.0)
+        d = BMOPFTools._distance_from_sources(mesh)
+        # far by the 10 m shortcut; b2 30 m on from far; b1 across the closed
+        # switch from b2 (0 m), shorter than its own 100 m line.
+        @test d["far"] == 10.0 && d["b2"] == 10.0 + 30.0 && d["b1"] == 10.0 + 30.0
     end
 
     @testset "conductor_loading" begin

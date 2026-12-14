@@ -9,7 +9,9 @@ them to a data frame or a CSV file, and plots them.
 !!! note "Prerequisites"
     JuMP and Ipopt for the solve. The plots need Plots.jl, or any other
     package that loads RecipesBase. The tables need no extra package. The
-    examples solve a four-bus feeder in well under a second each.
+    examples solve a four-bus feeder twice; the first solve of a session takes
+    a few seconds longer while Julia compiles (see
+    [Installation](installation.md)).
 
 The examples use the bundled first-case feeder: a 230 V four-wire cable of
 three sections (80, 60 and 60 m) with a load at `near` and one at `far`. To

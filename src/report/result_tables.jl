@@ -12,6 +12,26 @@ const _TableFloat = Union{Float64,Missing}
 _table_float(x) = x isa Real ? Float64(x) : missing
 _table_at(v, k) = v isa AbstractVector && 1 <= k <= length(v) ? _table_float(v[k]) : missing
 
+# A declared bound or rating: `missing` when absent or not finite, since the
+# OPF treats a non-finite bound as no bound.
+_table_limit(x) = (y = _table_float(x); y === missing || !isfinite(y) ? missing : y)
+_table_limit_at(v, k) = v isa AbstractVector && 1 <= k <= length(v) ? _table_limit(v[k]) : missing
+
+# Terminals whose voltage the OPF fixes, so that it applies no voltage bound
+# to them: those a voltage source drives.
+function _table_source_fixed(net)
+    fixed = Set{Tuple{String,String}}()
+    for (_, vs) in get(net, "voltage_source", Dict{String,Any}())
+        vs isa AbstractDict || continue
+        bus = get(vs, "bus", nothing)
+        bus isa AbstractString || continue
+        for t in get(vs, "terminal_map", String[])
+            push!(fixed, (String(bus), string(t)))
+        end
+    end
+    return fixed
+end
+
 # Terminal role of `t` on `bus` under the case's resolved conventions.
 function _table_role(roles::TerminalRoles, bus, t::AbstractString)
     _is_grounded_reference(bus, t) && return "earth"
@@ -46,10 +66,15 @@ Columns:
 - `vpn` (V): the phase-to-neutral magnitude of a phase terminal on a bus with a
   neutral, and `vpn_min`, `vpn_max` (V) its bounds;
 - `margin` (V): the smallest distance from the row's `vm` or `vpn` to any of
-  the bounds above, negative when one is violated.
+  the bounds above that the OPF applies, negative when one is violated.
 
-A bound that the case does not declare, or a quantity that does not apply to
-the row, is `missing`. Phase-to-phase, sequence and unbalance bounds are not
+A bound that the case does not declare, or declares as non-finite, and a
+quantity that does not apply to the row, are `missing`. Bounds are matched to
+terminals as the OPF matches them: the per-phase arrays are indexed over the
+bus's terminals other than its neutral and the earth labels, in declaration
+order. A terminal that a voltage source drives, or that is perfectly grounded,
+keeps its declared bounds in the table but has `margin = missing`, because the
+OPF fixes its voltage and applies no bound to it. Phase-to-phase, sequence and unbalance bounds are not
 included; [`profile_solution`](@ref) checks all of them.
 
 Rows are ordered by bus identifier and then by the bus's `terminal_names`.
@@ -57,6 +82,7 @@ Terminals that are absent from `result["bus"]` are skipped.
 """
 function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
     roles = _terminal_roles(net)
+    fixed = _table_source_fixed(net)
     res_bus = _table_result_section(result, "bus"; required=true)
     cols = (bus=String[], terminal=String[], role=String[], vm=_TableFloat[],
             va=_TableFloat[], v_min=_TableFloat[], v_max=_TableFloat[],
@@ -70,8 +96,11 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
         rb isa AbstractDict || continue
         names = [string(t) for t in get(bus, "terminal_names", String[])]
         role = Dict(t => _table_role(roles, bus, t) for t in names)
-        phases = [t for t in names if role[t] == "phase"]
         neutral = _declared_bus_neutral(roles, bus)
+        # The OPF's per-phase index: every terminal but the neutral and the
+        # earth labels (ext/BMOPFOpfExt/bus.jl), whatever its role.
+        phases = [t for t in names if t != neutral && !(t in roles.earth)]
+        grounded = Set(string.(get(bus, "perfectly_grounded_terminals", String[])))
         vn = neutral !== nothing && haskey(rb, neutral) ?
              complex(rb[neutral]["vr"], rb[neutral]["vi"]) : nothing
         for t in names
@@ -81,17 +110,18 @@ function bus_voltage_table(net::Dict{String,Any}, result::AbstractDict)
             vm = _table_float(get(r, "vm", missing))
             if k === nothing
                 v_min = missing
-                v_max = role[t] == "neutral" ? _table_float(get(bus, "vn_max", missing)) : missing
+                v_max = t == neutral ? _table_limit(get(bus, "vn_max", missing)) : missing
                 vpn = vpn_min = vpn_max = missing
             else
-                v_min = _table_at(get(bus, "v_min", nothing), k)
-                v_max = _table_at(get(bus, "v_max", nothing), k)
+                v_min = _table_limit_at(get(bus, "v_min", nothing), k)
+                v_max = _table_limit_at(get(bus, "v_max", nothing), k)
                 vpn = vn === nothing ? missing : abs(complex(r["vr"], r["vi"]) - vn)
-                vpn_min = vpn === missing ? missing : _table_at(get(bus, "vpn_min", nothing), k)
-                vpn_max = vpn === missing ? missing : _table_at(get(bus, "vpn_max", nothing), k)
+                vpn_min = vpn === missing ? missing : _table_limit_at(get(bus, "vpn_min", nothing), k)
+                vpn_max = vpn === missing ? missing : _table_limit_at(get(bus, "vpn_max", nothing), k)
             end
             margin = missing
-            for (x, lo, hi) in ((vm, v_min, v_max), (vpn, vpn_min, vpn_max))
+            enforced = !((bid, t) in fixed) && !(t in grounded)
+            enforced && for (x, lo, hi) in ((vm, v_min, v_max), (vpn, vpn_min, vpn_max))
                 x === missing && continue
                 lo === missing || (margin = margin === missing ? x - lo : min(margin, x - lo))
                 hi === missing || (margin = margin === missing ? hi - x : min(margin, hi - x))
@@ -113,7 +143,7 @@ function _table_line_i_max(net, line, k)
         lc = get(get(net, "linecode", Dict{String,Any}()), get(line, "linecode", ""), nothing)
         v = lc isa AbstractDict ? get(lc, "i_max", nothing) : nothing
     end
-    return _table_at(v, k)
+    return _table_limit_at(v, k)
 end
 
 """
@@ -173,7 +203,7 @@ function branch_current_table(net::Dict{String,Any}, result::AbstractDict)
             r = get(rs, t, nothing)
             r isa AbstractDict || continue
             add!("switch", id, t, "from", _table_float(get(r, "cm", missing)),
-                 _table_at(get(sw, "i_max", nothing), k))
+                 _table_limit_at(get(sw, "i_max", nothing), k))
         end
     end
     return cols
@@ -263,22 +293,52 @@ function _distance_from_sources(net::Dict{String,Any})
         end
     end
     dist = Dict{String,Float64}()
-    frontier = Tuple{Float64,String}[]
+    frontier = Tuple{Float64,String}[]   # binary min-heap on distance
     for (_, vs) in get(net, "voltage_source", Dict{String,Any}())
         vs isa AbstractDict && get(vs, "bus", nothing) isa AbstractString &&
-            push!(frontier, (0.0, String(vs["bus"])))
+            _heap_push!(frontier, (0.0, String(vs["bus"])))
     end
     while !isempty(frontier)
-        k = argmin(first.(frontier))
-        d, bus = frontier[k]
-        deleteat!(frontier, k)
+        d, bus = _heap_pop!(frontier)
         haskey(dist, bus) && continue
         dist[bus] = d
         for (nb, w) in get(adj, bus, Tuple{String,Float64}[])
-            haskey(dist, nb) || push!(frontier, (d + w, nb))
+            haskey(dist, nb) || _heap_push!(frontier, (d + w, nb))
         end
     end
     return dist
+end
+
+# A minimal binary min-heap on a vector, so the search above stays
+# O(E log E) without a DataStructures dependency.
+function _heap_push!(h::Vector, x)
+    push!(h, x)
+    i = length(h)
+    while i > 1
+        p = i >> 1
+        h[p] <= h[i] && break
+        h[p], h[i] = h[i], h[p]
+        i = p
+    end
+    return h
+end
+
+function _heap_pop!(h::Vector)
+    top = h[1]
+    last = pop!(h)
+    isempty(h) && return top
+    h[1] = last
+    i, n = 1, length(h)
+    while true
+        l, r = 2i, 2i + 1
+        m = i
+        l <= n && h[l] < h[m] && (m = l)
+        r <= n && h[r] < h[m] && (m = r)
+        m == i && break
+        h[i], h[m] = h[m], h[i]
+        i = m
+    end
+    return top
 end
 
 """
