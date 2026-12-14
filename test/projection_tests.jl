@@ -33,6 +33,9 @@ const _PROJ_DER_CASES = ["pf_1ph_line", "pf_zip_1ph", "pf_exp_1ph"]
 # `Vminpu/Vmaxpu`) while still catching a wrong sign / dropped injection.
 const _PROJ_ATOL = ORACLE_COARSE_ATOL_V
 const _PROJ_RTOL = ORACLE_COARSE_RTOL
+# Smallest gap between two solved open-delta ratios that counts as different:
+# well above the solver's tolerance on a tap ratio, well below a tap step.
+const _PROJ_TAP_SPREAD = 1e-3
 
 @testset "OPF → snapshot projection" begin
 
@@ -139,7 +142,10 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
                 pinned = snapshot["transformer"][kind]["tx"]
                 if bank
                     for k in 1:2
-                        @test BMOPFTools._odr_ratio_coeff_bounds(pinned,k) === nothing
+                        # Fixed: no free range. A solved arm is pinned by equal
+                        # bounds, which fix the tap at the bound (#752).
+                        spec = BMOPFTools._odr_ratio_coeff_bounds(pinned,k)
+                        @test spec === nothing || spec[1] == spec[2] == spec[3]
                         if !free_arms[k]
                             @test pinned["tap_ratio"][k] == xf["tap_ratio"][k]
                             @test pinned["tap_ratio_min"][k] == xf["tap_ratio_min"][k]
@@ -156,6 +162,49 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
                 for (bus, values) in result["bus"], (terminal, v) in values
                     @test pf["bus"][bus][terminal]["vr"] ≈ v["vr"] atol=1e-4
                     @test pf["bus"][bus][terminal]["vi"] ≈ v["vi"] atol=1e-4
+                end
+            end
+        end
+
+        # A scalar or one-entry bound frees both open-delta regulators. The
+        # projection must fix each one at its own solved ratio, so a voltage
+        # limit on terminal 1 alone makes the two arms solve to different ratios.
+        @testset "Projected open-delta taps with broadcast bounds" begin
+            terminals = ["1","2","3","n"]
+            for (lo, hi) in ((.97, 1.06), ([.97], [1.06])), per_unit in (false, true)
+                xf = Dict{String,Any}("bus_from"=>"src", "bus_to"=>"reg",
+                    "terminal_map_from"=>copy(terminals), "terminal_map_to"=>copy(terminals),
+                    "regulator_type"=>"B", "s_rating"=>250000., "connection"=>"ABBC",
+                    "r_series_from"=>.35, "x_series_from"=>.15,
+                    "r_series_to"=>.05, "x_series_to"=>.02,
+                    "tap_ratio"=>[1.025,.99], "tap_ratio_min"=>lo, "tap_ratio_max"=>hi)
+                net = Dict{String,Any}(
+                    "bus"=>Dict{String,Any}(
+                        "src"=>Dict{String,Any}("terminal_names"=>copy(terminals),
+                            "perfectly_grounded_terminals"=>["n"]),
+                        "reg"=>Dict{String,Any}("terminal_names"=>copy(terminals),
+                            "perfectly_grounded_terminals"=>["n"], "v_max"=>[2450.,3000.,3000.])),
+                    "voltage_source"=>Dict{String,Any}("src"=>Dict{String,Any}("bus"=>"src",
+                        "terminal_map"=>terminals[1:3], "v_magnitude"=>fill(2400.,3),
+                        "v_angle"=>[.13-2pi*(k-1)/3 for k in 1:3], "cost"=>fill(.2,3))),
+                    "transformer"=>Dict{String,Any}("open_delta_regulator"=>Dict{String,Any}("tx"=>xf)),
+                    "load"=>Dict{String,Any}("ld"=>Dict{String,Any}("bus"=>"reg",
+                        "terminal_map"=>terminals, "configuration"=>"WYE",
+                        "p_nom"=>[30000.,20000.,25000.], "q_nom"=>[6000.,4000.,5000.])))
+                result = solve_opf(net; optimizer=opt, per_unit)
+                @test result["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
+                solved = result["transformer"]["tx"]["tap_ratio"]
+                # The case only tests the projection if the arms differ.
+                @test abs(solved[1] - solved[2]) > _PROJ_TAP_SPREAD
+                pinned = project_solution(net, result)["transformer"]["open_delta_regulator"]["tx"]
+                for k in 1:2
+                    @test pinned["tap_ratio_min"][k] == pinned["tap_ratio_max"][k] == solved[k]
+                end
+                pf = solve_pf(project_solution(net, result); optimizer=opt, per_unit)
+                @test pf["termination_status"] in ("LOCALLY_SOLVED","OPTIMAL")
+                for (bus, values) in result["bus"], (terminal, v) in values, part in ("vr","vi")
+                    @test isapprox(pf["bus"][bus][terminal][part], v[part];
+                                   atol = _PROJ_ATOL, rtol = _PROJ_RTOL)
                 end
             end
         end

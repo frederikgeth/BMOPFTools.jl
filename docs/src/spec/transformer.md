@@ -41,7 +41,7 @@ leakage impedance only. BMOPFTools adds:
 | `g_no_load`, `b_no_load` | number | S | Legacy excitation on winding 2: bank total for single-phase/Yd/Dy, per coil for n-winding, entire first secondary half-winding for center-tap |
 | `no_load_shunt` | object | S | Explicit `{winding, g, b}`, per coil of the selected winding; exclusive with the legacy fields |
 | `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | Winding-neutral grounding impedance (OpenDSS `rneut`/`xneut`); absent is no branch, an explicit zero is a solid ground |
-| `tap`, `tap_min`, `tap_max` | number | – | From-side tap multiplier; a free OPF variable when `tap_min < tap_max` |
+| `tap`, `tap_min`, `tap_max` | number | – | From-side tap multiplier; a free OPF variable when `0 < tap_min < tap_max`, fixed at the bound when they are equal. Give both bounds or neither; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`) |
 
 The `n_winding` object carries a `windings` array (each with `bus`, `terminal_map`,
 `v_nom`, `configuration`, `r_winding`, optional `delta_roll`, `i_max`, `s_max`) and

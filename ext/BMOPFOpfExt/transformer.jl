@@ -70,6 +70,11 @@ function _validate_native_transformers(net)
             # (E.DOM.XFMR_NEUTRAL_UNSUPPORTED): refuse a neutral impedance that
             # this subtype or this side cannot ground.
             BMOPFTools._check_xfmr_neutral_grounding(tid, xf, subtype, nlabels)
+            # Malformed tap bounds used to fix the tap silently; refuse them
+            # with the rule validation reports (E.DOM.XFMR_TAP_BOUNDS_INVALID).
+            tap_issues = BMOPFTools._xfmr_tap_bound_issues(subtype, xf)
+            isempty(tap_issues) || throw(ArgumentError(
+                BMOPFTools._xfmr_tap_bound_message(tid, subtype, first(tap_issues))))
             if subtype == "n_winding"
                 windings = get(xf, "windings", nothing)
                 windings isa AbstractVector && length(windings) >= 2 || throw(ArgumentError(
@@ -1571,10 +1576,9 @@ function _add_open_delta_regulator!(model, tid, xfmr, vr, vi, cr_xf, ci_xf, kcl_
     end
 
     # Per-regulator tap ratios → effective ratios.
-    taps = Float64.(get(xfmr, "tap_ratio", Float64[]))
     rt   = string(get(xfmr, "regulator_type", "B"))
-    a1   = length(taps) >= 1 ? taps[1] : 1.0
-    a2   = length(taps) >= 2 ? taps[2] : a1
+    a1   = Float64(BMOPFTools._odr_entry(get(xfmr, "tap_ratio", nothing), 1, 1.0))
+    a2   = Float64(BMOPFTools._odr_entry(get(xfmr, "tap_ratio", nothing), 2, 1.0))
     n_eff = (BMOPFTools._autotransformer_neff(a1, rt),
              BMOPFTools._autotransformer_neff(a2, rt))
 

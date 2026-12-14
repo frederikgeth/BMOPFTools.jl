@@ -40,7 +40,7 @@ Entries under `transformer.single_phase_autotransformer` and
 | `bus_from`, `bus_to` | string | – | ✔ | Source-side and regulated-side buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Arity (2,2) single-phase; (4,4) open-delta |
 | `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry applies to both) |
-| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | The tap is a free OPF variable when `min < max` (element-wise for open-delta); otherwise fixed at `tap_ratio`, which is then the start value |
+| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Give both or neither. The tap is a free OPF variable when `0 < min < max`, and fixed at the bound when `min == max`; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`). Open-delta takes one entry per regulator, and a single entry or a scalar applies to both. Without bounds the tap is fixed at `tap_ratio` |
 | `regulator_type` | enum | – | | ANSI `A` or `B` (default `B`; see below) |
 | `connection` | enum | – | (open-delta) | Phase-pair wiring `ABBC` / `BCAC` / `CABA` |
 | `r_series_from`/`_to`, `x_series_from`/`_to` | number | Ω | | Series-winding leakage |

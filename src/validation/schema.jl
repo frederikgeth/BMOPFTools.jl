@@ -25,6 +25,10 @@ const _SCHEMA_FILES = Dict{Symbol,String}(
 
 const _SCHEMA_CACHE = Dict{Symbol,JSONSchema.Schema}()
 
+# The precompile workload fills `_SCHEMA_CACHE`, so the compiled image holds the
+# parsed schema; an edit to the JSON must invalidate that image.
+foreach(include_dependency, values(_SCHEMA_FILES))
+
 function _get_schema(version::Symbol)::Union{JSONSchema.Schema,Nothing}
     haskey(_SCHEMA_CACHE, version) && return _SCHEMA_CACHE[version]
     path = get(_SCHEMA_FILES, version, nothing)
