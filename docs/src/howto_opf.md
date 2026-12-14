@@ -4,7 +4,9 @@ This page is for readers who have a case that passes [`analyze`](@ref) and want
 to solve it: choose the entry point, set the solver and coordinates, add a
 constraint of their own, or couple several snapshots in one model. The
 equations the engine builds are on the [OPF model](opf.md) page; the result
-keys are in the [OPF result dictionary](results.md).
+keys are in the [OPF result dictionary](results.md), and
+[Tabulate, export and plot a result](howto_results.md) turns a result into
+tables and plots.
 
 ## Choose the entry point
 

@@ -69,55 +69,22 @@ them, and the keys in the next section only from other entry points.
 
 ## [Tables and plots](@id results-tables)
 
-The nested dictionary is keyed by component and terminal. For a spreadsheet,
-a data frame or a plot, three functions flatten it into one row per terminal,
-conductor end or device coil, with the bounds and ratings the case declares
-next to each value:
+Five functions flatten the nested dictionary into column tables (NamedTuples
+of equal-length vectors, which Tables.jl sinks such as `DataFrame` and
+`CSV.write` accept directly). A bound or rating the case does not declare is
+`missing`, never 0 or `Inf`. For worked examples, see
+[Tabulate, export and plot a result](@ref howto-results).
 
-- [`bus_voltage_table`](@ref): the voltage of every bus terminal, its bounds
-  and the margin to the nearest one;
-- [`branch_current_table`](@ref): the current at every line and switch
-  conductor end, its rating and the loading;
-- [`device_power_table`](@ref): the power of every load, generator and IBR
-  coil, with the sign convention named.
+| Function | One row per | Columns |
+|---|---|---|
+| [`bus_voltage_table`](@ref) | bus terminal | `bus`, `terminal`, `role`, `vm`, `va`, `v_min`, `v_max`, `vpn`, `vpn_min`, `vpn_max`, `margin` |
+| [`branch_current_table`](@ref) | line or switch conductor end | `type`, `id`, `terminal`, `side`, `cm`, `i_max`, `loading` |
+| [`device_power_table`](@ref) | load, generator or IBR coil | `type`, `id`, `bus`, `terminal`, `p`, `q`, `convention` |
+| [`voltage_profile`](@ref) (in `.table`) | phase terminal reachable from a source | `bus`, `terminal`, `distance`, `v`, `v_min`, `v_max`, `basis` |
+| [`conductor_loading`](@ref) (in `.table`) | rated conductor end, by loading | as `branch_current_table`; unrated ends in `.unrated` |
 
-Each returns a NamedTuple of equal-length vectors. That is a Tables.jl column
-table, so `DataFrame(t)` and `CSV.write(path, t)` accept it with no further
-conversion, and BMOPFTools does not depend on Tables.jl. A bound or rating the
-case does not declare is `missing`, not 0 or `Inf`:
-
-```@example results
-t = bus_voltage_table(net, result)
-row = findfirst(i -> t.bus[i] == "far" && t.terminal[i] == "1", eachindex(t.bus))
-@assert t.vpn_min[row] == 207.0 && t.vpn_max[row] == 253.0 # hide
-@assert all(ismissing, t.margin[t.bus .== "joint"]) # hide
-(; bus = t.bus[row], vpn = round(t.vpn[row]; digits = 1), vpn_min = t.vpn_min[row],
- margin = round(t.margin[row]; digits = 1))
-```
-
-The bus `joint` declares no voltage bounds, so its `margin` is `missing`.
-
-Two plot-ready views go one step further. [`voltage_profile`](@ref) places each
-phase voltage at its electrical distance from the source, and
-[`conductor_loading`](@ref) sorts the rated conductor ends by loading and
-lists the unrated ones apart. Each holds a column table in its `table` field.
-With Plots.jl (or any package that loads RecipesBase) loaded, `plot` draws
-them:
-
-```julia
-using Plots
-plot(voltage_profile(net, result))    # voltage against distance, with the bounds
-plot(conductor_loading(net, result))  # loading bars, highest first, line at 1.0
-```
-
-```@example results
-p = voltage_profile(net, result).table
-@assert sort(unique(p.distance)) == [0.0, 80.0, 140.0, 200.0] # hide
-sort(unique(zip(p.bus, p.distance)); by = last)
-```
-
-The distances are the declared line lengths of the feeder (80, 60 and 60 m)
-summed from the source.
+With RecipesBase loaded (through Plots.jl, for example), `plot` draws a
+[`VoltageProfile`](@ref) and a [`ConductorLoading`](@ref).
 
 ```@docs
 bus_voltage_table

@@ -169,6 +169,11 @@ _find(t; kw...) = only(r for r in _rows(t) if all(getfield(r, k) == v for (k, v)
             @test bars[1].plotattributes[:seriestype] == :bar
             @test bars[1].args[2] == c.table.loading
             @test bars[2].plotattributes[:seriestype] == :hline && bars[2].args[1] == [1.0]
+            # The axis leaves room above the rating line, and each bar is named.
+            @test bars[1].plotattributes[:ylims] == (0.0, 1.1)
+            ticks = bars[1].plotattributes[:xticks]
+            @test ticks[1] == 1:length(c.table.loading)
+            @test ticks[2][1] == "l1 1 from"
         end
     end
 

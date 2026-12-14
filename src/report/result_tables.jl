@@ -349,7 +349,8 @@ returns it.
   current rating, which are not in `table` and are not plotted.
 
 With RecipesBase loaded, `plot(loading)` draws the sorted loadings as bars,
-with a line at 1.0 (the rating).
+with a line at 1.0 (the rating). Up to 40 bars are labeled `id terminal side`;
+past that, the bar order is the row order of `table`.
 """
 struct ConductorLoading
     table::NamedTuple

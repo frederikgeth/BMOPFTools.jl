@@ -8,7 +8,8 @@ adds plot recipes for the plot-ready views of a result:
   from the source, one marker series per terminal label, with the declared
   bounds as grey horizontal-line markers at each bus;
 - `plot(conductor_loading(net, result))`: the current loading of rated
-  conductor ends as bars, highest first, with a dashed line at 1.0.
+  conductor ends as bars, highest first, with a dashed line at 1.0; up to 40
+  bars are labeled `id terminal side`.
 
 The recipes only arrange the columns of each view's `table`; they compute
 nothing that the table does not hold.
@@ -46,12 +47,22 @@ using RecipesBase: RecipesBase, @recipe, @series
     end
 end
 
+# Up to this many bars, each gets an "id terminal side" tick label.
+const _MAX_LABELED_BARS = 40
+
 @recipe function f(loading::ConductorLoading)
     t = loading.table
     n = length(t.loading)
-    xguide --> "conductor ends, highest loading first"
+    xguide --> "conductor end, highest loading first"
     yguide --> "current / rating"
     legend --> false
+    # Leave room above the rating line, and above any overload.
+    ylims --> (0.0, max(1.1, 1.05 * maximum(Float64.(t.loading); init=0.0)))
+    # Name each bar while the labels still fit; past that, the table names them.
+    if 0 < n <= _MAX_LABELED_BARS
+        xticks --> (1:n, ["$(t.id[i]) $(t.terminal[i]) $(t.side[i])" for i in 1:n])
+        xrotation --> 60
+    end
     isempty(loading.unrated) || (title --> "$(length(loading.unrated)) conductor(s) without a rating not shown")
     @series begin
         seriestype := :bar
