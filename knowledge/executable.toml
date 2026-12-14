@@ -202,6 +202,12 @@
 # objective the solver saw was below 1e-2. with_objective_scaling(optimizer)
 # applies the same layer to a caller-built JuMP model. A solver option, one
 # API and a SOL Finding; no PSK claim, contract or JSON adapter.
+# OpfScaling(:zonal_ampacity) and zonal_ampacity_bases derive zone-local power
+# bases from line and switch i_max (fixed base for source, above-1 kV and
+# transformer-free zones). Coordinates only: it changes neither the physical
+# problem nor the enforced limits, so there is no PSK claim, contract or JSON
+# adapter. The classic voltage-base propagation moved unchanged from
+# ext/BMOPFOpfExt/per_unit.jl to src/network/per_unit_bases.jl.
 schema_version = "0.7.0"
 
 [[contract]]
@@ -1054,6 +1060,7 @@ source_paths = [
   "src/validation/schema.jl",
   "ext/BMOPFOpfExt/BMOPFOpfExt.jl",
   "ext/BMOPFOpfExt/per_unit.jl",
+  "src/network/per_unit_bases.jl",
   "src/io/project_solution.jl",
   "src/validation/schemas/draft_bmopf_schema.json",
   "test/projection_tests.jl",

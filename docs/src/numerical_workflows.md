@@ -13,16 +13,17 @@ the [OPF reference](opf.md#Units-and-scaling); the
 Network data and extracted results are always SI: volts, amperes, ohms and
 watts. The coordinates the solver computes in are a separate choice, made when
 the model is built. [`solve_opf`](@ref), [`solve_pf`](@ref),
-[`solve_feasibility_opf`](@ref) and [`build_opf_model`](@ref) offer four modes:
+[`solve_feasibility_opf`](@ref) and [`build_opf_model`](@ref) offer five modes:
 
 | Mode | Select with | Use it when | What it gives | What it costs | Status |
 |:--|:--|:--|:--|:--|:--|
 | **Classic per-unit** | the default (`per_unit = true`, `s_base`), or `OpfScaling(:classic; power_base)` | almost always | Variables of order one across voltage levels and quantity types; bases propagated from the source automatically. | Solver tolerances are measured in base units ([risk 1](@ref scaling-risks)); physical literals in a hook must be scaled; raw duals are in per-unit. | default |
 | **SI** | `per_unit = false`, or `OpfScaling(:si)` | reproducing or benchmarking a raw-SI solve; reading solver tolerances directly in W, A and V | Absolute tolerances are physical; no base bookkeeping in hooks. | One model spans many orders of magnitude; networks with AC/DC converters are numerically fragile. | supported |
 | **Custom, one power base** | `OpfScaling(; voltage_bases, power_base)` | controlled conditioning experiments with your own voltage bases | Alternative coordinates that are reproducible and recorded. | Every AC bus must be declared, and the bases must pass the line, switch and transformer consistency checks. Not an expected improvement. | supported, for experiments |
+| **Zonal ampacity** | `OpfScaling(:zonal_ampacity)` | networks with many low-voltage zones behind isolating transformers, where one system base leaves LV branch currents far below 1 | Each LV zone's current base is its largest line or switch rating, so branch currents are at most about 1 per unit; source and medium-voltage zones keep 1 MVA. Bases are derived from the network when the model is built and recorded with it. | As for zone-local. A zone without rated branches falls back to a transformer rating or to 1 MVA. Cases with free taps or volt-var control can reach a different local optimum than under classic. | supported |
 | **Zone-local** | `OpfScaling(; voltage_bases, power_bases)` | experimenting with power bases that change across isolating transformers, for example following transformer ratings | Order-one powers in zones of very different size. | There is no single power base: hooks must use [`opf_coordinate_bases`](@ref), and the absolute solver tolerance differs from zone to zone. Limited to the native device families listed [below](#Transformer-local-power-bases). | experimental |
 
-All four share the same rules:
+All five share the same rules:
 
 - An explicit `scaling_policy` takes precedence over `per_unit` and `s_base`.
   A conflicting `per_unit = false`, or an `s_base` that conflicts with an SI
@@ -159,7 +160,9 @@ it changes the coordinates the solver works in, and with them the iteration
 path and the point where the solver stops. How large the effect is depends on
 the feeder and has not been measured systematically. There is no universal
 best base; BMOPFTools defaults to 1 MVA. Seeding zone-local power bases from
-transformer ratings is a separate experiment, not an automatic recommendation.
+transformer ratings is a separate experiment, not an automatic recommendation;
+[ampacity-based zone bases](#Ampacity-based-zone-bases) are the supported
+network-derived alternative.
 Compare physical results under the same initialization policy as well as
 numerical effort, and do not infer a scaling defect only because a chosen base
 differs from 1 MVA. The
@@ -182,6 +185,7 @@ The same mode appears under different names depending on where you meet it:
 | SI | `per_unit = false` | `OpfScaling(:si)` | `BMOPFTools.SIUnitsScaling` | `"si_units"` |
 | Custom, one power base | — | `OpfScaling(; voltage_bases, power_base)` | `BMOPFTools.ConsistentPerUnitScaling` | `"consistent_per_unit"` |
 | Zone-local | — | `OpfScaling(; voltage_bases, power_bases)` | `BMOPFTools.ZonePerUnitScaling` | `"zone_per_unit"` |
+| Zonal ampacity | — | `OpfScaling(:zonal_ampacity)` | `BMOPFTools.ZonalAmpacityScaling`, resolved to `ZonePerUnitScaling` when the model is built | `"zonal_ampacity"` before the build; `"zone_per_unit"` with a `"derivation"` record after it |
 
 `OpfScaling` defaults to the `:custom` mode, which yields the custom or the
 zone-local policy depending on whether you pass `power_base` or `power_bases`.
@@ -302,6 +306,64 @@ How the coefficients enter, by subtype:
 power coordinates to hooks without relying on internal base tables, and
 `opf_diagnostic_schema(ctx).acdc_scaling` records every stamped converter
 coefficient and the controller mode.
+
+### Ampacity-based zone bases
+
+Choosing a zone power base by hand gets hard on a feeder with hundreds of
+low-voltage zones. `OpfScaling(:zonal_ampacity)` derives one from the data: in
+a low-voltage zone fed by an isolating transformer, the current base is the
+largest per-conductor `i_max` of the zone's lines and closed switches, and the
+power base is that current times the zone's voltage base. Line currents in the
+zone are then at most about 1 per unit, and the base does not grow when a tie
+merges two zones, as a sum of transformer ratings would. The rule is computed
+by [`zonal_ampacity_bases`](@ref), which needs no model, so you can inspect
+the bases first. On the tutorial feeder the 400 V zone's lines are rated
+250 A:
+
+```@example scaling
+bases = BMOPFTools.zonal_ampacity_bases(net)
+[(z["zone"], z["base_source"], round(z["s_base"]), z["i_base"])
+ for z in bases["zones"]]
+```
+
+The LV zone gets 230.9 V × 250 A ≈ 57.7 kVA, and the MV zone, which contains
+the source, keeps 1 MVA. Three kinds of zone keep the fixed `mv_power_base`
+(1 MVA unless you pass another value): a zone that contains a voltage source,
+a zone above `lv_threshold` (1 kV line-to-line by default, compared with
+``\sqrt{3}\,V_B``), and a zone that touches no isolating transformer. A
+medium-voltage zone carries little current relative to its voltage, and with
+free transformer taps an ampacity base of several MVA there slowed Ipopt
+down in benchmark runs. A network with a single galvanic zone therefore gets
+the classic 1 MVA coordinates unchanged.
+
+A low-voltage zone with no rated line or switch falls back to the largest
+rated current of the isolating transformers that touch it (`s_rating` divided
+by the phase count and the voltage base), and then to `fallback_power_base`.
+Each zone's record says which rule set its base (`"base_source"`), and the
+record travels with the model:
+
+```@example scaling
+ctx = build_opf_model(net; scaling_policy = OpfScaling(:zonal_ampacity))
+derivation = opf_diagnostic_schema(ctx).scaling["derivation"]
+(opf_coordinate_bases(ctx, "lv0").current, length(derivation["zones"]))
+```
+
+The policy resolves to a zone-local policy when the model is built, so every
+rule and risk of [zone-local coordinates](#Transformer-local-power-bases)
+applies: there is no single power base, and an absolute solver tolerance has a
+different physical size in each zone. The scaling does not change enforced
+thermal limits; a missing `i_max` stays unenforced.
+
+The evidence for the rule is a benchmark recorded in December 2026: 74 OPF
+cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. With
+ampacity bases in every zone, the MV zone included, all 74 cases solved; with
+power bases from summed transformer ratings, 72 did. Six cases took more than
+15 % more iterations, four of them with free taps. On the five cases where the
+MV base made a difference, a fixed 1 MVA MV base gave the lowest total
+iteration count of the values tried (0.3 to 2.2 MVA), which is why it is the
+default here. The full 74-case set has not been rerun with exactly this rule.
+Cases with volt-var control reached local optima up to 4 % apart in objective
+under different MV bases, so compare objectives with that in mind.
 
 ### Auditing a proposed base change
 

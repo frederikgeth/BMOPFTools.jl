@@ -207,6 +207,7 @@
     "src/io/ybus_linearized.jl",
     "src/knowledge/contracts.jl",
     "src/mcp/server.jl",
+    "src/network/per_unit_bases.jl",
     "src/network/simplify.jl",
     "src/report/assessment_coverage.jl",
     "src/report/finding_registry.jl",

@@ -4027,6 +4027,7 @@ include("mcp_execution_tests.jl")
             @test_skip "JuMP/Ipopt not in load path — skipping OPF tests"
         else
             include("scaling_policy_tests.jl")
+            include("zonal_ampacity_scaling_tests.jl")
             include("transformer_current_rating_tests.jl")
             include("profiler_limit_builder_tests.jl")
             include("device_indexing_opf_tests.jl")

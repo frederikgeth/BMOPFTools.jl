@@ -1,0 +1,214 @@
+# Ampacity-based zone power bases for `OpfScaling(:zonal_ampacity)` (#733).
+#
+# Coordinates only: the rule picks one power base per galvanic zone so that
+# branch currents in low-voltage zones sit near 1 per unit. It never changes the
+# physical problem, so it carries no scientific claim of its own.
+
+# Isolating-transformer terminals, as (bus, s_rating or nothing, phase count).
+# The phase count turns a three-phase rating into a per-conductor current,
+# matching `S/(√3·V_LL) = S/(3·V_pn)`; a winding with fewer than three
+# terminals is single-phase.
+function _isolating_transformer_terminals(net::Dict{String,Any})
+    out = Tuple{String,Union{Nothing,Float64},Int}[]
+    rating(x) = x isa Number && isfinite(x) && x > 0 ? Float64(x) : nothing
+    nphase(tm) = length(tm) >= 3 ? 3 : 1
+    xfmrs = get(net, "transformer", Dict())
+    for subtype in TRANSFORMER_SUBTYPES
+        subtype in GALVANIC_CONTINUOUS_SUBTYPES && continue
+        sub = get(xfmrs, subtype, nothing)
+        sub isa AbstractDict || continue
+        for (_, x) in sub
+            x isa AbstractDict || continue
+            if subtype in WINDING_LIST_SUBTYPES
+                for w in get(x, "windings", Any[])
+                    w isa AbstractDict || continue
+                    bus = get(w, "bus", nothing)
+                    bus isa AbstractString || continue
+                    push!(out, (String(bus), rating(get(w, "s_rating", get(x, "s_rating", nothing))),
+                                nphase(get(w, "terminal_map", String[]))))
+                end
+            else
+                s = rating(get(x, "s_rating", nothing))
+                for side in ("from", "to")
+                    bus = get(x, "bus_$side", nothing)
+                    bus isa AbstractString || continue
+                    # A center-tap secondary carries the rating on two legs.
+                    np = subtype == "center_tap" && side == "to" ? 2 :
+                         nphase(get(x, "terminal_map_$side", String[]))
+                    push!(out, (String(bus), s, np))
+                end
+            end
+        end
+    end
+    return out
+end
+
+# Largest per-conductor current rating of a line or switch, following the OPF's
+# precedence (the element's own `i_max` overrides its linecode's).
+function _branch_ampacity(el::AbstractDict, lc)
+    v = get(el, "i_max", nothing)
+    v === nothing && lc isa AbstractDict && (v = get(lc, "i_max", nothing))
+    v === nothing && return nothing
+    vals = Float64[Float64(x) for x in (v isa AbstractVector ? v : (v,))
+                   if x isa Number && isfinite(x) && x > 0]
+    return isempty(vals) ? nothing : maximum(vals)
+end
+
+"""
+    zonal_ampacity_bases(net; mv_power_base=1e6, fallback_power_base=1e6,
+                         lv_threshold=1000.0) -> Dict{String,Any}
+
+Compute the per-bus voltage and power bases that
+[`OpfScaling(:zonal_ampacity)`](@ref OpfScaling) uses, without building a
+model. Voltage bases are the classic ones, propagated from the source through
+isolating transformers. Power bases are constant inside each galvanic zone
+(buses joined by lines, closed switches, regulators or neutral-only bonds):
+
+1. A zone gets the fixed `mv_power_base` (VA) when it contains a voltage
+   source, touches no isolating transformer, or has a voltage base above
+   `lv_threshold` volts line-to-line (`√3·V_base > lv_threshold`).
+2. Every other zone gets `S_base = V_base × I_base`, where `I_base` is the
+   largest per-conductor `i_max` of the zone's lines and closed switches.
+   Branch currents in the zone are then at most about 1 per unit.
+3. A zone with no rated branch falls back to the largest per-conductor rated
+   current of the isolating transformers that touch it (`s_rating` divided by
+   the phase count and `V_base`), then to `fallback_power_base`.
+
+The result has keys `"voltage_bases"` and `"power_bases"` (bus => value) and
+`"zones"`, one record per zone with `"zone"` (its first bus name),
+`"n_buses"`, `"bus_share"`, `"v_base"`, `"s_base"`, `"i_base"`,
+`"base_source"` (`"fixed"`, `"ampacity"`, `"transformer_rating"` or
+`"default"`), `"fixed_reason"` (`"source_zone"`, `"above_lv_threshold"`,
+`"no_isolating_transformer"` or `nothing`), `"n_rated_branches"`,
+`"n_unrated_branches"` and `"single_bus"`. Zones are sorted by their first bus
+name. `"parameters"` echoes the keyword arguments.
+
+A network with one galvanic zone gets `mv_power_base` everywhere, which is the
+classic 1 MVA convention.
+"""
+function zonal_ampacity_bases(net::Dict{String,Any};
+                              mv_power_base::Real=1.0e6,
+                              fallback_power_base::Real=1.0e6,
+                              lv_threshold::Real=1000.0)
+    mv = _positive_base(mv_power_base, "mv_power_base")
+    fb = _positive_base(fallback_power_base, "fallback_power_base")
+    thr = _positive_base(lv_threshold, "lv_threshold")
+
+    vb = Dict{String,Float64}(String(k) => Float64(v)
+                              for (k, v) in _compute_classic_bases(net, 1.0).v_base)
+    zones = sort!([sort!(String.(collect(z))) for z in
+                   _galvanic_zones(net; include_neutral_only=true)]; by=first)
+    zone_of = Dict{String,Int}()
+    for (k, z) in enumerate(zones), b in z
+        zone_of[b] = k
+    end
+    nz = length(zones)
+    n_total = max(length(zone_of), 1)
+
+    has_source = falses(nz)
+    for (_, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        k = get(zone_of, String(get(vs, "bus", "")), 0)
+        k > 0 && (has_source[k] = true)
+    end
+
+    touches_xfmr = falses(nz)
+    xfmr_current = zeros(nz)     # largest rated per-conductor current, A
+    for (bus, s, np) in _isolating_transformer_terminals(net)
+        k = get(zone_of, bus, 0)
+        k > 0 || continue
+        touches_xfmr[k] = true
+        s === nothing && continue
+        xfmr_current[k] = max(xfmr_current[k], s / (np * vb[bus]))
+    end
+
+    amp_power = zeros(nz)        # V_base × largest i_max, VA
+    n_rated = zeros(Int, nz)
+    n_unrated = zeros(Int, nz)
+    linecodes = get(net, "linecode", Dict())
+    for (family, branches) in (("line", get(net, "line", Dict())),
+                               ("switch", get(net, "switch", Dict())))
+        for (_, br) in branches
+            br isa AbstractDict || continue
+            family == "switch" && get(br, "open_switch", false) === true && continue
+            bus = get(br, "bus_from", nothing)
+            bus isa AbstractString || continue
+            k = get(zone_of, String(bus), 0)
+            k > 0 || continue
+            lc = family == "line" ?
+                get(linecodes, string(get(br, "linecode", "")), nothing) : nothing
+            a = _branch_ampacity(br, lc)
+            if a === nothing
+                n_unrated[k] += 1
+            else
+                n_rated[k] += 1
+                amp_power[k] = max(amp_power[k], vb[String(bus)] * a)
+            end
+        end
+    end
+
+    power_bases = Dict{String,Float64}()
+    records = Dict{String,Any}[]
+    for (k, z) in enumerate(zones)
+        v = maximum(vb[b] for b in z)
+        reason = has_source[k] ? "source_zone" :
+                 sqrt(3.0) * v > thr ? "above_lv_threshold" :
+                 !touches_xfmr[k] ? "no_isolating_transformer" : nothing
+        s, source = if reason !== nothing
+            (mv, "fixed")
+        elseif amp_power[k] > 0
+            (amp_power[k], "ampacity")
+        elseif xfmr_current[k] > 0
+            (v * xfmr_current[k], "transformer_rating")
+        else
+            (fb, "default")
+        end
+        for b in z
+            power_bases[b] = s
+        end
+        push!(records, Dict{String,Any}(
+            "zone" => first(z), "n_buses" => length(z),
+            "bus_share" => length(z) / n_total,
+            "v_base" => v, "s_base" => s, "i_base" => s / v,
+            "base_source" => source, "fixed_reason" => reason,
+            "n_rated_branches" => n_rated[k],
+            "n_unrated_branches" => n_unrated[k],
+            "single_bus" => length(z) == 1))
+    end
+    return Dict{String,Any}(
+        "rule" => "zonal_ampacity",
+        "voltage_bases" => vb,
+        "power_bases" => power_bases,
+        "zones" => records,
+        "parameters" => Dict{String,Any}(
+            "mv_power_base" => mv, "fallback_power_base" => fb,
+            "lv_threshold" => thr),
+    )
+end
+
+function _positive_base(value::Real, label::AbstractString)
+    x = Float64(value)
+    isfinite(x) && x > 0 || throw(ArgumentError(
+        "$label must be finite and positive, got $value"))
+    return x
+end
+
+# Resolve the network-dependent policy into the concrete zone-local policy that
+# the OPF builders stamp. The derivation travels with it into
+# `opf_scaling_policy_data`, the diagnostic schema and the research provenance.
+function _resolve_zonal_ampacity(net::Dict{String,Any}, policy::ZonalAmpacityScaling)
+    bases = zonal_ampacity_bases(net;
+        mv_power_base=policy.mv_power_base,
+        fallback_power_base=policy.fallback_power_base,
+        lv_threshold=policy.lv_threshold)
+    derivation = Dict{String,Any}(
+        "rule" => bases["rule"],
+        "parameters" => bases["parameters"],
+        "zones" => bases["zones"],
+    )
+    return ZonePerUnitScaling(;
+        name=policy.name,
+        voltage_bases=bases["voltage_bases"],
+        power_bases=bases["power_bases"],
+        derivation=derivation)
+end

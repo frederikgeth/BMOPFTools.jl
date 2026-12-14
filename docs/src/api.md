@@ -449,6 +449,8 @@ BMOPFTools.SIUnitsScaling
 BMOPFTools.ClassicPerUnitScaling
 BMOPFTools.ConsistentPerUnitScaling
 BMOPFTools.ZonePerUnitScaling
+BMOPFTools.ZonalAmpacityScaling
+BMOPFTools.zonal_ampacity_bases
 BMOPFTools.opf_scaling_policy
 BMOPFTools.opf_scaling_policy_data
 BMOPFTools.opf_ac_coordinate_bases
