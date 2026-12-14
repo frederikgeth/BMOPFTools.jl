@@ -23,12 +23,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from generate_transformer_diagrams import (  # noqa: E402
+from figstyle import (run_generator,   # noqa: E402
     CORE, INK, MUTE, OPT, PANEL, PAR, REPO, VAR, Svg)
 
 OUT = REPO / "docs" / "src" / "assets" / "prices"
-GOOD = "#1a7f37"   # a part that lowers the price
-BAD = "#b3261e"    # a part that raises it
+# Data colors, kept apart from the notation colors (Okabe-Ito, colorblind
+# safe): what lowers and what raises the price, and a perturbation.
+GOOD = "#009e73"   # a part that lowers the price (bluish green)
+BAD = "#d55e00"    # a part that raises it (vermillion)
+NUDGE = "#cc79a7"  # a small perturbation and its effect (reddish purple)
 
 
 def _phasor(g: Svg, x0, y0, angle_deg, length, color=VAR, label=None,
@@ -78,17 +81,17 @@ def fig_ports() -> Svg:
     g.line(80, 250, 520, 250, color=INK, width=2.2)
     g.text(530, 254, "earth", size=12)
     # ports
-    def port(x1, x2, y, label, color=PAR, dash=None):
+    def port(x1, x2, y, label, color=NUDGE, dash=None):
         g.wire((x1, y), (x2, y), color=color, dash=dash, width=2.0)
         g.circle(x1, y, 3, fill=color); g.circle(x2, y, 3, fill=color)
         g.text((x1 + x2) / 2, y - 7, label, size=12, color=color,
                anchor="middle")
     port(xs["a"], xs["n"], 120, "a-n (phase to neutral)")
     port(xs["a"], xs["b"], 165, "a-b (phase to phase)")
-    g.wire((xs["a"] - 30, 205), (xs["a"] - 30, 250), color=PAR, width=2.0)
-    g.wire((xs["a"] - 30, 205), (xs["a"], 205), color=PAR, width=2.0)
-    g.circle(xs["a"], 205, 3, fill=PAR)
-    g.text(xs["a"] - 36, 232, "a-earth", size=12, color=PAR, anchor="end")
+    g.wire((xs["a"] - 30, 205), (xs["a"] - 30, 250), color=NUDGE, width=2.0)
+    g.wire((xs["a"] - 30, 205), (xs["a"], 205), color=NUDGE, width=2.0)
+    g.circle(xs["a"], 205, 3, fill=NUDGE)
+    g.text(xs["a"] - 36, 232, "a-earth", size=12, color=NUDGE, anchor="end")
     g.wire((xs["n"], 205), (xs["n"] + 30, 205), (xs["n"] + 30, 250),
            color=OPT, width=2.0, dash="5 4")
     g.circle(xs["n"], 205, 3, fill=OPT)
@@ -113,28 +116,28 @@ def fig_decomposition() -> Svg:
     g.rect(20, 20, 300, 360, fill="#f6f8fa", stroke="#d0d7de", rx=8)
     g.text(170, 46, "The price", size=15, color=INK, anchor="middle",
            weight="bold")
-    _box(g, 45, 66, 250, 44, ["add dP + j dQ at one port"])
+    _box(g, 45, 66, 250, 44, [r"add $dP + j\,dQ$ at one port"])
     _varrow(g, 170, 110, 136)
     _box(g, 45, 136, 250, 64, ["solve the OPF again:", "dispatch, voltages, flows",
                                "all move"])
     _varrow(g, 170, 200, 226)
     _box(g, 45, 226, 250, 44, ["read the change of the optimal cost"])
     _varrow(g, 170, 270, 296)
-    _box(g, 45, 296, 250, 44, ["dJ* = π_P dP + π_Q dQ"], stroke=VAR, color=VAR)
+    _box(g, 45, 296, 250, 44, [r"$dJ^{*} = \pi_P\,dP + \pi_Q\,dQ$"], stroke=VAR, color=VAR)
     g.text(170, 374, "a property of the optimum; no convention",
            size=11, anchor="middle")
     # right panel
     g.rect(340, 20, 400, 360, fill="#f6f8fa", stroke="#d0d7de", rx=8)
     g.text(540, 46, "The parts", size=15, color=INK, anchor="middle",
            weight="bold")
-    _box(g, 365, 66, 350, 44, ["add dP + j dQ; hold generators, IBRs, taps"])
+    _box(g, 365, 66, 350, 44, [r"add $dP + j\,dQ$; hold generators, IBRs, taps"])
     _varrow(g, 540, 110, 130)
-    _box(g, 365, 130, 350, 44, ["power-flow response: dU, dI, d(losses)"])
+    _box(g, 365, 130, 350, 44, [r"power-flow response: $dU$, $dI$, $d(\text{losses})$"])
     rows = [
         ("tariff × extra supply", "energy + loss + demand", INK),
-        ("−η · dg over voltage-limit rows", "voltage", INK),
-        ("−η · dg over rating rows", "congestion", INK),
-        ("−η · dg − z · dx, device rows and bounds", "device", INK),
+        (r"$-\eta\cdot dg$ over voltage-limit rows", "voltage", INK),
+        (r"$-\eta\cdot dg$ over rating rows", "congestion", INK),
+        (r"$-\eta\cdot dg - z\cdot dx$, device rows and bounds", "device", INK),
     ]
     y = 190
     for left, right, color in rows:
@@ -161,7 +164,7 @@ def fig_neutral_cancellation() -> Svg:
     _phasor(g, cx, cy, 0, L, color=VAR, label="I_{a}", label_dy=-10)
     x1, y1 = cx + L, cy
     small = 110
-    x2, y2 = _phasor(g, x1, y1, -120, small, color=PAR,
+    x2, y2 = _phasor(g, x1, y1, -120, small, color=NUDGE,
                      label="dI_{b}", label_dx=-22, label_dy=8)
     g.line(cx, cy, x2, y2, color=GOOD, width=2.4)
     ang = math.degrees(math.atan2(-(y2 - cy), x2 - cx))
@@ -191,11 +194,11 @@ def fig_cross_phase() -> Svg:
     for ang, name, sign in ((-120, "b", +1), (120, "c", -1)):
         x1, y1 = _phasor(g, cx, cy, ang, L, color=MUTE)
         # −j Xm Ia points straight down in the drawing (angle −90°).
-        x2, y2 = _phasor(g, x1, y1, -90, 34, color=PAR)
+        x2, y2 = _phasor(g, x1, y1, -90, 34, color=NUDGE)
         g.line(cx, cy, x2, y2, color=BAD if sign > 0 else GOOD, width=2.4)
         g.math(x2 - 26, y2 + (4 if name == "b" else 10),
                f"U_{{{name}}}", color=BAD if sign > 0 else GOOD)
-    g.math(cx - 50, cy + 128, "−jX_{m}I_{a}", color=PAR, size=14)
+    g.math(cx - 50, cy + 128, "−jX_{m}I_{a}", color=NUDGE, size=14)
     g.text(190, 330, "phase b rises, phase c falls", size=13, color=INK,
            anchor="middle")
     # right: neutral shift
@@ -204,8 +207,8 @@ def fig_cross_phase() -> Svg:
            anchor="middle", weight="bold")
     g.circle(cx, cy, 3, fill=MUTE)
     sx = 30
-    g.circle(cx + sx, cy, 4, fill=PAR)
-    g.math(cx + sx + 4, cy + 22, "U_{n} = r_{n}I_{a}", color=PAR, size=14)
+    g.circle(cx + sx, cy, 4, fill=NUDGE)
+    g.math(cx + sx + 4, cy + 22, "U_{n} = r_{n}I_{a}", color=NUDGE, size=14)
     for ang, name, grows in ((0, "a", False), (-120, "b", True), (120, "c", True)):
         a = math.radians(ang)
         tip = (cx + L * math.cos(a), cy - L * math.sin(a))
@@ -298,30 +301,8 @@ FIGURES = {
 }
 
 
-def build() -> dict[str, str]:
-    return {name: fn().render() for name, fn in FIGURES.items()}
-
-
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true",
-                    help="fail if a committed figure is stale or missing")
-    args = ap.parse_args()
-    figs = build()
-    if args.check:
-        stale = [n for n, s in figs.items()
-                 if not (OUT / n).is_file() or (OUT / n).read_text() != s]
-        extra = sorted(p.name for p in OUT.glob("*.svg") if p.name not in figs)
-        for n in stale:
-            print(f"stale or missing: {OUT / n}", file=sys.stderr)
-        for n in extra:
-            print(f"not generated by this script: {OUT / n}", file=sys.stderr)
-        return 1 if stale or extra else 0
-    OUT.mkdir(parents=True, exist_ok=True)
-    for n, s in figs.items():
-        (OUT / n).write_text(s)
-    print(f"wrote {len(figs)} figures to {OUT.relative_to(REPO)}")
-    return 0
+    return run_generator(__doc__, FIGURES, OUT)
 
 
 if __name__ == "__main__":
