@@ -725,10 +725,13 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
             end
 
         elseif topo == "THREE_LEG"
-            n_c = length(tm)
-            for k in 1:n_c
-                t_pos = tm[k]
-                t_neg = tm[(k % n_c) + 1]
+            # A two-terminal map is ONE line-to-line coil, as for generators and
+            # loads; both conductor ratings then bound that one current.
+            coil_pairs = BMOPFTools._three_leg_coil_pairs(length(tm))
+            pair_map = length(tm) == 2
+            for (k, (a, b)) in enumerate(coil_pairs)
+                t_pos = tm[a]
+                t_neg = tm[b]
                 dvr = @expression(model, vr[(bus,t_pos)] - vr[(bus,t_neg)])
                 dvi = @expression(model, vi[(bus,t_pos)] - vi[(bus,t_neg)])
 
@@ -740,9 +743,11 @@ function _add_ibr_constraints!(ctx, kcl_r, kcl_i;
                     _warmstart_ibr_current!(cri[(inv_id,k)], cii[(inv_id,k)], dvr, dvi, pt, qt)
                 end
 
-                length(imax) >= k && _register_semantic_constraint!(ctx,
+                coil_ilim = pair_map ? (isempty(imax) ? nothing : minimum(imax)) :
+                            (length(imax) >= k ? imax[k] : nothing)
+                coil_ilim === nothing || _register_semantic_constraint!(ctx,
                     :ibr_current_thermal, (String(inv_id), k),
-                    _soc_norm!(model, cri[(inv_id,k)], cii[(inv_id,k)], imax[k]))
+                    _soc_norm!(model, cri[(inv_id,k)], cii[(inv_id,k)], coil_ilim))
 
                 # THREE_LEG never carries droop (vv = vw = nothing); U is unused.
                 _apply_ibr_phase!(ctx, inv_id, k, p_expr, q_expr, nothing, nothing,

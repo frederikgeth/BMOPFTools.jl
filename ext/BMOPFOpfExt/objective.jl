@@ -159,10 +159,9 @@ function _generation_cost_expr(model, net, vars)
             end
 
         elseif topo == "THREE_LEG"
-            n_c = length(tm)
-            for k in 1:n_c
+            for (k, (a, b)) in enumerate(BMOPFTools._three_leg_coil_pairs(length(tm)))
                 c1 = _phase_cost(cost, k, "IBR", inv_id)
-                t_pos = tm[k]; t_neg = tm[(k % n_c) + 1]
+                t_pos = tm[a]; t_neg = tm[b]
                 dvr = @expression(model, vr[(bus,t_pos)] - vr[(bus,t_neg)])
                 dvi = @expression(model, vi[(bus,t_pos)] - vi[(bus,t_neg)])
                 JuMP.add_to_expression!(obj, c1,

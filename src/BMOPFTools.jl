@@ -723,16 +723,16 @@ end
 """
     _ibr_phase_count(topology, terminal_map) -> (n_phase::Int, has_neutral::Bool)
 
-Number of phase currents and whether a neutral conductor is present for an IBR,
-given its `topology` and terminal map. Single source of truth mirrored by the
-OPF stamp (`ext/BMOPFOpfExt/ibr.jl`) and integrity's per-conductor `i_max`
-check: `THREE_LEG` carries one current per terminal with no neutral;
-`SINGLE_PHASE` one phase current (with a return when ≥2 terminals); `FOUR_LEG`
-one per non-neutral phase plus a neutral.
+Number of coils (one P/Q bound entry each) and whether a neutral conductor is
+present for an IBR, given its `topology` and terminal map. It matches the OPF
+stamp (`ext/BMOPFOpfExt/ibr.jl`): `THREE_LEG` has one coil per cyclic terminal
+pair and no neutral, so a two-terminal map is one coil
+([`_three_leg_coil_pairs`](@ref)); `SINGLE_PHASE` one coil (with a return when
+≥2 terminals); `FOUR_LEG` one per non-neutral phase plus a neutral.
 """
 function _ibr_phase_count(topology, terminal_map::AbstractVector)::Tuple{Int,Bool}
     n = length(terminal_map)
-    topology == "THREE_LEG"    && return (n, false)
+    topology == "THREE_LEG"    && return (length(_three_leg_coil_pairs(n)), false)
     topology == "SINGLE_PHASE" && return (1, n >= 2)
     return (max(n - 1, 0), true)   # FOUR_LEG (and unknown → default)
 end

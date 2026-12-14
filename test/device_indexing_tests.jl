@@ -173,16 +173,17 @@ _idx_dim(f,kind,id,field)=[x for x in f if x.code=="W.INT.DIM_MISMATCH" &&
             @test !any(x -> x.code=="W.INT.DIM_MISMATCH",f)
             @test any(x -> x.code in ("W.SPEC.CONFIG_ARITY","W.SPEC.INV_TMAP_ARITY"),f)
         end
-        for kind in ("load","generator")
-            net=_idx_net(); c=_idx_device!(net,kind,"DELTA",["a","b"])
-            # A two-terminal DELTA device is ONE coil: one power entry. A
-            # generator's current rating may still list both conductors.
+        for (kind,topo) in (("load","DELTA"),("generator","DELTA"),("ibr","THREE_LEG"))
+            net=_idx_net(); c=_idx_device!(net,kind,topo,["a","b"])
+            # A two-terminal DELTA / THREE_LEG device is ONE coil (#526): one
+            # power entry. A generator's or IBR's current rating may still list
+            # both conductors.
             for field in (kind=="load" ? ("p_nom","q_nom") : ("p_max",))
                 c[field]=ones(1)
             end
-            kind=="generator" && (c["i_max"]=ones(2))
+            kind!="load" && (c["i_max"]=ones(2))
             @test !any(x -> x.code=="W.INT.DIM_MISMATCH",_idx_findings(net))
-            if kind=="generator"
+            if kind!="load"
                 c["p_max"]=ones(2)     # two entries would describe two coils
                 @test any(x -> x.code=="W.INT.DIM_MISMATCH",_idx_findings(net))
             end

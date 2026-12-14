@@ -38,8 +38,11 @@ function _scenario_pv_phase_order(net, inv)
     bus = get(get(net, "bus", Dict()), get(inv, "bus", ""), Dict())
     !isempty(tm) && all(t -> t in get(bus, "terminal_names", String[]), tm) ||
         throw(ArgumentError("PV terminal map must reference declared bus terminals"))
+    # One position per coil, the position its results are keyed by: a
+    # two-terminal THREE_LEG map is one line-to-line coil.
     phases = topology == "SINGLE_PHASE" ? [1] : topology == "THREE_LEG" ?
-        collect(eachindex(tm)) : _phase_positions(tm, _neutral_labels(net))
+        [a for (a, _) in _three_leg_coil_pairs(length(tm))] :
+        _phase_positions(tm, _neutral_labels(net))
     tm, phases
 end
 

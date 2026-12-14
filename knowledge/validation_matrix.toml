@@ -1300,6 +1300,17 @@ fixtures = [
 # ---------------------------------------------------------------------------
 shared = "The deck and the hand-built BMOPF network are written from one specification, so no conversion is involved, and a misreading of the specification would reach both sides. The hand-built networks omit the micro-ohm source impedance that OpenDSS keeps under model=ideal; on the five decks of the attribution test their largest difference from OpenDSS is at the source bus (#553)."
 
+[[row.evidence.check]]
+test = "test/opf_review_opendss_tests.jl"
+testsets = ["OpenDSS oracle — two-terminal THREE_LEG IBR is one coil (#526)"]
+observable = "complex node voltages"
+unit = "V"
+threshold = "0.01 V absolute or 2e-4 relative, whichever is larger"
+atol = 0.01
+rtol = 2e-4
+fixtures = ["test/data/opf_review_oracles/pf_delta_gen_1ph.dss"]
+shared = "The deck's line-to-line Generator stands in for the two-terminal THREE_LEG IBR: both are one coil across the pair at a pinned dispatch. The deck and the hand-built BMOPF network are written from one specification, so a misreading of it would reach both sides."
+
 [[row]]
 id = "ibr_control"
 component = "Inverter control laws: volt-var and volt-watt"

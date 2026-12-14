@@ -303,6 +303,39 @@ end
     @test !haskey(b, "p_dc_max")
 end
 
+# ── I15b: a two-terminal THREE_LEG device is one coil ─────────────────────────
+# A THREE_LEG map with two terminals is one line-to-line coil, so every
+# per-coil vector the helpers write has one entry, which the OPF builder
+# requires (one P/Q bound entry per coil).
+
+@testset "I15b: two-terminal THREE_LEG is one coil in augmentation and scenarios" begin
+    net = _inv_delta_net()
+    sid = add_statcom!(net, "b1"; s_max = 10_000.0, topology = "THREE_LEG",
+                       terminal_map = ["1", "2"])
+    @test net["ibr"][sid]["s_max"] == [10_000.0]
+    @test_throws ArgumentError add_statcom!(_inv_delta_net(), "b1";
+        s_max = [1.0, 1.0], topology = "THREE_LEG", terminal_map = ["1", "2"])
+    net["ibr"]["pv"] = Dict{String,Any}("bus" => "b1", "terminal_map" => ["1", "2"],
+        "topology" => "THREE_LEG", "prime_mover" => "PV",
+        "s_max" => [5_000.0], "p_avail" => 4_000.0)
+
+    aug, _ = augment_case(net)
+    st, pv = aug["ibr"][sid], aug["ibr"]["pv"]
+    @test st["p_min"] == [0.0] && st["p_max"] == [0.0]        # no active source
+    @test st["q_min"] == [-10_000.0] && st["q_max"] == [10_000.0]   # ±s_max
+    @test pv["p_max"] == [4_000.0]       # the one coil takes all of p_avail (< s_max)
+
+    # Half the availability on one coil: min(s_max, p_avail/2, old p_max).
+    half, _ = materialize_scenario(aug, CaseScenario(pv_scale = 0.5))
+    @test half["ibr"]["pv"]["p_max"] == [2_000.0]
+
+    if @isdefined(Ipopt)
+        res = solve_opf(half; optimizer = Ipopt.Optimizer)
+        @test res["termination_status"] in ("LOCALLY_SOLVED", "OPTIMAL")
+        @test collect(keys(res["ibr"]["pv"])) == ["1"]     # results keyed by the coil
+    end
+end
+
 # ── I16: DER/IBR sizing determinism & math (#284, #285) ──────────────────────
 # A feeder src → tx(30 kVA) → mv → line → lv, with load on mv (3 kVA) and lv (6 kVA).
 _inv_xfmr_net() = Dict{String,Any}(
