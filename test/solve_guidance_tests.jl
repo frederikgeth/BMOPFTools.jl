@@ -47,8 +47,19 @@ const _NUMERICAL_STEP_IDS = ["numerics", "solver_settings", "preflight",
         for status in ("ITERATION_LIMIT", "TIME_LIMIT", "NUMERICAL_ERROR", "OTHER_ERROR")
             @test [s["id"] for s in BMOPFTools._solve_next_steps(status)] == _NUMERICAL_STEP_IDS
         end
+        for status in ("DUAL_INFEASIBLE", "NORM_LIMIT")
+            @test [s["id"] for s in BMOPFTools._solve_next_steps(status)] ==
+                  ["unbounded", "numerics", "solver_settings"]
+        end
         steps = BMOPFTools._solve_next_steps("LOCALLY_INFEASIBLE")
-        @test all(s -> Set(keys(s)) == Set(["id", "text", "page"]), steps)
+        @test all(s -> Set(keys(s)) == Set(["id", "text", "page", "url"]), steps)
+        # Every step names a documentation page that exists, and its published URL.
+        for status in ("LOCALLY_INFEASIBLE", "ITERATION_LIMIT", "DUAL_INFEASIBLE"),
+            step in BMOPFTools._solve_next_steps(status)
+            @test isfile(joinpath(pkgdir(BMOPFTools), "docs", "src", step["page"]))
+            @test step["url"] == "https://frederikgeth.github.io/BMOPFTools.jl/dev/" *
+                                 replace(step["page"], ".md" => "/")
+        end
         # Each call returns fresh records, so editing one result leaves the next alone.
         steps[1]["id"] = "edited"
         @test BMOPFTools._solve_next_steps("LOCALLY_INFEASIBLE")[1]["id"] == "preflight"
@@ -73,6 +84,13 @@ const _NUMERICAL_STEP_IDS = ["numerics", "solver_settings", "preflight",
         recs = [e for e in warned["errors"] if e["code"] == "E.PRE.VBOUND_CONFLICT"]
         @test Set(e["component_id"] for e in recs) == Set(["b1", "b2"])
         @test all(e -> e["component_type"] isa String, recs)
+
+        # The configuration reaches analyze: analyze validates it like a TOML
+        # file, so an unknown key throws, and a valid one is accepted.
+        bad = deepcopy(load_config()); bad["not_a_setting"] = 1
+        @test_throws ArgumentError BMOPFTools._pre_solve_check(clean, :warn, 1, "solve_opf"; config=bad)
+        @test isempty(BMOPFTools._pre_solve_check(clean, :error, 1, "solve_opf";
+                                                  config=load_config())["error_codes"])
 
         err = try
             BMOPFTools._pre_solve_check(swapped, :error, 1, "solve_pf")
@@ -136,6 +154,10 @@ const _NUMERICAL_STEP_IDS = ["numerics", "solver_settings", "preflight",
             @test isempty(checked["check"]["error_codes"])
             @test checked["termination_status"] == "LOCALLY_INFEASIBLE"
             @test haskey(checked, "next_steps")
+
+            bad = deepcopy(load_config()); bad["not_a_setting"] = 1
+            @test_throws ArgumentError solve_opf(swapped; optimizer=opt, check=:warn, check_config=bad)
+            @test_throws ArgumentError solve_pf(swapped; optimizer=opt, check=:warn, check_config=bad)
 
             pf_checked = solve_pf(_guidance_feeder(207.0); optimizer=opt, check=:warn)
             @test pf_checked["check"]["mode"] == "warn"

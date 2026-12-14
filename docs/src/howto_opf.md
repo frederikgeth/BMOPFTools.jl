@@ -42,7 +42,7 @@ method signatures in `ext/BMOPFOpfExt/`:
 | `t_index` | `1` | The time step to solve in a time-series case |
 | `droop_encoding`, `softplus` | `:softplus`, `:user_defined` | How Volt-var, Volt-watt and DC droop curves are encoded; see [Droop curve encodings](relu_softplus_encoding.md) |
 | `model_hook!`, `solution_hook!` | `nothing` | Formulation extension points; see below |
-| `check` | `:none` | `solve_opf` and `solve_pf`: run [`analyze`](@ref) first; `:warn` warns on ERROR Findings and solves, `:error` throws a [`CaseCheckError`](@ref) without solving. See [When a solve does not succeed](@ref howto-opf-failed) |
+| `check`, `check_config` | `:none`, built-in thresholds | `solve_opf` and `solve_pf`: run [`analyze`](@ref) first, with `check_config` as its configuration; `:warn` warns on ERROR Findings and solves, `:error` throws a [`CaseCheckError`](@ref) without solving. See [When a solve does not succeed](@ref howto-opf-failed) |
 
 `solve_opf` and `solve_feasibility_opf` also take `volt_var_watt_eps`
 (default `2e-3`), the relative smoothing width of the droop curves;
@@ -62,7 +62,8 @@ optimizer: the per-unit `constr_viol_tol` of `solve_pf`, `solve_opf` and
 Read `result["termination_status"]` first. When it is not `OPTIMAL`,
 `LOCALLY_SOLVED` or one of their `ALMOST_` forms, `solve_opf` and `solve_pf`
 add `result["next_steps"]`: the diagnostics to run next, in order, each with a
-stable `id`, a one-line `text` and the documentation `page` that covers it.
+stable `id`, a one-line `text`, and the `url` of the documentation page that
+covers it.
 
 ```julia
 result = solve_opf(net)
@@ -75,13 +76,17 @@ An infeasible status lists `preflight`, `feasibility_opf` and `diagnose`, the
 three steps of [Diagnosing infeasibility](tutorial_infeasibility.md). Any other
 failure, such as an iteration or time limit, first lists `numerics` and
 `solver_settings`, because the solver stopped without a verdict on
-feasibility. Match on `id` in a script, not on `text`.
+feasibility. A status that suggests an unbounded objective (`DUAL_INFEASIBLE`,
+`NORM_LIMIT`) lists `unbounded`, `numerics` and `solver_settings`, and no
+infeasibility steps. Match on `id` in a script, not on `text`.
 
 To stop a case with data errors from reaching the solver at all, pass
 `check = :error`. The solve then runs [`analyze`](@ref) first and throws a
 [`CaseCheckError`](@ref), which carries the ERROR Findings, instead of
 solving. `check = :warn` warns and solves, and both modes record what the
-check found in `result["check"]`. The check catches data errors, such as
+check found in `result["check"]`. The check uses the built-in analysis
+thresholds; pass `check_config = load_config("my_thresholds.toml")` to use the
+same configuration as your own `analyze(net; config)` call. The check catches data errors, such as
 crossed bounds; a case whose data is consistent but whose limits cannot all be
 met passes it and still reaches the solver.
 

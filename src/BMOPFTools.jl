@@ -1961,7 +1961,7 @@ Returns a results dict with keys:
   `"vr_init"`, `"vi_init"`, `"vm_init"`, `"va_init"` (SI, same units as `"bus"`).
   Always present. Pass to [`profile_solution`](@ref) to diagnose convergence issues.
 - `"next_steps"` — present only when the termination status is not a success:
-  ordered `id`/`text`/`page` records naming the diagnostics to run next
+  ordered `id`/`text`/`page`/`url` records naming the diagnostics to run next
 - `"check"` — present only with `check=:warn` or `check=:error`: the ERROR
   Findings `analyze` reported before the solve
 """
@@ -2009,7 +2009,7 @@ export solve_feasibility_opf
              per_unit::Bool=true, s_base::Float64=1e6, scaling_policy=nothing,
              softplus::Symbol=:user_defined,
              build_spec=OpfBuildSpec(), objective_scale=:auto,
-             check::Symbol=:none) -> Dict{String,Any}
+             check::Symbol=:none, check_config) -> Dict{String,Any}
 
 Determined four-wire rectangular current-voltage (IVR-EN) power flow on a BMOPF
 network dict. Same device models as [`solve_opf`](@ref), with **no objective**
@@ -2031,8 +2031,8 @@ dependent and remain determined.
 Requires JuMP and a compatible optimizer (same as `solve_opf`). The result dict matches
 `solve_opf`'s structure plus `"is_power_flow" => true`, including
 `"next_steps"` after a solve that did not succeed. The `check` keyword
-(`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, as for
-`solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
+(`:none`, `:warn`, `:error`) runs [`analyze`](@ref) before the solve, with
+`check_config` as its configuration, as for `solve_opf`, and `:error` throws a [`CaseCheckError`](@ref) on ERROR Findings.
 For cases with Volt-var/Volt-watt profiles, pass `softplus=:builtin` explicitly
 when using a DiffOpt nonlinear wrapper; its current backend rejects the stable
 default's user-defined nonlinear operator. Pass `softplus=:swish` for a native
