@@ -167,9 +167,10 @@ bounds allow leaves no feasible point.
 
 ### Cartesian variable bounds
 
-Optional boxes on the real and imaginary parts of each coil current,
-$|\mathfrak{R}(\textcolor{blue}{J_{r,k}})|,\,|\mathfrak{I}(\textcolor{blue}{J_{r,k}})|\le\textcolor{red}{I^{\max}_{r,k}}$,
-implied by the current circle below.
+The current circle below implies
+$|\mathfrak{R}(\textcolor{blue}{J_{r,k}})|,\,|\mathfrak{I}(\textcolor{blue}{J_{r,k}})|\le\textcolor{red}{I^{\max}_{r,k}}$.
+BMOPFTools adds no separate box for an IBR coil current, unlike for a generator,
+so these bounds hold only through the circle.
 
 ### Engineering bounds
 
@@ -196,8 +197,10 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}_r\bigl(\textcolo
 
 The base $\textcolor{red}{P^{\text{base}}_{r,k}}$ is
 $\textcolor{red}{S^{\max}_{r,k}}$, $\textcolor{red}{P^{\max}_{r,k}}$ or
-$\textcolor{red}{P^{\text{avail}}_{r}}$ divided by the number of coils, as the
-profile selects; the device must declare the input its profile selects. It is a
+the coil's share of $\textcolor{red}{P^{\text{avail}}_{r}}$, as the
+profile selects. The share is in proportion to the coils' $\textcolor{red}{S^{\max}_{r,k}}$,
+and equal when the ratings are missing or sum to zero (the weights $w_{r,k}$ of
+[Control profiles](control_profile.md)); the device must declare the input its profile selects. It is a
 cap, not a setpoint: the coil may produce less. The cap is an inequality on
 $P_{r,k}$ and composes with either reactive law.
 

@@ -250,9 +250,10 @@ Grounding semantics (spec Table 10):
 
 ## Lines, linecodes and matrices
 
-Lines carry only topology (`bus_from`/`bus_to`, terminal maps, `length`,
-`linecode`); all impedance lives in the linecode as per-length matrices in
-flattened row-first pattern keys: `R_series_1_2 ⇒ rs[1,2]` (Ω/m), likewise
+A line carries its topology (`bus_from`/`bus_to`, terminal maps, `length`) and
+one impedance source: usually a `linecode`, which holds per-length matrices in
+flattened row-first pattern keys, or else the line's own absolute matrices
+(below). Linecode matrices use keys such as `R_series_1_2 ⇒ rs[1,2]` (Ω/m), likewise
 `X_series_*`, and optional `G_from_*`/`G_to_*`/`B_from_*`/`B_to_*` (S/m)
 for the two shunt half-sections of the Π model. Optional ratings: `i_max`
 (A, per conductor) and `s_max` (VA, per conductor). Both are enforced natively

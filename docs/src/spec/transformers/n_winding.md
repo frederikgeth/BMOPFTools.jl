@@ -22,7 +22,7 @@ An entry under `transformer.n_winding`.
 |---|---|:--:|:--:|---|
 | `windings` | object[] | – | ✔ | ordered windings, $n\ge2$; winding 1 is the reference |
 | `x_sc` | object | Ω | ✔ | pairwise short-circuit reactances keyed `"i_j"` ($i<j$), referred to winding 1 |
-| `s_rating` | number | VA | ✔ | transformer power base (not a limit) |
+| `s_rating` | number | VA | ✔ | transformer nameplate rating; neither an impedance base (impedances are in ohms) nor a limit |
 | `g_no_load`, `b_no_load` | number | S | | no-load admittance **per coil of winding 2**, at its coil voltage |
 | `no_load_shunt` | object | – | | alternative: `{winding, g, b}`, per coil of any winding; see [Foundations §4](index.md#4.-Loss-elements) |
 
@@ -185,8 +185,10 @@ the winding's $\textcolor{red}{n_\varphi}$ coils:
 \bigl|\textcolor{blue}{V_{x,k,\ell}}\,\textcolor{blue}{J_{x,k,\ell}}^{*}\bigr|\le\textcolor{red}{S^{\max}_{x,k}}/\textcolor{red}{n_\varphi}.
 ```
 
-Both are optional per winding. The transformer-level `s_rating` is the power
-base for the impedance data and is **not** enforced as a cap.
+Both are optional per winding. The transformer-level `s_rating` is **not**
+enforced as a cap. Nor is it a base for the impedance data, which are in ohms: an
+importer uses the rating to convert percent impedances to ohms, and the stored
+ohms are then independent of it.
 
 ### Cartesian variable bounds
 

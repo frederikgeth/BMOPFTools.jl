@@ -141,10 +141,14 @@ through DC KCL.
 - **`V`** (DC-voltage master): pins $\Delta v^{\text{dc}}_r = \textcolor{red}{v^{\text{set}}_r}$
   (`dc_v_set`, defaulting to the pole-to-return `v_dc_nom` of the `dc_bus`);
   the AC power floats to balance the zone.
-- **`droop`** (saturated V–P): $\sum_k P_{r,k} = f(|\Delta v^{\text{dc}}_r|)$, a
+- **`droop`** (saturated V–P): $\sum_k P_{r,k} = f(s_r\,\Delta v^{\text{dc}}_r)$ with
+  $s_r=\operatorname{sign}(v^{\text{set}}_r)$, a
   piecewise-linear characteristic through `dc_p_ref` at $|v^{\text{set}}_r|$ with
-  slope $1/$`dc_droop` (W/V, so `dc_droop` $>0$ is required), rising with DC-voltage
-  magnitude, flat within an optional ±`dc_deadband` around $|v^{\text{set}}_r|$, and
+  slope $1/$`dc_droop` (W/V, so `dc_droop` $>0$ is required). The port voltage is
+  read in the direction of its setpoint, not as a magnitude: on a negative pole, or
+  a reversed `dc_terminal_map`, the curve is written on $-\Delta v^{\text{dc}}_r$, and
+  a port driven past zero is not folded back. The power rises with
+  $s_r\,\Delta v^{\text{dc}}_r$, flat within an optional ±`dc_deadband` around $|v^{\text{set}}_r|$, and
   clamped at $\sum_k$`p_min`/$\sum_k$`p_max` (or $\mp\sum_k$`s_max` when those are
   absent).
 

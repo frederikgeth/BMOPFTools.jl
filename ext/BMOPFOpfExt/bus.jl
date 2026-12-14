@@ -2,8 +2,9 @@
 #
 # KCL sign convention: positive current = flowing INTO the bus.
 # Each component function receives the KCL expression dicts and adds its
-# contribution. At the end, _add_kcl_constraints! enforces sum == 0 at
-# every ungrounded terminal.
+# contribution. At the end, _add_kcl_constraints! enforces sum == 0 at every
+# declared terminal, grounded ones included: a grounded terminal's voltage is
+# fixed to 0 and its free ground-injection current (cr_gnd/ci_gnd) balances it.
 
 # Validate that a per-phase (vpn) or per-pair (vpp) voltage bound is an array of
 # the expected length. These bounds are strictly per-phase arrays — a scalar is
@@ -324,7 +325,8 @@ end
               ledger=nothing, entry=nothing)
 
 Add (cr_expr, ci_expr) to the KCL accumulator at (bus, terminal).
-Silently skips grounded terminals (not present in the dict).
+Silently skips a terminal the bus does not declare (not present in the dict);
+grounded terminals are present and accumulate like any other.
 
 When `ledger`/`entry` are supplied (two-port elements), the injection is *also*
 recorded in the per-device ledger via `_ledger_add!`, so the element's complex

@@ -281,7 +281,9 @@ configuration: $d f\in\mathcal{R}^{D}$ for loads, $g f\in\mathcal{R}^{G}$ for ge
 **Ground** is a single $0\text{ V}$ reference. Terminals listed in a bus's
 `perfectly_grounded_terminals` form the ground mapping
 $i p \in \mathcal{M}^{\emptyset}\subset\mathcal{B}\times\mathcal{N}$; their voltage is
-fixed to zero. Lines and shunts always carry an implicit ground connection (their
+fixed to zero. BMOPFTools also fixes to zero, and adds to this set, the neutral of
+every voltage-source bus and every transformer neutral with an explicit zero
+grounding impedance (see [Earth, grounded terminals, and return paths](@ref opf-earth-reference)). Lines and shunts always carry an implicit ground connection (their
 shunt admittance is defined to ground). See [Grounding](grounding.md) for the full model.
 
 ### Overview of derived sets

@@ -82,8 +82,11 @@ $\textcolor{blue}{V^{\sigma}_{x,k}}$ are as in the specification's
 
 ## 4. Equality constraints
 
-The specification's equations hold in BMOPFTools with the turns ratio
+The specification's ideal-pair equations hold in BMOPFTools with the turns ratio
 $\textcolor{red}{N}$ replaced by the tap-adjusted $\textcolor{red}{N}_{\text{eff}}$.
+The leakage does not simply follow that substitution: off the nominal tap the
+from-side leakage scales with $\tau^2$ too (see Loss components below). At the
+nominal tap, $\tau=1$, both reduce to the specification's equations.
 The subsections below record the loss components the specification does not model
 and how each subtype places them.
 
@@ -103,9 +106,13 @@ family of picture, differing only in how the windings connect.
 - **Series leakage.** As in the specification's
   [Series leakage](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Series-leakage) section, with the combined HV-referred
   leakage
-  $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^2\,\textcolor{brown}{Z^{\text{to}}_x}$
+  $\textcolor{brown}{Z_x}=\tau^2\,\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^2\,\textcolor{brown}{Z^{\text{to}}_x}$
   giving
   $\textcolor{blue}{V^{\text{fr}}_x} - \textcolor{red}{N}_{\text{eff}}\,\textcolor{blue}{V^{\text{to}}_x} = \textcolor{brown}{Z_x}\,\textcolor{blue}{I_{x,\text{fr}}}$.
+  Equivalently, the to-referred leakage
+  $\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N}^2$
+  is the same at every tap, which is the form the engine stamps (OpenDSS's
+  turns-scaled `Yprim`); see [Single-phase](transformers/single_phase.md).
 - **No-load (magnetizing) shunt.** A single $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
   sits across **winding 2** (the to-side coil), referred to that coil's voltage, adding
   a current $\textcolor{brown}{Y_0}\,\textcolor{blue}{V^{\text{to}}_x}$ to the to-side
@@ -129,7 +136,8 @@ specializes:
   (from) and $\textcolor{brown}{Z^{\text{to}}_x}$ (to). This is the copper/leakage loss.
 - **Short-circuit impedance** — a short-circuit test shorts one side and energizes the
   other, so it measures the *series sum* of the two leakages referred to one side,
-  $\textcolor{brown}{Z_{\text{sc}}}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^{2}\textcolor{brown}{Z^{\text{to}}_x}$.
+  $\textcolor{brown}{Z_{\text{sc}}}=\tau^2\,\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^{2}\textcolor{brown}{Z^{\text{to}}_x}$
+  ($\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}^{2}\textcolor{brown}{Z^{\text{to}}_x}$ at the nominal tap).
   It is **not** a separate element, and the split between the two windings is a
   *modeling choice*, since the test fixes only the sum (see the note below).
 - **No-load loss and magnetization** — the shunt $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
@@ -296,21 +304,27 @@ stamped in rectangular form ([`transformer.jl`](https://github.com/frederikgeth/
 - **`single_phase`** (`_add_yy_transformer!`) — Γ-model. To keep the tap degree-2, the
   leakage is referred to the **to** side, $\textcolor{brown}{Z'}=\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N}_0^2$,
   and the drop written via $\textcolor{blue}{I_{x,\text{to}}}$ using the ampere-turn
-  coupling — algebraically identical to the HV-referred $\textcolor{brown}{Z_x}$ above at
-  nominal tap, matching the OpenDSS turns-scaled `Yprim`.
+  coupling. This is algebraically identical to the HV-referred $\textcolor{brown}{Z_x}$
+  above at every tap, and matches the OpenDSS turns-scaled `Yprim`.
 - **`center_tap`** (`_add_center_tap_transformer!`) — for a fixed ratio, the exact 5×5
   coupled-coil **primitive admittance** (`Yprim`) is stamped, reproducing OpenDSS to
   machine precision; for a free tap (or a zero star arm) a degree-2 **T-model** (the
-  leakage star of the center-tap loss figure) is used, which is algebraically identical
-  at nominal.
+  leakage star of the center-tap loss figure) is used. It is derived from the same
+  coupled-coil `Yprim`, with the HV arm scaled by $(\textcolor{red}{N}/\textcolor{red}{N}_0)^2$,
+  so it is algebraically identical to that primitive at every ratio.
 - **`wye_delta`/`delta_wye`** (`_add_yd_transformer!`) — the $\textcolor{red}{n^{\text{eff}}}$
   referral with the exact tap² short-circuit scaling; the effective-impedance
   coefficients are kept degree-1 in $\{\textcolor{red}{n^{\text{eff}}},1/\textcolor{red}{n^{\text{eff}}}\}$.
 - **`n_winding`** (`_add_nwinding_constraints!`) — independent builder using the
   $\textcolor{brown}{\mathbf{Z}_B}$ leakage and ampere-turn relations, connection-aware
   coil incidence.
-- **Neutral grounding** (`r/x_neutral_*`) and the **no-load shunt** (`g/b_no_load`) are
-  stamped as extra KCL currents at the relevant terminals in every builder. An explicit
+- **Neutral grounding** (`r/x_neutral_*`) is a KCL current at the winding's neutral
+  terminal for the `single_phase`, `center_tap`, `wye_delta` and `delta_wye` builders.
+  A finite value is a branch to earth; an explicit zero is a solid ground, built as a
+  grounded terminal rather than an infinite admittance; an absent value is no branch.
+  The `n_winding` and regulator builders do not read these fields.
+- The **no-load shunt** (`g/b_no_load`) is an extra KCL current at the relevant
+  terminals in every builder. An explicit
   `no_load_shunt` record is converted at parse time into a winding-connected
   [`shunt`](shunt.md); its source values are kept in
   `_meta["explicit_transformer_core_shunts"]`.

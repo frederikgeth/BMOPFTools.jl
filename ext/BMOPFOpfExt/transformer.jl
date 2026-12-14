@@ -4,21 +4,27 @@
 #
 # ── single_phase (per-phase YY) ────────────────────────────────────────────
 #   N = v_nom_from / v_nom_to
-#   Voltage : vr_fr − N·vr_to = R·cr_series − X·ci_series
+#   Voltage : vr_fr − N·vr_to = −N·(R'·I_to) with the to-referred leakage
+#             R' + jX' = Z_to + Z_fr/N0² (tap-independent; see below)
 #   Current : N·I_series_fr + I_to = 0
-#   Shunt   : I_mag = (G + jB)·V_fr  added to KCL at from terminals
+#   Shunt   : I_mag = (G + jB)·V_to  added to KCL at the TO terminals
+#             (OpenDSS places the exciting branch across winding 2)
 #
 # ── center_tap (split-phase, North American distribution) ──────────────────
 #   from: bus_fr  terminal_map_from = ["1","n"]      (HV phase + neutral)
 #   to:   bus_lv  terminal_map_to   = ["1","n","2"]  (leg-1, center-tap, leg-2)
 #   N = v_nom_from / v_nom_to  (v_nom_to is the 120 V leg rating)
 #
-#   T-model: primary impedance (R1,X1) on HV; per-leg secondary (R2,X2) on each LV branch.
-#   This correctly captures load-asymmetry: unequal leg currents → unequal leg voltages.
+#   A fixed ratio with nonzero arms stamps the exact 5×5 coupled-coil Yprim. A
+#   free tap, a zero arm or a near-singular star uses the T-model derived from
+#   that same Yprim: HV arm Z1 = (N/N0)²(R1+jX1), leg-1 arm Z2 = R2+jX2, leg-2
+#   arm Z3 = R3+jX3 (defaults to Z2). The shared Z1·I_s term couples the legs, so
+#   unequal leg currents give unequal leg voltages.
 #
-#   Voltage (HV-side form, legs independently):
-#     (V_fr[1]−V_fr[n]) − N·(V_lv[1]−V_lv[n]) = R1·I_s − X1·jI_s + N·(R2·I_leg1 − X2·jI_leg1)
-#     (V_fr[1]−V_fr[n]) − N·(V_lv[n]−V_lv[2]) = R1·I_s − X1·jI_s + N·(R2·I_leg2 − X2·jI_leg2)
+#   Voltage (HV-side form; winding 3 reversed at the center tap):
+#     V_hv − N·v1 = Z1·I_s − N·Z2·I_leg1,   v1 = V_lv[1] − V_lv[n]
+#     V_hv − N·v2 = Z1·I_s + N·Z3·I_leg2,   v2 = V_lv[n] − V_lv[2]
+#   (see the T-model core in _add_center_tap_transformer! for the exact rows)
 #
 #   Current (power conservation, normalized coordinates):
 #     N·(S_from/S_to)·I_s + I_leg1_series − I_leg2 = 0
@@ -1289,7 +1295,7 @@ end
 #   I_n + I_series_fr + I_to = 0       (= I_n + (1 − n_eff)·I_series_fr = 0)
 #
 # Getting this sign wrong yields negative transformer losses (cf. the Yd notes).
-# A lossless ideal regulator (R=X=G=B=0) collapses to V_to = n_eff·V_fr_pn.
+# A lossless ideal regulator (R=X=G=B=0) collapses to V_fr = n_eff·V_to.
 
 """
     _add_regulating_winding!(model, refs, n_eff, r_fr, x_fr, r_to, x_to) -> nothing
