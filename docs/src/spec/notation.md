@@ -130,6 +130,30 @@ Generators and loads are also connected per coil (see their configurations),
 but their pages still write the coil voltage and current as
 $\Delta\textcolor{blue}{U}$ and $\textcolor{blue}{I}$.
 
+### [Symbols and the OPF's variables](@id notation-code-map)
+
+The OPF solves for the real and imaginary parts of these quantities. Each is
+stored in a dictionary of the model's variables, keyed as shown; the real part
+is the `cr…`/`vr` entry and the imaginary part the matching `ci…`/`vi` entry.
+
+| Quantity | Symbol | Variables | Key |
+|---|---|---|---|
+| Terminal voltage | $\textcolor{blue}{U_{i,p}}$ | `vr`, `vi` | (bus, terminal) |
+| Earth current at a grounded terminal | $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ | `cr_gnd`, `ci_gnd` | (bus, terminal) |
+| Line series current, from side | $\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ | `cr_fr`, `ci_fr` (`cr_to = -cr_fr`, an expression) | (line, conductor) |
+| Switch current | $\textcolor{blue}{I_{w,k}}$ | `cr_sw`, `ci_sw` | (switch, conductor) |
+| Load current | $\textcolor{blue}{I_{d,k}}$ | `crd`, `cid` | (load, conductor) |
+| Generator current | $\textcolor{blue}{I_{g,k}}$ | `crg`, `cig` | (generator, conductor) |
+| Source slack current | $\textcolor{blue}{I_{s,k}}$ | `cr_src`, `ci_src` | (source, conductor) |
+| Transformer coil current | $\textcolor{blue}{J^{\sigma}_{x,k}}$, $\sigma\in\{\text{fr},\text{to}\}$ | `cr_xf`, `ci_xf` | (transformer, `"fr"`/`"to"`, k) |
+| n-winding coil current | $\textcolor{blue}{J_{x,c}}$ | `cr_nw`, `ci_nw` | (transformer, winding, k) |
+| IBR coil current | $\textcolor{blue}{J_{r,k}}$ | `cri`, `cii` | (IBR, coil) |
+| Free tap | $\tau_x$, or $N_{\text{eff}}$ for a regulator | `tap` | transformer |
+
+The dictionaries are returned as `ctx.vars` by [`build_opf_model`](@ref) and
+are what a `model_hook!` receives. In a per-unit model their values are
+per-unit; see [Units and scaling](../opf.md#Units-and-scaling).
+
 ## Standard transforms and constants
 
 Several fixed matrices recur. With the unit rotation

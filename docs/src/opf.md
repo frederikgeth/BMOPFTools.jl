@@ -161,18 +161,11 @@ counts, phasings and devices listed above.
 
 ### Network representation
 
-The network is a graph of **buses** $b \in \mathcal{B}$, each with a set of
-**terminals** $\mathcal{T}_b$.  Terminals are named strings (e.g. `"a"`, `"b"`,
-`"c"`, `"n"`).  The *neutral terminal* $n_b$ is identified, in order of
-precedence, by the explicit `neutral_terminal` bus field, by the case-level
-[`terminal_conventions`](conventions.md) labels (when the case declares them,
-they are authoritative: a conductor declared as a phase is never a neutral
-because of its name), or, for cases that declare no roles, by the naming
-convention: a terminal named `"n"`/`"N"` (case-insensitive), or the reserved
-import label `"n_ref"`, is treated as neutral.
-
-**Phase terminals** $\mathcal{T}_b^\phi \subseteq \mathcal{T}_b$ are all
-terminals that are not the neutral.
+The network is a graph of buses $i \in \mathcal{B}$, each with its own ordered
+terminals $\mathcal{N}_i$; the [notation page](spec/notation.md) defines the sets,
+the terminal maps, and how the neutral terminal is identified
+([Terminal names and maps](spec/notation.md#Terminal-names-and-maps)). Terminals
+that are not the neutral are the bus's phase terminals.
 
 When the case declares terminal roles, a bus that carries no declared neutral
 label has **no neutral**, whatever its terminals are called. On such a bus every
@@ -201,7 +194,7 @@ The set of grounded pairs $\mathcal{G}_\text{nd}$ contains
 
 A grounded terminal keeps its voltage variables, fixed to zero, and keeps its
 KCL equation. What makes it a *ground* rather than a dead end is a free
-**earth-injection current** $(c^{r,\text{gnd}}_{b,t},\, c^{i,\text{gnd}}_{b,t})$:
+**earth-injection current** $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ (`cr_gnd`, `ci_gnd`):
 whatever the connected branches push into the node flows on into earth. That
 current is reported per terminal under `result["ground"]`.
 
@@ -230,32 +223,31 @@ grounded star** (Yg), not a floating star.
 
 ### Variables
 
-All variables are real-valued. By default the model is built in **per-unit**
+The solver's variables are the real and imaginary parts of the terminal
+voltages and of one current per conductor or coil of each element. The
+[notation page](@ref notation-code-map) lists each quantity, its symbol, and the
+dictionary that holds it. By default the model is built in **per-unit**
 working coordinates and results are converted back to SI (V, A, W); see
 [Units and scaling](#Units-and-scaling) for the bases and the SI alternative.
 
-| Variable | Index | Description |
-|---|---|---|
-| $v^r_{b,t},\; v^i_{b,t}$ | $(b,t)\in\mathcal{B}\times\mathcal{T}_b$ | Rectangular voltage at terminal |
-| $c^{r,\text{gnd}}_{b,t},\; c^{i,\text{gnd}}_{b,t}$ | $(b,t)\in\mathcal{G}_\text{nd}$ | Earth-injection current at a grounded terminal |
-| $c^r_{\ell,k},\; c^i_{\ell,k}$ | line $\ell$, conductor $k$ | Series current, from-side |
-| $c^r_{sw,k},\; c^i_{sw,k}$ | switch $sw$, conductor $k$ | Switch current (fixed to zero when open) |
-| $c^{r,d}_{d,k},\; c^{i,d}_{d,k}$ | load $d$, phase $k$ | Load current |
-| $c^{r,g}_{g,k},\; c^{i,g}_{g,k}$ | generator $g$, phase $k$ | Generator current |
-| $c^{r,n}_{n,k},\; c^{i,n}_{n,k}$ | IBR $n$, phase $k$ | IBR current |
-| $c^{r,s}_{v,k},\; c^{i,s}_{v,k}$ | voltage source $v$, phase $k$ | Source slack current |
-| $c^{r,x}_{x,\sigma,k},\; c^{i,x}_{x,\sigma,k}$ | transformer $x$, side $\sigma$, conductor $k$ | Transformer winding current (two-bus subtypes) |
-| $c^{r,w}_{x,j,k},\; c^{i,w}_{x,j,k}$ | `n_winding` transformer $x$, winding $j$, phase $k$ | n-winding winding current |
-| $N_x$ or $n_{\text{eff},x}$ | transformer $x$ with a free tap | Effective ratio (see [Continuous tap optimization](@ref Continuous-tap-optimisation)) |
+Three choices shape the variable set:
 
-The to-side line series current $\tilde{c}_{\ell,k} = -c_{\ell,k}$ is an
-*expression*, not a variable: a line has one independent series current per
-conductor. Cases with a DC side add DC node voltages and DC branch, converter,
-load, and source currents (see the [MVDC tutorial](tutorial_mvdc.md)).
+- A line has one independent series current per conductor: the to-side current
+  is the expression $-\textcolor{blue}{I^{\text{s}}_{\ell,k}}$, not a variable.
+- Load, generator, IBR and source currents cover the **phase conductors only**;
+  their neutral return current is implicit in KCL.
+- A free transformer tap adds one real variable per tapped unit (see
+  [Continuous tap optimization](@ref Continuous-tap-optimisation)), and a case
+  with a DC side adds DC node voltages and DC branch, converter, load and source
+  currents (see [DC networks](spec/dc.md)).
 
-Load, generator, IBR, and source current variables cover **phase
-conductors only**; neutral return current is implicit in KCL. IBRs add an
-analogous current variable per phase — see [IBRs](@ref IBRs) below.
+The [Constraints](#Constraints) sections below still write the real and
+imaginary parts separately, as $v^r_{b,t}, v^i_{b,t}$ for the voltage
+$\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with an
+element superscript for each current in the table ($c^{r,g}_{g,k}$ for
+$\textcolor{blue}{I_{g,k}}$, and so on). $\mathcal{G}_\text{nd}$ there is the
+grounded set $\mathcal{M}^{\emptyset}$ of the notation page, extended as
+described under [Earth, grounded terminals, and return paths](@ref opf-earth-reference).
 
 ---
 
@@ -316,14 +308,16 @@ hand on one feeder and shows an SI solve and a per-unit solve agreeing.
 Minimize total active-power generation cost **rate** (linear in active power;
 bilinear in generator/IBR voltage-current variables):
 
-$$\min \sum_{g \in \mathcal{G}} \sum_{k=1}^{|\mathcal{T}_g^\phi|}
-  \frac{c^g_k}{1000} \cdot
-  \bigl(\Delta v^r_k \, c^{r,g}_{g,k} + \Delta v^i_k \, c^{i,g}_{g,k}\bigr)$$
+```math
+\min \sum_{g \in \mathcal{G}} \sum_{k}
+  \frac{\textcolor{red}{c_{g,k}}}{1000}\,
+  \mathfrak{R}\bigl(\Delta\textcolor{blue}{U_{g,k}}\,\textcolor{blue}{I_{g,k}}^{*}\bigr)
+```
 
-where $c^g_k$ (currency/kWh) is the **per-phase** energy price — the `cost`
-field is a vector with one entry per phase term, indexed by $k$ — and
-$\Delta v_k$ is the phase-to-neutral (WYE) or line-to-line (DELTA) voltage at
-generator $g$'s $k$-th phase terminal (see [Generators](@ref generators-section)
+where $\textcolor{red}{c_{g,k}}$ (currency/kWh) is the **per-phase** energy
+price (the `cost` field is a vector with one entry per phase term, indexed by
+$k$), and $\Delta\textcolor{blue}{U_{g,k}}$ is the phase-to-neutral (WYE) or
+line-to-line (DELTA) voltage of generator $g$'s coil $k$ (see [Generators](@ref generators-section)
 below). Division by 1000 converts the active-power expression from W to kW, so
 the snapshot objective has units currency/h. The same per-phase `cost` vector
 prices the voltage source and IBRs. To obtain currency over a time interval,
@@ -397,7 +391,7 @@ conductors:
    ampacity, and can carry *more* current than the phases under unbalance.
 2. **The reference ambiguity.** `S = U∘I*`, but relative to *what* `U`? For
    lines/switches the engine uses **ground-referenced per-conductor** power
-   ($S_k = v_k\,\overline{I_k}$, $v_k$ to ground) — the direct analogue of the
+   ($\textcolor{blue}{S_k} = \textcolor{blue}{U_k}\,\textcolor{blue}{I_k}^{*}$, $\textcolor{blue}{U_k}$ to ground) — the direct analogue of the
    per-conductor current limit. Phase-to-ground, phase-to-neutral, and
    phase-to-phase references coincide only when the neutral is grounded and
    undisplaced; they diverge otherwise. (Generator/IBR power circles use the
