@@ -309,6 +309,9 @@ active-power setpoint in a power flow.
 
 **A zero rating.** $\textcolor{red}{S^{\max}_{r,k}}=0$ forces
 $\textcolor{blue}{S_{r,k}}=0$ and makes the Volt-VAr law read $Q_{r,k}=0$.
+A zero current rating likewise forces the coil current to zero. Both are
+single feasible points, not empty sets; only a negative rating leaves no
+operating point.
 
 ## Implementation in BMOPFTools
 
