@@ -54,8 +54,10 @@ exactly one entry per coil; a shorter one is rejected with an `ArgumentError`.
 
 ## 3. Variables
 
-Each coil $k$ injects a complex converter current $\textcolor{blue}{I_{r,k}}$,
-stacked into $\textcolor{blue}{\mathbf{I}_{r}}$. The number of currents follows the
+Each coil $k$ carries a complex converter current $\textcolor{blue}{J_{r,k}}$,
+stacked into $\textcolor{blue}{\mathbf{J}_{r}}$; the terminal currents
+$\textcolor{blue}{I_{r,t}}$ follow from them (see
+[the AC model](ibr/ac_model.md)). The number of currents follows the
 topology: one per phase conductor (`FOUR_LEG`), one per cyclic terminal pair
 (`THREE_LEG`; one for a two-terminal map), or one (`SINGLE_PHASE`).
 
@@ -63,13 +65,13 @@ topology: one per phase conductor (`FOUR_LEG`), one per cyclic terminal pair
 
 ### Per-phase power
 
-With $\Delta\textcolor{blue}{U_{r,k}}$ the phase voltage difference set by the
+With $\textcolor{blue}{V_{r,k}}$ the coil voltage, the terminal voltage difference set by the
 topology — phase-to-neutral (`FOUR_LEG`; phase-to-earth when `terminal_map` has no
 neutral), terminal $k$ to the next terminal cyclically (`THREE_LEG`), or
 `terminal_map[1]` to `terminal_map[2]` (`SINGLE_PHASE`) — the injected complex power is
 
 ```math
-\textcolor{blue}{S_{r,k}} = \Delta\textcolor{blue}{U_{r,k}}\,(\textcolor{blue}{I_{r,k}})^{*} = P_{r,k} + \textcolor{brown}{j}\,Q_{r,k}.
+\textcolor{blue}{S_{r,k}} = \textcolor{blue}{V_{r,k}}\,(\textcolor{blue}{J_{r,k}})^{*} = P_{r,k} + \textcolor{brown}{j}\,Q_{r,k}.
 ```
 
 Current conservation over the IBR terminals gives its KCL contribution: each coil
@@ -148,22 +150,22 @@ P_{r,k}^2 + Q_{r,k}^2 \le (\textcolor{red}{S^{\max}_{r,k}})^2.
 ```
 
 **Converter current circle** (optional, per conductor). Because
-$|\textcolor{blue}{S_{r,k}}| = |\Delta\textcolor{blue}{U_{r,k}}|\,|\textcolor{blue}{I_{r,k}}|$,
+$|\textcolor{blue}{S_{r,k}}| = |\textcolor{blue}{V_{r,k}}|\,|\textcolor{blue}{J_{r,k}}|$,
 this makes reactive capability roll off roughly linearly with voltage — the faithful
 voltage-source-converter behavior — rather than staying flat at $\textcolor{red}{S^{\max}}$:
 
 ```math
-\textcolor{blue}{I_{r,k}}(\textcolor{blue}{I_{r,k}})^{*} \le (\textcolor{red}{I^{\max}_{r,k}})^2.
+\textcolor{blue}{J_{r,k}}(\textcolor{blue}{J_{r,k}})^{*} \le (\textcolor{red}{I^{\max}_{r,k}})^2.
 ```
 
 The meaning of `i_max` depends on the topology:
 
 - `FOUR_LEG`: one entry per phase conductor; a trailing extra entry (length =
-  phases + 1) bounds the neutral return current $\lvert\sum_k I_{r,k}\rvert$ when the
+  phases + 1) bounds the neutral return current $\lvert\sum_k J_{r,k}\rvert$ when the
   map has a neutral terminal. A phases-only vector warns.
 - `SINGLE_PHASE`: length 1 or 2; both entries bound the same current, so one circle
   is stamped at the tighter value.
-- `THREE_LEG`: `i_max[k]` caps the cyclic pair current $I_{r,k}$, not the external
+- `THREE_LEG`: `i_max[k]` caps the cyclic pair current $J_{r,k}$, not the external
   conductor current (which is the difference of two adjacent pair currents and can
   exceed the pair cap). There is no neutral. A two-terminal map is one coil, and
   its one or two entries bound that coil's current at the tighter value.

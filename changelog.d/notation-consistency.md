@@ -1,0 +1,4 @@
+- The model pages use one set of symbols:
+  - **Coil quantities.** The notation page defines the coil voltage V, the coil current J and the transformer coil EMF E, and says which way a coil current runs for a transformer and for an IBR. The IBR page now writes its coil current as J and its coil voltage as V, as the IBR AC model does; I stays the terminal current.
+  - **Regulator tap.** The regulator page writes its tap as τ and its effective ratio as N_eff, as the transformer pages do, instead of a and n_eff. Its winding currents are J^fr and J^to.
+  - **Indices.** Bus and line indices on the notation page are no longer colored as parameters.

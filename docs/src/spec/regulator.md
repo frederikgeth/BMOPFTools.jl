@@ -39,7 +39,7 @@ Entries under `transformer.single_phase_autotransformer` and
 |-------|------|:----:|:----:|-------------|
 | `bus_from`, `bus_to` | string | – | ✔ | Source-side and regulated-side buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Arity (2,2) single-phase; (4,4) open-delta |
-| `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry applies to both) |
+| `tap_ratio` | number / number[] | – | | Regulation ratio $\tau$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes two entries, one per regulator (a single entry applies to both) |
 | `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Give both or neither. The tap is a free OPF variable when `0 < min < max`, and fixed at the bound when `min == max`; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`). Open-delta takes one entry per regulator, and a single entry or a scalar applies to both. Without bounds the tap is fixed at `tap_ratio` |
 | `regulator_type` | enum | – | | ANSI `A` or `B` (default `B`; see below) |
 | `connection` | enum | – | (open-delta) | Phase-pair wiring `ABBC` / `BCAC` / `CABA` |
@@ -53,31 +53,31 @@ Entries under `transformer.single_phase_autotransformer` and
 
 | Field | Symbol | Notes |
 |-------|:------:|-------|
-| `tap_ratio` | $\textcolor{red}{a}$ | regulated/source ratio for Type B, source/regulated for Type A |
-| `regulator_type` | — | selects $\textcolor{red}{n_{\text{eff}}}$ from $\textcolor{red}{a}$ |
+| `tap_ratio` | $\textcolor{red}{\tau}$ | regulated/source ratio for Type B, source/regulated for Type A |
+| `regulator_type` | — | selects $\textcolor{red}{N_{\text{eff}}}$ from $\textcolor{red}{\tau}$ |
 | `r/x_series_*` | $\textcolor{brown}{Z^{\text{fr}}_x},\ \textcolor{brown}{Z^{\text{to}}_x}$ | series leakage |
 | `g/b_no_load` | $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$ | no-load shunt |
 
-The **effective from→to ratio** $\textcolor{red}{n_{\text{eff}}}$, defined by
-$\textcolor{blue}{V^{\text{fr}}}=\textcolor{red}{n_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}}$
+The **effective from→to ratio** $\textcolor{red}{N_{\text{eff}}}$, defined by
+$\textcolor{blue}{V^{\text{fr}}}=\textcolor{red}{N_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}}$
 for an ideal winding, depends on the ANSI connection (which winding is the series
 winding):
 
 ```math
-\textcolor{red}{n_{\text{eff}}} =
+\textcolor{red}{N_{\text{eff}}} =
 \begin{cases}
-1/\textcolor{red}{a} & \text{type B (standard SVR, default): } V^{\text{to}} = a\,V^{\text{fr}},\\
-\textcolor{red}{a} & \text{type A (reciprocal connection): } V^{\text{to}} = V^{\text{fr}}/a.
+1/\textcolor{red}{\tau} & \text{type B (standard SVR, default): } V^{\text{to}} = \tau\,V^{\text{fr}},\\
+\textcolor{red}{\tau} & \text{type A (reciprocal connection): } V^{\text{to}} = V^{\text{fr}}/\tau.
 \end{cases}
 ```
 
 ## 3. Variables
 
-Each regulating winding carries a series current $\textcolor{blue}{I_{x,\text{fr},k}}$
-(from side) and $\textcolor{blue}{I_{x,\text{to},k}}$ (to side). Because the sides are
+Each regulating winding carries a coil current $\textcolor{blue}{J^{\text{fr}}_{x,k}}$
+(from side) and $\textcolor{blue}{J^{\text{to}}_{x,k}}$ (to side). Because the sides are
 galvanically tied, the shared bushing also carries a **bond current** (a through-branch
-current variable) — one per shared node. When the tap is free, $\textcolor{red}{n_{\text{eff}}}$
-becomes a decision variable.
+current variable) — one per shared node. When the tap is free, $N_{\text{eff}}$
+becomes a decision variable (black, as a real variable).
 
 ## 4. Equality constraints
 
@@ -88,16 +88,16 @@ ampere-turn relations have the **same form** as the isolated single-phase transf
 with the combined leakage $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$, independent of the tap:
 
 ```math
-\textcolor{blue}{V^{\text{fr}}_{x,k}} - \textcolor{red}{n_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}_{x,k}} = \textcolor{brown}{Z_x}\,\textcolor{blue}{I_{x,\text{fr},k}},
+\textcolor{blue}{V^{\text{fr}}_{x,k}} - \textcolor{red}{N_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}_{x,k}} = \textcolor{brown}{Z_x}\,\textcolor{blue}{J^{\text{fr}}_{x,k}},
 \qquad
-\textcolor{red}{n_{\text{eff}}}\,\textcolor{blue}{I_{x,\text{fr},k}} + \textcolor{blue}{I_{x,\text{to},k}} = 0,
+\textcolor{red}{N_{\text{eff}}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}} + \textcolor{blue}{J^{\text{to}}_{x,k}} = 0,
 ```
 
 where $\textcolor{blue}{V^{\sigma}_{x,k}}$ is phase-to-neutral (single-phase L-N) or
 line-to-line (open-delta, and single-phase L-L). A lossless ideal regulator collapses to
-$\textcolor{blue}{V^{\text{to}}}=\textcolor{red}{n_{\text{eff}}}^{-1}\textcolor{blue}{V^{\text{fr}}}$.
+$\textcolor{blue}{V^{\text{to}}}=\textcolor{red}{N_{\text{eff}}}^{-1}\textcolor{blue}{V^{\text{fr}}}$.
 
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
+The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $\tau$ for Type B ($N_\text{eff}=1/\tau$) and tap $1/\tau$ for Type A ($N_\text{eff}=\tau$). Either way the regulated winding's base voltage is its nominal voltage divided by $N_\text{eff}$, so its leakage is $Z^\text{to}/N_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
 
 The loss elements are two of the three in the transformer
 [loss equivalent circuit](transformer.md#The-loss-equivalent-circuit): the **series
@@ -124,9 +124,9 @@ open-delta bank — so both sides' return currents close there. When the shared 
 $q$ is a single node, its KCL combines both returns:
 
 ```math
-\textcolor{blue}{I_{x,q}} + \textcolor{blue}{I_{x,\text{fr},k}} + \textcolor{blue}{I_{x,\text{to},k}} = 0
+\textcolor{blue}{I_{x,q}} + \textcolor{blue}{J^{\text{fr}}_{x,k}} + \textcolor{blue}{J^{\text{to}}_{x,k}} = 0
 \ \Longleftrightarrow\
-\textcolor{blue}{I_{x,q}} + (1-\textcolor{red}{n_{\text{eff}}})\,\textcolor{blue}{I_{x,\text{fr},k}} = 0.
+\textcolor{blue}{I_{x,q}} + (1-\textcolor{red}{N_{\text{eff}}})\,\textcolor{blue}{J^{\text{fr}}_{x,k}} = 0.
 ```
 
 When the reference is exposed as two data terminals (`t_fr_q`, `t_to_q`) on two buses,
@@ -140,7 +140,7 @@ winding voltage.
 
 An `open_delta_regulator` is **two** line-to-line regulating windings across the phase
 pairs implied by `connection` (`ABBC` ⇒ regulators across $(a,b)$ and $(b,c)$; etc.),
-each obeying the regulating-winding relation above with its own $\textcolor{red}{n_{\text{eff}}}$.
+each obeying the regulating-winding relation above with its own $\textcolor{red}{N_{\text{eff}}}$.
 The phase common to both windings ($b$ in `ABBC`) is a **copper straight-through**: its
 from and to voltages are tied, $\textcolor{blue}{U_{i,b}}=\textcolor{blue}{U_{j,b}}$, with
 a wire current carrying the balance (the "common neutral" model of Yan et al. (2018),
@@ -164,7 +164,7 @@ Per-winding current-magnitude circles, per side:
 ```
 
 When `s_rating` is positive, each winding's from-side through power
-$(\textcolor{blue}{V^{\text{fr}}_{x,k}})(\textcolor{blue}{I_{x,\text{fr},k}})^{*}$ is
+$(\textcolor{blue}{V^{\text{fr}}_{x,k}})(\textcolor{blue}{J^{\text{fr}}_{x,k}})^{*}$ is
 additionally bounded in magnitude by `s_rating`.
 
 ## 6. Implementation in BMOPFTools
@@ -179,7 +179,7 @@ two line-to-line open-delta cores — given in closed form on the
 - The shared **regulating-winding** relation is stamped by
   [`transformer.jl:_add_regulating_winding!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/transformer.jl); it stamps the
   tap-independent $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$ on
-  $\textcolor{blue}{I_{x,\text{fr}}}$, so a free tap stays degree-2 (the tap multiplies
+  $\textcolor{blue}{J^{\text{fr}}_{x,k}}$, so a free tap stays degree-2 (the tap multiplies
   only $\textcolor{blue}{V^{\text{to}}}$).
 - **`single_phase_autotransformer`** (`_add_autotransformer!`) — one winding across the
   from/to pair, the no-load shunt on the from side, and the galvanic bond (an extra
@@ -188,10 +188,10 @@ two line-to-line open-delta cores — given in closed form on the
 - **`open_delta_regulator`** (`_add_open_delta_regulator!`) — two windings per the
   `connection` map, each with its own tap ratio, plus the shared-phase straight-through
   (a further through-branch current) reproducing the common-neutral model.
-- **ANSI type** selects $\textcolor{red}{n_{\text{eff}}}=1/\textcolor{red}{a}$ (B, default) or
-  $\textcolor{red}{a}$ (A) (`BMOPFTools._autotransformer_neff`); the tap ratio can be a
+- **ANSI type** selects $\textcolor{red}{N_{\text{eff}}}=1/\textcolor{red}{\tau}$ (B, default) or
+  $\textcolor{red}{\tau}$ (A) (`BMOPFTools._autotransformer_neff`); the tap ratio can be a
   fixed number or a free OPF variable (`tap_ratio_min`/`max`), in which case the
-  variable is $\textcolor{red}{n_{\text{eff}}}$ itself.
+  variable is $\textcolor{red}{N_{\text{eff}}}$ itself.
 
 ### Source map
 
