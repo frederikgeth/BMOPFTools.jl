@@ -328,10 +328,14 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
 
     @testset "E.DOM.INV_SMAX_NONPOSITIVE" begin
         @test !_fcd_has(ac_base, "E.DOM.INV_SMAX_NONPOSITIVE")
-        f = _fcd_mut(ac, n -> n["ibr"]["inv"]["s_max"] = [5e3, 0.0, 5e3])
+        f = _fcd_mut(ac, n -> n["ibr"]["inv"]["s_max"] = [5e3, -1.0, 5e3])
         h = only(_fcd_hits(f, "E.DOM.INV_SMAX_NONPOSITIVE"))
         @test h.component_id == "inv"
-        @test h.detail["s_max"] == [5e3, 0.0, 5e3]
+        @test h.detail["s_max"] == [5e3, -1.0, 5e3]
+        # A zero is a valid "off" rating (#751): a warning, not this error.
+        f = _fcd_mut(ac, n -> n["ibr"]["inv"]["s_max"] = [5e3, 0.0, 5e3])
+        @test !_fcd_has(f, "E.DOM.INV_SMAX_NONPOSITIVE")
+        @test _fcd_has(f, "W.DOM.ZERO_LIMIT")
     end
 
     @testset "E.DOM.XFMR_VREF_INVALID" begin

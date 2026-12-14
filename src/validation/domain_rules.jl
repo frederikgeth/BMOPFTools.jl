@@ -779,23 +779,25 @@ function _check_line_impedance(net, findings, thresh, n_checks)
 end
 
 function _check_zero_limits(net, findings, n_checks)
-    # A literal zero limit forces zero flow. Source tools often use 0 to
-    # mean "no limit" — classic semantic abuse worth surfacing.
+    # A literal zero limit forces zero flow, a valid "off" rating that the OPF
+    # builds as a pinned output. Source tools often use 0 to mean "no limit"
+    # — classic semantic abuse worth surfacing.
     for (comp_type, csym) in (("linecode", :linecode), ("line", :line),
-                               ("switch", :switch))
+                               ("switch", :switch), ("generator", :generator),
+                               ("ibr", :ibr))
         for (id, c) in get(net, comp_type, Dict())
             c isa Dict || continue
             for field in ("i_max", "s_max")
                 haskey(c, field) || continue
                 n_checks[] += 1
                 v = c[field]
-                vals = v isa AbstractVector ? Float64.(v) : [Float64(v)]
+                vals = Float64[x for x in (v isa AbstractVector ? v : [v]) if x isa Real]
                 if any(==(0.0), vals)
                     push!(findings, Finding(WARNING, "W.DOM.ZERO_LIMIT",
                         :domain_rules, csym, id,
                         "$comp_type '$id' has a zero entry in $field — read " *
-                        "literally this forces zero flow; if it means 'no " *
-                        "limit', drop the field instead.",
+                        "literally this pins that flow or output to zero; if it " *
+                        "means 'no limit', drop the field instead.",
                         Dict{String,Any}("field" => field, "values" => vals)))
                 end
             end
@@ -1092,9 +1094,10 @@ end
 
 # Generator capability plausibility (mirrors `_check_ibr_capability`):
 #   - the optional apparent-power rating `s_max` and current-magnitude limit
-#     `i_max` stamp empty feasible circles if any per-phase entry is ≤ 0, so a
-#     non-positive entry is an error (a literal zero is caught more gently as a
-#     forced-zero-flow warning, consistent with line/switch handling).
+#     `i_max` stamp empty feasible circles if any per-phase entry is negative,
+#     so a negative entry is an error. A zero entry is a point circle: the OPF
+#     pins that output to zero (`_soc_norm!`), a valid "off" rating, reported
+#     as `W.DOM.ZERO_LIMIT` by `_check_zero_limits` as for lines and switches.
 function _check_generator_capability(net, findings, n_checks)
     for (id, gen) in get(net, "generator", Dict())
         gen isa Dict || continue
@@ -1105,12 +1108,12 @@ function _check_generator_capability(net, findings, n_checks)
                 ("i_max", "E.DOM.GEN_IMAX_NONPOSITIVE", "A"))
             v = get(gen, field, nothing)
             arr = v isa AbstractVector ? [Float64(x) for x in v if x isa Number] : nothing
-            if arr !== nothing && any(<=(0), arr)
+            if arr !== nothing && any(<(0), arr)
                 push!(findings, Finding(ERROR, code, :domain_rules,
                     :generator, id,
-                    "Generator '$id' has a non-positive entry in $field $(arr) $unit; " *
-                    "all per-phase limits must be strictly positive (a zero entry " *
-                    "collapses the feasible circle to a point).",
+                    "Generator '$id' has a negative entry in $field $(arr) $unit; " *
+                    "a negative limit leaves no operating point (zero pins the " *
+                    "output to zero).",
                     Dict{String,Any}(field => arr)))
             end
         end
@@ -1118,7 +1121,8 @@ function _check_generator_capability(net, findings, n_checks)
 end
 
 # IBR capability plausibility (IBR extension §3.6'):
-#   - s_max is the apparent-power nameplate and must be strictly positive;
+#   - s_max and i_max must not be negative (no operating point); a zero
+#     entry pins the output to zero and is reported by `_check_zero_limits`;
 #   - active/reactive bound pairs must be ordered (p_min ≤ p_max, q_min ≤ q_max),
 #     else the feasible box is empty;
 #   - a P or Q bound whose magnitude exceeds the kVA nameplate is unreachable
@@ -1131,21 +1135,21 @@ function _check_ibr_capability(net, findings, n_checks)
 
         smax = get(inv, "s_max", nothing)
         smax_arr = smax isa AbstractVector ? [Float64(x) for x in smax if x isa Number] : nothing
-        if smax_arr !== nothing && any(<=(0), smax_arr)
+        if smax_arr !== nothing && any(<(0), smax_arr)
             push!(findings, Finding(ERROR, "E.DOM.INV_SMAX_NONPOSITIVE", :domain_rules,
                 :ibr, id,
-                "IBR '$id' has a non-positive entry in s_max $(smax_arr) VA; " *
-                "all per-phase apparent-power ratings must be strictly positive.",
+                "IBR '$id' has a negative entry in s_max $(smax_arr) VA; " *
+                "a negative rating leaves no operating point (zero pins the output to zero).",
                 Dict{String,Any}("s_max" => smax_arr)))
         end
 
         imax = get(inv, "i_max", nothing)
         imax_arr = imax isa AbstractVector ? [Float64(x) for x in imax if x isa Number] : nothing
-        if imax_arr !== nothing && any(<=(0), imax_arr)
+        if imax_arr !== nothing && any(<(0), imax_arr)
             push!(findings, Finding(ERROR, "E.DOM.IBR_IMAX_NONPOSITIVE", :domain_rules,
                 :ibr, id,
-                "IBR '$id' has a non-positive entry in i_max $(imax_arr) A; " *
-                "all per-phase current-magnitude limits must be strictly positive.",
+                "IBR '$id' has a negative entry in i_max $(imax_arr) A; " *
+                "a negative limit leaves no operating point (zero pins the current to zero).",
                 Dict{String,Any}("i_max" => imax_arr)))
         end
 
