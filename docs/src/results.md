@@ -609,12 +609,20 @@ the checker models (a transformer whose tap was a decision variable, a custom
 formulation's devices) are counted as not assessed and reduce the coverage,
 not the status. A disabled check is reported as disabled.
 
-Decide on `status`, or on `feasibility.status` for primal feasibility alone,
-not on `isempty(errors(report))`. Every Finding that fails the verdict is an
-ERROR, residual checks such as `E.SOL.POWER_BALANCE` and `E.SOL.LOAD_RESIDUAL`
-included, but an indeterminate check raises no error. An objective that is
-not the cost of the reported dispatch fails `objective.status` and `status`,
-not `feasibility.status`.
+The [severity](@ref finding-severity) of a solution Finding tells you how it
+bears on the verdict:
+
+| Severity | Effect on the verdict | Examples |
+|---|---|---|
+| `ERROR` | Fails it | A violated bound (`E.SOL.VOLT_VIOLATION`), a recomputed equation that does not close (`E.SOL.KCL_RESIDUAL`), a residual check (`E.SOL.POWER_BALANCE`, `E.SOL.LOAD_RESIDUAL`) |
+| `WARNING` | Does not fail it; a check that could not conclude leaves it `indeterminate` | Result data missing (`W.SOL.INCOMPLETE_RESULT`), a declared limit that cannot be assessed (`W.SOL.LIMIT_UNASSESSED`) |
+| `INFO` | None | A bound within 1 % of binding (`I.SOL.VOLT_ACTIVE` and the other `_ACTIVE` codes), which is expected at an optimum |
+
+Every Finding that fails the verdict is an error, but an empty
+`errors(report)` is not a passing verdict: a check that could not conclude
+raises at most a warning. Decide on `status`, or on `feasibility.status` for
+primal feasibility alone. An objective that is not the cost of the reported
+dispatch fails `objective.status` and `status`, not `feasibility.status`.
 
 The feasibility checks are recomputed from the case. The optimality evidence
 is supplied by the solve: the multiplier screens of

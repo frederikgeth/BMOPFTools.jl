@@ -185,7 +185,7 @@ Severity level for a [`Finding`](@ref).
 
 Severity does not stop a function by itself. The
 [finding-code reference](@ref finding-severity) gives the rules for assigning
-a severity and lists the codes that predate them.
+a severity.
 """
 @enum Severity ERROR WARNING INFO
 
@@ -1269,8 +1269,9 @@ Read `report.results[:verdict]` first. It states the assessed feasibility
 codes that fail it, the tier of optimality evidence the result carries,
 whether the result is bound to this case, what was and was not assessed, and
 the tolerances in force. Every Finding that fails the verdict is an ERROR,
-but an empty `errors(report)` is not a passing verdict: an indeterminate
-check raises no error. The tolerances
+but an empty `errors(report)` is not a passing verdict: a check that could not
+conclude raises at most a warning and leaves the verdict `indeterminate`. The
+tolerances
 come from the `[solution]` section of `config`
 (see [Tune profiler thresholds](@ref howto-thresholds)).
 

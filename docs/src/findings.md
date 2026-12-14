@@ -52,15 +52,25 @@ example, [`to_dss`](@ref) refuses an export that raises
 A code is assigned its severity by these rules:
 
 1. A certain failure of a validity check is an error. A heuristic or a
-   threshold on its own raises at most a warning.
+   threshold on its own raises at most a warning. A recomputed power balance
+   that does not close (`E.SOL.POWER_BALANCE`) is an error; negative coil
+   headroom on a nominal-demand screen (`W.PRE.XFMR_COIL_HEADROOM`) is a
+   warning, because the screen is an estimate.
 2. A check that applies but could not reach a conclusion raises at least a
    warning, so that a missing conclusion does not read as a passing one. A
    case outside a check's declared domain, where no conclusion is needed, is
-   info.
+   info. The coil-headroom screen raises `W.PRE.XFMR_COIL_UNASSESSED` when a
+   transformer it covers lacks a valid rating, and
+   `I.PRE.XFMR_COIL_UNASSESSED` for a transformer type it does not cover.
 3. When the package changes, drops, ignores, or does not enforce part of the
    input, and this can change a result, the Finding is at least a warning.
+   This rule wins over rule 4 for `W.SOL.VOLTAGE_FLOOR_ACTIVE`: a voltage held
+   at the optional study floor `v_floor_pu` is a binding bound, but the floor
+   is not part of the case, so the result depends on a choice outside it.
 4. A bound that is binding or nearly binding at a solution is info, because
-   binding constraints are expected at an optimum.
+   binding constraints are expected at an optimum: `I.SOL.VOLT_ACTIVE`
+   reports a voltage within 1 % of its limit, and `E.SOL.VOLT_VIOLATION` one
+   beyond it.
 5. When a condition matters more as the evidence grows, it gets a pair of
    codes with the same name and different prefixes, each with its own row and
    threshold. `W.DOM.LINE_IMPEDANCE_SPREAD` and `I.DOM.LINE_IMPEDANCE_SPREAD`
@@ -68,6 +78,13 @@ A code is assigned its severity by these rules:
    `W.PROV.FLOATING_NEUTRAL` by whether loads or generators use the neutral.
 6. The severity is part of the code, so changing it renames the code, which
    is a breaking change under the [versioning policy](dev/versioning.md).
+
+For a solved result, these rules make severity and the
+[`profile_solution`](@ref) verdict agree in one direction: every Finding that
+fails the verdict is an error, but a check that could not conclude raises a
+warning and leaves the verdict `indeterminate` rather than failed. Decide on
+the verdict, not on the absence of errors; see
+[The verdict](@ref results-verification).
 
 Diagnostics imported from PowerIO keep the severity PowerIO recorded, and
 default to warning when the record has none. Their codes carry no `E.`, `W.`
