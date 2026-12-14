@@ -185,7 +185,7 @@ Severity level for a [`Finding`](@ref).
 
 Severity does not stop a function by itself. The
 [finding-code reference](@ref finding-severity) gives the rules for assigning
-a severity and lists the codes that predate them.
+a severity.
 """
 @enum Severity ERROR WARNING INFO
 
@@ -1268,8 +1268,10 @@ Read `report.results[:verdict]` first. It states the assessed feasibility
 (`status`: `checks_passed`, `failed` or `indeterminate`) with the Finding
 codes that fail it, the tier of optimality evidence the result carries,
 whether the result is bound to this case, what was and was not assessed, and
-the tolerances in force. Some failed residual checks keep a WARNING severity,
-so decide on the verdict, not on `isempty(errors(report))`. The tolerances
+the tolerances in force. Every Finding that fails the verdict is an ERROR,
+but an empty `errors(report)` is not a passing verdict: a check that could not
+conclude raises at most a warning and leaves the verdict `indeterminate`. The
+tolerances
 come from the `[solution]` section of `config`
 (see [Tune profiler thresholds](@ref howto-thresholds)).
 
@@ -1914,7 +1916,7 @@ written; see [Objective scaling](@ref objective-scaling).
   power-balance check writes its **net terminal power** (SI, generator sign:
   positive = into the network) to `result["custom_injection"] =
   Dict("p"=>…, "q"=>…)`. Without this, a correct solve with a custom device
-  trips a spurious `W.SOL.POWER_BALANCE` because the balance can't see the
+  trips a spurious `E.SOL.POWER_BALANCE` because the balance can't see the
   device's injection.
 
   Example — extract a battery's dispatch (declared in `model_hook!` and captured

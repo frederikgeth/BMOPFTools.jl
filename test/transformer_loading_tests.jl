@@ -10,7 +10,7 @@ end
         d=JSON3.read(read(joinpath(@__DIR__,"data","transformer_loading","integer_voltage_candidate.json"),String),Dict{String,Any})
         before=deepcopy(d)
         report=profile_solution(d["net"],d["result"])
-        @test !any(f->f.code=="W.SOL.LOAD_MODEL_RESIDUAL",report.findings)
+        @test !any(f->f.code=="E.SOL.LOAD_MODEL_RESIDUAL",report.findings)
         floating=deepcopy(d["result"])
         for row in values(floating["bus"]["b"]),field in ("vr","vi","vm")
             row[field]=Float64(row[field])

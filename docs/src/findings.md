@@ -52,15 +52,25 @@ example, [`to_dss`](@ref) refuses an export that raises
 A code is assigned its severity by these rules:
 
 1. A certain failure of a validity check is an error. A heuristic or a
-   threshold on its own raises at most a warning.
+   threshold on its own raises at most a warning. A recomputed power balance
+   that does not close (`E.SOL.POWER_BALANCE`) is an error; negative coil
+   headroom on a nominal-demand screen (`W.PRE.XFMR_COIL_HEADROOM`) is a
+   warning, because the screen is an estimate.
 2. A check that applies but could not reach a conclusion raises at least a
    warning, so that a missing conclusion does not read as a passing one. A
    case outside a check's declared domain, where no conclusion is needed, is
-   info.
+   info. The coil-headroom screen raises `W.PRE.XFMR_COIL_UNASSESSED` when a
+   transformer it covers lacks a valid rating, and
+   `I.PRE.XFMR_COIL_UNASSESSED` for a transformer type it does not cover.
 3. When the package changes, drops, ignores, or does not enforce part of the
    input, and this can change a result, the Finding is at least a warning.
+   This rule wins over rule 4 for `W.SOL.VOLTAGE_FLOOR_ACTIVE`: a voltage held
+   at the optional study floor `v_floor_pu` is a binding bound, but the floor
+   is not part of the case, so the result depends on a choice outside it.
 4. A bound that is binding or nearly binding at a solution is info, because
-   binding constraints are expected at an optimum.
+   binding constraints are expected at an optimum: `I.SOL.VOLT_ACTIVE`
+   reports a voltage within 1 % of its limit, and `E.SOL.VOLT_VIOLATION` one
+   beyond it.
 5. When a condition matters more as the evidence grows, it gets a pair of
    codes with the same name and different prefixes, each with its own row and
    threshold. `W.DOM.LINE_IMPEDANCE_SPREAD` and `I.DOM.LINE_IMPEDANCE_SPREAD`
@@ -69,25 +79,12 @@ A code is assigned its severity by these rules:
 6. The severity is part of the code, so changing it renames the code, which
    is a breaking change under the [versioning policy](dev/versioning.md).
 
-Some codes predate these rules and do not follow them:
-
-- Nine solution checks are warnings but fail the
-  [`profile_solution`](@ref) verdict: `W.SOL.LOAD_RESIDUAL`,
-  `W.SOL.LOAD_MODEL_RESIDUAL`, `W.SOL.POWER_BALANCE`, `W.SOL.NEG_LOSS`,
-  `W.SOL.IBR_PF_DEVIATION`, `W.SOL.DC_OHM_RESIDUAL`,
-  `W.SOL.DC_LOSS_SHARE_MISMATCH`, `W.SOL.DC_VSET_RESIDUAL` and
-  `W.SOL.DC_CONVERTER_BALANCE`. Decide on `report.results[:verdict]`, not on
-  `errors(report)` alone.
-- `W.SOL.VOLT_ACTIVE`, `W.SOL.ANGLE_ACTIVE`, `W.SOL.THERMAL_ACTIVE`,
-  `W.SOL.GEN_ACTIVE`, `W.SOL.IBR_ACTIVE` and `W.SOL.IBR_Q_ACTIVE` report
-  nearly binding bounds as warnings (rule 4). `W.SOL.VOLTAGE_FLOOR_ACTIVE` is
-  not among them: the floor is a study bound the caller added, and a voltage
-  held up by it changes the result (rule 3).
-- `I.PRE.XFMR_COIL_UNASSESSED` and `I.SOL.IBR_MINIMUM_PF_UNASSESSED` are info
-  also when missing or invalid data, not the check's domain, prevents the
-  assessment (rule 2).
-- `I.SCHEMA.OTHER` is info, while the specific schema violations
-  (`E.SCHEMA.*`) are errors.
+For a solved result, these rules make severity and the
+[`profile_solution`](@ref) verdict agree in one direction: every Finding that
+fails the verdict is an error, but a check that could not conclude raises a
+warning and leaves the verdict `indeterminate` rather than failed. Decide on
+the verdict, not on the absence of errors; see
+[The verdict](@ref results-verification).
 
 Diagnostics imported from PowerIO keep the severity PowerIO recorded, and
 default to warning when the record has none. Their codes carry no `E.`, `W.`
@@ -117,7 +114,7 @@ These Findings are emitted by `to_dss`, including on refusal, rather than by
 | `E.SCHEMA.TYPE` | E | JSON Schema validation: a field has the wrong JSON type (e.g. string where a number is expected) at the reported path. |
 | `E.SCHEMA.ENUM` | E | JSON Schema validation: a value is not among the allowed enumerated values. |
 | `E.SCHEMA.RANGE` | E | JSON Schema validation: a numeric value violates a minimum/maximum (or exclusive-bound) range constraint. |
-| `I.SCHEMA.OTHER` | I | JSON Schema validation: a schema violation not covered by the specific codes above (catch-all, carrying the raw reason and path). |
+| `E.SCHEMA.OTHER` | E | JSON Schema validation: a schema violation not covered by the specific codes above (catch-all, carrying the raw reason and path). |
 | `I.SCHEMA.VERSION_UNKNOWN` | I | The declared spec version has no bundled JSON Schema document, so structural schema validation was skipped for this case. |
 | `W.SCHEMA.META_SCHEMA_URI` | W | `meta.$schema` is present but does not look like an `https://` URI. The field is intended to point to the versioned BMOPF JSON Schema document. |
 | `W.SCHEMA.META_DATE_FORMAT` | W | `meta.created` or `meta.modified` is not a recognizable ISO 8601 datetime string (expected `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ`). |
@@ -219,7 +216,8 @@ symmetry follows; repeated values alone do not establish degeneracy.
 | Code | Sev | Trigger & rationale |
 |---|---|---|
 | `W.PRE.XFMR_COIL_HEADROOM` | W | A supported radial, single-source, single-phase-bank nominal-demand estimate exceeds one coil’s nameplate VA share. Signed nominal P/Q are summed by explicit terminal mapping, without losses or voltage/coupling effects. Negative headroom is a screening warning, not an infeasibility certificate. |
-| `I.PRE.XFMR_COIL_UNASSESSED` | I | Nominal per-coil transformer headroom is outside the declared domain or lacks required finite data/mapping. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail["transformers"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data is reported per transformer. |
+| `I.PRE.XFMR_COIL_UNASSESSED` | I | Nominal per-coil transformer headroom is not assessed because the transformer is outside the screen's declared domain (`status` `inapplicable`): for example a meshed or reverse-fed supply, an unsupported component or load model, or a tap decision. Structured status, reason and component context explain why no allocation was estimated. Transformers outside the screen's domain by subtype or bank count (`unsupported_transformer_subtype`, `requires_one_transformer_bank`) share one network-level Finding per reason that lists them in `detail["transformers"]` as `subtype` and `id` pairs. It has the roll-up shape, keyed by `subtype/id` because two subtypes can reuse an id, so [`expand_findings`](@ref) restores one Finding per transformer with its `subtype` in `detail`. Missing or invalid data raises `W.PRE.XFMR_COIL_UNASSESSED` instead. |
+| `W.PRE.XFMR_COIL_UNASSESSED` | W | Nominal per-coil transformer headroom applies to this transformer but could not be estimated, because required data or a mapping is missing, non-finite, invalid or ambiguous (`status` `indeterminate`): for example the rating, fixed tap, terminal roles, source or branch map, or a load's nominal demand or voltage. Reported per transformer, with the structured status, reason and component context. No headroom conclusion is drawn; fix the named data to assess it. |
 | `E.PRE.VBOUND_CONFLICT` | E | A bus voltage bound pair with lower > upper (checked elementwise for all four flavors: `v`, `vpn`, `vpp`, `vpos`). The feasible set is empty before the solver starts. |
 | `E.PRE.PBOUND_CONFLICT` | E | Generator `p_min > p_max` — infeasible by construction. |
 | `E.PRE.QBOUND_CONFLICT` | E | Generator `q_min > q_max` — same. |
@@ -608,29 +606,30 @@ its network. See [`SolutionReport`](@ref) and [`render_solution`](@ref).
 | `W.SOL.VUF_UNDEFINED` | W | A declared voltage-unbalance ratio cannot be assessed because the positive-sequence magnitude is at most 1 μV. The bus-limit contract returns indeterminate rather than inventing a ratio. |
 | `E.SOL.NAN_IN_RESULT` | E | One or more numeric fields in the result dict contain `NaN` or `Inf`. Indicates a solver failure or extraction bug even when the termination status appears feasible. |
 | `E.SOL.VOLT_VIOLATION` | E | A bus terminal voltage magnitude (vm, vpn, vpp, sequence component, or vuf ratio) lies outside its declared bound. |
-| `W.SOL.VOLT_ACTIVE` | W | A voltage magnitude is within 1 % of its bound — the constraint is near-active (binding at the tolerance level). |
+| `I.SOL.VOLT_ACTIVE` | I | A voltage magnitude is within 1 % of its bound — the constraint is near-active (binding at the tolerance level). |
 | `E.SOL.ANGLE_VIOLATION` | E | A line conductor's signed `theta_from - theta_to` angle lies outside its declared window, or a bus phase pair's *centered* angle difference `θⱼ − θₖ − (va_nom[j] − va_nom[k])` lies outside the bus's `va_diff_min`/`va_diff_max`. Recomputed from the primal solution via `atan2` per terminal, independent of the constraint's own bilinear expression. |
-| `W.SOL.ANGLE_ACTIVE` | W | A signed line angle or centered bus phase-pair angle difference is near a `va_diff` bound (near-active). |
+| `I.SOL.ANGLE_ACTIVE` | I | A signed line angle or centered bus phase-pair angle difference is near a `va_diff` bound (near-active). |
 | `E.SOL.THERMAL_VIOLATION` | E | A thermal/loading limit is exceeded in the solved result: a **line** conductor current at either endpoint (including pi-shunts), or a **switch** conductor current, over `i_max` or its ground-referenced apparent power `\|S\|=v·cm` over `s_max` (element or linecode); a **transformer** per-winding current over `i_max_from`/`i_max_to`; or a **transformer** winding coil apparent power `\|S\|` over its nameplate cap (`s_max`, the per-winding share of `s_rating`; recorded in the result so no coil-voltage reconstruction is needed). |
-| `W.SOL.THERMAL_ACTIVE` | W | The same current or apparent-power quantity is within 1 % of its limit — the thermal limit is near-active. |
+| `I.SOL.THERMAL_ACTIVE` | I | The same current or apparent-power quantity is within 1 % of its limit — the thermal limit is near-active. |
 | `E.SOL.GEN_VIOLATION` | E | A generator's solved operating point (per terminal) violates a declared limit: `pg`/`qg` outside `p_min`/`p_max`/`q_min`/`q_max`, the optional `s_max` apparent-power circle, or the optional `i_max` current-magnitude circle. Apparent-power checks use `max(1e-6 × abs(s_max), 1e-6 VA)` tolerance, recorded with the excess in structured evidence. |
-| `W.SOL.GEN_ACTIVE` | W | Generator dispatch is within 1 % of a bound — the bound is near-active. |
+| `I.SOL.GEN_ACTIVE` | I | Generator dispatch is within 1 % of a bound — the bound is near-active. |
 | `E.SOL.IBR_VIOLATION` | E | An IBR's solved operating point (per phase) violates a declared limit: `pg` outside `p_min`/`p_max`, the `s_max` apparent-power circle, or the optional `i_max` current-magnitude circle. Apparent-power checks use `max(1e-6 × abs(s_max), 1e-6 VA)` tolerance, recorded with the excess in structured evidence. |
-| `W.SOL.IBR_ACTIVE` | W | An IBR dispatch is within 1 % of a P bound — the bound is near-active. |
+| `I.SOL.IBR_ACTIVE` | I | An IBR dispatch is within 1 % of a P bound — the bound is near-active. |
 | `E.SOL.IBR_Q_VIOLATION` | E | An IBR's supplied `qg` violates a declared `q_min` or `q_max`, including under constant-PF or supported Volt-var control. Bounds index the modeled phase or pair according to topology. Evidence records the output index, terminal, topology, value and bounds in var. Uses the existing power-bound tolerance (1 var absolute floor). |
-| `W.SOL.IBR_Q_ACTIVE` | W | An IBR's supplied `qg` is within 1 % of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var. |
+| `I.SOL.IBR_Q_ACTIVE` | I | An IBR's supplied `qg` is within 1 % of a declared reactive-power bound without violating it at the power-bound tolerance. Evidence records output identity, value and bounds in var. |
 | `E.SOL.IBR_MINIMUM_PF` | E | Supplied per-coil P/Q violates the declared generation minimum-PF envelope, including negative P or reactive-only operation at P=0. Uses dispatched P, a bounded-coefficient residual and an explicit VA tolerance; does not authenticate the solver or case provenance. |
-| `I.SOL.IBR_MINIMUM_PF_UNASSESSED` | I | Minimum-PF compliance cannot be assessed because no candidate is available, dispatch is absent/nonfinite, or the policy is invalid. Missing data are never treated as zero or a passing check. |
-| `W.SOL.IBR_PF_DEVIATION` | W | A constant-power-factor IBR's solved operating point deviates from its commanded PF beyond tolerance — the PF-coupling constraint residual is non-trivial. |
-| `W.SOL.LOAD_RESIDUAL` | W | For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than 1 W / 1 var — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected). |
-| `W.SOL.LOAD_MODEL_RESIDUAL` | W | For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than 1 W / 1 var. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue. |
+| `I.SOL.IBR_MINIMUM_PF_UNASSESSED` | I | Minimum-PF compliance is not assessed because there is no candidate solution to assess (`unassessed_reason` `no_candidate`). |
+| `W.SOL.IBR_MINIMUM_PF_UNASSESSED` | W | Minimum-PF compliance applies but cannot be assessed, because the IBR's dispatch is absent or non-finite (`missing_or_nonfinite_dispatch`) or the policy is invalid (`invalid_policy`). Missing data are never treated as zero or a passing check. |
+| `E.SOL.IBR_PF_DEVIATION` | E | A constant-power-factor IBR's solved operating point deviates from its commanded PF beyond tolerance — the PF-coupling constraint residual is non-trivial. |
+| `E.SOL.LOAD_RESIDUAL` | E | For a `constant_power` load, solved `pd`/`qd` differs from `p_nom`/`q_nom` by more than 1 W / 1 var — the bilinear constant-power constraint has a non-trivial residual; the solver may not have converged tightly. Not emitted for voltage-dependent models (where `pd ≠ p_nom` is expected). |
+| `E.SOL.LOAD_MODEL_RESIDUAL` | E | For a voltage-dependent load, the realized `pd`/`qd` is inconsistent with what the load model predicts at the solved terminal voltage by more than 1 W / 1 var. Indicates the load model constraint was not satisfied — a solver convergence or result extraction issue. |
 | `I.SOL.LOAD_VD_SUMMARY` | I | Aggregate realized vs nominal P/Q across all voltage-dependent sub-loads. Quantifies the total demand shift due to voltage sensitivity at the solved operating point. |
-| `W.SOL.POWER_BALANCE` | W | Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue. |
-| `W.SOL.DC_OHM_RESIDUAL` | W | Post-solve: on a `dc_branch` conductor the reported voltage drop does not equal r·i for the case resistance and the reported current. Ohm's law is the one equation a DC conductor must satisfy, and it ties together three numbers the result reports separately (two terminal voltages and a current). When they disagree the result is not a solution of this case: it may come from a different resistance, a different unit base, or a hand-edited file. The check matters beyond the branch itself, because the DC loss used in the network power balance is r·i²; a drop reported across a zero-resistance conductor dissipates nothing, whatever v·i suggests. Counted as a failed check. |
-| `W.SOL.DC_LOSS_SHARE_MISMATCH` | W | Post-solve: the result's `losses.p_loss_dc` differs from the DC-branch loss recomputed as Σ r·i² from the case resistances and the reported branch currents. The reported share is a summary; the recomputed value is the evidence. The validator uses its own value when it closes the AC power balance, so a result cannot improve its balance by declaring a DC loss, least of all on a case with no DC branch. A mismatch means the summary and the detailed quantities in the same result do not describe the same solution. Counted as a failed check. |
+| `E.SOL.POWER_BALANCE` | E | Network-wide active power balance error (generation minus load minus losses) exceeds the tolerance the larger of `power_balance_rtol` times the total load and `power_balance_abs` (by default 1 % of total load or 1 W) — a significant mismatch that may indicate a lossy model, a missing component, or a result extraction issue. |
+| `E.SOL.DC_OHM_RESIDUAL` | E | Post-solve: on a `dc_branch` conductor the reported voltage drop does not equal r·i for the case resistance and the reported current. Ohm's law is the one equation a DC conductor must satisfy, and it ties together three numbers the result reports separately (two terminal voltages and a current). When they disagree the result is not a solution of this case: it may come from a different resistance, a different unit base, or a hand-edited file. The check matters beyond the branch itself, because the DC loss used in the network power balance is r·i²; a drop reported across a zero-resistance conductor dissipates nothing, whatever v·i suggests. Counted as a failed check. |
+| `E.SOL.DC_LOSS_SHARE_MISMATCH` | E | Post-solve: the result's `losses.p_loss_dc` differs from the DC-branch loss recomputed as Σ r·i² from the case resistances and the reported branch currents. The reported share is a summary; the recomputed value is the evidence. The validator uses its own value when it closes the AC power balance, so a result cannot improve its balance by declaring a DC loss, least of all on a case with no DC branch. A mismatch means the summary and the detailed quantities in the same result do not describe the same solution. Counted as a failed check. |
 | `I.SOL.BINDING_SUMMARY` | I | Summary count of violated and near-active bounds across all categories (voltage, thermal, generator). Always emitted for feasible solutions. |
 | `I.SOL.LOSS_FRACTION` | I | Line losses exceed `solution.loss_fraction_max` (default 20 %) of total load — unusually high; may indicate a high-impedance feeder, a model issue, or an extreme operating point. |
-| `W.SOL.NEG_LOSS` | W | A line or transformer dissipates **negative active power** (`p_loss < 0`) beyond numerical noise — non-physical for a passive branch, which cannot generate active power. Tolerance is throughput-relative (`p_loss < −max(1 W, 1e-4·\|S_through\|)`). Signals a non-converged / ill-conditioned solution, a sign error, or a negative-resistance input. Reactive loss is excluded, as line charging / capacitive shunts make `q_loss` legitimately negative. |
+| `E.SOL.NEG_LOSS` | E | A line or transformer dissipates **negative active power** (`p_loss < 0`) beyond numerical noise — non-physical for a passive branch, which cannot generate active power. Tolerance is throughput-relative (`p_loss < −max(1 W, 1e-4·\|S_through\|)`). Signals a non-converged / ill-conditioned solution, a sign error, or a negative-resistance input. Reactive loss is excluded, as line charging / capacitive shunts make `q_loss` legitimately negative. |
 | `I.SOL.NEUTRAL_SHIFT` | I | Maximum neutral terminal voltage magnitude across all buses, with the bus identifier. Non-zero neutral shift indicates load unbalance or grounding impedance. |
 | `W.SOL.INIT_LEVEL_MISMATCH` | W | One or more terminals have `vm_init / vm_solved` outside [1/`solution.init_ratio_max`, `solution.init_ratio_max`] (default [0.1, 10]) — the initialization used the wrong voltage level (e.g. source voltage applied to an LV bus via flat warm-start). Solver may still converge but local-minimum risk is elevated. Only emitted when `result["initialisation"]` is present. |
 | `W.SOL.INIT_LARGE_ERROR` | W | One or more phase terminals have an initialization error exceeding `solution.init_rel_error_max` (default 20 %) of the solved voltage magnitude — the start point was a poor approximation of the solution. |
@@ -776,9 +775,9 @@ Checks for the DC side: `dc_bus` nodes (signed line-to-ground voltage, no angle)
 | `I.RED.DC_PARALLEL_BRANCHES` | I | Two `dc_branch`es connect the same unordered `dc_bus` pair. Parallel **resistive** branches are well posed (the current divides by resistance). If the same conductor is zero-resistance in both, they form an ideal loop and `E.INT.DC_IDEAL_LOOP` is raised as well. |
 | `W.RED.DC_REDUNDANT_GROUNDING` | W | A `dc_grounding` earths a terminal already in the `dc_bus`'s `perfectly_grounded_terminals`. |
 | `E.SOL.DC_VOLT_VIOLATION` | E | Post-solve: a DC voltage is outside its bounds. Two families are checked: a signed node voltage against its `[v_dc_min, v_dc_max]` band, and a voltage **difference** against a pair bound (`vdc_ln_*` pole to return, `vdc_ll_*` pole to pole; `family` in the detail). The second matters because each terminal can sit inside its own band while the difference between them is wrong. An exact pair bound (minimum equal to maximum) is the band of zero width: it states the difference outright, and the detail marks it `exact`. |
-| `W.SOL.DC_VSET_RESIDUAL` | W | Post-solve: a DC voltage master (`dc_control = "V"`) does not hold its port at its setpoint (`dc_v_set`, or the nominal port voltage). A master is the DC counterpart of an AC slack bus: it fixes the voltage and lets its power float. A result in which the port sits elsewhere, even inside every voltage band, is not a solution of the case as written: every DC current and loss in it belongs to a different operating point. Like the other residual checks this fails the verification (`verification_status = "failed"`). The detail gives the setpoint, the reported port voltage and their difference. |
+| `E.SOL.DC_VSET_RESIDUAL` | E | Post-solve: a DC voltage master (`dc_control = "V"`) does not hold its port at its setpoint (`dc_v_set`, or the nominal port voltage). A master is the DC counterpart of an AC slack bus: it fixes the voltage and lets its power float. A result in which the port sits elsewhere, even inside every voltage band, is not a solution of the case as written: every DC current and loss in it belongs to a different operating point. Like the other residual checks this fails the verification (`verification_status = "failed"`). The detail gives the setpoint, the reported port voltage and their difference. |
 | `E.SOL.DC_THERMAL_VIOLATION` | E | Post-solve: a DC branch conductor current exceeds its `i_max`, or the branch power exceeds its `p_max` (`detail["field"] == "p_max"`). The power is the quantity the OPF bounds: the current of the first conductor times its from-end voltage to earth. A power flow does not enforce either limit, so this check is where they are assessed. |
-| `W.SOL.DC_CONVERTER_BALANCE` | W | Post-solve: for a converter on a `dc_bus`, the power drawn at its DC port (port voltage from the reported `dc_bus` terminal voltages, times the reported port current `dc_port.i_dc`) differs from the sum of the active powers of its AC coils by more than 1 W and 0.1 %. The converter model is lossless, so the two are one quantity seen from two sides; a result in which they differ, for example with the sign of the DC current reversed, creates or destroys power at the converter and is not a solution of the case. The port voltage is read from the bus, not from the converter's own `dc_port.v_dc`, so a result cannot pass by restating its own product. Counted as a failed check. |
+| `E.SOL.DC_CONVERTER_BALANCE` | E | Post-solve: for a converter on a `dc_bus`, the power drawn at its DC port (port voltage from the reported `dc_bus` terminal voltages, times the reported port current `dc_port.i_dc`) differs from the sum of the active powers of its AC coils by more than 1 W and 0.1 %. The converter model is lossless, so the two are one quantity seen from two sides; a result in which they differ, for example with the sign of the DC current reversed, creates or destroys power at the converter and is not a solution of the case. The port voltage is read from the bus, not from the converter's own `dc_port.v_dc`, so a result cannot pass by restating its own product. Counted as a failed check. |
 
 ## PRICE — marginal prices
 
