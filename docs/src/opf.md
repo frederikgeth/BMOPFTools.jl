@@ -241,13 +241,13 @@ Three choices shape the variable set:
   with a DC side adds DC node voltages and DC branch, converter, load and source
   currents (see [DC networks](spec/dc.md)).
 
-The [IBRs](#IBRs) and [Transformers](#Transformers) subsections below, the
+The [Transformers](#Transformers) subsection below, the
 [earth reference](@ref opf-earth-reference) above, and the
 [feasibility relaxation](#Feasibility-relaxation) still write the real and
 imaginary parts separately, as $v^r_{b,t}, v^i_{b,t}$ for the voltage
-$\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with an
-element superscript for each current in the table ($c^{r,n}_{n,k}$ for the IBR
-coil current $\textcolor{blue}{J_{r,k}}$, and so on). $\mathcal{G}_\text{nd}$
+$\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with a
+superscript for each current ($c^x$ for a transformer terminal current,
+$c^{r,\varepsilon}_{b,t}$ for a feasibility slack). $\mathcal{G}_\text{nd}$
 there is the grounded set $\mathcal{M}^{\emptyset}$, and $\kappa^r_{b,t},
 \kappa^i_{b,t}$ are the real and imaginary parts of the KCL accumulator
 $\textcolor{blue}{I^{\Sigma}_{i,p}}$ of [Kirchhoff's Current Law](#Kirchhoff's-Current-Law).
@@ -447,7 +447,7 @@ specification page under *Implementation in BMOPFTools*:
 | Capacitor | susceptance current into KCL | [Capacitors](spec/capacitor.md#Realisation) |
 | Load | bilinear power, load model | [Loads](spec/load.md#Realisation) |
 | Generator | bilinear power, P/Q box, current and power circles | [Generators](spec/generator.md#Realisation) |
-| IBR | bilinear power, control laws, converter rating | [IBRs](#IBRs) below and [Inverter-based resources](spec/ibr.md) |
+| IBR | bilinear power, control laws, converter rating | [Inverter-based resources](spec/ibr.md#Realisation) |
 | Transformer | ratio, leakage, core shunt, ratings | [Transformers](#Transformers) below and [Transformers](spec/transformer.md) |
 
 The subsections below keep the cross-cutting rules: grounding, the input
@@ -577,292 +577,31 @@ limit for star units. See [Generators: realization](spec/generator.md#Realisatio
 
 #### [IBRs](@id IBRs)
 
-IBRs use the same bilinear current/power model as generators, with the
-per-phase active and reactive powers
-
-```math
-P_{n,k} = \Delta v^r_k \, c^{r,n}_{n,k} + \Delta v^i_k \, c^{i,n}_{n,k},
-\qquad
-Q_{n,k} = \Delta v^i_k \, c^{r,n}_{n,k} - \Delta v^r_k \, c^{i,n}_{n,k}.
-```
-
-The voltage difference $\Delta v_k$ depends on the IBR **topology**:
-
-- **`FOUR_LEG`** — phase-to-neutral, $\Delta v_k = v_{b,t_k} - v_{b,t_n}$, one
-  current per phase conductor. The neutral is the terminal of `terminal_map`
-  that carries the neutral role (by label, not by position); a map with no
-  neutral is referenced to earth, like any other wye device.
-- **`THREE_LEG`** — line-to-line (delta), $\Delta v_k = v_{b,t_k} - v_{b,t_{k^+}}$
-  with cyclic index $k^+ = (k \bmod n) + 1$; no neutral current. A two-terminal
-  map is **one** coil $t_1\to t_2$ (with a `W.SPEC.INV_TMAP_ARITY` warning), as
-  for a two-terminal `DELTA` generator: one P/Q/cost entry, and the tighter
-  `i_max` entry bounds its current.
-- **`SINGLE_PHASE`** — phase-to-reference, $\Delta v = v_{b,t_1} - v_{b,t_2}$,
-  a single current.
-
-Any other topology string, or a `SINGLE_PHASE` unit with fewer than two
-terminals, is rejected with an `ArgumentError`. (Skipping such a record would
-leave its current outside KCL, silently removing the device from the network.)
-
-Each phase $k$ is constrained by an active-power box and, when an apparent-power
-rating $S^{\max}_{n,k}$ is given, an apparent-power circle:
-
-```math
-P^{\min}_{n,k} \;\leq\; P_{n,k} \;\leq\; P^{\max}_{n,k},
-\qquad
-P_{n,k}^2 + Q_{n,k}^2 \;\leq\; \bigl(S^{\max}_{n,k}\bigr)^2 .
-```
-
-Optionally, a per-phase **current-magnitude limit** `i_max` $= I^{\max}_{n,k}$
-[A] may be supplied. When present it is stamped directly on the converter
-current variables:
-
-```math
-\bigl(c^{r,n}_{n,k}\bigr)^2 + \bigl(c^{i,n}_{n,k}\bigr)^2 \;\leq\;
-\bigl(I^{\max}_{n,k}\bigr)^2 .
-```
-
-This represents the thermal limit of a voltage-source converter
-(D-STATCOM, smart inverter): because $|S_{n,k}| = |\Delta v_k|\,|I_{n,k}|$, a
-current cap makes the reactive capability roll off **≈ linearly** with voltage
-($Q^{\max} \approx |\Delta v_k|\,I^{\max}$) rather than staying flat at
-$S^{\max}$ — the constant-MVA idealization the apparent-power circle alone
-implies. `i_max` is **optional and opt-in**: omit it and the model is unchanged;
-supply it to model the low-voltage var rolloff of a real converter. Unlike a
-generator's, an IBR's current limit is stamped as the cone only, without the
-companion box bound of formulation principle 11.
-
-For a `FOUR_LEG` IBR, `i_max` is **per conductor**, with a
-trailing entry capping the **neutral conductor** ($\sum_k c^{r,n}_{n,k}$,
-$\sum_k c^{i,n}_{n,k}$) — recommended, since a four-wire converter doing unbalance
-compensation can drive a neutral current *larger* than any phase. A phases-only
-length-3 vector warns (`W.INT.IMAX_NO_NEUTRAL`). A `SINGLE_PHASE` IBR has a single
-current, so its `i_max` is length 1 or 2 and collapses to one circle at the tighter
-limit.
-
-For **`THREE_LEG`**, `i_max[k]` instead caps the **cyclic pair current**
-`J[k]` between `terminal_map[k]` and the next terminal (wrapping last to first).
-Its `p_min`, `p_max`, `q_min`, `q_max`, and `s_max` entries also apply to each
-pair, not to the three-pair aggregate. There is no neutral. With positive
-injection powers `S[k] = P[k] + im*Q[k]`,
-`J[k] = conj(S[k] / (V[k] - V[next]))`; the external conductor injection is
-`I[k] = J[k] - J[previous]`. Thus a conductor current can exceed a pair cap
-without violating this model.
-
-The `result["ibr"][id][terminal_map[k]]` fields `cri`/`cii` are the real/imaginary
-parts of **J[k]**, not I[k]; `pg`/`qg` are the same pair's injection powers.
-The first terminal identifies the oriented pair only together with the
-cyclic order of `terminal_map`. The fields are in A, W, and var whichever unit
-mode was solved. Reconstruct I from adjacent pair records before comparing with
-source or branch conductor currents. No conductor-current rating is inferred
-from `i_max`. The model is the lossless fundamental-frequency cyclic-pair
-model with nonzero pair voltages; it does not represent inverter filters,
-DC-link dynamics, or switching.
-
-Declared `q_min` and `q_max` are hard reactive-power bounds in every control mode.
-Within those bounds, reactive power is governed as follows:
-
-- **Dispatchable Q** (default): Q can vary within its declared bounds and other
-  capability constraints. Augmentation can populate missing bounds.
-- **Constant power factor**: when the IBR references a `control_profile`
-  with a signed `power_factor.pf`, $Q$ is coupled to $P$ by the exact equality
-
-  ```math
-  \operatorname{sign}(\mathrm{pf}) \, Q_{n,k}
-  + \tan\!\bigl(\arccos|\mathrm{pf}|\bigr) \, P_{n,k} = 0,
-  ```
-
-  with $\mathrm{pf} > 0$ lagging (absorbing VAr) and $\mathrm{pf} < 0$ leading
-  (injecting VAr).
-- **Volt-var droop**: when the `control_profile` declares a `volt_var`
-  sub-object, $Q$ is pinned to a piecewise-linear function of a **monitored
-  voltage magnitude** $U_{n,k}$,
-  $Q_{n,k} = Q^{\text{base}}_{n,k}\, f^{\mathrm{VV}}(U_{n,k})$ (an equality — the
-  IBR follows the curve).
-
-Constant-PF rows use the bounded-coefficient form
-`pf*Q + sqrt((1-|pf|)*(1+|pf|))*P = 0`, equivalent to the equation above but
-without the unbounded `tan(acos(|pf|))` at small `|pf|`. A malformed, zero,
-out-of-range, or underflowing `pf` is rejected with `E.INT.CONSTANT_PF_INVALID`
-(stricter than the schema's numeric range); remove the `power_factor`
-sub-object to request freely dispatchable Q.
-
-The PF/Volt-var equality and all declared P/Q/S/current limits apply together.
-An incompatible control request can make the model infeasible; the engine does
-not clip the controller or discard a bound. If a reactive restriction is not
-intended, remove the `q_min`/`q_max` field before building the model, and
-review bounds that augmentation added as well as authored ones. Power-factor
-augmentation does not synthesize missing Q boxes and preserves explicit ones.
-
-`solution_check` checks supplied Q values against the case's declared Q bounds
-using `E.SOL.IBR_Q_VIOLATION` and `I.SOL.IBR_Q_ACTIVE`. These use the existing
-power-bound tolerance with a 1 var absolute floor; they do not authenticate the
-supplied result or substitute live coefficient-provider values for case data.
-The aggregate `n_inv_violations` and `n_inv_active` counts include both P- and
-Q-bound Findings.
-
-Active power always respects the box upper bound above. When the
-`control_profile` declares a `volt_watt` sub-object, a **Volt-watt** curtailment
-cap $P_{n,k} \leq P^{\text{base}}_{n,k}\, f^{\mathrm{VW}}(U_{n,k})$ is added
-*on top*, so the effective limit is the tighter of the two. The base
-$P^{\text{base}}_{n,k}$ is selected by `p_ref`: the per-coil rating (`S_MAX`),
-the per-coil `p_max` (`P_MAX`), or the unit's scalar available power `p_avail`
-split over its **coils** in proportion to their `s_max`, in equal shares when the
-ratings are missing or sum to zero (`P_AVAILABLE`). A two-terminal
-`SINGLE_PHASE` unit is one coil and keeps the whole of `p_avail`, whether its
-terminals are phase–neutral or phase–phase.
-
-The monitored voltage $U_{n,k}$ is **independent of the power voltage difference**
-$\Delta v_k$ above: it is chosen per curve by the curve's `voltage_reference`
-(`volt_var` and `volt_watt` may each pick their own), one of the six
-`voltage_reference_type` values — a *quantity* crossed with an *aggregation*:
-
-| `voltage_reference` | monitored quantity | aggregation |
-|---|---|---|
-| `PN_PER_PHASE` (default) | phase-to-neutral $\lvert v_{b,t_k}-v_{b,t_n}\rvert$ | per phase |
-| `PG_PER_PHASE` | phase-to-ground $\lvert v_{b,t_k}\rvert$ | per phase |
-| `PP_PER_PHASE` | phase-to-phase $\lvert v_{b,t_k}-v_{b,t_{k^+}}\rvert$ (cyclic $k^+$) | per phase |
-| `PN_AVERAGED` / `PG_AVERAGED` / `PP_AVERAGED` | as above | every phase sees the mean of the per-phase magnitudes |
-
-Phase-to-ground and phase-to-neutral differ only when the neutral is displaced
-from ground. For a `SINGLE_PHASE` IBR the two phase-pair quantities (`PN`/`PP`)
-coincide — the reference is `terminal_map[2]` — and aggregation is moot. The
-legacy IBR-level `voltage_aggregation` field (`PER_PHASE`/`AVERAGE`), when present,
-overrides the aggregation the enum implies, for backward compatibility.
-`THREE_LEG` droop is unsupported (box bounds, with a warning).
-
-!!! warning "Control requests the engine cannot honor fall back, with a warning"
-    A control profile is applied only in the forms the native builder supports.
-    Otherwise the device keeps its P/Q box and a warning is logged:
-
-    - `volt_var` needs four breakpoints, two `q_limits`,
-      `q_unit = "VA_FRACTION"`, and `q_ref = "VAR_MAX"`;
-    - `volt_watt` needs two breakpoints, two `p_limits`,
-      `p_unit = "VA_FRACTION"`, and `p_ref` in `S_MAX`/`P_MAX`/`P_AVAILABLE`;
-    - a profile with both `power_factor` and a droop curve uses the power
-      factor and drops **both** curves;
-    - an unknown `voltage_reference` is read as `PN_PER_PHASE`; a `PN` reference
-      on a unit without a neutral, or a `PP` reference with fewer than two
-      phases, is read as phase-to-earth.
-
-    Check the log, or the `modeled_volt_watt` result block, when a study
-    depends on the controller being active.
+An IBR adds one current per coil, a P/Q box and an apparent-power circle on
+the bilinear coil power, optional current circles (with a neutral limit for a
+`FOUR_LEG` unit), at most one reactive control law, an optional Volt-Watt cap,
+and an optional DC-link balance. The model is stated on
+[Inverter-based resources: AC model](spec/ibr/ac_model.md). The rows as the
+OPF stamps them, the control laws and the requests that fall back to the
+bounds are in [Inverter-based resources: realization](spec/ibr.md#Realisation).
 
 ##### STATCOMs (D-STATCOMs)
 
-A **STATCOM** — a *D-STATCOM* in distribution-system terminology — is a
-shunt-connected voltage-source converter with no active-power source. It is
-modeled as an IBR with `prime_mover = "STATCOM"`: there is no separate object
-category, because a STATCOM is physically the same VSC-shunt as any other
-grid-tied inverter, exchanging reactive power bounded by the converter rating.
-For an IBR with `prime_mover` `"STATCOM"` or `"DSTATCOM"`, the augmentation
-pass fills absent per-phase active-power bounds with zero
-($P^{\min}_{n,k} = P^{\max}_{n,k} = 0$, converter losses neglected), or with
-$\mp S^{\max}_{n,k}$ when `dc_link_coupled` is set (see below), and fills
-absent reactive bounds with the full per-phase rating
-($Q^{\max}_{n,k} = S^{\max}_{n,k}$, $Q^{\min}_{n,k} = -S^{\max}_{n,k}$).
-Bounds already in the case are kept. After that the apparent-power circle, the optional current-magnitude limit `i_max`,
-and any Volt-var `control_profile` apply unchanged. The
-[`add_statcom!`](@ref) helper writes such an IBR directly. A battery-backed
-D-STATCOM that can also dispatch active power is an IBR with a non-zero
-`prime_mover` (e.g. `BATTERY`).
+A STATCOM is an IBR with `prime_mover = "STATCOM"`, whose missing bounds
+augmentation fills differently. See
+[Inverter-based resources: STATCOMs](@ref ibr-statcom).
 
 ###### Shared DC link: active power circulation between phases
 
-A four-wire converter's three phase legs share a single DC link, so the
-*per-phase* active powers are not independent — they are coupled by the net
-DC-side power balance. When an IBR sets `dc_link_coupled = true`, the engine adds
-the aggregate constraint on the band `p_dc_min`/`p_dc_max`
-
-```math
-P^{dc}_{\min} \;\le\; \sum_{k} P_{n,k} \;\le\; P^{dc}_{\max},
-```
-
-over that IBR's phases. The per-phase boxes $P^{\min}_{n,k} \le P_{n,k} \le
-P^{\max}_{n,k}$ still apply, so circulation needs per-phase boxes wide enough to
-allow it; the augmentation pass widens them to the apparent-power rating
-for a coupled STATCOM. When $P^{dc}_{\min} = P^{dc}_{\max}$ the pair collapses
-to a single **equality** row (constraint family `ibr_dc_power_equality`);
-otherwise two rows `ibr_dc_power_lower`/`ibr_dc_power_upper` are stamped. An
-absent band defaults to $[0, 0]$ in the engine. With
-$P^{dc}_{\min} = P^{dc}_{\max} = 0$ — the default the
-augmentation derives for a STATCOM — the converter exchanges **no net active
-power** yet may *circulate* active power between phases: sourcing real power on a
-heavily loaded phase and sinking it on a lightly loaded one. On a resistive LV
-feeder this moves per-phase voltages more than reactive support alone; the
-[D-STATCOM unbalance study](@ref statcom-unbalance) shows it on one feeder. The
-constraint is the steady-state DC-link power balance of the four-wire converter
-models in Heidari & Geth and Deakin, Heidari & Deng (cited in
-[that study](tutorial_statcom.md)). For a non-STATCOM source such as PV, the
-augmentation defaults the band to $[0, P^{\text{avail}}]$, or to
-$[0, \sum_k P^{\max}_{n,k}]$ when the case gives no `p_avail`, so the same
-coupling lets a curtailable inverter redistribute its available power across
-phases.
+A `dc_link_coupled` IBR bounds the sum of its coil powers, so it can move
+active power between phases. See
+[Inverter-based resources: shared DC link](@ref ibr-dc-link).
 
 ##### Piecewise-linear droop encoding
 
-Each characteristic $f$ through strictly increasing breakpoints
-$(\bar x_i, \bar y_i)$, clamped flat outside the range, is written as a sum of
-shifted/scaled rectified-linear (ReLU) terms,
-
-```math
-f(U) = \bar y_1 + \sum_i a_i \,\operatorname{ReLU}(U - \bar x_i),
-```
-
-where each interior segment contributes a
-$\bigl(+a_i, \bar x_i\bigr) / \bigl(-a_i, \bar x_{i+1}\bigr)$ pair so the slope
-telescopes. For a gradient-based solver the kinked
-ReLU is replaced by the smooth softplus surrogate
-$\operatorname{ReLU}^{\varepsilon}(x) = \varepsilon\,\log(1+e^{x/\varepsilon})$,
-evaluated with the numerically stable `log1pexp`/`logistic` from
-[StatsFuns.jl](https://github.com/JuliaStats/StatsFuns.jl) and registered as a
-JuMP nonlinear operator (analytic derivatives) so the NLP solver gets exact
-derivatives. $\varepsilon \to 0$ recovers the exact ReLU; the relative smoothing is
-the `volt_var_watt_eps` keyword of [`solve_opf`](@ref). The
-[Droop curve encodings](relu_softplus_encoding.md) tech note derives the
-closed-form derivatives, the $\varepsilon\log 2$ error bound, and the numerically
-stable `log1pexp`/`logistic` evaluation in full. The `droop_encoding` keyword
-selects the surrogate: `:softplus` (default), `:quadratic_spline`,
-`:cubic_spline`, or `:swish`;
-`:convex_hull` instead relaxes each law to the convex hull of its curve over the
-bus's voltage window (linear rows, a lower bound on the exact laws; OPF only).
-The quadratic spline is identical to the kinked curve outside a band of
-half-width $4\varepsilon\ln 2$ around each breakpoint and has the same peak
-error $\varepsilon\ln 2$ as softplus, so the same `volt_var_watt_eps` gives the
-same accuracy under either. The cubic spline keeps that peak error, is exact
-outside $\pm 6\varepsilon\ln 2$, and is twice continuously differentiable,
-where the quadratic spline is once. The `softplus` keyword selects the
-implementation:
-`:user_defined` (default, the registered operator above) or `:builtin` (the
-same function written with JuMP's built-in nonlinear primitives, for
-differentiation wrappers that cannot see a registered operator). For a backend
-with native logistic support, `droop_encoding=:swish` (also spelled
-`softplus=:swish`) selects the alternative $z\,\sigma(z/\varepsilon)$
-encoding; it is solver-specific and does not retain softplus's monotonicity or
-convexity.
-
-Breakpoint voltages are SI volts of the **monitored quantity** the curve's
-`voltage_reference` selects (phase-to-neutral, phase-to-earth, or
-phase-to-phase) and are scaled into model units at build time, so the droop is
-identical in SI and per-unit mode. The smoothing width is
-$\varepsilon = \texttt{volt\_var\_watt\_eps} \times$ the mean breakpoint
-voltage (see [Droop curve encodings](relu_softplus_encoding.md)). Droop is
-applied for `SINGLE_PHASE` and `FOUR_LEG` only; a `THREE_LEG` (delta) IBR
-has too few degrees of freedom for a per-phase droop, so a profile on it is
-ignored (box bounds retained) with a warning. Regional default characteristics
-(e.g. AS/NZS 4777.2:2020 "Australia A" for Queensland) are injected by
-[`augment_case`](@ref) from the `[augment.smart_ibr]` config section.
-
-Whether each phase responds to its own magnitude $U_{n,k}$ or to the mean
-$\bar U_n = \tfrac{1}{m}\sum_k U_{n,k}$ follows the curve's
-`voltage_reference` (the `*_AVERAGED` values average), as tabulated above. The
-legacy `voltage_aggregation` field overrides that only when present; on a
-`SINGLE_PHASE` IBR it is a no-op and emits a warning. The [VVWO tutorial](tutorial_vvwo.md) works a Volt-var-Watt scenario
-end to end, solving the droop control and the network simultaneously.
-
-The IBR current variables enter KCL with the same sign convention as
-generators (injection positive into the bus); for `FOUR_LEG` the negated phase
-current is also added to the neutral terminal.
+The Volt-VAr and Volt-Watt curves are stamped with a smooth hinge, selected by
+`droop_encoding`. See
+[Inverter-based resources: smoothed droop curves](@ref ibr-droop-encoding).
 
 #### Transformers
 

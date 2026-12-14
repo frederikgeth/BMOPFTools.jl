@@ -25,7 +25,7 @@ loaded one while its net active power stays zero, the DC-link balance
 default, per-phase active power clamped to zero) or `dc_link_coupled = true`
 (per-phase active power free within the apparent-power circle, coupled by
 ``\sum_k P_k = 0``). The formulation is in the
-[OPF model](@ref "STATCOMs (D-STATCOMs)").
+[IBR reference](@ref ibr-statcom).
 
 ## 1. An unbalanced four-wire LV feeder
 
@@ -249,7 +249,7 @@ setpoint that balances the feeder lies on the DC-link balance ``\sum_k P_k = 0``
 intersected with three per-phase apparent-power circles, and the OPF finds it.
 
 !!! tip "Where to go next"
-    The [OPF model](@ref IBRs) gives the full IBR/STATCOM formulation, including the
+    The [IBR reference](spec/ibr.md#Realisation) gives the full IBR/STATCOM formulation, including the
     DC-link coupling and the `i_max` rolloff; [STATCOMs and active power circulation](@ref "STATCOMs and active power circulation")
     documents how [`add_statcom!`](@ref) and `augment_case` fill the dispatch box. The
     [SWER case study](tutorial_swer.md) shows the other side: on a single-phase SWER

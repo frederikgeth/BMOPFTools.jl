@@ -614,7 +614,7 @@ to `augment_case`, which fills it according to the `dc_link_coupled` flag:
   is opened to `±s_max` and the net DC-side power is bounded by
   `p_dc_min … p_dc_max`, defaulted to `0 … 0` for a STATCOM. The OPF then enforces
   `∑ₖ Pₖ ∈ [p_dc_min, p_dc_max]`, letting the converter move active power between
-  phases (see the [OPF model](opf.md#IBRs) and the
+  phases (see [Shared DC link](@ref ibr-dc-link) and the
   [D-STATCOM unbalance study](@ref statcom-unbalance)).
 
 The same `dc_link_coupled` augmentation applies to any IBR: for a non-STATCOM

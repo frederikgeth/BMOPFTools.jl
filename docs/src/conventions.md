@@ -434,7 +434,7 @@ shared [`control_profile`](#Control-profiles) entry carrying `volt_var`,
 phase-to-phase, per-phase or averaged). The optional IBR-level `voltage_aggregation`
 field (`PER_PHASE` / `AVERAGE`) is a convenience that overrides only the
 *aggregation* a control law implies, applied across all of that IBR's curves. See
-[the OPF IBR model](opf.md#IBRs) for the full formulation.
+[the IBR reference](spec/ibr.md#Realisation) for how the OPF applies it.
 
 ## Control profiles
 
@@ -470,7 +470,7 @@ default the rest. The OPF currently implements `volt_var` with
 `q_unit = VA_FRACTION` and `q_ref = VAR_MAX`, and `volt_watt` with
 `p_unit = VA_FRACTION` and any of the three `p_ref` values. Validation reports other variants as
 `E.INT.DROOP_UNSUPPORTED`; if one reaches the OPF builder anyway, it is skipped
-with a warning and the IBR keeps its box bounds. See [the OPF IBR model](opf.md#IBRs) for how each law is stamped as a
+with a warning and the IBR keeps its box bounds. See [the IBR reference](@ref ibr-droop-encoding) for how each law is stamped as a
 smooth constraint, and the [VVWO tutorial](tutorial_vvwo.md) for a worked example.
 
 **DC-port control.** A converter's DC-side law is *also* an IBR control law, but it

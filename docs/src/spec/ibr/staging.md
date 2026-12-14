@@ -42,13 +42,19 @@ The proposed text covers the AC side of the device only. Deliberately left out:
    `scripts/diagrams/generate_ibr_diagrams.py`. The script imports its drawing
    primitives from `generate_transformer_diagrams.py`, so the two travel
    together.
-2. Delete the three kinds of content listed above.
-3. Apply the specification's spelling (the pages use this repository's
+2. Copy the field rows the pages use from the BMOPFTools references
+   [Inverter-based resources](../ibr.md#Fields) and
+   [Control profiles](../control-profile.md#Fields) into the pages' data-model
+   sections. Each table is kept once, on the reference page, where a test
+   checks it against the schema; the staging notes in the data-model sections
+   list the rows.
+3. Delete the three kinds of content listed above.
+4. Apply the specification's spelling (the pages use this repository's
    American spelling).
-4. Merge the symbols below into the Notation page and add glossary entries for
+5. Merge the symbols below into the Notation page and add glossary entries for
    *coil*, *positive terminal*, *reference*, *monitored voltage* and
    *control profile*.
-5. Open an issue first: the pages add an element and a top-level object, which
+6. Open an issue first: the pages add an element and a top-level object, which
    is a normative change under the contribution guide.
 
 Where a page and the BMOPFTools engine disagree, that is a defect in one of

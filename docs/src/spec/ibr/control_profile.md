@@ -24,32 +24,29 @@ A profile carries **at most one reactive law**: `power_factor` or `volt_var`,
 not both. `volt_watt` is a cap on active power and may be combined with either
 one, or stand alone.
 
-### `power_factor`
+### Input symbols
 
-| Field | Type | Unit | Req. | Description |
-|-------|------|:----:|:----:|-------------|
-| `pf` | number | – | ✔ | Power factor, $0<\lvert\mathrm{pf}\rvert\le1$; positive absorbs reactive power while generating, negative injects it |
-
-### `volt_var`
-
-| Field | Type | Unit | Req. | Description |
-|-------|------|:----:|:----:|-------------|
-| `breakpoints` | number[4] | V | ✔ | Strictly increasing voltages $[U_1,U_2,U_3,U_4]$ |
-| `q_limits` | number[2] | – | ✔ | $[q^{\text{abs}},\,q^{\text{inj}}]$ with $q^{\text{abs}}\le0\le q^{\text{inj}}$, as fractions of the coil's `s_max` |
-| `voltage_reference` | string | – | | Monitored voltage, see [§3](#3.-Monitored-voltage); default `PN_PER_PHASE` |
-
-### `volt_watt`
-
-| Field | Type | Unit | Req. | Description |
-|-------|------|:----:|:----:|-------------|
-| `breakpoints` | number[2] | V | ✔ | Strictly increasing voltages $[U_5,U_6]$ |
-| `p_limits` | number[2] | – | ✔ | $[p^{\text{low}},\,p^{\text{high}}]$ with $0\le p^{\text{low}}\le p^{\text{high}}$, as fractions of the base |
-| `p_ref` | string | – | | Base: `S_MAX` (default), `P_MAX` or `P_AVAILABLE`; a device that uses the profile must declare `p_max` for `P_MAX` and `p_avail` for `P_AVAILABLE` |
-| `voltage_reference` | string | – | | Monitored voltage, see [§3](#3.-Monitored-voltage); default `PN_PER_PHASE` |
+| Field | Symbol | Notes |
+|-------|:------:|-------|
+| `power_factor.pf` | $\textcolor{red}{\mathrm{pf}}$ | $0<\lvert\mathrm{pf}\rvert\le1$; positive absorbs reactive power while generating, negative injects it |
+| `volt_var.breakpoints` | $\textcolor{red}{U_1},\dots,\textcolor{red}{U_4}$ | strictly increasing, V |
+| `volt_var.q_limits` | $[\textcolor{red}{q^{\text{abs}}},\,\textcolor{red}{q^{\text{inj}}}]$ | $q^{\text{abs}}\le0\le q^{\text{inj}}$, fractions of the coil's `s_max` |
+| `volt_watt.breakpoints` | $\textcolor{red}{U_5},\textcolor{red}{U_6}$ | strictly increasing, V |
+| `volt_watt.p_limits` | $[\textcolor{red}{p^{\text{low}}},\,\textcolor{red}{p^{\text{high}}}]$ | $0\le p^{\text{low}}\le p^{\text{high}}$, fractions of the base |
+| `volt_watt.p_ref` | selects $\textcolor{red}{P^{\text{base}}_{r,k}}$ | `S_MAX` (default), `P_MAX` or `P_AVAILABLE`; a device that uses the profile must declare `p_max` for `P_MAX` and `p_avail` for `P_AVAILABLE` |
+| `voltage_reference` (each curve) | selects $\textcolor{blue}{U^{\text{mon}}_{r,k}}$ | see [§3](#3.-Monitored-voltage); default `PN_PER_PHASE` |
 
 Breakpoints are absolute voltages in volts, on the scale of the monitored
 quantity: phase-to-neutral values for a phase-to-neutral reference,
 phase-to-phase values for a phase-to-phase one.
+
+!!! note "Staging note"
+    The field tables of the `control_profile` object (types, required fields
+    and every enumerated value) are kept in one place, the BMOPFTools
+    reference [Control profiles](../control-profile.md#Fields), and a test
+    checks them against the schema. When this page moves, copy the rows of
+    `pf`, `breakpoints`, `q_limits`, `p_limits`, `p_ref` and
+    `voltage_reference` into this section.
 
 ## 2. The laws
 
@@ -215,40 +212,7 @@ aggregation has no effect.
 
 ## Implementation in BMOPFTools
 
-- The builder supports the forms on this page. The schema also enumerates
-  `q_unit = "VAR"`, `q_ref = "VAR_AVAILABLE"` and `p_unit = "W"`, and accepts
-  `p_min_for_q` and `p_min_for_q_max`; a profile that uses the first three is
-  skipped with a warning and the device keeps its bounds only, and the last two
-  are ignored.
-- A profile with both `power_factor` and a curve is reported as an error by
-  the integrity check (`E.INT.CONTROL_PROFILE_CONFLICT`), for `volt_watt` as
-  well as for `volt_var`. If the model is built anyway, it uses the power
-  factor and drops both curves, the Volt-Watt cap included, with a warning.
-  The combination of `power_factor` and `volt_watt`, which this page allows, is
-  therefore not available.
-- A device whose active Volt-Watt law selects a base it does not declare
-  (`s_max` for `S_MAX`, `p_max` for `P_MAX`, `p_avail` for `P_AVAILABLE`) is
-  reported as an error by the integrity check
-  (`E.INT.VOLT_WATT_BASE_MISSING`, one per device). A curve the builder skips
-  is not checked. If the
-  model is built anyway, the base is zero, that is $P\le0$, in the builder and
-  in `solution_check` alike. Augmentation can supply a missing `p_max` (from
-  `p_avail` or `s_max`); it does not supply `p_avail`.
-- A negative selected base is reported as an error
-  (`E.INT.VOLT_WATT_BASE_NEGATIVE`), with the same rule as the
-  minimum-power-factor check; a zero base is accepted.
-- `p_limits` outside $0\le p^{\text{low}}\le p^{\text{high}}\le1$ is reported
-  as a warning (`W.INT.VOLT_WATT_PLIMITS`), as `W.INT.VOLT_VAR_QLIMITS` does for
-  Volt-VAr; the curve is still built, so reversed entries give a ceiling that
-  rises with the voltage.
-- Augmentation, the builder and `solution_check` share one rule for splitting
-  `p_avail` over the coils, the weights $w_{r,k}$ above: a missing `p_max`
-  derived from `p_avail` equals the `P_AVAILABLE` base coil by coil.
-- A zero or non-finite `pf` is rejected (`E.INT.CONSTANT_PF_INVALID`).
-- A `PN` reference on a device with no neutral terminal, and a `PP` reference
-  on a device with fewer than two phases, fall back to phase-to-earth with a
-  warning. An unknown value is read as `PN_PER_PHASE`.
-- Curves are stamped in the hinge form with a smoothed hinge; see
-  [Inverter-based resources](ac_model.md#Implementation-in-BMOPFTools). Curve
-  coefficients can be registered as live parameters for repeated solves.
-- In per unit, breakpoints are divided by the voltage base of the host bus.
+Which forms of these laws BMOPFTools applies, what it reports and how it
+stamps the curves are on the reference pages:
+[Control profiles](../control-profile.md#Implementation-in-BMOPFTools) and
+[Inverter-based resources: control laws](@ref ibr-control-laws).
