@@ -251,6 +251,116 @@
         @test nnz(r.Y) == 0                          # nothing stamped (no huge 1/z)
     end
 
+    @testset "degenerate input matches the OPF reading" begin
+        # Expected blocks are written out by hand from Y = G + jB and from
+        # y = 1/z per conductor; nothing here is pasted from a previous run.
+        bus2(names; grounded=String[]) = Dict{String,Any}("terminal_names" => names,
+            "perfectly_grounded_terminals" => grounded)
+
+        # Shunt declaring only G_1_1 and a full 2×2 B: an omitted G entry is
+        # zero, as the OPF injector reads it. (Before the fix G and B were
+        # broadcast together and G_1_1 leaked into every entry.)
+        sh = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b"],
+            "G_1_1" => 1.0, "B_1_1" => 0.0, "B_1_2" => 0.5, "B_2_2" => 2.0)
+        nodes, Y = BMOPFTools._shunt_yprim(sh)
+        @test nodes == [("b", "a"), ("b", "b")]
+        @test Y ≈ [1.0 + 0.0im 0.5im; 0.5im 2.0im]
+        # B declared wider than the terminal map: entries beyond it are ignored.
+        sh3 = Dict{String,Any}("bus" => "b", "terminal_map" => ["a"],
+            "B_1_1" => 2.0, "B_3_3" => 7.0)
+        @test BMOPFTools._shunt_yprim(sh3)[2] ≈ fill(2.0im, 1, 1)
+
+        # Line R and X of different sizes: refused, as `_validate_line_z` does
+        # in the OPF, instead of broadcasting a 1×1 X across R.
+        bad = Dict{String,Any}("bus_from" => "b1", "bus_to" => "b2",
+            "terminal_map_from" => ["a", "b"], "terminal_map_to" => ["a", "b"],
+            "R_series_1_1" => 1.0, "R_series_2_2" => 1.0, "X_series_1_1" => 1.0)
+        @test_throws ArgumentError line_yprim(bad, Dict{String,Any}())
+
+        # Terminal maps shorter than the impedance matrix: refused, as the OPF
+        # does (E.INT.LINE_DIM_MISMATCH), instead of silently truncating.
+        short = Dict{String,Any}("bus_from" => "b1", "bus_to" => "b2",
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+            "R_series_1_1" => 1.0, "R_series_2_2" => 1.0)
+        @test_throws ArgumentError line_yprim(short, Dict{String,Any}())
+
+        # Negative length and unknown linecode: refused (the OPF throws too).
+        lc = Dict{String,Any}("lc" => Dict{String,Any}("R_series_1_1" => 1.0))
+        neg = Dict{String,Any}("bus_from" => "b1", "bus_to" => "b2",
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+            "linecode" => "lc", "length" => -1.0)
+        @test_throws ArgumentError line_yprim(neg, lc)
+        unknown = Dict{String,Any}("bus" => Dict{String,Any}(
+                "b1" => bus2(["a"]), "b2" => bus2(["a"])),
+            "line" => Dict{String,Any}("l" => Dict{String,Any}(
+                "bus_from" => "b1", "bus_to" => "b2",
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+                "linecode" => "missing")))
+        @test_throws ArgumentError ybus_passive(unknown)
+    end
+
+    @testset "ideal (zero-row) conductor is aliased, not inverted" begin
+        # Phase a: z = 1 + 1j Ω. Neutral: exactly zero impedance, an ideal
+        # conductor, while ‖Z‖ is far above the whole-line cutoff. The OPF
+        # imposes V_fr,n = V_to,n for it; Ybus must fuse the two neutral nodes
+        # and invert only the phase block. (Before the fix inv(Z) threw a
+        # SingularException.)
+        z = 1.0 + 1.0im
+        mk(; grounded=String[], bsh=0.0) = Dict{String,Any}(
+            "bus" => Dict{String,Any}(
+                "b1" => Dict{String,Any}("terminal_names" => ["a", "n"],
+                    "perfectly_grounded_terminals" => grounded),
+                "b2" => Dict{String,Any}("terminal_names" => ["a", "n"])),
+            "line" => Dict{String,Any}("l" => Dict{String,Any}(
+                "bus_from" => "b1", "bus_to" => "b2",
+                "terminal_map_from" => ["a", "n"], "terminal_map_to" => ["a", "n"],
+                "R_series_1_1" => real(z), "X_series_1_1" => imag(z),
+                "R_series_2_2" => 0.0, "X_series_2_2" => 0.0,
+                "B_from_2_2" => bsh, "B_to_2_2" => bsh)))
+
+        # Floating neutral: b1.n and b2.n share one node.
+        r = ybus_passive(mk(; bsh=0.25))
+        Y = dense(r)
+        @test r.index[("b1", "n")] == r.index[("b2", "n")]
+        @test length(r.nodes) == 3
+        ia = r.index[("b1", "a")]; ja = r.index[("b2", "a")]; kn = r.index[("b1", "n")]
+        @test Y[ia, ia] ≈ 1 / z && Y[ja, ja] ≈ 1 / z
+        @test Y[ia, ja] ≈ -1 / z
+        # Both π-shunt halves of the neutral land on the fused node: 2 · j0.25.
+        @test Y[kn, kn] ≈ 0.5im
+        @test iszero(Y[ia, kn]) && iszero(Y[ja, kn])   # sentinel: no coupling by construction
+
+        # Grounded at b1: the fused neutral is at earth, so it has no row.
+        rg = ybus_passive(mk(; grounded=["n"]))
+        @test rg.index[("b2", "n")] == 0
+        @test length(rg.nodes) == 2
+
+        # Same network built as a closed switch on the neutral plus a
+        # one-conductor phase line: identical Ybus.
+        eq = Dict{String,Any}(
+            "bus" => mk()["bus"],
+            "line" => Dict{String,Any}("l" => Dict{String,Any}(
+                "bus_from" => "b1", "bus_to" => "b2",
+                "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+                "R_series_1_1" => real(z), "X_series_1_1" => imag(z))),
+            "switch" => Dict{String,Any}("s" => Dict{String,Any}(
+                "bus_from" => "b1", "bus_to" => "b2",
+                "terminal_map_from" => ["n"], "terminal_map_to" => ["n"])))
+        r0 = ybus_passive(mk()); re = ybus_passive(eq)
+        @test r0.nodes == re.nodes
+        @test Matrix(r0.Y) ≈ Matrix(re.Y)
+
+        # The public element block cannot express the ideal tie on its own.
+        @test_throws ArgumentError line_yprim(mk()["line"]["l"], Dict{String,Any}())
+
+        # A zero row with a nonzero column still couples the ideal conductor's
+        # current into the phase: no admittance form, refused.
+        coupled = mk()
+        coupled["line"]["l"]["X_series_1_2"] = 0.3
+        coupled["line"]["l"]["X_series_2_1"] = 0.0
+        @test_throws ArgumentError ybus_passive(coupled)
+    end
+
     @testset "current conservation: shunt-free floating network" begin
         # No shunt, no ground → every column of Y sums to ≈0 (KCL / row-sum).
         net = Dict{String,Any}(

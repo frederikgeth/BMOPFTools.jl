@@ -40,7 +40,21 @@ function _cap_susceptances(cap::Dict{String,Any})::Vector{Float64}
 end
 
 """
-    _cap_bmatrix(cap) -> (terminals, B)
+    _cap_neutral_labels(net) -> Union{Set{String},Nothing}
+
+The neutral labels a capacitor's WYE neutral is resolved with: the declared
+`terminal_conventions` neutral labels when the case declares them (they are
+authoritative), otherwise `nothing`, which selects the naming convention. A
+malformed declaration also gives `nothing`; validation reports it separately.
+"""
+function _cap_neutral_labels(net)
+    net isa Dict{String,Any} && haskey(net, "terminal_conventions") || return nothing
+    roles = try _terminal_roles(net) catch; return nothing end
+    roles.inferred ? nothing : roles.neutral
+end
+
+"""
+    _cap_bmatrix(cap; neutral_labels=nothing) -> (terminals, B)
 
 Assemble the terminal-space susceptance matrix `B` (S, imaginary admittance) for
 a capacitor, in the order of its `terminal_map`. Each elementary capacitor across
@@ -48,14 +62,25 @@ terminals `(p, q)` adds the reciprocal 2-node stamp `b·[[1,-1],[-1,1]]`:
 
 - **WYE** — one stamp per phase, between that phase and the neutral;
 - **SINGLE_PHASE** — one stamp between the two terminals;
-- **DELTA** — one stamp per phase pair `(k, k%n+1)`.
+- **DELTA** — one stamp per phase pair `(k, k%n+1)`; a two-terminal map is ONE
+  pair, as for DELTA loads and generators (walking it cyclically would stamp
+  the same pair twice and double the bank).
+
+The WYE neutral is found with `neutral_labels`, the case's resolved neutral
+labels (`_cap_neutral_labels(net)`), so a declared `terminal_conventions`
+neutral is honored; with `nothing` it falls back to the naming convention. A missing
+`configuration` reads as WYE; any other unrecognized value raises an
+`ArgumentError` instead of silently becoming WYE.
 
 The result is symmetric and feeds the existing shunt current injector (with
 `G = nothing`).
 """
-function _cap_bmatrix(cap::Dict{String,Any})
+function _cap_bmatrix(cap::Dict{String,Any}; neutral_labels=nothing)
     tm  = Vector{String}(string.(get(cap, "terminal_map", String[])))
-    cfg = uppercase(string(get(cap, "configuration", "")))
+    cfg = uppercase(string(get(cap, "configuration", "WYE")))
+    cfg in ("WYE", "DELTA", "SINGLE_PHASE") || throw(ArgumentError(
+        "Capacitor configuration must be WYE, DELTA or SINGLE_PHASE " *
+        "(got $(repr(get(cap, "configuration", nothing))))."))
     n   = length(tm)
     B   = zeros(Float64, n, n)
     susc = _cap_susceptances(cap)
@@ -66,16 +91,17 @@ function _cap_bmatrix(cap::Dict{String,Any})
     end
 
     if cfg == "DELTA"
-        # Across each phase pair (cyclic). q_rated[k] ↔ pair (k, k%n+1).
-        for k in 1:n
+        # Across each phase pair (cyclic). q_rated[k] ↔ pair (k, k%n+1); a
+        # two-terminal bank is the single pair (1, 2).
+        for k in 1:(n == 2 ? 1 : n)
             b = k <= length(susc) ? susc[k] : 0.0
             stamp!(k, (k % n) + 1, b)
         end
     elseif cfg == "SINGLE_PHASE"
         n >= 2 && stamp!(1, 2, isempty(susc) ? 0.0 : susc[1])
-    else  # WYE (default)
-        np  = _neutral_pos(tm)
-        phs = _phase_positions(tm)
+    else  # WYE
+        np  = neutral_labels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, neutral_labels)
+        phs = neutral_labels === nothing ? _phase_positions(tm) : _phase_positions(tm, neutral_labels)
         np === nothing && return (tm, B)   # no neutral → nothing to stamp
         for (k, p) in enumerate(phs)
             b = k <= length(susc) ? susc[k] : 0.0

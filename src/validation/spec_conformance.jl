@@ -271,16 +271,19 @@ function spec_conformance_check(net::Dict{String,Any},
         end
         # WYE requires a resolvable neutral terminal to stamp each phase against;
         # without one the bank assembles an all-zero susceptance and silently
-        # injects nothing in the OPF.
-        if cfg == "WYE" && _neutral_pos(tm) === nothing
+        # injects nothing in the OPF. Resolved with the case's neutral labels,
+        # as `_cap_bmatrix` resolves it.
+        cap_nlabels = _cap_neutral_labels(net)
+        cap_np = cap_nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, cap_nlabels)
+        if cfg == "WYE" && cap_np === nothing
             n_issues += 1
             push!(findings, Finding(WARNING, "W.SPEC.CAP_WYE_NO_NEUTRAL", :spec,
                 :capacitor, id,
                 "WYE capacitor '$id' has no resolvable neutral terminal in " *
                 "terminal_map $(tm) — each phase is stamped against the neutral, so " *
                 "without one the bank produces zero susceptance and is silently " *
-                "ignored by the OPF. Name the return terminal 'n' (or use " *
-                "SINGLE_PHASE / DELTA).",
+                "ignored by the OPF. Declare the return terminal as a neutral " *
+                "(terminal_conventions, or the name 'n'), or use SINGLE_PHASE / DELTA.",
                 Dict{String,Any}("terminal_map" => tm)))
         end
     end

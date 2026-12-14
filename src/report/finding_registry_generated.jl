@@ -2348,7 +2348,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SPEC",
         catalogue_section="SPEC",
         section_title="TF-spec conformance",
-        meaning="A `WYE` capacitor has no resolvable neutral terminal in its `terminal_map`. Each phase is stamped against the neutral, so without one the bank assembles an all-zero susceptance and is **silently ignored** by the OPF. Name the return terminal `n`, or use `SINGLE_PHASE`/`DELTA`.",
+        meaning="A `WYE` capacitor has no resolvable neutral terminal in its `terminal_map`. Each phase is stamped against the neutral, so without one the bank assembles an all-zero susceptance and is **silently ignored** by the OPF. The neutral is resolved from the case's terminal roles (a `terminal_conventions` neutral label, or the name `n` when roles are inferred), as the solver resolves it. Declare the return terminal as a neutral, or use `SINGLE_PHASE`/`DELTA`.",
         contract_id=nothing,
         knowledge_ids=String[],
     ),

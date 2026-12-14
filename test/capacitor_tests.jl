@@ -90,6 +90,48 @@ end
     @test rep.results[:inventory]["capacitor"]["q_rated_total"] ≈ 1.8e6
 end
 
+@testset "capacitor — declared neutral, two-terminal DELTA, bad configuration" begin
+    q = 5.0e3; v = 230.0; b = q / v^2
+
+    # WYE bank on a case that declares "4" as its neutral. The neutral is found
+    # from the declared roles, so the bank stamps phase-to-neutral exactly as the
+    # same bank named with "n" does. (Before the fix it was found by the name
+    # "n" only, and this bank silently stamped nothing.)
+    declared(tm, labels) = Dict{String,Any}(
+        "terminal_conventions" => Dict{String,Any}("phase" => labels[1:3],
+            "neutral" => [labels[4]], "earth" => String[]),
+        "bus" => Dict{String,Any}("b" => Dict{String,Any}("terminal_names" => labels)),
+        "capacitor" => Dict{String,Any}("c" => Dict{String,Any}("bus" => "b",
+            "terminal_map" => tm, "configuration" => "WYE",
+            "q_rated" => [q, q, q], "v_nom" => v)))
+    net4 = declared(["1", "2", "3", "4"], ["1", "2", "3", "4"])
+    netn = declared(["a", "b", "c", "n"], ["a", "b", "c", "n"])
+    _, B4 = BC._cap_bmatrix(net4["capacitor"]["c"];
+        neutral_labels = BC._cap_neutral_labels(net4))
+    _, Bn = BC._cap_bmatrix(netn["capacitor"]["c"];
+        neutral_labels = BC._cap_neutral_labels(netn))
+    @test B4[1, 1] ≈ b && B4[1, 4] ≈ -b && B4[4, 4] ≈ 3b
+    @test B4 ≈ Bn
+    # Ybus and validation read the declared neutral too.
+    @test Matrix(ybus_passive(net4).Y) ≈ Matrix(ybus_passive(netn).Y)
+    f4 = Finding[]; spec_conformance_check(net4, f4)
+    @test !any(x -> x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL", f4)
+    # Without a declaration, "4" is not a neutral by name: the warning stays.
+    undeclared = deepcopy(net4); delete!(undeclared, "terminal_conventions")
+    fu = Finding[]; spec_conformance_check(undeclared, fu)
+    @test any(x -> x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL", fu)
+
+    # Two-terminal DELTA: ONE capacitor across the pair, B = q/v² (not 2b).
+    d2 = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "b"],
+        "configuration" => "DELTA", "q_rated" => [q, q], "v_nom" => v)
+    @test BC._cap_bmatrix(d2)[2] ≈ [b -b; -b b]
+
+    # An unrecognized configuration is refused, not read as WYE.
+    bad = Dict{String,Any}("bus" => "b", "terminal_map" => ["a", "n"],
+        "configuration" => "STAR", "q_rated" => [q], "v_nom" => v)
+    @test_throws ArgumentError BC._cap_bmatrix(bad)
+end
+
 if _HAS_JUMP_IPOPT
     @testset "capacitor — solved result sign & per-unit round-trip (#272/#273)" begin
         vpn = 230.0
@@ -156,5 +198,47 @@ if _HAS_JUMP_IPOPT
         st_pu = res["line"]["l1"]["loss"]["s_through"]
         @test st_pu > 1.0   # SI VA, not p.u.
         @test isapprox(st_pu, res_si["line"]["l1"]["loss"]["s_through"]; rtol = 1e-4)
+    end
+    @testset "capacitor — declared neutral reaches the OPF" begin
+        # Same feeder with the neutral named "n" and with it declared as "4":
+        # the delivered reactive power must be identical, and equal to
+        # B·Σ|V|² from the solved voltages (Q = B·V², B = q/v²).
+        vpn = 230.0; q0 = 1.0e3
+        function feeder(labels; declare)
+            ph = labels[1:3]; nt = labels[4]
+            net = Dict{String,Any}("name" => "capdecl",
+                "bus" => Dict{String,Any}(
+                    "src" => Dict{String,Any}("terminal_names" => labels,
+                        "perfectly_grounded_terminals" => [nt]),
+                    "b1" => Dict{String,Any}("terminal_names" => labels)),
+                "voltage_source" => Dict{String,Any}("s" => Dict{String,Any}(
+                    "bus" => "src", "terminal_map" => labels,
+                    "v_magnitude" => [vpn, vpn, vpn, 0.0],
+                    "v_angle" => [0.0, -2pi / 3, 2pi / 3, 0.0])),
+                "line" => Dict{String,Any}("l1" => Dict{String,Any}(
+                    "bus_from" => "src", "bus_to" => "b1",
+                    "terminal_map_from" => labels, "terminal_map_to" => labels,
+                    "R_series_1_1" => 0.1, "R_series_2_2" => 0.1,
+                    "R_series_3_3" => 0.1, "R_series_4_4" => 0.1)),
+                "capacitor" => Dict{String,Any}("c1" => Dict{String,Any}(
+                    "bus" => "b1", "terminal_map" => labels,
+                    "configuration" => "WYE",
+                    "q_rated" => [q0, q0, q0], "v_nom" => vpn)))
+            declare && (net["terminal_conventions"] = Dict{String,Any}(
+                "phase" => ph, "neutral" => [nt], "earth" => String[]))
+            net
+        end
+        rn = solve_pf(feeder(["a", "b", "c", "n"]; declare = false); optimizer = Ipopt.Optimizer)
+        r4 = solve_pf(feeder(["1", "2", "3", "4"]; declare = true); optimizer = Ipopt.Optimizer)
+        @test rn["termination_status"] in SOLVED_STATUSES
+        @test r4["termination_status"] in SOLVED_STATUSES
+        Bph = q0 / vpn^2
+        vneu = r4["bus"]["b1"]["4"]
+        @test r4["capacitor"]["c1"]["q"] > 0
+        @test r4["capacitor"]["c1"]["q"] ≈ rn["capacitor"]["c1"]["q"]
+        # Phase-to-neutral voltages at the bank, neutral included exactly.
+        vpn_sq = sum((r4["bus"]["b1"][t]["vr"] - vneu["vr"])^2 +
+                     (r4["bus"]["b1"][t]["vi"] - vneu["vi"])^2 for t in ("1", "2", "3"))
+        @test r4["capacitor"]["c1"]["q"] ≈ Bph * vpn_sq
     end
 end

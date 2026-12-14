@@ -837,13 +837,14 @@ function _check_undetermined_winding_nodes!(net, findings)
     end
     candidates = setdiff(winding, anchored)
     isempty(candidates) && return nothing
+    nlabels = _cap_neutral_labels(net)
     for comp_type in ("shunt", "capacitor"), (id, c) in get(net, comp_type, Dict())
         c isa AbstractDict && push!(elements, (comp_type, "", string(id), c))
     end
     nodes_of(e) = try
         kind, subtype, _, x = e
         kind == "shunt" ? first(_shunt_yprim(x)) :
-        kind == "capacitor" ? first(_capacitor_yprim(x)) :
+        kind == "capacitor" ? first(_capacitor_yprim(x; neutral_labels=nlabels)) :
         _transformer_record_nodes(x)
     catch
         _Node[]
@@ -867,7 +868,7 @@ function _check_undetermined_winding_nodes!(net, findings)
             kind, subtype, _, x = e
             blk = try
                 kind == "shunt" ? _shunt_yprim(x) :
-                kind == "capacitor" ? _capacitor_yprim(x) :
+                kind == "capacitor" ? _capacitor_yprim(x; neutral_labels=nlabels) :
                 subtype == "n_winding" ? nwinding_yprim(x) : transformer_yprim(x, subtype)
             catch err
                 err isa ArgumentError || rethrow()

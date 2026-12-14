@@ -36,8 +36,12 @@ $V^{\text{nom}}_{\text{LL}}/\sqrt3$ as `v_nom` for `WYE`; both give the same
 susceptance matrix.
 
 A `WYE` bank is stamped phase-to-neutral, so its terminal map needs a resolvable
-neutral; without one the bank contributes nothing, and validation reports
-`W.SPEC.CAP_WYE_NO_NEUTRAL`. A missing or non-positive `v_nom` is refused, and a
+neutral, found from the case's terminal roles (a declared `terminal_conventions`
+neutral label, or the name `n` when the roles are inferred); without one the bank
+contributes nothing, and validation reports `W.SPEC.CAP_WYE_NO_NEUTRAL`. A
+two-terminal `DELTA` bank is one capacitor across the pair, as for `DELTA` loads
+and generators. An unrecognized `configuration` is refused rather than read as
+`WYE`. A missing or non-positive `v_nom` is refused, and a
 negative `q_rated` entry is reported as `E.SPEC.CAP_NEGATIVE_Q` (model a reactor as
 a [shunt](shunt.md) instead).
 
