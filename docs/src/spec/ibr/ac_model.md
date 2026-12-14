@@ -169,8 +169,8 @@ bounds allow leaves no feasible point.
 
 The current circle below implies
 $|\mathfrak{R}(\textcolor{blue}{J_{r,k}})|,\,|\mathfrak{I}(\textcolor{blue}{J_{r,k}})|\le\textcolor{red}{I^{\max}_{r,k}}$.
-BMOPFTools adds no separate box for an IBR coil current, unlike for a generator,
-so these bounds hold only through the circle.
+The model states no separate box on an IBR coil current, unlike on a generator
+current, so these bounds hold only through the circle.
 
 ### Engineering bounds
 
