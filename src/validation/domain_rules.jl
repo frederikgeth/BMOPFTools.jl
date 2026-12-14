@@ -43,6 +43,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
     _check_zero_limits(net, findings, n_checks)
+    _check_zero_rating_bounds(net, findings, n_checks)
     _check_power_limit_neutral(net, findings, n_checks)
     _check_zero_length(net, findings, n_checks)
     _check_angle_units(net, findings, n_checks)
@@ -310,17 +311,19 @@ function _check_dc_network(net, findings, n_checks)
                 Dict{String,Any}("r" => r)))
         end
         imax = get(br, "i_max", nothing)
-        if imax isa AbstractVector && any(<=(0), Float64.(imax))
+        # Zero is a valid "off" rating (the OPF pins the current, as for AC
+        # branches) and is reported as W.DOM.ZERO_LIMIT; negative is empty.
+        if imax isa AbstractVector && any(<(0), Float64.(imax))
             push!(findings, Finding(ERROR, "E.DOM.DC_RATING_NONPOSITIVE",
                 :domain_rules, :dc_branch, id,
-                "dc_branch '$id': i_max = $(imax) A has a non-positive entry.",
+                "dc_branch '$id': i_max = $(imax) A has a negative entry.",
                 Dict{String,Any}("i_max" => imax)))
         end
         pmax = get(br, "p_max", nothing)
-        if pmax !== nothing && Float64(pmax) <= 0
+        if pmax isa Real && pmax < 0
             push!(findings, Finding(ERROR, "E.DOM.DC_RATING_NONPOSITIVE",
                 :domain_rules, :dc_branch, id,
-                "dc_branch '$id': p_max = $(pmax) W is non-positive.",
+                "dc_branch '$id': p_max = $(pmax) W is negative.",
                 Dict{String,Any}("p_max" => pmax)))
         end
     end
@@ -783,12 +786,13 @@ function _check_zero_limits(net, findings, n_checks)
     # A literal zero limit forces zero flow, a valid "off" rating that the OPF
     # builds as a pinned output. Source tools often use 0 to mean "no limit"
     # — classic semantic abuse worth surfacing.
-    for (comp_type, csym) in (("linecode", :linecode), ("line", :line),
-                               ("switch", :switch), ("generator", :generator),
-                               ("ibr", :ibr))
+    for (comp_type, csym, fields) in (
+            ("linecode", :linecode, ("i_max", "s_max")), ("line", :line, ("i_max", "s_max")),
+            ("switch", :switch, ("i_max", "s_max")), ("generator", :generator, ("i_max", "s_max")),
+            ("ibr", :ibr, ("i_max", "s_max")), ("dc_branch", :dc_branch, ("i_max", "p_max")))
         for (id, c) in get(net, comp_type, Dict())
             c isa Dict || continue
-            for field in ("i_max", "s_max")
+            for field in fields
                 haskey(c, field) || continue
                 n_checks[] += 1
                 v = c[field]
@@ -801,6 +805,49 @@ function _check_zero_limits(net, findings, n_checks)
                         "means 'no limit', drop the field instead.",
                         Dict{String,Any}("field" => field, "values" => vals)))
                 end
+            end
+        end
+    end
+end
+
+# A zero `s_max` or `i_max` entry pins coil k's output to zero (P = Q = 0). If
+# that coil's own P or Q bounds exclude zero (p_min > 0, p_max < 0, q_min > 0
+# or q_max < 0), the point and the box do not meet and the OPF is infeasible.
+# Entry k of each field pairs with bound k, as the OPF pairs them; entries past
+# the bound vectors (a generator's or IBR's neutral current) pin no output.
+function _check_zero_rating_bounds(net, findings, n_checks)
+    for (comp_type, csym) in (("generator", :generator), ("ibr", :ibr))
+        for (id, c) in get(net, comp_type, Dict())
+            c isa Dict || continue
+            pmin = _ibr_boundvec(get(c, "p_min", nothing))
+            pmax = _ibr_boundvec(get(c, "p_max", nothing))
+            qmin = _ibr_boundvec(get(c, "q_min", nothing))
+            qmax = _ibr_boundvec(get(c, "q_max", nothing))
+            for field in ("s_max", "i_max")
+                v = get(c, field, nothing)
+                v isa AbstractVector || continue
+                n_checks[] += 1
+                bad = Int[]
+                excluded = String[]
+                for (k, x) in enumerate(v)
+                    x isa Real && iszero(x) || continue
+                    hits = String[]
+                    k <= length(pmin) && pmin[k] > 0 && push!(hits, "p_min")
+                    k <= length(pmax) && pmax[k] < 0 && push!(hits, "p_max")
+                    k <= length(qmin) && qmin[k] > 0 && push!(hits, "q_min")
+                    k <= length(qmax) && qmax[k] < 0 && push!(hits, "q_max")
+                    isempty(hits) && continue
+                    push!(bad, k)
+                    append!(excluded, hits)
+                end
+                isempty(bad) && continue
+                push!(findings, Finding(ERROR, "E.DOM.ZERO_RATING_BOUNDS", :domain_rules,
+                    csym, id,
+                    "$comp_type '$id' has a zero $field on phase(s) $(bad), which " *
+                    "pins their P and Q to zero, but their $(join(unique(excluded), ", ")) " *
+                    "excludes zero; no operating point exists.",
+                    Dict{String,Any}("field" => field, "phases" => bad,
+                                     "bounds" => unique(excluded))))
             end
         end
     end

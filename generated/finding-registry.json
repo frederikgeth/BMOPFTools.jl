@@ -855,7 +855,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "An `i_max`/`s_max` entry exactly 0 on a linecode, line, switch, generator or IBR. The OPF reads it literally and pins that current or power to zero, which is a valid way to switch a device or conductor off. In source tools 0 often means \"no limit\" — classic semantic abuse. If that was meant, drop the field instead. `detail` holds the `field` and its `values`.",
+      "meaning": "An `i_max`/`s_max` entry exactly 0 on a linecode, line, switch, generator or IBR, or an `i_max`/`p_max` exactly 0 on a DC branch. The OPF reads it literally and pins that current or power to zero, which is a valid way to switch a device or conductor off. In source tools 0 often means \"no limit\" — classic semantic abuse. If that was meant, drop the field instead. `detail` holds the `field` and its `values`.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -1025,7 +1025,17 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "An IBR P or Q box-bound magnitude exceeds `s_max` — that box bound can never bind because the apparent-power circle dominates; usually a units or sizing mistake. Compared phase by phase against positive ratings only: a phase with a zero rating is pinned off (`W.DOM.ZERO_LIMIT`) and is not reported here.",
+      "meaning": "An IBR P or Q box-bound magnitude exceeds `s_max` — that box bound can never bind because the apparent-power circle dominates; usually a units or sizing mistake. Compared phase by phase against positive ratings only. A phase with a zero rating is pinned off (`W.DOM.ZERO_LIMIT`); its bounds are checked by `E.DOM.ZERO_RATING_BOUNDS` instead.",
+      "contract_id": null,
+      "knowledge_ids": []
+    },
+    {
+      "code": "E.DOM.ZERO_RATING_BOUNDS",
+      "severity": "ERROR",
+      "namespace": "DOM",
+      "catalogue_section": "DOM",
+      "section_title": "domain plausibility",
+      "meaning": "A generator or IBR has a zero `s_max` or `i_max` entry, which pins that phase's P and Q to zero, while the same phase's bounds exclude zero (`p_min > 0`, `p_max < 0`, `q_min > 0` or `q_max < 0`). No operating point exists. Entry k pairs with bound k; a trailing neutral `i_max` entry pins no output and is not compared. `detail` holds the `field`, the `phases` and the offending `bounds`. **Fix:** relax the bound to include zero, or give the phase a positive rating.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3736,7 +3746,7 @@
       "namespace": "DOM",
       "catalogue_section": "DC",
       "section_title": "MVDC/LVDC network",
-      "meaning": "A `dc_branch.i_max`/`p_max` is non-positive.",
+      "meaning": "A `dc_branch.i_max`/`p_max` is negative, which leaves no operating point. A zero rating is a valid off rating that pins the conductor current or power to zero, reported as `W.DOM.ZERO_LIMIT`.",
       "contract_id": null,
       "knowledge_ids": []
     },
