@@ -1,4 +1,4 @@
 - Three component-data cases that no check reported now raise a Finding:
-  - `E.DOM.SOURCE_ON_GROUNDED`: a voltage source sets a nonzero reference on a terminal in its bus's `perfectly_grounded_terminals`. Before this, the case failed only when the OPF model was built.
-  - `W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP`: a shunt has a nonzero `G_i_j` or `B_i_j` entry indexed beyond its terminal map. The model drops such an entry without saying so.
-  - `I.RED.ZERO_CAPACITORS`: a capacitor whose every `q_rated` entry is zero is electrically inert.
+  - `E.DOM.SOURCE_ON_GROUNDED`: a voltage source sets a nonzero reference on a terminal the OPF holds at 0 V: a perfectly grounded terminal, the source-bus neutral, or a solidly grounded transformer neutral. Before this, the case failed only when the OPF model was built.
+  - `W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP`: a shunt has a nonzero `G_i_j` or `B_i_j` entry the model never reads: indexed beyond its terminal map or at zero, or under a non-canonical key such as `G_01_1`. The model drops such an entry without saying so.
+  - `I.RED.ZERO_CAPACITORS`: a capacitor that stamps zero susceptance on every element is electrically inert.

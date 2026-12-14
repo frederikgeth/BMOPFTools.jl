@@ -1,9 +1,10 @@
 # Three component-data Findings that close gaps listed on the component pages:
 #
 # - E.DOM.SOURCE_ON_GROUNDED: a voltage source sets a nonzero reference on a
-#   perfectly grounded terminal. The OPF build refuses that case, so the
-#   Finding must fire exactly when `build_opf_model` throws on it, and stay
-#   quiet on the usual zero reference on a grounded neutral.
+#   terminal the OPF holds at 0 V: perfectly grounded, the source-bus neutral,
+#   or a solidly grounded transformer neutral. The OPF build refuses that
+#   case, so each positive case also checks that `build_opf_model` throws, and
+#   the Finding stays quiet on the usual zero reference on a grounded neutral.
 # - W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP: a nonzero G/B entry indexed beyond the
 #   shunt's terminal map, which the model drops. The expected effect is set by
 #   circuit: both neutrals are grounded, so the shunt (G_11) and the capacitor
@@ -82,6 +83,7 @@ _cdf_roundtrip(net) = parse_bmopf(BMOPFTools.JSON3.write(net); from_string=true)
         @test h.detail["bus"] == "b1"
         @test h.detail["terminal"] == "n"
         @test h.detail["v_magnitude"] == 5.0
+        @test h.detail["grounded_by"] == "perfectly_grounded_terminals"
         # The engine refuses the same case, in SI and per unit.
         for pu in (false, true)
             @test_throws ArgumentError build_opf_model(net; per_unit=pu)
@@ -96,6 +98,16 @@ _cdf_roundtrip(net) = parse_bmopf(BMOPFTools.JSON3.write(net); from_string=true)
         net["bus"]["b1"]["perfectly_grounded_terminals"] = ["a", "n"]
         h = only(_cdf_hits(_cdf_run(domain_rules_check, net), "E.DOM.SOURCE_ON_GROUNDED"))
         @test h.detail["terminal"] == "a"
+        @test_throws ArgumentError build_opf_model(net; per_unit=false)
+
+        # Positive without perfect grounding: the OPF pins the source bus's
+        # neutral to 0 V on its own, so a nonzero neutral reference conflicts.
+        net = _cdf_net()
+        net["bus"]["b1"]["perfectly_grounded_terminals"] = String[]
+        net["voltage_source"]["s"]["v_magnitude"] = [230.0, 5.0]
+        h = only(_cdf_hits(_cdf_run(domain_rules_check, net), "E.DOM.SOURCE_ON_GROUNDED"))
+        @test h.detail["terminal"] == "n"
+        @test h.detail["grounded_by"] == "source_bus_neutral"
         @test_throws ArgumentError build_opf_model(net; per_unit=false)
 
         # Boundary: a prefix v_magnitude that stops before the grounded
@@ -131,6 +143,16 @@ _cdf_roundtrip(net) = parse_bmopf(BMOPFTools.JSON3.write(net); from_string=true)
         ua = r["bus"]["b2"]["a"]
         @test isapprox(complex(ua["vr"], ua["vi"]), U2; atol=COMPONENT_DATA_ATOL_V)
 
+        # Positive: a non-canonical or zero index is never read, whatever the
+        # map size.
+        for key in ("G_01_1", "B_0_1")
+            net = _cdf_net()
+            net["shunt"]["sh"][key] = 0.5
+            h = only(_cdf_hits(_cdf_run(spec_conformance_check, net),
+                               "W.SPEC.SHUNT_ENTRY_OUTSIDE_MAP"))
+            @test h.detail["entries"] == [key]
+        end
+
         # Boundary: a zero entry beyond the map carries nothing and is not
         # reported; entries inside a two-terminal map are not reported.
         net = _cdf_net()
@@ -160,6 +182,29 @@ _cdf_roundtrip(net) = parse_bmopf(BMOPFTools.JSON3.write(net); from_string=true)
         net["capacitor"]["c"] = Dict{String,Any}("bus" => "b2",
             "terminal_map" => ["a", "b", "c", "n"], "configuration" => "WYE",
             "q_rated" => [0.0, 500.0, 0.0], "v_nom" => 230.0)
+        @test isempty(_cdf_hits(_cdf_run(redundancy_check, net), "I.RED.ZERO_CAPACITORS"))
+
+        # Positive: SINGLE_PHASE stamps only q_rated[1], so [0, 500] is inert;
+        # an empty q_rated stamps zero on every element.
+        for q in ([0.0, 500.0], Float64[])
+            net = _cdf_net()
+            net["capacitor"]["c"]["q_rated"] = q
+            @test length(_cdf_hits(_cdf_run(redundancy_check, net),
+                                   "I.RED.ZERO_CAPACITORS")) == 1
+        end
+        # Negative: a scalar q_rated, which the model refuses, and a WYE bank
+        # without a neutral (W.SPEC.CAP_WYE_NO_NEUTRAL) are other checks'
+        # defects, not this notice.
+        net = _cdf_net()
+        net["capacitor"]["c"]["q_rated"] = 0.0
+        @test isempty(_cdf_hits(_cdf_run(redundancy_check, net), "I.RED.ZERO_CAPACITORS"))
+        net = _cdf_net()
+        net["bus"]["b2"]["terminal_names"] = ["a", "b", "c", "d", "n"]
+        net["capacitor"]["c"] = Dict{String,Any}("bus" => "b2",
+            "terminal_map" => ["a", "b", "c", "d"], "configuration" => "WYE",
+            "q_rated" => [0.0, 0.0, 0.0], "v_nom" => 230.0)
+        @test any(x -> x.code == "W.SPEC.CAP_WYE_NO_NEUTRAL",
+                  _cdf_run(spec_conformance_check, net))
         @test isempty(_cdf_hits(_cdf_run(redundancy_check, net), "I.RED.ZERO_CAPACITORS"))
 
         # Boundary: a capacitor without q_rated is a completeness error, not
