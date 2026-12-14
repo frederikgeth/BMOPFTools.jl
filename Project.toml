@@ -24,6 +24,7 @@ MathOptComplements = "3144fb79-1414-4d28-b1d1-63dadd798e24"
 
 [extensions]
 BMOPFMathOptComplementsExt = ["JuMP", "MathOptComplements"]
+BMOPFIpoptExt = ["Ipopt", "JuMP"]
 BMOPFOpfExt = ["JuMP"]
 
 [apps]
