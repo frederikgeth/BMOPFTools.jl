@@ -58,6 +58,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_cost_phase_uniformity(net, findings, n_checks)
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
+    _check_source_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
     wire_geometry = _wire_geometry_thresholds(thresholds)
     _check_wire_data(net, findings, n_checks, wire_geometry)
@@ -755,6 +756,65 @@ function _check_shunt_on_grounded_terminal(net, findings, n_checks)
                 "is inert. Drop the redundant shunt, or remove the perfect ground " *
                 "if impedance grounding was intended.",
                 Dict{String,Any}("bus" => bus, "terminal" => t)))
+        end
+    end
+end
+
+"""
+    _check_source_on_grounded_terminal(net, findings, n_checks)
+
+Error when a voltage source sets a nonzero reference on a terminal the OPF
+holds at 0 V. That set is the OPF's own (`_grounded_terminals` in the
+extension): terminals in a bus's `perfectly_grounded_terminals`, the declared
+neutral of every voltage-source bus, and transformer neutrals with an explicit
+zero grounding impedance. The OPF build refuses the conflicting reference. A
+zero reference on a grounded terminal (the usual grounded source neutral) is
+consistent and not reported.
+"""
+function _check_source_on_grounded_terminal(net, findings, n_checks)
+    buses = get(net, "bus", Dict())
+    grounded = Dict{Tuple{String,String},String}()
+    for (bid, b) in buses
+        b isa AbstractDict || continue
+        pg = get(b, "perfectly_grounded_terminals", String[])
+        pg isa AbstractVector || continue
+        for t in pg
+            grounded[(string(bid), string(t))] = "perfectly_grounded_terminals"
+        end
+    end
+    roles = _terminal_roles_or_nothing(net)
+    if roles !== nothing
+        for (_, vs) in get(net, "voltage_source", Dict())
+            vs isa AbstractDict || continue
+            bus = string(get(vs, "bus", ""))
+            nt = _declared_bus_neutral(roles, get(buses, bus, nothing))
+            nt === nothing || get!(grounded, (bus, string(nt)), "source_bus_neutral")
+        end
+    end
+    for key in _transformer_solid_neutral_terminals(net)
+        get!(grounded, (string(key[1]), string(key[2])), "transformer_solid_neutral")
+    end
+    isempty(grounded) && return
+
+    for (sid, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        bus = string(get(vs, "bus", ""))
+        tm = string.(get(vs, "terminal_map", String[]))
+        vm = get(vs, "v_magnitude", Float64[])
+        vm isa AbstractVector || continue
+        n_checks[] += 1
+        for (k, t) in enumerate(tm)
+            haskey(grounded, (bus, t)) && k <= length(vm) || continue
+            v = vm[k]
+            v isa Real && isfinite(v) && !iszero(v) || continue
+            reason = grounded[(bus, t)]
+            push!(findings, Finding(ERROR, "E.DOM.SOURCE_ON_GROUNDED", :domain_rules,
+                :voltage_source, sid,
+                "Voltage source '$sid' sets terminal '$t' of bus '$bus' to " *
+                "$(v) V, but the OPF holds that terminal at 0 V ($reason); the " *
+                "OPF build refuses the conflicting reference.",
+                Dict{String,Any}("bus" => bus, "terminal" => t, "v_magnitude" => v,
+                                 "grounded_by" => reason)))
         end
     end
 end

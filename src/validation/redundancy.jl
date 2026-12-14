@@ -18,6 +18,7 @@ function redundancy_check(net::Dict{String,Any},
     result["mergeable_lines"]    = _check_mergeable_lines(net, findings)
     result["parallel_lines"]     = _check_parallel_lines(net, findings)
     result["zero_shunts"]        = _check_zero_shunts(net, findings)
+    result["zero_capacitors"]    = _check_zero_capacitors(net, findings)
     result["unused_linecodes"]   = _check_unused_linecodes(net, findings)
     result["duplicate_linecodes"] = _check_duplicate_linecodes(net, findings)
     result["dc_redundancies"]    = _check_dc_redundancies(net, findings)
@@ -386,6 +387,38 @@ function _check_zero_shunts(net, findings)
             Dict{String,Any}("shunts" => zero_shunts)))
     end
     Dict{String,Any}("n" => length(zero_shunts), "ids" => zero_shunts)
+end
+
+# A capacitor whose stamped susceptances are all zero is inert. "Stamped" is
+# what `_cap_bmatrix` uses: q_rated[1] for SINGLE_PHASE, one entry per element
+# otherwise, with missing entries zero. Banks the model cannot stamp at all (no
+# neutral for WYE, too few terminals, a bad v_nom or q_rated) are left to the
+# checks that report those defects.
+function _check_zero_capacitors(net, findings)
+    zero_caps = String[]
+    nlabels = _cap_neutral_labels(net)
+    for (id, c) in get(net, "capacitor", Dict())
+        c isa Dict{String,Any} && haskey(c, "q_rated") || continue
+        tm, B = try
+            _cap_bmatrix(c; neutral_labels=nlabels)
+        catch err
+            err isa InterruptException && rethrow()
+            continue
+        end
+        cfg = uppercase(string(get(c, "configuration", "WYE")))
+        stampable = length(tm) >= 2 && (cfg != "WYE" ||
+            (nlabels === nothing ? _neutral_pos(tm) : _neutral_pos(tm, nlabels)) !== nothing)
+        stampable && all(iszero, B) && push!(zero_caps, String(id))
+    end
+    sort!(zero_caps)
+    if !isempty(zero_caps)
+        push!(findings, Finding(INFO, "I.RED.ZERO_CAPACITORS", :redundancy, :capacitor,
+            nothing,
+            "$(length(zero_caps)) capacitor(s) stamp zero susceptance on every " *
+            "element — electrically inert.",
+            Dict{String,Any}("capacitors" => zero_caps)))
+    end
+    Dict{String,Any}("n" => length(zero_caps), "ids" => zero_caps)
 end
 
 function _check_unused_linecodes(net, findings)

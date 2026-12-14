@@ -53,7 +53,7 @@ a [shunt](shunt.md) instead).
 | `configuration` not `WYE`, `DELTA` or `SINGLE_PHASE` | Refused | `W.SPEC.BAD_CONFIG` | `capacitor_tests.jl` |
 | `v_nom` absent | Refused | `E.COMP.MISSING_REQUIRED` | `capacitor_tests.jl` |
 | `v_nom` zero or negative | Refused | `E.SPEC.CAP_VRATED` | `capacitor_tests.jl` |
-| `q_rated` all zero | No current: the bank is inert | – | – |
+| `q_rated` zero on every element the configuration uses | No current: the bank is inert | `I.RED.ZERO_CAPACITORS` | `component_data_findings_tests.jl` |
 | `q_rated` entry negative | Stamped as given, as an inductive element | `E.SPEC.CAP_NEGATIVE_Q` | `capacitor_tests.jl` |
 | `q_rated` shorter or longer than the elements | Missing entries are zero; extra entries are ignored | `W.SPEC.CAP_QRATED_LENGTH` | `capacitor_tests.jl` |
 | `WYE` map without a resolvable neutral | No current: the bank is inert | `W.SPEC.CAP_WYE_NO_NEUTRAL` | `capacitor_tests.jl` |
@@ -74,6 +74,7 @@ that check capacitor data are:
 | `W.SPEC.CAP_QRATED_LENGTH` | W | `q_rated` length does not match the configuration |
 | `W.SPEC.CAP_WYE_NO_NEUTRAL` | W | `WYE` bank without a resolvable neutral |
 | `W.SPEC.BAD_CONFIG`, `W.SPEC.CONFIG_ARITY` | W | Unknown configuration, or a terminal count that does not match it |
+| `I.RED.ZERO_CAPACITORS` | I | Zero susceptance on every stamped element |
 
 ## Implementation in BMOPFTools
 
