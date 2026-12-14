@@ -111,10 +111,22 @@ that check generator data and the generator model are:
   $P = \Delta v^r\,\text{crg} + \Delta v^i\,\text{cig}$,
   $Q = \Delta v^i\,\text{crg} - \Delta v^r\,\text{cig}$ and applies the P/Q box bounds
   directly ([`generator.jl:_add_generator_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/generator.jl)).
+  The coil voltage $\Delta\textcolor{blue}{U_{g,k}}$ is taken against the listed
+  neutral for a `WYE` coil, or against earth if the map lists none (see
+  [return paths](@ref opf-earth-reference)); constraints, generation cost and
+  result extraction use the same reference. Every supplied `p_min`, `p_max`,
+  `q_min` or `q_max` vector must have exactly one entry per coil; a shorter
+  vector is rejected, because the uncovered coils would otherwise be free,
+  unbounded injections. Equal bounds are stamped as one equality row. A
+  two-terminal unit's single current is reported under the first terminal name.
 - **Apparent-power circle via auxiliaries.** To keep the constraint quadratic, real
   variables `pg`,`qg` are pinned to the bilinear $P,Q$ and bounded by
   $\text{pg}^2+\text{qg}^2\le\textcolor{red}{S^{\max}}^2$.
 - **Current circle + box.** `crg^2+cig^2 ≤ i_max^2` plus `_limit_current_box!`.
+  The current circle represents the converter's thermal limit: since
+  $\lvert\textcolor{blue}{S_{g,k}}\rvert = \lvert\Delta\textcolor{blue}{U_{g,k}}\rvert\,\lvert\textcolor{blue}{I_{g,k}}\rvert$,
+  a current cap makes the deliverable power fall with voltage, while an `s_max`
+  alone stays flat.
 - **A zero rating.** An `s_max` or `i_max` entry of exactly zero is a point
   circle: the builder writes the components as equalities (`_soc_norm!`), so
   that coil's power or current is pinned to zero. This is a valid "off"
@@ -123,9 +135,21 @@ that check generator data and the generator model are:
   `E.DOM.GEN_SMAX_NONPOSITIVE` or `E.DOM.GEN_IMAX_NONPOSITIVE`.
 - **Neutral-conductor limit.** With a trailing `i_max` entry (≥2 phases and a
   neutral in the terminal map, so `i_max` has one entry more than the phases), the return
-  current $-\sum_k\textcolor{blue}{I_{g,k}}$ is bounded via `_neutral_current_limit!`.
-  For a single-phase device (phase and return are the same current) the entries
-  collapse to one circle at the tighter limit.
+  current $-\sum_k\textcolor{blue}{I_{g,k}}$ is bounded via `_neutral_current_limit!`:
+  $\bigl(\sum_k\mathfrak{R}(\textcolor{blue}{I_{g,k}})\bigr)^2+\bigl(\sum_k\mathfrak{I}(\textcolor{blue}{I_{g,k}})\bigr)^2\le(\textcolor{red}{I^{\max}_{g,n}})^2$.
+  So a three-phase `WYE` `i_max` has four entries; a phases-only vector is
+  accepted but leaves the neutral unrated (`W.INT.IMAX_NO_NEUTRAL`), which
+  matters because the neutral can carry more current than the phases under
+  unbalance. For a single-phase device (phase and return are the same current)
+  the one or two entries collapse to one circle at the tighter limit; the
+  augmentation pass standardizes a one-entry vector to two.
+- **`DELTA` current ratings.** A `DELTA` generator has no neutral, and its
+  `i_max` entries cap the coil currents, as for a `THREE_LEG` IBR. Entry $k$ of
+  a three-terminal delta caps the coil between `terminal_map[k]` and the next
+  terminal; the conductor current, the difference of two coil currents, can
+  exceed it. A two-terminal delta is one coil whose current flows through both
+  conductors, so its one or two entries collapse to one circle at the tighter
+  limit, whichever terminal that limit is listed against.
 - **KCL**: `+crg` at the phase terminal, `-crg` at the neutral (`_kcl_add!`); for
   `DELTA`, `+crg`/`-crg` at the coil's two terminals.
 

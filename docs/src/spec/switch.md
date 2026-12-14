@@ -57,7 +57,12 @@ that check switch data are:
   fixed to zero at declaration (`fix`), so no voltage coupling is stamped.
 - **Closed-switch coupling** is stamped as the two real parts
   `vr[from]==vr[to]`, `vi[from]==vi[to]` per conductor
-  ([`branch.jl:_add_switch_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/branch.jl)).
+  ([`branch.jl:_add_switch_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/branch.jl)),
+  that is $\textcolor{blue}{U_{i,p}}=\textcolor{blue}{U_{j,q}}$ for each mapped pair.
+  The current is left free and is set by KCL. The two terminals are held at
+  equal voltage but are not merged into one bus; [`collapse_closed_switches`](@ref)
+  does that merge as a separate network simplification, outside the OPF. A
+  switch has no Π shunt.
 - **KCL contribution** is added as `-cr_sw` at `bus_from` and `+cr_sw` at `bus_to`
   (same function), realizing $\textcolor{blue}{\mathbf{I}_{w ji}}=-\textcolor{blue}{\mathbf{I}_{w ij}}$
   without a separate variable.
@@ -67,6 +72,34 @@ that check switch data are:
   fixed to zero).
 - **Terminal maps** must have equal, nonzero length; otherwise the switch is
   refused with an `ArgumentError`.
+
+!!! warning "KCL must be able to determine the current"
+    Because no impedance sets a switch current, the closed switch poles (and
+    any other ideal conductors) must form a tree. Two closed switches in
+    parallel can pass any circulating current, and so can one pole between two
+    terminals that can each supply any current: two perfect grounds, or a
+    source terminal and a ground. The common case is a four-wire switch
+    between two buses whose neutrals are both perfectly grounded. Its neutral
+    pole joins two points at earth potential, with the earth as a second ideal
+    path between them, and nothing decides how the return current divides.
+    The engine rejects such a case (`E.INT.IDEAL_LOOP`) rather than report an
+    arbitrary current. The neutral pole is redundant there, so map only the
+    phase poles (a three-pole switch), or let [`fix_case`](@ref) remove it; the
+    rest of the solution is unchanged. The same rule applies to line conductors
+    whose impedance is exactly zero, and to ideal transformers (zero
+    leakage): one is fine, but two in parallel, or one bridged by a closed
+    switch, can share the load in any proportion and are rejected. Give
+    paralleled transformers their leakage impedance. An ideal
+    grounded-wye/delta transformer directly on a voltage source is rejected for
+    the same reason (its zero-sequence current is undetermined); a feeder
+    impedance or the transformer's leakage resolves it.
+
+!!! note "A switch is its own object"
+    A closed switch could be eliminated by merging its two buses. Keeping it
+    as its own object preserves the semantics of a controllable tie, which the
+    connectivity, provenance, and thermal-protection passes reason about
+    directly. Switch state is fixed input data (`open_switch`); it is not a
+    decision variable of the OPF.
 
 ### Source map
 

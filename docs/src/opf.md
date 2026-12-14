@@ -241,13 +241,16 @@ Three choices shape the variable set:
   with a DC side adds DC node voltages and DC branch, converter, load and source
   currents (see [DC networks](spec/dc.md)).
 
-The [Constraints](#Constraints) sections below still write the real and
+The [IBRs](#IBRs) and [Transformers](#Transformers) subsections below, the
+[earth reference](@ref opf-earth-reference) above, and the
+[feasibility relaxation](#Feasibility-relaxation) still write the real and
 imaginary parts separately, as $v^r_{b,t}, v^i_{b,t}$ for the voltage
 $\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with an
-element superscript for each current in the table ($c^{r,g}_{g,k}$ for
-$\textcolor{blue}{I_{g,k}}$, and so on). $\mathcal{G}_\text{nd}$ there is the
-grounded set $\mathcal{M}^{\emptyset}$ of the notation page, extended as
-described under [Earth, grounded terminals, and return paths](@ref opf-earth-reference).
+element superscript for each current in the table ($c^{r,n}_{n,k}$ for the IBR
+coil current $\textcolor{blue}{J_{r,k}}$, and so on). $\mathcal{G}_\text{nd}$
+there is the grounded set $\mathcal{M}^{\emptyset}$, and $\kappa^r_{b,t},
+\kappa^i_{b,t}$ are the real and imaginary parts of the KCL accumulator
+$\textcolor{blue}{I^{\Sigma}_{i,p}}$ of [Kirchhoff's Current Law](#Kirchhoff's-Current-Law).
 
 ---
 
@@ -430,70 +433,66 @@ transformers are never converted (their nameplate stays canonical).
 
 ### Constraints
 
+Each network element adds its own rows to the model. The rows of each element,
+written in the [specification notation](@ref notation-code-map), are on its
+specification page under *Implementation in BMOPFTools*:
+
+| Element | What it adds to the model | Page |
+|---|---|---|
+| Bus | grounding, voltage limits, KCL | [Buses](spec/bus.md#Realisation) |
+| Voltage source | fixed terminal voltages, slack current | [Voltage sources](spec/source.md#Realisation) |
+| Line | Ohm's law, Π shunts, current and power limits, angle window | [Lines](spec/line.md#Realisation) |
+| Switch | voltage coupling or zero current, limits | [Switches](spec/switch.md#Realisation) |
+| Shunt | admittance current into KCL | [Shunts](spec/shunt.md#Realisation) |
+| Capacitor | susceptance current into KCL | [Capacitors](spec/capacitor.md#Realisation) |
+| Load | bilinear power, load model | [Loads](spec/load.md#Realisation) |
+| Generator | bilinear power, P/Q box, current and power circles | [Generators](spec/generator.md#Realisation) |
+| IBR | bilinear power, control laws, converter rating | [IBRs](#IBRs) below and [Inverter-based resources](spec/ibr.md) |
+| Transformer | ratio, leakage, core shunt, ratings | [Transformers](#Transformers) below and [Transformers](spec/transformer.md) |
+
+The subsections below keep the cross-cutting rules: grounding, the input
+domain of magnitude limits, the current-limit boxes, and KCL. The element
+subsections link to the spec page that holds their equations.
+
+!!! note "Current-limit box bounds"
+    Where a magnitude limit $\textcolor{red}{I^{\max}}$ applies directly to a
+    current **variable**, such as a switch, generator or transformer winding
+    current $\textcolor{blue}{I}$, the implied box
+    $-\textcolor{red}{I^{\max}} \le \mathfrak{R}(\textcolor{blue}{I}),\,\mathfrak{I}(\textcolor{blue}{I}) \le \textcolor{red}{I^{\max}}$
+    is placed on the variable as well. It follows from
+    $\lvert\textcolor{blue}{I}\rvert \le \textcolor{red}{I^{\max}}$ and is
+    redundant with the cone, but it bounds the variable from the start, which
+    helps the NLP solver. Where the cone limits an expression rather than the
+    variable, the box must allow for the difference. A line's cone limits the
+    series current plus the Π-shunt current, so its series-current box is
+    widened by a bound on the shunt current (see
+    [Lines: series-current box](@ref line-current-box)). A transformer winding
+    with a no-load shunt also has its cone on an expression; it carries the
+    cone only, with no box.
+
 #### Grounding
 
-A grounded terminal is held at earth potential, and its earth-injection current
-is left free (see [Earth, grounded terminals, and return
-paths](@ref opf-earth-reference)):
+A grounded terminal is held at earth potential, and its earth current
+$\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ is left free (see [Earth, grounded
+terminals, and return paths](@ref opf-earth-reference)):
 
 ```math
-v^r_{b,t} = 0, \quad v^i_{b,t} = 0 \qquad \forall\,(b,t) \in \mathcal{G}_\text{nd}
+\mathfrak{R}(\textcolor{blue}{U_{i,p}}) = 0, \quad \mathfrak{I}(\textcolor{blue}{U_{i,p}}) = 0
+\qquad \forall\, ip \in \mathcal{M}^{\emptyset}.
 ```
+
+Here $\mathcal{M}^{\emptyset}$ is the grounded set of the
+[notation page](spec/notation.md#Grounding), extended by the source-bus neutrals
+and the solidly grounded transformer neutrals as described under
+[Earth, grounded terminals, and return paths](@ref opf-earth-reference).
 
 #### Voltage sources
 
-Each source terminal $t_k$ is fixed to the specified rectangular value:
-
-```math
-v^r_{b,t_k} = V^s_{v,k} \cos\theta^s_{v,k}, \qquad
-v^i_{b,t_k} = V^s_{v,k} \sin\theta^s_{v,k}
-```
-
-The voltage source is also the network's **current slack**: it injects a free
-current $(c^{r,s}_{v,k},\, c^{i,s}_{v,k})$ into KCL at each phase terminal (with
-the summed return at the neutral), so power balance at the source bus is met by
-the source itself — no auxiliary generator is required. The slack current is
-unbounded by default; optional per-phase bounds make it a bounded grid
-connection, and an optional `cost` prices imported power (see
-[Voltage source as current slack](@ref source-slack) below).
-
-**The source-bus neutral is solidly grounded.** Which terminal is the neutral
-follows the bus's explicit `neutral_terminal` field, then the case's declared
-`terminal_conventions`, and only for cases that declare no roles the naming
-convention (`n`, `N`); a conductor declared as a phase is never grounded
-because of its name. The neutral terminal of every
-bus that hosts a voltage source is fixed to zero
-($v^r_{b,n} = v^i_{b,n} = 0$) and added to $\mathcal{G}_\text{nd}$, whether or
-not the source's own `terminal_map` lists it. Source magnitudes `v_magnitude`
-are therefore phase-to-earth and phase-to-neutral at once. The neutral receives
-the summed slack return current $-\sum_k c^{s}_{v,k}$ and, being grounded, a
-free earth-injection current, so an earth-return circuit (current leaving on a
-phase and coming back through earth) closes at the source.
-
-!!! note "Modeling a source that is not solidly grounded"
-    This rule means an impedance-grounded or ungrounded supply cannot be written
-    on the source bus itself. Keep the grounding off that bus instead:
-
-    1. give the **source bus phase terminals only** (no neutral), so there is
-       no source-bus neutral for the engine to earth;
-    2. join it to the first network bus with a **three-wire link** (a line with
-       exact zero impedance is admissible);
-    3. connect that bus's neutral to earth through a `shunt` holding the
-       grounding admittance, or leave it unconnected for an ungrounded supply.
-
-    The source then fixes the phase-to-earth voltages, and all neutral current
-    returns through the grounding impedance. A 230 V source with a 0.5 Ω
-    grounding resistor feeding a 3 kW phase-to-neutral load over 0.1 Ω
-    conductors reproduces the series-circuit answer
-    $I\,(230 - 0.7\,I) = 3000$, i.e. 13.61 A and 6.8 V neutral-to-earth at the
-    grounding point. A transformer whose wye
-    neutral is grounded through `r/x_neutral_*` serves the same purpose.
-
-    The passive admittance export ([`ybus_passive`](@ref)) deliberately does
-    **not** apply this rule: it grounds only the terminals declared in
-    `perfectly_grounded_terminals`, because a voltage source is a boundary
-    injection there rather than part of the passive network. Declare the source
-    neutral in `perfectly_grounded_terminals` when the two views must agree.
+A voltage source fixes the phase terminals of its bus to the given phasors,
+grounds the neutral of its bus, and closes KCL there with its own slack
+current. The rows, the rule that makes the source-bus neutral solidly grounded,
+and how to model a supply that is not solidly grounded are in
+[Voltage sources: realization](spec/source.md#Realisation).
 
 #### [Magnitude-limit input domain](@id opf-magnitude-domain)
 
@@ -518,517 +517,63 @@ Native n-winding transformers require matching positive phase counts and support
 
 #### Voltage magnitude bounds
 
-`v_min`/`v_max` are **per-phase arrays** (phase-to-ground), one entry per phase
-terminal in `terminal_names` order. The $k$-th entry bounds the $k$-th phase
-terminal, applied at every ungrounded, non-source phase terminal:
-
-```math
-\bigl(v^{b}_{\text{min},k}\bigr)^2
-\;\leq\;
-\bigl(v^r_{b,t_k}\bigr)^2 + \bigl(v^i_{b,t_k}\bigr)^2
-\;\leq\;
-\bigl(v^{b}_{\text{max},k}\bigr)^2,
-\qquad t_k \in \mathcal{T}_b^\phi
-```
-
-The phase index $k$ is kept aligned to the array even when a phase is
-grounded/source-fixed (those terminals are skipped without shifting $k$). The
-**neutral** terminal is not bounded phase-to-ground; instead it has its own
-optional **maximum-only** cap `vn_max` (when present and ungrounded):
-$\bigl(v^r_{b,n}\bigr)^2 + \bigl(v^i_{b,n}\bigr)^2 \leq \bigl(v^b_{n,\text{max}}\bigr)^2$.
-Otherwise the neutral voltage is determined by KCL.
+A bus bounds the phase-to-ground magnitude of each phase terminal with the
+per-phase arrays `v_min`/`v_max`, and caps an ungrounded neutral with
+`vn_max`. The rows and the indexing rule are in
+[Buses: voltage limits in the OPF](@ref bus-opf-voltage-limits).
 
 #### [Other bus voltage limits](@id opf-bus-limits)
 
-A phase-to-earth magnitude is only one way to state a voltage requirement. On a
-four-wire feeder the customer sees the phase-to-**neutral** voltage, a
-three-phase motor sees the phase-to-**phase** voltage and its unbalance, and a
-protection engineer may care about the angle between phases. Each of these is
-an optional bus field, stamped only when present. Write
-$u_{b,k} = v_{b,t_k} - v_{b,n_b}$ for the phase-to-neutral phasor of phase $k$
-(or $v_{b,t_k}$ itself when the neutral is perfectly grounded).
-
-| Field | Shape | Constraint |
-|---|---|---|
-| `vpn_min`, `vpn_max` | per phase | $(V^{pn}_{\min,k})^2 \le \lvert u_{b,k}\rvert^2 \le (V^{pn}_{\max,k})^2$ |
-| `vpp_min`, `vpp_max` | per unordered phase pair $(j<k)$ | $(V^{pp}_{\min,jk})^2 \le \lvert v_{b,t_j} - v_{b,t_k}\rvert^2 \le (V^{pp}_{\max,jk})^2$ |
-| `va_diff_min`, `va_diff_max` (with optional `va_nom`) | scalars (rad); `va_nom` per phase | $\theta^{\min} \le \theta_{b,k} - \theta_{b,j} - \Delta_{jk} \le \theta^{\max}$ for every phase pair, $\Delta_{jk} = \theta^\text{nom}_k - \theta^\text{nom}_j$ |
-| `vpos_min`, `vpos_max` | scalar | bounds on the positive-sequence magnitude $\lvert V_1\rvert$ |
-| `vneg_max`, `vzero_max` | scalar | caps on $\lvert V_2\rvert$ and $\lvert V_0\rvert$ |
-| `vuf_max` | scalar, dimensionless | $\lvert V_2\rvert^2 \le u^2\,\lvert V_1\rvert^2$ |
-
-Arrays are indexed by the bus's **full** phase list in `terminal_names` order;
-a grounded or source-fixed phase is skipped without shifting the index of the
-entries after it.
-
-*Angle windows.* The angle condition is written without trigonometric functions
-of variables. With $z = \overline{v_{b,t_j}}\,v_{b,t_k}$ rotated by
-$e^{-j\Delta_{jk}}$ into $c + js$, the window
-$\theta^{\min} \le \arg(c+js) \le \theta^{\max}$ becomes two bilinear rows,
-$\sin\theta^{\min}\,c \le \cos\theta^{\min}\,s$ and
-$\cos\theta^{\max}\,s \le \sin\theta^{\max}\,c$. Both endpoints are required and
-must lie strictly inside $(-\pi/2, \pi/2)$. `va_nom` centers the window on the
-nominal displacement (for example $\mp 120°$); without it the window bounds the
-raw angle difference.
-
-*Sequence components.* $V_0, V_1, V_2$ are the Fortescue transform of the three
-phasors $u_{b,k}$, with $\alpha = e^{j2\pi/3}$:
-$V_1 = \tfrac13(u_a + \alpha u_b + \alpha^2 u_c)$,
-$V_2 = \tfrac13(u_a + \alpha^2 u_b + \alpha u_c)$,
-$V_0 = \tfrac13(u_a + u_b + u_c)$. Because the transform is linear in the
-rectangular voltages, every sequence bound is a quadratic row. `vneg_max` caps
-$\lvert V_2\rvert$ in volts, which matches a standard's unbalance limit only if
-$\lvert V_1\rvert$ sits at nominal; `vuf_max` is the true ratio
-$\lvert V_2\rvert/\lvert V_1\rvert \le u$ and needs no voltage base.
-
-!!! warning "Limits that do not apply are skipped without a message"
-    A limit is stamped only where its definition makes sense:
-
-    - `vpn_min`/`vpn_max` need a neutral terminal on the bus. Without one they
-      are skipped; use `v_min`/`v_max` there.
-    - `vn_max` is skipped when the neutral is perfectly grounded (it is zero).
-    - Sequence and unbalance limits (`vpos_*`, `vneg_max`, `vzero_max`,
-      `vuf_max`) need **exactly three** phase terminals. On a single- or
-      two-phase bus they are skipped.
-    - A per-conductor limit vector (`i_max`, `s_max`, `i_max_from`, `i_max_to`)
-      **shorter** than the conductor count caps only the leading conductors;
-      the trailing ones, typically the neutral, stay unrated.
-
-    Run the [validation](validation.md) pass before a study that relies on a
-    limit: it reports limits that cannot bind.
+Optional bus fields bound the phase-to-neutral and phase-to-phase magnitudes,
+the angle between phases, and the symmetrical components. Their rows, and the
+cases in which a limit is skipped, are in
+[Buses: voltage limits in the OPF](@ref bus-opf-voltage-limits).
 
 #### Lines
 
-**KVL** (series voltage drop, conductor $k$ of line $\ell$ with total impedance
-matrix $\mathbf{R}_\ell + j\mathbf{X}_\ell$ in Ω):
-
-```math
-v^r_{b^\text{fr}, t^\text{fr}_k} - v^r_{b^\text{to}, t^\text{to}_k}
-= \sum_j \bigl(R_{\ell,kj}\,c^r_{\ell,j} - X_{\ell,kj}\,c^i_{\ell,j}\bigr)
-```
-
-```math
-v^i_{b^\text{fr}, t^\text{fr}_k} - v^i_{b^\text{to}, t^\text{to}_k}
-= \sum_j \bigl(R_{\ell,kj}\,c^i_{\ell,j} + X_{\ell,kj}\,c^r_{\ell,j}\bigr)
-```
-
-The impedance matrices capture full mutual coupling between conductors.
-
-**Series current balance** (to-side series current equals the negative of the from-side):
-
-```math
-\tilde{c}^r_{\ell,k} = -c^r_{\ell,k}, \qquad \tilde{c}^i_{\ell,k} = -c^i_{\ell,k}
-```
-
-**π-model shunt currents** (from the linecode matrix fields `G_from_i_j`,
-`B_from_i_j`, `G_to_i_j`, `B_to_i_j`, scaled by line length; or the same fields
-given inline on the line, used as-is; linear in voltage variables, no new JuMP
-variables):
-
-```math
-I^{\text{sh},r}_{k}(b) = \sum_j \bigl(G_{kj}\,v^r_{b,t_j} - B_{kj}\,v^i_{b,t_j}\bigr),
-\qquad
-I^{\text{sh},i}_{k}(b) = \sum_j \bigl(G_{kj}\,v^i_{b,t_j} + B_{kj}\,v^r_{b,t_j}\bigr)
-```
-
-KCL contributions: $-(c^r_{\ell,k} + I^{\text{sh},r}_k(b^\text{fr}))$ at the from-bus,
-$-(\tilde{c}^r_{\ell,k} + I^{\text{sh},r}_k(b^\text{to}))$ at the to-bus.
-
-**Thermal current limit** on the **total** current (series + shunt) at each end:
-
-```math
-\bigl(c^r_{\ell,k} + I^{\text{sh},r}_k(b^\text{fr})\bigr)^2
-+ \bigl(c^i_{\ell,k} + I^{\text{sh},i}_k(b^\text{fr})\bigr)^2
-\leq \bigl(I^\text{max}_{\ell,k}\bigr)^2
-```
-
-```math
-\bigl(\tilde{c}^r_{\ell,k} + I^{\text{sh},r}_k(b^\text{to})\bigr)^2
-+ \bigl(\tilde{c}^i_{\ell,k} + I^{\text{sh},i}_k(b^\text{to})\bigr)^2
-\leq \bigl(I^\text{max}_{\ell,k}\bigr)^2
-```
-
-!!! note "Current-limit box bounds"
-    Wherever a magnitude limit $I^\text{max}$ applies directly to a current
-    **variable** — switch, generator, and transformer winding currents — the
-    implied box $-I^\text{max} \leq c^r,\,c^i \leq I^\text{max}$ is also placed
-    on the variable (it follows from $|c| \leq I^\text{max}$ and is redundant
-    with the cone, but bounds the variable from the start, helping the NLP
-    solver).
-
-    For **lines** the cone limits the *total* current $I^\text{tot} =
-    c_{\ell,k} + I^\text{sh}_k$ (series + π-shunt), not the series variable
-    itself, so the series box must absorb the shunt contribution:
-    ```math
-    |c^r_{\ell,k}|,\,|c^i_{\ell,k}| \;\le\; I^\text{tot,max}_{\ell,k}
-      \;=\; I^\text{max}_{\ell,k} \;+\; \textstyle\sum_j |Y^\text{sh}_{kj}|\,V^\text{max}_{j},
-    ```
-    from $|c_{\ell,k}| = |I^\text{tot} - I^\text{sh}_k| \le I^\text{max} +
-    \sum_j |Y^\text{sh}_{kj}|\,V^\text{max}_j$ (triangle inequality), where
-    $|Y^\text{sh}_{kj}| = \sqrt{G_{kj}^2 + B_{kj}^2}$ is the π-shunt
-    admittance and $V^\text{max}_j$ is a **hard** to-ground voltage-magnitude
-    bound on terminal $j$. The same series current appears at both ends, so the
-    bound is formed at the from end and at the to end and the tighter one is
-    kept. Each box is added only when such a $V^\text{max}$
-    exists for every terminal feeding row $k$ — i.e. a phase-to-ground bound
-    `v_max`, a phase-to-neutral bound `vpn_max` with a grounded neutral, or
-    `vpn_max` together with a neutral-to-ground bound `vn_max`. With only a
-    `vpn_max` on a floating neutral (no `vn_max`) the to-ground voltage is
-    unbounded, so the series variable is **left free** rather than risk an
-    unsound box. A transformer winding with a no-load shunt also has
-    its cone on an expression; it carries the cone only, with no box.
-
-**Apparent-power limit** (optional, from `s_max`) on the **total** current at each
-end, referenced **to ground per conductor** — the direct power analogue of the
-per-conductor current limit:
-
-```math
-\bigl(P_{\ell,k}\bigr)^2 + \bigl(Q_{\ell,k}\bigr)^2 \leq \bigl(S^\text{max}_{\ell,k}\bigr)^2,
-\qquad
-S_{\ell,k} = v_{b^\text{fr},t_k}\,\overline{I^\text{tot}_{\ell,k}}
-```
-
-with $P_{\ell,k} = v^r c^{r,\text{tot}} + v^i c^{i,\text{tot}}$ and
-$Q_{\ell,k} = v^i c^{r,\text{tot}} - v^r c^{i,\text{tot}}$ (all at from-terminal
-$t_k$). A matching cone is **always** added at the to end: equal current
-magnitudes do not imply equal powers, because the two end voltages differ, and
-under reverse flow the to end is the binding one.
-`s_max` follows the same **element → linecode → unconstrained** precedence as
-`i_max`. Both limits may be present and are both enforced; the binding one can
-change with voltage, so the pair is not mathematically redundant, but declaring
-both is usually an engineering duplication — see [current vs. apparent-power
-limits](@ref Current-vs-apparent-power-limits) for why current is the source of
-truth here and why the **neutral entry of `s_max` is degenerate**
-($v_n \approx 0 \Rightarrow S \approx 0$).
-
-**Angle-difference limit** (optional `va_diff_min`/`va_diff_max`, radians).
-A line may bound the angle by which its from-end voltage leads its to-end
-voltage, $\theta^{\min}_\ell \le \theta_\text{fr} - \theta_\text{to} \le
-\theta^{\max}_\ell$, on each **phase conductor** $k$. With
-$c + js = v_{b^\text{fr},t_k}\,\overline{v_{b^\text{to},t_k}}$ the window is the
-same pair of bilinear rows as the [bus angle window](@ref opf-bus-limits); both
-endpoints are required and must lie strictly inside $(-\pi/2,\pi/2)$.
-
-The **neutral conductor is exempt**. An angle window is a statement about the
-power-carrying phasors. A neutral voltage is a small residual set by the return
-current, and on an unbalanced feeder its angle can change far more along a
-section than the phase angles do. Bounding it would reject ordinary operating
-points.
-Which conductor is a neutral is taken from the case's declared
-`terminal_conventions` when present: a conductor declared as a phase is
-angle-bounded whatever it is called, and the naming convention (`n`, `N`) is
-used only for cases that declare no roles.
-A **protective-earth conductor** declared in `terminal_conventions` is exempt
-for the same kind of reason: it sits at or near zero volts, where an angle is
-not defined. The post-solve validator applies the same rule, so a solution the
-engine accepts is not reported as violating, or as unassessable, on a
-conductor the engine never bounded.
+A line adds Ohm's law across its series impedance, its Π-shunt currents to
+KCL, current and apparent-power cones at its ends, and an optional angle
+window on its phase conductors. The rows, the series-current box and the
+neutral exemption from the angle window are in
+[Lines: realization](spec/line.md#Realisation).
 
 #### Switches
 
-A switch is modeled as an **ideal, zero-impedance branch**: like a line, it
-carries per-conductor series current variables $c^r_{sw,k}$, $c^i_{sw,k}$ that
-enter KCL at both ends with opposite signs — $-(c^r_{sw,k},\,c^i_{sw,k})$ at the
-from-terminal and $+(c^r_{sw,k},\,c^i_{sw,k})$ at the to-terminal — exactly as a
-line's series current does. What differs from a line is the series relation: the
-KVL voltage-drop equation is replaced by a state-dependent condition, and there
-is no $\pi$-shunt.
-
-A **closed** switch replaces KVL with a **zero voltage drop** (lossless short),
-imposed per mapped conductor $k$:
-
-```math
-v^r_{b^\text{fr},t^\text{fr}_k} = v^r_{b^\text{to},t^\text{to}_k}, \qquad
-v^i_{b^\text{fr},t^\text{fr}_k} = v^i_{b^\text{to},t^\text{to}_k}
-```
-
-The current $c_{sw,k}$ is left free and is determined by KCL — it is the
-mechanism by which power flows through the closed switch. The two terminals are
-held at equal voltage but are **not** merged into one bus (a separate
-[`collapse_closed_switches`](@ref) network simplification does that node merge
-explicitly, outside the OPF).
-
-!!! warning "KCL must be able to determine the current"
-    Because no impedance sets a switch current, the closed switch poles (and
-    any other ideal conductors) must form a **tree**. Two closed switches in
-    parallel can pass any circulating current, and so can one pole between two
-    terminals that can each supply any current: two perfect grounds, or a
-    source terminal and a ground. The common case is a **four-wire switch
-    between two buses whose neutrals are both perfectly grounded**. Its neutral
-    pole joins two points at earth potential, with the earth as a second ideal
-    path between them, and nothing decides how the return current divides.
-    The engine rejects such a case (`E.INT.IDEAL_LOOP`) rather than report an
-    arbitrary current. The neutral pole is redundant there, so map only the
-    phase poles (a three-pole switch), or let [`fix_case`](@ref) remove it; the
-    rest of the solution is unchanged. The same rule applies to line conductors
-    whose impedance is exactly zero, and to **ideal transformers** (zero
-    leakage): one is fine, but two in parallel, or one bridged by a closed
-    switch, can share the load in any proportion and are rejected. Give
-    paralleled transformers their leakage impedance. An ideal
-    grounded-wye/delta transformer directly on a voltage source is rejected for
-    the same reason (its zero-sequence current is undetermined); a feeder
-    impedance or the transformer's leakage resolves it.
-
-An **open** switch has its current variables fixed to zero
-($c^r_{sw,k} = c^i_{sw,k} = 0$); the voltage-equality is dropped, so the two
-buses are left electrically independent.
-
-When a per-conductor thermal rating `i_max` is present, a **closed** switch is
-limited by the same current cone (and box) used for lines, applied to the switch
-current variable directly:
-
-```math
-\bigl(c^r_{sw,k}\bigr)^2 + \bigl(c^i_{sw,k}\bigr)^2 \leq \bigl(I^\text{max}_k\bigr)^2
-```
-
-(see the "Current-limit box bounds" note above). A closed switch with no
-`i_max` is left thermally unconstrained; the data-quality provenance checks
-flag this case. A switch may also carry an `s_max`, enforced as the same
-ground-referenced per-conductor apparent-power cone used for lines (one cone
-suffices — a switch has no shunt, so the from and to magnitudes are equal).
-
-!!! note "A switch is its own object"
-    A closed switch could be eliminated by merging its two buses, but keeping
-    it as its own object preserves the semantics of a controllable tie — which
-    the connectivity, provenance, and thermal-protection passes reason about
-    directly — and keeps the formulation structured so switch state could
-    become a decision variable in a future extension (not currently
-    implemented; `open_switch` is fixed input data here).
+A closed switch ties the voltages of its two ends conductor by conductor and
+leaves its current to KCL; an open switch carries zero current. The rows, the
+limits, and the rule that rejects loops of ideal conductors
+(`E.INT.IDEAL_LOOP`) are in [Switches: realization](spec/switch.md#Realisation).
 
 #### Standalone shunts
 
-A `shunt` object represents an admittance matrix $\mathbf{Y}^{sh} = \mathbf{G}^{sh} + j\mathbf{B}^{sh}$ (S)
-connected between a set of bus terminals and ground.  The current it draws is
-linear in the voltage variables (no new JuMP variables):
-
-```math
-I^{\text{sh},r}_{k} = \sum_j \bigl(G^{sh}_{kj}\,v^r_{b,t_j} - B^{sh}_{kj}\,v^i_{b,t_j}\bigr),
-\qquad
-I^{\text{sh},i}_{k} = \sum_j \bigl(G^{sh}_{kj}\,v^i_{b,t_j} + B^{sh}_{kj}\,v^r_{b,t_j}\bigr)
-```
-
-KCL contribution: $-I^{\text{sh},r}_k$ (current leaves the bus to ground).
-A grounded terminal has zero voltage and so contributes nothing to the sum.
+A `shunt` adds the current of its admittance matrix to KCL as an affine
+expression in the voltages, with no new variables. See
+[Shunts: realization](spec/shunt.md#Realisation).
 
 #### Capacitor banks
 
-A fixed `capacitor` is a constant susceptance $B = q_\text{rated}/v_\text{nom}^2$
-(per phase for WYE, per pair for DELTA) delivering $Q = B\,V^2$. The nominal
-voltage `v_nom` is **required**: it is the voltage the reactive rating refers
-to, and no default could mean the same capacitor in SI and in per-unit. Its connection
-is compiled to a terminal-space susceptance matrix $\mathbf{B}$ and injected with
-**exactly the shunt contribution above** (with $\mathbf{G}=0$) — so it adds **no
-JuMP variables** (linear in the voltages). A continuously-controllable capacitor
-(making $B$ a bounded decision variable, $Q=B\,V^2$ bilinear) is a future
-extension.
+A fixed `capacitor` is compiled to a terminal-space susceptance matrix and
+added to KCL like a shunt, with no new variables. See
+[Capacitors: realization](spec/capacitor.md#Realisation).
 
 #### Loads
 
-For every load sub-load $k$, define the **voltage drop** across the sub-load
-(phase-to-neutral for WYE/SINGLE\_PHASE; line-to-line for DELTA):
-
-```math
-\Delta v^r_k = v^r_{b,t^\phi_k} - v^r_{b,n_b}, \qquad
-\Delta v^i_k = v^i_{b,t^\phi_k} - v^i_{b,n_b}
-```
-
-A WYE load whose `terminal_map` lists no neutral is referenced to earth:
-$\Delta v_k = v_{b,t^\phi_k}$ and its return current closes through the implicit
-earth connection described in
-[Earth, grounded terminals, and return paths](@ref opf-earth-reference).
-
-The **realized power** is always bilinear in these voltage drops and the load
-current variables (exact, no approximation):
-
-```math
-P_k = \Delta v^r_k \, c^{r,d}_{d,k} + \Delta v^i_k \, c^{i,d}_{d,k}, \qquad
-Q_k = \Delta v^i_k \, c^{r,d}_{d,k} - \Delta v^r_k \, c^{i,d}_{d,k}
-```
-
-The load `model` field determines the right-hand-side value that $P_k$ and
-$Q_k$ are pinned to.
+A load adds one current per coil and pins the bilinear power of that coil to
+its load model. The coil voltages, the model table, and the formulation of
+voltage-dependent models are in [Loads: realization](spec/load.md#Realisation).
 
 ##### [Squared-voltage-drop variable](@id squared-voltage-drop-variable)
 
-Mixed ZIP, constant-current, and general exponential models introduce a scalar
-auxiliary variable per sub-load:
-
-```math
-W_k = (\Delta v^r_k)^2 + (\Delta v^i_k)^2
-```
-
-These remaining laws are supported on **strictly positive coil voltages**.
-When a fixed reference or an enforced bus bound certifies `|ΔV| ≥ L > 0`,
-the engine retains W/s lifts with the weaker domain guards `W ≥ (L/2)²`
-and, when needed, `s ≥ L/2`. Those guards are implied by the physical bound;
-there is no artificial upper voltage limit. Starts use fixed or initialized
-terminal voltages, independently of nominal engineering bands.
-
-!!! warning "A voltage start is not a physical domain certificate"
-    Only an applicable, actually stamped bound justifies the W/s guards.
-    Phase-to-ground bounds do not certify phase-to-floating-neutral voltage,
-    and a power-flow recipe may omit operational bounds. A positive start alone
-    cannot justify adding a positive physical lower limit, and the engine adds
-    no implicit voltage band.
-
-    Rebuild if you change the source references or loosen the physical bounds
-    used for a certificate. Editing those JuMP objects does not update the
-    derived W/s guards automatically; leaving them in place can restrict the
-    modified problem. The guards protect fractional-power evaluation, so solver
-    bound relaxation also matters near the boundary.
-
-Without such a certificate, the engine uses `ell = log(|ΔV|/V_nom)` and
-`|ΔV/V_start|² = exp(2(ell - ell_start))`, where `V_start > 0` is the fixed
-initialized coil magnitude (nominal voltage is the fallback at a zero start) and
-`ell_start = log(V_start) - log(V_nom)`. This makes the two sides of the defining equation order
-one at the start, including small positive voltages. ZIP factors become sums of `exp(2ell)`, `exp(ell)`
-and constants; exponential factors become `exp(gamma*ell)`. This represents the
-positive domain without an arbitrary epsilon and avoids negative-base fractional
-powers during solver trials. The variable and definition keys are
-`load_log_voltage_magnitude` and `load_log_voltage_definition`; W/s keys are absent
-on this path. `ell` and its defining residual are dimensionless. The definition
-is scaled by `1/V_start²`; account for this normalization when interpreting its dual.
-
-Fixed equal terminal voltages are rejected for these remaining laws. Pure-Z
-loads support zero voltage as described below. The logarithmic formulation does
-not prescribe a continuation at zero, nor guarantee good conditioning near it.
-Extreme trial values can still cause exponential overflow/underflow. Check actual
-coil voltages and physical residuals at the requested tolerances; disable solver
-bound relaxation when evaluating fractional powers near a W-domain boundary.
-
-**Structural substitutions:** constant-P-equivalent ZIP/exponential models have
-no W/s auxiliaries and no implicit voltage band. A `constant_impedance` load,
-pure-Z ZIP, or exponential load with both exponents 2 stamps the current law
-`I = conj(S_nom) ΔV / V_nom²` directly. This is affine for fixed coefficients and
-valid at zero voltage. It keeps the public current handles and result shape but
-removes W and replaces the power rows with `load_impedance_current_real/imag`
-constraints, whose semantic units are current. Nominal-power providers remain
-symbolic, including across parameter updates through zero. The Z term of a
-mixed ZIP load is not substituted separately; it stays on the W path.
-
-!!! warning "Changing a parameter does not certify a fresh solution"
-    After a parameter update (for example, nominal powers changed through
-    zero), Ipopt and MadNLP can report a successful status with stale currents
-    if the optimizer cache is reused. See the
-    [parameter-update workflow](@ref opf-parameter-resolves) for the tested
-    optimizer-cache reset, its setup cost, and required residual checks.
-
-##### Model types
-
-The quadratic classifications below refer to the certified W/s path. The
-logarithmic path uses nonlinear exponentials even for ZIP/current models.
-
-| `model` | $P_k$ pinned to | $Q_k$ pinned to | Quadratic W/s path? |
-|---|---|---|---|
-| `constant_power` (default) | $P^{\text{nom}}_k$ | $Q^{\text{nom}}_k$ | not needed: bilinear power rows only, no $W_k$ |
-| `constant_current` | $P^{\text{nom}}_k \cdot s_k / V^{\text{nom}}_k$ | $Q^{\text{nom}}_k \cdot s_k / V^{\text{nom}}_k$ | yes (with $s_k$) |
-| `constant_impedance` | $P^{\text{nom}}_k \cdot \lvert\Delta v_k\rvert^2 / (V^{\text{nom}}_k)^2$ | $Q^{\text{nom}}_k \cdot \lvert\Delta v_k\rvert^2 / (V^{\text{nom}}_k)^2$ | not needed: stamped as the affine current law above, with no $W_k$ |
-| `zip` | $P^{\text{nom}}_k (\alpha^Z_k W_k/(V^{\text{nom}}_k)^2 + \alpha^I_k s_k/V^{\text{nom}}_k + \alpha^P_k)$ | analogous with $\beta$ | yes (with $s_k$ if $\alpha^I_k \neq 0$) |
-| `exponential` | $P^{\text{nom}}_k (W_k/(V^{\text{nom}}_k)^2)^{\gamma^P_k/2}$ | analogous with $\gamma^Q_k$ | only if $\gamma \in \{0,1,2\}$ |
-
-**Integer-exponent routing.** Each integer exponent $\gamma \in \{0, 1, 2\}$
-becomes the matching constant, $s_k$ or $W_k$ term, separately for $P$ and
-$Q$. A load takes the constant-power rows only when both exponents are 0, and
-the affine impedance current law only when both are 2; mixed exponents, such
-as $\gamma^P = 2$ with $\gamma^Q = 0$, stay on the W/s path. Current
-equivalents remain quadratic when a positive voltage bound is certified.  The data-analysis pass ([`load_model_analysis`](@ref)) flags
-these loads with `I.LOAD.EXP_ZIP_EQUIVALENT`.
-
-**v\_nom** must be finite and strictly positive for all models except `constant_power`.  It is the
-terminal voltage magnitude at which `p_nom`/`q_nom` are specified: phase-to-neutral (V) for WYE, line-to-line (V) for DELTA.  It may be a scalar
-(shared across all sub-loads) or a per-sub-load array.
-
-**DELTA** loads use line-to-line voltage drops: $\Delta v^r_k = v^r_{b,t_k} - v^r_{b,t_{k^+}}$,
-$\Delta v^i_k = v^i_{b,t_k} - v^i_{b,t_{k^+}}$. A three-terminal map gives three
-coils with cyclic $k^+$; a two-terminal map gives **one** coil across that pair.
-A DELTA map holds phase terminals only: a neutral is not a coil endpoint and is
-rejected.
-
-**ZIP defaults.** A coefficient family (`alpha_*` or `beta_*`) that is entirely
-absent means constant power $(0,0,1)$; if any member is given, the missing ones
-are zero.
+Voltage-dependent load models use a squared-voltage-drop variable when a
+positive lower voltage bound is certified, and a log-magnitude variable
+otherwise. The domain rules and their warnings are in
+[Loads: voltage-dependent models](@ref load-voltage-domain).
 
 #### [Generators](@id generators-section)
 
-Generators use coil voltage with power bounds and an injected (positive) sign
-convention. WYE coils reference the listed neutral, or earth if the map lists
-none (see [return paths](@ref opf-earth-reference)). DELTA coils span phase
-pairs: three terminals give three coils, each referenced to the next terminal
-cyclically, and two terminals give **one** line-to-line coil. A DELTA map holds
-two or three distinct phase terminals; a neutral is rejected. A two-terminal `SINGLE_PHASE`
-generator is one coil between the two listed terminals, including phase-to-phase
-connections. It has one P/Q/cost entry and one current pair, reported under the
-first terminal name. Both terminal current ratings apply to that same current,
-so the tighter rating is used. Constraints, generation cost, and result extraction
-use the same coil-voltage reference:
-
-
-```math
-P^{g,\text{min}}_{g,k}
-\;\leq\; \Delta v^r_k \, c^{r,g}_{g,k} + \Delta v^i_k \, c^{i,g}_{g,k}
-\;\leq\; P^{g,\text{max}}_{g,k}
-```
-
-```math
-Q^{g,\text{min}}_{g,k}
-\;\leq\; \Delta v^i_k \, c^{r,g}_{g,k} - \Delta v^r_k \, c^{i,g}_{g,k}
-\;\leq\; Q^{g,\text{max}}_{g,k}
-```
-
-Every supplied `p_min`, `p_max`, `q_min`, or `q_max` vector must have exactly
-**one entry per coil**; a shorter vector is rejected, because the uncovered
-coils would otherwise be free, unbounded injections. Equal static bounds are
-stamped as one equality row.
-
-Two optional per-phase limits may also be supplied. An **apparent-power
-rating** `s_max` $= S^{\max}_{g,k}$ [VA] stamps the power circle
-
-```math
-P_{g,k}^2 + Q_{g,k}^2 \;\leq\; \bigl(S^{\max}_{g,k}\bigr)^2 ,
-```
-
-and a **current-magnitude limit** `i_max` $= I^{\max}_{g,k}$ [A] stamps the
-current circle directly on the terminal current variables
-
-```math
-\bigl(c^{r,g}_{g,k}\bigr)^2 + \bigl(c^{i,g}_{g,k}\bigr)^2 \;\leq\;
-\bigl(I^{\max}_{g,k}\bigr)^2 .
-```
-
-Both are optional: omit them and the model is unchanged. As for IBRs, the
-current circle represents the converter's thermal limit: since
-$|S_{g,k}| = |\Delta v_k|\,|I_{g,k}|$, a current cap makes the deliverable power
-roll off with voltage rather than staying flat at $S^{\max}$.
-
-`i_max` is **per conductor**, not per phase: a star (`WYE`/`SINGLE_PHASE`)
-generator may carry one extra trailing entry that caps the **neutral return
-conductor**. The neutral current is implicit (the device injects on phases and
-returns on the neutral, $I_n = -\sum_k I_{g,k}$), so the extra entry stamps a
-second-order cone on the summed phase currents,
-
-```math
-\Bigl(\textstyle\sum_k c^{r,g}_{g,k}\Bigr)^2 +
-\Bigl(\textstyle\sum_k c^{i,g}_{g,k}\Bigr)^2 \;\leq\;
-\bigl(I^{\max}_{g,n}\bigr)^2 .
-```
-
-So a 3-phase wye `i_max` is length 4 (phases + neutral); a length-3 phases-only
-vector is accepted but leaves the neutral unrated (`W.INT.IMAX_NO_NEUTRAL`), which
-matters because the neutral can carry **more** current than the phases under
-unbalance. A **single-phase** generator has a single current (phase and return
-are the same), so its `i_max` is length 1 or 2 — the two entries describe one
-conductor pair and collapse to a **single** circle at the tighter limit (never
-constraining the variable twice); a length-1 vector is standardized to 2 by the
-augmentation pass.
-
-A `DELTA` generator has no neutral, and its `i_max` entries cap the **coil**
-currents, as for a `THREE_LEG` IBR below. A three-terminal delta has three
-coils and takes three entries; entry $k$ caps the current of the coil between
-`terminal_map[k]` and the next terminal, and the conductor current (the
-difference of two coil currents) can exceed it. A **two-terminal** delta is one
-coil whose current flows through both of its conductors, so its one or two
-entries collapse to a single circle at the tighter limit, whichever terminal
-that limit is listed against.
+A generator adds one current per coil, a P/Q box on the bilinear coil power,
+and optional apparent-power and current circles, including a neutral-current
+limit for star units. See [Generators: realization](spec/generator.md#Realisation).
 
 #### [IBRs](@id IBRs)
 
@@ -1347,82 +892,50 @@ field meanings, nameplate cap, and approximations are in
 
 #### Kirchhoff's Current Law
 
-KCL is enforced at **every** terminal. Each component accumulates its signed
-current contribution (positive = into bus) into per-terminal expressions
-$\kappa^r_{b,t}$ and $\kappa^i_{b,t}$:
+KCL is enforced at **every** terminal. Each element adds its signed current,
+counted positive into the bus, to a per-terminal accumulator
+$\textcolor{blue}{I^{\Sigma}_{i,p}}$, and the real and imaginary parts are set
+to zero separately:
 
 ```math
-\kappa^r_{b,t} = 0, \qquad \kappa^i_{b,t} = 0
-\qquad \forall\,(b,t)
+\mathfrak{R}(\textcolor{blue}{I^{\Sigma}_{i,p}}) = 0, \qquad
+\mathfrak{I}(\textcolor{blue}{I^{\Sigma}_{i,p}}) = 0
+\qquad \forall\, i \in \mathcal{B},\ p \in \mathcal{N}_i.
 ```
 
-At a grounded terminal $\kappa$ includes the free earth-injection current
-$c^\text{gnd}_{b,t}$, so the row is always satisfiable and defines the
-current flowing to earth there. At every other terminal KCL restricts the
-solution.
+At a grounded terminal the accumulator includes the free earth current
+$\textcolor{blue}{I^{\text{gnd}}_{i,p}}$, so the row is always satisfiable and
+defines the current flowing to earth there. At every other terminal KCL
+restricts the solution.
 
-Sign conventions:
+Sign conventions, for conductor or coil $k$ of each element:
 
 | Component | Terminal | KCL contribution |
 |---|---|---|
-| Line from-side | from terminal | $-c^r_\ell$ (leaves) |
-| Line to-side | to terminal | $+c^r_\ell$ (enters, since $\tilde{c} = -c$) |
-| Load WYE | phase terminal | $-c^{r,d}$ (consumed) |
-| Load WYE | neutral terminal | $+c^{r,d}$ (return; absent if the map has no neutral) |
-| Load DELTA | positive terminal | $-c^{r,d}$ |
-| Load DELTA | negative terminal | $+c^{r,d}$ |
-| Generator WYE | phase terminal | $+c^{r,g}$ (injects) |
-| Generator WYE | neutral terminal | $-c^{r,g}$ (return) |
-| Generator DELTA | positive / negative terminal | $+c^{r,g}$ / $-c^{r,g}$ |
-| IBR | phase (or pair-positive) / return terminal | $+c^{r,n}$ / $-c^{r,n}$ |
-| Switch | from / to terminal | $-c^r_{sw}$ / $+c^r_{sw}$ |
-| Shunt, capacitor, line π-half | each terminal | $-I^{\text{sh},r}$ (leaves to earth) |
-| Grounded terminal | the terminal itself | $+c^{r,\text{gnd}}$ (free) |
-| Voltage source | phase terminal | $+c^{r,s}$ (slack injects) |
-| Voltage source | neutral terminal | $-c^{r,s}$ (return) |
-| Transformer | each terminal | $-c^{r,x}$ (winding current leaves) |
+| Line from-side | from terminal | $-\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ (leaves) |
+| Line to-side | to terminal | $+\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ (enters, since the to-side series current is $-\textcolor{blue}{I^{\text{s}}_{\ell,k}}$) |
+| Load WYE | phase terminal | $-\textcolor{blue}{I_{d,k}}$ (consumed) |
+| Load WYE | neutral terminal | $+\textcolor{blue}{I_{d,k}}$ (return; absent if the map has no neutral) |
+| Load DELTA | positive / negative terminal | $-\textcolor{blue}{I_{d,k}}$ / $+\textcolor{blue}{I_{d,k}}$ |
+| Generator WYE | phase / neutral terminal | $+\textcolor{blue}{I_{g,k}}$ (injects) / $-\textcolor{blue}{I_{g,k}}$ (return) |
+| Generator DELTA | positive / negative terminal | $+\textcolor{blue}{I_{g,k}}$ / $-\textcolor{blue}{I_{g,k}}$ |
+| IBR | phase (or pair-positive) / return terminal | $+\textcolor{blue}{J_{r,k}}$ / $-\textcolor{blue}{J_{r,k}}$ |
+| Switch | from / to terminal | $-\textcolor{blue}{I_{w,k}}$ / $+\textcolor{blue}{I_{w,k}}$ |
+| Shunt, capacitor, line Π half | each terminal | $-\textcolor{blue}{I^{\text{sh}}_{k}}$, the affine expression $\textcolor{brown}{\mathbf{Y}^{\text{sh}}}\textcolor{blue}{\mathbf{U}_i}$ (leaves to earth) |
+| Grounded terminal | the terminal itself | $+\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ (free) |
+| Voltage source | phase / neutral terminal | $+\textcolor{blue}{I_{s,k}}$ (slack injects) / $-\textcolor{blue}{I_{s,k}}$ (return) |
+| Transformer | each terminal | minus the terminal current formed from the coil currents $\textcolor{blue}{J^{\sigma}_{x,k}}$ (it leaves the bus into the transformer) |
 
 ---
 
 ## [Voltage source as current slack](@id source-slack)
 
 The voltage source fixes its terminal voltages **and** closes KCL at the source
-bus through its own slack current $(c^{r,s}_{v,k},\, c^{i,s}_{v,k})$ — there is no
-separate slack generator. This mirrors the
-OpenDSS/PMD `Vsource`, which is both a voltage reference and an (implicit)
-unbounded power injection.
-
-Because the terminal voltages are fixed, the per-phase power is **linear** in the
-slack current:
-
-```math
-P^s_{v,k} = \Delta v^r_k \, c^{r,s}_{v,k} + \Delta v^i_k \, c^{i,s}_{v,k}, \qquad
-Q^s_{v,k} = \Delta v^i_k \, c^{r,s}_{v,k} - \Delta v^r_k \, c^{i,s}_{v,k}
-```
-
-where $\Delta v$ is the phase-to-neutral voltage at the source bus. Optional
-fields on the `voltage_source` object shape the slack:
-
-- **`p_min`/`p_max`/`q_min`/`q_max`** — per-phase box bounds. Absent ⇒ unbounded
-  (pure power-flow slack); present ⇒ a bounded grid connection.
-- **`cost`** — a per-phase vector of linear active-power prices (one entry per
-  phase term) added to the objective; exact since the source voltage is fixed.
-
-The source-bus **neutral** is fixed to zero, treated as perfectly grounded, and
-receives the summed slack return current (see
-[Voltage sources](#Voltage-sources) for what that implies for grounding).
-
-This makes the source play three roles with one object: unbounded power-flow
-slack (no bounds, no cost), bounded grid connection (bounds), and priced
-import/export (cost). The augmentation pass sets `cost` on the
-source by default (see [Augmentation](augmentation.md)).
-
-!!! note "Independent generators at the source bus"
-    The voltage source is already the slack, so an *unbounded* generator
-    co-located at the source bus creates a second free current injection at a
-    fixed-voltage bus — a degenerate dispatch split. The pre-flight check flags
-    this (`W.PRE.SOURCE_BUS_GENERATOR` for unbounded, `I.PRE.SOURCE_BUS_GENERATOR`
-    for bounded); model such limits/cost on the voltage source instead.
+bus through its own slack current $\textcolor{blue}{I_{s,k}}$; there is no
+separate slack generator. Optional per-phase P/Q bounds make it a bounded grid
+connection, and an optional `cost` prices imported power. The power of the
+slack, its bounds, its cost, and the check for generators placed at the source
+bus are in [Voltage sources: realization](spec/source.md#Realisation).
 
 ---
 
