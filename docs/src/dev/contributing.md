@@ -206,13 +206,17 @@ julia --project=test --startup-file=no -e 'using Test, BMOPFTools; include("test
 julia --project=test --startup-file=no test/runtests.jl
 ```
 
-CI's metadata job also runs three checks that need only Python 3.11:
+CI's metadata job also runs these checks, which need only Python 3.11:
 
 ```sh
 python3 scripts/check_llms_entrypoint.py    # llms.txt is present, documented, and published
 python3 scripts/check_docs_markdown.py      # no accidental numbered list, no issue or pull request numbers
 python3 scripts/check_release_metadata.py   # bundled-schema fingerprint and dependency bounds
+for g in scripts/diagrams/generate_*_diagrams.py; do python3 "$g" --check; done  # figures match their generators
 ```
+
+A figure with a generator under `scripts/diagrams/` is derived output: change
+the script and rerun it, never the SVG.
 
 The documentation job then compares the committed `llms.txt` with the copy
 the docs build writes.

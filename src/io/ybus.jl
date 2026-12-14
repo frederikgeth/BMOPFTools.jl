@@ -18,18 +18,22 @@
 # Nodes.  A node is a `(bus_id, terminal_name)` pair. There are no integer node
 # numbers in the data model, so `_ybus_nodes` assigns a deterministic integer
 # ordering. Two classes of terminal do NOT get their own row:
-#   • grounded terminals (bus `perfectly_grounded_terminals` and source-bus
-#     neutrals) collapse onto the earth reference — their admittance
-#     contributions become diagonal self-terms;
+#   • grounded terminals (bus `perfectly_grounded_terminals` and transformer
+#     neutrals with an explicit zero grounding impedance; NOT source-bus
+#     neutrals, see `_ybus_grounded_terminals`) collapse onto the earth
+#     reference — their admittance contributions become diagonal self-terms;
 #   • terminals joined by a zero-impedance UNITY coupling (a closed switch, a
-#     line whose series impedance is below `z_line_min_ohm`) are fused into
+#     line whose series impedance norm is below `line_z_ohm`, or one conductor
+#     of a line whose series-impedance row is exactly zero) are fused into
 #     a single node by union-find. Transformer windings are never fused.
 #     A switch is closed unless its `open_switch` field is `true`; an open
 #     switch couples nothing, so the nodes on its two sides stay separate.
-# This mirrors what the OPF and `simplify_network` already do — neither invents a
-# small penalty impedance for a short; they impose `V_from == V_to` / merge the
-# nodes. Assembling a large finite `1/z` admittance instead would disagree with
-# that model and inject a conditioning error, so we alias instead.
+# Like the OPF and `simplify_network`, this invents no small penalty impedance
+# for a short; they impose `V_from == V_to` / merge the nodes. The OPF fuses only
+# exactly-zero rows, conductor by conductor; the whole-line `line_z_ohm` cutoff
+# is specific to admittance assembly. Assembling a large finite `1/z` admittance
+# instead would disagree with that model and inject a conditioning error, so we
+# alias instead.
 #
 # This module is intentionally free of any JuMP dependency (it lives in the core
 # package, not the OPF extension): it reads the same network Dict and reuses the
@@ -124,7 +128,13 @@ struct _YbusIndex
 end
 
 # Series impedance (Ω) matrix of a line as complex, in core (no OPF-ext dep).
-# Returns (Z::Matrix{ComplexF64}, n) or (nothing, 0).
+# Returns (Z::Matrix{ComplexF64}, n) or (nothing, 0) when the line has no
+# impedance source (no inline matrices and a missing or unknown linecode).
+#
+# R and X must have identical square dimensions and the length must be finite
+# and nonnegative, as the OPF requires (`_line_z_matrix`/`_validate_line_z`):
+# `complex.(R, X)` would otherwise broadcast a 1×1 X across a wider R and
+# return a wrong but invertible impedance.
 function _line_z_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     if _line_has_inline_z(line)
         R = _pattern_keys_to_matrix(line, "R_series_")
@@ -132,6 +142,7 @@ function _line_z_complex(line::Dict{String,Any}, linecodes::AbstractDict)
         R === nothing && X === nothing && return (nothing, 0)
         R === nothing && (R = zeros(size(X)...))
         X === nothing && (X = zeros(size(R)...))
+        _check_line_rx(R, X)
         return (complex.(R, X), size(R, 1))
     end
     lcid = get(line, "linecode", nothing)
@@ -143,8 +154,37 @@ function _line_z_complex(line::Dict{String,Any}, linecodes::AbstractDict)
     R === nothing && X === nothing && return (nothing, 0)
     R === nothing && (R = zeros(size(X)...))
     X === nothing && (X = zeros(size(R)...))
+    _check_line_rx(R, X)
     len = Float64(get(line, "length", 1.0))
+    isfinite(len) && len >= 0 || throw(ArgumentError(
+        "Line length must be finite and nonnegative (got $len)."))
     (complex.(R .* len, X .* len), size(R, 1))
+end
+
+function _check_line_rx(R, X)
+    size(R) == size(X) && size(R, 1) == size(R, 2) || throw(ArgumentError(
+        "Line resistance and reactance matrices must be square and have " *
+        "identical dimensions (got $(size(R)) and $(size(X)))."))
+    nothing
+end
+
+# Conductors of a line whose series-impedance row is exactly zero: ideal
+# conductors, which the OPF turns into voltage equalities (`branch.jl`, checked
+# by `E.INT.IDEAL_LOOP`) rather than KVL rows. Ybus assembly aliases their two
+# end terminals, as it does for a closed switch, and inverts only the remaining
+# block. The column must be zero too: otherwise the ideal conductor's current
+# still drives a voltage drop on another conductor, and no admittance block
+# exists for the line.
+function _line_ideal_conductors(Z::AbstractMatrix, line_id="<line>")
+    n = size(Z, 1)
+    ideal = [k for k in 1:n if all(iszero, @view Z[k, :])]
+    for k in ideal
+        all(iszero, @view Z[:, k]) || throw(ArgumentError(
+            "Line $(repr(line_id)): conductor $k has a zero series-impedance row " *
+            "but a nonzero column, so its current still couples into other " *
+            "conductors; the line has no admittance form."))
+    end
+    ideal
 end
 
 # Leading n×n block of a sparse-keyed matrix, zero-padded: an omitted entry is
@@ -232,14 +272,18 @@ function _ybus_nodes(net::Dict{String,Any}; cutoffs::YbusCutoffs=YbusCutoffs(),
         end
     end
 
-    # 3. alias negligible-impedance lines (unity coupling)
-    for (_, ln) in get(net, "line", Dict())
+    # 3. alias negligible-impedance lines (unity coupling), and the ideal
+    #    (zero-row) conductors of the other lines
+    for (lid, ln) in get(net, "line", Dict())
         Z, _ = _line_z_complex(ln, linecodes)
-        _line_is_negligible(Z, cutoffs) || continue
+        Z === nothing && continue
         bfr = get(ln, "bus_from", ""); bto = get(ln, "bus_to", "")
         tmf = string.(get(ln, "terminal_map_from", String[]))
         tmt = string.(get(ln, "terminal_map_to", String[]))
-        for k in 1:min(length(tmf), length(tmt))
+        ks = _line_is_negligible(Z, cutoffs) ?
+            (1:min(length(tmf), length(tmt))) : _line_ideal_conductors(Z, lid)
+        for k in ks
+            k <= min(length(tmf), length(tmt)) || continue
             _uf_union!(uf, (bfr, tmf[k]), (bto, tmt[k]))
         end
     end
@@ -307,19 +351,37 @@ end
 # shared convention: I_into = Y · V_to_ground.
 
 # Line: nominal Π model over [from terminals; to terminals].
-function _line_yprim(line::Dict{String,Any}, linecodes::AbstractDict)
+#
+# The impedance matrix and both terminal maps must have the same conductor
+# count, as the OPF requires (`E.INT.LINE_DIM_MISMATCH`): truncating to the
+# shorter one would drop conductors and mutual coupling and give a
+# plausible-but-wrong block.
+#
+# An ideal conductor (zero series-impedance row, see `_line_ideal_conductors`)
+# has no series admittance. With `allow_ideal=true` (network assembly, which
+# aliases the conductor's end terminals in the node index) its series rows are
+# left empty and only its shunt terms are stamped; otherwise it is refused,
+# since the returned block alone would describe an open conductor.
+function _line_yprim(line::Dict{String,Any}, linecodes::AbstractDict;
+                     allow_ideal::Bool=false, line_id=get(line, "id", "<line>"))
     Z, nz = _line_z_complex(line, linecodes)
     (Z === nothing || nz == 0) && return (_Node[], zeros(ComplexF64, 0, 0))
     bfr = get(line, "bus_from", ""); bto = get(line, "bus_to", "")
     tmf = string.(get(line, "terminal_map_from", String[]))
     tmt = string.(get(line, "terminal_map_to", String[]))
-    # Conductor count = min(matrix dim, terminal-map lengths), matching the OPF
-    # branch stamping (ext/BMOPFOpfExt/branch.jl): when a wider linecode meets a
-    # shorter terminal map (a from_dss quirk for some 4-wire decks), only the
-    # top-left n×n block is used.
-    n = min(nz, length(tmf), length(tmt))
-    n == 0 && return (_Node[], zeros(ComplexF64, 0, 0))
-    ys = inv(Z[1:n, 1:n])                          # series admittance (S)
+    length(tmf) == nz && length(tmt) == nz || throw(ArgumentError(
+        "Line $(repr(line_id)): impedance matrix is $(nz)×$(nz) but the terminal " *
+        "maps have lengths ($(length(tmf)), $(length(tmt))); there is no " *
+        "meaningful truncation (validation reports E.INT.LINE_DIM_MISMATCH)."))
+    n = nz
+    ideal = _line_ideal_conductors(Z, line_id)
+    isempty(ideal) || allow_ideal || throw(ArgumentError(
+        "Line $(repr(line_id)): conductor(s) $(ideal) have zero series impedance " *
+        "(ideal conductors), which have no admittance form; `ybus_passive` " *
+        "aliases their end terminals instead."))
+    keep = setdiff(1:n, ideal)
+    ys = zeros(ComplexF64, n, n)
+    ys[keep, keep] .= inv(Z[keep, keep])           # series admittance (S)
     Yfr, Yto = _line_shunt_complex(line, linecodes)
     # Sparse shunt declarations are zero-padded to the conductor count.
     trunc(M) = M === nothing ? zeros(ComplexF64, n, n) : ComplexF64.(_zero_padded_block(M, n))
@@ -344,27 +406,34 @@ under `transpose` (not conjugate transpose).
 
 This public element-level seam is useful for branch-current and branch-power
 measurements without reconstructing a branch model from a network Ybus.  It
-uses exactly the linecode, terminal-map truncation, and shunt-stamping rules
-used by `ybus_passive` and the OPF branch formulation.
+uses the same linecode, dimension, and shunt-stamping rules as `ybus_passive`
+and the OPF branch formulation: a line whose impedance matrix and terminal maps
+differ in size raises an `ArgumentError`, as does a line with an ideal
+(zero-row) conductor, which has no admittance form on its own.
 """
 line_yprim(line::Dict{String,Any}, linecodes::AbstractDict) = _line_yprim(line, linecodes)
 
 # Shunt: admittance matrix Y = G + jB over the single bus's terminals.
+# G and B are sparse-keyed and may have different extents (a shunt may declare
+# only `G_1_1` and a full `B`). Each is read entry by entry over the terminal
+# map, an omitted entry being zero and an entry beyond the map ignored, exactly
+# as the OPF injector reads them (`_shunt_current!`).
 function _shunt_yprim(shunt::Dict{String,Any})
     G = _pattern_keys_to_matrix(shunt, "G_")
     B = _pattern_keys_to_matrix(shunt, "B_")
     G === nothing && B === nothing && return (_Node[], zeros(ComplexF64, 0, 0))
-    G === nothing && (G = zeros(size(B)...))
-    B === nothing && (B = zeros(size(G)...))
-    Y = ComplexF64.(G, B)
     bus = get(shunt, "bus", "")
     tm  = string.(get(shunt, "terminal_map", String[]))
+    n = length(tm)
+    Y = complex.(G === nothing ? zeros(n, n) : _zero_padded_block(G, n),
+                 B === nothing ? zeros(n, n) : _zero_padded_block(B, n))
     ([(bus, t) for t in tm], Y)
 end
 
-# Capacitor: pure susceptance block jB from _cap_bmatrix.
-function _capacitor_yprim(cap::Dict{String,Any})
-    tm, B = _cap_bmatrix(cap)
+# Capacitor: pure susceptance block jB from _cap_bmatrix. Pass the case's
+# `_cap_neutral_labels(net)` so a WYE bank finds a declared neutral.
+function _capacitor_yprim(cap::Dict{String,Any}; neutral_labels=nothing)
+    tm, B = _cap_bmatrix(cap; neutral_labels)
     isempty(tm) && return (_Node[], zeros(ComplexF64, 0, 0))
     bus = get(cap, "bus", "")
     ([(bus, string(t)) for t in tm], ComplexF64.(0.0, B))
@@ -458,10 +527,14 @@ function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, cutoff
     linecodes = get(net, "linecode", Dict())
 
     # lines (skip the negligible ones — they are aliased in the index)
-    for (_, ln) in get(net, "line", Dict())
+    for (lid, ln) in get(net, "line", Dict())
         Z, _ = _line_z_complex(ln, linecodes)
+        Z === nothing && throw(ArgumentError(
+            "Line $(repr(lid)): no impedance source (missing or unknown linecode, " *
+            "or no series matrices). Declare an exact zero impedance explicitly " *
+            "for an ideal line (validation reports E.INT.UNKNOWN_LINECODE)."))
         _line_is_negligible(Z, cutoffs) && continue
-        nodes, Y = _line_yprim(ln, linecodes)
+        nodes, Y = _line_yprim(ln, linecodes; allow_ideal=true, line_id=lid)
         isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
     end
 
@@ -472,8 +545,9 @@ function _stamp_passive!(I, J, V, net::Dict{String,Any}, idx::_YbusIndex, cutoff
     end
 
     # capacitors
+    nlabels = _cap_neutral_labels(net)
     for (_, cp) in get(net, "capacitor", Dict())
-        nodes, Y = _capacitor_yprim(cp)
+        nodes, Y = _capacitor_yprim(cp; neutral_labels=nlabels)
         isempty(nodes) || _scatter!(I, J, V, nodes, Y, idx)
     end
 

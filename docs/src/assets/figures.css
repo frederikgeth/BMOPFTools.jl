@@ -1,0 +1,9 @@
+/* Model figures are drawn black-on-transparent, as the Task Force
+   specification's figures are. On the dark theme their wires, coils and arrows
+   would vanish into the page, so give content figures a white backing there.
+   The logo images keep their own dark-theme variants. */
+html.theme--documenter-dark .content img:not([src*="logo"]) {
+  background-color: #fff;
+  border-radius: 4px;
+  padding: 4px;
+}

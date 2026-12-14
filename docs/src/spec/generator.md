@@ -22,8 +22,11 @@ $\textcolor{red}{c_{g,k}}\,P_{g,k}/1000$ per hour, with $P_{g,k}$ in W. The same
 
 The specification supports only `WYE` generators. BMOPFTools also accepts:
 
-- **`SINGLE_PHASE`**, handled like `WYE`: the sub-generator voltage is
-  phase-to-neutral when the terminal map has a neutral, phase-to-ground otherwise.
+- **`SINGLE_PHASE`** with a two-terminal map: one coil from the first terminal to
+  the second, whatever their roles, so `["a","n"]` is phase-to-neutral and
+  `["a","b"]` is phase-to-phase. It has one P/Q/cost entry, and the tighter of the
+  two terminal current ratings applies. Any other map length is handled like
+  `WYE`.
 - **`DELTA`**, with one coil per phase pair (three for a closed delta, one for a
   two-terminal line-to-line unit). The sub-generator voltage
   $\Delta\textcolor{blue}{U_{g,k}}$ is line-to-line; the coil current enters at the

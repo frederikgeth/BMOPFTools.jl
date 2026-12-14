@@ -842,10 +842,11 @@ function _extract_results(model, net, bus_terminals, grounded, vars,
     # Fixed susceptance, no variables — recomputed from the solved voltages, the
     # result-side counterpart of the model build (mirrors the shunt injector).
     cap_res = Dict{String,Any}()
+    cap_nlabels = BMOPFTools._cap_neutral_labels(net)
     for (cid, cap) in get(net, "capacitor", Dict())
         cap isa Dict || continue
         bus    = get(cap, "bus", "")
-        tm, Bm = BMOPFTools._cap_bmatrix(cap)
+        tm, Bm = BMOPFTools._cap_bmatrix(cap; neutral_labels=cap_nlabels)
         isempty(tm) && continue
         cr, ci = _shunt_current_value(vr_v, vi_v, val, nothing, Bm, bus, tm)
         term_d = Dict{String,Any}()

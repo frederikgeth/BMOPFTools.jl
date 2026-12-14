@@ -91,7 +91,8 @@ proposal, or where it records a choice that has not been reviewed.
    neutral impedance as a solid internal earth and an absent one as no branch,
    and maps OpenDSS's negative-resistance open-neutral marker to absent (see
    [Lossless and degenerate cases §2](edge_cases.md#2.-Absent-versus-zero)).
-   BMOPFTools currently treats zero as absent.
+   BMOPFTools implements this reading: an explicit zero is a solid ground and an
+   absent value is no branch.
 4. **Implicit ground.** A wye coil whose terminal map lists no neutral returns
    to ground. The specification has the same rule, but its modeling principles
    ask for grounding to be explicit. An alternative is to require a neutral

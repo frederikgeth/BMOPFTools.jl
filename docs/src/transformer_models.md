@@ -124,7 +124,10 @@ quadratic constraints. Fixed-tap tests do not certify control-law behavior.
 `Yprim` block of one two-bus transformer over its `(bus, terminal)` nodes;
 [`export_yprim`](@ref)`(net)` collects the blocks of a whole network and
 [`write_yprim`](@ref) serializes them. A block includes the series leakage, the
-winding-2 magnetizing shunt, and the `rneut`/`xneut` grounding branch.
+winding-2 magnetizing shunt, and a finite `rneut`/`xneut` grounding branch. An
+explicit zero grounding impedance is a solid ground with no finite admittance, so
+the block leaves it out; [`ybus_passive`](@ref) collapses that neutral onto earth
+instead.
 `n_winding` units use the separate `nwinding_yprim` builder, which
 `export_yprim` calls for you. Three caveats for consumers:
 

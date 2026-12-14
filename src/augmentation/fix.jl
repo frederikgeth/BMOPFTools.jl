@@ -857,6 +857,8 @@ function _fix_shunt_to_capacitor!(net′, entries)
     vmap  = get(voltage_level_analysis(net′, Finding[]), "bus_voltage_map",
                 Dict{String,Float64}())
     caps  = get!(net′, "capacitor", Dict{String,Any}())
+    # The round-trip guard reads the candidate as the engine will.
+    nlabels = _cap_neutral_labels(net′)
 
     for (id, s) in collect(shunts)
         s isa Dict || continue
@@ -882,7 +884,7 @@ function _fix_shunt_to_capacitor!(net′, entries)
         cand = Dict{String,Any}("bus" => bus_id, "terminal_map" => cap_tm,
                                 "configuration" => cfg, "v_nom" => v_nom,
                                 "q_rated" => q)
-        tm2, B2 = _cap_bmatrix(cand)
+        tm2, B2 = _cap_bmatrix(cand; neutral_labels=nlabels)
         idx = [findfirst(==(t), tm2) for t in tm]
         any(isnothing, idx) && continue
         maximum(abs.(B2[idx, idx] .- B)) <= 1e-7 * bscale || continue

@@ -1,0 +1,5 @@
+- Documentation figures:
+  - The voltage-source figure on the Voltage sources page showed the source current flowing from the bus into the source. The page and the solver treat it as an injection into the bus. The figure is now the Task Force specification's own, which draws the injection and labels the source with its magnitude and angle.
+  - The regulator loss figure stated a short-circuit impedance of `Z_fr + n_eff²·Z_to`. It now gives `Z_fr + Z_to`, the same at every tap, as the Regulators page and the solver do. It also draws the no-load shunt across the from terminals, outside the from leakage, where the solver applies it.
+  - On the dark theme, content figures get a white backing so their black wires stay visible.
+  - CI now checks that every figure produced by a script in `scripts/diagrams/` matches its generator.
