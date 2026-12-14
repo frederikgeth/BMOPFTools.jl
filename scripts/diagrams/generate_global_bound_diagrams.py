@@ -22,7 +22,14 @@ Writes ``docs/src/assets/global_bounds/*.svg``:
   bound meets the objective) or fails (the Lagrangian is bounded over a box,
   leaving a gap), and either way the result is a lower bound only;
 * ``flow_contributions.svg``: which ingredients are inherited, and from whom,
-  and what this note adds to each.
+  and what this note adds to each;
+* ``penalty_curvature.svg``: the worked example without a basis: the
+  curvature left on the current after the voltage is factored out of the
+  penalized Hessian, 2yr − y²/σ, against the penalty weight σ, for both
+  local solutions;
+* ``flow_two_routes.svg``: the two routes of the estimate to a bound (the
+  penalized Hessian without a basis, and the basis elimination) and how the
+  result is chosen between them.
 
 The curves are closed forms evaluated here (Python standard library only),
 independently of the Julia implementation. The drawing primitives and palette
@@ -39,6 +46,7 @@ produces.
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -423,6 +431,106 @@ def flow_contributions() -> Svg:
         flow_arrow(s, (lx + lw + 4, y + rh / 2), (rx - 4, y + rh / 2), color=VAR)
     return s
 
+# The worked example without a basis. With the penalty (sigma / 2)(V + rI - 1)^2
+# the Hessian in (V, I) is [[sigma, sigma r - y], [sigma r - y, sigma r^2]];
+# factoring V out leaves 2 y r - y^2 / sigma on I.
+R_LINE = 0.25
+
+
+def kept_curvature(log_sigma, y):
+    return 2 * y * R_LINE - y * y / 10.0 ** log_sigma
+
+
+def penalty_curvature() -> Svg:
+    s = Svg(720, 400, "Curvature left on the current against the penalty weight",
+            "The penalty weight sigma on a logarithmic horizontal axis from 1 to "
+            "100,000. Two curves show the curvature left on the current I after "
+            "the voltage is factored out of the penalized Hessian, 2yr minus y "
+            "squared over sigma. At the high-voltage solution (y = 2) it is "
+            "negative below sigma = 4, crosses zero there and rises to the "
+            "reduced curvature +1. At the low-voltage solution (y = −2) it stays "
+            "below the reduced curvature −1 for every weight and rises to it.")
+    ax = ClippedAxes(s, 92, 30, 450, 300, (0.0, 5.0), (-3.0, 1.5))
+    ax.frame([], [-3, -2, -1, 0, 1], "penalty weight σ", "left on I")
+    for t in range(6):
+        X, _ = ax.px(t, ax.yr[0])
+        s.line(X, 330, X, 335, color=MUTE, width=1.0)
+        s.text(X, 349, ("1", "10", "10²", "10³", "10⁴", "10⁵")[t], size=12,
+               anchor="middle")
+    X0, Y0 = ax.px(0.0, 0.0)
+    X1, _ = ax.px(5.0, 0.0)
+    s.line(X0, Y0, X1, Y0, color="#d0d7de", width=1.0)
+    y_hv, y_lv = multiplier(I_HV), multiplier(I_LV)
+    for y, c in ((y_hv, GREEN), (y_lv, ORANGE)):
+        _, Y = ax.px(0.0, 2 * y * R_LINE)
+        s.line(X0, Y, X1, Y, color=c, width=1.0, dash="2 4")
+    ax.polyline(lambda t: kept_curvature(t, y_hv), color=GREEN, width=2.0)
+    ax.polyline(lambda t: kept_curvature(t, y_lv), color=ORANGE, width=2.0, dash="7 4")
+    # The smallest weight that makes the penalized Hessian positive definite.
+    t4 = math.log10(y_hv * y_hv / (2 * y_hv * R_LINE))
+    X, Y = ax.px(t4, 0.0)
+    s.circle(X, Y, 4.5, fill=GREEN)
+    s.text(X + 8, Y + 18, "σ = 4", size=12, color=GREEN)
+    legend = [(GREEN, None, "at I = 1 (y = 2)"),
+              (ORANGE, "7 4", "at I = 3 (y = −2)"),
+              (MUTE, "2 4", "limit 2yr")]
+    for k, (c, d, label) in enumerate(legend):
+        y = 60 + 26 * k
+        s.line(560, y, 594, y, color=c, width=2.0 if k < 2 else 1.0, dash=d)
+        s.text(602, y + 4, label, size=13, color=INK)
+    s.text(560, 160, "2yr − y²/σ rises to", size=12)
+    s.text(560, 178, "2yr from below.", size=12)
+    return s
+
+
+def flow_two_routes() -> Svg:
+    s = Svg(780, 360, "Two routes to the bound",
+            "A flow from left to right. The Lagrangian and the model rows enter "
+            "a decision: does the model have more affine equalities than "
+            "dense_limit? If not, the basis elimination gives the bound. If so, "
+            "the penalized stage runs first, without a basis. A bound within "
+            "0.0001 relative of the candidate is returned. A looser bound is "
+            "kept while the basis elimination also runs, and the larger of the "
+            "two is returned. If the stage refuses, because the penalized "
+            "Hessian has negative eigenvalues or no positive definite block is "
+            "found, the basis elimination gives the bound.")
+    flow_box(s, 12, 140, 132, 80, ["multipliers and", "rows, as solved"],
+             head="Lagrangian", fill=BLUE_FILL, stroke=VAR)
+    cx, cy, dw, dh = 250, 180, 172, 116
+    s.path(f"M {cx - dw / 2:g} {cy:g} L {cx:g} {cy - dh / 2:g} L {cx + dw / 2:g} {cy:g} "
+           f"L {cx:g} {cy + dh / 2:g} Z", color=INK, width=1.4, fill=SOFT)
+    s.text(cx, cy - 10, "more affine", size=12, color=INK, anchor="middle")
+    s.text(cx, cy + 6, "equalities than", size=12, color=INK, anchor="middle")
+    s.text(cx, cy + 22, "dense_limit ?", size=12, color=INK, anchor="middle")
+    flow_arrow(s, (147, cy), (cx - dw / 2 - 3, cy))
+    # the stage
+    sx, sw = 372, 178
+    flow_box(s, sx, 16, sw, 96, ["penalized Hessian,", "sparse Cholesky,",
+                                 "kept boxed coordinates"],
+             head="Without a basis", fill=GREEN_FILL, stroke=GREEN)
+    flow_arrow(s, (cx, cy - dh / 2), (cx, 64), (sx - 3, 64), color=GREEN,
+               label="yes", label_at=(cx + 20, 84))
+    # the basis elimination
+    flow_box(s, sx, 248, sw, 96, ["sparse QR basis,", "reduced form c, g, M,",
+                                  "eigenvalue penalty"],
+             head="Basis elimination", fill=ORANGE_FILL, stroke=ORANGE)
+    flow_arrow(s, (cx, cy + dh / 2), (cx, 296), (sx - 3, 296), color=ORANGE,
+               label="no", label_at=(cx + 18, 286))
+    # stage to basis: loose or refused
+    flow_arrow(s, (sx + sw / 2, 115), (sx + sw / 2, 245), color=MUTE, dash="4 3")
+    s.text(sx + sw / 2 + 8, 160, "refused, or more than", size=11, color=MUTE)
+    s.text(sx + sw / 2 + 8, 175, "10⁻⁴ below the candidate:", size=11, color=MUTE)
+    s.text(sx + sw / 2 + 8, 190, "the basis elimination", size=11, color=MUTE)
+    s.text(sx + sw / 2 + 8, 205, "runs as well", size=11, color=MUTE)
+    # output
+    ox, ow = 640, 128
+    flow_box(s, ox, 128, ow, 104, ["the stage's bound", "if within 10⁻⁴,",
+                                   "else the larger", "of the two"],
+             head="Lower bound")
+    flow_arrow(s, (sx + sw, 64), (ox + ow / 2, 64), (ox + ow / 2, 125), color=GREEN)
+    flow_arrow(s, (sx + sw, 296), (ox + ow / 2, 296), (ox + ow / 2, 235), color=ORANGE)
+    return s
+
 
 FIGURES = {
     "circuit_plane.svg": circuit_plane,
@@ -431,6 +539,8 @@ FIGURES = {
     "flow_inputs.svg": flow_inputs,
     "flow_logic.svg": flow_logic,
     "flow_contributions.svg": flow_contributions,
+    "penalty_curvature.svg": penalty_curvature,
+    "flow_two_routes.svg": flow_two_routes,
 }
 
 

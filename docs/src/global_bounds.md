@@ -25,7 +25,9 @@ candidate is stationary and complementary, that minimum equals the
 candidate's objective, which is the classical sufficient condition behind
 MATPOWER's `testGlobalOpt` ([ref. 30](references.md#refs)); otherwise the box
 pays for the negative curvature and the residual gradient, and the bound is
-looser but still valid. The tech note
+looser but still valid. On large models the estimate first reaches the same
+minimum without eliminating the circuit equations, through a penalty on them
+([Large models](#Large-models)). The tech note
 [Global lower bounds from local-solver multipliers](global_bound_method.md)
 derives this, works an example and reviews the literature.
 
@@ -47,10 +49,10 @@ converged for the gap to close (see [Reading the result](#Reading-the-result)).
 |---|---|---|
 | box propagation | Float64, widened by an allowance | rational, each side rounded outward |
 | Lagrangian | Float64 with rounding and underflow allowances ([ref. 43](references.md#refs)) | exact rationals |
-| affine elimination | above `dense_limit` equalities a full-space stage first (sparse Cholesky of the penalized Hessian, no basis); otherwise, or where that stage refuses, a sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
+| affine elimination | a sparse QR proposes the basis; LU solve; error bound on the elimination from an approximate inverse (dense), or from comparison matrices and a norm estimate (sparse). Above `dense_limit` equalities a penalty route without a basis is tried first ([Large models](#Large-models)) | exact row reduction: no error term; inconsistent rows prove infeasibility, with the combination of rows exported as exact rationals (replayable) |
 | curvature | eigenvalue penalty; the eigensolver allowance is heuristic | diagonal shift ``S`` proposed on an exactly power-of-two-scaled copy (or, if that copy cannot be formed, an exact Gershgorin shift), proved by an exact LDLᵀ of ``M + \mathrm{diag}(S)`` with positive pivots; the bound uses componentwise radii, ``-\tfrac12 g^\top (M+S)^{-1} g - \tfrac12 \sum_i S_i \rho_i^2``. On each block it also tries an exact LDLᵀ of ``M_b`` with zero pivots: when that proves ``M_b \succeq 0`` with ``g_b`` in its range, the unconstrained minimum ``-\tfrac12 g_b^\top M_b^{+} g_b`` is a bound too, and the larger is kept (neither dominates: the shift uses the box), so a singular convex block need not pay a radius |
 | result | estimate of a lower bound | lower bound on the optimum of the stored model, rounded down once |
-| scale | 9,374 variables in under a second (largest reduced ENWL feeder) | small models (`max_variables = 200` by default) |
+| scale | 9,374 variables in about a second (largest reduced ENWL feeder); 171,846 variables in two minutes where the penalty route applies ([Performance](#Performance)) | small models (`max_variables = 200` by default) |
 
 The estimate's derivation is valid in exact arithmetic; its Float64 evaluation
 is not an outward-rounded enclosure, which is why it is labeled an estimate.
@@ -84,8 +86,8 @@ gap against a verified bound proves the candidate infeasible.
 | `diagnostics["unboxed_nonbasic"]` | The free coordinates without a finite bound whose curvature block could not be accepted without one: they stop the Lagrangian bound. |
 | `diagnostics["lagrangian_refusal"]` | Why the Lagrangian bound refused, when the status is nevertheless `:bounded` because the objective's box bound is finite (`bound_source = "objective_box"`). |
 | `diagnostics["small_pivot_columns"]` | Basic columns of the affine elimination that entered on a pivot below `threshold` (relative to the largest coefficient of the row): `count`, and per column the variable name and the pivot. Such a column is independent of the others only through very small coefficients, so the basic block is close to singular: the Lagrangian bound then loses accuracy, or the basis is refused (`W.GLOBAL.BASIS_UNVERIFIED`, whose detail repeats this list). Listed only where no other column could take the row without losing rank. |
-| `diagnostics["elimination"]` | How the affine equalities were handled: `"full_space"` (the full-space stage gave the result), or `"dense"` / `"sparse"` (basis elimination). With `"full_space"`, the term `affine_elimination` is the loss of the factored block and `anchor_projection` is zero (the anchor is the candidate itself); `rank`, `nullity` and the basis diagnostics are absent. |
-| `diagnostics["full_space"]` | Present when the full-space stage was tried: `status` (`"accepted"` or `"refused"`), on refusal the `reason`, and where available `penalty_weight` (``\sigma``), `pivot_threshold` (after its allowances), `kept_coordinates`, `coupled_kept_coordinates`, `kept_set_rounds`, `factorizations`, `weights_tried`, `stopped` (why the trials ended early, when they did), `attempts` (weight, outcome, kept coordinates and seconds per weight), `kept_block_rounding` (`entrywise_bound`, `residual_term_estimate`, `residual_term_bound`), `min_kept_eigenvalue` and `seconds`; `basis_path` (`"tighter"`, `"looser"` or `"refused: …"`) when the basis elimination ran after an accepted stage, with the stage's `lower_bound` when the basis bound was returned. |
+| `diagnostics["elimination"]` | Which route gave the result: `"full_space"` (the penalty route of [Large models](#Large-models)), or `"dense"` / `"sparse"` (basis elimination). With `"full_space"`, the term `affine_elimination` is the loss of the factored block and `anchor_projection` is zero (the anchor is the candidate itself); `rank`, `nullity` and the basis diagnostics are absent. |
+| `diagnostics["full_space"]` | Present when the penalty route was tried; its keys are listed under [Large models](#Large-models). |
 | `diagnostics["error_test"]` | Sparse elimination only: which bound on the elimination error was used, `"comparison"`, `"norm_estimate"` or `"comparison_and_norm_estimate"` (see [Estimate and verified bound](#Estimate-and-verified-bound) and the paragraph on `dense_limit` below). `diagnostics["inverse_residual"]` is the comparison-matrix test value (it passes below 1), `diagnostics["solve_error_ratio"]` the largest relative change of a solve in one refinement step, and `diagnostics["elimination_error_estimate"]` the norm estimate before its factor. |
 | `diagnostics["basis_pivot_tolerance"]` | Present when the first basis had such a column and the columns were selected again with this pivot tolerance, which gave a basis of the same rank without it. |
 | `diagnostics["unboxed_nonbasic_accepted"]` | Free coordinates without a finite bound whose block needs no radius: proved positive semidefinite with the reduced gradient in its range (`:verified`), or positive definite after its allowance and outside the retained affine rows (`:estimate`); see the [tech note, Section 5](@ref global-bound-method). `diagnostics["radius"]` covers the boxed coordinates only. |
@@ -108,6 +110,63 @@ with the voltage source, can exchange unlimited reactive current at no cost,
 and the result is then `:indeterminate`. An unboxed coordinate alone does not
 force that: for ``\min x^2`` over a free ``x`` both methods give 0.
 
+## Large models
+
+The basis elimination needs a sparse QR of the circuit equations and a dense
+block with one row per basic variable and one column per free coordinate. On
+models with more than `dense_limit` (4000) affine equalities the estimate
+therefore tries a second route first, which needs neither: the penalty
+route (the full-space stage of the keyword `full_space`). It adds to the
+Lagrangian a penalty ``\tfrac{\sigma}{2}\|\hat A x - \hat b\|^2`` on the
+(row-scaled) circuit equations, which is zero at every feasible point, so
+the penalized Lagrangian is still a floor under the objective there. Its
+Hessian is factorized by a sparse Cholesky on all coordinates except a
+**kept set**: boxed coordinates to which neither the Lagrangian nor the
+penalty gives curvature once the others are fixed. The kept coordinates get
+the eigenvalue penalty over their box, as the free coordinates of the basis
+elimination do. The [tech note, Section 6](@ref global-bound-method) derives
+the route and works the example.
+
+`full_space` selects when the route runs: `:auto` (default) on models above
+`dense_limit`, `:always`, or `:never`. Its outcome decides what is returned:
+
+| outcome of the penalty route | what happens | `diagnostics["elimination"]` |
+|---|---|---|
+| a bound within 10⁻⁴ (relative) of the candidate's objective | returned; the basis elimination does not run | `"full_space"` |
+| a looser bound | the basis elimination runs too, and the larger bound is returned | `"full_space"`, or `"dense"` / `"sparse"` |
+| refused | the basis elimination's result is returned | `"dense"` / `"sparse"` |
+
+The route gives a tight bound where the Lagrangian is convex along the
+circuit equations apart from flat boxed coordinates. It refuses when the
+penalized Hessian has negative eigenvalues or no positive definite block is
+found, and it is loose under negative curvature, because it charges that
+curvature without the boxes of the factored coordinates. The penalty weight
+``\sigma`` is tried in decades from 10² to 10⁸ times the largest entry of the
+Lagrangian's Hessian; the largest bound is kept.
+
+Like the rest of the estimate the route is a Float64 computation with
+allowances. The accuracy of its solves affects only the tightness, because
+their residuals are computed and charged. The result rests on a positive
+definiteness test of the factored block (a Cholesky of the scaled block
+shifted by 10⁻⁹, with allowances for its rounding). One rounding term of the
+kept block is estimated with a safety factor of 3 and not bounded: its
+worst-case bound was 2.5 in objective units on the 171,846-variable model of
+the table below, against an estimate of 0.005 and an objective of 1,495.
+Both figures are reported.
+
+`diagnostics["full_space"]` describes the attempt:
+
+| Key | Meaning |
+|---|---|
+| `status`, `reason` | `"accepted"` (the route gave a bound) or `"refused"`, with the reason of the last weight tried. |
+| `attempts`, `weights_tried` | Per weight: `penalty_weight`, `outcome` (`"bound"` or the reason), `kept_coordinates` and `seconds`. |
+| `stopped` | Why the trials ended before the last weight, when they did because the kept block kept its negative curvature over two consecutive weights. |
+| `penalty_weight`, `pivot_threshold` | The weight ``\sigma`` of the returned bound, and the scaled pivot threshold after its allowances. |
+| `kept_coordinates`, `coupled_kept_coordinates`, `kept_set_rounds`, `factorizations` | Size of the kept set, how many of its coordinates are coupled to the factored block, and the work spent finding it. |
+| `kept_block_rounding` | `entrywise_bound` (bounded rounding of the kept block), `residual_term_estimate` (the estimated term, with its factor) and `residual_term_bound` (its worst-case bound, not used unless smaller). All in objective units. |
+| `basis_path`, `lower_bound` | When the basis elimination ran after an accepted route: `"tighter"` (its bound was returned; `lower_bound` is the route's own), `"looser"`, or `"refused: …"`. |
+| `seconds` | Time spent in the route. |
+
 ## Performance
 
 On the reduced ENWL feeders measured here the estimate takes between a
@@ -122,28 +181,25 @@ of the machine, so they are indicative:
 | radial3, fourwire2 | 32–44 | ~0.01 s | ~1 ms | 1–20 ms |
 | ENWL reduced 23_3 | 92 | < 0.01 s | < 0.01 s | ~0.06 s |
 | ENWL reduced, five feeders | 1,106–9,374 | 0.09–2.0 s | 0.26–2.7 s | — |
-| ENWL reduced `Network_8_Feeder_2` (largest) | 9,374 | 1.2–2.0 s | 0.6–0.8 s | — |
+| ENWL reduced `Network_8_Feeder_2` (largest) | 9,374 | 1.2–2.0 s | 0.6–0.9 s | — |
 
-The full-space stage was measured on 2026-12-14 on one machine (12 BLAS
-threads, other jobs running, so times are indicative), with Ipopt at
-`tol = 1e-10` and the basis elimination (`full_space = :never`) as the
-comparison:
+On larger models the cost depends on which route gives the result
+([Large models](#Large-models)). Measured on 2026-12-14 on one machine (12
+BLAS threads, other jobs running, so times are indicative), with Ipopt at
+`tol = 1e-10`. Gaps are relative to the candidate's objective; times are the
+bound alone, without the snapshot and the box. The middle column is the
+basis elimination alone (`full_space = :never`), the last the default:
 
-| model | variables | basis elimination | with the stage (`:auto`) |
+| model | variables | basis elimination | default (`full_space = :auto`) |
 |---|---|---|---|
-| ENWL reduced `Network_8_Feeder_2`, base | 9,374 | gap 1.7·10⁻⁶, 2.5 s | gap 1.7·10⁻⁶, 0.9 s (stage) |
-| ENWL reduced `Network_8_Feeder_2`, doubled DER | 9,374 | gap 4.9, 1.7 s | gap 4.9, 6.6 s (stage refuses, basis result) |
-| 3,410-bus MV/LV feeder, loads and generators only | 57,254 | gap 5.9·10⁻⁴, 145 s | gap 1.2·10⁻⁸, 9 s (stage) |
-| LV network, loads only | 171,846 | refuses (58 GiB workspace) | gap 3.2·10⁻⁶, 120 s (stage) |
-| 3,410-bus MV/LV feeder with PV and free taps | 59,616 | objective box bound, `I.GLOBAL.NEGATIVE_CURVATURE` | the same result; the stage adds about 75 s before it gives up |
+| ENWL reduced `Network_8_Feeder_2`, base | 9,374 | gap 1.7·10⁻⁶, 2.5 s | gap 1.7·10⁻⁶, 0.9 s (penalty route) |
+| ENWL reduced `Network_8_Feeder_2`, doubled DER | 9,374 | gap 4.9, 1.7 s | gap 4.9, 6.6 s (penalty route refuses, basis result) |
+| 3,410-bus MV/LV feeder, loads and generators | 57,254 | gap 5.9·10⁻⁴, 145 s | gap 1.2·10⁻⁸, 9 s (penalty route) |
+| LV network, loads only | 171,846 | refuses (58 GiB workspace) | gap 3.2·10⁻⁶, 120 s (penalty route) |
+| 3,410-bus MV/LV feeder with PV and free taps | 59,616 | objective box bound, `I.GLOBAL.NEGATIVE_CURVATURE` | the same result, 109 s, of which the penalty route takes 39 s before it gives way |
 
-Gaps are relative to the candidate objective; times are the bound alone,
-without the snapshot and the box. With `full_space = :always` the stage also
-ran on the twelve ENWL reduced feeders below `dense_limit`, in both scenarios
-of `scripts/global_bound/benchmark_enwl.jl`: where it gave the result (22 of
-24) its gap agreed with the basis elimination's to within 3·10⁻⁶ of the
-candidate. The last row was measured before the stage's rule that stops the
-weight trials on persistent negative curvature was added.
+On a model with negative curvature the penalty route is an added cost;
+`full_space = :never` skips it.
 
 ## Applicability
 
@@ -164,40 +220,7 @@ curve over its voltage window for the stored coefficients; its bound is
 therefore also a lower bound for the exact piecewise-linear laws (see
 [Droop curve encodings](relu_softplus_encoding.md)).
 
-On a model with more than `dense_limit` (4000) affine equalities the estimate
-first tries its full-space stage (`full_space = :auto`; `:always` and
-`:never` override). The stage needs no basis of the equalities. It adds to
-the Lagrangian a penalty ``\tfrac{\sigma}{2}\|\hat A x - \hat b\|^2``, which is
-zero at every feasible point, and factorizes the penalized Hessian by a
-sparse Cholesky on all coordinates except a kept set of boxed ones: those
-whose pivot is not safely positive. The kept coordinates get the eigenvalue
-penalty over their box, as the free coordinates of the basis elimination do.
-The solves enter the bound only through residuals that are computed and
-charged, so their accuracy affects the tightness, not the validity; the
-result rests on the positive definiteness test of the factored block, a
-Cholesky of the scaled block shifted by 10⁻⁹ with allowances for its
-rounding, and is an estimate like the rest of this method. One rounding term
-of the kept block, a product with the residual of the solves, is estimated
-from its computed parts with a safety factor of 3 instead of bounded; its
-worst-case bound, which is orders of magnitude larger on the models measured,
-is reported next to the estimate in
-`diagnostics["full_space"]["kept_block_rounding"]`. The penalty weight
-``\sigma`` is tried in decades from 10² to 10⁸ times the largest entry of the
-Lagrangian Hessian, the largest bound is kept, and the trials stop at a bound
-within 10⁻⁴ (relative) of the candidate, or when the kept block keeps its
-negative curvature over two consecutive weights. The stage gives a
-bound where the Lagrangian is convex on the affine set apart from flat boxed
-coordinates. Where the penalized Hessian has negative eigenvalues (counted
-by an LDLᵀ of the matrix shifted by 10⁻⁶ on unit-diagonal scale) the kept
-coordinates would have negative curvature, which the stage would charge
-without the boxes of the factored coordinates: it refuses, and the basis
-elimination below runs instead (`diagnostics["full_space"]` keeps the
-reason). The basis elimination also
-runs when the stage's bound is more than 10⁻⁴ (relative) below the candidate:
-both bounds are valid, and the larger one is returned
-(`diagnostics["full_space"]["basis_path"]` says which).
-
-The basis elimination uses a dense approximate inverse up to `dense_limit` and a
+The basis elimination uses a dense approximate inverse up to `dense_limit` (4000) and a
 sparse LU beyond it. The sparse path bounds the elimination error in two
 ways. The comparison-matrix bound is componentwise and holds for the computed
 factors, but it ignores cancellation in the triangular solves and grows with

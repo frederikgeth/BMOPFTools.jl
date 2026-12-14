@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" width="780" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">Two routes to the bound</title>
+  <desc id="desc">A flow from left to right. The Lagrangian and the model rows enter a decision: does the model have more affine equalities than dense_limit? If not, the basis elimination gives the bound. If so, the penalized stage runs first, without a basis. A bound within 0.0001 relative of the candidate is returned. A looser bound is kept while the basis elimination also runs, and the larger of the two is returned. If the stage refuses, because the penalized Hessian has negative eigenvalues or no positive definite block is found, the basis elimination gives the bound.</desc>
+  <rect x="0.5" y="0.5" width="779" height="359" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="12" y="140" width="132" height="80" rx="6" fill="#eaf0fb" stroke="#1a47c8" stroke-width="1.4"/>
+  <text x="78" y="168" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1a47c8" text-anchor="middle" font-weight="bold">Lagrangian</text>
+  <text x="78" y="184" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">multipliers and</text>
+  <text x="78" y="200" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">rows, as solved</text>
+  <path d="M 164 180 L 250 122 L 336 180 L 250 238 Z" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.4" stroke-linejoin="round"/>
+  <text x="250" y="170" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">more affine</text>
+  <text x="250" y="186" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">equalities than</text>
+  <text x="250" y="202" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">dense_limit ?</text>
+  <polyline points="147,180 161,180" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 161 180 L 152 175.5 L 152 184.5 Z" fill="#1f2328" stroke="#1f2328" stroke-width="1" stroke-linejoin="round"/>
+  <rect x="372" y="16" width="178" height="96" rx="6" fill="#eaf5ec" stroke="#1a7f37" stroke-width="1.4"/>
+  <text x="461" y="44" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1a7f37" text-anchor="middle" font-weight="bold">Without a basis</text>
+  <text x="461" y="60" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">penalized Hessian,</text>
+  <text x="461" y="76" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">sparse Cholesky,</text>
+  <text x="461" y="92" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">kept boxed coordinates</text>
+  <polyline points="250,122 250,64 369,64" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 369 64 L 360 59.5 L 360 68.5 Z" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" stroke-linejoin="round"/>
+  <text x="270" y="84" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a7f37" text-anchor="middle" font-weight="bold">yes</text>
+  <rect x="372" y="248" width="178" height="96" rx="6" fill="#fbefe6" stroke="#bc4c00" stroke-width="1.4"/>
+  <text x="461" y="276" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#bc4c00" text-anchor="middle" font-weight="bold">Basis elimination</text>
+  <text x="461" y="292" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">sparse QR basis,</text>
+  <text x="461" y="308" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">reduced form c, g, M,</text>
+  <text x="461" y="324" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">eigenvalue penalty</text>
+  <polyline points="250,238 250,296 369,296" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 369 296 L 360 291.5 L 360 300.5 Z" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" stroke-linejoin="round"/>
+  <text x="268" y="286" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#bc4c00" text-anchor="middle" font-weight="bold">no</text>
+  <polyline points="461,115 461,245" fill="none" stroke="#57606a" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="4 3"/>
+  <path d="M 461 245 L 465.5 236 L 456.5 236 Z" fill="#57606a" stroke="#57606a" stroke-width="1" stroke-linejoin="round"/>
+  <text x="469" y="160" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">refused, or more than</text>
+  <text x="469" y="175" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">10⁻⁴ below the candidate:</text>
+  <text x="469" y="190" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">the basis elimination</text>
+  <text x="469" y="205" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#57606a" text-anchor="start" font-weight="normal">runs as well</text>
+  <rect x="640" y="128" width="128" height="104" rx="6" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.4"/>
+  <text x="704" y="152" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="bold">Lower bound</text>
+  <text x="704" y="168" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">the stage's bound</text>
+  <text x="704" y="184" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">if within 10⁻⁴,</text>
+  <text x="704" y="200" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">else the larger</text>
+  <text x="704" y="216" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328" text-anchor="middle" font-weight="normal">of the two</text>
+  <polyline points="550,64 704,64 704,125" fill="none" stroke="#1a7f37" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 704 125 L 708.5 116 L 699.5 116 Z" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" stroke-linejoin="round"/>
+  <polyline points="550,296 704,296 704,235" fill="none" stroke="#bc4c00" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M 704 235 L 699.5 244 L 708.5 244 Z" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" stroke-linejoin="round"/>
+</svg>
