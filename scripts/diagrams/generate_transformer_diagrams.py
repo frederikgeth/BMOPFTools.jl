@@ -225,6 +225,36 @@ def fig_single_phase() -> Svg:
     return g
 
 
+def fig_loss_pair() -> Svg:
+    """The three loss elements of a winding pair, with the short-circuit
+    impedance a short-circuit test measures: the reference circuit of the
+    transformer page's loss section."""
+    g = Svg(700, 420, "Loss equivalent circuit of a winding pair",
+            "Series leakage Z^fr and Z^to on the two coils of an ideal N:1 pair, "
+            "the no-load shunt Y_0 across the to-side terminals, and optional "
+            "neutral grounding y_n (dashed). A bracket spans the two leakages: a "
+            "short-circuit test measures only their referred sum, "
+            "Z_sc = Z^fr + N^2 Z^to at the nominal tap.")
+    x0, x1, ytop, ybot = 70, 630, 80, 240
+    winding_pair(g, x0=x0, x1=x1, ytop=ytop, ybot=ybot, yn=True, labels=False,
+                 left=("p", "q"), right=("p", "q"))
+    cl, cr = 350 - 34, 350 + 34                   # coil base lines (winding_pair)
+    zfr_c = ((x0 + 70) + (cl - 40)) / 2           # leakage box centers
+    zto_c = ((cr + 40) + (x1 - 120)) / 2
+    yb = ybot + 105
+    g.path(f"M {zfr_c - 23:g} {yb - 8:g} V {yb:g} H {zto_c + 23:g} V {yb - 8:g}",
+           color=CPAR, width=1.4)
+    g.line(350, yb, 350, yb + 8, color=CPAR, width=1.4)
+    g.math(350, yb + 32, "$Z_{\\text{sc}} = Z^{\\text{fr}} + N^{2} Z^{\\text{to}}$",
+           color=CPAR, anchor="middle")
+    g.text(350, yb + 54, "short-circuit impedance at the nominal tap: a test "
+           "measures only this sum", size=12, anchor="middle")
+    g.math(cr + 80, ybot - 92, "$Y_{0} = G_{0} + jB_{0}$", color=CPAR,
+           anchor="middle", size=13)
+    g.text(cr + 80, ybot - 74, "no-load shunt", size=12, anchor="middle")
+    return g
+
+
 def fig_single_phase_variants() -> Svg:
     g = Svg(640, 380, "Single-phase leakage placements and the lossless limit",
             "Four placements of the same equations: leakage on both coils, Gamma "
@@ -501,6 +531,7 @@ FIGURES = {
     "coil_incidence.svg": fig_coil_incidence,
     "single_phase.svg": fig_single_phase,
     "single_phase_variants.svg": fig_single_phase_variants,
+    "loss_pair.svg": fig_loss_pair,
     "center_tap.svg": fig_center_tap,
     "wye_delta.svg": fig_wye_delta,
     "delta_wye.svg": fig_delta_wye,
