@@ -390,4 +390,6 @@ $\mathcal{L}=\{\ell\}$ from `A` to `B`, each terminal mapped straight through:
 
 If terminal `n` of bus `B` is perfectly grounded,
 $\mathcal{M}^{\emptyset}=\{\texttt{B}\,n\}$ and $\textcolor{blue}{U_{\texttt{B},n}}=0$.
-This is the running example used on the [Buses](bus.md) and [Lines](line.md) pages.
+The [worked example](example.md) shows a four-bus network with single- and
+three-phase elements and links to the specification page that builds the
+specification's sets for it.

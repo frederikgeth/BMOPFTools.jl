@@ -69,10 +69,11 @@ makedocs(
                 "Background & scope" => "spec/scope.md",
                 "Notation" => "spec/notation.md",
                 "Data input formatting" => "spec/data-format.md",
-                "Grounding" => "spec/grounding.md",
                 "Worked example" => "spec/example.md",
                 "Document metadata" => "spec/metadata.md",
                 "Buses" => "spec/bus.md",
+                "Grounding" => "spec/grounding.md",
+                "Voltage sources" => "spec/source.md",
                 "Lines" => "spec/line.md",
                 "Impedance derivation" => "spec/impedance.md",
                 # Staged draft for the Task Force specification: linecode
@@ -84,6 +85,8 @@ makedocs(
                     "Staging notes & open points" => "spec/geometry/staging.md",
                 ],
                 "Switches" => "spec/switch.md",
+                "Shunts" => "spec/shunt.md",
+                "Capacitors" => "spec/capacitor.md",
                 "Loads" => "spec/load.md",
                 "Generators" => "spec/generator.md",
                 "Inverter-based resources" => "spec/ibr.md",
@@ -95,16 +98,6 @@ makedocs(
                     "Control profiles" => "spec/ibr/control_profile.md",
                     "Staging notes & open points" => "spec/ibr/staging.md",
                 ],
-                # Staged draft for the Task Force specification: DC networks and
-                # the DC side of an AC/DC converter.
-                "DC networks (staged draft)" => [
-                    "DC networks" => "spec/dc/dc_network.md",
-                    "AC/DC converters" => "spec/dc/converter.md",
-                    "Staging notes & open points" => "spec/dc/staging.md",
-                ],
-                "Shunts" => "spec/shunt.md",
-                "Capacitors" => "spec/capacitor.md",
-                "Voltage sources" => "spec/source.md",
                 "Transformers" => "spec/transformer.md",
                 # Staged draft for the Task Force specification: every
                 # transformer subtype in current-voltage form, one page each.
@@ -123,6 +116,13 @@ makedocs(
                 ],
                 "Regulators" => "spec/regulator.md",
                 "DC networks" => "spec/dc.md",
+                # Staged draft for the Task Force specification: DC networks and
+                # the DC side of an AC/DC converter.
+                "DC networks (staged draft)" => [
+                    "DC networks" => "spec/dc/dc_network.md",
+                    "AC/DC converters" => "spec/dc/converter.md",
+                    "Staging notes & open points" => "spec/dc/staging.md",
+                ],
                 "Time series" => "spec/timeseries.md",
                 "Objective & feasibility" => "spec/objective.md",
                 "Modeling notes & FAQ" => "spec/faq.md",
