@@ -6,7 +6,7 @@ Writes ``docs/src/assets/droop_window/*.svg``:
 * ``pruned_knots.svg``: the AS/NZS 4777.2 volt-var curve and the statutory
   phase-to-neutral window. The two knots inside the window remain; the two
   outside it are pruned, because on the window the curve equals the straight
-  extension of its neighbouring segment.
+  extension of its neighboring segment.
 * ``volt_watt_hypograph.svg``: the region under the volt-watt cap over two
   windows. Without the 260 V knot it is an intersection of two half-planes
   (convex); with it, a chord leaves the region (not convex).
@@ -113,7 +113,7 @@ def pruned_knots() -> Svg:
     ax = Axes(s, 92, 30, 470, 320, (200.0, 265.0), (-0.65, 0.65))
     window_band(s, ax, LO, HI, "window")
     ax.frame([200, 210, 220, 230, 240, 250, 260], [-0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6],
-             "monitored voltage U (V)", "Q / rating", yfmt="{:.1f}")
+             "monitored voltage U (V)", "Q / rating", yfmt="{:.1f}", ylabel_top=True)
     left = segment_line(VV_U, VV_Q, 0)
     right = segment_line(VV_U, VV_Q, 2)
     s.wire(*(ax.px(u, left(u)) for u in (200.0, 220.0)), color=ORANGE, width=1.6, dash="6 4")
@@ -135,7 +135,7 @@ def pruned_knots() -> Svg:
         else:
             s.line(578, y, 602, y, color=c, width=1.6, dash="6 4")
         s.text(610, y + 4, label, size=12, color=INK)
-    s.text(610, 112 + 18, "neighbouring segment", size=12, color=INK)
+    s.text(610, 112 + 18, "neighboring segment", size=12, color=INK)
     s.text(578, 170, "4 knots on the curve,", size=12)
     s.text(578, 188, "2 of them on the window", size=12)
     return s
@@ -266,7 +266,7 @@ def priority_pq() -> Svg:
     s.circle(X0, Y0, 5, fill=RED)
     s.circle(Xr, Yr, 4, fill=VAR)
     s.circle(Xa, Ya, 4, fill=ORANGE)
-    Xc, Yc = ax.px(0.77, -0.53)
+    Xc, Yc = ax.px(0.765, -0.185)
     s.text(Xc, Yc, "inside the rating circle", size=12)
     legend = [(RED, "demand at 253 V: P = 0.95, Q = -0.433"),
               (VAR, "reactive priority: keep Q, lower P"),

@@ -163,9 +163,15 @@ counts, phasings and devices listed above.
 
 The network is a graph of buses $i \in \mathcal{B}$, each with its own ordered
 terminals $\mathcal{N}_i$; the [notation page](spec/notation.md) defines the sets,
-the terminal maps, and how the neutral terminal is identified
-([Terminal names and maps](spec/notation.md#Terminal-names-and-maps)). Terminals
-that are not the neutral are the bus's phase terminals.
+and the terminal maps ([Terminal names and maps](spec/notation.md#Terminal-names-and-maps)).
+The neutral terminal of a bus is its `neutral_terminal` field if set, else the
+neutral the case declares in `terminal_conventions` (declared roles are
+authoritative: a terminal declared as a phase is never a neutral because of its
+name), else, for a case that declares no roles, a terminal named `n`/`N`
+(case-insensitive) or the reserved import label `n_ref`; see
+[Terminal-role conventions](conventions.md#Terminal-role-conventions). The
+terminals that are not the neutral are the bus's phase terminals
+$\mathcal{T}_b^\phi$.
 
 When the case declares terminal roles, a bus that carries no declared neutral
 label has **no neutral**, whatever its terminals are called. On such a bus every
@@ -223,10 +229,11 @@ grounded star** (Yg), not a floating star.
 
 ### Variables
 
-The solver's variables are the real and imaginary parts of the terminal
-voltages and of one current per conductor or coil of each element. The
+The primary unknowns are the real and imaginary parts of the terminal voltages
+and of one current per conductor or coil of each element. The
 [notation page](@ref notation-code-map) lists each quantity, its symbol, and the
-dictionary that holds it. By default the model is built in **per-unit**
+key under which a staged model holds it; element pages add auxiliary power and
+magnitude variables where a lift keeps the rows quadratic. By default the model is built in **per-unit**
 working coordinates and results are converted back to SI (V, A, W); see
 [Units and scaling](#Units-and-scaling) for the bases and the SI alternative.
 
@@ -236,16 +243,22 @@ Three choices shape the variable set:
   is the expression $-\textcolor{blue}{I^{\text{s}}_{\ell,k}}$, not a variable.
 - Load, generator, IBR and source currents cover the **phase conductors only**;
   their neutral return current is implicit in KCL.
-- A free transformer tap adds one real variable per tapped unit (see
+- A free transformer tap adds one real variable, the effective ratio, per free
+  tap (two for an open-delta bank, plus a reciprocal for a Yd/Dy unit; see
   [Continuous tap optimization](@ref Continuous-tap-optimisation)), and a case
   with a DC side adds DC node voltages and DC branch, converter, load and source
   currents (see [DC networks](spec/dc.md)).
 
-The [Constraints](#Constraints) sections below still write the real and
-imaginary parts separately, as $v^r_{b,t}, v^i_{b,t}$ for the voltage
-$\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with an
-element superscript for each current in the table ($c^{r,g}_{g,k}$ for
-$\textcolor{blue}{I_{g,k}}$, and so on). $\mathcal{G}_\text{nd}$ there is the
+The [Constraints](#Constraints) sections below write the real and imaginary
+parts separately: $v^r_{b,t}, v^i_{b,t}$ for the voltage
+$\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with a
+superscript naming the element for each current: $c^{d}_{d,k}$ is the load
+current $\textcolor{blue}{I_{d,k}}$, $c^{g}_{g,k}$ the generator current
+$\textcolor{blue}{I_{g,k}}$, $c^{s}_{v,k}$ the source current
+$\textcolor{blue}{I_{s,k}}$, $c^{n}_{n,k}$ the IBR coil current
+$\textcolor{blue}{J_{r,k}}$, $c^{x}$ a transformer side current
+$\textcolor{blue}{J^{\sigma}_{x,k}}$, and $c^{\text{gnd}}_{b,t}$ the earth current
+$\textcolor{blue}{I^{\text{gnd}}_{i,p}}$. $\mathcal{G}_\text{nd}$ there is the
 grounded set $\mathcal{M}^{\emptyset}$ of the notation page, extended as
 described under [Earth, grounded terminals, and return paths](@ref opf-earth-reference).
 
@@ -309,18 +322,20 @@ Minimize total active-power generation cost **rate** (linear in active power;
 bilinear in generator/IBR voltage-current variables):
 
 ```math
-\min \sum_{g \in \mathcal{G}} \sum_{k}
-  \frac{\textcolor{red}{c_{g,k}}}{1000}\,
-  \mathfrak{R}\bigl(\Delta\textcolor{blue}{U_{g,k}}\,\textcolor{blue}{I_{g,k}}^{*}\bigr)
+\min \sum_{e \in \mathcal{G}\cup\mathcal{S}\cup\mathcal{V}} \sum_{k}
+  \frac{\textcolor{red}{c_{e,k}}}{1000}\,
+  \mathfrak{R}\bigl(\Delta\textcolor{blue}{U_{e,k}}\,\textcolor{blue}{I_{e,k}}^{*}\bigr)
 ```
 
-where $\textcolor{red}{c_{g,k}}$ (currency/kWh) is the **per-phase** energy
-price (the `cost` field is a vector with one entry per phase term, indexed by
-$k$), and $\Delta\textcolor{blue}{U_{g,k}}$ is the phase-to-neutral (WYE) or
-line-to-line (DELTA) voltage of generator $g$'s coil $k$ (see [Generators](@ref generators-section)
+summed over generators, voltage sources and IBRs, where
+$\textcolor{red}{c_{e,k}}$ (currency/kWh) is the **per-phase** energy price (the
+`cost` field is a vector with one entry per phase term, indexed by $k$),
+$\textcolor{blue}{I_{e,k}}$ is the element's current of coil $k$ (the IBR coil
+current $\textcolor{blue}{J_{r,k}}$), and $\Delta\textcolor{blue}{U_{e,k}}$ is the
+coil voltage: phase-to-neutral for WYE, phase-to-earth for a WYE map without a
+neutral, line-to-line for DELTA (see [Generators](@ref generators-section)
 below). Division by 1000 converts the active-power expression from W to kW, so
-the snapshot objective has units currency/h. The same per-phase `cost` vector
-prices the voltage source and IBRs. To obtain currency over a time interval,
+the snapshot objective has units currency/h. To obtain currency over a time interval,
 multiply this rate by the interval duration in hours — the
 [units, bases & economics tutorial](tutorial_units.md) reconstructs this
 objective by hand from a solved result and prices a full day.

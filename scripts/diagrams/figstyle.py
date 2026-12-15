@@ -27,7 +27,7 @@ and depth. The cache is committed, so a generator's ``--check`` needs neither
 tool; only a new or changed label does. A generator run without ``--check``
 renders the labels its figures miss and adds them to the cache.
 
-    python3 scripts/diagrams/figstyle.py --check   # cache holds no unused label
+    python3 scripts/diagrams/figstyle.py --check   # cache holds no unused label; self-test
     python3 scripts/diagrams/figstyle.py --prune   # drop unused labels
 
 Symbol colors
@@ -138,11 +138,18 @@ def symbol_kind(label: str) -> str | None:
         return SYMBOL_LABELS[label]
     if label.startswith("$") or any(op in label for op in ("=", "<", ">", "≤", "≠", ":", ",")):
         return None
-    m = re.match(r"^([A-Za-z])(?:_\{[^}]*\})?(?:\^\{([^}]*)\})?(?:_\{[^}]*\})?$", label.strip())
+    m = re.match(r"^([A-Za-z])(?:_\{([^}]*)\})?(?:\^\{([^}]*)\})?(?:_\{([^}]*)\})?$",
+                 label.strip())
     if not m:
         return None
-    head, sup = m.group(1), m.group(2) or ""
-    return SYMBOL_OVERRIDES.get((head, sup), SYMBOLS.get(head))
+    head, sup = m.group(1), m.group(3) or ""
+    # A word in either script position names the quantity (U^{nom} and
+    # U_{nom} are the same parameter); an index subscript (k, 1, a) does not.
+    subs = [s for s in (m.group(2), m.group(4)) if s and re.fullmatch(r"[A-Za-z]{2,}", s)]
+    for script in [sup, *subs]:
+        if (head, script) in SYMBOL_OVERRIDES:
+            return SYMBOL_OVERRIDES[(head, script)]
+    return SYMBOLS.get(head)
 
 
 # ── LaTeX conversion ──────────────────────────────────────────────────────────
@@ -324,7 +331,9 @@ class LabelCache:
 
     @staticmethod
     def key(source: str) -> str:
-        return hashlib.sha1(source.encode()).hexdigest()[:16]
+        # The preamble sets fonts and macros, so it is part of what a label
+        # renders to: a changed preamble gives every label a new key.
+        return hashlib.sha1((_PREAMBLE + source).encode()).hexdigest()[:16]
 
     def get(self, source: str) -> dict | None:
         k = self.key(source)
@@ -723,6 +732,28 @@ def _all_generators():
         yield importlib.import_module(p.stem)
 
 
+def self_test() -> list[str]:
+    """Rules of this module that a figure change would not exercise; returns
+    the failures (run by ``--check``)."""
+    fails = []
+    # A word script names the quantity in either position; an index does not.
+    for label, kind in (("U^{nom}", "real_parameter"), ("U_{nom}", "real_parameter"),
+                        ("U_{k}^{nom}", "real_parameter"), ("U_{k}", "complex_variable"),
+                        ("U_{a}", "complex_variable"), ("I^{dc}", "real_variable")):
+        if symbol_kind(label) != kind:
+            fails.append(f"symbol_kind({label!r}) is {symbol_kind(label)!r}, expected {kind!r}")
+    # The cache key covers the preamble, so a preamble change re-renders.
+    global _PREAMBLE
+    saved, k0 = _PREAMBLE, LabelCache.key("x")
+    try:
+        _PREAMBLE = saved + "%"
+        if LabelCache.key("x") == k0:
+            fails.append("the label cache key does not depend on the preamble")
+    finally:
+        _PREAMBLE = saved
+    return fails
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Check or prune the figure label cache.")
     ap.add_argument("--check", action="store_true", help="fail on unused cached labels")
@@ -732,6 +763,9 @@ def main() -> int:
     # as a script that is a second module object, with a cache of its own.
     sys.path.insert(0, str(HERE))
     import figstyle
+    fails = figstyle.self_test()
+    for f in fails:
+        print(f"self-test: {f}", file=sys.stderr)
     cache = figstyle.label_cache()
     for mod in _all_generators():
         for fn in mod.FIGURES.values():
@@ -747,7 +781,7 @@ def main() -> int:
         print(f"unused cached label: {cache.labels[k]['tex']}", file=sys.stderr)
     if cache.missing:
         print(f"{len(cache.missing)} label(s) missing from the cache", file=sys.stderr)
-    return 1 if (unused or cache.missing) and args.check else 0
+    return 1 if (unused or cache.missing or fails) and args.check else 0
 
 
 if __name__ == "__main__":

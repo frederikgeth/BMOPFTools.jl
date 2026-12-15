@@ -132,8 +132,7 @@ def circuit_plane() -> Svg:
     Xb, Yb = ax.px(2.3, 1.0 - R * 2.3)
     s.line(Xa, Ya - 14, Xb, Yb - 14, color=VAR, width=1.4)
     s.path(f"M {Xb:g} {Yb - 14:g} l -8 -1 l 3 6 Z", color=VAR, width=1.0, fill=VAR)
-    s.text((Xa + Xb) / 2, (Ya + Yb) / 2 - 24, "direction Z", size=12, color=VAR,
-           anchor="middle")
+    s.text(Xa - 4, Ya - 28, "direction Z", size=12, color=VAR)
     legend = [(VAR, None, "Ohm's law V = 1 − I/4"),
               (ORANGE, "7 4", "load V·I = 3/4")]
     for k, (c, d, label) in enumerate(legend):
@@ -240,7 +239,11 @@ def curvature_payment() -> Svg:
         X, Y = ax.px(w_star, shifted(w_star, sh))
         s.circle(X, Y, 4.0, fill=col)
     X, Y = ax.px(-RHO, phi(-RHO))
-    s.text(X - 10, Y - 8, "−1", size=12, color=GREEN, anchor="end")
+    # The dot sits where three curves cross: label it from the gap between the
+    # green and orange curves, with a leader.
+    Xl, Yl = ax.px(-1.3, -0.72)
+    s.line(X - 4, Y - 4, Xl + 6, Yl + 4, color=GREEN, width=1.0)
+    s.text(Xl, Yl, "−1", size=12, color=GREEN, anchor="end")
     w_big = -G / (M + s_big)
     X, Y = ax.px(w_big, shifted(w_big, s_big))
     s.text(X + 8, Y + 18, "−1.5625", size=12, color=ORANGE)
