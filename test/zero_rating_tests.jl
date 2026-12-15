@@ -21,6 +21,11 @@ using Test, BMOPFTools, JuMP, Ipopt
 # 1e-6 W / 1e-6 A is far above that and far below the unpinned output (kW).
 const ZERO_RATING_ATOL_W = 1e-6
 const ZERO_RATING_ATOL_A = 1e-6
+# A rated phase runs at its p_max (2–3 kW here): the p_max constraint row is
+# active, and SOLVER_TIGHT holds it to about 1e-11 on the scaled problem.
+# 1 W is far above that residual and far below p_max, so it separates "at the
+# limit" from any interior point.
+const ZERO_RATING_AT_LIMIT_W = 1.0
 
 function zero_rating_net()
     Dict{String,Any}(
@@ -82,10 +87,62 @@ dom_codes(net) = (f = Finding[]; domain_rules_check(net, f); f)
                 # The rated phases still run at p_max: the zero is what pins a.
                 pmax = net[comp][id]["p_max"][2]
                 for t in ("b", "c")
-                    @test rows[t]["pg"] >= pmax - 1.0
+                    @test rows[t]["pg"] >= pmax - ZERO_RATING_AT_LIMIT_W
                 end
             end
         end
+    end
+
+    # A zero entry used to switch off the bound-against-rating check on every
+    # phase. It now compares each positive rating and skips the zero one,
+    # whose output is pinned (W.DOM.ZERO_LIMIT), not out of reach.
+    @testset "partial zero s_max still checks the rated phases" begin
+        exceeds(f) = filter(x -> x.code == "W.DOM.INV_BOUND_EXCEEDS_SMAX", f)
+        net = zero_rating_net()
+        net["ibr"]["pv"]["s_max"] = [0.0, 1500.0, 5000.0]
+        # Phase b: p_max 2000 W > s_max 1500 VA. Phase a: p_max 2000 W against
+        # a zero rating, not reported. Phase c: within its rating.
+        h = only(exceeds(dom_codes(net)))
+        @test h.detail["field"] == "p_max"
+        @test h.detail["phases"] == [2]
+        # Boundary: the bound equal to the rating is reachable.
+        net["ibr"]["pv"]["s_max"] = [0.0, 2000.0, 5000.0]
+        @test isempty(exceeds(dom_codes(net)))
+        # A negative entry is the error, and the other phases are still checked.
+        net["ibr"]["pv"]["s_max"] = [-1.0, 1500.0, 5000.0]
+        f = dom_codes(net)
+        @test any(x -> x.code == "E.DOM.INV_SMAX_NONPOSITIVE", f)
+        @test only(exceeds(f)).detail["phases"] == [2]
+    end
+
+    # A zero rating pins the phase to P = Q = 0; a bound that excludes zero
+    # then leaves no operating point. The solve is the independent evidence.
+    @testset "zero rating with bounds that exclude zero" begin
+        zb(f) = filter(x -> x.code == "E.DOM.ZERO_RATING_BOUNDS", f)
+        for (comp, id) in (("generator", "g"), ("ibr", "pv"))
+            net = zero_rating_net()
+            net[comp][id]["s_max"] = [0.0, 1e4, 1e4]
+            net[comp][id]["p_min"] = [100.0, 0.0, 0.0]
+            h = only(zb(dom_codes(net)))
+            @test h.severity == ERROR && h.component_id == id
+            @test h.detail["field"] == "s_max"
+            @test h.detail["phases"] == [1]
+            @test h.detail["bounds"] == ["p_min"]
+            r = solve_opf(net; optimizer=Ipopt.Optimizer, per_unit=false,
+                          solver_options=SOLVER_TIGHT)
+            @test !(r["termination_status"] in SOLVED_STATUSES)
+            # Boundary: p_min = 0 on the zero-rated phase is reachable.
+            net[comp][id]["p_min"] = [0.0, 0.0, 0.0]
+            @test isempty(zb(dom_codes(net)))
+            # A q_max below zero excludes zero too.
+            net[comp][id]["q_max"] = [-10.0, 1000.0, 1000.0]
+            @test only(zb(dom_codes(net))).detail["bounds"] == ["q_max"]
+        end
+        # A zero neutral current entry pins no phase output.
+        net = zero_rating_net()
+        net["ibr"]["pv"]["i_max"] = [100.0, 100.0, 100.0, 0.0]
+        net["ibr"]["pv"]["p_min"] = [100.0, 100.0, 100.0]
+        @test isempty(zb(dom_codes(net)))
     end
 
     @testset "negative entries remain errors" begin

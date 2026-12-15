@@ -45,7 +45,7 @@ Entries under `transformer.single_phase_autotransformer` and
 | `bus_from`, `bus_to` | string | – | ✔ | Source-side and regulated-side buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Arity (2,2) single-phase; (4,4) open-delta |
 | `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry applies to both) |
-| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Give both or neither. The tap is a free OPF variable when `0 < min < max`, and fixed at the bound when `min == max`; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`). Open-delta takes one entry per regulator, and a single entry or a scalar applies to both. Without bounds the tap is fixed at `tap_ratio` |
+| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Free when `0 < min < max`; see [Continuous tap optimization](@ref transformer-tap-optimization) |
 | `regulator_type` | enum | – | | ANSI `A` or `B` (default `B`; see below) |
 | `connection` | enum | – | (open-delta) | Phase-pair wiring `ABBC` / `BCAC` / `CABA` |
 | `r_series_from`/`_to`, `x_series_from`/`_to` | number | Ω | | Series-winding leakage |
@@ -78,7 +78,7 @@ winding):
 
 The regulation ratio $\textcolor{red}{a}$ is not the transformer tap
 $\textcolor{red}{\tau}$ of [Transformers](transformer.md): a transformer's tap
-multiplies its ratio, $\textcolor{red}{N}_{\text{eff}}=\textcolor{red}{N}\,\tau$,
+multiplies its nominal ratio, $\textcolor{red}{N}=\textcolor{red}{N_0}\,\textcolor{red}{\tau}$,
 whereas a type B regulator's ratio is $1/\textcolor{red}{a}$.
 
 ## 3. The model
@@ -104,20 +104,20 @@ and the no-load shunt $\textcolor{brown}{Y_0}$, which `g/b_no_load` places on th
 **from** side. A regulator has no internal winding neutral, so there is no
 `r/x_neutral` grounding branch.
 
-![Regulator (autotransformer) loss equivalent circuit: series winding impedance on each side forming the short-circuit impedance, a no-load shunt on the from side, and a single continuous neutral rail — the galvanic bond that makes the from and to sides one electrical node (not isolated).](assets/regulator_loss.svg)
+![Regulator as modeled: a regulating pair at ratio n^eff:1 with leakage Z^fr and Z^to, the no-load shunt Y_0 across the from-side terminals, and a bond between the two q terminals, which are one bushing, carrying the current J^bond.](transformers/assets/regulator.svg)
 
-The one visible difference from the [transformer circuit](transformer.md#The-loss-equivalent-circuit)
-is the **shared neutral rail**: a transformer's two neutrals are isolated, whereas the
-regulator's are bonded into a single node — the graphical signature of an autotransformer.
+Two differences from the [transformer circuit](transformer.md#The-loss-equivalent-circuit)
+are visible. The **bond** between the two $q$ terminals: a transformer's two sides are
+isolated, whereas a regulator's share one bushing, the signature of an autotransformer.
+And the no-load shunt on the from side, with no $\textcolor{brown}{y_n}$ grounding
+branch.
 
 ## 4. Absent, zero and degenerate values
 
 | Case | Engine behavior | Finding |
 |---|---|---|
 | `tap_ratio` absent | $\textcolor{red}{a}=1$ | – |
-| `tap_ratio_min`, `tap_ratio_max` absent | The tap is fixed at `tap_ratio` | – |
-| Equal bounds | The tap is fixed at that bound | `I.DOM.XFMR_TAP_FIXED_AT_BOUND` |
-| One bound only, inverted, nonpositive or non-finite bounds | Refused by validation and the OPF build | `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
+| Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | `regulator_type` absent | Type B | – |
 | Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path the OPF build refuses the case at a fixed tap | `E.INT.IDEAL_LOOP` |
 | Reference terminal on one side only | No bond; the other side's reference terminal must be perfectly grounded, or the build refuses the unit | – |

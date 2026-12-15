@@ -122,7 +122,7 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}\bigl(\textcolor{
 \qquad
 w_{r,k}=
 \begin{cases}
-\dfrac{\textcolor{red}{S^{\max}_{r,k}}}{\sum_{j=1}^{n_r}\textcolor{red}{S^{\max}_{r,j}}} & \sum_j\textcolor{red}{S^{\max}_{r,j}}>0,\\[8pt]
+\dfrac{\textcolor{red}{S^{\max}_{r,k}}}{\sum_{j=1}^{n_r}\textcolor{red}{S^{\max}_{r,j}}} & \textcolor{red}{S^{\max}_{r,j}}\ge0\ \forall j,\ \sum_j\textcolor{red}{S^{\max}_{r,j}}>0,\\[8pt]
 1/n_r & \text{otherwise},
 \end{cases}
 ```
@@ -133,8 +133,9 @@ voltage, so a charging-only device (for example a battery with
 $P^{\max}_{r,k}<0$) has no meaningful Volt-Watt curtailment under this
 convention. The device total
 $\textcolor{red}{P^{\text{avail}}_{r}}$ is shared in proportion to the coil
-ratings, so every coil gets the same fraction of its rating; the weights sum
-to one. With
+ratings when every coil has a finite, nonnegative rating and the ratings sum
+to a positive value, so every coil gets the same fraction of its rating;
+otherwise it is shared equally. In both cases the weights sum to one. With
 $0\le\textcolor{red}{p^{\text{low}}}\le\textcolor{red}{p^{\text{high}}}$ the
 ceiling is nonincreasing in the voltage.
 
@@ -178,6 +179,9 @@ The mean is the arithmetic mean of the **magnitudes**,
 
 over the $n$ phases of the device. It is not the magnitude of a mean phasor and
 not a sequence component.
+
+Phase-to-earth and phase-to-neutral magnitudes differ only when the neutral is
+displaced from earth, $\textcolor{blue}{U_{i,\text{n}}}\neq0$.
 
 For a `SINGLE_PHASE` device the phase-to-earth reference reads
 $\lvert\textcolor{blue}{U_{i,p}}\rvert$ at the first terminal, the

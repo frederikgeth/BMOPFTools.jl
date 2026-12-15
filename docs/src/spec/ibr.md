@@ -16,6 +16,8 @@ absent and degenerate values, the Findings that check it, and how the OPF
 realizes the model. A converter that also connects to a DC network is covered
 in [DC networks](dc.md). Symbols are defined in [Notation](notation.md).
 
+![The three converter topologies: SINGLE_PHASE, one coil across a terminal pair; THREE_LEG, one coil per cyclic terminal pair; FOUR_LEG, one coil per phase returning to the neutral.](ibr/assets/ibr_topologies.svg)
+
 ## Fields
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.
@@ -28,7 +30,7 @@ fields, and a test checks the table against it.
 | `bus` | string | – | ✔ | Host bus ID $i$ |
 | `terminal_map` | string[] | – | ✔ | Terminals of the host bus; their meaning depends on `topology` (see [Topology and coils](@ref ibr-topology-coils)) |
 | `topology` | string | – | ✔ | `SINGLE_PHASE`, `THREE_LEG` or `FOUR_LEG` |
-| `prime_mover` | string | – | ✔ | `PV`, `BATTERY`, `GENERIC`, `STATCOM` or `DSTATCOM`; no equation depends on it, but augmentation fills the bounds of a STATCOM differently (see [STATCOMs](@ref ibr-statcom)) |
+| `prime_mover` | string | – | ✔ | `PV`, `BATTERY`, `GENERIC`, `STATCOM` or `DSTATCOM`; the OPF builder does not read it; validation checks it (`W.SPEC.INV_PRIME_MOVER`, `W.DOM.INV_PV_ABSORBS`) and augmentation fills missing bounds from it (see [STATCOMs](@ref ibr-statcom)) |
 | `s_max` | number[] | VA | ✔ | Apparent-power rating, one nonnegative entry per coil |
 | `p_min`, `p_max` | number[] | W | | Active-power bounds, one entry per coil; a negative value is absorption (a charging battery) |
 | `q_min`, `q_max` | number[] | var | | Reactive-power bounds, one entry per coil |
@@ -293,7 +295,7 @@ review bounds that augmentation added as well as authored ones.
   (`ibr_p_volt_watt`). `P_AVAILABLE` splits `p_avail` over the coils by
   `_ibr_p_avail_per_coil`, the one rule shared with augmentation and
   `solution_check`: in proportion to `s_max`, and in equal shares when the
-  ratings are missing, invalid or sum to zero. A two-terminal `SINGLE_PHASE`
+  ratings are missing, too few, invalid or negative, or sum to zero. A two-terminal `SINGLE_PHASE`
   unit is one coil and keeps the whole of `p_avail`, whether its terminals are
   phase–neutral or phase–phase.
 - **Monitored voltage.** Each curve reads the magnitude its own
@@ -387,8 +389,8 @@ function written with JuMP's built-in nonlinear primitives, for
 differentiation wrappers that cannot see a registered operator). A curve with
 numeric coefficients gets one hinge per breakpoint; a curve with live
 coefficients keeps one pair of hinges per segment, so a parameter update does
-not change the model structure. Knots that
-the bus's voltage window makes inactive are pruned before stamping; see
+not change the model structure. With `droop_pruning=true`, knots that the
+bus's voltage window makes inactive are pruned before stamping; see
 [Pruning in the OPF](@ref droop-window-opf).
 
 Breakpoints are SI volts of the monitored quantity and are divided by the
@@ -404,8 +406,12 @@ AS/NZS 4777.2:2020 "Australia A" for Queensland) are added by
 A STATCOM (a D-STATCOM in distribution terms) is a shunt-connected
 voltage-source converter with no active-power source. It is an IBR with
 `prime_mover = "STATCOM"` (or `"DSTATCOM"`), not a separate element, because
-it is the same converter as any other grid-tied inverter. Only augmentation
-reads the prime mover:
+it is the same converter as any other grid-tied inverter. The OPF builder does
+not read the prime mover. Validation checks that it is one of the allowed
+values (`W.SPEC.INV_PRIME_MOVER`) and warns when a `PV` unit has a negative
+`p_min` (`W.DOM.INV_PV_ABSORBS`). Augmentation fills missing bounds from it:
+an absent `p_min` becomes zero for `PV`, and $-$`p_max` for `BATTERY` when
+`p_max` is given. For a STATCOM:
 
 - absent per-coil active-power bounds become zero
   ($\textcolor{red}{P^{\min}_{r,k}}=\textcolor{red}{P^{\max}_{r,k}}=0$,

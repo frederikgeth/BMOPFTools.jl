@@ -401,4 +401,5 @@ including off-nominal fixed taps, within the tested domains.
     ([Wye–delta: implementation](transformers/wye_delta.md#Implementation-in-BMOPFTools)).
     They carry no ratio scaling, so they are the terminal currents of
     $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ with
-    the excitation branch removed.
+    the excitation and neutral-grounding branches removed; the OPF adds both
+    to KCL outside the current variables.

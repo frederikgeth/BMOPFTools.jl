@@ -422,7 +422,7 @@ different starts ([Symptom 5](@ref "Symptom 5 — the solve is slow, churns in r
     lower voltage bound is stamped on the coil, $W \ge (v_{\min}/2)^2$ (and $s \ge
     v_{\min}/2$); otherwise the load is written in the log-voltage variable
     $\ell = \log(|\Delta V|/V_{\text{nom}})$, which has no zero-voltage point (see
-    [Loads](../opf.md#Loads)). Either way the load model never reaches its singular
+    [Loads: voltage-dependent models](@ref load-voltage-domain)). Either way the load model never reaches its singular
     point. The volt-var / volt-watt droop
     curves are smoothed the same way, with softplus corners rather than hard ReLU kinks
     ([Smooth droop encoding](../relu_softplus_encoding.md)).

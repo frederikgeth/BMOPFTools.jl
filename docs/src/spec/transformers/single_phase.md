@@ -187,3 +187,12 @@ all-zero leakage stamps $\textcolor{blue}{V^{\text{fr}}}=\textcolor{red}{N}\text
 directly and registers the row with the ideal-loop check (`E.INT.IDEAL_LOOP`).
 The excitation enters the to-side KCL as part of the terminal current, which is
 also what `i_max_to` limits.
+
+With winding-local power bases (`OpfScaling(...; power_bases=...)`), the
+current row reads
+$\textcolor{red}{N}\,(\textcolor{red}{S_{\text{fr}}}/\textcolor{red}{S_{\text{to}}})\,\textcolor{blue}{J^{\text{fr}}_{x,k}}+\textcolor{blue}{J^{\text{to}}_{x,k}}=0$
+in model coordinates, with $\textcolor{red}{S_{\text{fr}}}$ and
+$\textcolor{red}{S_{\text{to}}}$ the two zones' power bases, and the
+from-side leakage in $\textcolor{brown}{Z'_x}$ carries the reciprocal factor
+$\textcolor{red}{S_{\text{to}}}/\textcolor{red}{S_{\text{fr}}}$. Both factors
+are one in SI and in system-base per unit.

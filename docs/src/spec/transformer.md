@@ -157,11 +157,11 @@ the table summarizes what the engine does.
 | Very small nonzero leakage | Built as given | `W.DOM.XFMR_LOW_IMPEDANCE` |
 | `r/x_neutral_*` absent | No grounding branch | – |
 | `r/x_neutral_*` explicitly zero | The return terminal is perfectly grounded | – |
-| `r/x_neutral_*` finite where no neutral can be grounded (delta side, a side without a neutral, `n_winding`, a regulator) | Refused by validation, the OPF build and the passive Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
+| `r/x_neutral_*` present on a regulator or an `n_winding` unit (also `windings[k].r/x_neutral`), zero included | Refused by validation, the OPF build and the passive Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
+| `r/x_neutral_*` nonzero on the delta side of `wye_delta`/`delta_wye`, or on a `single_phase`, `wye_delta` or `delta_wye` side whose terminal map has no shared neutral | Refused by validation, the OPF build and the passive Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
+| `r/x_neutral_*` explicitly zero on such a side | Accepted: its coils already return to ground | – |
 | `g/b_no_load` and `no_load_shunt` both present | Invalid | – |
-| `tap_min`, `tap_max` absent | The tap is fixed at `tap` (default 1) | – |
-| `tap_min == tap_max` | The tap is fixed at that bound | `I.DOM.XFMR_TAP_FIXED_AT_BOUND` |
-| One bound only, inverted, nonpositive or non-finite bounds | Refused by validation and the OPF build | `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
+| Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
 | A tap field on an `n_winding` unit | Refused at build | – |
 | `s_rating` absent on a two-bus subtype | No nameplate cap | – |
 | No finite `i_max` or `s_max` on an `n_winding` winding | That winding is not limited | `W.OPS.XFMR_UNCONSTRAINED` |
@@ -210,10 +210,13 @@ stamps and what it adds. The parts common to all subtypes:
   return terminal for the `single_phase`, `center_tap`, `wye_delta` and
   `delta_wye` builders. A finite value is a branch to earth; an explicit zero
   is a solid ground, built as a perfectly grounded terminal rather than an
-  infinite admittance; an absent value is no branch. The `n_winding` and
-  regulator subtypes have no such branch, and a finite value there is refused
-  (`E.DOM.XFMR_NEUTRAL_UNSUPPORTED`) by the same rule in validation, the OPF
-  build and the admittance builders.
+  infinite admittance; an absent value is no branch. A nonzero value on a side
+  that has no neutral (the delta side, or a map without a shared neutral
+  terminal) is refused, and a zero there is accepted. The `n_winding` and
+  regulator subtypes have no such branch, and any `r/x_neutral` field there,
+  zero included, is refused. Validation
+  (`E.DOM.XFMR_NEUTRAL_UNSUPPORTED`), the OPF build and the admittance builders
+  apply the same rule.
 - **No-load shunt.** `g/b_no_load` is an extra KCL current at the excited
   winding's terminals in every builder. An explicit `no_load_shunt` record is
   converted at parse time into a winding-connected [`shunt`](shunt.md); its
@@ -226,8 +229,9 @@ stamps and what it adds. The parts common to all subtypes:
 - **Per-unit scaling.** With winding-local power bases
   (`OpfScaling(...; power_bases=...)`), the current rows of a subtype whose
   sides sit in zones with different power bases carry the ratio of the two
-  bases; each subtype page's implementation section gives the factor. The
-  ratings are converted into each side's working current units before they are
+  bases; each subtype page's implementation section gives the factor. A
+  regulator's two buses share copper and so one power base: its factor is one.
+  The ratings are converted into each side's working current units before they are
   stamped.
 
 ### [Continuous tap optimization](@id transformer-tap-optimization)
@@ -261,11 +265,24 @@ equal to the effective from→to ratio coefficient: $N = \textcolor{red}{N_0}\ta
 for `single_phase` and `center_tap`, $n^{\text{eff}}$ for `wye_delta`,
 `delta_wye` and the regulators. A free `wye_delta`/`delta_wye` tap adds a
 second variable, the reciprocal $1/n^{\text{eff}}$ (`inv_neff`), pinned by
-$n^{\text{eff}}\cdot(1/n^{\text{eff}})=1$, so that the leakage referral stays
-quadratic instead of rational. Every subtype writes its leakage drop on the
-**untapped-side** current ([Foundations §5](transformers/index.md#5.-Tap)), so
-the rows stay quadratic for a variable tap and remain in the same smooth NLP
-class. At the nominal tap they are identical to the fixed-tap rows. The
+$n^{\text{eff}}\cdot(1/n^{\text{eff}})=1$. Each subtype writes its leakage drop
+so that every product stays quadratic in the tap, voltage and current variables
+([Foundations §5](transformers/index.md#5.-Tap)), and the rows remain in the
+same smooth NLP class:
+
+- `single_phase`: on the untapped (to-side) current, with the to-referred,
+  tap-independent leakage;
+- `center_tap`: on the tapped HV current, with $N I_s$ replaced by the
+  ampere-turn balance $I_2 - J_1$ in the HV-arm term;
+- `wye_delta`: on the tapped wye coil current, with an effective impedance
+  linear in $1/n^{\text{eff}}$, the `inv_neff` variable;
+- `delta_wye`: on the untapped wye coil current, with an effective impedance
+  linear in $n^{\text{eff}}$ (`inv_neff` is created but not needed);
+- the regulators: on the from-side current, with the tap-independent
+  source-referred leakage, so $n^{\text{eff}}$ multiplies only the to-side
+  voltage and the from-side current.
+
+At the nominal tap the rows are identical to the fixed-tap rows. The
 tap-scaled referrals are compared with OpenDSS's turns-scaled `Yprim` across
 the schema's tap band (see
 [Circuit equations & external comparisons](../verification/circuit_equations.md)).
@@ -284,7 +301,10 @@ magnitude row stays in place. Existing tighter component bounds are kept.
 Absent or `+Inf` caps add neither row nor box; zero caps use component
 equalities without fixed-variable bounds; negative, `NaN` or `-Inf` caps are
 rejected. Ratings are converted into the side's working current units before
-either constraint is stamped.
+either constraint is stamped. An `i_max_from` or `i_max_to` vector with fewer
+entries than the side's rated quantities caps only the leading ones and leaves
+the rest unrated; validation reports a vector shorter than its terminal map as
+`W.PROV.I_MAX_INCOMPLETE_XFMR`.
 
 | Subtype / side | Rated quantity and index | Cartesian box |
 |:--|:--|:--|

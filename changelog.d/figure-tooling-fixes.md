@@ -1,0 +1,4 @@
+- Two fixes to the figure tooling in `scripts/diagrams/figstyle.py`:
+  - **Label cache key.** The key now covers the LaTeX preamble. Before, a change to the preamble left the cached renders in place. Every label was re-rendered once, and all figures are unchanged.
+  - **Color check.** A word subscript now identifies a parameter as a superscript does, so a variable-colored `U_{nom}` is reported like `U^{nom}`. An index subscript such as `U_{k}` is still a variable.
+  - `figstyle.py --check` now runs a self-test of both rules.
