@@ -5,8 +5,12 @@ A **step-voltage regulator** is an **autotransformer**: a *series* winding and a
 **galvanically tied**, not isolated like a two-winding [transformer](transformer.md). It
 adjusts the voltage by a tap ratio close to 1. Two objects are provided:
 `single_phase_autotransformer` and the monolithic three-phase `open_delta_regulator`.
-Parts 1–5 state the foundational model; [part 6](#6.-Implementation-in-BMOPFTools) records
-the realization. Symbols are defined in [Notation](notation.md).
+The equations are stated on the staged
+[Step-voltage regulator](transformers/single_phase_autotransformer.md) and
+[Open-delta regulator](transformers/open_delta_regulator.md) pages; this page
+holds the fields, the ratio convention, how BMOPFTools treats absent and
+degenerate values, and [the implementation](#6.-Implementation-in-BMOPFTools).
+Symbols are defined in [Notation](notation.md).
 
 ![Single-phase step-voltage regulator (autotransformer): series and common windings sharing a node.](assets/autotransformer.svg)
 
@@ -24,7 +28,8 @@ the realization. Symbols are defined in [Notation](notation.md).
     We use the **series** view for consistency with the [transformer](transformer.md)
     element and the galvanic-transformer intuition, while still capturing the
     non-isolation exactly: the shared bushing is tied by the galvanic bond (a
-    through-branch current, [§4](#4.-Equality-constraints)), so the from and to sides
+    through-branch current, see
+    [Bond and terminal currents](transformers/single_phase_autotransformer.md#Bond-and-terminal-currents)), so the from and to sides
     remain one electrical node even though they sit on two buses. The shunt view is the
     same physics re-partitioned — it trades the extra bus for an extra terminal — and is
     equally valid; a reader should not mistake the two-bus series form for galvanic
@@ -40,7 +45,7 @@ Entries under `transformer.single_phase_autotransformer` and
 | `bus_from`, `bus_to` | string | – | ✔ | Source-side and regulated-side buses |
 | `terminal_map_from`, `terminal_map_to` | string[] | – | ✔ | Arity (2,2) single-phase; (4,4) open-delta |
 | `tap_ratio` | number / number[] | – | | Regulation ratio $a$, typically in $[0.9,1.1]$; default 1.0. Open-delta takes `[a1, a2]`, one per regulator (a single entry applies to both) |
-| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Give both or neither. The tap is a free OPF variable when `0 < min < max`, and fixed at the bound when `min == max`; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`). Open-delta takes one entry per regulator, and a single entry or a scalar applies to both. Without bounds the tap is fixed at `tap_ratio` |
+| `tap_ratio_min`, `tap_ratio_max` | number / number[] | – | | Free when `0 < min < max`; see [Continuous tap optimization](@ref transformer-tap-optimization) |
 | `regulator_type` | enum | – | | ANSI `A` or `B` (default `B`; see below) |
 | `connection` | enum | – | (open-delta) | Phase-pair wiring `ABBC` / `BCAC` / `CABA` |
 | `r_series_from`/`_to`, `x_series_from`/`_to` | number | Ω | | Series-winding leakage |
@@ -73,47 +78,31 @@ winding):
 
 The regulation ratio $\textcolor{red}{a}$ is not the transformer tap
 $\textcolor{red}{\tau}$ of [Transformers](transformer.md): a transformer's tap
-multiplies its ratio, $\textcolor{red}{N}_{\text{eff}}=\textcolor{red}{N}\,\tau$,
+multiplies its nominal ratio, $\textcolor{red}{N}=\textcolor{red}{N_0}\,\textcolor{red}{\tau}$,
 whereas a type B regulator's ratio is $1/\textcolor{red}{a}$.
 
-## 3. Variables
+## 3. The model
+
+The regulator model is stated in current–voltage form on two pages of the
+[transformer specification draft](transformers/index.md):
+
+- [Step-voltage regulator](transformers/single_phase_autotransformer.md):
+  the regulating pair, its derivation from the series and common coils (which
+  fixes $\textcolor{red}{N_{\text{eff}}}$ for types A and B), the tap-independent
+  leakage referral, the galvanic bond and its terminal currents, the
+  wye-connected bank, the lossless limit and the ratings;
+- [Open-delta regulator](transformers/open_delta_regulator.md): the two
+  line-to-line regulating pairs, the straight-through phase, why the neutral
+  is not part of the bank, and the ratings.
 
 Each regulating winding carries a coil current $\textcolor{blue}{J^{\text{fr}}_{x,k}}$
-(from side) and $\textcolor{blue}{J^{\text{to}}_{x,k}}$ (to side). Because the sides are
-galvanically tied, the shared bushing also carries a **bond current** (a through-branch
-current variable) — one per shared node. When the tap is free, $\textcolor{red}{N_{\text{eff}}}$
-becomes a decision variable.
-
-## 4. Equality constraints
-
-### Regulating winding
-
-Across one winding spanning terminal pair $(p,q)$ on each side, the voltage and
-ampere-turn relations have the **same form** as the isolated single-phase transformer,
-with the combined leakage $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$, independent of the tap:
-
-```math
-\textcolor{blue}{V^{\text{fr}}_{x,k}} - \textcolor{red}{N_{\text{eff}}}\,\textcolor{blue}{V^{\text{to}}_{x,k}} = \textcolor{brown}{Z_x}\,\textcolor{blue}{J^{\text{fr}}_{x,k}},
-\qquad
-\textcolor{red}{N_{\text{eff}}}\,\textcolor{blue}{J^{\text{fr}}_{x,k}} + \textcolor{blue}{J^{\text{to}}_{x,k}} = 0,
-```
-
-where $\textcolor{blue}{V^{\sigma}_{x,k}}$ is phase-to-neutral (single-phase L-N) or
-line-to-line (open-delta, and single-phase L-L). A lossless ideal regulator collapses to
-$\textcolor{blue}{V^{\text{to}}}=\textcolor{red}{N_{\text{eff}}}^{-1}\textcolor{blue}{V^{\text{fr}}}$.
-
-The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($N_\text{eff}=1/a$) and tap $1/a$ for Type A ($N_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $N_\text{eff}$, so its leakage is $Z^\text{to}/N_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
-
-The loss elements are two of the three in the transformer
-[loss equivalent circuit](transformer.md#The-loss-equivalent-circuit): the **series
-leakage** $\textcolor{brown}{Z_x}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
-(from `r/x_series_from`, `r/x_series_to`) and the **no-load shunt**
-$\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
-(from `g_no_load`, `b_no_load`). Unlike a transformer's, a regulator's
-`g/b_no_load` shunt sits on the **from** side, where OpenDSS's two-winding
-equivalent places it on winding 2; an explicit `no_load_shunt` with
-`winding = 2` gives the OpenDSS placement. The regulator also exposes no internal winding
-neutral, so there is no `r/x_neutral` grounding branch.
+(from side) and $\textcolor{blue}{J^{\text{to}}_{x,k}}$ (to side), and the shared
+bushing carries a bond current. The loss elements are two of the three in the
+transformer [loss equivalent circuit](transformer.md#The-loss-equivalent-circuit):
+the series leakage $\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$
+and the no-load shunt $\textcolor{brown}{Y_0}$, which `g/b_no_load` places on the
+**from** side. A regulator has no internal winding neutral, so there is no
+`r/x_neutral` grounding branch.
 
 ![Regulator as modeled: a regulating pair at ratio n^eff:1 with leakage Z^fr and Z^to, the no-load shunt Y_0 across the from-side terminals, and a bond between the two q terminals, which are one bushing, carrying the current J^bond.](transformers/assets/regulator.svg)
 
@@ -123,56 +112,25 @@ isolated, whereas a regulator's share one bushing, the signature of an autotrans
 And the no-load shunt on the from side, with no $\textcolor{brown}{y_n}$ grounding
 branch.
 
-### The galvanic tie (what makes it a regulator)
+## 4. Absent, zero and degenerate values
 
-The departure from the isolated model is at the **shared node**. The series and common
-windings share a bushing — the neutral for an L-N regulator, or the common phase for an
-open-delta bank — so both sides' return currents close there. When the shared reference
-$q$ is a single node, its KCL combines both returns:
+| Case | Engine behavior | Finding |
+|---|---|---|
+| `tap_ratio` absent | $\textcolor{red}{a}=1$ | – |
+| Tap bounds absent, equal or invalid | See [Continuous tap optimization](@ref transformer-tap-optimization) | `I.DOM.XFMR_TAP_FIXED_AT_BOUND`, `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
+| `regulator_type` absent | Type B | – |
+| Zero leakage and no shunt | The ideal ratio; in parallel with another ideal path the OPF build refuses the case at a fixed tap | `E.INT.IDEAL_LOOP` |
+| Reference terminal on one side only | No bond; the other side's reference terminal must be perfectly grounded, or the build refuses the unit | – |
+| `r/x_neutral_*` present | Refused: a regulator has no internal grounding branch | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
+| Open-delta bank with no explicit neutral path | The downstream neutral is a separate island | `E.PROV.FLOATING_NEUTRAL` |
+| `s_rating` absent | No through-power cap | – |
 
-```math
-\textcolor{blue}{I_{x,q}} + \textcolor{blue}{J^{\text{fr}}_{x,k}} + \textcolor{blue}{J^{\text{to}}_{x,k}} = 0
-\ \Longleftrightarrow\
-\textcolor{blue}{I_{x,q}} + (1-\textcolor{red}{N_{\text{eff}}})\,\textcolor{blue}{J^{\text{fr}}_{x,k}} = 0.
-```
+## 5. Findings
 
-When the reference is exposed as two data terminals (`t_fr_q`, `t_to_q`) on two buses,
-they are bonded by a zero-impedance through-branch — equal voltage plus a bond current —
-so the primary return closes at `t_fr_q` and the secondary at `t_to_q` while remaining
-electrically one node. The four terminal injections sum to zero, keeping the loss
-identity exact. The no-load shunt $\textcolor{brown}{Y_0}$ is placed across the from-side
-winding voltage.
-
-### Open-delta specifics
-
-An `open_delta_regulator` is **two** line-to-line regulating windings across the phase
-pairs implied by `connection` (`ABBC` ⇒ regulators across $(a,b)$ and $(b,c)$; etc.),
-each obeying the regulating-winding relation above with its own $\textcolor{red}{N_{\text{eff}}}$.
-The phase common to both windings ($b$ in `ABBC`) is a **copper straight-through**: its
-from and to voltages are tied, $\textcolor{blue}{U_{i,b}}=\textcolor{blue}{U_{j,b}}$, with
-a wire current carrying the balance (the "common neutral" model of Yan et al. (2018),
-see [References](references.md), which matches OpenDSS and field measurement). The third phase and neutral follow from KCL.
-
-## 5. Inequality constraints
-
-### Cartesian variable bounds
-
-Optional boxes on the series-current components from `i_max_from`/`i_max_to`, one
-per regulating winding and side (on the from side only when there is no no-load
-shunt; with a shunt the from-side limit applies to the terminal current, series
-plus shunt, through the circle below).
-
-### Engineering bounds
-
-Per-winding current-magnitude circles, per side:
-
-```math
-\textcolor{blue}{I_{x,\sigma,k}}\,(\textcolor{blue}{I_{x,\sigma,k}})^{*} \le (\textcolor{red}{I^{\max}_{x,\sigma,k}})^2.
-```
-
-When `s_rating` is positive, each winding's from-side through power
-$(\textcolor{blue}{V^{\text{fr}}_{x,k}})(\textcolor{blue}{J^{\text{fr}}_{x,k}})^{*}$ is
-additionally bounded in magnitude by `s_rating`.
+The [Finding-code reference](../findings.md) has the full text. Besides the
+transformer codes on [Transformers](transformer.md#Findings), the ones above
+apply, and `W.PROV.REGULATOR_PATTERN` reports a regulator that an import
+encoded as a fixed-tap transformer.
 
 ## 6. Implementation in BMOPFTools
 
@@ -199,6 +157,9 @@ two line-to-line open-delta cores — given in closed form on the
   $\textcolor{red}{a}$ (A) (`BMOPFTools._autotransformer_neff`); the tap ratio can be a
   fixed number or a free OPF variable (`tap_ratio_min`/`max`), in which case the
   variable is $\textcolor{red}{N_{\text{eff}}}$ itself.
+- **Ratings and taps** follow the rules common to all transformer subtypes:
+  [current ratings per subtype](@ref transformer-current-ratings) and
+  [continuous tap optimization](@ref transformer-tap-optimization).
 
 ### Source map
 
@@ -214,3 +175,13 @@ two line-to-line open-delta cores — given in closed form on the
     extension with no counterpart in the Task Force PDF, and are modeled as a distinct
     element from the isolated [transformers](transformer.md). Add them to the superseding
     spec as their own component.
+
+## Evidence
+
+Rows `regulator` and `regulator-tap-referral` of the
+[evidence matrix](@ref validation-matrix) record the checks: the page
+equations on solved points within 1e-8 relative
+(`transformer_spec_equations_tests.jl`), the primitive admittance of both
+types and of the open-delta bank against OpenDSS at taps 0.95 to 1.10 within
+1e-6 relative, and the regulated voltage against OpenDSS
+(`powerflow_comparison_tests.jl`).

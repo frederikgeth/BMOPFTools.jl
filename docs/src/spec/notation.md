@@ -150,7 +150,7 @@ quantities below. Each is reachable in a staged model through
 | IBR coil current | $\textcolor{blue}{J_{r,k}}$ | [`opf_ibr_current_key`](@ref) (`cri`, `cii`) | IBR, coil |
 | Transformer side current | $\textcolor{blue}{J^{\text{fr}}_{x,k}}$, $\textcolor{blue}{J^{\text{to}}_{x,k}}$ | [`opf_transformer_current_key`](@ref) (`cr_xf`, `ci_xf`) | transformer, side, k |
 | n-winding coil current | $\textcolor{blue}{J_{x,k,\ell}}$ | [`opf_nwinding_current_key`](@ref) (`cr_nw`, `ci_nw`) | transformer, winding k, phase $\ell$ |
-| Free tap: the effective ratio | $N_x=\textcolor{red}{N_0}\tau_x$ (`single_phase`, `center_tap`); $n^{\text{eff}}_x$ (`wye_delta`, `delta_wye`, regulators) | [`opf_transformer_tap_key`](@ref) (`tap`) | transformer; transformer and regulator for an open-delta bank |
+| Free tap: the effective ratio | $N_x=\textcolor{red}{N_0}\tau_x$ (`single_phase`, `center_tap`); $n^{\text{eff}}_x$ (`wye_delta`, `delta_wye`, regulators; the [Regulators](regulator.md) page writes $N_{\text{eff}}$) | [`opf_transformer_tap_key`](@ref) (`tap`) | transformer; transformer and regulator for an open-delta bank |
 
 What the index k of a transformer side current counts depends on the subtype:
 a coil, a terminal (the wye neutral of a `wye_delta` unit has its own entry), a

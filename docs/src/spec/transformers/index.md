@@ -315,9 +315,15 @@ winding has
 Leakage scales with the square of the turns, so the short-circuit impedance
 referred to the tapped side scales with $\tau^2$, while referred to the untapped
 side it is constant. The regulator subtypes are the exception: their leakage is
-not rescaled with the tap (see their pages). When $\tau_x$ is a variable,
-implementations write the leakage drop on the **untapped-side** current, so the
-products stay quadratic in $(\tau_x,\textcolor{blue}{\mathbf{U}},\textcolor{blue}{\mathbf{J}})$.
+not rescaled with the tap (see their pages). When $\tau_x$ is a variable, the
+leakage drop can be written so that every product stays quadratic in
+$(\tau_x,\textcolor{blue}{\mathbf{U}},\textcolor{blue}{\mathbf{J}})$. The
+simplest choice writes it on the **untapped-side** current, where the referred
+leakage is constant. Where the drop is written on a tapped-side current, a
+substitution keeps it quadratic: the ampere-turn balance in place of the
+tap-scaled current ([split-phase](center_tap.md)), or the reciprocal of the
+effective ratio as a second variable ([wye–delta](wye_delta.md)). Each subtype
+page states its form.
 
 ## 6. Ratings
 
@@ -359,9 +365,10 @@ coordinates, one real and one imaginary row per complex equality. Builders:
 `_add_yy_transformer!`, `_add_center_tap_transformer!`,
 `_add_yd_transformer!`, `_add_autotransformer!`,
 `_add_open_delta_regulator!` in `ext/BMOPFOpfExt/transformer.jl`, and
-`_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`. Per-unit
-scaling, zone power bases and the ratings table are documented on
-[Transformer equations in the OPF](../../opf_transformers.md); the nodal
-admittance view is on [Transformer primitive admittance](../transformer-admittance.md).
+`_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`. What the
+OPF does for every subtype (tap variables, the current-rating table, the
+nameplate cap, neutral grounding, per-unit scaling and zero-impedance units)
+is on [Transformers: implementation](../transformer.md#Implementation-in-BMOPFTools);
+the nodal admittance view is on [Transformer primitive admittance](../transformer-admittance.md).
 `test/transformer_spec_equations_tests.jl` checks the equations on these pages
 against solved OPF points.

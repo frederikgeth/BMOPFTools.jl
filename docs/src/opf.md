@@ -6,7 +6,7 @@ element contributes. Read it to interpret a result or a dual, to compare the
 model with another tool, or before extending the formulation. To run a solve,
 set solver options or add your own constraints, see
 [Run, control and extend an OPF solve](howto_opf.md); for the transformer rows,
-see [Transformer equations in the OPF](opf_transformers.md).
+see [Transformers](spec/transformer.md) and the subtype pages it lists.
 
 The IEEE PES Task Force on Benchmarking Multiconductor OPF for Distribution
 Systems (BMOPF), whose data model this package implements, organizes its
@@ -244,17 +244,15 @@ Three choices shape the variable set:
   their neutral return current is implicit in KCL.
 - A free transformer tap adds one real variable, the effective ratio, per free
   tap (two for an open-delta bank, plus a reciprocal for a Yd/Dy unit; see
-  [Continuous tap optimization](@ref Continuous-tap-optimisation)), and a case
+  [Continuous tap optimization](@ref transformer-tap-optimization)), and a case
   with a DC side adds DC node voltages and DC branch, converter, load and source
   currents (see [DC networks](spec/dc.md)).
 
-The [Transformers](#Transformers) subsection below, the
-[earth reference](@ref opf-earth-reference) above, and the
+The [earth reference](@ref opf-earth-reference) above and the
 [feasibility relaxation](#Feasibility-relaxation) write the real and imaginary
 parts separately: $v^r_{b,t}, v^i_{b,t}$ for the voltage
 $\textcolor{blue}{U_{i,p}}$ at bus $b=i$, terminal $t=p$, and $c^r, c^i$ with a
-superscript for each current: $c^{x}$ is a transformer side current
-$\textcolor{blue}{J^{\sigma}_{x,k}}$, $c^{\text{gnd}}_{b,t}$ the earth current
+superscript for each current: $c^{\text{gnd}}_{b,t}$ is the earth current
 $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$, and $c^{r,\varepsilon}_{b,t}$ a
 feasibility slack. $\mathcal{G}_\text{nd}$ there is the grounded set
 $\mathcal{M}^{\emptyset}$, and $\kappa^r_{b,t},
@@ -460,7 +458,7 @@ specification page under *Implementation in BMOPFTools*:
 | Load | bilinear power, load model | [Loads](spec/load.md#Realisation) |
 | Generator | bilinear power, P/Q box, current and power circles | [Generators](spec/generator.md#Realisation) |
 | IBR | bilinear power, control laws, converter rating | [Inverter-based resources](spec/ibr.md#Realisation) |
-| Transformer | ratio, leakage, core shunt, ratings | [Transformers](#Transformers) below and [Transformers](spec/transformer.md) |
+| Transformer, regulator | ratio, leakage, core shunt, tap, ratings | [Transformers](spec/transformer.md#Realisation), [Regulators](spec/regulator.md#Realisation) and the [subtype pages](opf_transformers.md) |
 
 The subsections below keep the cross-cutting rules: grounding, the input
 domain of magnitude limits, the current-limit boxes, and KCL. The element
@@ -627,7 +625,8 @@ quadratic inequalities.
 Three conventions from the rest of this page apply to the equations:
 
 - every transformer current is the current flowing **from the bus into the
-  transformer**, so each terminal contributes $-c^x$ to KCL;
+  transformer**, so each terminal contributes
+  $-\textcolor{blue}{I_{x,i,p}}$ to KCL;
 - a wye winding whose terminal map has no neutral is a **solidly grounded
   star** (see [return paths](@ref opf-earth-reference));
 - an isolating transformer is the only element across which the per-unit
@@ -635,10 +634,12 @@ Three conventions from the rest of this page apply to the equations:
   both sides (see [Units and scaling](#Units-and-scaling)).
 
 The equations for every subtype — `single_phase`, `center_tap`, `wye_delta`,
-`delta_wye`, the two regulator subtypes, and `n_winding` — together with
-continuous tap optimization, are on their own page:
-[Transformer equations in the OPF](opf_transformers.md). The supported subtypes,
-field meanings, nameplate cap, and approximations are in
+`delta_wye`, the two regulator subtypes, and `n_winding` — are on the
+subtype pages listed in [Transformer equations in the OPF](opf_transformers.md),
+each with a final section on what the OPF builder stamps. Continuous tap
+optimization, the current ratings and zero-impedance units are on
+[Transformers: implementation](spec/transformer.md#Implementation-in-BMOPFTools).
+The supported subtypes, field meanings, nameplate cap, and approximations are in
 [Transformer models](transformer_models.md).
 
 #### Kirchhoff's Current Law

@@ -122,6 +122,15 @@ their circles.
 ## Implementation in BMOPFTools
 
 `_add_open_delta_regulator!`, using the same regulating-winding helper as the
-single-phase regulator. Two OpenDSS cases pin the neutral behavior, with an
-ideal and with a 0.5 Ω neutral jumper (`pf_open_delta_neutral`,
-`pf_open_delta_neutral_jumper`).
+single-phase regulator. The straight-through phase is the "common neutral"
+model of Yan et al. (2018) ([ref. 29](../../references.md#refs)); without it the
+line-to-line voltages would still be right but the per-phase reference would
+float. The OPF, the admittance builders and the provenance analysis all treat
+the bank's neutral terminals as unconnected, so a neutral path is built only
+where the case declares one; a bond built into the regulator would silently
+short out a finite-impedance neutral path the case does model. Without an
+explicit path the downstream neutral is a separate island, which provenance
+reports as `E.PROV.FLOATING_NEUTRAL`; a phase-to-neutral load there has no
+return path unless that neutral is earthed. Two OpenDSS cases pin the neutral
+behavior, with an ideal and with a 0.5 Ω neutral jumper
+(`pf_open_delta_neutral`, `pf_open_delta_neutral_jumper`).

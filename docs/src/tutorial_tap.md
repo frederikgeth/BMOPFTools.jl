@@ -45,7 +45,7 @@ The solved tap ``t`` enters the winding constraints as the effective ratio
 ``N = N_0\cdot t``, and the constraints stay quadratic in ``t``; at ``t = 1`` the
 model is the fixed-tap transformer. The leakage referral under tap and the
 per-subtype equations are in
-[Continuous tap optimization](opf_transformers.md#Continuous-tap-optimisation).
+[Continuous tap optimization](@ref transformer-tap-optimization).
 
 ```@example tap
 using BMOPFTools, JuMP, Ipopt
@@ -226,7 +226,7 @@ The load is balanced, so the optimizer boosts all three LV phases together into
 the band with a single tap. This is the three-phase analogue of Section 1, with
 no per-phase code changes. For `delta_wye` and `wye_delta` the delta-arm leakage
 is referred under tap as described in
-[Continuous tap optimization](opf_transformers.md#Continuous-tap-optimisation).
+[Continuous tap optimization](@ref transformer-tap-optimization).
 
 ## Scope
 
@@ -234,8 +234,9 @@ Free taps work on every two-bus subtype (`single_phase`, `center_tap`,
 `wye_delta`, `delta_wye`, and the regulators), and the voltage drop stays degree 2
 in the tap variables. Free taps on `n_winding` transformers, taps on the to side,
 and discrete tap steps are not modeled; round the continuous tap as in Section 3.
-The per-subtype equations are in
-[Transformer equations in the OPF](@ref Continuous-tap-optimisation).
+The per-subtype equations are on the
+[subtype pages](opf_transformers.md), and the tap variables in
+[Continuous tap optimization](@ref transformer-tap-optimization).
 
 ## Validation
 
