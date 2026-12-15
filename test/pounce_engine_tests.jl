@@ -137,6 +137,40 @@ end
         @test provenance["solver"]["version"] == string(Pounce.GetIpoptVersion())
     end
 
+    @testset "solve_opf turns FERAL's inner refinement off" begin
+        names = ("feral_refine", "feral_scaling")
+        for per_unit in (true, false)
+            seen, hook = _pounce_attributes_seen(names)
+            result = solve_opf(_pounce_feeder(); optimizer=Pounce.Optimizer,
+                               per_unit, model_hook! = hook)
+            @test result["termination_status"] in SOLVED_STATUSES
+            @test seen["feral_refine"] == "no"
+            # Negative: identity scaling is deliberately not a default. With
+            # refinement off it costs the exact-complementarity OPF its last
+            # digits (test/pounce_droop_complementarity_tests.jl).
+            @test seen["feral_scaling"] === nothing
+        end
+        # A value the caller chose is kept, on the optimizer or in solver_options.
+        for (optimizer, solver_options) in (
+                (JuMP.optimizer_with_attributes(Pounce.Optimizer, "feral_refine" => "yes"), ()),
+                (Pounce.Optimizer, ("feral_refine" => "yes",)))
+            seen, hook = _pounce_attributes_seen(names)
+            solve_opf(_pounce_feeder(); optimizer, solver_options, model_hook! = hook)
+            @test seen["feral_refine"] == "yes"
+        end
+        # The value reaches POUNCE: one it does not accept is an error.
+        @test_throws ErrorException solve_opf(_pounce_two_bus();
+            optimizer=Pounce.Optimizer, solver_options=("feral_refine" => "no_such_value",))
+        # Negative: the evidence is solve_opf only, so a power flow and a
+        # feasibility OPF keep FERAL's own default.
+        seen, hook = _pounce_attributes_seen(names)
+        solve_pf(pfsq_net(8000.0); optimizer=Pounce.Optimizer, model_hook! = hook)
+        @test seen["feral_refine"] === nothing
+        seen, hook = _pounce_attributes_seen(names)
+        solve_feasibility_opf(_pounce_feeder(); optimizer=Pounce.Optimizer, model_hook! = hook)
+        @test seen["feral_refine"] === nothing
+    end
+
     @testset "per-unit power flow gets the tight feasibility tolerance (#561)" begin
         seen, hook = _pounce_attributes_seen(("constr_viol_tol",))
         # Regression: the default was skipped with a warning for POUNCE.

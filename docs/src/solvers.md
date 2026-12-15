@@ -398,6 +398,39 @@ the same square-problem exit), the disabled acceptable termination of
 `solver.version`. The native version is the one that identifies the
 algorithm.
 
+[`solve_opf`](@ref) also sets one option that Ipopt does not have:
+`feral_refine = "no"`. FERAL, POUNCE's linear solver, by default runs its own
+iterative refinement inside every back-solve. The interior-point method
+already refines each step against the full KKT residual, so on an OPF the
+inner loop repeats work. The setting was checked on the 74 multiconductor
+ScalingOPF cases (the largest have over two million KKT rows) under
+`OpfScaling(:zonal_ampacity)` with POUNCE 0.20.0 and FERAL 0.26.0, four
+threads, both settings running side by side on one machine:
+
+| | `feral_refine = "yes"` (FERAL's default) | `feral_refine = "no"` |
+|---|---|---|
+| Cases solved | 74 of 74 | 74 of 74 |
+| Total iterations | 5655 | 5663 |
+| Total solve time | 8611 s | 7017 s |
+| Largest constraint violation | 9.9e-9 | 9.9e-9 |
+
+71 cases take the same number of iterations; the other three take 1, 2 and 5
+more (172 to 173, 83 to 85, 135 to 140). Objectives agree to a relative 1e-8
+or better. Solve time falls on every case, by 2 % to 38 % (median 17 %,
+19 % in total). The times are single runs on a shared machine, so read them
+as ratios.
+
+A value you set wins: `feral_refine` on the optimizer or in `solver_options`
+is left alone. [`solve_pf`](@ref) and [`solve_feasibility_opf`](@ref) were not
+measured and keep FERAL's default. `feral_scaling = "identity"` saves a
+similar amount again on the two cases profiled but is not set: combined with
+`feral_refine = "no"` it costs accuracy (the Volt-watt cap of the
+exact-complementarity OPF misses its kink by a relative 2e-10, against the
+1e-12 the test holds), and POUNCE issue 965 records models it slows down.
+FERAL's thread count is not an option: set `ENV["RAYON_NUM_THREADS"]` before
+`using Pounce`. On the two cases profiled, four threads were faster than
+sixteen.
+
 The optional engine test (`test/pounce_engine_tests.jl`, run alone through
 `test/pounce/`) checks closed-form voltages, the voltage-collapse limit of a
 per-unit power flow, the analytic marginal price from the KCL duals,

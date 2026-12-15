@@ -4,6 +4,12 @@
 
 Initial General release candidate. Registration has not yet been requested.
 
+- `solve_opf` sets `feral_refine = "no"` when the solver is POUNCE and the
+  caller has not set it, turning off the linear solver's inner iterative
+  refinement. On the 74 ScalingOPF cases all still solve, 71 with the same
+  iteration count and three with 1, 2 and 5 more, and total solve time falls
+  19 %. Pass `"feral_refine" => "yes"` on the optimizer or in `solver_options`
+  to restore FERAL's default. See "POUNCE" in the solver guide.
 - `profile_solution` recomputes the circuit equations of a result from its
   case: Kirchhoff's current law at every reported bus terminal (through the
   nodal admittance matrix, with each side of a closed switch and each
