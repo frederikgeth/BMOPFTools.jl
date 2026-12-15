@@ -1,13 +1,25 @@
 # Transformers
 
-A **transformer** couples two buses through **galvanically isolated** windings, which
-share no conductor, only magnetic flux. (Step-voltage **regulators**, where the windings
-*do* share a node, are a separate element; see [Regulators](regulator.md).) Each winding
-configuration is a distinct data-model object: `single_phase`, `center_tap`,
-`wye_delta`, `delta_wye`, and the BMOPFTools-specific `n_winding`. Symbols are defined in
-[Notation](notation.md).
+A **transformer** couples two or more buses through **galvanically isolated**
+windings, which share no conductor, only magnetic flux. (Step-voltage
+**regulators**, whose windings *do* share a node, are described on
+[Regulators](regulator.md).) Each winding configuration is a distinct
+data-model object: `single_phase`, `center_tap`, `wye_delta`, `delta_wye` and
+`n_winding`.
 
-The foundational model is in the [Transformers page of the BMOPF specification](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/). This page records where BMOPFTools extends it and how BMOPFTools implements it; [part 6](#6.-Implementation-in-BMOPFTools) covers the implementation.
+The model of every subtype is stated in current–voltage form on the
+[transformer specification pages](transformers/index.md), a draft staged for
+the Task Force specification. [Foundations](transformers/index.md) defines the
+coils, the ideal core, the three loss elements, the tap and the ratings that
+every subtype page uses. This page is the BMOPFTools reference for the
+transformer group: where the subtypes are stated, the fields BMOPFTools adds,
+how absent and degenerate values are treated, the Findings that check
+transformer data, and how the OPF realizes the model, including the parts that
+are common to all subtypes (tap optimization, current ratings, the nameplate
+cap and zero-impedance units). Symbols are defined in [Notation](notation.md).
+
+The published specification has a [Transformers page](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/)
+with the idealized winding pair and the series leakage only.
 
 !!! note "What a “winding” counts — ports, not physical coils"
     In the literature and in tools, a **winding** (and an *n-winding* transformer)
@@ -21,10 +33,80 @@ The foundational model is in the [Transformers page of the BMOPF specification](
     `windings` array lists these ports (each with its own `bus`), so `n` is the number of
     buses, and per phase there are `n` coils on the shared core.
 
+## Subtypes
+
+Each subtype page has the full field table (its §1), the equations (§4), the
+ratings (§5) and a final *Implementation in BMOPFTools* section with what the
+OPF builder adds.
+
+| Subtype | Page | Coils |
+|---|---|---|
+| all | [Foundations](transformers/index.md) | coils, ideal core, loss elements, tap, ratings |
+| `single_phase` | [Single-phase](transformers/single_phase.md) | one pair per phase |
+| `center_tap` | [Center-tap](transformers/center_tap.md) | one HV coil, two LV half-windings |
+| `wye_delta` | [Wye–delta](transformers/wye_delta.md) | three legs, wye from, delta to |
+| `delta_wye` | [Delta–wye](transformers/delta_wye.md) | three legs, delta from, wye to |
+| `n_winding` | [n-winding](transformers/n_winding.md) | $n$ coils per leg, wye or delta |
+| `single_phase_autotransformer`, `open_delta_regulator` | [Regulators](regulator.md) | regulating pairs with a galvanic bond |
+| banks built from the subtypes | [Banks and composed connections](transformers/compositions.md) | delta–delta, open wye–open delta, three-winding, zig-zag |
+| all | [Lossless and degenerate cases](transformers/edge_cases.md) | zero loss elements, absent versus zero, well-posedness |
+
+The [staging notes](transformers/staging.md) say what the draft proposes for
+the specification and which points need a Task Force decision.
+
+### Loss components
+
+Three loss elements dress the ideal core of every subtype: a **series
+leakage** on each coil, a **no-load (magnetizing) shunt** across the coils of
+one winding, and an optional **neutral grounding** branch from a wye neutral
+to earth. They are defined in
+[Foundations §4](transformers/index.md#4.-Loss-elements), which also gives the
+power balance, and placed per subtype in §4 of each subtype page. The
+specification models the series leakage only; the other two are BMOPFTools
+extensions (see [below](#BMOPFTools-extensions-to-the-specification)).
+
+### The loss equivalent circuit
+
+The picture below is the two-winding (single-phase) unit. The other subtypes
+re-arrange the same three elements:
+
+![Two-winding (single-phase) loss equivalent circuit: a series winding impedance on each coil about the ideal core, their referred series sum forming the short-circuit impedance, and a no-load shunt (core loss + magnetization) on the secondary coil.](assets/single_phase_loss.svg)
+
+- `center_tap` has an HV arm and one arm per LV half-winding, with the no-load
+  shunt on leg 1 ([Center-tap](transformers/center_tap.md)):
+
+  ![Center-tap loss equivalent circuit: an HV winding series impedance and a series impedance on each of the two anti-series LV legs, with a no-load shunt (core loss + magnetization) on leg 1.](assets/center_tap_loss.svg)
+
+- `wye_delta` and `delta_wye` wrap the pair in a wye–delta connection with the
+  $\sqrt3$ in the effective ratio ([Delta–wye](transformers/delta_wye.md)):
+
+  ![Delta–wye per-winding-pair loss equivalent circuit: a delta primary coil and wye secondary coil about the ideal core, each with its series winding impedance; the two leakages in series form the short-circuit impedance, and a no-load shunt (core loss plus magnetization) hangs off the secondary coil.](assets/dy_loss_model.svg)
+
+- `n_winding` places $n$ windings on one core
+  ([n-winding](transformers/n_winding.md)):
+
+  ![Multi-winding transformer: several windings on one shared magnetic core, each on its own bus, coupled by the common flux Φ; winding k carries current I_k at turns ratio N_k.](assets/nwinding.svg)
+
+  Its leakage is the short-circuit matrix
+  $\textcolor{brown}{\mathbf{Z}_B}$ referred to winding 1, built from the
+  pairwise reactances `x_sc`. A star of per-winding arms exists only when every
+  pair satisfies $x_{\text{sc}}[i,j]=X_i+X_j$, which three windings always do
+  and four or more generally do not:
+
+  ![n-winding star (leakage) equivalent, referred to winding 1: each winding contributes a leakage arm to a common core node, the no-load shunt is modeled across winding 2's coil (the figure draws it at the core node), and each winding pair (i,j) has its own short-circuit reactance x_sc[i,j] = X_i + X_j.](assets/nwinding_loss.svg)
+
+!!! note "The per-winding leakage split is under-determined by a short-circuit test"
+    A standard short-circuit test yields only the *sum* of the two winding
+    leakages referred to one side. Splitting it into `r/x_series_from` and
+    `r/x_series_to` requires an extra convention (OpenDSS splits per its
+    winding definitions; a common default is to put it all on one winding,
+    the Γ model). The data model exposes both fields so the convention is
+    explicit rather than assumed.
+
 ## BMOPFTools extensions to the specification
 
-The specification builds every transformer from an idealized winding pair plus a series
-leakage impedance only. BMOPFTools adds:
+The specification builds every transformer from an idealized winding pair plus a
+series leakage impedance only. BMOPFTools adds:
 
 - a **no-load (magnetizing) shunt** and **internal neutral grounding**, which with the
   series leakage form the three [loss components](#Loss-components);
@@ -41,7 +123,7 @@ leakage impedance only. BMOPFTools adds:
 | `g_no_load`, `b_no_load` | number | S | Legacy excitation on winding 2: bank total for single-phase/Yd/Dy, per coil for n-winding, entire first secondary half-winding for center-tap |
 | `no_load_shunt` | object | S | Explicit `{winding, g, b}`, per coil of the selected winding; exclusive with the legacy fields |
 | `r_neutral_from`/`_to`, `x_neutral_from`/`_to` | number | Ω | Winding-neutral grounding impedance (OpenDSS `rneut`/`xneut`); absent is no branch, an explicit zero is a solid ground |
-| `tap`, `tap_min`, `tap_max` | number | – | From-side tap multiplier; a free OPF variable when `0 < tap_min < tap_max`, fixed at the bound when they are equal. Give both bounds or neither; other pairs are refused (`E.DOM.XFMR_TAP_BOUNDS_INVALID`) |
+| `tap`, `tap_min`, `tap_max` | number | – | From-side tap multiplier $\textcolor{red}{\tau_x}$, with $\textcolor{red}{N}=\textcolor{red}{N_0}\textcolor{red}{\tau_x}$; free when `0 < tap_min < tap_max` (see [Continuous tap optimization](@ref transformer-tap-optimization)) |
 
 The `n_winding` object carries a `windings` array (each with `bus`, `terminal_map`,
 `v_nom`, `configuration`, `r_winding`, optional `delta_roll`, `i_max`, `s_max`) and
@@ -63,292 +145,243 @@ supported winding limits.
     winding-rating cases are regression-tested; ordinary BMOPF JSON resistances
     remain physical ohms and are not rebased.
 
-### Extension symbols
+## Absent, zero and degenerate values
 
-This page writes $\textcolor{red}{U^{\text{ref}}_i},\ \textcolor{red}{U^{\text{ref}}_j}$
-for the specification's $U^{\text{nom}}$ (the `v_nom_from`/`v_nom_to` fields), with turns
-ratio $\textcolor{red}{N}=\textcolor{red}{U^{\text{ref}}_i}/\textcolor{red}{U^{\text{ref}}_j}$.
+[Lossless and degenerate cases](transformers/edge_cases.md) states the rules;
+the table summarizes what the engine does.
 
-| Field | Symbol | Notes |
-|-------|:------:|-------|
-| `g/b_no_load` | $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$ | magnetizing shunt |
-| `r/x_neutral_*` | $\textcolor{brown}{y_n}=1/(\textcolor{red}{R_n}+\textcolor{brown}{j}\textcolor{red}{X_n})$ | neutral grounding |
-| `tap` | $\textcolor{red}{\tau}$ (fixed) or $\tau$ (variable) | $\textcolor{red}{N}_{\text{eff}}=\textcolor{red}{N}\,\tau$ |
+| Case | Engine behavior | Finding |
+|---|---|---|
+| All leakage zero | Ideal coupling: the voltage rows become exact ratios; no admittance is inverted (see [Zero-impedance transformers](#Zero-impedance-(ideal)-transformers)) | `I.DOM.XFMR_IDEAL` |
+| An ideal row implied by other ideal elements or fixed voltages | The OPF build refuses the case | `E.INT.IDEAL_LOOP` |
+| Very small nonzero leakage | Built as given | `W.DOM.XFMR_LOW_IMPEDANCE` |
+| `r/x_neutral_*` absent | No grounding branch | – |
+| `r/x_neutral_*` explicitly zero | The return terminal is perfectly grounded | – |
+| `r/x_neutral_*` finite where no neutral can be grounded (delta side, a side without a neutral, `n_winding`, a regulator) | Refused by validation, the OPF build and the passive Ybus | `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` |
+| `g/b_no_load` and `no_load_shunt` both present | Invalid | – |
+| `tap_min`, `tap_max` absent | The tap is fixed at `tap` (default 1) | – |
+| `tap_min == tap_max` | The tap is fixed at that bound | `I.DOM.XFMR_TAP_FIXED_AT_BOUND` |
+| One bound only, inverted, nonpositive or non-finite bounds | Refused by validation and the OPF build | `E.DOM.XFMR_TAP_BOUNDS_INVALID` |
+| A tap field on an `n_winding` unit | Refused at build | – |
+| `s_rating` absent on a two-bus subtype | No nameplate cap | – |
+| No finite `i_max` or `s_max` on an `n_winding` winding | That winding is not limited | `W.OPS.XFMR_UNCONSTRAINED` |
+| Leakage reactance matrix with a negative eigenvalue (`center_tap`, `n_winding`) | Built as given | `W.DOM.XFMR_X_NOT_PSD` |
+| `v_nom_from` or `v_nom_to` not positive | The ratio is undefined; the OPF cannot be built | `E.DOM.XFMR_VREF_INVALID` |
 
-When the tap is free, the ratio $\textcolor{red}{N}_{\text{eff}}$ becomes a decision
-variable. The winding currents $\textcolor{blue}{I_{x,\sigma,k}}$ and winding voltages
-$\textcolor{blue}{V^{\sigma}_{x,k}}$ are as in the specification's
-[Variables](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#3.-Variables) section.
+## Findings
 
-## 4. Equality constraints
+The [Finding-code reference](../findings.md) has the full text. The codes that
+check transformer data and the transformer model are:
 
-The specification's ideal-pair equations hold in BMOPFTools with the turns ratio
-$\textcolor{red}{N}$ replaced by the tap-adjusted $\textcolor{red}{N}_{\text{eff}}$.
-The leakage does not simply follow that substitution: off the nominal tap the
-from-side leakage scales with $\tau^2$ too (see Loss components below). At the
-nominal tap, $\tau=1$, both reduce to the specification's equations.
-The subsections below record the loss components the specification does not model
-and how each subtype places them.
+| Code | Severity | Condition |
+|---|---|---|
+| `E.DOM.XFMR_VREF_INVALID` | E | Nonpositive nominal voltage |
+| `E.DOM.XFMR_NEUTRAL_UNSUPPORTED` | E | Neutral grounding impedance where no neutral can be grounded |
+| `E.DOM.XFMR_TAP_BOUNDS_INVALID`, `I.DOM.XFMR_TAP_FIXED_AT_BOUND` | E, I | Tap bounds that are not a valid range, or equal bounds |
+| `I.DOM.XFMR_IDEAL`, `W.DOM.XFMR_LOW_IMPEDANCE` | I, W | Zero or very small leakage |
+| `W.DOM.XFMR_X_NONINDUCTIVE`, `W.DOM.XFMR_X_NOT_PSD` | W | Negative reactance, or a leakage reactance matrix that is not positive semidefinite |
+| `W.DOM.XFMR_RATIO_OOB`, `W.DOM.XFMR_REVERSED`, `W.DOM.XFMR_STEP_UP`, `W.VOLT.XFMR_RATIO` | W | Ratio or orientation inconsistent with the network |
+| `W.SPEC.XFMR_TMAP_ARITY` | W | Terminal-map length differs from the subtype's arity |
+| `W.MIGRATE.XFMR_SERIES_FIELDS` | W | Lumped Yd/Dy leakage moved onto the wye winding |
+| `E.INT.IDEAL_LOOP` | E | Ideal transformer rows in a loop with other ideal elements |
+| `W.INT.UNDETERMINED_WINDING_NODE` | W | Terminals that only windings and shunts reach |
+| `E.PROV.FLOATING_NEUTRAL` | E | Downstream neutral of an open-delta bank with no path to ground |
+| `W.OPS.XFMR_UNCONSTRAINED`, `W.OPS.XFMR_OVERLOADED` | W | `n_winding` winding without a cap; estimated load above the rating |
+| `E.SOL.THERMAL_VIOLATION` | E | Solved coil current or apparent power above its limit |
 
-### [The idealized winding pair](@id The-idealised-winding-pair)
-
-See [The idealised winding pair](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#The-idealised-winding-pair) in the
-specification. With the tap, the ampere-turn balance reads
-$\textcolor{red}{N}_{\text{eff}}\,\textcolor{blue}{I_{x,\text{fr}}} + \textcolor{blue}{I_{x,\text{to}}} = 0$
-and, with all losses removed, $\textcolor{blue}{V^{\text{fr}}_x} = \textcolor{red}{N}_{\text{eff}}\,\textcolor{blue}{V^{\text{to}}_x}$.
-
-### Loss components
-
-Three loss elements dress the ideal pair. Every subtype places them the **same** way,
-consistent with the OpenDSS reference model; the subtype diagrams below are the same
-family of picture, differing only in how the windings connect.
-
-- **Series leakage.** As in the specification's
-  [Series leakage](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Series-leakage) section, with the combined HV-referred
-  leakage
-  $\textcolor{brown}{Z_x}=\tau^2\,\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^2\,\textcolor{brown}{Z^{\text{to}}_x}$
-  giving
-  $\textcolor{blue}{V^{\text{fr}}_x} - \textcolor{red}{N}_{\text{eff}}\,\textcolor{blue}{V^{\text{to}}_x} = \textcolor{brown}{Z_x}\,\textcolor{blue}{I_{x,\text{fr}}}$.
-  Equivalently, the to-referred leakage
-  $\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N}^2$
-  is the same at every tap, which is the form the engine stamps (OpenDSS's
-  turns-scaled `Yprim`); see [Single-phase](transformers/single_phase.md).
-- **No-load (magnetizing) shunt.** A single $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
-  sits across **winding 2** (the to-side coil), referred to that coil's voltage, adding
-  a current $\textcolor{brown}{Y_0}\,\textcolor{blue}{V^{\text{to}}_x}$ to the to-side
-  terminal. This is the core-loss/excitation branch (OpenDSS places it on winding 2,
-  verified against its `Yprim`).
-- **Neutral grounding.** When a wye winding's shared neutral terminal is earthed through
-  an impedance, an internal branch $\textcolor{brown}{y_n}=1/(\textcolor{red}{R_n}+\textcolor{brown}{j}\textcolor{red}{X_n})$
-  draws $\textcolor{brown}{y_n}\,\textcolor{blue}{U_{b,n}}$ from that neutral terminal to
-  earth.
-
-#### The loss equivalent circuit
-
-Read on the standard per-winding-pair equivalent circuit — shown here for the archetypal
-two-winding (single-phase) transformer, the reference picture every subtype below
-specializes:
-
-![Two-winding (single-phase) loss equivalent circuit: a series winding impedance on each coil about the ideal core, their referred series sum forming the short-circuit impedance, and a no-load shunt (core loss + magnetization) on the secondary coil.](assets/single_phase_loss.svg)
-
-- **Winding series impedance** — each coil carries a series leakage,
-  $\textcolor{brown}{Z^{\text{fr}}_x}=\textcolor{red}{R^{\text{fr}}_x}+\textcolor{brown}{j}\textcolor{red}{X^{\text{fr}}_x}$
-  (from) and $\textcolor{brown}{Z^{\text{to}}_x}$ (to). This is the copper/leakage loss.
-- **Short-circuit impedance** — a short-circuit test shorts one side and energizes the
-  other, so it measures the *series sum* of the two leakages referred to one side,
-  $\textcolor{brown}{Z_{\text{sc}}}=\tau^2\,\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}_{\text{eff}}^{2}\textcolor{brown}{Z^{\text{to}}_x}$
-  ($\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{red}{N}^{2}\textcolor{brown}{Z^{\text{to}}_x}$ at the nominal tap).
-  It is **not** a separate element, and the split between the two windings is a
-  *modeling choice*, since the test fixes only the sum (see the note below).
-- **No-load loss and magnetization** — the shunt $\textcolor{brown}{Y_0}=\textcolor{red}{G_0}+\textcolor{brown}{j}\textcolor{red}{B_0}$
-  on the winding-2 coil carries the **core (no-load) loss** $\textcolor{red}{G_0}$ and the
-  **magnetizing** susceptance $\textcolor{red}{B_0}$, as an open-circuit test measures.
-
-The **optional neutral-grounding branch** $\textcolor{brown}{y_n}=1/(\textcolor{red}{R_n}+\textcolor{brown}{j}\textcolor{red}{X_n})$
-(shown on the from-side neutral) is the third loss element: an internal branch from a wye
-winding's neutral terminal to earth. These map one-to-one onto the data fields:
-`r/x_series_from` → $\textcolor{brown}{Z^{\text{fr}}_x}$,
-`r/x_series_to` → $\textcolor{brown}{Z^{\text{to}}_x}$, `g_no_load` → $\textcolor{red}{G_0}$,
-`b_no_load` → $\textcolor{red}{B_0}$, `r/x_neutral_from`/`_to` → $\textcolor{brown}{y_n}$.
-The subtype diagrams below omit the $\textcolor{brown}{y_n}$ branch to keep the connection
-clear; it attaches to whichever winding carries a groundable neutral (`single_phase`,
-`center_tap`, `wye_delta`/`delta_wye`).
-
-!!! note "The per-winding leakage split is under-determined by a short-circuit test"
-    A standard short-circuit test yields only $\textcolor{brown}{Z_{\text{sc}}}$ — the
-    *sum* of the two winding leakages. Splitting it into $\textcolor{brown}{Z^{\text{fr}}_x}$
-    and $\textcolor{brown}{Z^{\text{to}}_x}$ requires an extra convention (OpenDSS splits
-    per its winding definitions; a common default is to put it all on one winding, i.e.
-    the Γ-model with the other winding's leakage zero). The data model exposes both
-    fields so the convention is explicit rather than assumed.
-
-The subtypes below re-arrange exactly these three elements: **single-phase** is the
-picture above; **center-tap** replaces the single secondary arm with two LV-leg arms;
-**wye–delta / delta–wye** wrap the pair in a Δ/Y connection with a $\sqrt{3}$ referral;
-and **n-winding** generalizes the two leakage arms to a star.
-
-
-### Single-phase (wye–wye)
-
-The specification's [Single-phase](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Single-phase) equations apply with
-$\textcolor{red}{N}_{\text{eff}}$ in place of $\textcolor{red}{N}$; its loss
-equivalent circuit is the canonical one in
-[The loss equivalent circuit](#The-loss-equivalent-circuit) above. The to-side terminal
-current is $\textcolor{blue}{I_{x,\text{to},k}}+\textcolor{brown}{Y_0}\textcolor{blue}{V^{\text{to}}_{x,k}}$
-(series plus magnetizing); the neutral grounding branch, if present, adds its current at
-the shared neutral.
-
-### Center-tap (split-phase)
-
-BMOPFTools uses the specification's
-[coupled-coil center-tap model](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Center-tap-(split-phase)), with
-$\textcolor{brown}{Z^{\text{fr}}_x}$ on the HV winding and
-$\textcolor{brown}{Z^{\text{to}}_x}$ on each LV leg, and adds:
-
-- the tap-adjusted ratio $\textcolor{red}{N}_{\text{eff}}$;
-- the magnetizing shunt $\textcolor{brown}{Y_0}$ across winding 2, which is LV leg 1
-  (between the first to terminal and the center tap);
-- internal neutral grounding: `r/x_neutral_from` grounds the HV neutral and
-  `r/x_neutral_to` grounds the center tap, each through $\textcolor{brown}{y_n}$.
-
-The second leg's dot is at the center tap, so its leakage drop enters with the opposite
-sign to the first leg's; giving both legs the same sign makes them identical and loses
-the load-imbalance physics. As a genuine three-winding unit, the leakage is a **star**
-of arms (an HV arm and one per LV leg, not a single series pair), with the no-load shunt
-on leg 1:
-
-![Center-tap loss equivalent circuit: an HV winding series impedance and a series impedance on each of the two anti-series LV legs, with a no-load shunt (core loss + magnetization) on leg 1.](assets/center_tap_loss.svg)
-
-### Wye–delta and delta–wye
-
-BMOPFTools keeps a series leakage on **both** windings
-($\textcolor{brown}{Z_{\text{wye}}}$ and $\textcolor{brown}{Z_{\text{del}}}$, from
-`r/x_series_from` and `r/x_series_to` by side), where the specification's
-[Wye–delta and delta–wye](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Wye–delta-and-delta–wye) model has a lossless delta
-winding. With the specification's effective ratio $\textcolor{red}{n^{\text{eff}}}$
-(evaluated with $\textcolor{red}{N}_{\text{eff}}$) and, for phase $k$, cyclic partner $k'$
-(next for Yd, previous for Dy), the drop on the wye phase current runs through an
-effective impedance $\textcolor{brown}{Z_{\text{eff}}}$:
-
-```math
-\textcolor{blue}{U_{\text{del},k}} - \textcolor{blue}{U_{\text{del},k'}}
-= \textcolor{red}{n^{\text{eff}}}\big(\textcolor{blue}{U_{\text{wye},k}} - \textcolor{blue}{U_{\text{wye},n}}\big)
-- \textcolor{brown}{Z_{\text{eff}}}\,\textcolor{blue}{I_{x,\text{wye},k}},
-\qquad
-\textcolor{brown}{Z_{\text{eff}}}=\textcolor{red}{n^{\text{eff}}}\,\textcolor{brown}{Z_{\text{wye}}}+\frac{n_\phi}{\textcolor{red}{n^{\text{eff}}}}\,\textcolor{brown}{Z_{\text{del}}}
-```
-
-at nominal tap, with $n_\phi$ the number of phases (the factor $n_\phi$ converts the
-delta impedance from the delta bus's line-to-neutral base to its line-to-line coil
-base). Off-nominal taps scale the tapped-side referral exactly; see
-[Realization](#Realisation). The current transform and wye star-point balance are
-as in the specification. The magnetizing shunt sits across the winding-2 coils (a delta
-of branches when the delta is winding 2, phase-to-neutral when the wye is winding 2);
-the wye neutral may be grounded through $\textcolor{brown}{y_n}$, and a neutral
-impedance on the delta side is rejected.
-
-The same three loss elements ([The loss equivalent circuit](#The-loss-equivalent-circuit))
-here wrap a delta primary and a wye secondary, with the $\sqrt{3}$ folded into the
-effective ratio $\textcolor{red}{n^{\text{eff}}}$:
-
-![Delta–wye per-winding-pair loss equivalent circuit: a delta primary coil and wye secondary coil about the ideal core, each with its series winding impedance; the two leakages in series form the short-circuit impedance, and a no-load shunt (core loss plus magnetization) hangs off the secondary coil.](assets/dy_loss_model.svg)
-
-### General n-winding
-
-The `n_winding` object models an arbitrary number of windings (each wye or delta) on a
-shared core, from the OpenDSS-style short-circuit reactance matrix
-$\textcolor{brown}{\mathbf{Z}_B}$ referred to **winding 1**. With per-winding turns
-ratio $\textcolor{red}{N_k}=\textcolor{red}{U^{\text{ref}}_k}/\textcolor{red}{U^{\text{ref}}_1}$
-($\textcolor{red}{N_1}=1$), referred coil currents
-$\textcolor{blue}{I^{\text{r}}_k}=\textcolor{red}{N_k}\textcolor{blue}{I_k}$ and referred
-coil voltages $\textcolor{blue}{V^{\text{r}}_k}=\textcolor{blue}{U_k}/\textcolor{red}{N_k}$,
-per phase/leg:
-
-![Multi-winding transformer: several windings on one shared magnetic core, each on its own bus, coupled by the common flux Φ; winding k carries current I_k at turns ratio N_k.](assets/nwinding.svg)
-
-```math
-\sum_{k=1}^{n}\textcolor{red}{N_k}\,\textcolor{blue}{I_k} = 0,
-\qquad
-\textcolor{blue}{V^{\text{r}}_1} - \textcolor{blue}{V^{\text{r}}_{i+1}} = -\sum_{j=1}^{n-1}\textcolor{brown}{Z_{B,ij}}\,\textcolor{blue}{I^{\text{r}}_{j+1}},\quad i=1,\ldots,n-1.
-```
-
-The coil voltage $\textcolor{blue}{U_k}$ is phase-to-neutral for a wye winding and
-line-to-line for a delta winding (whose `v_nom` is the line-to-line coil voltage, so the
-$\sqrt{3}$ lives in $\textcolor{red}{N_k}$). Each wye coil returns its phase currents
-through its neutral; each delta coil injects between its two phase nodes. The magnetizing
-shunt again sits across winding 2's coil. Taps are **not** supported for
-`n_winding`: tap fields are rejected and the ratios are fixed at nominal.
-
-This is the general form of the loss model: the leakage is a **star of per-winding arms**
-(referred to winding 1) meeting at a common core node, with the no-load shunt across
-winding 2's coil. It generalizes the [two-winding picture](#The-loss-equivalent-circuit) — where the
-two arms in series *are* the single short-circuit impedance — to $n$ windings, where each
-unordered pair $(i,j)$ has
-its own short-circuit reactance $\textcolor{brown}{x_{\text{sc}}}[i,j]$ (the field `x_sc`
-keyed `"i_j"`). The star is a picture of the **star-realizable** case only,
-$\textcolor{brown}{x_{\text{sc}}}[i,j]=\textcolor{red}{X_i}+\textcolor{red}{X_j}$
-for every pair: three windings always have such arms, four or more generally
-do not. The equations above use the short-circuit matrix
-$\textcolor{brown}{\mathbf{Z}_B}$ built from the pairwise data, which needs no
-star. The figure shows the star-realizable case:
-
-![n-winding star (leakage) equivalent, referred to winding 1: each winding contributes a leakage arm to a common core node, the no-load shunt is modeled across winding 2's coil (the figure draws it at the core node), and each winding pair (i,j) has its own short-circuit reactance x_sc[i,j] = X_i + X_j.](assets/nwinding_loss.svg)
-
-So for more than two windings there is **no single "short-circuit reactance"** — only a
-matrix of pairwise short-circuits, which is exactly what the `x_sc` field records.
-
-## 5. Inequality constraints
-
-The two-winding subtypes use the specification's
-[current circles and nameplate bound](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#5.-Inequality-constraints). The OPF enforces
-the nameplate `s_rating` cap; the power flow reports each coil's loading against
-it. A `center_tap` unit also caps each LV half winding at `s_rating / 2`. For `n_winding`,
-`s_rating` is not enforced; instead each winding's optional scalar `i_max` caps every
-phase-leg current magnitude, and its optional `s_max` caps each coil's apparent power at
-`s_max / n_phase`.
-
-## 6. Implementation in BMOPFTools
+## Implementation in BMOPFTools
 
 ### [Realization](@id Realisation)
 
-Each subtype's device behavior also has an exact nodal **primitive admittance**
-$\textcolor{brown}{\mathbf{Y}_x}$ (`Yprim`); the closed-form matrices — the natural
-artifact for cross-checking against OpenDSS or another implementation — are collected on
-the [Transformer primitive admittance](transformer-admittance.md) page, and the OPF
-stamps the same relations.
+The OPF realizes the eliminated equations of each subtype page in rectangular
+coordinates, one real and one imaginary row per complex equality, with
+explicit current variables $\textcolor{blue}{J^{\sigma}_{x,k}}$ (`cr_xf`,
+`ci_xf`) and, for `n_winding`, $\textcolor{blue}{J_{x,c}}$ (`cr_nw`, `ci_nw`);
+see [Symbols and the OPF's variables](@ref notation-code-map). Each subtype
+page's *Implementation in BMOPFTools* section says which form its builder
+stamps and what it adds. The parts common to all subtypes:
 
-All transformer constraints are linear/bilinear in the voltage and current variables,
-stamped in rectangular form ([`transformer.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/transformer.jl), dispatched by
-`_add_transformer_constraints!`; `nwinding.jl` for `n_winding`):
+- **Builders.** [`transformer.jl`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/transformer.jl)
+  dispatches by subtype in `_add_transformer_constraints!`; `n_winding` is the
+  independent builder in `nwinding.jl`. The constraints are linear in the
+  voltage and current variables at a fixed tap, and bilinear when the tap is
+  free.
+- **Neutral grounding** (`r/x_neutral_*`) is a KCL current at the winding's
+  return terminal for the `single_phase`, `center_tap`, `wye_delta` and
+  `delta_wye` builders. A finite value is a branch to earth; an explicit zero
+  is a solid ground, built as a perfectly grounded terminal rather than an
+  infinite admittance; an absent value is no branch. The `n_winding` and
+  regulator subtypes have no such branch, and a finite value there is refused
+  (`E.DOM.XFMR_NEUTRAL_UNSUPPORTED`) by the same rule in validation, the OPF
+  build and the admittance builders.
+- **No-load shunt.** `g/b_no_load` is an extra KCL current at the excited
+  winding's terminals in every builder. An explicit `no_load_shunt` record is
+  converted at parse time into a winding-connected [`shunt`](shunt.md); its
+  source values are kept in `_meta["explicit_transformer_core_shunts"]`. It is
+  then outside every transformer current variable and rating.
+- **Primitive admittance.** Each subtype also has a nodal admittance block
+  (`Yprim`), given in closed form on
+  [Transformer primitive admittance](transformer-admittance.md); a regression
+  test compares it with the OPF's current variables at solved points.
+- **Per-unit scaling.** With winding-local power bases
+  (`OpfScaling(...; power_bases=...)`), the current rows of a subtype whose
+  sides sit in zones with different power bases carry the ratio of the two
+  bases; each subtype page's implementation section gives the factor. The
+  ratings are converted into each side's working current units before they are
+  stamped.
 
-- **`single_phase`** (`_add_yy_transformer!`) — Γ-model. To keep the tap degree-2, the
-  leakage is referred to the **to** side, $\textcolor{brown}{Z'}=\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N}_0^2$,
-  and the drop written via $\textcolor{blue}{I_{x,\text{to}}}$ using the ampere-turn
-  coupling. This is algebraically identical to the HV-referred $\textcolor{brown}{Z_x}$
-  above at every tap, and matches the OpenDSS turns-scaled `Yprim`.
-- **`center_tap`** (`_add_center_tap_transformer!`) — for a fixed ratio, the exact 5×5
-  coupled-coil **primitive admittance** (`Yprim`) is stamped, reproducing OpenDSS to
-  machine precision; for a free tap (or a zero star arm) a degree-2 **T-model** (the
-  leakage star of the center-tap loss figure) is used. It is derived from the same
-  coupled-coil `Yprim`, with the HV arm scaled by $(\textcolor{red}{N}/\textcolor{red}{N}_0)^2$,
-  so it is algebraically identical to that primitive at every ratio.
-- **`wye_delta`/`delta_wye`** (`_add_yd_transformer!`) — the $\textcolor{red}{n^{\text{eff}}}$
-  referral with the exact tap² short-circuit scaling; the effective-impedance
-  coefficients are kept degree-1 in $\{\textcolor{red}{n^{\text{eff}}},1/\textcolor{red}{n^{\text{eff}}}\}$.
-- **`n_winding`** (`_add_nwinding_constraints!`) — independent builder using the
-  $\textcolor{brown}{\mathbf{Z}_B}$ leakage and ampere-turn relations, connection-aware
-  coil incidence.
-- **Neutral grounding** (`r/x_neutral_*`) is a KCL current at the winding's neutral
-  terminal for the `single_phase`, `center_tap`, `wye_delta` and `delta_wye` builders.
-  A finite value is a branch to earth; an explicit zero is a solid ground, built as a
-  grounded terminal rather than an infinite admittance; an absent value is no branch.
-  The `n_winding` and regulator builders do not read these fields.
-- The **no-load shunt** (`g/b_no_load`) is an extra KCL current at the relevant
-  terminals in every builder. An explicit
-  `no_load_shunt` record is converted at parse time into a winding-connected
-  [`shunt`](shunt.md); its source values are kept in
-  `_meta["explicit_transformer_core_shunts"]`.
-- **Continuous tap** promotes $\textcolor{red}{N}_{\text{eff}}$ (or $\textcolor{red}{n^{\text{eff}}}$)
-  to a variable; an auxiliary $1/\textcolor{red}{n^{\text{eff}}}$ pinned by
-  $\textcolor{red}{n^{\text{eff}}}\cdot(1/\textcolor{red}{n^{\text{eff}}})=1$ keeps the
-  delta referral degree-2.
+### [Continuous tap optimization](@id transformer-tap-optimization)
+
+A tap can be a **continuous decision variable** instead of a constant, so the
+OPF chooses OLTC and regulator settings to reduce losses and hold voltages in
+band. The bounds make it a decision:
+
+| Subtype | Tap field | Free when |
+|---|---|---|
+| `single_phase`, `center_tap`, `delta_wye`, `wye_delta` | `tap`, the multiplier $\tau_x$ on $\textcolor{red}{N_0}$ | `0 < tap_min < tap_max` |
+| `single_phase_autotransformer` | `tap_ratio`, the regulation ratio $a_x$ | `0 < tap_ratio_min < tap_ratio_max` |
+| `open_delta_regulator` | `tap_ratio`, one $a_{x,m}$ per regulator | `0 < tap_ratio_min < tap_ratio_max` per regulator |
+
+The bound rule:
+
+- **No bounds:** the tap is fixed at `tap` (`tap_ratio`).
+- **Both bounds, positive and ordered:** the tap is free. An out-of-range `tap`
+  is clamped into the bounds as the start point.
+- **Equal bounds:** the tap is fixed at that value, even when the stored `tap`
+  differs; validation notes this as `I.DOM.XFMR_TAP_FIXED_AT_BOUND`.
+- **Anything else** (one bound only, inverted bounds, a bound ≤ 0, a
+  non-finite bound): the OPF build refuses the case, and validation reports
+  `E.DOM.XFMR_TAP_BOUNDS_INVALID` first.
+- **Open-delta:** `tap_ratio`, `tap_ratio_min` and `tap_ratio_max` each take
+  `[a1, a2]`, one entry per regulator; a single entry or a scalar applies to
+  both.
+
+A free tap adds **one variable per tap**, `tap` in the variable dictionary,
+equal to the effective from→to ratio coefficient: $N = \textcolor{red}{N_0}\tau_x$
+for `single_phase` and `center_tap`, $n^{\text{eff}}$ for `wye_delta`,
+`delta_wye` and the regulators. A free `wye_delta`/`delta_wye` tap adds a
+second variable, the reciprocal $1/n^{\text{eff}}$ (`inv_neff`), pinned by
+$n^{\text{eff}}\cdot(1/n^{\text{eff}})=1$, so that the leakage referral stays
+quadratic instead of rational. Every subtype writes its leakage drop on the
+**untapped-side** current ([Foundations §5](transformers/index.md#5.-Tap)), so
+the rows stay quadratic for a variable tap and remain in the same smooth NLP
+class. At the nominal tap they are identical to the fixed-tap rows. The
+tap-scaled referrals are compared with OpenDSS's turns-scaled `Yprim` across
+the schema's tap band (see
+[Circuit equations & external comparisons](../verification/circuit_equations.md)).
+`n_winding` units have no tap.
+
+The solved tap is reported in the [result dictionary](../results.md) as
+`tap`/`tap_ratio` with a `tap_binding` flag. The
+[tap-optimization tutorial](@ref tap-optimisation) works a regulator case.
+
+### [Current ratings per subtype](@id transformer-current-ratings)
+
+Each subtype page's §5 states its engineering bounds. The table below says what
+each `i_max` entry caps in the OPF and whether a Cartesian box is added. A box
+is added only for a finite positive cap on the represented variable; the
+magnitude row stays in place. Existing tighter component bounds are kept.
+Absent or `+Inf` caps add neither row nor box; zero caps use component
+equalities without fixed-variable bounds; negative, `NaN` or `-Inf` caps are
+rejected. Ratings are converted into the side's working current units before
+either constraint is stamped.
+
+| Subtype / side | Rated quantity and index | Cartesian box |
+|:--|:--|:--|
+| `single_phase`, from | `i_max_from[k]`: the from coil current $\textcolor{blue}{J^{\text{fr}}_{x,k}}$ of coil pair $k$ | Yes |
+| `single_phase`, to | `i_max_to[k]`: the to-side terminal current of pair $k$, coil current plus `g/b_no_load` excitation | Only without that excitation; otherwise the cap is on an expression |
+| `center_tap`, from | `i_max_from[1:2]`: HV phase and its mirrored return, the same physical current | Yes, for each supplied entry |
+| `center_tap`, to | `i_max_to[1:3]`: LV leg 1, center tap, LV leg 2; terminal currents including `g/b_no_load` excitation | Yes, in both stamps |
+| `wye_delta` / `delta_wye`, wye side | Indexed by terminal-map position: the wye coil current and, when present, the summed neutral return | Yes |
+| `wye_delta` / `delta_wye`, delta side | Indexed by terminal-map position: the delta **line** current, not a delta coil current | Yes |
+| `single_phase_autotransformer`, from | `i_max_from[1]`: from phase terminal current, excitation included | Only without `g/b_no_load` excitation |
+| `single_phase_autotransformer`, to | `i_max_to[1]`: the to coil current | Yes |
+| `open_delta_regulator`, both | `i_max_from[m]`, `i_max_to[m]`, $m=1,2$: the coil currents of the two regulators selected by `connection` | Yes |
+| `n_winding`, each winding | scalar `windings[k].i_max`: each coil current $\textcolor{blue}{J_{x,c}}$, a wye phase coil or a delta phase-pair coil | Yes |
+
+For `single_phase`, the index enumerates coil pairs rather than map terminals:
+a return terminal does not acquire a separate rating from a trailing array
+entry. Regulator bonds and the open-delta straight-through current have no
+rating, so trailing entries do not cap them. An `n_winding` neutral return is
+a sum, without an independently rated neutral variable. The center-tap HV
+return is constrained to minus the phase current: either supplied cap
+restricts that physical current, and a missing entry does not create a second
+row or box.
+
+The Yd/Dy and open-delta `g/b_no_load` excitation is added separately in KCL
+and is outside their coil-current ratings. Neutral-to-earth branches are
+outside every winding-current rating. An explicit `no_load_shunt` becomes a
+`shunt` object, also outside these variables and caps, even when its reporting
+ledger associates it with a transformer. Equivalent bus voltages and source
+powers therefore do not imply identical rated currents for legacy and explicit
+shunts.
+
+**Center-tap:** the eliminated-form stamp (free tap, a zero arm, or a singular
+star) uses the same terminal-current variables as the fixed primitive stamp
+(see [Center-tap: implementation](transformers/center_tap.md#Implementation-in-BMOPFTools)),
+so both HV ratings and the half-winding caps are enforced identically in both
+stamps. No other rating is inferred from nameplates, voltages or turns ratios.
+
+### Nameplate cap
+
+For the two-bus subtypes the OPF enforces `s_rating` as an apparent-power cap
+on the coils of one winding, $|\textcolor{blue}{V_{x,c}}\textcolor{blue}{J_{x,c}}^{*}|\le\textcolor{red}{S^{\max}_x}/\textcolor{red}{n_x}$
+([Foundations §6](transformers/index.md#6.-Ratings)). Which winding is capped,
+the per-coil share, how [`solve_pf`](@ref) reports loading instead of capping
+it, and the `n_winding` per-winding `s_max` are on
+[Nameplate rating as a loading cap](@ref transformer-nameplate-cap).
+
+### Zero-impedance (ideal) transformers
+
+Every subtype is stamped as voltage and current **equalities** in impedance
+form, never as a nodal admittance $\textcolor{brown}{\mathbf{Y}}=\textcolor{brown}{\mathbf{Z}}^{-1}$,
+so zero winding resistance and zero leakage reactance are admissible for all
+subtypes. The voltage rows then become the ideal ratios of each subtype page's
+lossless limit, with no inversion and no singularity. Whether the network that
+contains an ideal unit is well posed is a separate question, answered on
+[Lossless and degenerate cases](transformers/edge_cases.md).
+
+The admittance exports (`transformer_yprim`, `nwinding_yprim`) and the network
+assemblies `ybus_passive` and `ybus_linearized` invert the leakage, so they
+refuse a leakage at or below their cutoff. Use `ybus_augmented` for the
+bordered representation, or `shunt_only=true` to inspect the no-load part
+alone.
 
 ### Source map
 
 | Subtype | Code location |
 |---------|---------------|
-| Dispatch | `transformer.jl:_add_transformer_constraints!` |
-| `single_phase` (Γ) | `_add_yy_transformer!` |
-| `center_tap` (Yprim / T-model) | `_add_center_tap_transformer!` |
-| `wye_delta` / `delta_wye` | `_add_yd_transformer!` |
-| `n_winding` (ZB leakage) | `nwinding.jl:_add_nwinding_constraints!` |
+| Dispatch, native-record checks | `transformer.jl:_add_transformer_constraints!`, `_validate_native_transformers` |
+| Tap variables | `variables.jl:_add_tap_variables!` |
+| `single_phase` | `transformer.jl:_add_yy_transformer!` |
+| `center_tap` (primitive / eliminated form) | `transformer.jl:_add_center_tap_transformer!` |
+| `wye_delta` / `delta_wye` | `transformer.jl:_add_yd_transformer!` |
+| Regulators | `transformer.jl:_add_autotransformer!`, `_add_open_delta_regulator!`, `_add_regulating_winding!` |
+| `n_winding` | `nwinding.jl:_add_nwinding_constraints!` |
+| Neutral-grounding rule | `src/BMOPFTools.jl:_check_xfmr_neutral_grounding`, `_xfmr_neutral_grounding` |
 
-### Reconciliation notes
+## Evidence
 
-!!! note "Yd/Dy tap referral is exact"
-    Under a non-nominal tap the short-circuit impedance referred to the tapped
-    side scales as tap², matching OpenDSS; see
-    [Transformer models](../transformer_models.md).
+Rows `transformer_two_winding`, `transformer_center_tap`,
+`transformer_n_winding`, `regulator` and `regulator-tap-referral` of the
+[evidence matrix](@ref validation-matrix) record the checks:
+
+- **Equations.** Every equation on the subtype pages, evaluated on solved
+  power-flow points with leakage, excitation and tap varied and at the lossless
+  limits, within 1e-8 relative to the winding voltage and 1e-7 relative to the
+  load current for current balance (`transformer_spec_equations_tests.jl`).
+- **OpenDSS primitive.** The primitive admittance of `single_phase`,
+  `center_tap`, `wye_delta` and `delta_wye` units at three taps, with and
+  without excitation, within 1e-11 relative (`transformer_opendss_tests.jl`);
+  the regulators at taps 0.95 to 1.10, within 1e-6 relative
+  (`powerflow_comparison_tests.jl`).
+- **OpenDSS power flow.** Complex node voltages of transformer and regulator
+  decks within 0.01 V or 2e-4 relative, whichever is larger
+  (`powerflow_comparison_tests.jl`), and of imported decks with off-nominal
+  taps and unequal center-tap legs within 2e-5 V or 1e-7 relative
+  (`transformer_opendss_tests.jl`).
+
+## Reconciliation notes
 
 !!! warning "n-winding and loss detail beyond the specification"
     The general `n_winding` transformer, the no-load magnetizing shunt
@@ -359,9 +392,20 @@ stamped in rectangular form ([`transformer.jl`](https://github.com/frederikgeth/
 !!! note "Center-tap neutral grounding"
     `single_phase` and `center_tap` share the `single_phase_or_center_tap_transformer`
     schema, which exposes `r/x_neutral_from`/`_to`. **Both builders honor them**: an
-    internal $\textcolor{brown}{y_n}=1/(\textcolor{red}{R_n}+\textcolor{brown}{j}\textcolor{red}{X_n})$
+    internal $\textcolor{brown}{y^{\text{n}}_{x}}=1/(\textcolor{red}{R^{\text{n}}_x}+\textcolor{brown}{j}\textcolor{red}{X^{\text{n}}_x})$
     grounding branch — `*_from` grounds the HV neutral, `*_to` grounds the center-tap
     neutral. This is accepted for OpenDSS compatibility. The same grounding can be
     expressed as an explicit external [`shunt`](shunt.md) object, which an OPF test
     verifies gives identical bus voltages; the specification treats neutral grounding
     as external to the transformer.
+
+## See also
+
+- [Transformer models](../transformer_models.md): which subtype to use, field
+  meanings, conventions and approximations.
+- [From test report to transformer model](../tutorial_transformer_tests.md):
+  turning test reports into the fields.
+- [Transformer primitive admittance](transformer-admittance.md): the `Yprim`
+  matrices.
+- [Regulators](regulator.md): the galvanically tied subtypes.
+- [Current vs. apparent-power limits](../opf.md#Current-vs-apparent-power-limits).

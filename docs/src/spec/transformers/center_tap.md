@@ -277,3 +277,26 @@ singular star is registered only when the input values cancel exactly as
 written in decimal; a star that is merely close to singular takes the
 eliminated form and is not reported (see
 [Lossless and degenerate cases](edge_cases.md#Implementation-in-BMOPFTools)).
+
+The primitive folds the `g/b_no_load` admittance, undivided, across leg 1
+$(t_1,t_n)$. In the eliminated form the leg-1 variable is the terminal current
+$\textcolor{blue}{I_{1,x}}$, and the rows subtract
+$\textcolor{brown}{Y_{0,x}}\textcolor{blue}{u_{1,x}}$ to recover
+$\textcolor{blue}{J_{1,x}}$; a `model_hook!` that needs the coil current must
+do the same. The HV return variable is pinned to minus the phase current. For
+a variable tap the rows replace $\textcolor{red}{N}\textcolor{blue}{I_{s,x}}$
+by $\textcolor{blue}{I_{2,x}}-\textcolor{blue}{J_{1,x}}$, as above.
+
+With winding-local power bases (`OpfScaling(...; power_bases=...)`), the
+ampere-turn balance in model coordinates reads
+$\textcolor{red}{N}\,(\textcolor{red}{S_{\text{hv}}}/\textcolor{red}{S_{\text{lv}}})\,\textcolor{blue}{I_{s,x}}+\textcolor{blue}{J_{1,x}}-\textcolor{blue}{I_{2,x}}=0$,
+with $\textcolor{red}{S_{\text{hv}}}$ and $\textcolor{red}{S_{\text{lv}}}$ the
+two zones' power bases. For the fixed primitive the builder assembles a
+reciprocal primitive on the HV power base, then transforms the three LV current
+rows to the LV base. The normalized matrix is therefore generally
+nonsymmetric; transforming it back to SI recovers the reciprocal physical
+primitive.
+
+[`from_dss`](@ref) writes the star arms from OpenDSS's `XHL`, `XHT` and `XLT`
+with the conversion of §1, each arm in ohms on its own side's base, and
+normalizes the no-load shunt to the placement above.

@@ -8,14 +8,22 @@ overriding design goal is **consistency with OpenDSS**: at a given setpoint the
 OPF constraints and the exported `Yprim` describe the same device, and both are
 built to match OpenDSS's own `Yprim` term-by-term wherever OpenDSS is unambiguous.
 
-Transformers are covered by four pages, each with one job:
+Each transformer page has one job:
 
 | You want | Read |
 |---|---|
 | Which subtype to use, what each field means, what is and is not modeled | this page |
 | To turn a short-circuit/open-circuit test report into those fields | [From test report to transformer model](tutorial_transformer_tests.md) |
-| The constraint equations the OPF builds per subtype | [Transformer equations in the OPF](opf_transformers.md) |
+| To let the OPF choose a tap, worked on a regulator case | [Transformer tap optimization](tutorial_tap.md) |
+| The fields BMOPFTools adds, the Findings, and what the OPF does for every subtype (taps, ratings, zero impedance) | [Transformers](spec/transformer.md) and [Regulators](spec/regulator.md) |
+| The building blocks every subtype uses: coils, ideal core, loss elements, tap, ratings | [Transformer models: foundations](spec/transformers/index.md) |
+| One subtype's equations, ratings, and OPF realization | [Single-phase](spec/transformers/single_phase.md), [Center-tap](spec/transformers/center_tap.md), [Wye–delta](spec/transformers/wye_delta.md), [Delta–wye](spec/transformers/delta_wye.md), [n-winding](spec/transformers/n_winding.md), [Step-voltage regulator](spec/transformers/single_phase_autotransformer.md), [Open-delta regulator](spec/transformers/open_delta_regulator.md) |
+| Banks built from the subtypes, and lossless or degenerate units | [Banks and composed connections](spec/transformers/compositions.md), [Lossless and degenerate cases](spec/transformers/edge_cases.md) |
+| What the staged pages propose for the Task Force specification | [Staging notes](spec/transformers/staging.md) |
+| The subtype pages listed by the OPF rows they hold | [Transformer equations in the OPF](opf_transformers.md) |
 | The symbolic `Yprim` matrices | [Transformer primitive admittance](spec/transformer-admittance.md) |
+| Each modeling choice, its status and its evidence | [Transformer modeling choices](transformer_modeling_reference.md) |
+| Phase shifts and how terminal maps set them | [Transformer connections and effective phase relations](transformer_phase.md) |
 
 !!! tip "Choosing a subtype"
     A three-phase MV/LV distribution transformer is `delta_wye` (Dyn) or
@@ -170,7 +178,7 @@ OPF then chooses a continuous value inside the bounds.
 | `n_winding` | none | never |
 
 The equations are in
-[Continuous tap optimization](opf_transformers.md#Continuous-tap-optimisation),
+[Continuous tap optimization](@ref transformer-tap-optimization),
 and the [tap tutorial](tutorial_tap.md) works a regulator case.
 
 ## [Nameplate rating (`s_rating`) as a loading cap](@id transformer-nameplate-cap)

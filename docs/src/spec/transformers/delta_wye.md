@@ -160,4 +160,7 @@ implied by the circles above.
 
 `_add_yd_transformer!` with `wye_is_from = false`. The wye-side excitation is
 added to KCL outside the wye current variables, so the wye `i_max` entries cap
-the bare coil currents.
+the bare coil currents. The free-tap variables, the migration of a lumped
+`r_series`/`x_series` and the power-base factors are as for
+[`wye_delta`](wye_delta.md#Implementation-in-BMOPFTools), with the delta current
+row pairing coil $k$ with coil $k^+$.

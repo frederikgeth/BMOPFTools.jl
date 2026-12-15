@@ -204,3 +204,22 @@ voltage rows on the wye coil currents and the current rows on the delta line
 currents. The delta-side excitation is added to KCL outside the delta current
 variables, so `i_max_to` does not include it. The engine writes the delta
 conductor count $n_\varphi$ where this page writes 3; any valid delta has three.
+The current variables are the wye coil currents $\textcolor{blue}{J^{\text{w}}_{x,k}}$
+and the delta line currents $\textcolor{blue}{I_{x,j,k}}$ without excitation,
+injected into KCL as they are.
+
+A free tap makes $n^{\text{eff}}$ itself the tap variable, with the reciprocal
+$1/n^{\text{eff}}$ as a second variable (`inv_neff`). A record that gives the
+lumped `r_series`/`x_series` is migrated onto the wye coil at ingest
+(`W.MIGRATE.XFMR_SERIES_FIELDS`); the builder reads only the split fields.
+
+With winding-local power bases (`OpfScaling(...; power_bases=...)`), the
+delta current row reads
+$\textcolor{red}{n^{\text{eff}}}\,(\textcolor{red}{S_{\text{d}}}/\textcolor{red}{S_{\text{w}}})\,\textcolor{blue}{I_{x,j,k}}=-(\textcolor{blue}{J^{\text{w}}_{x,k}}-\textcolor{blue}{J^{\text{w}}_{x,k^-}})$
+in model coordinates (excitation aside), with $\textcolor{red}{S_{\text{w}}}$
+and $\textcolor{red}{S_{\text{d}}}$ the wye and delta zones' power bases, and
+the delta-coil leakage in $\textcolor{brown}{Z^{\text{eff}}_x}$ carries the
+reciprocal factor $\textcolor{red}{S_{\text{w}}}/\textcolor{red}{S_{\text{d}}}$.
+The pair preserves both the connection incidence and
+$V_{\text{base}}I_{\text{base}}=S_{\text{base}}$; omitting either changes the
+physical transformer rather than merely scaling it.

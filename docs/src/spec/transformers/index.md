@@ -359,9 +359,10 @@ coordinates, one real and one imaginary row per complex equality. Builders:
 `_add_yy_transformer!`, `_add_center_tap_transformer!`,
 `_add_yd_transformer!`, `_add_autotransformer!`,
 `_add_open_delta_regulator!` in `ext/BMOPFOpfExt/transformer.jl`, and
-`_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`. Per-unit
-scaling, zone power bases and the ratings table are documented on
-[Transformer equations in the OPF](../../opf_transformers.md); the nodal
-admittance view is on [Transformer primitive admittance](../transformer-admittance.md).
+`_add_nwinding_constraints!` in `ext/BMOPFOpfExt/nwinding.jl`. What the
+OPF does for every subtype (tap variables, the current-rating table, the
+nameplate cap, neutral grounding, per-unit scaling and zero-impedance units)
+is on [Transformers: implementation](../transformer.md#Implementation-in-BMOPFTools);
+the nodal admittance view is on [Transformer primitive admittance](../transformer-admittance.md).
 `test/transformer_spec_equations_tests.jl` checks the equations on these pages
 against solved OPF points.

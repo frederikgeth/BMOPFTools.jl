@@ -367,7 +367,7 @@ Alongside the `"fr"`/`"to"` winding keys, the transformer dict carries a
 `"loss"` entry (see [`losses`](@ref results-losses)).
 
 When the transformer's tap is a **free decision variable** (see
-[continuous tap optimization](@ref Continuous-tap-optimisation)), the solved tap
+[continuous tap optimization](@ref transformer-tap-optimization)), the solved tap
 is also reported:
 
 | Field | Unit | Description |

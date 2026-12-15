@@ -23,13 +23,15 @@ $\textcolor{brown}{\mathbf{Y}_x}$ in **symbolic** form for the supported
 transformer/regulator models — the [Transformers](transformer.md) subtypes
 (`single_phase`, `center_tap`, `wye_delta`, `delta_wye`, `n_winding`) and the
 [Regulators](regulator.md) (`single_phase_autotransformer`, `open_delta_regulator`).
-The [OPF constraints](transformer.md#4.-Equality-constraints) stamp the *same*
-relations as nodal current injections; regression tests compare the two paths
+The [OPF constraints](transformers/index.md) stamp the *same*
+relations as current–voltage equalities; regression tests compare the two paths
 on their declared fixtures and domains.
 Symbols are defined in [Notation](notation.md) and the loss elements
 ($\textcolor{brown}{Z^{\text{fr}}_x}$, $\textcolor{brown}{Z^{\text{to}}_x}$,
 $\textcolor{brown}{Y_0}$, $\textcolor{brown}{y_n}$) in
-[Transformers §4](transformer.md#4.-Equality-constraints).
+[Foundations §4](transformers/index.md#4.-Loss-elements). How each leakage is
+referred across the ratio and scaled by the tap is derived on the subtype
+pages; this page uses those results.
 
 ## 1. Conventions and construction
 
@@ -115,9 +117,9 @@ no-load shunt split over the $\textcolor{red}{n_c}$ pairs,
 \textcolor{brown}{Y_0'} = \textcolor{brown}{Y_0}/\textcolor{red}{n_c},
 ```
 
-so the off-nominal tap scales the from-coil leakage by $\textcolor{red}{t}^2$
-(equivalently $\textcolor{brown}{Z}=\textcolor{red}{N}^2(\textcolor{brown}{Z^{\text{to}}_x}+\textcolor{brown}{Z^{\text{fr}}_x}/\textcolor{red}{N_0}^2)$, the to-referred
-leakage held at nominal — matching OpenDSS's turns-scaled `Yprim`). The $2\times2$ block
+with $\textcolor{brown}{Z}$ the short-circuit impedance referred to the from
+side ([Single-phase: eliminated form](transformers/single_phase.md#Eliminated-form)).
+The $2\times2$ block
 for pair $k$ (nodes $[p,q]$), with $\textcolor{brown}{\mathbf{C}}=[\,1\;\;-\textcolor{red}{N}\,]$ and the shunt on the **to** node, is
 
 ```math
@@ -153,8 +155,9 @@ $\textcolor{brown}{Z^{\text{to}}_x}$ is the leg-1 arm (`r/x_series_to`) and
 $\textcolor{brown}{Z^{\text{to,2}}_x}$ the leg-2 arm (`r/x_series_to_2`, equal
 to the leg-1 arm when absent).
 
-The stored primary arm is in nominal ohms; its physical impedance scales by
-`tap²`, so the referred primary admittance is independent of the primary tap.
+The stored primary arm is in nominal ohms and is scaled by the tap as on
+[Center-tap: eliminated form](transformers/center_tap.md#Eliminated-form), so
+$\textcolor{brown}{y_1}$ does not depend on the primary tap.
 
 Eliminating the internal star node gives the symmetric 3-port star admittance in the
 winding-terminal ordering $[\text{HV-ref},\,\text{leg-1},\,\text{leg-2}]$, with
@@ -201,10 +204,8 @@ agrees with OpenDSS's own transformer `Yprim` within ``10^{-11}`` relative on
 the package's center-tap fixture, at nominal taps, with both half-windings
 tapped, and with unequal legs ($X_{HT}\neq X_{HL}$, or a winding-3 `%r`
 different from winding 2's) (`test/transformer_opendss_tests.jl`). The star arms
-come from the short-circuit split
-$\textcolor{red}{X_{1,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{HT}}-\textcolor{red}{X_{LT}})/2$,
-$\textcolor{red}{X_{2,\star}}=(\textcolor{red}{X_{HL}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HT}})/2$,
-$\textcolor{red}{X_{3,\star}}=(\textcolor{red}{X_{HT}}+\textcolor{red}{X_{LT}}-\textcolor{red}{X_{HL}})/2$.
+come from the short-circuit split on
+[Center-tap: data model](transformers/center_tap.md#1.-Data-model).
 
 ## 4. `wye_delta` (Yd) and `delta_wye` (Dy)
 
@@ -238,9 +239,9 @@ per-winding turns ratio and the wye-referred short-circuit admittance are
 
 with $\textcolor{brown}{Z^w},\textcolor{brown}{Z^d}$ the wye- and delta-side leakages
 (mapped by which side is `from`) and $\textcolor{red}{n^{\text{eff}}_0}$ the nominal
-(tap-1) ratio. A non-nominal tap scales the short-circuit impedance by
-$(\textcolor{red}{n^{\text{eff}}_0}/\textcolor{red}{n^{\text{eff}}})^2$ on the tapped
-(wye=from) side. The ideal coil relation is
+(tap-1) ratio. How a non-nominal tap scales it is derived on
+[Wye–delta](transformers/wye_delta.md#Eliminated-form) and
+[Delta–wye](transformers/delta_wye.md#Eliminated-form). The ideal coil relation is
 $\textcolor{blue}{U^d_k}=\textcolor{red}{n^{\text{eff}}}\,\textcolor{blue}{U^w_k}$, so with
 $\textcolor{red}{a}=1/\textcolor{red}{n^{\text{eff}}}$ the per-core primitive (rows
 $[w_k,d_k]$) is
@@ -323,7 +324,10 @@ excitation as a separate shunt at the OpenDSS location, so those imports are
 not affected; the exception is pairable `RegControl`-marked single-phase legs,
 which it merges into one `open_delta_regulator`. The leakage is
 $\textcolor{brown}{Z}=\textcolor{brown}{Z^{\text{fr}}_x}+\textcolor{brown}{Z^{\text{to}}_x}$,
-independent of the tap. The referral follows OpenDSS's convention: each winding's per-unit leakage is constant on that winding's tapped voltage base. A regulator's two-winding equivalent carries its tap on the regulated winding, tap $a$ for Type B ($n_\text{eff}=1/a$) and tap $1/a$ for Type A ($n_\text{eff}=a$). Either way the regulated winding's base voltage is its nominal voltage divided by $n_\text{eff}$, so its leakage is $Z^\text{to}/n_\text{eff}^2$ in ohms and $Z^\text{to}$ referred to the source side, where $Z^\text{fr}$ and $Z^\text{to}$ are the ohms at the nominal ratio. The source-referred series impedance $Z^\text{fr}+Z^\text{to}$ is therefore the same at every tap. This is a convention, adopted for parity with OpenDSS because per-tap impedance data are rarely available. A physical regulator's impedance is smallest at the neutral position and varies with tap position, usually by unpublished amounts; this model holds the source-referred leakage at its stated value. OpenDSS's physical series/common-winding (autotransformer) representation models that variation; this model does not claim to match it. The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A, at taps 0.95 to 1.10.
+independent of the tap; the referral convention behind that is on
+[Step-voltage regulator: regulating pair](transformers/single_phase_autotransformer.md#Regulating-pair).
+The primitive agrees with OpenDSS's two-winding equivalent, Type B and Type A,
+at taps 0.95 to 1.10.
 
 **`single_phase_autotransformer`.** Nodes
 $[\,t^{\text{ph}}_{\text{fr}},\,t^{\text{ph}}_{\text{to}},\,t^{n}_{\text{fr}},\,t^{n}_{\text{to}}\,]$,
@@ -386,14 +390,15 @@ to the physics:
 | **Passivity** | $\mathfrak{R}[\textcolor{blue}{\mathbf{U}}^{\text{H}}\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}}]\ge 0$ (non-negative absorbed power) at a set of test excitations, and invariance under a common phase rotation. This is a finite check, not a proof of passivity. |
 | **OpenDSS cross-check** | dump `Yprim` per fixture, permute to the same node order, assert $\lVert\textcolor{brown}{\mathbf{Y}_x}^{\text{bmopf}}-\textcolor{brown}{\mathbf{Y}_x}^{\text{dss}}\rVert_\infty<\text{tol}$ — catches turns-ratio direction, $\sqrt3$ scaling, delta phase shift and tap referral. `single_phase`, `center_tap`, Yd and Dy are compared within ``10^{-11}`` relative at nominal taps and at off-nominal taps on either winding (`test/transformer_opendss_tests.jl`), and on the power-flow comparison decks with `ppm_antifloat=0` (`test/powerflow_comparison_tests.jl`); the step-voltage and open-delta regulators across taps within ``10^{-6}`` (`test/powerflow_comparison_tests.jl`). The core branch is small next to the leakage terms, so its placement is checked separately, by differencing OpenDSS's `Yprim` with and without excitation. `n_winding` primitives are compared with OpenDSS's `YPrim` for single-phase three-winding units with a reversed coil within ``10^{-11}`` relative (`test/transformer_opendss_tests.jl`), and for a three-winding unit with unequal winding ratings within ``10^{-6}`` relative (`test/powerio_numerical_tests.jl`). |
 
-A fifth gate ties this export to the [OPF constraints](transformer.md#6.-Implementation-in-BMOPFTools):
+A fifth gate ties this export to the [OPF constraints](transformer.md#Implementation-in-BMOPFTools):
 at a solved power-flow setpoint, the nodal currents $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ match the OPF's own winding-current variables node-by-node,
 including off-nominal fixed taps, within the tested domains.
 
-!!! note "Current-variable convention (informational)"
-    The Yd/Dy OPF winding-current *variables* are not the physical terminal currents used
-    here: the OPF's $\textcolor{blue}{I^w_k}=\textcolor{red}{n^{\text{eff}}}\,\textcolor{blue}{I^{\text{phys}}_{w,k}}$ and $\textcolor{blue}{I^d_k}=\textcolor{blue}{I^{\text{phys}}_{d,k}}/\textcolor{red}{n^{\text{eff}}}$ carry the ratio scaling. The OPF is internally
-    consistent (its voltage equations and current coupling use the same scaled
-    convention throughout), so it produces correct voltages and power flows; this export
-    uses the physical terminal currents via
-    $\textcolor{brown}{\mathbf{C}}^{\text{T}}\textcolor{brown}{\mathbf{y}_{\text{prim}}}\textcolor{brown}{\mathbf{C}}$ and is therefore directly comparable to OpenDSS.
+!!! note "Current-variable convention"
+    The Yd/Dy OPF current variables are the physical currents (in SI, or on
+    the side's current base in a per-unit model): the wye coil currents and the
+    delta line currents without excitation
+    ([Wye–delta: implementation](transformers/wye_delta.md#Implementation-in-BMOPFTools)).
+    They carry no ratio scaling, so they are the terminal currents of
+    $\textcolor{brown}{\mathbf{Y}_x}\textcolor{blue}{\mathbf{U}_x}$ with
+    the excitation branch removed.

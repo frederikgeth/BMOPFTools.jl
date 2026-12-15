@@ -219,7 +219,7 @@ box is skipped because the component equalities already enforce it.
 
 The per-subtype table of which current each `i_max_from`/`i_max_to` entry caps,
 and where a direct variable box is added, is in
-[Transformer equations in the OPF](@ref opf-transformer-current-ratings).
+[Transformers: current ratings per subtype](@ref transformer-current-ratings).
 
 `_neutral_current_limit!` applies the cap to the sum of phase currents of a
 supported star-connected device. It represents that device's neutral return,

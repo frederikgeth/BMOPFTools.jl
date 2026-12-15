@@ -148,7 +148,7 @@ is the `cr…`/`vr` entry and the imaginary part the matching `ci…`/`vi` entry
 | Transformer coil current | $\textcolor{blue}{J^{\sigma}_{x,k}}$, $\sigma\in\{\text{fr},\text{to}\}$ | `cr_xf`, `ci_xf` | (transformer, `"fr"`/`"to"`, k) |
 | n-winding coil current | $\textcolor{blue}{J_{x,c}}$ | `cr_nw`, `ci_nw` | (transformer, winding, k) |
 | IBR coil current | $\textcolor{blue}{J_{r,k}}$ | `cri`, `cii` | (IBR, coil) |
-| Free tap | $\tau_x$, or $N_{\text{eff}}$ for a regulator | `tap` | transformer |
+| Free tap: the effective ratio | $N_x=\textcolor{red}{N_0}\tau_x$ (`single_phase`, `center_tap`); $n^{\text{eff}}_x$ (`wye_delta`, `delta_wye`, regulators) | `tap` | transformer; (transformer, regulator) for open-delta |
 
 The dictionaries are returned as `ctx.vars` by [`build_opf_model`](@ref) and
 are what a `model_hook!` receives. In a per-unit model their values are

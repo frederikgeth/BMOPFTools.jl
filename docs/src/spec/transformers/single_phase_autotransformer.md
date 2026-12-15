@@ -220,7 +220,9 @@ $\textcolor{blue}{J^{\text{fr}}_x}$, implied by their circles.
 
 ## Implementation in BMOPFTools
 
-`_add_autotransformer!` with the shared `_add_regulating_winding!`. The bond
+`_add_autotransformer!` with the shared `_add_regulating_winding!`. Because the
+two buses share copper, the regulator does not change the per-unit voltage
+base (see [Units and scaling](../../opf.md#Units-and-scaling)). The bond
 is not registered with the ideal-loop check, so three units with three bonds
 build and solve; their individual bond currents are then not meaningful. The bond
 current is the extra from-side current index 2. The tap variable, when free, is
