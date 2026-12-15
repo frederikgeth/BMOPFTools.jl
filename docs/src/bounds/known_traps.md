@@ -191,7 +191,7 @@ should be easy; the symptom disappears when ``W`` is floored away from zero.
 zero voltage. When a positive lower voltage bound is stamped on the coil, ``W`` (and
 ``s``) get the lower bound ``W \ge (v_{\min}/2)^2``; without one, the load is written in
 the log-voltage variable ``\ell = \log(|\Delta V|/V_{\text{nom}})``, which has no
-zero-voltage point at all (see [Loads](../opf.md#Loads)). The trap therefore
+zero-voltage point at all (see [Loads: voltage-dependent models](@ref load-voltage-domain)). The trap therefore
 reproduces only in your own formulation, written directly in ``W`` without a floor.
 
 ## Trap 9 — Redundant constraint breaks LICQ everywhere

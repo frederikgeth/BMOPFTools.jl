@@ -71,7 +71,7 @@ models.
 The same network is then solved in OpenDSS through OpenDSSDirect.jl, and the
 complex node voltages are compared one-to-one. OpenDSS is solved live at test
 time, so there are no stored reference voltages; the version-controlled `.dss` files
-define the baseline for a given repository revision (see [Voltage source as current slack](../opf.md#source-slack)
+define the baseline for a given repository revision (see [Voltage sources: realization](../spec/source.md#Realisation)
 for how the source/slack convention is matched).
 
 On the BMOPF side the optimizer is Ipopt at its defaults (`tol = 1e-8`,

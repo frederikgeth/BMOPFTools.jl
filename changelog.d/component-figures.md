@@ -1,0 +1,8 @@
+- The bus, grounding, shunt, capacitor, generator, switch, IBR and DC model pages now each open with a figure.
+  - **Six new figures** come from a new generator, `scripts/diagrams/generate_component_diagrams.py`:
+    - bus: terminals, KCL at a terminal and the four kinds of voltage bound;
+    - grounding: a floating neutral, a shunt to earth, a perfectly grounded terminal, and a transformer winding neutral, where absent `r/x_neutral` fields mean no branch and an explicit zero a solid ground;
+    - shunt: the terminal admittance matrix to earth;
+    - capacitor and generator: the `WYE`, `DELTA` and `SINGLE_PHASE` connections;
+    - switch: the closed and open states.
+  - **Reused figures.** The IBR and DC pages embed the existing converter-topology, DC-bus and converter figures.

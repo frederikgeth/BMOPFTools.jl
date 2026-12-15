@@ -666,7 +666,7 @@ declared by downstream buses.
 
 The OpenDSS circuit object is simultaneously a voltage reference and an
 implicit unbounded power injection. The BMOPF `voltage_source` captures **both**:
-it is the network's current slack (see [Voltage source as current slack](opf.md#source-slack)).
+it is the network's current slack (see [Voltage sources: realization](spec/source.md#Realisation)).
 What's missing for a well-posed cost objective on a raw utility dataset (no
 generators at all) is a *price* on that imported power.
 

@@ -139,7 +139,7 @@ remain in the model unless an explicit, justified transformation changes it.
   Pure-P equivalents and pure-Z laws keep their direct formulations. Remaining
   laws use W/s lifts when fixed references or enforced bounds certify positive
   coil voltage, and a dimensionless logarithmic magnitude otherwise. See the
-  [runtime load formulation](../opf.md#squared-voltage-drop-variable) for supported
+  [runtime load formulation](@ref load-voltage-domain) for supported
   domains, semantic keys, and numerical limitations.
 - **Native applicability:** missing series impedance, inconsistent matrix sizes,
   nonfinite impedance, incomplete/nonfinite source references, unsupported
@@ -265,7 +265,7 @@ positive nominal fallback at a zero or nonfinite magnitude. It initializes load
 auxiliaries; it is not a general repair of infeasible/nonfinite starts and does
 not certify positive voltage. The log definition is normalized by its fixed
 start magnitude squared. Changing a start later does not change that scale.
-The [load-domain warning](../opf.md#squared-voltage-drop-variable) explains when
+The [load-domain warning](@ref load-voltage-domain) explains when
 changing physical bounds requires rebuilding.
 
 ### [Dependent equality rows](@id opf-dependent-rows)

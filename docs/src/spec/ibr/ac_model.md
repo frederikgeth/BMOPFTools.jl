@@ -191,8 +191,9 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}_r\bigl(\textcolo
 The base $\textcolor{red}{P^{\text{base}}_{r,k}}$ is
 $\textcolor{red}{S^{\max}_{r,k}}$, $\textcolor{red}{P^{\max}_{r,k}}$ or
 the coil's share of $\textcolor{red}{P^{\text{avail}}_{r}}$, as the
-profile selects. The share is in proportion to the coils' $\textcolor{red}{S^{\max}_{r,k}}$,
-and equal when the ratings are missing or sum to zero (the weights $w_{r,k}$ of
+profile selects. The share is in proportion to the coils' $\textcolor{red}{S^{\max}_{r,k}}$
+when every coil has a finite, nonnegative rating and the ratings sum to a
+positive value, and equal otherwise (the weights $w_{r,k}$ of
 [Control profiles](control_profile.md)); the device must declare the input its profile selects. It is a
 cap, not a setpoint: the coil may produce less. The cap is an inequality on
 $P_{r,k}$ and composes with either reactive law.

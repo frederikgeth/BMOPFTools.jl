@@ -38,8 +38,7 @@ BMOPFTools linecodes may carry:
 
 Optional `va_diff_min`/`va_diff_max` (radians) bound the angle drop
 $\theta_{i}-\theta_{j}$ along each **phase** conductor; neutral and
-protective-earth conductors are exempt, since neither has an operating angle to
-bound. With $\textcolor{blue}{z}=\textcolor{blue}{U_{i,\cdot}}\,(\textcolor{blue}{U_{j,\cdot}})^{*}=c+\textcolor{brown}{j}s$:
+protective-earth conductors are exempt, for the reasons below. With $\textcolor{blue}{z}=\textcolor{blue}{U_{i,\cdot}}\,(\textcolor{blue}{U_{j,\cdot}})^{*}=c+\textcolor{brown}{j}s$:
 
 ```math
 \tan(\textcolor{red}{\theta^{\Delta,\min}_\ell})\, c \ \le\ s \ \le\ \tan(\textcolor{red}{\theta^{\Delta,\max}_\ell})\, c.
@@ -65,7 +64,7 @@ violating, or as unassessable, on a conductor the engine never bounded.
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
 | `i_max` and `s_max` absent on the line and its linecode | No current or power limit | `W.OPS.LINE_UNCONSTRAINED`, `W.PROV.I_MAX_ABSENT` | `runtests.jl` |
-| `i_max` with fewer entries than conductors | The remaining conductors are not limited | `W.PROV.I_MAX_INCOMPLETE` | `finding_coverage_analysis_tests.jl` |
+| `i_max` or `s_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE` for `i_max`; a short `s_max` is not reported | `finding_coverage_analysis_tests.jl` |
 | `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero | `W.DOM.ZERO_LIMIT` | `runtests.jl` (the Finding, on a linecode); `opf_engine_review_tests.jl` (the zero-radius rows) |
 | `i_max` or `s_max` entry negative | The OPF build refuses the line | `E.SCHEMA.RANGE` | – |
 | `s_max` on the neutral | Stamped, but degenerate since the neutral voltage is near zero | `W.DOM.POWER_LIMIT_NEUTRAL` | – |

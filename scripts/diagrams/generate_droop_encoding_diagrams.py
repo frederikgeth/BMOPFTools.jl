@@ -121,7 +121,9 @@ class Axes:
         Y = self.y0 + self.h - (y - self.yr[0]) / (self.yr[1] - self.yr[0]) * self.h
         return round(X, 2), round(Y, 2)
 
-    def frame(self, xticks, yticks, xlabel, ylabel, yfmt="{:g}"):
+    def frame(self, xticks, yticks, xlabel, ylabel, yfmt="{:g}", ylabel_top=False):
+        """Frame, ticks and axis titles. ``ylabel_top`` sets the y title above
+        the axis, for a frame whose middle tick would touch a side title."""
         s = self.svg
         s.rect(self.x0, self.y0, self.w, self.h, stroke="#d0d7de", width=1.0)
         for t in xticks:
@@ -133,7 +135,10 @@ class Axes:
             s.line(self.x0 - 5, Y, self.x0, Y, color=MUTE, width=1.0)
             s.text(self.x0 - 9, Y + 4, yfmt.format(t), size=12, anchor="end")
         s.text(self.x0 + self.w / 2, self.y0 + self.h + 40, xlabel, size=13, anchor="middle")
-        s.text(self.x0 - 52, self.y0 + self.h / 2, ylabel, size=13, anchor="middle")
+        if ylabel_top:
+            s.text(self.x0 - 9, self.y0 - 12, ylabel, size=13, anchor="middle")
+        else:
+            s.text(self.x0 - 52, self.y0 + self.h / 2, ylabel, size=13, anchor="middle")
 
     def polyline(self, f, n=240, **kw):
         pts = [self.px(self.xr[0] + i * (self.xr[1] - self.xr[0]) / n,

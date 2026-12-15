@@ -301,7 +301,10 @@ magnitude row stays in place. Existing tighter component bounds are kept.
 Absent or `+Inf` caps add neither row nor box; zero caps use component
 equalities without fixed-variable bounds; negative, `NaN` or `-Inf` caps are
 rejected. Ratings are converted into the side's working current units before
-either constraint is stamped.
+either constraint is stamped. An `i_max_from` or `i_max_to` vector with fewer
+entries than the side's rated quantities caps only the leading ones and leaves
+the rest unrated; validation reports a vector shorter than its terminal map as
+`W.PROV.I_MAX_INCOMPLETE_XFMR`.
 
 | Subtype / side | Rated quantity and index | Cartesian box |
 |:--|:--|:--|

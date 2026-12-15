@@ -43,6 +43,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_transformer_orientation(net, findings, n_checks)
     _check_nonnegative_fields(net, findings, n_checks)
     _check_zero_limits(net, findings, n_checks)
+    _check_zero_rating_bounds(net, findings, n_checks)
     _check_power_limit_neutral(net, findings, n_checks)
     _check_zero_length(net, findings, n_checks)
     _check_angle_units(net, findings, n_checks)
@@ -58,6 +59,7 @@ function domain_rules_check(net::Dict{String,Any},
     _check_cost_phase_uniformity(net, findings, n_checks)
     _check_source_voltage_margin(net, findings, thresholds, n_checks)
     _check_shunt_on_grounded_terminal(net, findings, n_checks)
+    _check_source_on_grounded_terminal(net, findings, n_checks)
     _check_dc_network(net, findings, n_checks)
     wire_geometry = _wire_geometry_thresholds(thresholds)
     _check_wire_data(net, findings, n_checks, wire_geometry)
@@ -310,17 +312,19 @@ function _check_dc_network(net, findings, n_checks)
                 Dict{String,Any}("r" => r)))
         end
         imax = get(br, "i_max", nothing)
-        if imax isa AbstractVector && any(<=(0), Float64.(imax))
+        # Zero is a valid "off" rating (the OPF pins the current, as for AC
+        # branches) and is reported as W.DOM.ZERO_LIMIT; negative is empty.
+        if imax isa AbstractVector && any(<(0), Float64.(imax))
             push!(findings, Finding(ERROR, "E.DOM.DC_RATING_NONPOSITIVE",
                 :domain_rules, :dc_branch, id,
-                "dc_branch '$id': i_max = $(imax) A has a non-positive entry.",
+                "dc_branch '$id': i_max = $(imax) A has a negative entry.",
                 Dict{String,Any}("i_max" => imax)))
         end
         pmax = get(br, "p_max", nothing)
-        if pmax !== nothing && Float64(pmax) <= 0
+        if pmax isa Real && pmax < 0
             push!(findings, Finding(ERROR, "E.DOM.DC_RATING_NONPOSITIVE",
                 :domain_rules, :dc_branch, id,
-                "dc_branch '$id': p_max = $(pmax) W is non-positive.",
+                "dc_branch '$id': p_max = $(pmax) W is negative.",
                 Dict{String,Any}("p_max" => pmax)))
         end
     end
@@ -759,6 +763,65 @@ function _check_shunt_on_grounded_terminal(net, findings, n_checks)
     end
 end
 
+"""
+    _check_source_on_grounded_terminal(net, findings, n_checks)
+
+Error when a voltage source sets a nonzero reference on a terminal the OPF
+holds at 0 V. That set is the OPF's own (`_grounded_terminals` in the
+extension): terminals in a bus's `perfectly_grounded_terminals`, the declared
+neutral of every voltage-source bus, and transformer neutrals with an explicit
+zero grounding impedance. The OPF build refuses the conflicting reference. A
+zero reference on a grounded terminal (the usual grounded source neutral) is
+consistent and not reported.
+"""
+function _check_source_on_grounded_terminal(net, findings, n_checks)
+    buses = get(net, "bus", Dict())
+    grounded = Dict{Tuple{String,String},String}()
+    for (bid, b) in buses
+        b isa AbstractDict || continue
+        pg = get(b, "perfectly_grounded_terminals", String[])
+        pg isa AbstractVector || continue
+        for t in pg
+            grounded[(string(bid), string(t))] = "perfectly_grounded_terminals"
+        end
+    end
+    roles = _terminal_roles_or_nothing(net)
+    if roles !== nothing
+        for (_, vs) in get(net, "voltage_source", Dict())
+            vs isa AbstractDict || continue
+            bus = string(get(vs, "bus", ""))
+            nt = _declared_bus_neutral(roles, get(buses, bus, nothing))
+            nt === nothing || get!(grounded, (bus, string(nt)), "source_bus_neutral")
+        end
+    end
+    for key in _transformer_solid_neutral_terminals(net)
+        get!(grounded, (string(key[1]), string(key[2])), "transformer_solid_neutral")
+    end
+    isempty(grounded) && return
+
+    for (sid, vs) in get(net, "voltage_source", Dict())
+        vs isa AbstractDict || continue
+        bus = string(get(vs, "bus", ""))
+        tm = string.(get(vs, "terminal_map", String[]))
+        vm = get(vs, "v_magnitude", Float64[])
+        vm isa AbstractVector || continue
+        n_checks[] += 1
+        for (k, t) in enumerate(tm)
+            haskey(grounded, (bus, t)) && k <= length(vm) || continue
+            v = vm[k]
+            v isa Real && isfinite(v) && !iszero(v) || continue
+            reason = grounded[(bus, t)]
+            push!(findings, Finding(ERROR, "E.DOM.SOURCE_ON_GROUNDED", :domain_rules,
+                :voltage_source, sid,
+                "Voltage source '$sid' sets terminal '$t' of bus '$bus' to " *
+                "$(v) V, but the OPF holds that terminal at 0 V ($reason); the " *
+                "OPF build refuses the conflicting reference.",
+                Dict{String,Any}("bus" => bus, "terminal" => t, "v_magnitude" => v,
+                                 "grounded_by" => reason)))
+        end
+    end
+end
+
 function _check_line_impedance(net, findings, thresh, n_checks)
     r_min = Float64(thresh["r_series_min"])
     linecodes = get(net, "linecode", Dict())
@@ -783,12 +846,13 @@ function _check_zero_limits(net, findings, n_checks)
     # A literal zero limit forces zero flow, a valid "off" rating that the OPF
     # builds as a pinned output. Source tools often use 0 to mean "no limit"
     # — classic semantic abuse worth surfacing.
-    for (comp_type, csym) in (("linecode", :linecode), ("line", :line),
-                               ("switch", :switch), ("generator", :generator),
-                               ("ibr", :ibr))
+    for (comp_type, csym, fields) in (
+            ("linecode", :linecode, ("i_max", "s_max")), ("line", :line, ("i_max", "s_max")),
+            ("switch", :switch, ("i_max", "s_max")), ("generator", :generator, ("i_max", "s_max")),
+            ("ibr", :ibr, ("i_max", "s_max")), ("dc_branch", :dc_branch, ("i_max", "p_max")))
         for (id, c) in get(net, comp_type, Dict())
             c isa Dict || continue
-            for field in ("i_max", "s_max")
+            for field in fields
                 haskey(c, field) || continue
                 n_checks[] += 1
                 v = c[field]
@@ -801,6 +865,49 @@ function _check_zero_limits(net, findings, n_checks)
                         "means 'no limit', drop the field instead.",
                         Dict{String,Any}("field" => field, "values" => vals)))
                 end
+            end
+        end
+    end
+end
+
+# A zero `s_max` or `i_max` entry pins coil k's output to zero (P = Q = 0). If
+# that coil's own P or Q bounds exclude zero (p_min > 0, p_max < 0, q_min > 0
+# or q_max < 0), the point and the box do not meet and the OPF is infeasible.
+# Entry k of each field pairs with bound k, as the OPF pairs them; entries past
+# the bound vectors (a generator's or IBR's neutral current) pin no output.
+function _check_zero_rating_bounds(net, findings, n_checks)
+    for (comp_type, csym) in (("generator", :generator), ("ibr", :ibr))
+        for (id, c) in get(net, comp_type, Dict())
+            c isa Dict || continue
+            pmin = _ibr_boundvec(get(c, "p_min", nothing))
+            pmax = _ibr_boundvec(get(c, "p_max", nothing))
+            qmin = _ibr_boundvec(get(c, "q_min", nothing))
+            qmax = _ibr_boundvec(get(c, "q_max", nothing))
+            for field in ("s_max", "i_max")
+                v = get(c, field, nothing)
+                v isa AbstractVector || continue
+                n_checks[] += 1
+                bad = Int[]
+                excluded = String[]
+                for (k, x) in enumerate(v)
+                    x isa Real && iszero(x) || continue
+                    hits = String[]
+                    k <= length(pmin) && pmin[k] > 0 && push!(hits, "p_min")
+                    k <= length(pmax) && pmax[k] < 0 && push!(hits, "p_max")
+                    k <= length(qmin) && qmin[k] > 0 && push!(hits, "q_min")
+                    k <= length(qmax) && qmax[k] < 0 && push!(hits, "q_max")
+                    isempty(hits) && continue
+                    push!(bad, k)
+                    append!(excluded, hits)
+                end
+                isempty(bad) && continue
+                push!(findings, Finding(ERROR, "E.DOM.ZERO_RATING_BOUNDS", :domain_rules,
+                    csym, id,
+                    "$comp_type '$id' has a zero $field on phase(s) $(bad), which " *
+                    "pins their P and Q to zero, but their $(join(unique(excluded), ", ")) " *
+                    "excludes zero; no operating point exists.",
+                    Dict{String,Any}("field" => field, "phases" => bad,
+                                     "bounds" => unique(excluded))))
             end
         end
     end
@@ -1180,12 +1287,15 @@ function _check_ibr_capability(net, findings, n_checks)
         end
 
         # Per-phase bounds larger than that phase's apparent-power rating are
-        # unreachable inside the capability circle p² + q² ≤ s_max².
-        if smax_arr !== nothing && all(>(0), smax_arr)
+        # unreachable inside the capability circle p² + q² ≤ s_max². Only
+        # positive ratings are compared: a zero rating pins that phase's output
+        # (W.DOM.ZERO_LIMIT) and a negative one is the error above, and neither
+        # stops the check on the other phases.
+        if smax_arr !== nothing
             for (field, vv) in (("p_min", pmin_v), ("p_max", pmax_v),
                                 ("q_min", qmin_v), ("q_max", qmax_v))
                 n = min(length(vv), length(smax_arr))
-                bad = [k for k in 1:n if abs(vv[k]) > smax_arr[k]]
+                bad = [k for k in 1:n if smax_arr[k] > 0 && abs(vv[k]) > smax_arr[k]]
                 if !isempty(bad)
                     push!(findings, Finding(WARNING, "W.DOM.INV_BOUND_EXCEEDS_SMAX",
                         :domain_rules, :ibr, id,

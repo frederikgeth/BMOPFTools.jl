@@ -73,21 +73,23 @@ def fig_ports() -> Svg:
             "of a port, per kWh, is 1000 times the conjugate of the difference "
             "of the KCL duals divided by the port voltage. The n-earth port "
             "usually has too small a voltage for an assessed price.")
-    xs = {"a": 120, "b": 220, "c": 320, "n": 420}
+    xs = {"a": 100, "b": 230, "c": 360, "n": 490}
     ybus = 70
     for name, x in xs.items():
         g.line(x, ybus, x, 230, color=INK if name != "n" else MUTE)
         g.terminal(x, ybus, f"μ_{{{name}}}, U_{{{name}}}", side="top")
-    g.line(80, 250, 520, 250, color=INK, width=2.2)
-    g.text(530, 254, "earth", size=12)
+    g.line(60, 250, 560, 250, color=INK, width=2.2)
+    g.text(570, 254, "earth", size=12)
     # ports
-    def port(x1, x2, y, label, color=NUDGE, dash=None):
+    # A port's labels sit in the gap between the last two conductors it
+    # spans, so no conductor crosses them.
+    def port(x1, x2, xg, y, name, kind, color=NUDGE, dash=None):
         g.wire((x1, y), (x2, y), color=color, dash=dash, width=2.0)
         g.circle(x1, y, 3, fill=color); g.circle(x2, y, 3, fill=color)
-        g.text((x1 + x2) / 2, y - 7, label, size=12, color=color,
-               anchor="middle")
-    port(xs["a"], xs["n"], 120, "a-n (phase to neutral)")
-    port(xs["a"], xs["b"], 165, "a-b (phase to phase)")
+        g.text(xg, y - 7, name, size=12, color=color, anchor="middle")
+        g.text(xg, y + 17, kind, size=12, color=color, anchor="middle")
+    port(xs["a"], xs["n"], (xs["c"] + xs["n"]) / 2, 120, "a-n", "phase to neutral")
+    port(xs["a"], xs["b"], (xs["a"] + xs["b"]) / 2, 165, "a-b", "phase to phase")
     g.wire((xs["a"] - 30, 205), (xs["a"] - 30, 250), color=NUDGE, width=2.0)
     g.wire((xs["a"] - 30, 205), (xs["a"], 205), color=NUDGE, width=2.0)
     g.circle(xs["a"], 205, 3, fill=NUDGE)
@@ -95,8 +97,8 @@ def fig_ports() -> Svg:
     g.wire((xs["n"], 205), (xs["n"] + 30, 205), (xs["n"] + 30, 250),
            color=OPT, width=2.0, dash="5 4")
     g.circle(xs["n"], 205, 3, fill=OPT)
-    g.text(xs["n"] + 38, 232, "n-earth: small voltage",
-           size=12, color=MUTE)
+    g.text(xs["n"] + 30, 270, "n-earth: small voltage",
+           size=12, color=MUTE, anchor="middle")
     g.math(40, 300, "π_{P} + jπ_{Q} = 1000 × ((μ_{x} − μ_{y}) / (U_{x} − U_{y}))^{*}",
            color=VAR, size=16)
     g.text(40, 324, "μ in currency/h per A, U in V, π per kWh; one formula for "

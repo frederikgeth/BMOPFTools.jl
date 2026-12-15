@@ -132,27 +132,39 @@ $\Delta\textcolor{blue}{U}$ and $\textcolor{blue}{I}$.
 
 ### [Symbols and the OPF's variables](@id notation-code-map)
 
-The OPF solves for the real and imaginary parts of these quantities. Each is
-stored in a dictionary of the model's variables, keyed as shown; the real part
-is the `cr…`/`vr` entry and the imaginary part the matching `ci…`/`vi` entry.
+The OPF's primary AC unknowns are the real and imaginary parts of the
+quantities below. Each is reachable in a staged model through
+[`opf_object`](@ref) with the key the listed helper builds; pass
+`component=:imag` for the imaginary part. The helper's family name (`vr`,
+`crg`, …) is also the prefix of the JuMP variable names.
 
-| Quantity | Symbol | Variables | Key |
+| Quantity | Symbol | Key helper (family) | Index |
 |---|---|---|---|
-| Terminal voltage | $\textcolor{blue}{U_{i,p}}$ | `vr`, `vi` | (bus, terminal) |
-| Earth current at a grounded terminal | $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ | `cr_gnd`, `ci_gnd` | (bus, terminal) |
-| Line series current, from side | $\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ | `cr_fr`, `ci_fr` (`cr_to = -cr_fr`, an expression) | (line, conductor) |
-| Switch current | $\textcolor{blue}{I_{w,k}}$ | `cr_sw`, `ci_sw` | (switch, conductor) |
-| Load current | $\textcolor{blue}{I_{d,k}}$ | `crd`, `cid` | (load, conductor) |
-| Generator current | $\textcolor{blue}{I_{g,k}}$ | `crg`, `cig` | (generator, conductor) |
-| Source slack current | $\textcolor{blue}{I_{s,k}}$ | `cr_src`, `ci_src` | (source, conductor) |
-| Transformer coil current | $\textcolor{blue}{J^{\sigma}_{x,k}}$, $\sigma\in\{\text{fr},\text{to}\}$ | `cr_xf`, `ci_xf` | (transformer, `"fr"`/`"to"`, k) |
-| n-winding coil current | $\textcolor{blue}{J_{x,c}}$ | `cr_nw`, `ci_nw` | (transformer, winding, k) |
-| IBR coil current | $\textcolor{blue}{J_{r,k}}$ | `cri`, `cii` | (IBR, coil) |
-| Free tap: the effective ratio | $N_x=\textcolor{red}{N_0}\tau_x$ (`single_phase`, `center_tap`); $n^{\text{eff}}_x$ (`wye_delta`, `delta_wye`, regulators; the [Regulators](regulator.md) page writes $N_{\text{eff}}$) | `tap` | transformer; (transformer, regulator) for open-delta |
+| Terminal voltage | $\textcolor{blue}{U_{i,p}}$ | [`opf_bus_voltage_key`](@ref) (`vr`, `vi`) | bus, terminal |
+| Earth current at a grounded terminal | $\textcolor{blue}{I^{\text{gnd}}_{i,p}}$ | [`opf_ground_current_key`](@ref) (`cr_gnd`, `ci_gnd`) | bus, terminal |
+| Line series current, from side | $\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ | [`opf_line_current_key`](@ref) (`cr_fr`, `ci_fr`); the to side is the expression $-\textcolor{blue}{I^{\text{s}}_{\ell,k}}$ | line, conductor |
+| Switch current | $\textcolor{blue}{I_{w,k}}$ | [`opf_switch_current_key`](@ref) (`cr_sw`, `ci_sw`) | switch, conductor |
+| Load current | $\textcolor{blue}{I_{d,k}}$ | [`opf_load_current_key`](@ref) (`crd`, `cid`) | load, coil |
+| Generator current | $\textcolor{blue}{I_{g,k}}$ | [`opf_generator_current_key`](@ref) (`crg`, `cig`) | generator, coil |
+| Source slack current | $\textcolor{blue}{I_{s,k}}$ | [`opf_voltage_source_current_key`](@ref) (`cr_src`, `ci_src`) | source, phase |
+| IBR coil current | $\textcolor{blue}{J_{r,k}}$ | [`opf_ibr_current_key`](@ref) (`cri`, `cii`) | IBR, coil |
+| Transformer side current | $\textcolor{blue}{J^{\text{fr}}_{x,k}}$, $\textcolor{blue}{J^{\text{to}}_{x,k}}$ | [`opf_transformer_current_key`](@ref) (`cr_xf`, `ci_xf`) | transformer, side, k |
+| n-winding coil current | $\textcolor{blue}{J_{x,k,\ell}}$ | [`opf_nwinding_current_key`](@ref) (`cr_nw`, `ci_nw`) | transformer, winding k, phase $\ell$ |
+| Free tap: the effective ratio | $N_x=\textcolor{red}{N_0}\tau_x$ (`single_phase`, `center_tap`); $n^{\text{eff}}_x$ (`wye_delta`, `delta_wye`, regulators; the [Regulators](regulator.md) page writes $N_{\text{eff}}$) | [`opf_transformer_tap_key`](@ref) (`tap`) | transformer; transformer and regulator for an open-delta bank |
 
-The dictionaries are returned as `ctx.vars` by [`build_opf_model`](@ref) and
-are what a `model_hook!` receives. In a per-unit model their values are
-per-unit; see [Units and scaling](../opf.md#Units-and-scaling).
+What the index k of a transformer side current counts depends on the subtype:
+a coil, a terminal (the wye neutral of a `wye_delta` unit has its own entry), a
+center-tap leg, or a regulator's bond current. The
+[subtype pages](transformers/index.md) define it; the wye–delta pages write the
+two sides as $J^{w}$ and $J^{d}$.
+
+The table lists the primary unknowns only. Element pages add real auxiliary
+variables where a lift keeps the rows quadratic: generator and IBR powers, the
+load voltage lifts, apparent-power auxiliaries, droop hinges, and the reciprocal
+ratio of a free Yd/Dy tap ([`opf_transformer_tap_reciprocal_key`](@ref)). A case
+with a DC side adds DC node voltages and branch, converter, load and source
+currents; see [DC networks](dc.md). In a per-unit model all values are per unit;
+see [Units and scaling](../opf.md#Units-and-scaling).
 
 ## Standard transforms and constants
 
