@@ -1,7 +1,8 @@
 # IBR constraints for the four-wire IVR-EN OPF.
 #
 # Topology → voltage reference mapping:
-#   FOUR_LEG    — phase-to-neutral; neutral is the last terminal in terminal_map
+#   FOUR_LEG    — phase-to-neutral; the neutral is the terminal_map entry with a
+#                 neutral label (_neutral_pos), wherever it sits in the map
 #   THREE_LEG   — line-to-line (delta); no neutral current; one current per
 #                 conductor pair (k, k mod n + 1)
 #   SINGLE_PHASE — phase-to-reference; terminal_map = [phase, ref]; one current

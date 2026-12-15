@@ -73,7 +73,7 @@ solved exactly as documented on the component pages. A time series is therefore 
 
 !!! note "Control profiles vs time series"
     A `time_series` scales a static *parameter* over time. A `control_profile` (see
-    [IBRs](ibr.md#Reactive-power-control-law)) instead encodes a *control law* (constant
+    [IBRs](ibr/ac_model.md#Reactive-power-control-law)) instead encodes a *control law* (constant
     power factor, Volt-VAr, Volt-Watt) that reacts to the solved voltage within a single
     snapshot. The two are independent mechanisms and can be combined.
 

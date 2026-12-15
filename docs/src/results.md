@@ -311,7 +311,7 @@ IBRs are keyed by **phase terminal** name, following the IBR's
 for `THREE_LEG`. For `THREE_LEG` the currents are the cyclic **pair** currents
 `J[k]`, not conductor currents; a conductor current is `J[k] − J[k−1]`. Sign
 convention matches the generator: positive `pg`/`qg` is
-power injected into the network. See [IBRs](@ref IBRs) for the
+power injected into the network. See [IBRs](spec/ibr.md#Realisation) for the
 constraint model (box `q_min`/`q_max` bounds, constant-power-factor coupling, the
 `s_max` apparent-power circle, and the optional `i_max` current-magnitude limit
 `cri² + cii² ≤ i_max²`).

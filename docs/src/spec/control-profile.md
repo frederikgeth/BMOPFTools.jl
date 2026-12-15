@@ -1,135 +1,207 @@
 # Control profiles
 
 A **control profile** is a reusable smart-inverter control law, referenced by
-[IBRs](ibr.md) the way lines reference a linecode. Several IBRs can share one profile.
-This page documents the `control_profile` **object** (its data model); the *constraints*
-each law induces are on the [IBR page](ibr.md#Reactive-power-control-law). This is a
-*data-model* page — a profile carries no variables itself. Symbols are defined in
-[Notation](notation.md).
+[IBRs](ibr.md) the way lines reference a linecode. Several IBRs can share one
+profile. A profile holds data only: it has no variables of its own.
 
-A `control_profile` is a named entry of the top-level `control_profile` object. Each of
-its sub-objects is optional; the presence of a sub-object activates that law. An IBR
-references a profile by id via its `control_profile` field. A profile normally carries
-**one** law. A profile with both `power_factor` and a droop is invalid: validation
-reports `E.INT.CONTROL_PROFILE_CONFLICT`. If such a profile reaches the OPF builder
-anyway, `power_factor` is used, both droop curves are dropped, and a warning is
-logged. `volt_var` and `volt_watt` may be combined.
+The laws themselves (constant power factor, Volt-VAr, Volt-Watt), the
+monitored voltage and the hinge form of the curves are stated on
+[Control profiles: control laws](ibr/control_profile.md), a draft staged for
+the Task Force specification. This page is the BMOPFTools reference for the
+`control_profile` object: its fields, the forms BMOPFTools applies, and the
+Findings that check it. Symbols are defined in [Notation](notation.md).
 
-The schema accepts every enumerated value below, but the OPF builder applies a droop
-law only in the supported forms marked in the tables. Validation reports any other
-form as `E.INT.DROOP_UNSUPPORTED`; if it reaches the OPF builder anyway, the law is
-skipped with a warning and the IBR keeps its P/Q box bounds.
+## Fields
 
-!!! note "Staged specification draft"
-    A draft of this page for the Task Force specification, in current–voltage
-    form and checked equation by equation against solved cases, is staged at
-    [Control profiles (staged draft)](ibr/control_profile.md).
-
-## `priority`
-
-A string, `"REACTIVE"` (the default) or `"ACTIVE"`: which power a unit at its
-rating keeps when a reactive control law asks for more than the rating allows.
-Under reactive priority the law keeps its reactive power and the active power is
-reduced, as AS/NZS 4777.2:2020 (clause 3.3.2.3) and IEEE 1547-2018 require; under
-active priority the reactive power would be clipped. Only `"REACTIVE"` is modeled.
-Validation reports `"ACTIVE"` as `E.INT.IBR_PRIORITY_UNSUPPORTED`, with evidence of
-whether the two would give the same law over the declared voltage window, and the
-OPF and power flow refuse it with an `ArgumentError`. See
-[Droop curves on the voltage window](../droop_window.md) for the two rules in the
-P-Q plane.
-
-## `power_factor`
-
-Constant power-factor operation.
-
-| Field | Type | Range | Description |
-|-------|------|:-----:|-------------|
-| `pf` | number | $0 < \lvert\mathrm{pf}\rvert \le 1$ | Power factor; **positive = lagging** (absorbing VAr), **negative = leading** (injecting VAr) |
-
-Induces the bilinear equality
-$\operatorname{sign}(\textcolor{red}{\mathrm{pf}})\,Q + \tan(\arccos|\textcolor{red}{\mathrm{pf}}|)\,P = 0$
-per coil (stamped in the equivalent bounded form
-$\mathrm{pf}\,Q + \sqrt{1-\mathrm{pf}^2}\,P = 0$). Values must be finite real numbers
-(not Booleans); zero is rejected (`E.INT.CONSTANT_PF_INVALID`),
-not interpreted as disabling the law. For positive generation, positive PF
-means Q absorption and negative PF means Q injection. At P=0 the equality
-forces Q=0, although the numerical PF ratio itself is undefined at zero S.
-The same signed equality is retained for existing consumption cases; minimum-PF
-support below is restricted to generation.
-
-Minimum PF is a separate operating envelope, not another constant-PF value.
-See [Minimum power factor for generation](@ref) for the versioned package policy
-in `extras`; it does not add a Task Force-owned profile field.
-
-## `volt_var`
-
-Reactive power as a piecewise-linear function of a monitored voltage magnitude.
+A profile is an entry of the top-level `control_profile` object, keyed by its
+string ID; an IBR refers to it through its `control_profile` field. Every entry
+is optional, and the presence of a law's sub-object activates that law. These
+are the one set of field tables for the object; a test checks them against
+the schema (`src/validation/schemas/draft_bmopf_schema.json`).
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `voltage_reference` | enum | Monitored voltage quantity + aggregation (see [below](#Voltage-reference)) |
-| `breakpoints` | number[] | Exactly four strictly increasing voltage breakpoints $[U_1,U_2,U_3,U_4]$ (V) |
-| `q_limits` | number[] | Exactly two: $[q_{\text{absorb}}\le 0,\ q_{\text{inject}}\ge 0]$, in `q_unit` |
-| `q_unit` | enum | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` (absolute) |
-| `q_ref` | enum | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (scale with remaining apparent power) |
-| `p_min_for_q` | number | Active power below which reactive output is zero (OpenDSS `%PminNoVars`). Not modeled: validation reports `E.INT.DROOP_UNSUPPORTED` and the OPF skips the law |
-| `p_min_for_q_max` | number | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`). Not modeled, as `p_min_for_q` |
+| `power_factor` | object | Constant power factor; see [below](#power_factor) |
+| `volt_var` | object | Volt-VAr: reactive power as a function of a monitored voltage magnitude |
+| `volt_watt` | object | Volt-Watt: a cap on active power as a function of a monitored voltage magnitude |
+| `priority` | string | `REACTIVE` (default) or `ACTIVE`; see [below](#priority) |
 
-The curve passes through $q_{\text{inject}}$ at $U_1$, zero at $U_2$ and $U_3$, and
-$q_{\text{absorb}}$ at $U_4$, clamped flat outside $[U_1,U_4]$: it injects VAr at low
-voltage, absorbs at high voltage, and is zero between $U_2$ and $U_3$. The result is
-multiplied by the coil's `s_max`. Breakpoints that are not strictly increasing are
-rejected with an error.
+A profile carries at most one reactive law. A profile with both
+`power_factor` and a curve is reported as an error
+(`E.INT.CONTROL_PROFILE_CONFLICT`); `volt_var` and `volt_watt` may be
+combined. The schema tolerates further sub-objects for forward
+compatibility; the builder ignores them.
 
-## `volt_watt`
+### `priority`
 
-Active-power limit as a piecewise-linear function of a monitored voltage magnitude.
+Which power a unit at its rating keeps when a reactive control law asks for
+more than the rating allows. Under reactive priority (`"REACTIVE"`) the law
+keeps its reactive power and the active power is reduced, as AS/NZS
+4777.2:2020 (clause 3.3.2.3) and IEEE 1547-2018 require; under active priority
+(`"ACTIVE"`) the reactive power would be clipped. Only `"REACTIVE"` is
+modeled. Validation reports `"ACTIVE"` as `E.INT.IBR_PRIORITY_UNSUPPORTED`,
+with evidence of whether the two would give the same law over the declared
+voltage window, and the OPF and power flow refuse it with an `ArgumentError`.
+See [Droop curves on the voltage window](../droop_window.md) for the two rules
+in the P-Q plane.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `voltage_reference` | enum | Monitored voltage quantity + aggregation |
-| `breakpoints` | number[] | Exactly two strictly increasing breakpoints $[U_5,U_6]$ (V) |
-| `p_limits` | number[] | Exactly two: $[p_{\text{low}},\ p_{\text{high}}]$, in `p_unit` |
-| `p_unit` | enum | `VA_FRACTION` (fraction of the `p_ref` base; default, the only supported value) or `W` (absolute) |
-| `p_ref` | enum | Normalization base: `S_MAX` (coil `s_max`, default), `P_MAX` (coil `p_max`), or `P_AVAILABLE` (`p_avail` split over the coils in proportion to `s_max`, equally when the ratings sum to zero) |
+### `power_factor`
 
-The cap is $p_{\text{high}}$ at $U_5$ falling to $p_{\text{low}}$ at $U_6$, clamped flat
-outside, times the `p_ref` base. It curtails active power as voltage rises, stacking on
-top of the IBR's `p_max` availability bound (the tighter binds).
+| Field | Type | Unit | Req. | Description |
+|-------|------|:----:|:----:|-------------|
+| `pf` | number | – | ✔ | Signed power factor, $0<\lvert\mathrm{pf}\rvert\le1$; positive absorbs reactive power while generating, negative injects it |
 
-## Enumerations
+The law is the
+[constant power factor](ibr/control_profile.md#Constant-power-factor). `pf`
+must be a finite real number, not a Boolean; zero is rejected
+(`E.INT.CONSTANT_PF_INVALID`), not read as disabling the law. Remove the
+sub-object to make reactive power dispatchable. The same signed law applies to
+a coil that absorbs active power; the minimum-power-factor envelope, a
+separate policy configured in `extras`, applies to generation only (see
+[Minimum power factor for generation](@ref)).
+
+### `volt_var`
+
+| Field | Type | Unit | Req. | Description |
+|-------|------|:----:|:----:|-------------|
+| `voltage_reference` | string | – | | Monitored voltage, one of the [six values](#Voltage-reference); default `PN_PER_PHASE` |
+| `breakpoints` | number[4] | V | | Strictly increasing breakpoints $[U_1,U_2,U_3,U_4]$; needed for the law to apply |
+| `q_limits` | number[2] | – | | $[q^{\text{abs}},\,q^{\text{inj}}]$, in `q_unit`; needed for the law to apply |
+| `q_unit` | string | – | | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` |
+| `q_ref` | string | – | | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
+| `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
+| `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
+
+The law is [Volt-VAr](ibr/control_profile.md#Volt-VAr). The **Req.** column
+follows the schema, which requires neither `breakpoints` nor `q_limits`; the
+builder applies the law only with four breakpoints and two limits
+(`E.INT.VOLT_VAR_SHAPE`).
+
+### `volt_watt`
+
+| Field | Type | Unit | Req. | Description |
+|-------|------|:----:|:----:|-------------|
+| `voltage_reference` | string | – | | Monitored voltage, one of the [six values](#Voltage-reference); default `PN_PER_PHASE` |
+| `breakpoints` | number[2] | V | | Strictly increasing breakpoints $[U_5,U_6]$; needed for the law to apply |
+| `p_limits` | number[2] | – | | $[p^{\text{low}},\,p^{\text{high}}]$, in `p_unit`; needed for the law to apply |
+| `p_unit` | string | – | | `VA_FRACTION` (fraction of the `p_ref` base; default, the only supported value) or `W` |
+| `p_ref` | string | – | | Base: `S_MAX` (default), `P_MAX` or `P_AVAILABLE` |
+
+The law is [Volt-Watt](ibr/control_profile.md#Volt-Watt), including the base
+each `p_ref` selects and how `P_AVAILABLE` divides the device's `p_avail` over
+its coils. As for `volt_var`, the schema does not require `breakpoints` and
+`p_limits`, but the builder applies the law only with two of each
+(`E.INT.VOLT_WATT_SHAPE`).
 
 ### Voltage reference
 
-`voltage_reference` combines a **monitored quantity** with a cross-phase **aggregation**:
+`voltage_reference` takes one of six values, a monitored quantity crossed with
+an aggregation: `PN_PER_PHASE` (default), `PG_PER_PHASE`, `PP_PER_PHASE`,
+`PN_AVERAGED`, `PG_AVERAGED` and `PP_AVERAGED`. `PN` is phase to neutral,
+`PG` phase to earth and `PP` phase to the next phase cyclically; `PER_PHASE`
+gives each coil its own magnitude and `AVERAGED` gives every coil the mean of
+the magnitudes. The magnitudes, and what they mean for a `SINGLE_PHASE`
+device, are defined under
+[Monitored voltage](ibr/control_profile.md#3.-Monitored-voltage).
 
-| Value | Quantity | Aggregation |
-|-------|----------|-------------|
-| `PN_PER_PHASE` (default) | phase-to-neutral | each phase sees its own magnitude |
-| `PG_PER_PHASE` | phase-to-ground | per phase |
-| `PP_PER_PHASE` | phase-to-phase | per phase |
-| `PN_AVERAGED` | phase-to-neutral | every phase sees the mean magnitude |
-| `PG_AVERAGED` | phase-to-ground | averaged |
-| `PP_AVERAGED` | phase-to-phase | averaged |
+The legacy IBR-level `voltage_aggregation` field (`PER_PHASE` or `AVERAGE`,
+renamed from `voltage_ref` by `migrate`), when present, overrides the
+aggregation implied here.
 
-Phase-to-phase uses the next phase cyclically. A `PN` reference on an IBR without a
-neutral terminal, or a `PP` reference with fewer than two phases, falls back to
-phase-to-ground with a warning; validation reports an unknown value as
-`E.INT.DROOP_UNSUPPORTED`. For a
-`SINGLE_PHASE` IBR, `PN` and `PP` both monitor the voltage across its two terminals and
-aggregation has no effect.
+## Absent, zero and degenerate values
 
-The legacy IBR-level `voltage_aggregation` field (`PER_PHASE` or `AVERAGE`; renamed
-from `voltage_ref` by `migrate`), when present, overrides the aggregation implied here.
+| Case | Engine behavior | Finding | Test |
+|---|---|---|---|
+| No law sub-object | Reactive power dispatchable within its bounds | – | – |
+| `pf` zero, non-finite or outside −1…1 | The OPF build refuses the profile | `E.INT.CONSTANT_PF_INVALID` | `ibr_minimum_pf_tests.jl` |
+| `pf` of magnitude 1 | The law reads $Q=0$ | – | `ibr_reactive_limits_tests.jl` |
+| `power_factor` with a curve | The builder uses the power factor and drops both curves, with a warning | `E.INT.CONTROL_PROFILE_CONFLICT` | `ibr_volt_watt_inputs_tests.jl` |
+| Wrong number of breakpoints or limits | The law is skipped with a warning; the IBR keeps its bounds | `E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE` | `volt_var_watt_tests.jl` |
+| Breakpoints not strictly increasing | The build refuses the curve | `E.INT.VOLT_VAR_BREAKPOINTS`, `E.INT.VOLT_WATT_BREAKPOINTS` | `finding_coverage_structure_tests.jl` |
+| `q_limits` out of order | The curve is built as given | `W.INT.VOLT_VAR_QLIMITS` | `finding_coverage_structure_tests.jl` |
+| `p_limits` outside $0\le p^{\text{low}}\le p^{\text{high}}\le1$ | The curve is built as given; reversed entries give a ceiling that rises with the voltage | `W.INT.VOLT_WATT_PLIMITS` | `ibr_volt_watt_inputs_tests.jl` |
+| Unsupported `q_unit`, `q_ref`, `p_unit`, `p_ref`, or `p_min_for_q`/`p_min_for_q_max` present | The law is skipped with a warning; the IBR keeps its bounds | `E.INT.DROOP_UNSUPPORTED` | `volt_var_watt_tests.jl` |
+| Volt-Watt base absent on the device | The base is zero, so $P\le0$ | `E.INT.VOLT_WATT_BASE_MISSING` | `ibr_volt_watt_inputs_tests.jl` |
+| Volt-Watt base negative | Built as given | `E.INT.VOLT_WATT_BASE_NEGATIVE` | `ibr_volt_watt_inputs_tests.jl` |
+| `priority = "ACTIVE"` | The OPF and power flow refuse it | `E.INT.IBR_PRIORITY_UNSUPPORTED` | `vvwc_priority_guard_tests.jl` |
 
-### Applicability
+## Findings
 
-Volt-VAr / Volt-Watt droop applies to `SINGLE_PHASE` and `FOUR_LEG` IBRs; a `THREE_LEG`
-(delta) IBR has too few degrees of freedom for a per-phase droop and falls back to box
-bounds with a warning. See [IBRs](ibr.md) for the full constraint treatment and the
-smoothed piecewise-linear encoding.
+The [Finding-code reference](../findings.md) has the full text. The codes that
+check a control profile and the controlled operating point are:
 
-!!! warning "Reconciliation note — control profiles are not in the Task Force PDF"
-    The `control_profile` object and its smart-inverter laws are a BMOPFTools extension
-    with no counterpart in the Task Force PDF. They pair with the [IBR](ibr.md) object and
-    should enter the superseding spec together.
+| Code | Severity | Condition |
+|---|---|---|
+| `E.INT.CONSTANT_PF_INVALID` | E | `pf` missing, not a number, zero, non-finite or outside −1…1 |
+| `E.INT.CONTROL_PROFILE_CONFLICT` | E | `power_factor` together with a curve |
+| `E.INT.VOLT_VAR_SHAPE`, `E.INT.VOLT_WATT_SHAPE` | E | Wrong number of breakpoints or limits |
+| `E.INT.VOLT_VAR_BREAKPOINTS`, `E.INT.VOLT_WATT_BREAKPOINTS` | E | Breakpoints not strictly increasing |
+| `E.INT.DROOP_UNSUPPORTED` | E | A curve option the builder does not implement |
+| `E.INT.IBR_PRIORITY_UNSUPPORTED` | E | `priority = "ACTIVE"` |
+| `E.INT.VOLT_WATT_BASE_MISSING`, `E.INT.VOLT_WATT_BASE_NEGATIVE` | E | The base `p_ref` selects is absent or negative on a device |
+| `W.INT.VOLT_VAR_QLIMITS`, `W.INT.VOLT_WATT_PLIMITS` | W | Curve limits out of order or range |
+| `W.DOM.VOLT_VAR_EXCEEDS_CAPABILITY` | W | The Volt-VAr law asks for more than the coil can give in the voltage window |
+| `W.DOM.DROOP_BREAKPOINT_OUTSIDE_BAND` | W | Every breakpoint lies on one side of the bus voltage band |
+| `E.SOL.IBR_PF_DEVIATION` | E | Solved point off the constant-power-factor line |
+| `I.SOL.CONTROLLER_COMPLIANCE` | I | Volt-Watt cap compliance of the solved point |
+| `W.SOL.VOLT_VAR_PRIORITY_NOT_APPLIED`, `I.SOL.VOLT_VAR_ACTIVE_CURTAILMENT`, `I.SOL.IBR_BELOW_AUTONOMOUS` | W, I | Active power of a Volt-VAr coil against reactive power priority |
+
+## Implementation in BMOPFTools
+
+How each law becomes a row of the OPF, the smoothed curves and the fallback
+warnings are on [Inverter-based resources: control laws](@ref ibr-control-laws).
+The rules specific to the profile object:
+
+- **Supported forms.** The builder applies a law only in the forms marked as
+  supported in the tables above. A profile that uses `q_unit = "VAR"`,
+  `q_ref = "VAR_AVAILABLE"` or `p_unit = "W"`, or that gives
+  `p_min_for_q` or `p_min_for_q_max`, is reported as
+  `E.INT.DROOP_UNSUPPORTED`; if it reaches the builder anyway, the law is
+  skipped with a warning and the IBR keeps its bounds only.
+- **`power_factor` with a curve.** The integrity check reports it as an error
+  (`E.INT.CONTROL_PROFILE_CONFLICT`), for `volt_watt` as well as for
+  `volt_var`. If the model is built anyway, it uses the power factor and drops
+  both curves, the Volt-Watt cap included. The combination of `power_factor`
+  and `volt_watt`, which the
+  [control laws](ibr/control_profile.md#4.-Properties-and-boundary-cases) allow,
+  is therefore not available.
+- **Volt-Watt base.** A device whose active Volt-Watt law selects a base it
+  does not declare (`s_max` for `S_MAX`, `p_max` for `P_MAX`, `p_avail` for
+  `P_AVAILABLE`) is reported as `E.INT.VOLT_WATT_BASE_MISSING`, one per device;
+  a curve the builder skips is not checked. If the model is built anyway, the
+  base is zero, that is $P\le0$, in the builder and in `solution_check` alike.
+  Augmentation can supply a missing `p_max` (from `p_avail` or `s_max`); it
+  does not supply `p_avail`. A negative selected base is
+  `E.INT.VOLT_WATT_BASE_NEGATIVE`, with the same rule as the
+  minimum-power-factor check; a zero base is accepted.
+- **`p_avail` split.** Augmentation, the builder and `solution_check` share one
+  rule for dividing `p_avail` over the coils, the weights of the Volt-Watt
+  law: a missing `p_max` derived from `p_avail` equals the `P_AVAILABLE` base
+  coil by coil.
+- **Voltage reference.** A `PN` reference on a device with no neutral
+  terminal, and a `PP` reference on a device with fewer than two phases, fall
+  back to phase-to-earth with a warning. Validation reports an unknown value as
+  `E.INT.DROOP_UNSUPPORTED`; the builder reads it as `PN_PER_PHASE`.
+- **Topology.** The builder applies the curves to `SINGLE_PHASE` and
+  `FOUR_LEG` IBRs only. A `THREE_LEG` IBR keeps its bounds, with a warning;
+  the constant power factor applies to every topology.
+- **Per unit.** Breakpoints are divided by the voltage base of the host bus.
+  Curve coefficients can be registered as live parameters for repeated solves.
+
+## Reconciliation notes
+
+!!! warning "Control profiles are not in the Task Force PDF"
+    The `control_profile` object and its smart-inverter laws are a BMOPFTools
+    extension with no counterpart in the Task Force PDF. They pair with the
+    [IBR](ibr.md) object; the staged
+    [control laws](ibr/control_profile.md) are the draft proposed for the
+    superseding specification.
+
+## See also
+
+- [Control profiles: control laws](ibr/control_profile.md): the laws.
+- [Inverter-based resources](ibr.md): the devices that refer to a profile.
+- [Droop curve encodings](../relu_softplus_encoding.md) and
+  [Droop curves on the voltage window](../droop_window.md).
+- [Time series](timeseries.md): a time series scales a parameter; a control
+  profile is a law that reacts to the solved voltage.

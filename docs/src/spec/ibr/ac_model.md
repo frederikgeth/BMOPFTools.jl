@@ -18,30 +18,23 @@ power. The control laws themselves are reusable objects, defined on the
 ## 1. Data model
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.
-
-| Field | Type | Unit | Req. | Description |
-|-------|------|:----:|:----:|-------------|
-| `bus` | string | – | ✔ | Host bus ID $i$ |
-| `terminal_map` | string[] | – | ✔ | Conductor→terminal map; its meaning depends on `topology` |
-| `topology` | string | – | ✔ | `SINGLE_PHASE`, `THREE_LEG` or `FOUR_LEG` |
-| `prime_mover` | string | – | ✔ | `PV`, `BATTERY`, `STATCOM`, `DSTATCOM` or `GENERIC`; descriptive, no equation depends on it |
-| `s_max` | number[] | VA | ✔ | Apparent-power rating, one entry per coil |
-| `p_min`, `p_max` | number[] | W | | Active-power bounds, one entry per coil; negative values are absorption |
-| `q_min`, `q_max` | number[] | var | | Reactive-power bounds, one entry per coil |
-| `i_max` | number[] | A | | Current-magnitude limits; see [Current limits](#Current-limits) |
-| `p_avail` | number | W | | Available active power of the whole device; a base for the Volt-Watt law |
-| `cost` | number[] | currency/kWh | | Linear price of injected energy, one entry per coil; for `THREE_LEG` see [§6](#6.-Properties-and-boundary-cases) |
-| `control_profile` | string | – | | ID of a [control profile](control_profile.md) |
-| `dc_link_coupled` | boolean | – | | The coils share one DC link; see [DC-link balance](#DC-link-balance) |
-| `p_dc_min`, `p_dc_max` | number | W | | Bounds on the net active power when `dc_link_coupled`; each defaults to 0 |
+Its fields are the device's bus, its terminal map, its topology, a prime
+mover, per-coil ratings and bounds, the available active power, per-coil
+prices, a reference to a [control profile](control_profile.md), and the
+DC-link flag with its bounds. Section 2 gives the symbol of each field that
+enters an equation.
 
 !!! note "Staging note"
-    `cost` is the field the published generator page calls `energy_cost_rate`.
-    The fields that couple a converter to a DC network, the filter and
-    grid-forming fields and the legacy `voltage_aggregation` field are not
-    part of this draft; see the staging notes.
+    The field table of the `ibr` object is kept in one place, the BMOPFTools
+    element reference [Inverter-based resources](../ibr.md#Fields), and a
+    test checks it against the schema. When this page moves, copy the rows of
+    the fields this page uses (`bus`, `terminal_map`, `topology`,
+    `prime_mover`, `s_max`, `p_min`, `p_max`, `q_min`, `q_max`, `i_max`,
+    `p_avail`, `cost`, `control_profile`, `dc_link_coupled`, `p_dc_min`,
+    `p_dc_max`) into this section. `cost` is the field the published
+    generator page calls `energy_cost_rate`.
 
-### Topology and coils
+### [Topology and coils](@id ibr-topology-coils)
 
 A **coil** is one independently controlled converter current path between two
 points. Each coil $k$ has a **positive terminal** $p_k$ and a **reference**
@@ -198,8 +191,9 @@ P_{r,k}\le\textcolor{red}{P^{\text{base}}_{r,k}}\;f^{\text{VW}}_r\bigl(\textcolo
 The base $\textcolor{red}{P^{\text{base}}_{r,k}}$ is
 $\textcolor{red}{S^{\max}_{r,k}}$, $\textcolor{red}{P^{\max}_{r,k}}$ or
 the coil's share of $\textcolor{red}{P^{\text{avail}}_{r}}$, as the
-profile selects. The share is in proportion to the coils' $\textcolor{red}{S^{\max}_{r,k}}$,
-and equal when the ratings are missing or sum to zero (the weights $w_{r,k}$ of
+profile selects. The share is in proportion to the coils' $\textcolor{red}{S^{\max}_{r,k}}$
+when every coil has a finite, nonnegative rating and the ratings sum to a
+positive value, and equal otherwise (the weights $w_{r,k}$ of
 [Control profiles](control_profile.md)); the device must declare the input its profile selects. It is a
 cap, not a setpoint: the coil may produce less. The cap is an inequality on
 $P_{r,k}$ and composes with either reactive law.
@@ -315,58 +309,7 @@ operating point.
 
 ## Implementation in BMOPFTools
 
-`_add_ibr_variables!` and `_add_ibr_constraints!` in
-`ext/BMOPFOpfExt/ibr.jl` build the model; the rules that read an `ibr` record
-(coils, active laws, bases) are shared with validation in
-`src/validation/ibr_rules.jl`.
-
-- **Rectangular form.** With `cri`, `cii` the real and imaginary coil current,
-  the coil power is stamped as $P=V^{r}\,\text{cri}+V^{i}\,\text{cii}$ and
-  $Q=V^{i}\,\text{cri}-V^{r}\,\text{cii}$. Results report `cri`, `cii`, `pg`
-  and `qg` per coil, keyed by the coil's positive terminal.
-- **Smoothed curves.** The piecewise-linear laws are stamped with a smooth
-  hinge (softplus by default) of width
-  $\varepsilon=\texttt{volt\_var\_watt\_eps}\times$ the mean breakpoint, so the
-  corners are differentiable. With the default `volt_var_watt_eps = 2e-3` the
-  result differs from the exact function by up to about
-  $\varepsilon\ln2$ times the segment slope at a breakpoint and by a negligible
-  amount a few $\varepsilon$ away from it. The monitored magnitude is an
-  auxiliary variable $u\ge0$ with $u^2=|V|^2$.
-- **Power flow.** `solve_pf` omits the apparent-power circle and the current
-  limits; the power and control equalities remain.
-- **Laws not applied.** A `THREE_LEG` converter carries no Volt-VAr or
-  Volt-Watt law, and a profile with both a power factor and a curve uses the
-  power factor and drops the curve, a Volt-Watt cap included. Curve variants the builder does not support (see
-  [Control profiles](control_profile.md#Implementation-in-BMOPFTools)) leave
-  the coil with its bounds only. Each case warns.
-- **Redundant equalities.** When static bounds already imply a law (a coil
-  pinned at $Q=0$ under a unity power factor; a DC-link balance implied by
-  pinned coil powers), the builder does not stamp the law a second time.
-- **Entries.** A per-coil bound vector of the wrong length, a `SINGLE_PHASE`
-  map with fewer than two terminals and an unknown topology are rejected with
-  an `ArgumentError`. A `THREE_LEG` map of two terminals is reported
-  (`W.SPEC.INV_TMAP_ARITY`) and built as **one** line-to-line coil, as a
-  two-terminal `DELTA` generator or load is: one P/Q/cost entry, and the tighter
-  of the two current ratings bounds the one current. Walking the two terminals
-  cyclically would give two antiparallel coils whose difference circulates
-  unseen by any terminal.
-- **Fields outside these pages.** `dc_bus` and the other `dc_*` fields couple
-  the converter to a DC network ([DC networks](../dc.md)) and then replace the
-  DC-link balance. A minimum-power-factor policy is configured in `extras`
-  ([Minimum power factor for generation](@ref)). `voltage_aggregation` is a
-  legacy override of the profile's aggregation. `r_filter`, `x_filter`,
-  `b_filter_shunt`, `grid_forming` and `v_ref_internal` are accepted by the
-  schema and not used by the builder. `time_series` is on the
-  [Time series](../timeseries.md) page.
-- **Objective.** `cost` is priced per coil for every topology, so unequal
-  entries on a `THREE_LEG` converter are subject to the redundant-mode effect
-  of §6; nothing warns.
-- **Solution check.** `solution_check` reads the same coils, monitored voltage
-  and current limits as the builder, including the smaller `i_max` entry of a
-  `SINGLE_PHASE` unit and the neutral entry of a `FOUR_LEG` unit.
-- **Defaults.** Augmentation derives a missing `p_max` from `p_avail`, split
-  over the coils by the rule of the Volt-Watt `P_AVAILABLE` base
-  ([Control profile](control_profile.md)). It fills
-  missing DC-link bounds with $0/0$ for a STATCOM; for any other device the
-  upper bound is `p_avail`, else the sum of `p_max` when that is declared,
-  else zero. The builder itself reads a missing DC-link bound as zero.
+How BMOPFTools realizes this model (rectangular variables, the smoothed
+curves, the power flow, the laws it does not apply, entry checks, defaults
+and results) is on the element reference,
+[Inverter-based resources: implementation](../ibr.md#Implementation-in-BMOPFTools).

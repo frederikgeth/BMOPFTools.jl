@@ -284,7 +284,7 @@ On this net-exporting feeder a higher objective appears as less export.
 
 The voltage a droop law reacts to has two independent choices, both set
 through the curve's `voltage_reference` (one of the six
-`voltage_reference_type` values; see [the OPF model](@ref IBRs)).
+`voltage_reference_type` values; see [Monitored voltage](spec/ibr/control_profile.md#3.-Monitored-voltage)).
 
 - **Quantity:** `PN_*` uses the phase-to-neutral magnitude
   $\lvert v_\varphi - v_n\rvert$ (the default), `PG_*` the phase-to-ground
