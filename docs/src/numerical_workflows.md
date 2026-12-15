@@ -1,12 +1,16 @@
 # Scaling, initialization and diagnostics
 
-This page is the home for the coordinates the solver works in: which scaling
-mode to choose, what each one buys and risks, and how to run a controlled
-experiment with custom bases. It also covers initialization and the diagnostic
-evidence to inspect when two nominally similar solves behave differently. The
-per-unit *model* — how voltage bases are assigned and propagated — is part of
-the [OPF reference](opf.md#Units-and-scaling); the
-[units tutorial](tutorial_units.md) works it by hand on one feeder.
+This page is for choosing and checking the coordinates the solver works in:
+which scaling mode to select, what each one risks in practice, how to build
+and audit a custom or zone-local policy, and which diagnostics to inspect when
+two nominally similar solves behave differently. Every mode is an exact change
+of variables, so the physical solution set is the same in all of them; what
+changes is the numbers the solver sees, its tolerances and its path.
+[Solver coordinates explained](@ref scaling-explained) derives the modes from
+the circuit equations, [Units and scaling](opf.md#Units-and-scaling) gives
+the rules that assign the voltage bases, and the
+[units tutorial](tutorial_units.md) works the classic bases by hand on one
+feeder.
 
 ## [Choosing a scaling mode](@id scaling-modes)
 
@@ -30,8 +34,9 @@ All five share the same rules:
   or classic policy, raises an `ArgumentError`. With a custom or zone-local
   policy, `s_base` is ignored with a warning.
 - Only voltage and power bases are chosen. Current, impedance and admittance
-  bases are always derived (``I_B = S_B/V_B``, ``Z_B = V_B^2/S_B``,
-  ``Y_B = S_B/V_B^2``), because the IVR equations assume these identities.
+  bases are always derived from them, so that the power and Ohm's-law
+  equations keep their SI form
+  ([derivation](scaling_explained.md#What-keeps-an-equation-in-its-SI-form)).
 - Results are converted back to SI, and the warm start is built in physical
   coordinates, so a mode change does not change the physical initial state
   ([below](#Inspect-the-start-before-tuning-the-solver)).
@@ -40,16 +45,6 @@ All five share the same rules:
   ([objective weights](objectives.md#Weights-carry-units-—-and-that-is-deliberate)).
 - The mode used is recorded by [`opf_diagnostic_schema`](@ref) (its `scaling`
   field) and [`opf_research_provenance`](@ref).
-
-### Why there is a choice at all
-
-Every mode is an exact change of variables: the physical solution set is the
-same, and what changes is the numbers the solver works with, its tolerances
-and its path. [Solver coordinates explained](@ref scaling-explained) derives
-the modes from the circuit equations, shows where a zone-local base adds a
-coefficient, and discusses how this layer relates to the solver's own
-scaling. Whether per-unit coordinates improve convergence depends on the
-instance and the formulation; the modes exist so that it can be measured.
 
 ### [Risks of per-unit coordinates](@id scaling-risks)
 
@@ -147,22 +142,20 @@ with_objective_scaling
 Keep the power base fixed and explicit when comparing solver settings: changing
 it changes the coordinates the solver works in, and with them the iteration
 path and the point where the solver stops. How large the effect is depends on
-the feeder and has not been measured systematically. There is no universal
-best base; BMOPFTools defaults to 1 MVA. Seeding zone-local power bases from
-transformer ratings is a separate experiment, not an automatic recommendation;
+the feeder; the only recorded measurement is the zonal-ampacity benchmark in
+[Choosing zone bases from ratings](@ref scaling-zone-ratings). There is no universal
+best base; BMOPFTools defaults to 1 MVA, and
 [ampacity-based zone bases](#Ampacity-based-zone-bases) are the supported
-network-derived alternative.
-Compare physical results under the same initialization policy as well as
-numerical effort, and do not infer a scaling defect only because a chosen base
-differs from 1 MVA. The
+network-derived alternative. The
 [adaptive-barrier comparison](solvers.md#Trying-adaptive-barrier-updates-with-Ipopt)
 holds the base fixed, so vary the power base in separate runs rather than
 together with a solver-option change.
 
-A scaling change is an experiment in numerical coordinates. Compare the
-recovered physical quantities and residuals, as well as termination status and
-solve time. A supported policy does not guarantee better conditioning or the
-same local solution from every starting point.
+Treat a scaling change as an experiment in numerical coordinates. Compare the
+recovered physical quantities and residuals under the same initialization
+policy, as well as termination status and solve time. A supported policy does
+not guarantee better conditioning or the same local solution from every
+starting point, and a base that differs from 1 MVA is not by itself a defect.
 
 ### One mode, several names
 
@@ -185,6 +178,7 @@ combination of arguments.
 
 | Task | Where to go |
 |:--|:--|
+| Understand why the bases are related as they are, and what a zone-local base adds | [Solver coordinates explained](@ref scaling-explained). |
 | Learn voltage, current and power bases and objective units | [Units, bases and economics](tutorial_units.md), which derives the classic bases by hand on a bundled feeder. |
 | See how the classic voltage bases are assigned | [Units and scaling](opf.md#Units-and-scaling) in the OPF reference. |
 | Build a custom or zone-local policy | [Custom and zone-local bases](#Custom-and-zone-local-bases) below. |
@@ -228,14 +222,14 @@ ctx = build_opf_model(net; scaling_policy = policy)
 opf_coordinate_bases(ctx, "mv").current == 200e3 / custom_bases["mv"]
 ```
 
-This is intentionally a *consistent* family of coordinates. BMOPFTools checks
-the line, switch, and transformer voltage-base relationships and derives the
-current, impedance, and admittance bases from them. Arbitrary independent
-bases would require coefficients in every voltage–current–power equation and
-are not represented by this policy. When comparing two policies, first
-establish that the physical solution and derivatives agree, and only then
-compare solver trajectories; iteration counts alone are not evidence that the
-mathematical problems match.
+The voltage bases must be consistent: equal across every line, closed switch
+and galvanically continuous regulator, and in the nominal ratio across every
+isolating transformer. A map that breaks either rule raises an
+`ArgumentError` when the model is built. The current, impedance and admittance
+bases are derived from the voltage and power bases. When comparing two
+policies, first establish that the physical solution and derivatives agree,
+and only then compare solver trajectories; iteration counts alone are not
+evidence that the mathematical problems match.
 
 ### Transformer-local power bases
 
@@ -284,10 +278,8 @@ low-voltage zones. `OpfScaling(:zonal_ampacity)` derives one from the data: in
 a low-voltage zone fed by an isolating transformer, the current base is the
 largest per-conductor `i_max` of the zone's lines and closed switches (a
 branch rated only by a per-conductor `s_max` counts as ``s_{max}/V_B``), and
-the power base is that current times the zone's voltage base. Line currents in
-the zone are then at most about 1 per unit wherever that rating is enforced,
-and the base does not grow when a tie
-merges two zones, as a sum of transformer ratings would. The rule is computed
+the power base is that current times the zone's voltage base
+([why this rule](@ref scaling-zone-ratings)). The rule is computed
 by [`zonal_ampacity_bases`](@ref BMOPFTools.zonal_ampacity_bases), which needs no model, so you can inspect
 the bases first. On the tutorial feeder the 400 V zone's lines are rated
 250 A:
@@ -303,17 +295,16 @@ the source, keeps 1 MVA. Three kinds of zone keep the fixed `mv_power_base`
 (1 MVA unless you pass another value): a zone that contains a voltage source,
 a zone above `lv_threshold` (1 kV line-to-line by default, compared with
 ``\sqrt{3}\,V_B``), and a zone that touches no isolating transformer. A
-medium-voltage zone carries little current relative to its voltage, and with
-free transformer taps an ampacity base of several MVA there slowed Ipopt
-down in benchmark runs. A network with a single galvanic zone therefore gets
-the classic 1 MVA coordinates unchanged.
+network with a single galvanic zone therefore gets the classic 1 MVA
+coordinates unchanged.
 
 A low-voltage zone with no rated line or switch uses the largest
 [current-scale hint](augmentation_reference.md#Current-scale-hints) of its
 branches, if [`augment_case`](@ref) or [`fix_case`](@ref) recorded one in
-scale-only mode. Without hints it falls back to the largest rated current of
-the isolating transformers that touch it (`s_rating` divided by the phase
-count and the voltage base), and then to `fallback_power_base`.
+scale-only mode. Without hints it falls back to the largest per-conductor
+rated current of the isolating transformers that touch it (the winding's
+declared `i_max_from`, `i_max_to` or `i_max`, otherwise `s_rating` divided by
+the phase count and the voltage base), and then to `fallback_power_base`.
 Each zone's record says which rule set its base (`"base_source"`), and the
 record travels with the model:
 
@@ -324,9 +315,8 @@ derivation = opf_diagnostic_schema(ctx).scaling["derivation"]
 ```
 
 The policy resolves to a zone-local policy when the model is built, so every
-rule and risk of [zone-local coordinates](#Transformer-local-power-bases)
-applies: there is no single power base, and an absolute solver tolerance has a
-different physical size in each zone. The scaling does not change enforced
+rule of [zone-local coordinates](#Transformer-local-power-bases) and its
+[costs](@ref scaling-zone-bases) apply. The scaling does not change enforced
 thermal limits; a missing `i_max` stays unenforced.
 
 The rule and the benchmark behind it are discussed in
