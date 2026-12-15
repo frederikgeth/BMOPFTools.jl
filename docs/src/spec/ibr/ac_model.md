@@ -225,8 +225,7 @@ entries of `i_max` depend on the topology:
 
 Under unbalanced operation the neutral of a `FOUR_LEG` converter can carry more
 current than any phase (up to the sum of the phase magnitudes), so a
-phases-only `i_max` leaves the neutral conductor unrated; validation reports
-it as `W.INT.IMAX_NO_NEUTRAL`.
+phases-only `i_max` leaves the neutral conductor unrated.
 
 #### DC-link balance
 

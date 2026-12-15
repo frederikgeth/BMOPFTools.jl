@@ -340,10 +340,7 @@ page:
 a current-magnitude circle per rated current and a nameplate cap per coil, with
 $\textcolor{red}{n_x}$ the number of coils sharing the nameplate. A current
 rating caps the quantity its field names (a coil current or a terminal current);
-the subtype pages say which. An `i_max_from` or `i_max_to` vector with fewer
-entries than the subtype rates caps only the leading ones and leaves the rest
-unrated; validation reports a vector shorter than its terminal map as
-`W.PROV.I_MAX_INCOMPLETE_XFMR`.
+the subtype pages say which.
 
 ## 7. Recipe for a subtype
 
