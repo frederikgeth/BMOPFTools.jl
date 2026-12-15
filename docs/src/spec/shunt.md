@@ -58,8 +58,11 @@ that check shunt data are:
 - **Transformer core shunts.** A shunt recorded as an explicit transformer core
   shunt is booked to its transformer in the per-device loss ledger; its KCL
   contribution is unchanged.
-- Per row/column $k,j$: $\mathfrak{R}(\textcolor{blue}{I_{h,k}}) = \sum_j(\mathbf{G}_{kj} v^r_j - \mathbf{B}_{kj} v^i_j)$,
-  $\mathfrak{I}(\textcolor{blue}{I_{h,k}}) = \sum_j(\mathbf{G}_{kj} v^i_j + \mathbf{B}_{kj} v^r_j)$.
+- Per row $k$, summing over the mapped terminals $q$:
+  $\mathfrak{R}(\textcolor{blue}{I_{h,k}}) = \sum_q(\textcolor{red}{G_{kq}}\,\mathfrak{R}(\textcolor{blue}{U_{i,q}}) - \textcolor{red}{B_{kq}}\,\mathfrak{I}(\textcolor{blue}{U_{i,q}}))$,
+  $\mathfrak{I}(\textcolor{blue}{I_{h,k}}) = \sum_q(\textcolor{red}{G_{kq}}\,\mathfrak{I}(\textcolor{blue}{U_{i,q}}) + \textcolor{red}{B_{kq}}\,\mathfrak{R}(\textcolor{blue}{U_{i,q}}))$,
+  with $\textcolor{brown}{\mathbf{Y}_{h}}=\textcolor{red}{\mathbf{G}}+\textcolor{brown}{j}\textcolor{red}{\mathbf{B}}$ in S.
+  The current leaves the bus to ground, so it enters KCL with a minus sign.
 
 ### Source map
 

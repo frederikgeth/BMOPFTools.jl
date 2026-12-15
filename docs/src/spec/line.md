@@ -38,8 +38,7 @@ BMOPFTools linecodes may carry:
 
 Optional `va_diff_min`/`va_diff_max` (radians) bound the angle drop
 $\theta_{i}-\theta_{j}$ along each **phase** conductor; neutral and
-protective-earth conductors are exempt, since neither has an operating angle to
-bound. With $\textcolor{blue}{z}=\textcolor{blue}{U_{i,\cdot}}\,(\textcolor{blue}{U_{j,\cdot}})^{*}=c+\textcolor{brown}{j}s$:
+protective-earth conductors are exempt, for the reasons below. With $\textcolor{blue}{z}=\textcolor{blue}{U_{i,\cdot}}\,(\textcolor{blue}{U_{j,\cdot}})^{*}=c+\textcolor{brown}{j}s$:
 
 ```math
 \tan(\textcolor{red}{\theta^{\Delta,\min}_\ell})\, c \ \le\ s \ \le\ \tan(\textcolor{red}{\theta^{\Delta,\max}_\ell})\, c.
@@ -49,12 +48,23 @@ Both bounds must be supplied and lie strictly within $(-\pi/2, \pi/2)$; the rows
 scaled by $\cos$ of each bound, and an equal-endpoint window adds $c\ge 0$. Zero
 voltage has no defined angle, so these rows do not imply a voltage lower bound.
 
+A neutral voltage is a small residual set by the return current, and on an
+unbalanced feeder its angle can change far more along a section than the phase
+angles do, so bounding it would reject ordinary operating points. A
+protective-earth conductor sits at or near zero volts, where an angle is not
+defined. Which conductor is a neutral or protective earth is taken from the
+case's declared `terminal_conventions` when present: a conductor declared as a
+phase is angle-bounded whatever it is called, and the naming convention (`n`,
+`N`) is used only for cases that declare no roles. The post-solve validator
+applies the same rule, so a solution the engine accepts is not reported as
+violating, or as unassessable, on a conductor the engine never bounded.
+
 ## Absent, zero and degenerate values
 
 | Case | Engine behavior | Finding | Test |
 |---|---|---|---|
 | `i_max` and `s_max` absent on the line and its linecode | No current or power limit | `W.OPS.LINE_UNCONSTRAINED`, `W.PROV.I_MAX_ABSENT` | `runtests.jl` |
-| `i_max` with fewer entries than conductors | The remaining conductors are not limited | `W.PROV.I_MAX_INCOMPLETE` | `finding_coverage_analysis_tests.jl` |
+| `i_max` or `s_max` with fewer entries than conductors | Only the leading conductors are limited; the trailing ones, typically the neutral, are not | `W.PROV.I_MAX_INCOMPLETE` for `i_max`; a short `s_max` is not reported | `finding_coverage_analysis_tests.jl` |
 | `i_max` or `s_max` entry zero | That conductor's current or power is pinned to zero | `W.DOM.ZERO_LIMIT` | `runtests.jl` (the Finding, on a linecode); `opf_engine_review_tests.jl` (the zero-radius rows) |
 | `i_max` or `s_max` entry negative | The OPF build refuses the line | `E.SCHEMA.RANGE` | – |
 | `s_max` on the neutral | Stamped, but degenerate since the neutral voltage is near zero | `W.DOM.POWER_LIMIT_NEUTRAL` | – |
@@ -106,6 +116,9 @@ that check line and linecode data are:
   $\textcolor{blue}{\mathbf{I}_{\ell ij}}=\textcolor{blue}{\mathbf{I}^{\text{s}}_{\ell ij}}+\textcolor{brown}{\mathbf{Y}^{\text{sh}}_{\ell ij}}\textcolor{blue}{\mathbf{U}_i}$
   is thus an expression, not a variable. This is exact: it eliminates the
   shunt-current variables and their defining equalities analytically.
+  $\textcolor{brown}{\mathbf{Y}^{\text{sh}}}$ comes from the linecode fields
+  `G_from_i_j`, `B_from_i_j`, `G_to_i_j`, `B_to_i_j` scaled by `length`, or
+  from the same fields given inline on the line, used as-is.
 - **Series-current alias.** Only the from-side series current is a variable
   (`cr_fr`/`ci_fr`, [`variables.jl:_add_line_variables!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/variables.jl)); the
   conservation law $\textcolor{blue}{\mathbf{I}^{\text{s}}_{\ell ji}}=-\textcolor{blue}{\mathbf{I}^{\text{s}}_{\ell ij}}$
@@ -116,15 +129,45 @@ that check line and linecode data are:
 - **Ratings.** `i_max` and `s_max` each follow the precedence **line override →
   linecode → unconstrained**, independently. Both are enforced natively when
   present: the current cone on the terminal current at each end (the to-end cone is
-  added whenever the line has any shunt), and the ground-referenced per-conductor
-  apparent-power cone at both ends. The binding one can change with voltage, so the
+  added whenever the line has any shunt; without one both ends carry the same
+  current), and the ground-referenced per-conductor apparent-power cone on
+  $\textcolor{blue}{U_{i,p}}(\textcolor{blue}{I_{\ell,k}})^{*}$ at both ends. The
+  power cone is always stamped at the to end too: equal current magnitudes do not
+  give equal powers, because the two end voltages differ, and under reverse flow
+  the to end is the binding one. The binding one can change with voltage, so the
   pair is not mathematically redundant, but declaring both is usually an
   engineering duplication (`W.RED.DUAL_THERMAL_LIMIT`), and the neutral entry of
   `s_max` is degenerate since $U_n\approx 0$ (`W.DOM.POWER_LIMIT_NEUTRAL`). See
   [current vs. apparent-power limits](../opf.md#Current-vs-apparent-power-limits).
-- **Cartesian box** is `_limit_current_box!` in `branch.jl`, applied for each end's
-  shunt (the tighter box wins) and added only when every voltage cap feeding the row
-  is known. The **angle** limit is `branch.jl:_add_line_angle_constraints!`.
+- **Cartesian box** is `_limit_current_box!` in `branch.jl`; see
+  [Series-current box](@ref line-current-box). The **angle** limit is
+  `branch.jl:_add_line_angle_constraints!`.
+
+#### [Series-current box](@id line-current-box)
+
+The current cone limits the terminal current
+$\textcolor{blue}{I_{\ell,k}}=\textcolor{blue}{I^{\text{s}}_{\ell,k}}+\textcolor{blue}{I^{\text{sh}}_{\ell,k}}$,
+not the series variable itself, so a box on the series variable must absorb
+the shunt current. By the triangle inequality,
+
+```math
+\lvert\mathfrak{R}(\textcolor{blue}{I^{\text{s}}_{\ell,k}})\rvert,\ 
+\lvert\mathfrak{I}(\textcolor{blue}{I^{\text{s}}_{\ell,k}})\rvert
+\ \le\ \lvert\textcolor{blue}{I^{\text{s}}_{\ell,k}}\rvert
+\ \le\ \textcolor{red}{I^{\max}_{\ell,k}}
++ \sum_{q} \lvert\textcolor{brown}{Y^{\text{sh}}_{kq}}\rvert\,\textcolor{red}{U^{\max}_{i,q}},
+```
+
+where $\lvert\textcolor{brown}{Y^{\text{sh}}_{kq}}\rvert$ is the magnitude of a
+Π-shunt admittance entry and $\textcolor{red}{U^{\max}_{i,q}}$ is a hard
+to-ground voltage bound on terminal $q$ of that end. The same series current
+appears at both ends, so the bound is formed at the from end and at the to end
+and the tighter one is kept. Each box is added only when such a
+$\textcolor{red}{U^{\max}_{i,q}}$ exists for every terminal feeding row $k$: a
+phase-to-ground bound `v_max`, a phase-to-neutral bound `vpn_max` with a
+grounded neutral, or `vpn_max` together with a neutral bound `vn_max`. With only
+a `vpn_max` on a floating neutral the to-ground voltage is unbounded, so the
+series variable is left free rather than given an unsound box.
 
 ### Source map
 

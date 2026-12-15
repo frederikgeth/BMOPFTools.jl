@@ -56,16 +56,70 @@ that check source data are:
 ### [Realization](@id Realisation)
 
 - **Voltage fixing.** Each phase terminal is fixed to
-  `v_mag·cos(v_ang)`, `v_mag·sin(v_ang)`; the source-bus neutral is fixed to 0 V so it
-  is not a free null-space variable ([`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl)).
+  `v_mag·cos(v_ang)`, `v_mag·sin(v_ang)`
+  ([`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl));
+  the source-bus neutral is grounded as described below.
 - **Slack current.** `cr_src`/`ci_src` are injected into KCL at the phase terminals,
   with the summed return at the neutral (`_kcl_add!`). Because the terminal voltages
   are fixed constants, the per-phase power is **linear** in the slack current.
+  The source therefore closes power balance at its bus without an auxiliary
+  generator. This
+  mirrors the OpenDSS `Vsource`, which is both a voltage reference and an
+  implicit unbounded injection.
+- **Cost.** `cost` holds one linear price per phase on the imported active power
+  $P_k$; it is added to the objective, and it is exact because the source voltage
+  is fixed. One object thus plays three roles: a power-flow slack, a bounded
+  grid connection, and a priced import or export. The augmentation pass sets `cost` by default (see
+  [Augmentation](../augmentation.md)).
+- **The source-bus neutral is solidly grounded.** The neutral is the bus's
+  `neutral_terminal` field, then the case's declared `terminal_conventions`, and
+  only for a case that declares no roles the name (`n`, `N`); a conductor declared
+  as a phase is never grounded because of its name. The neutral of every bus that
+  hosts a voltage source is fixed to 0 V, so it is not a free null-space
+  variable, and added to the grounded set
+  $\mathcal{M}^{\emptyset}$, whether or not the source's own `terminal_map` lists
+  it. Source magnitudes `v_magnitude` are therefore phase-to-earth and
+  phase-to-neutral at once. The neutral receives the summed slack return
+  $-\sum_k\textcolor{blue}{I_{s,k}}$ and, being grounded, a free earth current,
+  so an earth-return circuit closes at the source.
+
+!!! note "Modeling a source that is not solidly grounded"
+    The grounding rule means an impedance-grounded or ungrounded supply cannot
+    be written on the source bus itself. Keep the grounding off that bus
+    instead:
+
+    1. give the source bus phase terminals only (no neutral), so there is no
+       source-bus neutral for the engine to earth;
+    2. join it to the first network bus with a three-wire link (a line with
+       exact zero impedance is admissible);
+    3. connect that bus's neutral to earth through a `shunt` holding the
+       grounding admittance, or leave it unconnected for an ungrounded supply.
+
+    The source then fixes the phase-to-earth voltages, and all neutral current
+    returns through the grounding impedance. A 230 V source with a 0.5 Ω
+    grounding resistor feeding a 3 kW phase-to-neutral load over 0.1 Ω
+    conductors reproduces the series-circuit answer
+    $I\,(230 - 0.7\,I) = 3000$, i.e. 13.61 A and 6.8 V neutral-to-earth at the
+    grounding point. A transformer whose wye neutral is grounded through
+    `r/x_neutral_*` serves the same purpose.
+
+    The passive admittance export ([`ybus_passive`](@ref)) does not apply this
+    rule: it grounds only the terminals declared in
+    `perfectly_grounded_terminals`, because a voltage source is a boundary
+    injection there rather than part of the passive network. Declare the source
+    neutral in `perfectly_grounded_terminals` when the two views must agree.
+
+!!! note "Independent generators at the source bus"
+    The voltage source is already the slack, so an unbounded generator at the
+    source bus creates a second free current injection at a fixed-voltage bus,
+    and the split of dispatch between the two is degenerate. The pre-flight
+    check flags this (`W.PRE.SOURCE_BUS_GENERATOR` for an unbounded generator,
+    `I.PRE.SOURCE_BUS_GENERATOR` for a bounded one); model such limits and
+    costs on the voltage source instead.
 
 ### [Optional grid-connection bounds (implementation extension)](@id source-grid-connection-bounds)
 
-When `p_min`/`p_max`/`q_min`/`q_max` are supplied, the per-phase power, which is
-**linear** in the slack current because the terminal voltages are fixed, is
+When `p_min`/`p_max`/`q_min`/`q_max` are supplied, the per-phase power is
 box-bounded:
 
 ```math
@@ -77,7 +131,7 @@ box-bounded:
 ```
 
 where $\Delta\textcolor{blue}{U_{s,k}}$ is the phase-to-neutral voltage of phase
-$k$ at the source bus. Absent bounds leave a pure slack.
+$k$ at the source bus.
 
 ### Source map
 

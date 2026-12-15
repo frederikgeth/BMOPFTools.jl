@@ -89,6 +89,14 @@ as a standalone [shunt](shunt.md) (`_shunt_current!` with $G=$ `nothing`), subtr
 the affine expression $\textcolor{red}{\mathbf{B}}\textcolor{blue}{\mathbf{U}}$ from
 the KCL accumulator. No decision variable or defining equality is created
 ([`capacitor.jl:_add_capacitor_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/capacitor.jl)).
+Each element delivers
+$Q_{\kappa,k}=\textcolor{red}{b_{\kappa,k}}\lvert\textcolor{blue}{V_{\kappa,k}}\rvert^2$,
+with $\textcolor{blue}{V_{\kappa,k}}$ its element voltage.
+
+`v_nom` is required because it is the voltage the rating refers to; no default
+could mean the same capacitor in SI and in per unit. The susceptance is fixed
+input data: a continuously controlled capacitor, with the susceptance as a
+bounded decision variable, is not supported.
 
 ### Source map
 

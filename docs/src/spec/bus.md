@@ -127,9 +127,9 @@ that check bus data are:
   [`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl).
 - **KCL** is not stamped as a single vector equation. Instead each incident element
   adds its signed contribution into a per-terminal accumulator
-  $(\kappa^{\Re}_{i,p},\kappa^{\Im}_{i,p})$ (`bus.jl:_init_kcl`, `_kcl_add!`), and the
+  $\textcolor{blue}{I^{\Sigma}_{i,p}}$ (`bus.jl:_init_kcl`, `_kcl_add!`), and the
   real and imaginary parts are set to zero separately,
-  $\kappa^{\Re}_{i,p}=0,\ \kappa^{\Im}_{i,p}=0$ (`bus.jl:_add_kcl_constraints!`). The
+  $\mathfrak{R}(\textcolor{blue}{I^{\Sigma}_{i,p}})=0,\ \mathfrak{I}(\textcolor{blue}{I^{\Sigma}_{i,p}})=0$ (`bus.jl:_add_kcl_constraints!`). The
   accumulator counts current flowing into the bus as positive, the negation of the
   specification's convention; the equation is the same. Grounded terminals keep
   their KCL equation, balanced by the ground-injection current.
@@ -140,6 +140,56 @@ that check bus data are:
   normalized form $(a/U^{\max})^2+(b/U^{\max})^2\le 1$. The Fortescue transform is
   applied as an explicit real expansion of $\textcolor{brown}{\mathbf{F}}$ rather
   than a matrix multiply.
+
+#### [Voltage limits in the OPF](@id bus-opf-voltage-limits)
+
+Each limit is an optional bus field and is stamped only when present. Write
+$\textcolor{blue}{U^{\text{pn}}_{i,p}}=\textcolor{blue}{U_{i,p}}-\textcolor{blue}{U_{i,n}}$
+for the phase-to-neutral voltage of phase $p$, which is
+$\textcolor{blue}{U_{i,p}}$ itself when the neutral $n$ is perfectly grounded.
+Every magnitude row is the [element-wise bound idiom](notation.md#The-element-wise-bound-idiom)
+on one component:
+
+| Field | Shape | Row |
+|---|---|---|
+| `v_min`, `v_max` | per phase | $(\textcolor{red}{U^{\min}_{i,p}})^2 \le \lvert\textcolor{blue}{U_{i,p}}\rvert^2 \le (\textcolor{red}{U^{\max}_{i,p}})^2$ |
+| `vn_max` | scalar | $\lvert\textcolor{blue}{U_{i,n}}\rvert^2 \le (\textcolor{red}{U^{n,\max}_{i}})^2$ |
+| `vpn_min`, `vpn_max` | per phase | $(\textcolor{red}{U^{\text{pn},\min}_{i,p}})^2 \le \lvert\textcolor{blue}{U^{\text{pn}}_{i,p}}\rvert^2 \le (\textcolor{red}{U^{\text{pn},\max}_{i,p}})^2$ |
+| `vpp_min`, `vpp_max` | per unordered phase pair $(p,q)$, $p$ before $q$ | $(\textcolor{red}{U^{\text{pp},\min}_{i,pq}})^2 \le \lvert\textcolor{blue}{U_{i,p}}-\textcolor{blue}{U_{i,q}}\rvert^2 \le (\textcolor{red}{U^{\text{pp},\max}_{i,pq}})^2$ |
+| `va_diff_min`, `va_diff_max`, `va_nom` | scalars (rad); `va_nom` per phase | the [intra-bus angle window](#Intra-bus-angle-difference) |
+| `vpos_min`, `vpos_max` | scalar | bounds on $\lvert\textcolor{blue}{U^{1}_i}\rvert$ |
+| `vneg_max`, `vzero_max` | scalar | caps on $\lvert\textcolor{blue}{U^{2}_i}\rvert$ and $\lvert\textcolor{blue}{U^{0}_i}\rvert$ |
+| `vuf_max` | scalar, dimensionless | the [voltage unbalance factor](#Voltage-unbalance-factor) row |
+
+Arrays are indexed by the bus's full phase list in `terminal_names` order. A
+grounded or source-fixed phase is skipped without shifting the index of the
+entries after it, and `v_min`/`v_max` are not applied to a neutral: the
+neutral voltage is set by KCL unless `vn_max` caps it.
+
+The sequence voltages are $\textcolor{brown}{\mathbf{F}}$ applied to the
+three phase-to-neutral voltages $\textcolor{blue}{U^{\text{pn}}_{i,p}}$ on a bus
+with a floating neutral, and to the phase-to-ground voltages otherwise. The
+transform is linear in the rectangular voltages, so every sequence bound is a
+quadratic row. `vneg_max` caps $\lvert\textcolor{blue}{U^{2}_i}\rvert$ in volts,
+which matches a standard's unbalance limit only while
+$\lvert\textcolor{blue}{U^{1}_i}\rvert$ sits at nominal; `vuf_max` is the ratio
+itself and needs no voltage base.
+
+!!! warning "Limits that do not apply are skipped by the OPF build"
+    A limit is stamped only where its definition makes sense, and the OPF
+    build skips the others without a message:
+
+    - `vpn_min`/`vpn_max` need a neutral terminal on the bus. Without one they
+      are skipped; use `v_min`/`v_max` there.
+    - `vn_max` is skipped when the neutral is perfectly grounded (it is zero).
+    - Sequence and unbalance limits (`vpos_*`, `vneg_max`, `vzero_max`,
+      `vuf_max`) need exactly three phase terminals. On a single- or
+      two-phase bus they are skipped.
+
+    Validation reports the first and third cases as
+    `W.DOM.BUS_LIMIT_NOT_APPLICABLE` when the case's terminal roles can be
+    resolved. Run the [validation](../validation.md) pass before a study that
+    relies on a limit.
 
 ### Source map
 
@@ -182,4 +232,5 @@ target them are in rows `grounding` and `limits` of the
 
 - [Grounding](grounding.md): perfect grounding and its alternatives.
 - [Voltage sources](source.md): the bus terminals a source fixes.
-- [Bus voltage limits in the OPF](../opf.md#opf-bus-limits).
+- [Constraints of the OPF](../opf.md#Constraints): the cross-cutting rules and
+  the index of element pages.
