@@ -1,0 +1,6 @@
+- The notation, IBR and regulator pages use the coil symbols of the staged transformer and IBR pages:
+  - **Coil quantities.** The notation page defines the coil voltage V, the coil current J and the transformer coil EMF E, and says which way a coil current runs for a transformer and for an IBR. Generators and loads, whose pages still write ΔU and I, are named as the exception.
+  - **IBR page.** The coil current is now J and the coil voltage V, as in the IBR AC model; I stays the terminal current.
+  - **Regulator page.** The winding currents are J^fr and J^to, and the effective ratio is N_eff, as on the transformer page. The regulation ratio keeps its own symbol a, and the page now says why it is not the transformer tap τ: a transformer's tap multiplies its ratio, a type B regulator's ratio is 1/a.
+  - **Indices.** Bus and line indices on the notation page are no longer colored as parameters.
+  - The single-phase autotransformer, transformer admittance and transformer pages still use n_eff and I for winding currents.

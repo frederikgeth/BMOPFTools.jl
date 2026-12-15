@@ -49,7 +49,7 @@ Operators and accessors:
 
 ## [Voltage: complex phasor and its rectangular realization](@id Voltage:-complex-phasor-and-its-rectangular-realisation)
 
-The primary voltage quantity at bus $\textcolor{red}{i}$ is a **complex, stacked
+The primary voltage quantity at bus $i$ is a **complex, stacked
 per-terminal vector**. For a four-terminal bus with phases $a,b,c$ and neutral $n$,
 
 ```math
@@ -89,8 +89,8 @@ physics.
 ## Currents
 
 Complex current vectors follow the same stacking. The **terminal current flowing
-into element** at its bus is the primary quantity; for a line $\textcolor{red}{\ell}$
-from bus $\textcolor{red}{i}$ toward bus $\textcolor{red}{j}$ it is
+into element** at its bus is the primary quantity; for a line $\ell$
+from bus $i$ toward bus $j$ it is
 $\textcolor{blue}{\mathbf{I}_{\ell ij}}$, and it splits into a series and a shunt part
 (see [Lines](line.md)):
 
@@ -103,6 +103,32 @@ Branch terminal currents are thus defined as flowing from the bus into the eleme
 while source-type elements (voltage sources, generators, IBRs) are written as
 injections into the bus. Kirchhoff's current law (KCL) at each terminal sums all of
 them with the matching sign; see [Kirchhoff's current law](bus.md#Kirchhoff's-current-law).
+
+### Coil quantities
+
+Transformers, regulators and IBRs are built from **coils**: two-terminal
+elements, each spanning an ordered terminal pair $(p_k, q_k)$ on one bus $i$.
+Three symbols describe a coil $k$ of element $e$, where $e$ stands for the
+element's own index ($x$ for a transformer or regulator, $r$ for an IBR; see
+[Sets and indices](#Sets-and-indices)); the terminal currents
+$\textcolor{blue}{I}$ follow from them by summing the coil currents incident on
+each terminal.
+
+| Symbol | Meaning |
+|:------:|---------|
+| $\textcolor{blue}{V_{e,k}}=\textcolor{blue}{U_{i,p_k}}-\textcolor{blue}{U_{i,q_k}}$ | coil voltage, with $\textcolor{blue}{U_{i,q_k}}=0$ when $q_k$ is earth |
+| $\textcolor{blue}{J_{e,k}}$ | coil current |
+| $\textcolor{blue}{E_{e,k}}$ | coil EMF, the voltage across the ideal part of a transformer coil |
+
+A coil current follows the same direction rule as the terminal currents: for a
+transformer or regulator it enters the element at $p_k$ and leaves at $q_k$; for
+an IBR it is injected into the bus at $p_k$ and returns at $q_k$. See
+[Transformers: coils, terminals and incidence](transformers/index.md#2.-Coils,-terminals-and-incidence)
+and [the IBR AC model](ibr/ac_model.md).
+
+Generators and loads are also connected per coil (see their configurations),
+but their pages still write the coil voltage and current as
+$\Delta\textcolor{blue}{U}$ and $\textcolor{blue}{I}$.
 
 ## Standard transforms and constants
 
@@ -178,6 +204,8 @@ page and are kept separate.
 
 Finite sets collect the network's elements; each element is referenced by a unique
 string ID.
+
+Indices are written black: they name elements, not quantities.
 
 The **element sets** each collect one kind of network element:
 
