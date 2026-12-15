@@ -70,17 +70,18 @@ extensions (see [below](#BMOPFTools-extensions-to-the-specification)).
 The picture below is the two-winding (single-phase) unit. The other subtypes
 re-arrange the same three elements:
 
-![Two-winding (single-phase) loss equivalent circuit: a series winding impedance on each coil about the ideal core, their referred series sum forming the short-circuit impedance, and a no-load shunt (core loss + magnetization) on the secondary coil.](assets/single_phase_loss.svg)
+![Loss equivalent circuit of a winding pair: series leakage Z^fr and Z^to on the two coils of an ideal N:1 pair, the no-load shunt Y_0 across the to-side terminals, and optional neutral grounding y_n on either side (dashed). A bracket spans the two leakages, whose referred sum is the short-circuit impedance Z_sc = Z^fr + N^2 Z^to at the nominal tap.](transformers/assets/loss_pair.svg)
 
 - `center_tap` has an HV arm and one arm per LV half-winding, with the no-load
   shunt on leg 1 ([Center-tap](transformers/center_tap.md)):
 
-  ![Center-tap loss equivalent circuit: an HV winding series impedance and a series impedance on each of the two anti-series LV legs, with a no-load shunt (core loss + magnetization) on leg 1.](assets/center_tap_loss.svg)
+  ![Center-tap equivalent circuit: one HV coil with leakage Z_1 and two LV half-windings with leakages Z_2 and Z_3, the second dotted at the center tap, and the no-load shunt Y_0 across leg 1's terminals.](transformers/assets/center_tap.svg)
 
 - `wye_delta` and `delta_wye` wrap the pair in a wye–delta connection with the
-  $\sqrt3$ in the effective ratio ([Delta–wye](transformers/delta_wye.md)):
+  $\sqrt3$ in the effective ratio ([Wye–delta](transformers/wye_delta.md)); one
+  leg of a wye–delta unit:
 
-  ![Delta–wye per-winding-pair loss equivalent circuit: a delta primary coil and wye secondary coil about the ideal core, each with its series winding impedance; the two leakages in series form the short-circuit impedance, and a no-load shunt (core loss plus magnetization) hangs off the secondary coil.](assets/dy_loss_model.svg)
+  ![Per-leg equivalent circuit of a wye–delta unit: the wye coil with leakage Z^w, the delta coil with leakage 3Z^d at ratio 1:n^eff, and the no-load shunt Y_0/3 across the delta coil's terminals k and k⁺, the next phase.](transformers/assets/yd_leg.svg)
 
 - `n_winding` places $n$ windings on one core
   ([n-winding](transformers/n_winding.md)):
@@ -93,7 +94,7 @@ re-arrange the same three elements:
   pair satisfies $x_{\text{sc}}[i,j]=X_i+X_j$, which three windings always do
   and four or more generally do not:
 
-  ![n-winding star (leakage) equivalent, referred to winding 1: each winding contributes a leakage arm to a common core node, the no-load shunt is modeled across winding 2's coil (the figure draws it at the core node), and each winding pair (i,j) has its own short-circuit reactance x_sc[i,j] = X_i + X_j.](assets/nwinding_loss.svg)
+  ![Leakage star referred to winding 1: one arm Z_k per winding meeting at the common node e, with the referred coil voltages V^r_k at the arm ends; a pair's short-circuit reactance is the sum of its two arms, x_ab = x_a + x_b, for star-realizable sets only.](transformers/assets/nwinding_star.svg)
 
 !!! note "The per-winding leakage split is under-determined by a short-circuit test"
     A standard short-circuit test yields only the *sum* of the two winding
