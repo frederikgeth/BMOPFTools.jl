@@ -170,8 +170,7 @@ authoritative: a terminal declared as a phase is never a neutral because of its
 name), else, for a case that declares no roles, a terminal named `n`/`N`
 (case-insensitive) or the reserved import label `n_ref`; see
 [Terminal-role conventions](conventions.md#Terminal-role-conventions). The
-terminals that are not the neutral are the bus's phase terminals
-$\mathcal{T}_b^\phi$.
+terminals that are not the neutral are the bus's phase terminals.
 
 When the case declares terminal roles, a bus that carries no declared neutral
 label has **no neutral**, whatever its terminals are called. On such a bus every
