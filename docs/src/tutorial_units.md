@@ -41,7 +41,7 @@ choice, made at solve time with the `per_unit` keyword of
 copy: the network is scaled, solved, and the results converted back, so the
 caller sees SI either way. Representation and numerical scaling are different
 concerns; conflating them is how "per-unit data" ends up with undocumented
-bases baked into published case files. The four solver coordinate modes, and
+bases baked into published case files. The other solver coordinate modes, and
 what each gains and risks, are compared in
 [Choosing a scaling mode](@ref scaling-modes).
 
@@ -156,10 +156,11 @@ physical-unit constraint inside a per-unit model.
 
 !!! note "Beyond the classic bases"
     The `per_unit`/`s_base` keywords are shorthand for the classic
-    [`OpfScaling`](@ref) policy. SI, custom voltage bases and zone-local power
-    bases are numerical-experiment tools rather than tutorial material; they
-    are compared, with their risks, in
-    [Choosing a scaling mode](@ref scaling-modes).
+    [`OpfScaling`](@ref) policy. SI, custom voltage bases, zone-local power
+    bases and zonal ampacity bases are numerical-experiment tools rather than
+    tutorial material. [Solver coordinates explained](@ref scaling-explained)
+    shows why the classic bases are related as they are here and what a
+    different power base on the LV side would add.
 
 ## [4. SI and per-unit solves agree](@id 4.-SI-≡-per-unit,-demonstrated)
 
@@ -231,32 +232,16 @@ often by orders of magnitude, so duals are only interpretable together with
 their scaling. But be careful what you conclude about convergence:
 
 !!! warning "An observation, not a theorem"
-    Whether per-unit scaling helps convergence is instance- and
-    formulation-dependent, a documented open question for this engine
-    ([Choosing a scaling mode](@ref scaling-modes), refs 18–20 in the
-    [Bibliography](references.md#refs)). The iteration counts above are
-    one data point on one small feeder, printed at build time so you can watch
-    them change across solver versions. The two modes exist so the question can
-    be benchmarked; per-unit became the default because DC-network cases are
-    numerically fragile in SI, not because SI is wrong.
+    The iteration counts above are one data point on one small feeder,
+    printed at build time so you can watch them change across solver
+    versions. Whether per-unit scaling helps convergence depends on the
+    instance and the formulation; see
+    [Physical scaling and solver scaling](scaling_explained.md#Physical-scaling-and-solver-scaling).
 
-Per-unit also leaves some scale differences in place. Dividing every LV line
-impedance by the same ``Z_B`` leaves their ratios untouched: a feeder whose
-short service drops and long mains differ by a factor of several hundred in
-SI differs by the same factor in per-unit. Per-unit compresses scale
-differences across voltage levels and across quantity types (volts, ohms,
-amperes); spread within one quantity at one level, flagged as
-[`W.DOM.LINE_IMPEDANCE_SPREAD`](findings.md) — survives normalization and is a
-property of the network itself.
-
-The starting point is constructed in physical coordinates and then expressed
-in the chosen model units, so changing the bases does not silently change the
-physical initial state. That matters when you compare solver behavior across
-scaling policies; see
-[Inspect the start before tuning the solver](numerical_workflows.md#Inspect-the-start-before-tuning-the-solver).
-The power base is also a free choice that changes the solver path; keep it
-explicit when comparing solver settings
-([power-base sensitivity](numerical_workflows.md#Power-base-sensitivity)).
+Per-unit also leaves some scale differences in place: dividing every LV line
+impedance by the same ``Z_B`` leaves their ratios untouched, so short service
+drops next to long mains differ by the same factor in either unit system
+([what scaling cannot change](scaling_explained.md#What-scaling-cannot-change)).
 
 ## 6. Economics: pricing the dispatch
 

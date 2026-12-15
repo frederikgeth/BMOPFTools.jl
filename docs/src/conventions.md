@@ -44,14 +44,9 @@ meters, linecodes per-meter, voltages in volts and powers in watts/vars — so n
 further scaling is applied on ingest.
 
 !!! note "Data-model units vs. solver units"
-    SI here describes the **data model** — how networks are represented and
-    serialized. It says nothing about the units a solver computes in: the
-    reference OPF can solve directly in SI or in an internally-scaled per-unit
-    copy and return SI results either way (see
-    [Choosing a scaling mode](@ref scaling-modes)). The representation choice and
-    the numerical-scaling choice are independent. The
-    [units, bases & economics tutorial](tutorial_units.md) works both layers —
-    and the cost units — on one feeder.
+    SI here describes the **data model**, how networks are represented and
+    serialized. The units the solver computes in are a separate choice with
+    SI results either way; see [Choosing a scaling mode](@ref scaling-modes).
 
 ## Terminal names
 
