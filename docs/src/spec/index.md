@@ -16,7 +16,7 @@ BMOPFTools does with it:
   [regulators](regulator.md), [DC networks](dc.md), [time series](timeseries.md)
   and [impedance derivation](impedance.md).
 
-[Notation](notation.md) defines the symbols used across these pages. For using
+[Notation](notation.md) defines the symbols used across these pages. The pages are ordered as a reading path: notation and data format, then the network (buses, grounding, sources, lines, switches), the devices that connect to one bus (shunts, capacitors, loads, generators, inverter-based resources), transformers and regulators, DC networks, and finally time series and the objective. Each staged draft sits next to the reference page it feeds. For using
 the package rather than the data model, start with
 [Data model conventions](../conventions.md), [Optimal power flow](../opf.md) and
 the [API reference](../api.md).
