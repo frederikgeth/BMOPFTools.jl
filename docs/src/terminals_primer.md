@@ -103,7 +103,7 @@ unfamiliar to a MATPOWER/PowerModels user:
   bookkeeping per-unit needs across voltage levels (Dommel, via Dugan
   [ref. 16](references.md#refs); OpenDSS also stores and simulates in volts,
   amperes and ohms [ref. 9](references.md#refs)). This is a choice about
-  representation. The OPF still solves in per-unit coordinates by default and
+  representation. The OPF solves in per-unit coordinates by default and
   returns SI results; see
   [Solver coordinates explained](@ref scaling-explained).
 - **Sequence coordinates are derived, not the network state.** The

@@ -150,9 +150,10 @@ println("hand-derived bases match the engine on all ",
 
 Every LV bus inherits the transformer's low-side base through the line
 adjacency: on this feeder the base changes at the one isolating transformer
-and nowhere else. This is the same NamedTuple a [`solve_opf`](@ref)
-`model_hook!` receives from `opf_bases(ctx)` when it needs to express a
-physical-unit constraint inside a per-unit model.
+and nowhere else. A [`solve_opf`](@ref) `model_hook!` that writes a
+physical-unit constraint into this per-unit model reads the same bases at its
+bus with [`opf_coordinate_bases`](@ref); see
+[risks of per-unit coordinates](@ref scaling-risks).
 
 !!! note "Beyond the classic bases"
     The `per_unit`/`s_base` keywords are shorthand for the classic
@@ -384,8 +385,8 @@ Unit errors are silent, so check them off explicitly:
 - **Voltage bases change at isolating transformers and nowhere else**:
   seeded phase-to-neutral at the source, propagated by `v_nom` ratios; lines,
   closed switches, and regulators/autotransformers keep one base; ``Z_B, I_B,
-  Y_B`` follow per bus. In a `model_hook!`, scale physical literals with
-  `opf_bases(ctx)`.
+  Y_B`` follow per bus. In a `model_hook!`, divide physical literals by the
+  local base from `opf_coordinate_bases(ctx, bus)`.
 - **`s_rating` on a transformer is also its impedance base**: the nameplate
   sets both the loading cap and the per-unit referral
   ([transformer models](transformer_models.md)).
