@@ -173,7 +173,8 @@ A zone-local policy keeps one power base per galvanic zone but lets it differ
 between zones. Inside a zone nothing changes: lines, switches, loads, current
 balance and power limits keep their per-unit form, each in its own zone's
 bases. Only equations that relate quantities on two sides of a zone boundary
-gain a coefficient, and every such coefficient is a power of ``\sigma``:
+gain a coefficient, and every such coefficient is a ratio of the two power
+bases involved, or its reciprocal:
 
 - the current coupling of the ideal core, ``t\,\sigma\,i_1 + i_2 = 0``, as
   derived above;
@@ -198,9 +199,10 @@ and the [AC/DC converter](spec/dc/converter.md#Implementation-in-BMOPFTools).
 Two consequences follow. A winding whose current and leakage are both
 referred across the boundary needs the factor twice, once on the current and
 once, reciprocally, on the leakage; omitting either changes the physical
-transformer rather than only its coordinates. A normalized primitive whose input and output coordinates use
-different power bases, as the `center_tap` primitive does, is nonsymmetric
-although the physical primitive is reciprocal.
+transformer rather than only its coordinates. A normalized primitive whose
+input and output coordinates use different power bases, as the `center_tap`
+primitive does, is nonsymmetric although the physical primitive is
+reciprocal.
 
 The same derivation says where a zone boundary may not be placed. A
 galvanically continuous regulator (`single_phase_autotransformer`,
@@ -399,8 +401,9 @@ base that rotates the power-flow equations tightens QC relaxations of AC-OPF
 problem, which a change of base leaves exactly as it is.
 
 A literature search in December 2026 found no published evaluation of power
-bases that differ between zones for distribution OPF. The evidence for the zonal ampacity rule is the benchmark
-above, which is why the mode is marked experimental.
+bases that differ between zones for distribution OPF. The evidence for the
+zonal ampacity rule is the benchmark above, which is why the mode is marked
+experimental.
 
 ## See also
 
