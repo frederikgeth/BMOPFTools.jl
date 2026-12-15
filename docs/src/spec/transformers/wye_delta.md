@@ -220,6 +220,7 @@ in model coordinates (excitation aside), with $\textcolor{red}{S_{\text{w}}}$
 and $\textcolor{red}{S_{\text{d}}}$ the wye and delta zones' power bases, and
 the delta-coil leakage in $\textcolor{brown}{Z^{\text{eff}}_x}$ carries the
 reciprocal factor $\textcolor{red}{S_{\text{w}}}/\textcolor{red}{S_{\text{d}}}$.
-The pair preserves both the connection incidence and
+The wye-coil nameplate and the initialization use the wye-side base. The pair
+preserves both the connection incidence and
 $V_{\text{base}}I_{\text{base}}=S_{\text{base}}$; omitting either changes the
 physical transformer rather than merely scaling it.

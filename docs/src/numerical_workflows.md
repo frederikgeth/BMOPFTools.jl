@@ -43,24 +43,13 @@ All five share the same rules:
 
 ### Why there is a choice at all
 
-Variable scaling affects the conditioning of a nonlinear interior-point solve.
-Ipopt's initialization, barrier updates and stopping tests are scale-sensitive,
-and it cannot infer good scaling in general, so bringing variables to order one
-is standard practice for nonlinear programs
-[ref. 18](references.md#refs). In SI, a four-wire LV problem spans many orders
-of magnitude at once (volts, amperes, ohms, watts), which is the regime
-interior-point methods handle least well.
-
-Whether per-unit normalization actually improves convergence *here* is an open
-question that depends on the instance and the formulation: the benefit of
-scaling a nonlinear program is problem-dependent [ref. 19](references.md#refs),
-and AC-OPF numerical performance depends strongly on the formulation
-[ref. 20](references.md#refs). Per-unit is the default because DC-network cases
-are numerically fragile in SI, not because SI is wrong. The modes exist so the
-question can be benchmarked rather than assumed. Per-unit also does not remove
-spread *within* one quantity at one voltage level, such as short service drops
-next to long mains; see the
-[units tutorial](tutorial_units.md#5.-Why-solvers-care-anyway).
+Every mode is an exact change of variables: the physical solution set is the
+same, and what changes is the numbers the solver works with, its tolerances
+and its path. [Solver coordinates explained](@ref scaling-explained) derives
+the modes from the circuit equations, shows where a zone-local base adds a
+coefficient, and discusses how this layer relates to the solver's own
+scaling. Whether per-unit coordinates improve convergence depends on the
+instance and the formulation; the modes exist so that it can be measured.
 
 ### [Risks of per-unit coordinates](@id scaling-risks)
 
@@ -266,40 +255,21 @@ evidence = opf_diagnostic_schema(ctx).transformer_scaling
  identity = evidence["power_product_identity_passed"])
 ```
 
-The rules that make such a policy admissible follow from the physics:
-
-- Lines, closed switches, and galvanically continuous regulators share
-  physical terminal currents, so with ``I_B = S_B / V_B`` their buses must keep
-  **one** power base. A regulator's common bushing or straight-through phase
-  also forces one voltage base: its tap is a winding coefficient, not a
-  coordinate discontinuity.
-- An isolating transformer is the natural boundary where the base may change.
-  Its current-coupling, winding-power, KCL-injection, and rating equations then
-  carry explicit side-base coefficients.
-
-With a zone-local policy the engine derives local ``I``, ``Z``, and ``Y``
-bases, stamps the side-base ratios into the transformer current balance and
-leakage referral, scales device limits and costs on their owning zones, and
-restores physical powers and losses with the side-local bases. A power-base
-change is supported across every isolating subtype: `single_phase`,
-`center_tap`, `wye_delta`, `delta_wye`, and `n_winding`. The two galvanically
-continuous regulator families (`single_phase_autotransformer`,
-`open_delta_regulator`) are excluded by design: a proposal with a voltage-base
-or power-base jump across one is rejected before the model is built.
+A power base may change only across an isolating transformer, and not across
+a line, a closed switch or a galvanically continuous regulator
+(`single_phase_autotransformer`, `open_delta_regulator`), where a proposal
+with a voltage-base or power-base jump is rejected before the model is built.
+Every isolating subtype is supported: `single_phase`, `center_tap`,
+`wye_delta`, `delta_wye` and `n_winding`. The engine stamps the ratio of the
+two power bases into each transformer's current coupling and referred
+impedances, and into the AC/DC converter balance;
+[Zone power bases](@ref scaling-zone-bases)
+derives these coefficients and links each subtype's factor.
 
 `opf_bases(ctx).s_base` is retained under a zone-local policy as a reference
 value for reporting; it is not a universal local power base.
 Use `opf_coordinate_bases(ctx, bus).power` (or the `s_base_bus` table) when
 writing a bus-local hook or interpreting a local residual.
-
-How the coefficients enter, by subtype:
-
-| Device | Where the base ratio appears |
-|:--|:--|
-| `wye_delta` / `delta_wye` | A reciprocal pair: delta terminal currents are converted into wye-current coordinates by ``S_\Delta / S_Y``, and delta-arm impedance acting on the wye current uses ``S_Y / S_\Delta``. The wye-coil nameplate and initialization use the wye-side base. |
-| `center_tap` | The fixed 5×5 primitive is assembled on the primary power base. Secondary star impedances acquire ``S_\text{primary}/S_\text{secondary}``, the secondary shunt the reciprocal, and the three secondary current rows are transformed back to their local current base. The normalized primitive is generally nonsymmetric even though the physical primitive is reciprocal, as expected for an operator whose input and output coordinates use different power bases. |
-| `n_winding` | Winding 1 defines the referred-current and ZB coordinates, so winding ``k`` enters ampere-turn balance and every ZB column as ``N_k (S_k / S_1) I_k``. The ZB matrix is divided once by the winding-1 impedance base; winding-local shunts, limits, and recovered results keep their owning winding's bases. |
-| AC/DC converter | AC bus ``b`` uses its local ``S_\text{ac}(b)`` while the DC grid uses ``S_\text{dc}``, so the lossless converter equation carries ``S_\text{ac}(b)/S_\text{dc}``. In droop mode, `dc_p_ref` and the droop output keep the converter's AC power base; the voltage setpoint and deadband keep the DC voltage base. This covers the native lossless `P`, `V`, and `droop` formulations, not custom converter builders. |
 
 `opf_coordinate_bases(ctx, bus)` and
 `opf_coordinate_bases(ctx, bus; domain = :dc)` expose the voltage, current, and
@@ -359,18 +329,8 @@ applies: there is no single power base, and an absolute solver tolerance has a
 different physical size in each zone. The scaling does not change enforced
 thermal limits; a missing `i_max` stays unenforced.
 
-The evidence for the rule is a benchmark recorded in December 2026: 74 OPF
-cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. The
-network data are restricted and are not distributed with BMOPFTools, so these
-numbers cannot be reproduced from this repository. With
-ampacity bases in every zone, the MV zone included, all 74 cases solved; with
-power bases from summed transformer ratings, 72 did. Six cases took more than
-15 % more iterations, four of them with free taps. On the five cases where the
-MV base made a difference, a fixed 1 MVA MV base gave the lowest total
-iteration count of the values tried (0.3 to 2.2 MVA), which is why it is the
-default here. The full 74-case set has not been rerun with exactly this rule.
-Cases with volt-var control reached local optima up to 4 % apart in objective
-under different MV bases, so compare objectives with that in mind.
+The rule and the benchmark behind it are discussed in
+[Choosing zone bases from ratings](@ref scaling-zone-ratings).
 
 ### Auditing a proposed base change
 

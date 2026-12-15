@@ -275,4 +275,9 @@ powers.
   `P`. A single-coil converter in mode `V` or `droop` needs none; a multi-coil
   one needs the powers of all coils fixed.
 - **Per unit.** With separate AC and DC power bases the coupling carries their
-  ratio; results are in SI.
+  ratio: AC bus ``b`` uses its local ``S_\text{ac}(b)`` and the DC network
+  ``S_\text{dc}``, so the lossless converter equation carries
+  ``S_\text{ac}(b)/S_\text{dc}``. In mode `droop`, `dc_p_ref` and the droop
+  output keep the converter's AC power base, and the voltage setpoint and
+  deadband keep the DC voltage base. This covers the native lossless `P`, `V`
+  and `droop` formulations, not custom converter builders. Results are in SI.
