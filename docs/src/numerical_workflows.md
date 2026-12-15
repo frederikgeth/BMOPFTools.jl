@@ -34,8 +34,9 @@ All five share the same rules:
   or classic policy, raises an `ArgumentError`. With a custom or zone-local
   policy, `s_base` is ignored with a warning.
 - Only voltage and power bases are chosen. Current, impedance and admittance
-  bases are always derived (``I_B = S_B/V_B``, ``Z_B = V_B^2/S_B``,
-  ``Y_B = S_B/V_B^2``), because the IVR equations assume these identities.
+  bases are always derived from them, so that the power and Ohm's-law
+  equations keep their SI form
+  ([derivation](scaling_explained.md#What-keeps-an-equation-in-its-SI-form)).
 - Results are converted back to SI, and the warm start is built in physical
   coordinates, so a mode change does not change the physical initial state
   ([below](#Inspect-the-start-before-tuning-the-solver)).
@@ -141,7 +142,8 @@ with_objective_scaling
 Keep the power base fixed and explicit when comparing solver settings: changing
 it changes the coordinates the solver works in, and with them the iteration
 path and the point where the solver stops. How large the effect is depends on
-the feeder and has not been measured systematically. There is no universal
+the feeder; the only recorded measurement is the zonal-ampacity benchmark in
+[Choosing zone bases from ratings](@ref scaling-zone-ratings). There is no universal
 best base; BMOPFTools defaults to 1 MVA, and
 [ampacity-based zone bases](#Ampacity-based-zone-bases) are the supported
 network-derived alternative. The
@@ -299,9 +301,10 @@ coordinates unchanged.
 A low-voltage zone with no rated line or switch uses the largest
 [current-scale hint](augmentation_reference.md#Current-scale-hints) of its
 branches, if [`augment_case`](@ref) or [`fix_case`](@ref) recorded one in
-scale-only mode. Without hints it falls back to the largest rated current of
-the isolating transformers that touch it (`s_rating` divided by the phase
-count and the voltage base), and then to `fallback_power_base`.
+scale-only mode. Without hints it falls back to the largest per-conductor
+rated current of the isolating transformers that touch it (the winding's
+declared `i_max_from`, `i_max_to` or `i_max`, otherwise `s_rating` divided by
+the phase count and the voltage base), and then to `fallback_power_base`.
 Each zone's record says which rule set its base (`"base_source"`), and the
 record travels with the model:
 
