@@ -230,7 +230,8 @@ stamps and what it adds. The parts common to all subtypes:
 - **Per-unit scaling.** With winding-local power bases
   (`OpfScaling(...; power_bases=...)`), the current rows of a subtype whose
   sides sit in zones with different power bases carry the ratio of the two
-  bases; each subtype page's implementation section gives the factor. A
+  bases; each subtype page's implementation section gives the factor, and
+  [Zone power bases](@ref scaling-zone-bases) derives it. A
   regulator's two buses share copper and so one power base: its factor is one.
   The ratings are converted into each side's working current units before they are
   stamped.

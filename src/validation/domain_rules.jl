@@ -1948,7 +1948,8 @@ function _check_adjacent_line_impedance_spread(net, findings, thresh, n_checks, 
         "Adjacent lines '$(worst_pair[1])' and '$(worst_pair[2])' at bus '$worst_bus' " *
         "have ||Z||_F ratio $(round(worst_ratio, sigdigits=3))× — " *
         "large impedance contrasts between neighboring lines cause ill-conditioned " *
-        "KKT Jacobians; consider per-unit scaling or network reformulation.",
+        "KKT Jacobians. A change of per-unit base does not change the ratio; " *
+        "check the lines' length and impedance data, or reformulate the network around them.",
         Dict{String,Any}("line_a" => worst_pair[1], "line_b" => worst_pair[2],
                          "bus"    => worst_bus,
                          "ratio"  => worst_ratio,

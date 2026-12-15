@@ -267,8 +267,10 @@ The data model is always in **SI** units, but by default the OPF is built and
 solved in a **normalized per-unit copy** (`per_unit=true`). It uses a system
 base `s_base` (VA, default `1e6`) with per-bus voltage bases, then converts
 results back to SI. Pass `per_unit=false` to build the numerical model directly
-in volts, amperes, ohms, and watts. This section defines the per-unit model;
-[Choosing a scaling mode](@ref scaling-modes) compares the modes.
+in volts, amperes, ohms, and watts. This section states how the engine assigns
+the bases. [Solver coordinates explained](@ref scaling-explained) derives why
+they are related as they are, and [Choosing a scaling mode](@ref scaling-modes)
+compares the modes.
 
 **How voltage bases are assigned.** A voltage base is a coordinate scale for a
 *conductor*, so every bus joined by copper must share one:
@@ -303,13 +305,8 @@ $Y_\text{base} = S_\text{base}/V_\text{base}^2$.
 
 This is the classic per-unit mode. SI, custom voltage bases, and power bases
 that change across isolating transformers are selected with
-[`OpfScaling`](@ref) through the `scaling_policy` keyword. Which mode to use,
-what each one gains and risks — in particular that solver tolerances are
-absolute in per-unit coordinates — and the rules a custom or zone-local policy
-must satisfy are collected in
-[Choosing a scaling mode](@ref scaling-modes). The
-[units, bases and economics tutorial](tutorial_units.md) derives these bases by
-hand on one feeder and shows an SI solve and a per-unit solve agreeing.
+[`OpfScaling`](@ref) through the `scaling_policy` keyword; see
+[Choosing a scaling mode](@ref scaling-modes).
 
 ---
 

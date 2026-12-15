@@ -7,7 +7,8 @@ for anyone who reads, stores or checks OPF results. [`solve_pf`](@ref) and
 The last section describes the report that [`profile_solution`](@ref) builds
 from a result.
 
-The result is a plain `Dict{String,Any}` in SI units (V, A, W, var). Its
+The result is a plain `Dict{String,Any}` in SI units (V, A, W, var), whatever
+[scaling mode](@ref scaling-modes) the solve used. Its
 structure mirrors the input network: top-level keys match the network's
 component types, and within each component the result is keyed by the
 component id, then by terminal name (or winding label for transformers).
@@ -547,12 +548,6 @@ end
 All phase-to-neutral voltage differences use the **solved** neutral voltage
 (explicit JuMP variable), not a forced-zero assumption. This is the correct
 reference for 4-wire networks where the neutral is not perfectly grounded.
-
-## Per-unit scaling
-
-`solve_opf` builds the model in per-unit by default (`per_unit=true`) and converts
-the result back to SI before returning it. The caller always receives SI units,
-whatever the internal representation.
 
 ## `opt_profile` — optimization-profile screens
 

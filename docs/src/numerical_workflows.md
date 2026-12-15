@@ -260,11 +260,6 @@ impedances, and into the AC/DC converter balance;
 [Zone power bases](@ref scaling-zone-bases)
 derives these coefficients and links each subtype's factor.
 
-`opf_bases(ctx).s_base` is retained under a zone-local policy as a reference
-value for reporting; it is not a universal local power base.
-Use `opf_coordinate_bases(ctx, bus).power` (or the `s_base_bus` table) when
-writing a bus-local hook or interpreting a local residual.
-
 `opf_coordinate_bases(ctx, bus)` and
 `opf_coordinate_bases(ctx, bus; domain = :dc)` expose the voltage, current, and
 power coordinates to hooks without relying on internal base tables, and

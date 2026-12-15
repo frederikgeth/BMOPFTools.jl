@@ -975,7 +975,7 @@
       "namespace": "DOM",
       "catalogue_section": "DOM",
       "section_title": "domain plausibility",
-      "meaning": "The worst adjacent-line ``‖Z‖_F`` ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision; consider per-unit scaling or network reformulation.",
+      "meaning": "The worst adjacent-line ``‖Z‖_F`` ratio (two lines sharing an interior bus, excluding voltage-source, transformer, and switch buses) exceeds `domain_rules.z_spread_warn` (default 10⁵). At this contrast the NLP Jacobian loses roughly 5 decimal digits of precision. A change of per-unit base scales both lines alike and does not change the ratio ([what scaling cannot change](scaling_explained.md#What-scaling-cannot-change)); check the lines' length and impedance data, or reformulate the network around them.",
       "contract_id": null,
       "knowledge_ids": []
     },

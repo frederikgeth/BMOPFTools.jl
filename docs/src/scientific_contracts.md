@@ -594,8 +594,8 @@ The failing target keeps the units and bases but carries a different
 semantic hash. The contract does not infer units from magnitudes,
 authenticate how a hash was computed, or prove physical or decision
 equivalence. It complements the `write_bmopf`/`parse_bmopf` round-trip tests
-and source-hash provenance. For the scaling semantics themselves, see the
-[Units, per-unit scaling, and cost arithmetic](tutorial_units.md) tutorial.
+and source-hash provenance. For the scaling semantics themselves, see
+[Solver coordinates explained](@ref scaling-explained).
 
 ## Seeded property suites
 

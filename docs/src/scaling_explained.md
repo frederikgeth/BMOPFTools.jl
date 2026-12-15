@@ -295,16 +295,12 @@ The differences are in volts, on bus voltages of 230 V and 5.8 kV.
 
 ### What zone bases cost
 
-The coefficient is the visible cost and the engine stamps it. Two costs
-remain for the user:
-
-- **No single power base.** A hook that writes a physical number into a
-  native model row must divide it by that row's own base, read with
-  [`opf_coordinate_bases`](@ref); `opf_bases(ctx).s_base` is only a reference
-  value under a zone-local policy.
-- **Tolerances of different physical size.** A current-balance tolerance is
-  ``10^{-8}\,I_B`` amperes in each zone's own ``I_B``, so the same solver
-  setting is a different number of amperes in each zone.
+The coefficient is the visible cost, and the engine stamps it. Two costs
+remain for the user, both consequences of there being no single power base: a
+physical number written into a model row in a hook must be divided by that
+row's own zone base, and one solver tolerance is a different number of amperes
+or watts in each zone. The practical rules for both are in
+[Risks of per-unit coordinates](@ref scaling-risks).
 
 ## [Choosing zone bases from ratings](@id scaling-zone-ratings)
 
