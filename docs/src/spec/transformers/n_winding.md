@@ -208,7 +208,10 @@ implied (two delta windings coupled without leakage, or ideal units in
 parallel) raises `E.INT.IDEAL_LOOP` at model build. It is validated against OpenDSS three- and
 four-winding solves, including `Dyn` and `Dyyn` configurations. With
 winding-local power bases the referred currents carry the ratio
-$S_k/S_1$, which is one in SI and system-base per unit. A two-terminal
+$S_k/S_1$, which is one in SI and system-base per unit. Winding 1 defines the
+referred-current and ZB coordinates, so the ZB matrix is divided once by the
+winding-1 impedance base, while winding-local shunts, limits and recovered
+results keep their own winding's bases. A two-terminal
 winding map is one coil from its first terminal to its second, with any labels
 and in either configuration. For longer maps the builder accepts only the
 terminal labels `a`/`b`/`c` (phases) and `n` (neutral) and identifies coils by

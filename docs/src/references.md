@@ -249,3 +249,36 @@ source on each of them. Those pages end with a References section; the
 72. F. Geth, *Transformer Modeling from Tests: What Measurements Can and
     Cannot Identify*, review draft 0.1.0-rc1, 2026,
     <https://frederikgeth.github.io/transformer-testing-tutorial/>.
+73. C. C. Lin, L. A. Segel, *Mathematics Applied to Deterministic Problems in
+    the Natural Sciences*, SIAM Classics in Applied Mathematics 1, 1988,
+    ch. 6 (scaling: nondimensionalize with reference magnitudes chosen from
+    what is known about the problem, so that the scaled unknowns are of order
+    one).
+74. P. E. Gill, W. Murray, M. H. Wright, *Practical Optimization*, Academic
+    Press, 1981, Sec. 8.7 (scaling of variables by a diagonal transformation
+    built from their expected magnitudes or bounds; scaling of constraints).
+75. J. D. Glover, T. J. Overbye, M. S. Sarma, *Power System Analysis and
+    Design*, 6th ed., Cengage, 2017, ch. 3 (the per-unit system with one
+    power base on both sides of a transformer and voltage bases in the turns
+    ratio, so that per-unit quantities do not change when referred across
+    it).
+76. D. Ruiz, *A scaling algorithm to equilibrate both rows and columns norms
+    in matrices*, Rutherford Appleton Laboratory technical report
+    RAL-TR-2001-034, 2001.
+77. B. Stellato, G. Banjac, P. Goulart, A. Bemporad, S. Boyd, "OSQP: an
+    operator splitting solver for quadratic programs," *Mathematical
+    Programming Computation* 12 (2020) 637–672; arXiv:1711.08013 (a variant
+    of Ruiz equilibration on the problem data before the solve).
+78. D. Applegate, M. Díaz, O. Hinder, H. Lu, M. Lubin, B. O'Donoghue,
+    W. Schudy, "Practical large-scale linear programming using primal-dual
+    hybrid gradient," *Advances in Neural Information Processing Systems* 34
+    (2021); arXiv:2106.04756 (PDLP: Ruiz iterations followed by the
+    Pock–Chambolle diagonal preconditioner).
+79. PowerSystems.jl documentation, "Per-unit conventions,"
+    <https://nrel-sienna.github.io/PowerSystems.jl/dev/explanation/per_unit>,
+    accessed December 2026 (device data stored on the device base; the system
+    base is the default and is recommended for optimization).
+80. M. R. Narimani, D. K. Molzahn, M. L. Crow, "Tightening QC relaxations of
+    AC optimal power flow problems via complex per unit normalization,"
+    *IEEE Transactions on Power Systems* 36 (1) (2021) 281–291;
+    arXiv:1912.05061.
