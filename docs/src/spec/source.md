@@ -32,7 +32,7 @@ them, it becomes a bounded grid connection; see
 | `p_min`, `p_max`, `q_min`, `q_max` absent | A pure slack | – | – |
 | Only some bound entries present | Only those entries are stamped | `W.INT.DIM_MISMATCH` unless the length is 0 or the phase count | `device_indexing_opf_tests.jl` |
 | More than one source | Every source is stamped; disagreeing references on one terminal are refused | `W.SPEC.N_SOURCES` | `opf_engine_review_tests.jl` |
-| Source on a perfectly grounded terminal | Refused as a conflicting reference, unless its magnitude is zero | – | `opf_engine_review_tests.jl` |
+| Source on a perfectly grounded terminal | Refused as a conflicting reference, unless its magnitude is zero | `E.DOM.SOURCE_ON_GROUNDED` | `opf_engine_review_tests.jl`, `component_data_findings_tests.jl` |
 
 ## Findings
 
@@ -41,6 +41,7 @@ that check source data are:
 
 | Code | Severity | Condition |
 |---|---|---|
+| `E.DOM.SOURCE_ON_GROUNDED` | E | Nonzero reference on a terminal held at 0 V (perfectly grounded, the source-bus neutral, or a solidly grounded transformer neutral) |
 | `W.SPEC.N_SOURCES` | W | Not exactly one source |
 | `W.SPEC.BAD_CONFIG` | W | Configuration other than `WYE` or `SINGLE_PHASE` |
 | `W.PRE.SOURCE_VOLTAGE_OOB`, `W.DOM.SOURCE_V_NEAR_BOUND` | W | Source magnitude outside, or near the edge of, the bus band |

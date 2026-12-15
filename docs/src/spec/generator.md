@@ -9,6 +9,8 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
+![Generator configurations: WYE, one coil from each phase to the neutral; DELTA, one coil per phase pair; SINGLE_PHASE, one coil from the first terminal to the second. The power box, apparent-power circle and current circle apply per coil.](assets/components/generator.svg)
+
 ## BMOPFTools extensions to the specification
 
 ### Cost field name
@@ -76,6 +78,7 @@ optimistic.
 | Lower bound above upper bound | Infeasible | `E.PRE.PBOUND_CONFLICT`, `E.PRE.QBOUND_CONFLICT` | `finding_coverage_analysis_tests.jl` |
 | `s_max` or `i_max` absent | No apparent-power or current circle | – | – |
 | `s_max` or `i_max` entry zero | That coil's power or current is pinned to zero | `W.DOM.ZERO_LIMIT` | `zero_rating_tests.jl` |
+| `s_max` or `i_max` entry zero while that phase's P or Q bounds exclude zero | Infeasible: the pinned output cannot meet the bounds | `E.DOM.ZERO_RATING_BOUNDS` | `zero_rating_tests.jl` |
 | `s_max` or `i_max` entry negative | The OPF build refuses the generator | `E.DOM.GEN_SMAX_NONPOSITIVE`, `E.DOM.GEN_IMAX_NONPOSITIVE` | `zero_rating_tests.jl` |
 | `i_max` without a neutral entry on a star unit with two or more phases | The neutral conductor is not rated | `W.INT.IMAX_NO_NEUTRAL` | – |
 | `cost` absent | No objective term; the schema requires the field | `E.SCHEMA.REQUIRED` | – |
@@ -92,6 +95,7 @@ that check generator data and the generator model are:
 |---|---|---|
 | `E.DOM.GEN_SMAX_NONPOSITIVE`, `E.DOM.GEN_IMAX_NONPOSITIVE` | E | Negative `s_max` or `i_max` entry |
 | `W.DOM.ZERO_LIMIT` | W | Zero `s_max` or `i_max` entry |
+| `E.DOM.ZERO_RATING_BOUNDS` | E | Zero rating on a phase whose bounds exclude zero |
 | `E.PRE.PBOUND_CONFLICT`, `E.PRE.QBOUND_CONFLICT` | E | Lower bound above upper bound |
 | `W.PRE.GENERATOR_Q_BOUND_MISSING` | W | A phase without a reactive-power bound |
 | `W.PRE.SOURCE_BUS_GENERATOR`, `I.PRE.SOURCE_BUS_GENERATOR` | W, I | Generator at the source bus |

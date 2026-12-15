@@ -14,6 +14,8 @@ Symbols are defined in [Notation](notation.md).
     form and checked equation by equation against solved cases, is staged at
     [Inverter-based resources (staged draft)](ibr/ac_model.md).
 
+![The three converter topologies: SINGLE_PHASE, one coil across a terminal pair; THREE_LEG, one coil per cyclic terminal pair; FOUR_LEG, one coil per phase returning to the neutral.](ibr/assets/ibr_topologies.svg)
+
 ## 1. Data model
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.

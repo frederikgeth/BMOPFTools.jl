@@ -129,7 +129,7 @@ Read on the standard per-winding-pair equivalent circuit — shown here for the 
 two-winding (single-phase) transformer, the reference picture every subtype below
 specializes:
 
-![Two-winding (single-phase) loss equivalent circuit: a series winding impedance on each coil about the ideal core, their referred series sum forming the short-circuit impedance, and a no-load shunt (core loss + magnetization) on the secondary coil.](assets/single_phase_loss.svg)
+![Loss equivalent circuit of a winding pair: series leakage Z^fr and Z^to on the two coils of an ideal N:1 pair, the no-load shunt Y_0 across the to-side terminals, and optional neutral grounding y_n on either side (dashed). A bracket spans the two leakages, whose referred sum is the short-circuit impedance Z_sc = Z^fr + N^2 Z^to at the nominal tap.](transformers/assets/loss_pair.svg)
 
 - **Winding series impedance** — each coil carries a series leakage,
   $\textcolor{brown}{Z^{\text{fr}}_x}=\textcolor{red}{R^{\text{fr}}_x}+\textcolor{brown}{j}\textcolor{red}{X^{\text{fr}}_x}$
@@ -145,7 +145,7 @@ specializes:
   **magnetizing** susceptance $\textcolor{red}{B_0}$, as an open-circuit test measures.
 
 The **optional neutral-grounding branch** $\textcolor{brown}{y_n}=1/(\textcolor{red}{R_n}+\textcolor{brown}{j}\textcolor{red}{X_n})$
-(shown on the from-side neutral) is the third loss element: an internal branch from a wye
+(dashed in the figure, on either side) is the third loss element: an internal branch from a wye
 winding's neutral terminal to earth. These map one-to-one onto the data fields:
 `r/x_series_from` → $\textcolor{brown}{Z^{\text{fr}}_x}$,
 `r/x_series_to` → $\textcolor{brown}{Z^{\text{to}}_x}$, `g_no_load` → $\textcolor{red}{G_0}$,
@@ -182,8 +182,10 @@ the shared neutral.
 
 BMOPFTools uses the specification's
 [coupled-coil center-tap model](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/transformer/#Center-tap-(split-phase)), with
-$\textcolor{brown}{Z^{\text{fr}}_x}$ on the HV winding and
-$\textcolor{brown}{Z^{\text{to}}_x}$ on each LV leg, and adds:
+a star of leakage arms: $\textcolor{brown}{Z_{1,x}}$ on the HV winding (`r/x_series_from`),
+$\textcolor{brown}{Z_{2,x}}$ on LV leg 1 (`r/x_series_to`) and
+$\textcolor{brown}{Z_{3,x}}$ on LV leg 2 (`r/x_series_to_2`, defaulting to the leg-1 value);
+see [Center-tap](transformers/center_tap.md). It adds:
 
 - the tap-adjusted ratio $\textcolor{red}{N}_{\text{eff}}$;
 - the magnetizing shunt $\textcolor{brown}{Y_0}$ across winding 2, which is LV leg 1
@@ -197,7 +199,7 @@ the load-imbalance physics. As a genuine three-winding unit, the leakage is a **
 of arms (an HV arm and one per LV leg, not a single series pair), with the no-load shunt
 on leg 1:
 
-![Center-tap loss equivalent circuit: an HV winding series impedance and a series impedance on each of the two anti-series LV legs, with a no-load shunt (core loss + magnetization) on leg 1.](assets/center_tap_loss.svg)
+![Center-tap equivalent circuit: one HV coil with leakage Z_1 and two LV half-windings with leakages Z_2 and Z_3, the second dotted at the center tap, and the no-load shunt Y_0 across leg 1's terminals.](transformers/assets/center_tap.svg)
 
 ### Wye–delta and delta–wye
 
@@ -228,10 +230,14 @@ the wye neutral may be grounded through $\textcolor{brown}{y_n}$, and a neutral
 impedance on the delta side is rejected.
 
 The same three loss elements ([The loss equivalent circuit](#The-loss-equivalent-circuit))
-here wrap a delta primary and a wye secondary, with the $\sqrt{3}$ folded into the
-effective ratio $\textcolor{red}{n^{\text{eff}}}$:
+appear in the per-leg circuit of a wye–delta unit, with
+$\textcolor{brown}{Z^{\text{w}}}=\textcolor{brown}{Z_{\text{wye}}}$ on the wye coil,
+the delta leakage $\textcolor{brown}{Z^{\text{d}}}=\textcolor{brown}{Z_{\text{del}}}$
+carried by each delta coil as $3\textcolor{brown}{Z^{\text{d}}}$ (the factor $n_\phi=3$ above), and the
+$\sqrt{3}$ folded into the effective ratio $\textcolor{red}{n^{\text{eff}}}$
+([Wye–delta](transformers/wye_delta.md) derives it):
 
-![Delta–wye per-winding-pair loss equivalent circuit: a delta primary coil and wye secondary coil about the ideal core, each with its series winding impedance; the two leakages in series form the short-circuit impedance, and a no-load shunt (core loss plus magnetization) hangs off the secondary coil.](assets/dy_loss_model.svg)
+![Per-leg equivalent circuit of a wye–delta unit: the wye coil with leakage Z^w, the delta coil with leakage 3Z^d at ratio 1:n^eff, and the no-load shunt Y_0/3 across the delta coil's terminals k and k⁺, the next phase.](transformers/assets/yd_leg.svg)
 
 ### General n-winding
 
@@ -272,7 +278,7 @@ do not. The equations above use the short-circuit matrix
 $\textcolor{brown}{\mathbf{Z}_B}$ built from the pairwise data, which needs no
 star. The figure shows the star-realizable case:
 
-![n-winding star (leakage) equivalent, referred to winding 1: each winding contributes a leakage arm to a common core node, the no-load shunt is modeled across winding 2's coil (the figure draws it at the core node), and each winding pair (i,j) has its own short-circuit reactance x_sc[i,j] = X_i + X_j.](assets/nwinding_loss.svg)
+![Leakage star referred to winding 1: one arm Z_k per winding meeting at the common node e, with the referred coil voltages V^r_k at the arm ends; a pair's short-circuit reactance is the sum of its two arms, x_ab = x_a + x_b, for star-realizable sets only.](transformers/assets/nwinding_star.svg)
 
 So for more than two windings there is **no single "short-circuit reactance"** — only a
 matrix of pairwise short-circuits, which is exactly what the `x_sc` field records.
