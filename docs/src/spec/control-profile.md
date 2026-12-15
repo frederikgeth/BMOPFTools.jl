@@ -69,8 +69,8 @@ separate policy configured in `extras`, applies to generation only (see
 | `q_limits` | number[2] | – | | $[q^{\text{abs}},\,q^{\text{inj}}]$, in `q_unit`; needed for the law to apply |
 | `q_unit` | string | – | | `VA_FRACTION` (fraction of `s_max`; default, the only supported value) or `VAR` |
 | `q_ref` | string | – | | `VAR_MAX` (fixed limits; default, the only supported value) or `VAR_AVAILABLE` (limits that scale with the remaining apparent power) |
-| `p_min_for_q` | number | W | | Active power below which reactive output is zero (OpenDSS `%PminNoVars`); not modeled |
-| `p_min_for_q_max` | number | W | | Active power below which reactive capability is derated (OpenDSS `%PminkvarMax`); not modeled |
+| `p_min_for_q` | number | – | | Active-power threshold below which reactive output is zero (OpenDSS `%PminNoVars`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
+| `p_min_for_q_max` | number | – | | Active-power threshold below which reactive capability is derated (OpenDSS `%PminkvarMax`, a percentage); no unit is defined because the field is not modeled, and the law is skipped when it is present |
 
 The law is [Volt-VAr](ibr/control_profile.md#Volt-VAr). The **Req.** column
 follows the schema, which requires neither `breakpoints` nor `q_limits`; the
