@@ -7,6 +7,8 @@ sequence-coordinate consequences, see the [grounding tutorial](../tutorial_groun
 
 The foundational model is in the [Grounding page of the BMOPF specification](https://distribution-system-opt.github.io/math-and-data-model-specifications/stable/spec/grounding/). This page records where BMOPFTools extends it.
 
+![Four ways a neutral reaches earth: floating, with no path; through a shunt Y_s; a perfectly grounded terminal held at U_n = 0 with a free earth current; and a transformer winding neutral grounded through y_n from r/x_neutral_from or _to, where absent fields mean no branch and an explicit zero a solid ground.](assets/components/grounding.svg)
+
 ## BMOPFTools notes
 
 - **Perfect grounding** of a bus terminal (`perfectly_grounded_terminals`) pins it to

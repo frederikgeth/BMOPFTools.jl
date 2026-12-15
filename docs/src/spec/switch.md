@@ -8,6 +8,8 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
+![Switch states: closed, each from terminal is tied to its to terminal, U^fr_k = U^to_k, with a free current within its limits; open, no current flows, I_k = 0, and the voltages are not coupled.](assets/components/switch.svg)
+
 ## BMOPFTools extensions to the specification
 
 ### Apparent-power limit

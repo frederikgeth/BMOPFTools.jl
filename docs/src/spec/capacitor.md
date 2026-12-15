@@ -9,6 +9,8 @@ The foundational model (data model, symbols, variables, constraints) is in the
 This page records where BMOPFTools extends it and how BMOPFTools implements it.
 Symbols are defined in [Notation](notation.md).
 
+![Capacitor configurations: WYE, one element from each phase to the neutral; DELTA, one element per phase pair, element k spanning terminals k and k+1; SINGLE_PHASE, one element from the first terminal to the second. Element k has susceptance b_k = Q_k^rated / (V^nom)^2.](assets/components/capacitor.svg)
+
 ## BMOPFTools extensions to the specification
 
 ### Per-element ratings
