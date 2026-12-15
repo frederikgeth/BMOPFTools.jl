@@ -17,14 +17,14 @@ bases by hand on one feeder, use the [units tutorial](tutorial_units.md).
 ## The equations are written in SI
 
 The data model and the OPF equations are in SI: volts, amperes, ohms and
-watts. Every equation in the IVR model belongs to one of four families. Each
-relates complex phasors at device terminals:
+watts. The equations that couple quantities at different terminals belong to
+four families, each relating complex phasors at device terminals:
 
 | Family | Equation | Where it appears |
 |:--|:--|:--|
 | Power | ``S = V I^*`` | loads, generators, IBRs, sources, power limits |
 | Ohm's law | ``V_f - V_t = Z I`` | lines and transformer leakage |
-| Current balance | ``\sum_k I_k = 0`` | Kirchhoff's current law at every terminal, current continuity through a line or closed switch |
+| Current balance | ``\sum_k I_k = 0`` | Kirchhoff's current law at every terminal; the series current through a line or closed switch |
 | Ideal transformer | ``V_1 = t\,n\,V_2``, ``\; t\,n\,I_1 + I_2 = 0`` | the ideal core of every transformer subtype |
 
 Here ``S`` is complex power in VA, ``V`` a voltage in V, ``I`` a current in A
@@ -34,7 +34,9 @@ turns ratio ``v^\text{nom}_1/v^\text{nom}_2``, ``t`` the off-nominal tap
 engine's convention. Line shunts and transformer core shunts are admittances,
 ``I = Y V``, which is Ohm's law written the other way round. The other subtypes
 add delta connections and further windings to the same ideal core; see the
-[transformer foundations](spec/transformers/index.md).
+[transformer foundations](spec/transformers/index.md). Voltage and current
+bounds, control laws and the other rows that involve one bus only are scaled
+with that bus's bases and gain no coefficient in any mode.
 
 ## A scaling mode is a change of variables
 
@@ -48,7 +50,8 @@ diagonal scaling of each equation [ref. 74](references.md#refs).
 
 The change is exact. Write the problem as ``\min f(x)`` subject to
 ``c(x) = 0``, the variables as ``x = D\,\tilde x`` and each row as
-``\tilde c_j = c_j / r_j``, with ``D`` diagonal and every ``r_j > 0``. A point
+``\tilde c_j = c_j / r_j``, with ``D`` diagonal with positive entries and
+every ``r_j > 0``. Bounds and inequality rows are scaled in the same way. A point
 ``x`` is feasible or optimal exactly when ``\tilde x`` is, and the multipliers
 are related by
 
@@ -60,10 +63,11 @@ which follows from the stationarity condition
 ``\nabla f = \sum_j \lambda_j \nabla c_j`` after the substitution. Three things
 therefore change with the mode and nothing else does:
 
-- **What the solver's tolerances mean.** An interior-point solver tests its
-  residuals against absolute tolerances in the numbers it receives. A
-  tolerance of ``10^{-8}`` on a current-balance row is ``10^{-8}\,I_B``
-  amperes, so its physical size follows the current base of the row.
+- **What the solver's tolerances mean.** An interior-point solver tests
+  constraint violation against an absolute tolerance in the numbers it
+  receives (Ipopt's `constr_viol_tol`). A tolerance of ``10^{-8}`` on a
+  current-balance row is ``10^{-8}\,I_B`` amperes, so its physical size
+  follows the current base of the row.
 - **The path to the solution.** Initialization, barrier updates and step
   acceptance react to the magnitudes of variables and rows
   [ref. 18](references.md#refs), so iteration counts and, on a nonconvex
@@ -96,8 +100,11 @@ when both ends of the element share one voltage base ``V_B`` and
 ``Z_B = V_B^2/S_B`` and ``Y_B = 1/Z_B = S_B/V_B^2``.
 
 **Current balance.** ``\sum_k I_{B,k}\, i_k = 0`` keeps its form when every
-current entering a terminal has the same current base. A line or closed switch
-carries the same current at both ends, so both ends share ``I_B``.
+current entering a terminal has the same current base. A line ties its two
+terminal currents through its series current ``I_s`` and its end shunts,
+``I_f = I_s + Y_f V_f`` and ``I_t = -I_s + Y_t V_t``; these keep their form
+when both ends share ``I_B`` and ``V_B``. A closed switch carries the same
+current at both ends, so the same holds.
 
 These three conditions propagate along copper. In a **galvanic zone**, the set
 of buses joined by lines, closed switches and galvanically continuous
@@ -138,6 +145,12 @@ model with the turns ratios removed. The rules by which the engine assigns the
 voltage bases, including what happens when two transformers of different ratio
 feed one zone, are in [Units and scaling](opf.md#Units-and-scaling).
 
+Propagation cannot always meet the ratio condition: when two transformers of
+different ratio feed one zone, or a zone is not reached from the source, some
+transformer keeps a per-unit ratio other than one, as
+[Units and scaling](opf.md#Units-and-scaling) explains. The zonal ampacity
+policy reuses these voltage bases, so the same holds there.
+
 The other modes drop a condition, and the dropped condition reappears as a
 coefficient at the transformer:
 
@@ -150,9 +163,9 @@ coefficient at the transformer:
 with ``\sigma = S_{B1}/S_{B2}``, the ratio of the power bases on the two
 sides. (The transformer specification pages use ``\sigma`` as a side index,
 ``\sigma \in \{\text{fr}, \text{to}\}``, and write this ratio out as
-``S_\text{fr}/S_\text{to}``.) A custom policy with one power base is the classic system with voltage
-bases chosen by hand: the engine requires them to meet the same four
-conditions and rejects them otherwise.
+``S_\text{fr}/S_\text{to}``.) A custom policy with one power base is the
+classic system with voltage bases chosen by hand: the engine requires them to
+meet the same four conditions and rejects them otherwise.
 
 ## [Zone power bases: one dropped condition, one coefficient](@id scaling-zone-bases)
 
@@ -182,10 +195,10 @@ Each subtype's page gives the factor in its own rows and notation:
 [`center_tap`](spec/transformers/center_tap.md#Implementation-in-BMOPFTools),
 [`n_winding`](spec/transformers/n_winding.md#Implementation-in-BMOPFTools),
 and the [AC/DC converter](spec/dc/converter.md#Implementation-in-BMOPFTools).
-Two consequences are worth knowing before reading them. A delta winding needs
-the factor twice, once on its current and once, reciprocally, on its leakage,
-and omitting either changes the physical transformer rather than only its
-coordinates. A normalized primitive whose input and output coordinates use
+Two consequences follow. A winding whose current and leakage are both
+referred across the boundary needs the factor twice, once on the current and
+once, reciprocally, on the leakage; omitting either changes the physical
+transformer rather than only its coordinates. A normalized primitive whose input and output coordinates use
 different power bases, as the `center_tap` primitive does, is nonsymmetric
 although the physical primitive is reciprocal.
 
@@ -223,9 +236,10 @@ classic = interface(OpfScaling(:classic; power_base = 1e6))
 ```
 
 ```@example scaling_explained
+ratio_rtol = 1e-12  # round-off in a ratio of two bases                  # hide
 @assert classic.power == 1.0                                            # hide
-@assert isapprox(classic.voltage, 400 / 10_000; rtol = 1e-12)           # hide
-@assert isapprox(classic.current * classic.voltage, 1.0; rtol = 1e-12)  # hide
+@assert isapprox(classic.voltage, 400 / 10_000; rtol = ratio_rtol)           # hide
+@assert isapprox(classic.current * classic.voltage, 1.0; rtol = ratio_rtol)  # hide
 nothing # hide
 ```
 
@@ -240,8 +254,8 @@ zonal = interface(OpfScaling(:zonal_ampacity))
 ```
 
 ```@example scaling_explained
-@assert isapprox(zonal.power, 400 / sqrt(3) * 250 / 1e6; rtol = 1e-12)       # hide
-@assert isapprox(zonal.current * zonal.voltage, zonal.power; rtol = 1e-12)   # hide
+@assert isapprox(zonal.power, 400 / sqrt(3) * 250 / 1e6; rtol = ratio_rtol)       # hide
+@assert isapprox(zonal.current * zonal.voltage, zonal.power; rtol = ratio_rtol)   # hide
 nothing # hide
 ```
 
@@ -250,6 +264,7 @@ divided by the voltage ratio, about 1.44 instead of 25. That power ratio is
 the coefficient the current coupling carries. The change of variables is still
 exact: a power flow solved in SI, in classic per-unit and with zone bases
 gives the same bus voltages, to within the solver's convergence tolerance.
+The page's build fails if any two differ by a microvolt or more.
 
 ```@example scaling_explained
 optimizer = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
@@ -268,8 +283,9 @@ max_voltage_difference(a, b) =
 
 ```@example scaling_explained
 @assert all(r["termination_status"] == "LOCALLY_SOLVED" for r in values(results))  # hide
-@assert max_voltage_difference(results[:classic], results[:si]) < 1e-6              # hide
-@assert max_voltage_difference(results[:zonal], results[:si]) < 1e-6                # hide
+voltage_atol = 1e-6  # V, the bound stated in the prose                           # hide
+@assert max_voltage_difference(results[:classic], results[:si]) < voltage_atol      # hide
+@assert max_voltage_difference(results[:zonal], results[:si]) < voltage_atol        # hide
 nothing # hide
 ```
 
@@ -308,19 +324,20 @@ S_B(\text{zone}) = V_B(\text{zone})\, I_B(\text{zone}),
 where the maximum runs over the per-conductor ratings of the zone's lines and
 closed switches. Enforced currents are then at most about 1 per unit. A base
 built from the sum of the zone's transformer ratings would grow whenever a tie
-merges two zones; a maximum does not. The zone with the source, zones above
-1 kV and zones that touch no isolating transformer keep a fixed base, 1 MVA by
-default.
-The fallbacks for zones without ratings and the policy's parameters are in
+merges two zones; a maximum does not. The rule applies to low-voltage zones
+fed by an isolating transformer; the zones that keep a fixed base instead, the
+fallbacks for zones without ratings and the policy's parameters are in
 [Ampacity-based zone bases](numerical_workflows.md#Ampacity-based-zone-bases).
 
 The evidence for the rule is a benchmark recorded in December 2026: 74 OPF
 cases on five utility MV/LV networks, solved with Ipopt 1.17 and MUMPS. The
 network data are restricted and are not distributed with BMOPFTools, so these
-numbers cannot be reproduced from this repository. With ampacity bases in
-every zone, the MV zone included, all 74 cases solved; with power bases from
-summed transformer ratings, 72 did. Six cases took more than 15 % more
-iterations, four of them with free taps. On the five cases where the MV base
+numbers cannot be reproduced from this repository. The comparison was against
+zone power bases from summed transformer ratings. With those, 72 of the 74
+cases solved; with ampacity bases in every zone, the MV zone included, all 74
+did, and the median iteration count per network fell by 3 to 7 %. Six cases
+took more than 15 % more iterations than with the transformer-rating bases,
+four of them with free taps. On the five cases where the MV base
 made a difference, a fixed 1 MVA MV base gave the lowest total iteration count
 of the values tried (0.3 to 2.2 MVA), which is why the source and MV zones
 keep it. The full 74-case set has not been rerun with exactly this rule. Cases
@@ -332,7 +349,8 @@ different MV bases, so compare objectives with that in mind.
 A change of base rescales every quantity of one kind in one zone by the same
 factor, so it leaves their ratios alone. Short service drops next to long
 mains differ by the same factor in per unit as in SI; that spread is a
-property of the network, flagged by `W.DOM.LINE_IMPEDANCE_SPREAD`, and no
+property of the network, flagged by
+[`W.DOM.LINE_IMPEDANCE_SPREAD`](findings.md), and no
 choice of bases removes it. Scaling also does not change the feasible set,
 the thermal limits that are enforced, or a missing rating: a line without
 `i_max` stays unlimited, and only gives the ampacity rule no scale.
@@ -357,10 +375,11 @@ physical choice of bases improves on the solver's own scaling for a given
 feeder is an empirical question. Hogg and Scott found that Ipopt ran fastest
 without scaling of its linear systems on most of their test problems
 [ref. 19](references.md#refs), and AC-OPF performance depends strongly on the
-formulation [ref. 20](references.md#refs). Classic per-unit is the default here
-because cases with DC networks are numerically fragile in SI, not because SI
-is wrong; the other modes exist so that the question can be measured rather
-than assumed.
+formulation [ref. 20](references.md#refs). We made classic per-unit the
+default because solves of networks with AC/DC converters were numerically
+fragile in SI; that observation has not been recorded as a benchmark, and it
+is not a claim that SI is wrong. The other modes exist so that the question
+can be measured rather than assumed.
 
 ## Practice in other tools and in the literature
 

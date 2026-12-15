@@ -280,4 +280,5 @@ source on each of them. Those pages end with a References section; the
     base is the default and is recommended for optimization).
 80. M. R. Narimani, D. K. Molzahn, M. L. Crow, "Tightening QC relaxations of
     AC optimal power flow problems via complex per unit normalization,"
-    arXiv:1912.05061, 2019.
+    *IEEE Transactions on Power Systems* 36 (1) (2021) 281–291;
+    arXiv:1912.05061.
