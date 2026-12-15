@@ -16,6 +16,8 @@ absent and degenerate values, the Findings that check it, and how the OPF
 realizes the model. A converter that also connects to a DC network is covered
 in [DC networks](dc.md). Symbols are defined in [Notation](notation.md).
 
+![The three converter topologies: SINGLE_PHASE, one coil across a terminal pair; THREE_LEG, one coil per cyclic terminal pair; FOUR_LEG, one coil per phase returning to the neutral.](ibr/assets/ibr_topologies.svg)
+
 ## Fields
 
 An IBR is an entry of the top-level `ibr` object, keyed by its string ID $r$.

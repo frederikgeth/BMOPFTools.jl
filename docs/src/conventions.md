@@ -378,7 +378,7 @@ KCL at the source bus, so no auxiliary slack generator is needed. Beyond
 `v_magnitude`/`v_angle`, it accepts an optional `configuration`, per-phase flow
 bounds `p_min/p_max/q_min/q_max`, and a per-phase `cost`. The augmentation pass
 sets `cost` on the source by default. See
-[Voltage source as current slack](opf.md#source-slack). Placing an *unbounded*
+[Voltage sources: realization](spec/source.md#Realisation). Placing an *unbounded*
 generator at the source bus duplicates the slack and is flagged by the pre-flight
 check (`W.PRE.SOURCE_BUS_GENERATOR`).
 
@@ -723,7 +723,7 @@ endpoints and terminal maps, the `open_switch` flag, and optional per-conductor
 ratings `i_max` (A) and `s_max` (VA). The closed switch imposes
 ``v_{b^\text{fr}} = v_{b^\text{to}}`` on every conductor in its terminal map and
 the open switch fixes its currents to zero (see
-[the OPF switch model](opf.md#Switches)).
+[the OPF switch model](spec/switch.md#Realisation)).
 
 A single object therefore covers a family of physical devices that, for
 steady-state OPF, all reduce to the same idealization. The intended scope:

@@ -1,0 +1,4 @@
+- Zero ratings, follow-ups to treating a zero generator or IBR rating as a valid off rating:
+  - **Over-rating warning.** An IBR with a zero entry in `s_max` again gets `W.DOM.INV_BOUND_EXCEEDS_SMAX` on its other phases. One zero entry had switched the check off for every phase; each positive rating is now compared with its phase's P and Q bounds.
+  - **New error `E.DOM.ZERO_RATING_BOUNDS`.** A generator or IBR phase with a zero `s_max` or `i_max` is pinned to P = Q = 0. If that phase's bounds exclude zero (`p_min > 0`, say), no operating point exists, and validation now says so.
+  - **DC branches.** A zero `dc_branch` `i_max` or `p_max` is now a valid off rating, reported as `W.DOM.ZERO_LIMIT`, as for AC elements; the OPF already pinned the conductor current or power to zero. `E.DOM.DC_RATING_NONPOSITIVE` now fires only for negative ratings.

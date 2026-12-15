@@ -51,9 +51,9 @@ correct current equations.
 
 BMOPFTools uses the direct law for `constant_impedance`, pure-Z ZIP, and
 exponential loads with both exponents equal to two. Mixed ZIP terms are not
-separately substituted. The [load formulation](opf.md#Loads) documents the
-precise routing, retained public current handles, replacement constraint keys,
-and positive-voltage treatment for other load laws.
+separately substituted. The [load page](@ref load-voltage-domain) documents
+the precise routing, retained public current handles, replacement constraint
+keys, and positive-voltage treatment for other load laws.
 
 ## Preserve the parameter family and the observables
 
@@ -73,8 +73,8 @@ longer an independent JuMP variable. Likewise, deleting or rescaling a
 constraint changes how its multiplier must be interpreted; a matching primal
 voltage alone does not establish matching duals or local sensitivities.
 
-The detailed [line](opf.md#Lines), [shunt](opf.md#Standalone-shunts), and
-[load](opf.md#Loads) sections own the implementation details, and the
+The [line](spec/line.md#Realisation), [shunt](spec/shunt.md#Realisation), and
+[load](spec/load.md#Realisation) pages own the implementation details, and the
 [admittance guide](spec/nodal-admittance.md) explains transformer references and
 port boundaries. For a study case, check the solution independently as in
 [Trust but verify](tutorial_trust_but_verify.md).

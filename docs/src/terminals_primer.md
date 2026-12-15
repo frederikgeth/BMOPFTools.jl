@@ -42,7 +42,7 @@ because phase spacings differ, so the matrix cannot be collapsed to a
 transposed average without error. On the IEEE 13-node feeder, modeling one
 real line as transposed mis-estimates the downstream voltage unbalance by
 about 31 % (1.50 % against 2.17 %) [ref. 17](references.md#refs). See the
-[Lines](opf.md#Lines) KVL constraints for the exact form.
+[line realization](spec/line.md#Realisation) for the exact form of Ohm's law.
 
 ## Eliminating the neutral: Kron reduction
 
@@ -128,7 +128,7 @@ unfamiliar to a MATPOWER/PowerModels user:
   voltage source's fixed rectangular value, and that source absorbs imbalance
   as a current slack. Generators are plain current injections, not
   voltage-controlled ``P, |V|`` buses. See
-  [Voltage sources](opf.md#Voltage-sources).
+  [Voltage sources: realization](spec/source.md#Realisation).
 
 ## Next steps
 

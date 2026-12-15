@@ -203,13 +203,21 @@ _fcd_mut(base::Dict, mutate!::Function) = _fcd_mut(mutate!, base)
                 "r" => [0.1, 0.1, 0.1], "i_max" => [100.0, 100.0, 100.0], "p_max" => 1e5)
         end
         @test !_fcd_has(_fcd_mut(dc, branch!), "E.DOM.DC_RATING_NONPOSITIVE")
-        f = _fcd_mut(dc, n -> (branch!(n); n["dc_branch"]["br"]["i_max"] = [100.0, 0.0, 100.0]))
+        f = _fcd_mut(dc, n -> (branch!(n); n["dc_branch"]["br"]["i_max"] = [100.0, -1.0, 100.0]))
         h = only(_fcd_hits(f, "E.DOM.DC_RATING_NONPOSITIVE"))
         @test h.component_type == :dc_branch
-        @test h.detail["i_max"] == [100.0, 0.0, 100.0]
-        f = _fcd_mut(dc, n -> (branch!(n); n["dc_branch"]["br"]["p_max"] = 0.0))
+        @test h.detail["i_max"] == [100.0, -1.0, 100.0]
+        f = _fcd_mut(dc, n -> (branch!(n); n["dc_branch"]["br"]["p_max"] = -1.0))
         h = only(_fcd_hits(f, "E.DOM.DC_RATING_NONPOSITIVE"))
-        @test h.detail["p_max"] == 0.0
+        @test h.detail["p_max"] == -1.0
+        # Boundary: zero is a valid off rating (the OPF pins the conductor
+        # current or the power), reported as W.DOM.ZERO_LIMIT, not an error.
+        for (field, v) in (("i_max", [100.0, 0.0, 100.0]), ("p_max", 0.0))
+            f = _fcd_mut(dc, n -> (branch!(n); n["dc_branch"]["br"][field] = v))
+            @test !_fcd_has(f, "E.DOM.DC_RATING_NONPOSITIVE")
+            h = only(_fcd_hits(f, "W.DOM.ZERO_LIMIT"))
+            @test h.component_type == :dc_branch && h.detail["field"] == field
+        end
     end
 
     @testset "E.DOM.DC_GROUNDING_R_NEGATIVE" begin
