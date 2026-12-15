@@ -24,9 +24,8 @@ The specification supports only `WYE` generators. BMOPFTools also accepts:
 
 - **`SINGLE_PHASE`** with a two-terminal map: one coil from the first terminal to
   the second, whatever their roles, so `["a","n"]` is phase-to-neutral and
-  `["a","b"]` is phase-to-phase. It has one P/Q/cost entry, and the tighter of the
-  two terminal current ratings applies. Any other map length is handled like
-  `WYE`.
+  `["a","b"]` is phase-to-phase. It has one P/Q/cost entry. Any other map
+  length is handled like `WYE`.
 - **`DELTA`**, with one coil per phase pair (three for a closed delta, one for a
   two-terminal line-to-line unit). The sub-generator voltage
   $\Delta\textcolor{blue}{U_{g,k}}$ is line-to-line; the coil current enters at the
@@ -35,7 +34,8 @@ The specification supports only `WYE` generators. BMOPFTools also accepts:
 
 For a two-terminal unit (a single-phase `WYE`/`SINGLE_PHASE` unit, or a one-coil
 `DELTA` unit), the phase and return conductors carry the same current, so the
-`i_max` entries collapse to one circle at the tighter limit. Any other configuration
+`i_max` entries collapse to one circle at the tighter limit, whichever terminal
+that limit is listed against. Any other configuration
 is refused with an `ArgumentError`.
 
 ### Missing reactive-power bounds
@@ -140,16 +140,14 @@ that check generator data and the generator model are:
   So a three-phase `WYE` `i_max` has four entries; a phases-only vector is
   accepted but leaves the neutral unrated (`W.INT.IMAX_NO_NEUTRAL`), which
   matters because the neutral can carry more current than the phases under
-  unbalance. For a single-phase device (phase and return are the same current)
-  the one or two entries collapse to one circle at the tighter limit; the
-  augmentation pass standardizes a one-entry vector to two.
+  unbalance. A two-terminal unit follows the one-circle rule above; the
+  augmentation pass standardizes its one-entry vector to two.
 - **`DELTA` current ratings.** A `DELTA` generator has no neutral, and its
   `i_max` entries cap the coil currents, as for a `THREE_LEG` IBR. Entry $k$ of
   a three-terminal delta caps the coil between `terminal_map[k]` and the next
   terminal; the conductor current, the difference of two coil currents, can
-  exceed it. A two-terminal delta is one coil whose current flows through both
-  conductors, so its one or two entries collapse to one circle at the tighter
-  limit, whichever terminal that limit is listed against.
+  exceed it. A two-terminal delta is one coil and follows the one-circle rule
+  above.
 - **KCL**: `+crg` at the phase terminal, `-crg` at the neutral (`_kcl_add!`); for
   `DELTA`, `+crg`/`-crg` at the coil's two terminals.
 

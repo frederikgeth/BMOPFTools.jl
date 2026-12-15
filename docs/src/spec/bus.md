@@ -125,9 +125,9 @@ that check bus data are:
   [`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl).
 - **KCL** is not stamped as a single vector equation. Instead each incident element
   adds its signed contribution into a per-terminal accumulator
-  $(\kappa^{\Re}_{i,p},\kappa^{\Im}_{i,p})$ (`bus.jl:_init_kcl`, `_kcl_add!`), and the
+  $\textcolor{blue}{I^{\Sigma}_{i,p}}$ (`bus.jl:_init_kcl`, `_kcl_add!`), and the
   real and imaginary parts are set to zero separately,
-  $\kappa^{\Re}_{i,p}=0,\ \kappa^{\Im}_{i,p}=0$ (`bus.jl:_add_kcl_constraints!`). The
+  $\mathfrak{R}(\textcolor{blue}{I^{\Sigma}_{i,p}})=0,\ \mathfrak{I}(\textcolor{blue}{I^{\Sigma}_{i,p}})=0$ (`bus.jl:_add_kcl_constraints!`). The
   accumulator counts current flowing into the bus as positive, the negation of the
   specification's convention; the equation is the same. Grounded terminals keep
   their KCL equation, balanced by the ground-injection current.
@@ -183,9 +183,6 @@ itself and needs no voltage base.
     - Sequence and unbalance limits (`vpos_*`, `vneg_max`, `vzero_max`,
       `vuf_max`) need exactly three phase terminals. On a single- or
       two-phase bus they are skipped.
-    - A per-conductor limit vector (`i_max`, `s_max`, `i_max_from`,
-      `i_max_to`) shorter than the conductor count caps only the leading
-      conductors; the trailing ones, typically the neutral, stay unrated.
 
     Validation reports the first and third cases as
     `W.DOM.BUS_LIMIT_NOT_APPLICABLE` when the case's terminal roles can be

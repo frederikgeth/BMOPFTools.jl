@@ -193,7 +193,8 @@ keys `"1"`, `"2"`, `"n"`.
 The reported quantities are the **total per-end currents**: the series current
 plus that end's π-model shunt half-section, expressed as the current flowing out
 of the bus into the branch. This is exactly the quantity the thermal magnitude
-limit is enforced on (see [Lines](opf.md#Lines)).
+limit is enforced on (see the ratings in
+[Lines: realization](spec/line.md#Realisation)).
 
 | Field | Unit | Description |
 |---|---|---|
@@ -278,7 +279,8 @@ Same terminal indexing as `load` — phase terminals only, neutral absent.
 
 When the optional `s_max` / `i_max` ratings are supplied the dispatch also
 respects the apparent-power circle `pg² + qg² ≤ s_max²` and the
-current-magnitude circle `crg² + cig² ≤ i_max²` (see [Generators](opf.md#generators-section)).
+current-magnitude circle `crg² + cig² ≤ i_max²` (see
+[Generators: realization](spec/generator.md#Realisation)).
 
 ## `ibr` — produced power
 
@@ -435,7 +437,7 @@ result["voltage_source"][source_id][phase_terminal] => Dict
 
 The voltage source is the network's current slack: it fixes terminal voltages
 **and** injects the slack current that closes KCL at the source bus (see
-[Voltage source as current slack](opf.md#source-slack)). Results are keyed by
+[Voltage sources: realization](spec/source.md#Realisation)). Results are keyed by
 phase terminal (neutral excluded — it carries the summed return current).
 
 | Field | Unit | Description |

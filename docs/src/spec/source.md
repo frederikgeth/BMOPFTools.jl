@@ -55,26 +55,27 @@ that check source data are:
 ### [Realization](@id Realisation)
 
 - **Voltage fixing.** Each phase terminal is fixed to
-  `v_mag·cos(v_ang)`, `v_mag·sin(v_ang)`; the source-bus neutral is fixed to 0 V so it
-  is not a free null-space variable ([`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl)).
+  `v_mag·cos(v_ang)`, `v_mag·sin(v_ang)`
+  ([`source.jl:_add_source_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/source.jl));
+  the source-bus neutral is grounded as described below.
 - **Slack current.** `cr_src`/`ci_src` are injected into KCL at the phase terminals,
   with the summed return at the neutral (`_kcl_add!`). Because the terminal voltages
   are fixed constants, the per-phase power is **linear** in the slack current.
-  The slack current is unbounded unless the optional bounds below are given, so
-  the source closes power balance at its bus without an auxiliary generator. This
+  The source therefore closes power balance at its bus without an auxiliary
+  generator. This
   mirrors the OpenDSS `Vsource`, which is both a voltage reference and an
   implicit unbounded injection.
 - **Cost.** `cost` holds one linear price per phase on the imported active power
   $P_k$; it is added to the objective, and it is exact because the source voltage
-  is fixed. One object thus plays three roles: an unbounded power-flow slack (no
-  bounds, no cost), a bounded grid connection (bounds), and a priced import or
-  export (cost). The augmentation pass sets `cost` by default (see
+  is fixed. One object thus plays three roles: a power-flow slack, a bounded
+  grid connection, and a priced import or export. The augmentation pass sets `cost` by default (see
   [Augmentation](../augmentation.md)).
 - **The source-bus neutral is solidly grounded.** The neutral is the bus's
   `neutral_terminal` field, then the case's declared `terminal_conventions`, and
   only for a case that declares no roles the name (`n`, `N`); a conductor declared
   as a phase is never grounded because of its name. The neutral of every bus that
-  hosts a voltage source is fixed to zero and added to the grounded set
+  hosts a voltage source is fixed to 0 V, so it is not a free null-space
+  variable, and added to the grounded set
   $\mathcal{M}^{\emptyset}$, whether or not the source's own `terminal_map` lists
   it. Source magnitudes `v_magnitude` are therefore phase-to-earth and
   phase-to-neutral at once. The neutral receives the summed slack return
@@ -117,8 +118,7 @@ that check source data are:
 
 ### [Optional grid-connection bounds (implementation extension)](@id source-grid-connection-bounds)
 
-When `p_min`/`p_max`/`q_min`/`q_max` are supplied, the per-phase power, which is
-**linear** in the slack current because the terminal voltages are fixed, is
+When `p_min`/`p_max`/`q_min`/`q_max` are supplied, the per-phase power is
 box-bounded:
 
 ```math
@@ -130,7 +130,7 @@ box-bounded:
 ```
 
 where $\Delta\textcolor{blue}{U_{s,k}}$ is the phase-to-neutral voltage of phase
-$k$ at the source bus. Absent bounds leave a pure slack.
+$k$ at the source bus.
 
 ### Source map
 

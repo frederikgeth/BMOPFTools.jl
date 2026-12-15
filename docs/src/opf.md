@@ -320,8 +320,8 @@ bilinear in generator/IBR voltage-current variables):
 where $\textcolor{red}{c_{g,k}}$ (currency/kWh) is the **per-phase** energy
 price (the `cost` field is a vector with one entry per phase term, indexed by
 $k$), and $\Delta\textcolor{blue}{U_{g,k}}$ is the phase-to-neutral (WYE) or
-line-to-line (DELTA) voltage of generator $g$'s coil $k$ (see [Generators](@ref generators-section)
-below). Division by 1000 converts the active-power expression from W to kW, so
+line-to-line (DELTA) voltage of generator $g$'s coil $k$ (see
+[Generators: realization](spec/generator.md#Realisation)). Division by 1000 converts the active-power expression from W to kW, so
 the snapshot objective has units currency/h. The same per-phase `cost` vector
 prices the voltage source and IBRs. To obtain currency over a time interval,
 multiply this rate by the interval duration in hours — the
@@ -399,7 +399,7 @@ conductors:
    phase-to-phase references coincide only when the neutral is grounded and
    undisplaced; they diverge otherwise. (Generator/IBR power circles use the
    device's connection reference — phase-to-neutral for WYE, line-to-line for
-   DELTA — see [Generators](@ref generators-section).)
+   DELTA — see [Generators: realization](spec/generator.md#Realisation).)
 
 **Precedence.** For lines the rating source is, in order, the **line's own
 override → its linecode → unconstrained**; the same precedence applies

@@ -43,7 +43,7 @@ map is rejected rather than dropped.
 | ZIP fractions that do not sum to 1 | Used as given, not normalized | `W.LOAD.ZIP_SUM` | `runtests.jl` |
 | ZIP fractions absent | All three absent: constant power. Some absent: those fractions are 0 | – | – |
 | Negative exponent | Used as given (a nonlinear term) | `W.LOAD.GAMMA_NEGATIVE` | `opf_domain_tests.jl` |
-| Voltage-dependent load on a bus without a lower voltage bound | Written in the log-magnitude form (see Cartesian bounds below), so the law holds for every positive voltage without a floor | `W.LOAD.NL_NO_VMIN` | `opf_domain_tests.jl` |
+| Voltage-dependent load on a bus without a lower voltage bound | Written in the log-magnitude form (see [Voltage-dependent models](@ref load-voltage-domain)), so the law holds for every positive voltage without a floor | `W.LOAD.NL_NO_VMIN` | `opf_domain_tests.jl` |
 | `DELTA` map with a neutral or a repeated phase | Refused | `E.SPEC.DELTA_HAS_NEUTRAL`, `E.SPEC.DELTA_DUPLICATE_PHASE` | `delta_load_geometry_tests.jl`, `runtests.jl` |
 | Load on a terminal no branch uses | Built as given; the terminal voltage is decoupled from the network | `W.INT.FLOATING_LOAD_TERMINAL` | `runtests.jl` |
 
@@ -84,20 +84,16 @@ that check load data and the load model are:
   $Q = \Delta v^i\,\text{crd} - \Delta v^r\,\text{cid}$
   ([`load.jl:_add_load_constraints!`](https://github.com/frederikgeth/BMOPFTools.jl/blob/main/ext/BMOPFOpfExt/load.jl)), then pins them per `model`
   (`_add_subload_power!`).
-- **Quadratic ZIP/exponential.** A squared-voltage-drop **variable**
-  $W=\Delta v^{r2}+\Delta v^{i2}$ (and, when a constant-current term is present,
-  $s=\sqrt{W}$) is introduced so ZIP terms stay quadratic, when the sub-load
-  has a positive lower voltage bound (see the next section for the other cases).
-  Integer exponents are routed to the constant-Z/I/P terms; only a genuinely
-  non-integer exponent emits the nonlinear term $\textcolor{red}{P^{\text{nom}}}(W/\textcolor{red}{V^{\text{nom}}}^2)^{\gamma/2}$.
+- **Voltage-dependent models** are written in the auxiliary variables $W$/$s$
+  or in a log-magnitude variable; see [Model types](#Model-types) and
+  [Voltage-dependent models](@ref load-voltage-domain).
 - **`SINGLE_PHASE` two-terminal handling.** A length-2 map is treated as one element
   between the two listed terminals — phase-to-neutral *or* phase-to-phase — not as a
   phase-to-ground load, so 240 V split-phase loads are modeled correctly.
 - **KCL** contributions are added at the host terminals (`_kcl_add!`); the neutral
   return is implicit as the sum of phase currents.
-- **Constant-power equivalents.** A ZIP or exponential sub-load whose terms reduce
-  to constant power is pinned exactly like `constant_power`, with no auxiliary
-  voltage variables.
+- **Constant-power equivalents** are pinned like `constant_power`; see
+  [Structural substitutions](@ref load-voltage-domain).
 
 #### Model types
 
@@ -130,23 +126,6 @@ for `DELTA`. It must be finite and strictly positive for every model except
 `constant_power`, and may be a scalar shared by all sub-loads or one entry per
 sub-load.
 
-### Cartesian bounds (conditioning only)
-
-No fixed band around $\textcolor{red}{V^{\text{nom}}}$ is imposed. The formulation
-depends on what is known about the sub-load voltage:
-
-- a pure constant-impedance sub-load uses the linear current law
-  $I = \overline{S^{\text{nom}}}/\textcolor{red}{V^{\text{nom}}}^2 \cdot \Delta V$, with no $W$
-  variable and no voltage bound;
-- when no positive lower voltage bound applies to the sub-load's terminal pair, the law is written
-  in $\ell = \log(|\Delta V|/\textcolor{red}{V^{\text{nom}}})$, which is defined for every
-  positive voltage and carries no floor;
-- otherwise $W$ (and $s$) are used with a lower bound at half that lower
-  voltage bound. This guard stays inactive inside the permitted voltage range; it
-  conditions the auxiliary variables and does not narrow the feasible set.
-
-The operational voltage limits live on the bus, not here.
-
 #### [Voltage-dependent models: W/s and log-magnitude paths](@id load-voltage-domain)
 
 The mixed ZIP, constant-current and general exponential models are supported
@@ -155,8 +134,10 @@ bound certifies $\lvert\Delta\textcolor{blue}{U_{d,k}}\rvert \ge L > 0$, the
 engine introduces
 $W_k=\mathfrak{R}(\Delta\textcolor{blue}{U_{d,k}})^2+\mathfrak{I}(\Delta\textcolor{blue}{U_{d,k}})^2$
 and, when needed, $s_k=\sqrt{W_k}$, with the guards $W_k \ge (L/2)^2$ and
-$s_k \ge L/2$. The guards are implied by the physical bound; there is no
-artificial upper voltage limit. Starts use fixed or initialized terminal
+$s_k \ge L/2$. The guards are implied by the physical bound, so they stay
+inactive inside the permitted voltage range: they condition the auxiliary
+variables and do not narrow the feasible set. There is no artificial upper
+voltage limit; the operational voltage limits live on the bus. Starts use fixed or initialized terminal
 voltages, independently of nominal engineering bands.
 
 !!! warning "A voltage start is not a physical domain certificate"
@@ -200,7 +181,7 @@ fractional powers near a W-domain boundary.
 models have no W/s auxiliaries and no implicit voltage band. A
 `constant_impedance` load, a pure-Z ZIP load, or an exponential load with both
 exponents 2 stamps the current law
-$\textcolor{blue}{I_{d,k}} = (\textcolor{blue}{S^{\text{nom}}_{k}})^{*}\,\Delta\textcolor{blue}{U_{d,k}}/(\textcolor{red}{V^{\text{nom}}_{k}})^2$
+$\textcolor{blue}{I_{d,k}} = (\textcolor{brown}{S^{\text{nom}}_{k}})^{*}\,\Delta\textcolor{blue}{U_{d,k}}/(\textcolor{red}{V^{\text{nom}}_{k}})^2$
 directly. It is affine for fixed coefficients and valid at zero voltage. It
 keeps the public current handles and result shape but has no $W_k$, and its
 rows are `load_impedance_current_real/imag`, whose semantic unit is current.
