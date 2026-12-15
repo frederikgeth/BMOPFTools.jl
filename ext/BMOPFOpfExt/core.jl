@@ -2606,6 +2606,41 @@ function _configure_per_unit_constr_viol!(model, caller::AbstractString)
     end
 end
 
+# POUNCE's linear solver, FERAL, by default runs its own iterative refinement
+# inside every back-solve. The interior-point method above it already refines
+# each step against the residual of the full KKT system and accepts it at a
+# set residual ratio, as Ipopt does, so on an OPF the inner loop mostly buys
+# digits the outer one discards. On a multiconductor OPF it is a large share
+# of the back-solve time. `solve_opf` therefore turns it off. Over the 74
+# ScalingOPF cases all still solve, 71 with the same iteration count and three
+# with 1, 2 and 5 more, and total solve time falls 19 %. The table is in
+# docs/src/solvers.md, "POUNCE".
+#
+# Scope and limits:
+# - The evidence is `solve_opf`, so only `solve_opf` sets it. A power flow
+#   and a feasibility OPF keep FERAL's default.
+# - `feral_scaling = "identity"` saves about as much again and is NOT set.
+#   Together with `feral_refine = "no"` it loses accuracy: the volt-watt cap
+#   of the exact-complementarity OPF then misses its kink by 2e-10 relative
+#   (test/pounce_droop_complementarity_tests.jl holds it to 1e-12), where
+#   either option alone passes. POUNCE's tracker also records models that
+#   identity scaling slows down or sends to another verdict
+#   (jkitchin/pounce#965).
+# - A value the caller chose always wins: an option already set on the
+#   optimizer, or passed in `solver_options`, is left alone.
+const _POUNCE_OPF_LINEAR_SOLVER_OPTIONS = (
+    "feral_refine" => "no",
+)
+
+function _configure_pounce_linear_solver!(model)
+    JuMP.solver_name(model) == "POUNCE" || return
+    for (name, value) in _POUNCE_OPF_LINEAR_SOLVER_OPTIONS
+        _raw_attribute_or_nothing(model, name) === nothing || continue
+        JuMP.set_attribute(model, name, value)
+    end
+    return
+end
+
 # Whether a solve's working coordinates are per unit (as `_resolve_scaling_policy`
 # decides it): the condition for `_configure_per_unit_constr_viol!`.
 _is_per_unit_solve(per_unit::Bool, scaling_policy) =
