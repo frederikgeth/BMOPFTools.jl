@@ -218,15 +218,22 @@ end
 # `v_nom`, else borrow from a load already at the same bus with a compatible
 # configuration (IBRs placed by `add_ibrs` always sit on a load bus). Returns
 # `nothing` if none is found — a constant-power load does not require `v_nom`.
-function _injection_v_nom(net::Dict{String,Any}, bus::AbstractString,
+# `vnom_at` maps (bus, configuration) to a load's `v_nom`: one pass over the
+# loads, not one per device, which was quadratic on feeders with thousands of
+# loads and devices.
+function _injection_v_nom(vnom_at::AbstractDict, bus::AbstractString,
                           cfg::AbstractString, dev::Dict{String,Any})
     haskey(dev, "v_nom") && return dev["v_nom"]
-    for (_, ld) in get(net, "load", Dict())
-        ld isa Dict || continue
-        get(ld, "bus", "") == bus && get(ld, "configuration", "") == cfg &&
-            haskey(ld, "v_nom") && return ld["v_nom"]
+    return get(vnom_at, (String(bus), String(cfg)), nothing)
+end
+
+function _load_v_nom_index(loads::AbstractDict)
+    vnom_at = Dict{Tuple{String,String},Any}()
+    for (_, ld) in loads
+        ld isa Dict && haskey(ld, "v_nom") || continue
+        get!(vnom_at, (String(get(ld, "bus", "")), String(get(ld, "configuration", ""))), ld["v_nom"])
     end
-    return nothing
+    return vnom_at
 end
 
 """
@@ -259,6 +266,7 @@ function dispatch_as_loads(net::Dict{String,Any})::Dict{String,Any}
     projected = deepcopy(net)
     vs_buses = Set(String(get(vs, "bus", "")) for vs in values(get(projected, "voltage_source", Dict())) if vs isa Dict)
     loads = get!(projected, "load", Dict{String,Any}())
+    vnom_at = _load_v_nom_index(loads)
 
     converted = String[]; dropped_slack = String[]; skipped = String[]
     for (comp, cfg_of) in (("generator", d -> get(d, "configuration", "WYE") == "DELTA" ? "DELTA" : "WYE"),
@@ -285,8 +293,11 @@ function dispatch_as_loads(net::Dict{String,Any})::Dict{String,Any}
                 "p_nom"        => [-Float64(x) for x in pmin],
                 "q_nom"        => [-Float64(x) for x in qmin],
             )
-            vn = _injection_v_nom(projected, bus, cfg, dev)
-            vn !== nothing && (ld["v_nom"] = vn)
+            vn = _injection_v_nom(vnom_at, bus, cfg, dev)
+            if vn !== nothing
+                ld["v_nom"] = vn
+                get!(vnom_at, (bus, cfg), vn)   # later devices may borrow it, as before
+            end
             loads["inj_$(id)"] = ld
             push!(converted, id)
         end
