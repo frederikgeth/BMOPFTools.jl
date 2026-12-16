@@ -83,6 +83,7 @@ exported = [
     "check_kron_boundary_recovery",
     "check_load_voltage_base_consistency",
     "check_neutral_ground_reference_preservation",
+    "check_operability",
     "check_parallel_member_limit_preservation",
     "check_positive_sequence_collapse",
     "check_reference_singularity",

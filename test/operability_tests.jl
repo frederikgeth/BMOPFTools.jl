@@ -1,0 +1,333 @@
+# Tests for the post-OPF operability check (`check_operability`) and its
+# integration into `profile_solution` and the execution interface.
+#
+# Evidence used:
+#   * closed form: a source, one line and a constant-power load. The load
+#     voltage solves |V|⁴ + (2(RP + XQ) − V0²)|V|² + |Z|²|S|² = 0, the nose is
+#     at scale V0² / (2(Re(Z·conj S) + |Z||S|)), and the determinant of the real
+#     Jacobian is 1/|Z|² − |S|²/|V|⁴. For a 2×2 matrix the product of the
+#     singular values is |det|, so σ_min·σ_max must equal the closed-form
+#     determinant, scaled to per unit by (V_base²/S_base)². Both roots are
+#     regular below the nose (PSK-000020): the low-voltage root must pass the
+#     regularity test, which shows that the test does not identify the branch;
+#   * an independent algorithm: on a four-wire network with every load law,
+#     the iterated σ_min against the dense singular values of LinearAlgebra;
+#   * coordinates: σ scales as 1/s_base exactly; the singular verdict and the
+#     ratio to the linear part do not change.
+
+using LinearAlgebra, SparseArrays
+import JSON3, JSONSchema
+using BMOPFTools: frozen_dispatch_equilibrium, equilibrium_voltages,
+    equilibrium_residual, equilibrium_jacobian
+
+# The iterations stop at a relative change of `iteration_rtol` (1e-10); on a
+# 2×2 matrix whose two singular values differ the error after stopping is
+# within a small multiple of it. 1e-6 leaves margin and still catches a wrong
+# determinant, which is off by order one.
+const OP_SIGMA_RTOL = 1e-6
+# Newton on the frozen-dispatch equations, used to build solved test points:
+# stop when the step is below this fraction of the voltage magnitude.
+const OP_NEWTON_STEP_RTOL = 1e-13
+
+function _op_two_bus(; V0=230.0, R=0.5, X=0.3, P=10_000.0, Q=4_000.0)
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "s" => Dict{String,Any}("terminal_names" => ["a", "n"],
+                                    "perfectly_grounded_terminals" => ["n"]),
+            "l" => Dict{String,Any}("terminal_names" => ["a", "n"],
+                                    "perfectly_grounded_terminals" => ["n"])),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}(
+            "bus" => "s", "terminal_map" => ["a"], "v_magnitude" => [V0], "v_angle" => [0.0])),
+        "line" => Dict{String,Any}("l1" => Dict{String,Any}(
+            "bus_from" => "s", "bus_to" => "l",
+            "terminal_map_from" => ["a"], "terminal_map_to" => ["a"],
+            "R_series_1_1" => R, "X_series_1_1" => X)),
+        "load" => Dict{String,Any}("ld" => Dict{String,Any}(
+            "bus" => "l", "terminal_map" => ["a", "n"], "configuration" => "WYE",
+            "model" => "constant_power", "p_nom" => [P], "q_nom" => [Q])))
+end
+
+function _op_two_bus_voltage(V0, Z, S, branch)
+    c = real(Z) * real(S) + imag(Z) * imag(S)
+    disc = branch == 0 ? 0.0 : (V0^2 - 2c)^2 - 4 * abs2(Z) * abs2(S)
+    m2 = ((V0^2 - 2c) + branch * sqrt(disc)) / 2
+    (m2 + conj(Z) * S) / V0
+end
+
+# A result dict carrying only bus voltages, from (bus, terminal) => voltage.
+function _op_result(voltages)
+    bus = Dict{String,Any}()
+    for ((b, t), v) in voltages
+        rec = get!(bus, b, Dict{String,Any}())
+        rec[t] = Dict{String,Any}("vr" => real(v), "vi" => imag(v))
+    end
+    Dict{String,Any}("bus" => bus, "termination_status" => "LOCALLY_SOLVED")
+end
+
+_op_two_bus_result(V) = _op_result(Dict(("s", "a") => 230.0 + 0im, ("s", "n") => 0im,
+                                        ("l", "a") => V, ("l", "n") => 0im))
+
+# Four-wire feeder with a floating neutral at the load bus: a ZIP wye load,
+# a constant-current delta load and a single-phase exponential load.
+function _op_four_wire()
+    line = Dict{String,Any}("bus_from" => "s", "bus_to" => "m",
+        "terminal_map_from" => ["a", "b", "c", "n"], "terminal_map_to" => ["a", "b", "c", "n"])
+    for i in 1:4, j in 1:4
+        line["R_series_$(i)_$(j)"] = i == j ? 0.08 : 0.02
+        line["X_series_$(i)_$(j)"] = i == j ? 0.12 : 0.05
+    end
+    Dict{String,Any}(
+        "bus" => Dict{String,Any}(
+            "s" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"],
+                                    "perfectly_grounded_terminals" => ["n"]),
+            "m" => Dict{String,Any}("terminal_names" => ["a", "b", "c", "n"])),
+        "voltage_source" => Dict{String,Any}("vs" => Dict{String,Any}(
+            "bus" => "s", "terminal_map" => ["a", "b", "c"],
+            "v_magnitude" => [230.0, 230.0, 230.0], "v_angle" => [0.0, -2pi / 3, 2pi / 3])),
+        "line" => Dict{String,Any}("l1" => line),
+        "load" => Dict{String,Any}(
+            "zip" => Dict{String,Any}("bus" => "m", "terminal_map" => ["a", "b", "c", "n"],
+                "configuration" => "WYE", "model" => "zip", "v_nom" => [230.0],
+                "p_nom" => [4000.0, 3000.0, 5000.0], "q_nom" => [1000.0, 800.0, 1500.0],
+                "alpha_z" => [0.3], "alpha_i" => [0.3], "alpha_p" => [0.4],
+                "beta_z" => [0.5], "beta_i" => [0.2], "beta_p" => [0.3]),
+            "cc" => Dict{String,Any}("bus" => "m", "terminal_map" => ["a", "b", "c"],
+                "configuration" => "DELTA", "model" => "constant_current", "v_nom" => [400.0],
+                "p_nom" => [2000.0, 2500.0, 1500.0], "q_nom" => [500.0, 700.0, 300.0]),
+            "exp_a" => Dict{String,Any}("bus" => "m", "terminal_map" => ["a", "n"],
+                "configuration" => "WYE", "model" => "exponential", "v_nom" => [230.0],
+                "p_nom" => [1200.0], "q_nom" => [400.0], "gamma_p" => [0.8], "gamma_q" => [1.6])))
+end
+
+# Solve the frozen-dispatch equations by Newton from the source voltages, to
+# build a solved point for the tests (the check itself never solves).
+function _op_newton(eq)
+    V = equilibrium_voltages(eq, Dict{Tuple{String,String},ComplexF64}())
+    for i in eq.free
+        node = eq.nodes[i]
+        V[i] = node[2] == "a" ? 230.0 : node[2] == "b" ? 230.0 * cis(-2pi / 3) :
+               node[2] == "c" ? 230.0 * cis(2pi / 3) : 0.0im
+    end
+    m = length(eq.free)
+    for _ in 1:50
+        F = equilibrium_residual(eq, V)
+        dx = equilibrium_jacobian(eq, V) \ vcat(real(F), imag(F))
+        V[eq.free] .-= complex.(dx[1:m], dx[m+1:end])
+        maximum(abs, dx) <= OP_NEWTON_STEP_RTOL * 230.0 && break
+    end
+    V
+end
+
+_op_codes(op) = Set(String(f["code"]) for f in op["findings"])
+
+@testset "check_operability" begin
+    V0 = 230.0; Z = 0.5 + 0.3im; S1 = 10_000.0 + 4_000.0im
+    nose = V0^2 / (2 * (real(Z * conj(S1)) + abs(Z) * abs(S1)))
+    pu = V0^2 / 1e6          # J_pu = J_SI · V_base² / S_base (one voltage base)
+
+    @testset "two-bus closed form: regular high root, σ_min·σ_max = |det|" begin
+        for λ in (0.5, 1.0, 0.9 * nose)
+            S = λ * S1
+            V = _op_two_bus_voltage(V0, Z, S, 1)
+            op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V))
+            @test op["status"] == "evaluated"
+            @test op["tier"] == "local_regularity"
+            @test op["regular"] === true
+            @test op["near_singular"] === false
+            @test "I.SOL.OPERABILITY_LOCAL_REGULARITY" in _op_codes(op)
+            @test op["residual"]["passed"]
+            jac = op["jacobian"]
+            @test jac["size"] == 2
+            @test jac["converged"]
+            det_closed = 1 / abs2(Z) - abs2(S) / abs(V)^4
+            @test isapprox(jac["sigma_min"] * jac["sigma_max"], det_closed * pu^2; rtol=OP_SIGMA_RTOL)
+            # No load law beyond constant power: the linear part is the line,
+            # whose two singular values are both 1/|Z|.
+            @test isapprox(jac["sigma_min_linear_part"], pu / abs(Z); rtol=OP_SIGMA_RTOL)
+            @test op["critical_buses"] == [Dict{String,Any}("bus" => "l", "share" => 1.0)]
+            @test op["knowledge_ids"] == ["PSK-000020"]
+        end
+    end
+
+    @testset "two-bus: the low-voltage root is also regular (PSK-000020)" begin
+        S = 1.0 * S1
+        V_low = _op_two_bus_voltage(V0, Z, S, -1)
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(V_low))
+        @test op["status"] == "evaluated"
+        @test op["regular"] === true
+        @test op["tier"] == "local_regularity"
+        det_closed = 1 / abs2(Z) - abs2(S) / abs(V_low)^4
+        @test det_closed < 0
+        @test isapprox(op["jacobian"]["sigma_min"] * op["jacobian"]["sigma_max"],
+                       abs(det_closed) * pu^2; rtol=OP_SIGMA_RTOL)
+        @test op["near_singular"] === false
+        @test any(s -> occursin("high-voltage", s), op["does_not_establish"])
+    end
+
+    @testset "two-bus: singular at the nose, near singular just below it" begin
+        S = nose * S1
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)),
+                               _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 0)))
+        @test op["status"] == "evaluated"
+        @test op["regular"] === false
+        @test op["tier"] == "none"
+        @test "W.SOL.JACOBIAN_SINGULAR" in _op_codes(op)
+        @test !("I.SOL.OPERABILITY_LOCAL_REGULARITY" in _op_codes(op))
+
+        S = 0.999 * nose * S1
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)),
+                               _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)))
+        @test op["regular"] === true
+        @test op["near_singular"] === true
+        @test op["jacobian"]["sigma_min_ratio"] < 0.1
+        @test "W.SOL.JACOBIAN_NEAR_SINGULAR" in _op_codes(op)
+    end
+
+    @testset "coordinates: σ scales with 1/s_base, the verdict does not" begin
+        S = 1.0 * S1
+        net = _op_two_bus(P=real(S), Q=imag(S))
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1))
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["s_base_VA"] = 1e3
+        a = check_operability(net, res)
+        b = check_operability(net, res; config=cfg)
+        @test isapprox(b["jacobian"]["sigma_min"], a["jacobian"]["sigma_min"] * 1e3; rtol=OP_SIGMA_RTOL)
+        @test isapprox(b["jacobian"]["sigma_min_ratio"], a["jacobian"]["sigma_min_ratio"];
+                       rtol=OP_SIGMA_RTOL)
+        @test a["regular"] === b["regular"] === true
+    end
+
+    @testset "four-wire feeder: σ_min against dense singular values" begin
+        net = _op_four_wire()
+        eq = frozen_dispatch_equilibrium(net)
+        V = _op_newton(eq)
+        res = _op_result(Dict(node => V[i] for (node, i) in eq.index if i != 0))
+        op = check_operability(net, res)
+        @test op["status"] == "evaluated"
+        @test op["residual"]["passed"]
+        @test op["regular"] === true
+        σ = svdvals(Matrix(equilibrium_jacobian(eq, V))) .* pu
+        @test isapprox(op["jacobian"]["sigma_min"], minimum(σ); rtol=OP_SIGMA_RTOL)
+        # σ_min is ‖J v‖ for a unit v, so never below the true value; σ_max is
+        # ‖J x‖ for a unit x, so never above it. Power iteration on clustered
+        # top singular values converges slowly, so σ_max is held to the bound
+        # (it enters only the singular test, as a relative scale).
+        @test op["jacobian"]["sigma_min"] >= minimum(σ) * (1 - OP_SIGMA_RTOL)
+        @test op["jacobian"]["sigma_max"] <= maximum(σ) * (1 + OP_SIGMA_RTOL)
+        @test op["critical_buses"][1]["bus"] == "m"
+        @test op["equilibrium"]["n_free_nodes"] == length(eq.free)
+    end
+
+    @testset "indeterminate: voltages that do not solve the equations" begin
+        S = 1.0 * S1
+        V = _op_two_bus_voltage(V0, Z, S, 1)
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)), _op_two_bus_result(1.01 * V))
+        @test op["status"] == "indeterminate"
+        @test op["reason"] == "equations_not_satisfied"
+        @test op["regular"] === nothing
+        @test op["jacobian"] === nothing
+        @test !op["residual"]["passed"]
+        @test "W.SOL.OPERABILITY_INDETERMINATE" in _op_codes(op)
+    end
+
+    @testset "indeterminate: a missing voltage" begin
+        net = _op_two_bus()
+        res = _op_result(Dict(("s", "a") => 230.0 + 0im))
+        op = check_operability(net, res)
+        @test op["status"] == "indeterminate"
+        @test op["reason"] == "missing_voltages"
+    end
+
+    @testset "not applicable: outside the frozen-dispatch scope" begin
+        net = _op_two_bus()
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1))
+        res["feasible"] = false
+        op = check_operability(net, res)
+        @test op["status"] == "not_applicable"
+        @test "infeasible_result" in [r["reason"] for r in op["reasons"]]
+        @test op["tier"] == "none"
+        @test "I.SOL.OPERABILITY_NOT_APPLICABLE" in _op_codes(op)
+
+        nosource = _op_two_bus(); delete!(nosource, "voltage_source")
+        op = check_operability(nosource, _op_two_bus_result(1.0 + 0im))
+        @test op["status"] == "not_applicable"
+        @test "no_voltage_reference" in [r["reason"] for r in op["reasons"]]
+    end
+
+    @testset "configuration is validated" begin
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["near_singular_ratio"] = -1.0
+        @test_throws ArgumentError check_operability(_op_two_bus(),
+            _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1)); config=cfg)
+    end
+
+    @testset "profile_solution: verdict block, never feasibility" begin
+        S = 1.0 * S1
+        net = _op_two_bus(P=real(S), Q=imag(S))
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1))
+        off = profile_solution(net, res).results[:verdict]
+        @test !haskey(off, "operability")
+        @test !any(r -> r["id"] == "operability", off["checks"])
+
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["enabled"] = true
+        on = profile_solution(net, res; config=cfg).results[:verdict]
+        @test on["operability"]["tier"] == "local_regularity"
+        @test on["status"] == off["status"]
+        @test on["feasibility"] == off["feasibility"]
+        record = only(r for r in on["checks"] if r["id"] == "operability")
+        @test record["category"] == "operability"
+        @test record["outcome"] == "passed"
+        @test "operability" in on["coverage"]["assessed"]
+        @test occursin("operability: local regularity", on["summary"])
+
+        # A result that carries a block (solve_opf(...; operability=true)) is
+        # rechecked even with the default configuration.
+        carried = merge(res, Dict{String,Any}("operability" => Dict{String,Any}("tier" => "stale")))
+        v = profile_solution(net, carried).results[:verdict]
+        @test v["operability"]["tier"] == "local_regularity"
+
+        # At the nose the check fails, and feasibility is unchanged.
+        Sn = nose * S1
+        netn = _op_two_bus(P=real(Sn), Q=imag(Sn))
+        resn = _op_two_bus_result(_op_two_bus_voltage(V0, Z, Sn, 0))
+        vn = profile_solution(netn, resn; config=cfg).results[:verdict]
+        vn_off = profile_solution(netn, resn).results[:verdict]
+        @test vn["operability"]["regular"] === false
+        @test only(r for r in vn["checks"] if r["id"] == "operability")["outcome"] == "failed"
+        @test vn["status"] == vn_off["status"]
+        @test occursin("Jacobian singular", vn["summary"])
+
+        io = IOBuffer()
+        render_solution(profile_solution(net, res; config=cfg), io)
+        @test occursin("Operability (frozen dispatch)", String(take!(io)))
+    end
+
+    @testset "execution interface: operability flag and response schema" begin
+        S = 1.0 * S1
+        net = _op_two_bus(P=real(S), Q=imag(S))
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1))
+        response = execute_solution_verification(net, res; operability=true)
+        verdict = response["result"]["results"]["verdict"]
+        @test verdict["operability"]["status"] == "evaluated"
+        @test response["request"]["parameters"]["operability"] === true
+        root = pkgdir(BMOPFTools)
+        schema = JSONSchema.Schema(JSON3.read(read(
+            joinpath(root, "schemas", "execution-response.schema.json"), String)))
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(response))) === nothing
+
+        # Not applicable and indeterminate blocks validate too.
+        res_bad = _op_two_bus_result(1.01 * _op_two_bus_voltage(V0, Z, S, 1))
+        bad = execute_solution_verification(net, res_bad; operability=true)
+        @test bad["result"]["results"]["verdict"]["operability"]["status"] == "indeterminate"
+        @test JSONSchema.validate(schema, JSON3.read(JSON3.write(bad))) === nothing
+    end
+
+    @testset "JSON round trip" begin
+        op = check_operability(_op_two_bus(), _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1)))
+        back = JSON3.read(JSON3.write(op))
+        @test back["status"] == "evaluated"
+        @test back["jacobian"]["sigma_min"] == op["jacobian"]["sigma_min"]
+        @test Set(String(f["code"]) for f in back["findings"]) == _op_codes(op)
+    end
+end

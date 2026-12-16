@@ -48,7 +48,8 @@ const _PRIMAL_FAMILIES = (sort!(collect(keys(_PRIMAL_LEAF_FIELDS)))..., "transfo
 
 # Result keys that the envelope holds, not the primal or derived blocks.
 const _SOLUTION_ENVELOPE_KEYS = ("termination_status", "primal_status", "result_count",
-    "feasible", "objective", "solve_time", "provenance", "duals", "global_bound")
+    "feasible", "objective", "solve_time", "provenance", "duals", "global_bound",
+    "operability")
 const _SOLUTION_PROVENANCE_KEYS = ("format", "package", "case_sha256", "case_hash_method",
     "t_index", "problem", "objective", "solver")
 const _FEASIBLE_PRIMAL_STATUSES = ("FEASIBLE_POINT", "NEARLY_FEASIBLE_POINT",

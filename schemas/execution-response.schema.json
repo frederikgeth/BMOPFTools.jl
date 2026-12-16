@@ -262,7 +262,52 @@
             "not_applicable": {"type": "array", "items": {"type": "string", "minLength": 1}}
           }
         },
-        "tolerances": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
+        "tolerances": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
+        "operability": {"$ref": "#/$defs/operability"}
+      }
+    },
+    "operability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "thresholds", "knowledge_ids", "does_not_establish"],
+      "properties": {
+        "status": {"enum": ["evaluated", "not_applicable", "indeterminate"]},
+        "tier": {"enum": ["none", "local_regularity"]},
+        "closure": {"const": "frozen_dispatch"},
+        "regular": {"type": ["boolean", "null"]},
+        "near_singular": {"type": ["boolean", "null"]},
+        "reason": {"type": ["string", "null"]},
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["component", "id", "reason", "message"],
+            "properties": {
+              "component": {"type": "string"},
+              "id": {"type": ["string", "null"]},
+              "reason": {"type": "string", "minLength": 1},
+              "message": {"type": "string"}
+            }
+          }
+        },
+        "equilibrium": {"type": ["object", "null"]},
+        "residual": {"type": ["object", "null"]},
+        "jacobian": {"type": ["object", "null"]},
+        "critical_buses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["bus", "share"],
+            "properties": {
+              "bus": {"type": "string", "minLength": 1},
+              "share": {"type": "number", "minimum": 0, "maximum": 1}
+            }
+          }
+        },
+        "thresholds": {"type": "object"},
+        "knowledge_ids": {"type": "array", "items": {"type": "string", "pattern": "^PSK-[0-9]{6}$"}},
+        "does_not_establish": {"type": "array", "items": {"type": "string", "minLength": 1}}
       }
     },
     "solutionCheck": {
@@ -271,7 +316,7 @@
       "required": ["id", "category", "applicability", "outcome", "reason", "rows_assessed", "rows_expected", "worst", "finding_codes"],
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-        "category": {"enum": ["feasibility", "objective"]},
+        "category": {"enum": ["feasibility", "objective", "operability"]},
         "applicability": {"enum": ["applicable", "not_applicable", "disabled"]},
         "outcome": {"enum": ["passed", "failed", "indeterminate", "not_assessed"]},
         "reason": {"type": ["string", "null"]},

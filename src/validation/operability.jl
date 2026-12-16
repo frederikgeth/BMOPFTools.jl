@@ -1,0 +1,367 @@
+# Post-OPF operability: local regularity of the frozen-dispatch equilibrium.
+#
+# The OPF voltages are the candidate. No power flow is solved: the circuit
+# equations of the case with the dispatch pinned (`frozen_dispatch_equilibrium`)
+# are evaluated at the candidate, and their Jacobian is factorized once.
+#
+# Scientific scope: PSK-000020 (multi-graph-book). A nonsingular Jacobian
+# shows that the candidate is a locally isolated solution of these equations;
+# it does not show that it is the high-voltage solution, nor bound the distance
+# to the nose. The smallest singular value depends on the coordinates: it is
+# reported in the per-unit coordinates stated in the block.
+
+const _OPERABILITY_KNOWLEDGE_IDS = ["PSK-000020"]
+
+const _OPERABILITY_DOES_NOT_ESTABLISH = [
+    "that the candidate is the high-voltage solution of the frozen-dispatch equations",
+    "a distance to the nose or a load margin along any stress direction",
+    "dynamic or small-signal stability",
+    "behavior of controllers whose setpoints change with voltage (they are frozen at the solved point)",
+]
+
+# The `[solution.operability]` section, merged over the packaged defaults.
+function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
+    section = _config_section(cfg, "solution", "operability")
+    out = Dict{String,Any}()
+    for (k, v) in section
+        if k == "enabled"
+            v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.enabled` must be true or false, got $(repr(v))"))
+        elseif k in ("max_iterations", "n_critical_buses")
+            v isa Integer && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.$k` must be an integer of at least 1, got $(repr(v))"))
+        else
+            v isa Real && isfinite(v) && v > 0 || throw(ArgumentError(
+                "invalid BMOPFTools configuration:\n  - `solution.operability.$k` must be a " *
+                "finite number above 0, got $(repr(v))"))
+        end
+        out[k] = v
+    end
+    out
+end
+
+_operability_enabled(cfg::AbstractDict=_DEFAULT_CONFIG) = _operability_config(cfg)["enabled"]
+
+"""
+    check_operability(net, result; t_index=1, config=BMOPFTools._DEFAULT_CONFIG) -> Dict{String,Any}
+
+Check whether the solved point of `result` is a locally isolated solution of
+the circuit equations of `net` with the dispatch held at its solved values.
+The OPF voltages are the candidate; no power flow is solved.
+
+The equations are those of [`BMOPFTools.frozen_dispatch_equilibrium`](@ref):
+generators and IBRs become constant-power injections at their solved
+setpoints, free taps are held at their solved values, loads keep their
+voltage laws and the source terminals are fixed. The check
+
+1. evaluates the residual of these equations at the reported voltages, row by
+   row against the nodal-balance tolerances of the `[solution]` section
+   (`kcl_abs`, `kcl_rtol`, `current_residual_max_A`). A row above its
+   tolerance means the result does not solve these equations, and the check
+   stops as `indeterminate`;
+2. factorizes the real Jacobian once (sparse LU) in per-unit coordinates
+   (the classic voltage bases of the case and `s_base_VA`) and estimates its
+   largest and smallest singular values by power and inverse iteration;
+3. compares the smallest singular value with that of the Jacobian of the
+   linear part alone (the network and the constant-impedance share of the
+   loads): the ratio is 1 when the voltage-dependent loads do not reduce it
+   and 0 at a singular point such as the nose. In a case with a single
+   voltage base the ratio does not depend on the bases;
+4. names the buses that carry the singular vector of the smallest singular
+   value (`critical_buses`, each with its share of the squared vector).
+
+Returns a dict:
+
+- `status`: `evaluated`, `not_applicable` (outside the scope; `reasons` lists
+  why, as [`BMOPFTools.frozen_dispatch_scope`](@ref) does) or `indeterminate`
+  (`reason` says why: missing voltages, the equations not satisfied, or a
+  failed factorization).
+- `tier`: `local_regularity` when the Jacobian is nonsingular, otherwise
+  `none`.
+- `regular`: `true`, `false` or `nothing` (not evaluated).
+- `near_singular`: whether the ratio of step 3 is below
+  `near_singular_ratio`.
+- `residual`, `jacobian`, `critical_buses`, `equilibrium`, `thresholds`.
+- `findings`: the Findings raised (`I.SOL.OPERABILITY_LOCAL_REGULARITY`,
+  `W.SOL.JACOBIAN_SINGULAR`, `W.SOL.JACOBIAN_NEAR_SINGULAR`,
+  `W.SOL.OPERABILITY_INDETERMINATE`, `I.SOL.OPERABILITY_NOT_APPLICABLE`).
+- `knowledge_ids` and `does_not_establish`.
+
+`regular = true` does not identify the high-voltage solution and gives no
+margin to collapse: both solutions of a two-bus constant-power case are regular
+below the nose (PSK-000020). The singular values are estimates in Float64: the
+smallest is the norm of the Jacobian applied to a unit vector, an upper bound
+on the true value, and the largest a lower bound. The thresholds come from the
+`[solution.operability]` section of `config`.
+
+[`profile_solution`](@ref) runs this check when
+`solution.operability.enabled` is `true` or the result carries an
+`operability` block (`solve_opf(...; operability=true)`), and reports it as
+`verdict["operability"]`. It never changes the feasibility status.
+"""
+function check_operability(net::Dict{String,Any}, result::AbstractDict;
+                           t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
+    config === _DEFAULT_CONFIG || _check_config(config)
+    findings = Finding[]
+    out = _operability_evidence(net, result, findings; t_index, config)
+    out["findings"] = [_finding_to_json(f) for f in findings]
+    out
+end
+
+function _operability_block(; status, tier="none", regular=nothing, reason=nothing,
+                            reasons=Dict{String,Any}[], thresholds=Dict{String,Any}())
+    Dict{String,Any}(
+        "status" => status, "tier" => tier, "closure" => "frozen_dispatch",
+        "regular" => regular, "near_singular" => nothing,
+        "reason" => reason, "reasons" => reasons,
+        "equilibrium" => nothing, "residual" => nothing, "jacobian" => nothing,
+        "critical_buses" => Dict{String,Any}[],
+        "thresholds" => thresholds,
+        "knowledge_ids" => copy(_OPERABILITY_KNOWLEDGE_IDS),
+        "does_not_establish" => copy(_OPERABILITY_DOES_NOT_ESTABLISH))
+end
+
+function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
+                               findings::Vector{Finding};
+                               t_index::Int=1, config::AbstractDict=_DEFAULT_CONFIG)
+    opts = _operability_config(config)
+    tol = _solution_tolerances(config)
+    thresholds = Dict{String,Any}(k => v for (k, v) in opts if k != "enabled")
+    function indeterminate(reason, message, detail=Dict{String,Any}())
+        push!(findings, Finding(WARNING, "W.SOL.OPERABILITY_INDETERMINATE", :operability,
+            :network, nothing, message, merge(Dict{String,Any}("reason" => reason), detail)))
+        _operability_block(; status="indeterminate", reason, thresholds)
+    end
+
+    reasons, projected = _fd_result_scope(net, result, t_index)
+    if !isempty(reasons)
+        push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NOT_APPLICABLE", :operability,
+            :network, nothing,
+            "The operability check does not apply to this case and result: " *
+            join(unique!([r["reason"] for r in reasons]), ", ") * ". This says nothing " *
+            "about whether the network has an operating point.",
+            Dict{String,Any}("reasons" => reasons)))
+        return _operability_block(; status="not_applicable", reasons,
+            reason=join(unique!([r["reason"] for r in reasons]), ", "), thresholds)
+    end
+    eq = _frozen_dispatch_equilibrium(projected; cutoffs=YbusCutoffs(), config=nothing)
+    m = length(eq.free)
+    m == 0 && return indeterminate("no_free_nodes",
+        "The operability check has nothing to assess: every node is fixed by a source.")
+
+    V = equilibrium_voltages(eq, result)
+    n_missing = count(i -> !isfinite(V[i]), eq.free)
+    n_missing > 0 && return indeterminate("missing_voltages",
+        "The operability check is indeterminate: the result has no voltage for " *
+        "$n_missing of the $m free node(s) of the frozen-dispatch equations.",
+        Dict{String,Any}("n_missing" => n_missing))
+
+    residual = _operability_residual(eq, V, tol)
+    equilibrium = Dict{String,Any}(
+        "n_free_nodes" => m, "n_fixed_nodes" => length(eq.fixed),
+        "n_load_coils" => length(eq.components), "provenance" => eq.provenance)
+    if !residual["passed"]
+        block = indeterminate("equations_not_satisfied",
+            "The operability check is indeterminate: the reported voltages do not solve " *
+            "the frozen-dispatch circuit equations. The worst row, $(residual["worst_node"]), " *
+            "has a current residual of $(round(residual["worst_residual_A"]; sigdigits=3)) A, " *
+            "$(round(residual["worst_tolerance_ratio"]; sigdigits=3)) times its tolerance.",
+            Dict{String,Any}("worst_node" => residual["worst_node"],
+                "worst_residual_A" => residual["worst_residual_A"],
+                "worst_tolerance_ratio" => residual["worst_tolerance_ratio"]))
+        block["residual"] = residual; block["equilibrium"] = equilibrium
+        return block
+    end
+
+    working = is_timeseries(net) ? get_snapshot(net, t_index) : net
+    scale = _operability_scaling(eq, working, Float64(opts["s_base_VA"]))
+    J = scale .* equilibrium_jacobian(eq, V) .* scale' ./ opts["s_base_VA"]
+    J0 = scale .* _operability_linear_jacobian(eq) .* scale' ./ opts["s_base_VA"]
+    jac = _operability_singular_values(J, opts)
+    lin = _operability_singular_values(J0, opts)
+    jacobian = Dict{String,Any}(
+        "size" => size(J, 1), "nnz" => nnz(J), "factorization" => "sparse_lu",
+        "coordinates" => "per_unit", "s_base_VA" => Float64(opts["s_base_VA"]),
+        "voltage_bases" => "classic",
+        "factorized" => jac.factorized,
+        "sigma_min" => _json_number(jac.sigma_min), "sigma_max" => _json_number(jac.sigma_max),
+        "sigma_min_relative" => _json_number(jac.sigma_min / jac.sigma_max),
+        "sigma_min_linear_part" => _json_number(lin.sigma_min),
+        "sigma_min_ratio" => lin.factorized && jac.factorized ?
+            _json_number(jac.sigma_min / lin.sigma_min) : nothing,
+        "iterations" => jac.iterations, "converged" => jac.converged,
+        "estimate" => "sigma_min is the norm of J times a unit vector from inverse " *
+            "iteration (an upper bound on the smallest singular value); sigma_max is a " *
+            "power-iteration lower bound; Float64")
+
+    block = _operability_block(; status="evaluated", thresholds)
+    block["equilibrium"] = equilibrium; block["residual"] = residual; block["jacobian"] = jacobian
+    singular = !jac.factorized || !isfinite(jac.sigma_min) ||
+        jac.sigma_min <= opts["singular_rtol"] * jac.sigma_max
+    if singular
+        block["regular"] = false
+        push!(findings, Finding(WARNING, "W.SOL.JACOBIAN_SINGULAR", :operability, :network, nothing,
+            "The Jacobian of the frozen-dispatch circuit equations is singular at the solved " *
+            "point (in Float64: " * (jac.factorized ?
+                "smallest singular value $(round(jac.sigma_min / jac.sigma_max; sigdigits=3)) " *
+                "of the largest)" : "the sparse LU factorization failed)") *
+            ". The point may be at a nose of the load-flow equations, where the solution " *
+            "stops being locally unique, or the case has an unconstrained node.",
+            Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
+                "sigma_max" => jacobian["sigma_max"], "factorized" => jac.factorized,
+                "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+        jac.factorized && (block["critical_buses"] = _operability_critical_buses(eq, jac.vector, opts))
+        return block
+    end
+    block["regular"] = true
+    block["tier"] = "local_regularity"
+    block["critical_buses"] = _operability_critical_buses(eq, jac.vector, opts)
+    ratio = jacobian["sigma_min_ratio"]
+    block["near_singular"] = ratio === nothing ? nothing : ratio < opts["near_singular_ratio"]
+    critical_text = isempty(block["critical_buses"]) ? "" :
+        " The singular vector is concentrated at bus " *
+        join(("$(c["bus"]) ($(round(100 * c["share"]; sigdigits=2)) %)"
+              for c in block["critical_buses"][1:min(end, 3)]), ", ") * "."
+    if block["near_singular"] === true
+        push!(findings, Finding(WARNING, "W.SOL.JACOBIAN_NEAR_SINGULAR", :operability, :network,
+            nothing,
+            "The voltage-dependent loads reduce the smallest singular value of the Jacobian " *
+            "to $(round(100 * ratio; sigdigits=3)) % of that of the linear part alone, below " *
+            "the $(100 * opts["near_singular_ratio"]) % threshold: the solved point is close " *
+            "to a singular point of the load-flow equations." * critical_text,
+            Dict{String,Any}("sigma_min_ratio" => ratio,
+                "near_singular_ratio" => opts["near_singular_ratio"],
+                "critical_buses" => block["critical_buses"],
+                "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+    end
+    push!(findings, Finding(INFO, "I.SOL.OPERABILITY_LOCAL_REGULARITY", :operability, :network,
+        nothing,
+        "The solved point is a locally isolated solution of the frozen-dispatch circuit " *
+        "equations: their Jacobian is nonsingular there. This does not show that it is " *
+        "the high-voltage solution, nor bound the margin to collapse.",
+        Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
+            "sigma_min_ratio" => ratio, "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
+    return block
+end
+
+# Residual of the frozen-dispatch equations, row by row against the nodal
+# balance tolerance: kcl_abs + kcl_rtol·(Σ_j |Y_ij||V_j| + Σ |I_coil|), capped
+# by current_residual_max_A when positive (as in the KCL recheck).
+function _operability_residual(eq::FrozenDispatchEquilibrium, V::AbstractVector{ComplexF64}, tol)
+    F = equilibrium_residual(eq, V)
+    scale = (abs.(eq.Y) * abs.(V))
+    for (c, (p, q)) in zip(eq.components, eq._component_rows)
+        u = _fd_coil_voltage(V, p, q)
+        a = abs(u)
+        s, _ = _fd_conj_power_and_slope(c, a)
+        (iszero(s) || a == 0) && continue
+        I = abs(s) / a
+        p == 0 || (scale[p] += I)
+        q == 0 || (scale[q] += I)
+    end
+    cap = get(tol, "current_residual_max_A", 0.0)
+    worst = 0; worst_ratio = -Inf; n_failed = 0
+    for (k, i) in enumerate(eq.free)
+        t = tol["kcl_abs"] + tol["kcl_rtol"] * scale[i]
+        cap > 0 && (t = min(t, cap))
+        r = isfinite(F[k]) ? abs(F[k]) / t : Inf
+        r > 1 && (n_failed += 1)
+        r > worst_ratio && (worst_ratio = r; worst = k)
+    end
+    node = eq.nodes[eq.free[worst]]
+    Dict{String,Any}(
+        "passed" => n_failed == 0, "n_rows" => length(eq.free), "n_failed" => n_failed,
+        "worst_node" => "$(node[1]).$(node[2])",
+        "worst_residual_A" => _json_number(abs(F[worst])),
+        "worst_tolerance_ratio" => _json_number(worst_ratio),
+        "tolerance" => "kcl_abs + kcl_rtol × row scale" *
+            (cap > 0 ? ", at most current_residual_max_A" : ""))
+end
+
+# Per-unit scale of each real coordinate of the free nodes: the classic voltage
+# base of the node's bus, for the real and the imaginary part. With F in
+# amperes and V in volts, J_pu = D·J·D / s_base.
+function _operability_scaling(eq::FrozenDispatchEquilibrium, net::Dict{String,Any}, s_base::Float64)
+    bases = _compute_classic_bases(net, s_base)
+    d = [get(bases.v_base, eq.nodes[i][1], 1.0) for i in eq.free]
+    vcat(d, d)
+end
+
+# The Jacobian of the linear part: the network plus the constant-impedance
+# share of the loads (already folded into Y).
+function _operability_linear_jacobian(eq::FrozenDispatchEquilibrium)
+    pos = eq._free_position
+    m = length(eq.free)
+    I = Int[]; J = Int[]; X = Float64[]
+    rows, cols, vals = findnz(eq.Y)
+    for (i, j, y) in zip(rows, cols, vals)
+        r = pos[i]; c = pos[j]
+        (r == 0 || c == 0) && continue
+        append!(I, (r, r, r + m, r + m)); append!(J, (c, c + m, c, c + m))
+        append!(X, (real(y), -imag(y), imag(y), real(y)))
+    end
+    sparse(I, J, X, 2m, 2m)
+end
+
+# Largest singular value by power iteration on JᵀJ, smallest by inverse
+# iteration on (JᵀJ)⁻¹ with one sparse LU (Löf et al. 1992). The starting
+# vector is deterministic, so the report is reproducible.
+function _operability_singular_values(J::SparseMatrixCSC{Float64,Int}, opts)
+    n = size(J, 1)
+    maxit = Int(opts["max_iterations"]); rtol = Float64(opts["iteration_rtol"])
+    start() = normalize!([1.0 + 0.5 * sin(1.7 * k) for k in 1:n])
+    x = start(); smax = 0.0
+    for _ in 1:maxit
+        y = J' * (J * x)
+        ny = norm(y)
+        ny == 0 && break
+        x = y ./ ny
+        new = norm(J * x)
+        done = abs(new - smax) <= rtol * new
+        smax = new
+        done && break
+    end
+    F = try
+        lu(J; check=false)
+    catch err
+        err isa LinearAlgebra.SingularException || rethrow()
+        nothing
+    end
+    if F === nothing || !issuccess(F)
+        return (; factorized=false, sigma_min=NaN, sigma_max=smax, vector=zeros(n),
+                iterations=0, converged=false)
+    end
+    v = start(); smin = Inf; iterations = 0; converged = false
+    for k in 1:maxit
+        iterations = k
+        w = F \ (F' \ v)
+        nw = norm(w)
+        (isfinite(nw) && nw > 0) || return (; factorized=false, sigma_min=NaN,
+            sigma_max=smax, vector=zeros(n), iterations=k, converged=false)
+        v = w ./ nw
+        new = norm(J * v)
+        if abs(new - smin) <= rtol * new
+            smin = new; converged = true
+            break
+        end
+        smin = new
+    end
+    (; factorized=true, sigma_min=smin, sigma_max=max(smax, smin), vector=v,
+     iterations, converged)
+end
+
+# The buses carrying the singular vector: each free node's share of the squared
+# vector (real and imaginary part), summed per bus, largest first.
+function _operability_critical_buses(eq::FrozenDispatchEquilibrium, v::AbstractVector, opts)
+    m = length(eq.free)
+    share = Dict{String,Float64}()
+    for (k, i) in enumerate(eq.free)
+        bus = eq.nodes[i][1]
+        share[bus] = get(share, bus, 0.0) + v[k]^2 + v[k + m]^2
+    end
+    total = sum(values(share); init=0.0)
+    total > 0 || return Dict{String,Any}[]
+    ranked = sort!(collect(share); by=p -> (-p[2], p[1]))
+    [Dict{String,Any}("bus" => b, "share" => s / total)
+     for (b, s) in ranked[1:min(end, Int(opts["n_critical_buses"]))]]
+end

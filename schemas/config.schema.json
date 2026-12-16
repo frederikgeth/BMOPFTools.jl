@@ -518,6 +518,47 @@
           "type": "number",
           "default": 0.0001,
           "description": "A supplied global lower bound within this fraction of the objective is reported as closing the gap."
+        },
+        "operability": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "`true` runs `check_operability` in `profile_solution` and reports it as `verdict[\"operability\"]`. It also runs when the result carries an `operability` block. Never changes the feasibility status."
+            },
+            "s_base_VA": {
+              "type": "number",
+              "default": 1000000.0,
+              "description": "Power base of the per-unit coordinates in which the singular values of the Jacobian are reported; the voltage bases are the classic bases of the case. The singular values scale with it; the singular test and the ratio to the linear part do not."
+            },
+            "singular_rtol": {
+              "type": "number",
+              "default": 1e-12,
+              "description": "The Jacobian is reported singular when its smallest singular value is at most this fraction of its largest, or its sparse LU factorization fails."
+            },
+            "near_singular_ratio": {
+              "type": "number",
+              "default": 0.1,
+              "description": "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen, not a margin."
+            },
+            "max_iterations": {
+              "type": "integer",
+              "default": 200,
+              "description": "Iteration cap of the power iteration (largest singular value) and of the inverse iteration (smallest singular value)."
+            },
+            "iteration_rtol": {
+              "type": "number",
+              "default": 1e-10,
+              "description": "The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did."
+            },
+            "n_critical_buses": {
+              "type": "integer",
+              "default": 5,
+              "description": "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
+            }
+          }
         }
       },
       "title": "Solution profile"

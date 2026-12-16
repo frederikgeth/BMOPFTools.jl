@@ -26,7 +26,8 @@ module BMOPFTools
 # test/package_quality_tests.jl checks that no implicit import remains.
 using Dates: Dates, @dateformat_str, DateTime, UTC, now
 using LinearAlgebra: LinearAlgebra, Diagonal, I, Symmetric, cholesky, cond, diag,
-    eigen, eigvals, isposdef, lu, norm, opnorm, qr, rank, svd, svdvals
+    eigen, eigvals, isposdef, issuccess, lu, norm, normalize!, opnorm, qr, rank, svd,
+    svdvals
 using SparseArrays: SparseArrays, SparseMatrixCSC, findnz, nnz, sparse
 using Logging: Logging, NullLogger, with_logger
 using Statistics: Statistics, mean, median, std
@@ -1286,6 +1287,7 @@ include("validation/spec_conformance.jl")
 include("validation/solution.jl")
 include("validation/solution_residuals.jl")
 include("validation/solution_evidence.jl")
+include("validation/operability.jl")
 include("analysis/transformer_loading.jl")
 
 include("knowledge/contracts.jl")
@@ -1457,6 +1459,12 @@ come from the `[solution]` section of `config`
 No field certifies feasibility or optimality: the checks hold at the stated
 tolerances, and the optimality evidence is supplied by the solve.
 
+When `solution.operability.enabled` is `true`, or the result carries an
+`operability` block (`solve_opf(...; operability=true)`), the profiler also
+runs [`check_operability`](@ref) and reports it as `verdict["operability"]`,
+with a check record of category `operability`. It never changes the
+feasibility status.
+
 `results[:transformer_loading]` reports supplied per-coil apparent powers/caps
 and per-constrained-side aggregates, reusing the thermal Findings. It preserves
 candidate and missing-data status; it does not authenticate case provenance,
@@ -1492,7 +1500,10 @@ function profile_solution(net::Dict{String,Any}, result::Dict{String,Any};
     binding = _check_result_binding(net, result, t_index, findings)
     optimality = _optimality_evidence(result, results[:optimization], findings; tolerances,
                                       profiled_case=binding["case_sha256"])
-    results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings)
+    operability = _operability_enabled(config) || haskey(result, "operability") ?
+        _operability_evidence(net, result, findings; t_index, config) : nothing
+    results[:verdict] = _solution_verdict(results[:solution], optimality, binding, findings;
+                                          operability)
     meta = Dict{String,Any}(
         "termination_status" => get(result, "termination_status", "UNKNOWN"),
         "objective"          => get(result, "objective",          NaN),
@@ -1993,7 +2004,8 @@ export opf_piecewise_linear_expression
               verbose::Bool=false, solver_options=(),
               model_hook!=nothing, solution_hook!=nothing,
               marginal_prices=false, duals=false,
-              global_bound=false, objective_scale=:auto) -> Dict{String,Any}
+              global_bound=false, objective_scale=:auto,
+              operability=false) -> Dict{String,Any}
 
 Solve the four-wire rectangular current-voltage (IVR-EN) optimal power flow
 on a BMOPF network dict. Requires JuMP and a compatible optimizer to be loaded
@@ -4770,6 +4782,7 @@ export check_reference_singularity
 export check_terminal_permutation_invariance
 export check_solved_network_feasibility
 export check_unit_base_serialization_invariance
+export check_operability
 export errors, warnings, infos
 export profile_solution, render_solution, solution_check
 export bus_voltage_table, branch_current_table, device_power_table

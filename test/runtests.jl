@@ -4303,6 +4303,7 @@ include("mcp_execution_tests.jl")
     # -----------------------------------------------------------------------
     include("ybus_linearized_tests.jl")
     include("frozen_dispatch_tests.jl")
+    include("operability_tests.jl")
     include("load_components_tests.jl")
     include("delta_load_geometry_tests.jl")
 

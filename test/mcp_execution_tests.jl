@@ -205,6 +205,22 @@ using SHA: SHA
         @test unknown["isError"] === true
         @test occursin("available sections", unknown["structuredContent"]["error"]["message"])
 
+        # The operability flag adds verdict.operability and never changes the
+        # verdict's status. This claimed result violates its voltage bounds and
+        # is not a circuit solution of its case, so the check must not pass.
+        with_operability = mcp.mcp_handle_request(tool_call(74, "bmopf_verify_solution",
+            Dict("case_path" => joinpath(solution_root, "network.json"),
+                 "result_path" => joinpath(solution_root, "claimed-solved-result.json"),
+                 "operability" => true)))["result"]["structuredContent"]
+        op_verdict = with_operability["result"]["results"]["verdict"]
+        @test haskey(op_verdict, "operability")
+        @test op_verdict["operability"]["tier"] == "none"
+        @test op_verdict["status"] == verification_payload["result"]["results"]["verdict"]["status"]
+        @test with_operability["request"]["parameters"]["operability"] === true
+        @test !haskey(verification_payload["result"]["results"]["verdict"], "operability")
+        @test JSONSchema.validate(schema,
+            JSON3.read(JSON3.write(with_operability))) === nothing
+
         # An OPF solution exchange file reaches the same verdict, bound to its case.
         exchange_path = joinpath(root, "recipes", "verify_solution", "claimed-solved.sol.json")
         exchange = mcp.mcp_handle_request(tool_call(73, "bmopf_verify_solution",

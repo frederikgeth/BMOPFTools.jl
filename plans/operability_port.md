@@ -135,3 +135,32 @@ Notes for PR 2:
 - Generators/IBRs on a voltage-source bus are dropped (provenance
   `dropped_on_source_bus`).
 - Out-of-scope reasons are stable strings; map them to `not_applicable`.
+
+## PR 0 status
+
+multi-graph-book#13 (branch `feature/operability-psk`): PSK-000020 (regular
+Jacobian is local uniqueness, not branch identity; σ_min depends on the
+base) and PSK-000021 (failed sufficient certificate is inconclusive), claims
+LOAD-REGULARITY-001 / LOAD-CERTIFICATE-001, closed-form witness. Both PSKs
+are `not_applicable` on the executable side; repin after both sides merge.
+
+## PR 2 status
+
+Branch `claude/operability-regularity-check`, stacked on PR 1. Exported
+`check_operability` (`src/validation/operability.jl`); `[solution.operability]`
+config; `verdict["operability"]` plus a check record of category
+`operability` (never feasibility); `solve_opf(...; operability=true)`;
+`execute_solution_verification(...; operability=true)` and the MCP flag.
+PSK-000020 is linked through `[[finding_knowledge]]`, not a `[[contract]]`:
+contract Finding codes must live in `src/knowledge/contracts.jl`.
+
+Decisions to revisit:
+- The load-scale tangent moved to PR 3: the constant-impedance share of each
+  load is folded into Y, so scaling the demand needs that share split out,
+  and it belongs with the margin lower bound.
+- `near_singular_ratio = 0.1` is chosen on the two-bus case (fires within
+  about 0.1 % of the nose there); measure on ENWL/Texas in PR 3.
+- Off by default in `profile_solution` until benchmarked.
+- `write_solution` drops the `operability` block (recomputable); the
+  execution-response schema gained an optional `verdict.operability` and the
+  `operability` check category without a `schema_version` bump.

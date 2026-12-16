@@ -492,6 +492,48 @@ unit = ""
 findings = ["I.SOL.GLOBAL_BOUND"]
 used_by = ["profile_solution", "solution_check"]
 
+["solution.operability.enabled"]
+effect = "`true` runs `check_operability` in `profile_solution` and reports it as `verdict[\"operability\"]`. It also runs when the result carries an `operability` block. Never changes the feasibility status."
+unit = ""
+findings = ["I.SOL.OPERABILITY_LOCAL_REGULARITY", "W.SOL.JACOBIAN_SINGULAR", "W.SOL.JACOBIAN_NEAR_SINGULAR", "W.SOL.OPERABILITY_INDETERMINATE", "I.SOL.OPERABILITY_NOT_APPLICABLE"]
+used_by = ["profile_solution", "check_operability"]
+
+["solution.operability.s_base_VA"]
+effect = "Power base of the per-unit coordinates in which the singular values of the Jacobian are reported; the voltage bases are the classic bases of the case. The singular values scale with it; the singular test and the ratio to the linear part do not."
+unit = "VA"
+findings = []
+used_by = ["check_operability"]
+
+["solution.operability.singular_rtol"]
+effect = "The Jacobian is reported singular when its smallest singular value is at most this fraction of its largest, or its sparse LU factorization fails."
+unit = ""
+findings = ["W.SOL.JACOBIAN_SINGULAR"]
+used_by = ["check_operability"]
+
+["solution.operability.near_singular_ratio"]
+effect = "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen, not a margin."
+unit = ""
+findings = ["W.SOL.JACOBIAN_NEAR_SINGULAR"]
+used_by = ["check_operability"]
+
+["solution.operability.max_iterations"]
+effect = "Iteration cap of the power iteration (largest singular value) and of the inverse iteration (smallest singular value)."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
+["solution.operability.iteration_rtol"]
+effect = "The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
+["solution.operability.n_critical_buses"]
+effect = "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
 # ── [thermal] ───────────────────────────────────────────────────────────────
 ["thermal.tolerance"]
 effect = "Relative tolerance for matching a linecode's R₁₁ against the IEC ampacity table."
