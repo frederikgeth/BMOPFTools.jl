@@ -20,7 +20,7 @@ import JSON3, JSONSchema
 using BMOPFTools: frozen_dispatch_equilibrium, equilibrium_voltages,
     equilibrium_residual, equilibrium_jacobian
 
-# The iterations stop at a relative change of `iteration_rtol` (1e-10); on a
+# Value comparisons run the iterations to a step change of 1e-13 (_OP_TIGHT); on a
 # 2×2 matrix whose two singular values differ the error after stopping is
 # within a small multiple of it. 1e-6 leaves margin and still catches a wrong
 # determinant, which is off by order one.

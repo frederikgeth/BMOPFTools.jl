@@ -67,14 +67,16 @@ when assessed, the `outcome`:
   the candidate, so the candidate is the only solution in D(ρ), a region that
   also contains the no-load voltages;
 - `excludes_candidate`: the conditions hold on some D(ρ) but every such
-  region leaves the candidate out: the region holds exactly one solution and
-  the candidate, if it solves the equations, is a different one;
+  region leaves the candidate out, and the candidate lies more than
+  `certificate_exclusion_margin` beyond the smallest valid region, which holds
+  the certified solution. `distance_lower_bound` bounds the weighted distance
+  between the candidate and that solution from below;
 - `inconclusive`: the conditions hold on no region of the grid. This says
   nothing about whether a solution exists (PSK-000021).
 
 `load_scale_lower_bound` is the largest uniform scale λ of every
 voltage-dependent injection (loads and the frozen dispatch alike) for which
-the conditions hold on one region of the grid: for every scale up to it, a
+the conditions hold on one region of the grid: for every scale below it, a
 unique solution lies in that region. It is a lower bound on the loadability in
 that direction, not an estimate of it. All arithmetic is Float64.
 """
@@ -83,6 +85,8 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     base = Dict{String,Any}("status" => "not_assessed", "reason" => nothing,
         "outcome" => nothing, "radius" => nothing, "candidate_radius" => nothing,
         "load_scale_lower_bound" => nothing, "radius_at_bound" => nothing,
+        "valid_radius_min" => nothing, "valid_radius_max" => nothing,
+        "distance_lower_bound" => nothing,
         "n_coils" => 0, "norm" => "weighted infinity norm |u_c - W_c| / |W_c|",
         "arithmetic" => "Float64",
         "knowledge_ids" => copy(_CERTIFICATE_KNOWLEDGE_IDS))
@@ -116,7 +120,9 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
         base["reason"] = "no_load_equations_singular"
         return base
     end
-    w = -(F \ (Yfs * eq.fixed_voltage))
+    # The fixed nodes at the candidate's own values (the source reference
+    # unless the result reports another), as in the residual check.
+    w = -(F \ (Yfs * V[eq.fixed]))
     any(!isfinite, w) && (base["reason"] = "no_load_equations_singular"; return base)
     Vnl = copy(V)
     Vnl[free] .= w
@@ -178,13 +184,23 @@ function _operability_certificate(eq::FrozenDispatchEquilibrium, V::AbstractVect
     base["load_scale_lower_bound"] = best_ρ === nothing ? nothing : _json_number(best_λ)
     base["radius_at_bound"] = best_ρ
     containing = filter(>=(ρ_cand), valid)
+    if !isempty(valid)
+        # Every valid region holds exactly one solution, so the one in the
+        # largest region lies in the smallest: within ρ_min of W.
+        base["valid_radius_min"] = minimum(valid); base["valid_radius_max"] = maximum(valid)
+    end
+    gap = isempty(valid) ? nothing : ρ_cand - minimum(valid)
     if !isempty(containing)
         base["outcome"] = "contains_candidate"
         base["radius"] = minimum(containing)
-    elseif !isempty(valid)
+    elseif !isempty(valid) && gap > Float64(opts["certificate_exclusion_margin"])
         base["outcome"] = "excludes_candidate"
         base["radius"] = maximum(valid)
+        base["distance_lower_bound"] = _json_number(gap)
     else
+        # Includes a candidate just outside every valid region but within the
+        # exclusion margin of the certified solution: an approximate solution
+        # there could be that solution.
         base["outcome"] = "inconclusive"
     end
     base

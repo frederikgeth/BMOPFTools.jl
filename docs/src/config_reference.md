@@ -147,6 +147,7 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.certificate` | `true` | bool | — | `true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there. | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`, `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`, `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `check_operability` |
 | `solution.operability.certificate_max_coils` | `2000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
 | `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
+| `solution.operability.certificate_exclusion_margin` | `0.001` | float | — | `excludes_candidate` (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION) needs the candidate to lie more than this fraction of each no-load coil voltage beyond the smallest valid region, which holds the certified solution; closer, the outcome is `inconclusive`, since the candidate solves the equations only within the residual tolerance. | `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -313,7 +314,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
 | `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
 | `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
-| `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate` |
+| `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate`, `solution.operability.certificate_exclusion_margin` |
 
 ## Retired keys
 
@@ -623,6 +624,10 @@ certificate = true
 certificate_max_coils = 2000
 # Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
 certificate_grid = 400
+# Report a candidate as outside the certified region only when it lies more than
+# this fraction of the no-load coil voltage beyond the certified solution; an
+# approximate solution closer than that could be the same solution
+certificate_exclusion_margin = 1e-3
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)
