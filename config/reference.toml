@@ -511,7 +511,7 @@ findings = ["W.SOL.JACOBIAN_SINGULAR"]
 used_by = ["check_operability"]
 
 ["solution.operability.near_singular_ratio"]
-effect = "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen, not a margin."
+effect = "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen on the distance to a singular matrix, not a margin in voltage or loading; the ratio can exceed 1."
 unit = ""
 findings = ["W.SOL.JACOBIAN_NEAR_SINGULAR"]
 used_by = ["check_operability"]

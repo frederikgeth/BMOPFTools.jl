@@ -3400,7 +3400,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The voltage-dependent loads reduce the smallest singular value of the frozen-dispatch Jacobian below `solution.operability.near_singular_ratio` of that of the linear part (network and constant-impedance loads) alone. The ratio is 1 when the loads do not reduce it and 0 at a singular point such as the nose; in a case with one voltage base it does not depend on the bases. Lists the buses that carry the singular vector. A screen, not a margin: the threshold is a choice, and a ratio above it bounds no distance to collapse.",
+      "meaning": "The smallest singular value of the frozen-dispatch Jacobian is below `solution.operability.near_singular_ratio` of that of its linear part (network and constant-impedance loads): the voltage-dependent injections (loads and the frozen dispatch) bring the Jacobian relatively close to a singular matrix. The ratio is 0 at a singular point such as the nose and can exceed 1; a low-voltage solution may show a larger ratio than the high-voltage one. In a case with one voltage base it does not depend on the bases. Lists the buses that carry the singular vector. A screen on the distance between matrices, not a distance in voltage or loading: the threshold is a choice, and a ratio above it bounds no distance to collapse.",
       "contract_id": null,
       "knowledge_ids": [
         "PSK-000020"
@@ -3412,7 +3412,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The operability check could not conclude: the result lacks a voltage at a free node, or the reported voltages do not solve the frozen-dispatch circuit equations within the nodal-balance tolerance (`kcl_abs`, `kcl_rtol`, `current_residual_max_A`), so the Jacobian at that point would describe a different operating point. `detail.reason` names which. The feasibility status is unchanged.",
+      "meaning": "The operability check could not conclude: the result lacks a voltage at a free node, the reported voltages do not solve the frozen-dispatch circuit equations within the nodal-balance tolerance (`kcl_abs`, `kcl_rtol`, `current_residual_max_A`), so the Jacobian at that point would describe a different operating point, or the singular-value iteration did not converge within `solution.operability.max_iterations`. `detail.reason` names which. The feasibility status is unchanged.",
       "contract_id": null,
       "knowledge_ids": []
     },
@@ -3422,7 +3422,7 @@
       "namespace": "SOL",
       "catalogue_section": "SOL",
       "section_title": "solution profiling",
-      "meaning": "The case or result is outside the scope of the frozen-dispatch equations ([`BMOPFTools.frozen_dispatch_scope`](@ref)): for example a DC network, a custom formulation, an infeasible result or a transformer without leakage. `detail.reasons` lists each reason. This says nothing about whether the network has an operating point.",
+      "meaning": "The case or result is outside the scope of the frozen-dispatch equations ([`BMOPFTools.frozen_dispatch_scope`](@ref)): for example a DC network, a custom formulation, an infeasible result or a transformer without leakage. `detail.reasons` lists each reason; `equations_not_constructed` means the equations could not be built from the case (for example two sources fixing one node to different voltages). This says nothing about whether the network has an operating point.",
       "contract_id": null,
       "knowledge_ids": []
     },

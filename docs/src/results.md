@@ -699,7 +699,12 @@ the coverage; neither enters `feasibility.status` or `status`. The tier
 in a two-bus constant-power case both solutions are regular below the nose. It
 gives no margin to collapse either. The singular values are in per-unit
 coordinates (`jacobian.s_base_VA` and the classic voltage bases) and change
-with them; `sigma_min_ratio` does not in a case with one voltage base.
+with them; `sigma_min_ratio` does not in a case with one voltage base. It is 0
+at a singular point and can exceed 1, and a low-voltage solution may show a
+larger ratio than the high-voltage one: it measures how close the Jacobian is
+to a singular matrix, not a distance in voltage or loading. Free nodes that
+nothing connects to, such as spare terminals, carry no equation and are listed
+in `equilibrium.isolated_nodes`.
 
 ### Recomputed circuit equations
 

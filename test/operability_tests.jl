@@ -255,10 +255,82 @@ _op_codes(op) = Set(String(f["code"]) for f in op["findings"])
     end
 
     @testset "configuration is validated" begin
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1))
+        for (key, bad) in (("near_singular_ratio", -1.0), ("singular_rtol", 1.0),
+                           ("max_iterations", true), ("enabled", 1))
+            cfg = BMOPFTools.load_config()
+            cfg["solution"]["operability"][key] = bad
+            @test_throws ArgumentError check_operability(_op_two_bus(), res; config=cfg)
+        end
+    end
+
+    @testset "a spare terminal is left out, not reported singular" begin
+        S = 1.0 * S1
+        net = _op_two_bus(P=real(S), Q=imag(S))
+        push!(net["bus"]["l"]["terminal_names"], "x")
+        V = _op_two_bus_voltage(V0, Z, S, 1)
+        op = check_operability(net, _op_two_bus_result(V))   # no voltage for l.x
+        @test op["status"] == "evaluated"
+        @test op["regular"] === true
+        @test op["equilibrium"]["n_isolated_nodes"] == 1
+        @test op["equilibrium"]["isolated_nodes"] == ["l.x"]
+        @test op["jacobian"]["size"] == 2
+        det_closed = 1 / abs2(Z) - abs2(S) / abs(V)^4
+        @test isapprox(op["jacobian"]["sigma_min"] * op["jacobian"]["sigma_max"],
+                       det_closed * pu^2; rtol=OP_SIGMA_RTOL)
+    end
+
+    @testset "equations that cannot be built: not applicable, no exception" begin
+        net = _op_two_bus()
+        net["load"]["ld"]["model"] = "no_such_model"
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1))
+        op = check_operability(net, res)
+        @test op["status"] == "not_applicable"
+        @test op["reason"] == "equations_not_constructed"
         cfg = BMOPFTools.load_config()
-        cfg["solution"]["operability"]["near_singular_ratio"] = -1.0
-        @test_throws ArgumentError check_operability(_op_two_bus(),
-            _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1)); config=cfg)
+        cfg["solution"]["operability"]["enabled"] = true
+        v = profile_solution(net, res; config=cfg).results[:verdict]
+        @test v["operability"]["status"] == "not_applicable"
+        @test "operability" in v["coverage"]["not_applicable"]
+    end
+
+    @testset "an unconverged iteration is indeterminate, not regular" begin
+        cfg = BMOPFTools.load_config()
+        cfg["solution"]["operability"]["max_iterations"] = 1
+        S = 1.0 * S1
+        op = check_operability(_op_two_bus(P=real(S), Q=imag(S)),
+            _op_two_bus_result(_op_two_bus_voltage(V0, Z, S, 1)); config=cfg)
+        @test op["status"] == "indeterminate"
+        @test op["reason"] == "iteration_not_converged"
+        @test op["regular"] === nothing
+        @test op["tier"] == "none"
+    end
+
+    @testset "time series: the snapshot of t_index" begin
+        ts = _op_two_bus()
+        ts["time_series"] = Dict{String,Any}("demand" => Dict("values" => [0.5, 1.5]))
+        ts["load"]["ld"]["time_series"] = Dict("p_nom" => "demand")
+        snap = get_snapshot(ts, 2)
+        S = snap["load"]["ld"]["p_nom"][1] + im * snap["load"]["ld"]["q_nom"][1]
+        @test real(S) != real(S1)        # the snapshot differs from the base case
+        V = _op_two_bus_voltage(V0, Z, S, 1)
+        op = check_operability(ts, _op_two_bus_result(V); t_index=2)
+        @test op["status"] == "evaluated"
+        @test op["residual"]["passed"]
+        det_closed = 1 / abs2(Z) - abs2(S) / abs(V)^4
+        @test isapprox(op["jacobian"]["sigma_min"] * op["jacobian"]["sigma_max"],
+                       det_closed * pu^2; rtol=OP_SIGMA_RTOL)
+        # The same voltages are not a solution at t_index = 1.
+        @test check_operability(ts, _op_two_bus_result(V); t_index=1)["status"] == "indeterminate"
+    end
+
+    @testset "the case and result are not modified" begin
+        net = _op_two_bus()
+        res = _op_two_bus_result(_op_two_bus_voltage(V0, Z, S1, 1))
+        net0 = deepcopy(net); res0 = deepcopy(res)
+        check_operability(net, res)
+        @test net == net0
+        @test res == res0
     end
 
     @testset "profile_solution: verdict block, never feasibility" begin

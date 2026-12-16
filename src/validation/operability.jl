@@ -28,10 +28,13 @@ function _operability_config(cfg::AbstractDict=_DEFAULT_CONFIG)
             v isa Bool || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.enabled` must be true or false, got $(repr(v))"))
         elseif k in ("max_iterations", "n_critical_buses")
-            v isa Integer && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+            v isa Integer && !(v isa Bool) && v >= 1 || throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
                 "`solution.operability.$k` must be an integer of at least 1, got $(repr(v))"))
+        elseif k == "singular_rtol" && !(v isa Real && !(v isa Bool) && 0 < v < 1)
+            throw(ArgumentError("invalid BMOPFTools configuration:\n  - " *
+                "`solution.operability.singular_rtol` must lie strictly between 0 and 1, got $(repr(v))"))
         else
-            v isa Real && isfinite(v) && v > 0 || throw(ArgumentError(
+            v isa Real && !(v isa Bool) && isfinite(v) && v > 0 || throw(ArgumentError(
                 "invalid BMOPFTools configuration:\n  - `solution.operability.$k` must be a " *
                 "finite number above 0, got $(repr(v))"))
         end
@@ -64,9 +67,11 @@ voltage laws and the source terminals are fixed. The check
    largest and smallest singular values by power and inverse iteration;
 3. compares the smallest singular value with that of the Jacobian of the
    linear part alone (the network and the constant-impedance share of the
-   loads): the ratio is 1 when the voltage-dependent loads do not reduce it
-   and 0 at a singular point such as the nose. In a case with a single
-   voltage base the ratio does not depend on the bases;
+   loads): the ratio is 0 at a singular point such as the nose and can exceed 1
+   (a low-voltage solution may show a larger ratio than the high-voltage one).
+   It measures how close the Jacobian is to a singular matrix, not a distance
+   in voltage or loading. In a case with a single voltage base the ratio does
+   not depend on the bases;
 4. names the buses that carry the singular vector of the smallest singular
    value (`critical_buses`, each with its share of the squared vector).
 
@@ -75,7 +80,10 @@ Returns a dict:
 - `status`: `evaluated`, `not_applicable` (outside the scope; `reasons` lists
   why, as [`BMOPFTools.frozen_dispatch_scope`](@ref) does) or `indeterminate`
   (`reason` says why: missing voltages, the equations not satisfied, or a
-  failed factorization).
+  singular-value iteration that did not converge). Free nodes that nothing
+  connects to (spare terminals) carry no equation; they are left out and
+  listed in `equilibrium.isolated_nodes`. Equations that cannot be built
+  give `not_applicable` with reason `equations_not_constructed`.
 - `tier`: `local_regularity` when the Jacobian is nonsingular, otherwise
   `none`.
 - `regular`: `true`, `false` or `nothing` (not evaluated).
@@ -144,12 +152,43 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
         return _operability_block(; status="not_applicable", reasons,
             reason=join(unique!([r["reason"] for r in reasons]), ", "), thresholds)
     end
-    eq = _frozen_dispatch_equilibrium(projected; cutoffs=YbusCutoffs(), config=nothing)
+    eq = try
+        _frozen_dispatch_equilibrium(projected; cutoffs=YbusCutoffs(), config=nothing)
+    catch err
+        err isa Union{ArgumentError,ErrorException,DomainError} || rethrow()
+        message = sprint(showerror, err)
+        reason = Dict{String,Any}("component" => "network", "id" => nothing,
+            "reason" => "equations_not_constructed", "message" => message)
+        push!(findings, Finding(INFO, "I.SOL.OPERABILITY_NOT_APPLICABLE", :operability,
+            :network, nothing,
+            "The operability check does not apply: the frozen-dispatch circuit equations " *
+            "could not be built ($message). This says nothing about whether the network " *
+            "has an operating point.", Dict{String,Any}("reasons" => [reason])))
+        return _operability_block(; status="not_applicable", reasons=[reason],
+            reason="equations_not_constructed", thresholds)
+    end
     m = length(eq.free)
     m == 0 && return indeterminate("no_free_nodes",
         "The operability check has nothing to assess: every node is fixed by a source.")
 
+    # A free node that nothing connects to (a spare terminal) carries no
+    # equation: it would make every Jacobian singular. It is left out and listed.
+    touched = falses(length(eq.nodes))
+    rows, _, vals = findnz(eq.Y)
+    for (i, y) in zip(rows, vals)
+        iszero(y) || (touched[i] = true)
+    end
+    for (p, q) in eq._component_rows
+        p == 0 || (touched[p] = true)
+        q == 0 || (touched[q] = true)
+    end
+    isolated = [i for i in eq.free if !touched[i]]
+    active = [i for i in eq.free if touched[i]]
+    isempty(active) && return indeterminate("no_free_nodes",
+        "The operability check has nothing to assess: no free node is connected.")
+
     V = equilibrium_voltages(eq, result)
+    V[isolated] .= 0
     n_missing = count(i -> !isfinite(V[i]), eq.free)
     n_missing > 0 && return indeterminate("missing_voltages",
         "The operability check is indeterminate: the result has no voltage for " *
@@ -159,7 +198,9 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     residual = _operability_residual(eq, V, tol)
     equilibrium = Dict{String,Any}(
         "n_free_nodes" => m, "n_fixed_nodes" => length(eq.fixed),
-        "n_load_coils" => length(eq.components), "provenance" => eq.provenance)
+        "n_load_coils" => length(eq.components), "provenance" => eq.provenance,
+        "n_isolated_nodes" => length(isolated),
+        "isolated_nodes" => ["$(eq.nodes[i][1]).$(eq.nodes[i][2])" for i in isolated[1:min(end, 20)]])
     if !residual["passed"]
         block = indeterminate("equations_not_satisfied",
             "The operability check is indeterminate: the reported voltages do not solve " *
@@ -174,9 +215,11 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     end
 
     working = is_timeseries(net) ? get_snapshot(net, t_index) : net
-    scale = _operability_scaling(eq, working, Float64(opts["s_base_VA"]))
-    J = scale .* equilibrium_jacobian(eq, V) .* scale' ./ opts["s_base_VA"]
-    J0 = scale .* _operability_linear_jacobian(eq) .* scale' ./ opts["s_base_VA"]
+    pos = eq._free_position
+    keep = vcat([pos[i] for i in active], [pos[i] + m for i in active])
+    scale = _operability_scaling(eq, working, Float64(opts["s_base_VA"]))[keep]
+    J = scale .* equilibrium_jacobian(eq, V)[keep, keep] .* scale' ./ opts["s_base_VA"]
+    J0 = scale .* _operability_linear_jacobian(eq)[keep, keep] .* scale' ./ opts["s_base_VA"]
     jac = _operability_singular_values(J, opts)
     lin = _operability_singular_values(J0, opts)
     jacobian = Dict{String,Any}(
@@ -194,6 +237,17 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
             "iteration (an upper bound on the smallest singular value); sigma_max is a " *
             "power-iteration lower bound; Float64")
 
+    if jac.factorized && isfinite(jac.sigma_min) && !jac.converged
+        block = indeterminate("iteration_not_converged",
+            "The operability check is indeterminate: the singular-value iteration did not " *
+            "converge in $(jac.iterations) steps (solution.operability.max_iterations), and " *
+            "an unconverged estimate leans toward reporting the Jacobian regular.",
+            Dict{String,Any}("iterations" => jac.iterations))
+        block["residual"] = residual; block["equilibrium"] = equilibrium
+        block["jacobian"] = jacobian
+        return block
+    end
+    lin.converged || (jacobian["sigma_min_ratio"] = nothing)
     block = _operability_block(; status="evaluated", thresholds)
     block["equilibrium"] = equilibrium; block["residual"] = residual; block["jacobian"] = jacobian
     singular = !jac.factorized || !isfinite(jac.sigma_min) ||
@@ -210,12 +264,12 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
             Dict{String,Any}("sigma_min" => jacobian["sigma_min"],
                 "sigma_max" => jacobian["sigma_max"], "factorized" => jac.factorized,
                 "knowledge_ids" => _OPERABILITY_KNOWLEDGE_IDS)))
-        jac.factorized && (block["critical_buses"] = _operability_critical_buses(eq, jac.vector, opts))
+        jac.factorized && (block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts))
         return block
     end
     block["regular"] = true
     block["tier"] = "local_regularity"
-    block["critical_buses"] = _operability_critical_buses(eq, jac.vector, opts)
+    block["critical_buses"] = _operability_critical_buses(eq, active, jac.vector, opts)
     ratio = jacobian["sigma_min_ratio"]
     block["near_singular"] = ratio === nothing ? nothing : ratio < opts["near_singular_ratio"]
     critical_text = isempty(block["critical_buses"]) ? "" :
@@ -225,10 +279,12 @@ function _operability_evidence(net::Dict{String,Any}, result::AbstractDict,
     if block["near_singular"] === true
         push!(findings, Finding(WARNING, "W.SOL.JACOBIAN_NEAR_SINGULAR", :operability, :network,
             nothing,
-            "The voltage-dependent loads reduce the smallest singular value of the Jacobian " *
-            "to $(round(100 * ratio; sigdigits=3)) % of that of the linear part alone, below " *
-            "the $(100 * opts["near_singular_ratio"]) % threshold: the solved point is close " *
-            "to a singular point of the load-flow equations." * critical_text,
+            "The smallest singular value of the Jacobian is $(round(100 * ratio; sigdigits=3)) % " *
+            "of that of its linear part (the network and the constant-impedance loads), below " *
+            "the $(100 * opts["near_singular_ratio"]) % threshold: the voltage-dependent " *
+            "injections (loads and the frozen dispatch) bring the Jacobian relatively close to " *
+            "a singular matrix. This is a distance between matrices, not a distance in voltage " *
+            "or loading." * critical_text,
             Dict{String,Any}("sigma_min_ratio" => ratio,
                 "near_singular_ratio" => opts["near_singular_ratio"],
                 "critical_buses" => block["critical_buses"],
@@ -352,10 +408,11 @@ end
 
 # The buses carrying the singular vector: each free node's share of the squared
 # vector (real and imaginary part), summed per bus, largest first.
-function _operability_critical_buses(eq::FrozenDispatchEquilibrium, v::AbstractVector, opts)
-    m = length(eq.free)
+function _operability_critical_buses(eq::FrozenDispatchEquilibrium, active::AbstractVector{Int},
+                                     v::AbstractVector, opts)
+    m = length(active)
     share = Dict{String,Float64}()
-    for (k, i) in enumerate(eq.free)
+    for (k, i) in enumerate(active)
         bus = eq.nodes[i][1]
         share[bus] = get(share, bus, 0.0) + v[k]^2 + v[k + m]^2
     end

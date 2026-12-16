@@ -541,7 +541,7 @@
             "near_singular_ratio": {
               "type": "number",
               "default": 0.1,
-              "description": "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen, not a margin."
+              "description": "Warns when the smallest singular value of the Jacobian is below this fraction of that of its linear part (network and constant-impedance loads). A screen on the distance to a singular matrix, not a margin in voltage or loading; the ratio can exceed 1."
             },
             "max_iterations": {
               "type": "integer",
