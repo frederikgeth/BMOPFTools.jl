@@ -125,7 +125,7 @@ function _operability_kantorovich(eq::FrozenDispatchEquilibrium, V::AbstractVect
             continue
         end
         h = β * γ * η
-        h <= 0.5 || continue
+        h <= 0.5 || break        # γ, hence h, grows with R
         r0 = (1 - sqrt(1 - 2h)) / (β * γ)
         r0 <= R || continue
         r1 = min((1 + sqrt(1 - 2h)) / (β * γ), R)
