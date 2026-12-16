@@ -156,6 +156,8 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.grid_strength` | `true` | bool | — | Report the Thevenin impedance, short-circuit power and short-circuit ratio of each IBR from the passive network with the loads removed; `false` skips it. Voltage sources are ideal, so only the impedance modeled in the case counts. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
 | `solution.operability.grid_strength_max_ibrs` | `2000` | integer | — | Skip the grid-strength stage when the case has more IBRs than this; it takes one sparse solve per IBR. | — | `check_operability` |
 | `solution.operability.scr_min` | `3` | float | — | Raise `W.SOL.OPERABILITY_WEAK_GRID` for an IBR whose short-circuit ratio is below this value. | `W.SOL.OPERABILITY_WEAK_GRID` | `check_operability` |
+| `solution.operability.regulation_reserve` | `true` | bool | — | Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it. | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
+| `solution.operability.reserve_rtol` | `0.001` | float | — | A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var). | `I.SOL.OPERABILITY_REGULATION_RESERVE` | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -292,6 +294,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.OPERABILITY_LOCAL_UNIQUENESS` | `solution.operability.kantorovich` |
 | `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
 | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED` | `solution.operability.certificate` |
+| `I.SOL.OPERABILITY_REGULATION_RESERVE` | `solution.operability.regulation_reserve`, `solution.operability.reserve_rtol` |
 | `I.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 | `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
@@ -661,6 +664,12 @@ grid_strength = true
 grid_strength_max_ibrs = 2000
 # Flag a connection whose short-circuit ratio is below this value
 scr_min = 3.0
+# Taps and IBRs at their limits, and Volt-var laws beyond their curve
+# (I.SOL.OPERABILITY_REGULATION_RESERVE)
+regulation_reserve = true
+# A tap or IBR bound binds within this fraction of the tap range or of the
+# device's largest rating or bound
+reserve_rtol = 1e-3
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

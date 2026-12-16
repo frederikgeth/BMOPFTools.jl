@@ -600,6 +600,18 @@ unit = ""
 findings = ["W.SOL.OPERABILITY_WEAK_GRID"]
 used_by = ["check_operability"]
 
+["solution.operability.regulation_reserve"]
+effect = "Report which voltage-regulating devices can still act: the position of each free tap in its range, the reactive and active power each IBR coil can still inject, absorb, shed or add, the limits that bind, and whether a Volt-var law is responsive, in its deadband or beyond its curve; `false` skips it."
+unit = ""
+findings = ["I.SOL.OPERABILITY_REGULATION_RESERVE"]
+used_by = ["check_operability"]
+
+["solution.operability.reserve_rtol"]
+effect = "A tap bound binds within this fraction of the tap range; an IBR bound binds within this fraction of the coil's largest rating or bound (at least 1 W or var)."
+unit = ""
+findings = ["I.SOL.OPERABILITY_REGULATION_RESERVE"]
+used_by = ["check_operability"]
+
 ["solution.operability.n_critical_buses"]
 effect = "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
 unit = ""

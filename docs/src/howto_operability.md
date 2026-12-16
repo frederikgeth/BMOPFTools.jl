@@ -143,6 +143,16 @@ short-circuit ratio (`scr`). Below `scr_min` (3 by default) the check raises
 only the impedance in the case: model the upstream network (a line from the
 source bus with the upstream impedance) for a realistic value.
 
+## Read the regulation reserve
+
+`regulation_reserve` lists the free taps with their position in the range,
+and each IBR coil with the reactive power it can still inject or absorb, the
+active power it can still shed, the limits that bind and, under a Volt-var
+law, whether the law is `responsive`, in its `deadband` or saturated. When a
+tap is at a bound, an IBR at a reactive or rating limit, or a Volt-var law
+saturated, the check raises `I.SOL.OPERABILITY_REGULATION_RESERVE`. Start
+from `regulation_reserve["summary"]` for the totals.
+
 ## Tune the check
 
 The `[solution.operability]` keys are listed in the
@@ -156,6 +166,8 @@ to change:
   the check reports `not_assessed` with the reason.
 - `scr_min`: the short-circuit ratio below which an IBR connection counts as
   weak.
-- `limit_margins` and `grid_strength`: set `false` to skip those stages.
+- `limit_margins`, `grid_strength` and `regulation_reserve`: set `false` to
+  skip those stages.
+- `reserve_rtol`: how close to a bound a tap or an IBR counts as at it.
 - `s_base_VA`: the power base of the reported singular values. The verdict
   does not depend on it.

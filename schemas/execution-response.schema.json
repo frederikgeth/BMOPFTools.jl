@@ -269,7 +269,7 @@
     "operability": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "certificate", "kantorovich", "tangent", "limit_margins", "grid_strength", "thresholds", "knowledge_ids", "does_not_establish"],
+      "required": ["status", "tier", "closure", "regular", "near_singular", "reason", "reasons", "equilibrium", "residual", "jacobian", "critical_buses", "certificate", "kantorovich", "tangent", "limit_margins", "grid_strength", "regulation_reserve", "thresholds", "knowledge_ids", "does_not_establish"],
       "properties": {
         "status": {"enum": ["evaluated", "not_applicable", "indeterminate"]},
         "tier": {"enum": ["none", "local_regularity", "local_uniqueness", "no_load_connected"]},
@@ -349,6 +349,7 @@
         "tangent": {"type": ["object", "null"]},
         "limit_margins": {"type": ["object", "null"]},
         "grid_strength": {"type": ["object", "null"]},
+        "regulation_reserve": {"type": ["object", "null"]},
         "thresholds": {"type": "object"},
         "knowledge_ids": {"type": "array", "items": {"type": "string", "pattern": "^PSK-[0-9]{6}$"}},
         "does_not_establish": {"type": "array", "items": {"type": "string", "minLength": 1}}

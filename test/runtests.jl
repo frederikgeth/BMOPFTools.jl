@@ -4307,6 +4307,7 @@ include("mcp_execution_tests.jl")
     include("operability_certificate_tests.jl")
     include("operability_kantorovich_tests.jl")
     include("operability_margins_tests.jl")
+    include("operability_reserve_tests.jl")
     # The droop closure; its last testset solves an OPF.
     _HAS_JUMP_IPOPT && include("operability_droop_tests.jl")
     include("load_components_tests.jl")
