@@ -37,6 +37,37 @@ const _PROJ_RTOL = ORACLE_COARSE_RTOL
 # well above the solver's tolerance on a tap ratio, well below a tap step.
 const _PROJ_TAP_SPREAD = 1e-3
 
+# A case that declares its neutral as "4" (terminal_conventions) instead of the
+# conventional "n": the projection must find the phase terminals the OPF result
+# is keyed by. No solver: the result carries the setpoints directly.
+function _proj_conventions_case(neutral)
+    bus = Dict{String,Any}("terminal_names" => ["1", "2", "3", neutral],
+                           "perfectly_grounded_terminals" => [neutral])
+    net = Dict{String,Any}(
+        "bus" => Dict{String,Any}("b" => bus),
+        "generator" => Dict{String,Any}(
+            "g1" => Dict{String,Any}("bus" => "b", "configuration" => "SINGLE_PHASE",
+                "terminal_map" => ["2", neutral], "p_min" => [-7200.0], "p_max" => [0.0],
+                "q_min" => [0.0], "q_max" => [0.0]),
+            "g3" => Dict{String,Any}("bus" => "b", "configuration" => "WYE",
+                "terminal_map" => ["1", "2", "3", neutral], "p_min" => zeros(3),
+                "p_max" => fill(1e4, 3), "q_min" => fill(-1e3, 3), "q_max" => fill(1e3, 3))),
+        "ibr" => Dict{String,Any}(
+            "pv" => Dict{String,Any}("bus" => "b", "topology" => "FOUR_LEG",
+                "terminal_map" => ["1", "2", "3", neutral], "p_min" => zeros(3),
+                "p_max" => fill(5e3, 3), "q_min" => fill(-2e3, 3), "q_max" => fill(2e3, 3))))
+    neutral == "n" || (net["terminal_conventions"] = Dict{String,Any}(
+        "phase" => ["1", "2", "3"], "neutral" => [neutral], "earth" => String[]))
+    pq(p, q) = Dict{String,Any}("pg" => p, "qg" => q)
+    res = Dict{String,Any}(
+        "generator" => Dict{String,Any}(
+            "g1" => Dict{String,Any}("2" => pq(-7200.0, 0.0)),
+            "g3" => Dict{String,Any}("1" => pq(1.0e3, 10.0), "2" => pq(2.0e3, 20.0), "3" => pq(3.0e3, 30.0))),
+        "ibr" => Dict{String,Any}(
+            "pv" => Dict{String,Any}("1" => pq(4.0e3, -1.0), "2" => pq(4.1e3, -2.0), "3" => pq(4.2e3, -3.0))))
+    net, res
+end
+
 @testset "OPF → snapshot projection" begin
 
     if !_HAS_JUMP_IPOPT
@@ -70,6 +101,21 @@ const _PROJ_TAP_SPREAD = 1e-3
         end
 
         # ── Unit: infeasible result cannot be projected ───────────────────────
+        @testset "project_solution reads the case's neutral labels" begin
+            for neutral in ("4", "n")
+                net, res = _proj_conventions_case(neutral)
+                snap = project_solution(net, res)
+                meta = snap["_meta"]["projection"]
+                @test sort(meta["generators"]) == ["g1", "g3"]
+                @test meta["ibrs"] == ["pv"]
+                @test snap["generator"]["g1"]["p_min"] == snap["generator"]["g1"]["p_max"] == [-7200.0]
+                @test snap["generator"]["g3"]["p_min"] == [1.0e3, 2.0e3, 3.0e3]
+                @test snap["generator"]["g3"]["q_max"] == [10.0, 20.0, 30.0]
+                @test snap["ibr"]["pv"]["p_max"] == [4.0e3, 4.1e3, 4.2e3]
+                @test snap["ibr"]["pv"]["q_min"] == [-1.0, -2.0, -3.0]
+            end
+        end
+
         @testset "project_solution rejects infeasible" begin
             net = from_dss(joinpath(_PROJ_DIR, "pf_1ph_line.dss"))
             bad = Dict{String,Any}("feasible" => false, "termination_status" => "INFEASIBLE")

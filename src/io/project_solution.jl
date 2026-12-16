@@ -15,11 +15,15 @@
 # vector slot.
 
 """
-    _projection_phase_order(comp_type, dev) -> (terminal_map, phase_positions)
+    _projection_phase_order(comp_type, dev, neutral_labels) -> (terminal_map, phase_positions)
 
 Reproduce the phase ordering the OPF builder/extractor uses so that the k-th
 entry of `p_min`/`p_max`/`q_min`/`q_max` corresponds to phase terminal
 `terminal_map[phase_positions[k]]`.
+
+Neutral positions are those whose label is in `neutral_labels`, the case's
+neutral labels (`_neutral_labels(net)`, which reads `terminal_conventions`), as
+the OPF result extractor reads them.
 
 - generators: `WYE` → non-neutral positions; `DELTA` → the first position of
   each coil (every position, or position 1 alone for a two-terminal map).
@@ -29,16 +33,16 @@ entry of `p_min`/`p_max`/`q_min`/`q_max` corresponds to phase terminal
 
 Mirrors `generator.jl` / `ibr.jl` and `results.jl`.
 """
-function _projection_phase_order(comp_type::Symbol, dev::Dict{String,Any})
+function _projection_phase_order(comp_type::Symbol, dev::Dict{String,Any}, neutral_labels)
     tm = String.(get(dev, "terminal_map", String[]))
     if comp_type === :generator
         phs = get(dev, "configuration", "WYE") == "DELTA" ?
-              [a for (a, _) in _three_leg_coil_pairs(length(tm))] : _phase_positions(tm)
+              [a for (a, _) in _three_leg_coil_pairs(length(tm))] : _phase_positions(tm, neutral_labels)
     else # :ibr
         topo = get(dev, "topology", "FOUR_LEG")
         phs = topo == "THREE_LEG"   ? [a for (a, _) in _three_leg_coil_pairs(length(tm))] :
               topo == "SINGLE_PHASE" ? (isempty(tm) ? Int[] : [1]) :
-              _phase_positions(tm)   # FOUR_LEG
+              _phase_positions(tm, neutral_labels)   # FOUR_LEG
     end
     return tm, phs
 end
@@ -46,9 +50,9 @@ end
 # Pin one generator/IBR's p_min/p_max/q_min/q_max to the solved pg/qg. Returns
 # `true` if the device was pinned (every reported phase found), `false` if it was
 # left untouched (missing/NaN setpoint). `res` is `result[comp][id]`.
-function _pin_dispatch!(comp_type::Symbol, dev::Dict{String,Any}, res)
+function _pin_dispatch!(comp_type::Symbol, dev::Dict{String,Any}, res, neutral_labels)
     res isa Dict || return false
-    tm, phs = _projection_phase_order(comp_type, dev)
+    tm, phs = _projection_phase_order(comp_type, dev, neutral_labels)
     isempty(phs) && return false
     n = length(phs)
     pg = Vector{Float64}(undef, n)
@@ -125,6 +129,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     working   = is_timeseries(net) ? get_snapshot(net, t_index) : net
     projected = deepcopy(working)
 
+    nlabels      = _neutral_labels(working)
     pinned_gens  = String[]
     pinned_ibrs  = String[]
     frozen_cps   = String[]
@@ -134,7 +139,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     gen_res = get(result, "generator", Dict())
     for (gid, gen) in get(projected, "generator", Dict())
         gen isa Dict || continue
-        if _pin_dispatch!(:generator, gen, get(gen_res, gid, nothing))
+        if _pin_dispatch!(:generator, gen, get(gen_res, gid, nothing), nlabels)
             push!(pinned_gens, gid)
         end
     end
@@ -144,7 +149,7 @@ function project_solution(net::Dict{String,Any}, result::Dict{String,Any};
     for (iid, inv) in get(projected, "ibr", Dict())
         inv isa Dict || continue
         had_cp = get(inv, "control_profile", nothing) isa String
-        if _pin_dispatch!(:ibr, inv, get(ibr_res, iid, nothing))
+        if _pin_dispatch!(:ibr, inv, get(ibr_res, iid, nothing), nlabels)
             push!(pinned_ibrs, iid)
             had_cp && push!(frozen_cps, iid)
         end
