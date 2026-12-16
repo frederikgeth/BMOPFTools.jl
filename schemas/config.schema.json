@@ -580,8 +580,8 @@
             },
             "kantorovich_max_size": {
               "type": "integer",
-              "default": 4000,
-              "description": "The norm of the inverse Jacobian needs one sparse solve per real coordinate (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
+              "default": 2000000,
+              "description": "The bound on the norm of the inverse Jacobian takes a sparse Cholesky factorization of JᵀJ, whose fill grows with the number of real coordinates (twice the number of free nodes); above this many coordinates the stage is not assessed (`kantorovich.reason = \"size_budget_exceeded\"`)."
             },
             "certificate_exclusion_margin": {
               "type": "number",

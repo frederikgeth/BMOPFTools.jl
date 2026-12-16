@@ -3095,7 +3095,7 @@ const _FINDING_EXPLANATIONS = Dict{String,NamedTuple}(
         namespace="SOL",
         catalogue_section="SOL",
         section_title="solution profiling",
-        meaning="[`check_operability`](@ref): Kantorovich's conditions hold in Float64 at the solved point. With η the size of the Newton correction there, β the infinity norm of the inverse Jacobian and γ a Lipschitz constant of the Jacobian on a ball, βγη ≤ 1/2 gives a solution of the frozen-dispatch equations within the existence radius of the solved point and no other within the uniqueness radius, both in per unit of the voltage bases (largest real or imaginary part of a node voltage change). Raises the tier from `local_regularity` to `local_uniqueness`. Like regularity, it does not identify the high-voltage solution and bounds no margin to collapse (PSK-000020).",
+        meaning="[`check_operability`](@ref): Kantorovich's conditions hold in Float64 at the solved point. With η the size of the Newton correction there, β a bound on the 2-norm of the inverse Jacobian (one over a certified lower bound on its smallest singular value) and γ a Lipschitz constant of the Jacobian on a ball, βγη ≤ 1/2 gives a solution of the frozen-dispatch equations within the existence radius of the solved point and no other within the uniqueness radius, both in per unit of the voltage bases (2-norm of the real and imaginary parts of the node voltage change). Raises the tier from `local_regularity` to `local_uniqueness`. Like regularity, it does not identify the high-voltage solution and bounds no margin to collapse (PSK-000020).",
         contract_id=nothing,
         knowledge_ids=String["PSK-000020"],
     ),

@@ -513,7 +513,8 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
         _limit_margin_finding!(findings, block["limit_margins"])
     end
     opts["kantorovich"] &&
-        (block["kantorovich"] = _operability_kantorovich(eq, V, active, scale, jac.lu, opts))
+        (block["kantorovich"] = _operability_kantorovich(eq, V, active, scale, jac.lu, opts;
+                                                         J, sigma_min=jac.sigma_min))
     ratio = jacobian["sigma_min_ratio"]
     block["near_singular"] = ratio === nothing ? nothing : ratio < opts["near_singular_ratio"]
     critical_text = isempty(block["critical_buses"]) ? "" :

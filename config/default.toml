@@ -293,8 +293,8 @@ certificate_max_coils = 2000
 certificate_grid = 400
 # Newton–Kantorovich local uniqueness around the solved point (I.SOL.OPERABILITY_LOCAL_UNIQUENESS)
 kantorovich = true
-# Skip it above this many real coordinates: one sparse solve per coordinate
-kantorovich_max_size = 4000
+# Skip it above this many real coordinates (one sparse Cholesky factorization of JᵀJ)
+kantorovich_max_size = 2000000
 # Report a candidate as outside the certified region only when it lies more than
 # this fraction of the no-load coil voltage beyond the certified solution; an
 # approximate solution closer than that could be the same solution

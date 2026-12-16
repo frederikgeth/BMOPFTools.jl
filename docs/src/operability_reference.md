@@ -87,10 +87,11 @@ operating point (PSK-000021).
 
 | Field | Meaning |
 |---|---|
-| `status` | `assessed`, or `not_assessed` with `reason`: `size_budget_exceeded` (more real coordinates than `kantorovich_max_size`) or `factorization_not_finite` |
+| `status` | `assessed`, or `not_assessed` with `reason`: `size_budget_exceeded` (more real coordinates than `kantorovich_max_size`), `factorization_not_finite`, or `sigma_min_not_certified` (no Cholesky factorization of ``J^\top J - s^2 I`` down to ``s = \sigma_{\min}``-estimate/128) |
 | `outcome` | `unique`, or `inconclusive` when no ball of the grid satisfies the conditions |
-| `eta`, `beta`, `h`, `ball_radius` | The Newton correction, the norm of the inverse Jacobian, ``h = \beta\gamma\eta`` and the ball radius, for the ball that gives the largest uniqueness radius |
-| `existence_radius`, `uniqueness_radius` | In per unit of the voltage bases |
+| `eta`, `beta`, `h`, `ball_radius` | The Newton correction, the bound ``1/s`` on the 2-norm of the inverse Jacobian, ``h = \beta\gamma\eta`` and the ball radius, for the ball that gives the largest uniqueness radius |
+| `sigma_min_lower_bound` | The certified ``s \le \sigma_{\min}(J)`` in per unit |
+| `existence_radius`, `uniqueness_radius` | In per unit of the voltage bases, in the 2-norm of the real and imaginary parts of the free node voltages (`norm`) |
 
 ## Tangent and limit margins
 

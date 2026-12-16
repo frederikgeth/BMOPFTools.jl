@@ -1861,15 +1861,16 @@ execution = "ci"
 
 [[row.evidence.check]]
 id = "operability-kantorovich-invariance"
-question = "Is the Kantorovich Lipschitz bound gamma at least the Lipschitz constant of the per-unit Jacobian sampled over the ball on the four-wire fixture, and are h, r0 and r1 unchanged when the power base changes?"
+question = "Is the Kantorovich Lipschitz bound gamma at least the 2-norm Lipschitz constant of the per-unit Jacobian sampled over the ball on the four-wire fixture, is beta at least 1/σ_min from a dense SVD, does the certified σ_min lower bound stay below σ_min from estimates up to 50 times too large, and are h, r0 and r1 unchanged when the power base changes?"
 test = "test/operability_kantorovich_tests.jl"
 testsets = [
   "four-wire: γ bounds the sampled Lipschitz constant of J",
+  "certified σ_min: below the true value, also from a bad estimate",
   "radii do not depend on the power base",
 ]
-observable = "sampled ‖J_pu(x) − J_pu(y)‖∞ / ‖x − y‖∞ against gamma; h, existence_radius and uniqueness_radius at s_base 1e3, 1e6 and 1e9"
+observable = "sampled ‖J_pu(x) − J_pu(y)‖₂ / ‖x − y‖₂ against gamma; beta against 1/σ_min (dense SVD); certified s against σ_min; h, existence_radius and uniqueness_radius at s_base 1e3, 1e6 and 1e9"
 unit = "per unit"
-threshold = "sampled Lipschitz ratio at most gamma, no tolerance; radii within 1e-9 relative (NK_BASE_RTOL) with a 1e-14 pu floor (NK_BASE_ATOL)"
+threshold = "sampled Lipschitz ratio at most gamma, beta at least 1/σ_min, s at most σ_min, no tolerance; radii within 1e-9 relative (NK_BASE_RTOL) with a 1e-14 pu floor (NK_BASE_ATOL)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"

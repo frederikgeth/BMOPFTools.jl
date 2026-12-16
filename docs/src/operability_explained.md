@@ -90,15 +90,19 @@ records this as PSK-000020.
 
 Kantorovich's theorem turns a regular Jacobian into a statement about a ball.
 With ``\eta`` the size of the Newton correction at the solved point,
-``\beta`` the ∞-norm of ``J^{-1}`` there, and ``\gamma`` a Lipschitz constant of
-``J`` on a ball of radius ``R``, the condition ``h = \beta\gamma\eta \le 1/2``
+``\beta`` a bound on the norm of ``J^{-1}`` there, and ``\gamma`` a Lipschitz
+constant of ``J`` on a ball of radius ``R``, all in the Euclidean norm, the condition ``h = \beta\gamma\eta \le 1/2``
 gives a solution within ``r_0 = (1 - \sqrt{1-2h})/(\beta\gamma)`` of the solved
 point and no other within ``\min(r_1, R)``,
 ``r_1 = (1 + \sqrt{1-2h})/(\beta\gamma)``. The distances are in per unit of the
 voltage bases. Only the voltage-dependent injections make ``J`` vary, so
-``\gamma`` is bounded term by term of their load laws. ``\beta`` needs one
-sparse solve per real coordinate, so the check skips it above
-`kantorovich_max_size`.
+``\gamma`` is bounded term by term of their load laws. In the Euclidean norm
+``\|J^{-1}\| = 1/\sigma_{\min}``, and ``\beta = 1/s`` once
+``\sigma_{\min} \ge s`` is shown: ``J^\top J - s^2 I`` has a Cholesky
+factorization exactly when ``\sigma_{\min} > s``. The check tries ``s`` at half
+the inverse-iteration estimate of ``\sigma_{\min}``, then smaller, so it costs
+one sparse factorization (the exact ∞-norm of ``J^{-1}`` would cost one solve per
+real coordinate).
 
 The statement is local. On the two-bus case both solutions satisfy the
 conditions, each with a uniqueness ball that leaves the other out, so local
