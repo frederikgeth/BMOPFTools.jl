@@ -1772,7 +1772,7 @@ component = "Post-OPF operability: local regularity of the frozen-dispatch equat
 
 [[row.evidence]]
 kind = "closed_form"
-note = "A source, one line and a constant-power load. For the 2x2 real Jacobian the product of the singular values is |det J|, and det J = 1/|Z|^2 - |S|^2/|V|^4 in closed form, scaled to per unit by (V_base^2/S_base)^2. Both roots are regular below the nose and the Jacobian is singular at the nose |V|^2 = |Z||S|, so the low-voltage root must pass the regularity test (PSK-000020)."
+note = "A source, one line and a constant-power load. For the 2x2 real Jacobian the product of the singular values is |det J|, and det J = 1/|Z|^2 - |S|^2/|V|^4 in closed form, scaled to per unit by (V_base^2/S_base)^2. Both roots are regular below the nose and the Jacobian is singular at the nose |V|^2 = |Z||S|, so the low-voltage root must pass the regularity test (PSK-000020). For the no-load certificate on the same case: There K = Z and W = V0, so with beta = |Z||S|/V0^2 the self-map condition is beta <= rho(1 - rho) and the contraction condition beta < (1 - rho)^2; a region exists exactly when beta < 1/4 and the largest certified load scale is 1/(4 beta), attained at rho = 1/2. Below that scale the high root lies in the region and the low root does not; between it and the nose a root exists and the certificate must be inconclusive (PSK-000021). Homogeneity: scaling every voltage-dependent injection by s must scale the bound by exactly 1/s. The load-scale tangent against a central difference of the closed-form high root."
 
 [[row.evidence.check]]
 id = "operability-two-bus"
@@ -1786,6 +1786,24 @@ testsets = [
 observable = "product of the iterated singular values of the per-unit Jacobian; regular flag; singular-value ratio to the linear part"
 unit = "per unit"
 threshold = "1e-6 relative for the product against the closed-form determinant (OP_SIGMA_RTOL); singular at the nose by the default singular_rtol"
+origin = "derived"
+claim = "agrees"
+execution = "ci"
+
+[[row.evidence.check]]
+id = "operability-certificate-two-bus"
+question = "Does the certified load-scale bound equal V0^2/(4|Z||S|) divided by the scale, does the low root fall outside every certified region, is the certificate inconclusive between the threshold and the nose, and does the tangent match the closed form?"
+test = "test/operability_certificate_tests.jl"
+testsets = [
+  "two-bus: high root certified below the threshold",
+  "two-bus: the low root lies outside the certified region",
+  "two-bus: inconclusive between the threshold and the nose",
+  "homogeneity: the bound scales as 1/s",
+  "load-scale tangent against the closed form",
+]
+observable = "load_scale_lower_bound; certificate outcome; max_sensitivity_pu"
+unit = "dimensionless scale; per unit voltage per unit scale"
+threshold = "1e-12 relative for the bound (CERT_BOUND_RTOL); 1e-6 relative for the tangent (CERT_TANGENT_RTOL)"
 origin = "derived"
 claim = "agrees"
 execution = "ci"
@@ -1809,7 +1827,7 @@ execution = "ci"
 
 [row.gaps]
 opendss = "OpenDSS does not expose its power-flow Jacobian or a regularity test."
-published = "No published regularity results on a shared case are compared. Pass rates on large feeders (Texas substation, ENWL) are not measured yet; the default near_singular_ratio is a screen chosen on the two-bus case."
+published = "No published regularity or certificate results on a shared case are compared. Pass rates and certificate coverage on large feeders (Texas substation, ENWL) are not measured yet; the default near_singular_ratio is a screen chosen on the two-bus case."
 
 [row.not_applicable]
 empirical = "Local regularity of a set of equations has no measured counterpart."

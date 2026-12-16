@@ -528,6 +528,24 @@ unit = ""
 findings = []
 used_by = ["check_operability"]
 
+["solution.operability.certificate"]
+effect = "`true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there."
+unit = ""
+findings = ["I.SOL.OPERABILITY_NO_LOAD_CONNECTED", "W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION", "I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE"]
+used_by = ["check_operability"]
+
+["solution.operability.certificate_max_coils"]
+effect = "The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = \"coil_budget_exceeded\"`)."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
+["solution.operability.certificate_grid"]
+effect = "Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound."
+unit = ""
+findings = []
+used_by = ["check_operability"]
+
 ["solution.operability.n_critical_buses"]
 effect = "Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value."
 unit = ""

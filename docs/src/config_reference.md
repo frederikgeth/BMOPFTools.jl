@@ -144,6 +144,9 @@ Acceptance tolerances and informational checks of `profile_solution` on a suppli
 | `solution.operability.max_iterations` | `200` | integer | — | Iteration cap of the power iteration (largest singular value) and of the inverse iteration (smallest singular value). | — | `check_operability` |
 | `solution.operability.iteration_rtol` | `1e-10` | float | — | The iterations stop when the singular-value estimate changes by less than this fraction between steps; `jacobian.converged` records whether it did. | — | `check_operability` |
 | `solution.operability.n_critical_buses` | `5` | integer | — | Number of buses listed in `critical_buses`, the buses that carry the largest share of the singular vector of the smallest singular value. | — | `check_operability` |
+| `solution.operability.certificate` | `true` | bool | — | `true` evaluates the fixed-point certificate around the no-load voltages when the operability check runs: whether the solved point is the only solution in a region that contains the no-load solution, and a lower bound on the uniform load scale up to which a solution persists there. | `I.SOL.OPERABILITY_NO_LOAD_CONNECTED`, `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION`, `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `check_operability` |
+| `solution.operability.certificate_max_coils` | `2000` | integer | — | The certificate needs one sparse solve per loaded coil; above this many coils it is not assessed (`certificate.reason = "coil_budget_exceeded"`). | — | `check_operability` |
+| `solution.operability.certificate_grid` | `400` | integer | — | Number of region radii tried, at k / certificate_grid of each no-load coil voltage, plus the candidate's own radius. A finer grid can only raise the load-scale lower bound. | — | `check_operability` |
 
 ## `[thermal]`: Thermal-rating inference
 
@@ -273,8 +276,10 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `I.SOL.IBR_Q_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.LOSS_FRACTION` | `solution.loss_fraction_max` |
 | `I.SOL.MULTIPLIER_COMPLEMENTARITY` | `solution.complementarity_rtol` |
+| `I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE` | `solution.operability.certificate` |
 | `I.SOL.OPERABILITY_LOCAL_REGULARITY` | `solution.operability.enabled` |
 | `I.SOL.OPERABILITY_NOT_APPLICABLE` | `solution.operability.enabled` |
+| `I.SOL.OPERABILITY_NO_LOAD_CONNECTED` | `solution.operability.certificate` |
 | `I.SOL.THERMAL_ACTIVE` | `solution.active_fraction` |
 | `I.SOL.VOLT_ACTIVE` | `solution.active_fraction` |
 | `W.DER.OVERSUPPLY` | `augment.placement.oversupply_ratio` |
@@ -308,6 +313,7 @@ The spatial pass of `analyze`, which runs when buses carry coordinates.
 | `W.SOL.JACOBIAN_NEAR_SINGULAR` | `solution.operability.enabled`, `solution.operability.near_singular_ratio` |
 | `W.SOL.JACOBIAN_SINGULAR` | `solution.operability.enabled`, `solution.operability.singular_rtol` |
 | `W.SOL.OPERABILITY_INDETERMINATE` | `solution.operability.enabled` |
+| `W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION` | `solution.operability.certificate` |
 
 ## Retired keys
 
@@ -607,6 +613,13 @@ max_iterations = 200
 iteration_rtol = 1e-10
 # Buses listed as carrying the singular vector of the smallest singular value
 n_critical_buses = 5
+# Fixed-point certificate around the no-load voltages (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION,
+# I.SOL.OPERABILITY_NO_LOAD_CONNECTED, I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE)
+certificate = true
+# Skip it above this many loaded coils: one sparse solve per coil
+certificate_max_coils = 2000
+# Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
+certificate_grid = 400
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

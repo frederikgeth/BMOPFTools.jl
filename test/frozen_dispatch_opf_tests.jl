@@ -70,9 +70,11 @@ end
             @test op["status"] == "evaluated"
             @test op["residual"]["passed"]
             @test op["regular"] === true
-            @test op["tier"] == "local_regularity"
+            # The certificate may raise the tier further; it never lowers it.
+            @test op["tier"] in ("local_regularity", "no_load_connected")
+            @test op["certificate"]["outcome"] != "excludes_candidate"
             verdict = profile_solution(net, result).results[:verdict]
-            @test verdict["operability"]["tier"] == "local_regularity"
+            @test verdict["operability"]["tier"] == op["tier"]
             @test verdict["operability"]["jacobian"]["sigma_min"] == op["jacobian"]["sigma_min"]
             @test only(r for r in verdict["checks"] if r["id"] == "operability")["category"] ==
                   "operability"

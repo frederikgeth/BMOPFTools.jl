@@ -281,6 +281,13 @@ max_iterations = 200
 iteration_rtol = 1e-10
 # Buses listed as carrying the singular vector of the smallest singular value
 n_critical_buses = 5
+# Fixed-point certificate around the no-load voltages (W.SOL.OPERABILITY_OUTSIDE_CERTIFIED_REGION,
+# I.SOL.OPERABILITY_NO_LOAD_CONNECTED, I.SOL.OPERABILITY_CERTIFICATE_INCONCLUSIVE)
+certificate = true
+# Skip it above this many loaded coils: one sparse solve per coil
+certificate_max_coils = 2000
+# Region radii tried, as fractions k/certificate_grid of the no-load coil voltage
+certificate_grid = 400
 
 # ---------------------------------------------------------------------------
 # Thermal-rating inference  (augmentation/thermal.jl)

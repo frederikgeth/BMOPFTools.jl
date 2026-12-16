@@ -164,3 +164,19 @@ Decisions to revisit:
 - `write_solution` drops the `operability` block (recomputable); the
   execution-response schema gained an optional `verdict.operability` and the
   `operability` check category without a `schema_version` bump.
+
+## PR 3 status
+
+Certificate and tangent built on `claude/operability-certificate`, stacked on PR 2.
+
+- Certificate in coil space (`src/validation/operability_certificate.jl`):
+  one complex sparse LU of Y_ff, one solve per coil, term-wise bounds of
+  each load law on the annulus, a radius grid plus the candidate radius.
+  On by default (`certificate = true`), budget `certificate_max_coils = 2000`.
+- Spare terminals are left out of Y_ff as they are of the Jacobian.
+- Tier ordering: `no_load_connected` is reported only on a regular point;
+  on a singular point the certificate Findings are still raised but the tier
+  stays `none`.
+- Open: measure the coverage and cost of the certificate on ENWL and the Texas
+  substation; the norm is a weighted infinity norm with |K| entrywise, which
+  can be loose on meshed or long feeders (block bounds are a fallback).
