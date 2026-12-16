@@ -187,10 +187,12 @@ makedocs(
             "Guide & reference" => [
                 "Run, control and extend a solve" => "howto_opf.md",
                 "Tabulate, export and plot a result" => "howto_results.md",
+                "Check the operability of a solution" => "howto_operability.md",
                 "Solver guide" => "solvers.md",
                 "Choosing an objective" => "objectives.md",
                 "OPF model" => "opf.md",
                 "Transformer equations in the OPF" => "opf_transformers.md",
+                "Operability of a solved point" => "operability_explained.md",
             ],
             "Prices" => [
                 "Marginal prices at electrical ports" => "dlmp_explained.md",

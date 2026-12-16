@@ -678,6 +678,10 @@ candidate objective minus its lower bound. The `outcome` is then:
 
 ### [Operability](@id results-operability)
 
+This section is the field reference. The formulation and what each tier
+establishes are on [Operability of a solved point](@ref operability-explained);
+the steps are in [Check the operability of a solution](@ref howto-operability).
+
 `verdict["operability"]` appears when `solution.operability.enabled` is
 `true`, the result carries an `operability` block, or the execution interface
 is called with `operability=true`. It is the block [`check_operability`](@ref)
