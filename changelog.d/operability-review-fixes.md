@@ -18,3 +18,5 @@
 - The operability field reference moves from the OPF result dictionary page
   to its own page, and the three operability pages move under "Verify &
   diagnose results".
+- A limit met within the profiler's `bound_violation_rtol`, as a binding OPF
+  bound is, is reported as `at_limit` rather than `violated`.

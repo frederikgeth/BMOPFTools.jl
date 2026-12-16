@@ -165,6 +165,18 @@ _mg_dir(op, d) = only(x for x in op["limit_margins"]["directions"] if x["directi
         inc = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")["increase"]
         @test inc["delta"] == 0
         @test inc["violated"] === true
+        @test inc["at_limit"] === false
+        # A bound met within the profiler's violation tolerance (as an OPF
+        # leaves a binding one) binds; it is not violated. Just beyond the
+        # tolerance it is.
+        rtol = BMOPFTools.load_config()["solution"]["bound_violation_rtol"]
+        for (vmin, at, viol) in ((U * (1 + rtol / 2), true, false), (U * (1 + 2rtol), false, true))
+            net["bus"]["l"]["v_min"] = [vmin]
+            inc = _mg_dir(check_operability(net, _op_two_bus_result(Vof(1))), "load")["increase"]
+            @test inc["delta"] == 0
+            @test inc["at_limit"] === at
+            @test inc["violated"] === viol
+        end
     end
 
     @testset "four-wire: vpn and vpp against Newton solutions of the scaled network" begin

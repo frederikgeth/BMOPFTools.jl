@@ -24,7 +24,7 @@ Start here. `summary` gathers the answers of every stage:
 |---|---|
 | `headline` | One paragraph: the tier and closure, the first limit as the load and as IBR export grow, the weakest IBR connection, and the exhausted regulation |
 | `status`, `tier`, `closure` | As in the block |
-| `first_limits` | One entry per direction and sense from `limit_margins`: `direction`, `sense`, `limit_kind`, `location`, `delta`, `scale`, `beyond_horizon`, `violated` |
+| `first_limits` | One entry per direction and sense from `limit_margins`: `direction`, `sense`, `limit_kind`, `location`, `delta`, `scale`, `beyond_horizon`, `at_limit`, `violated` |
 | `certified_injection_scale` | `certificate.load_scale_lower_bound`: a scale of every voltage-dependent injection, generation included, not of the load alone |
 | `weakest_ibr`, `n_weak_ibrs` | The IBR with the lowest short-circuit ratio, and the number below `scr_min` |
 | `regulation` | Free taps and taps at a bound; coils that cannot inject or absorb more reactive power; saturated Volt-var laws |
@@ -113,7 +113,7 @@ line `s_max` limits are not included.
 | `horizon` | `limit_margin_horizon` |
 | `directions` | `load` (every load scaled, its constant-impedance share included) and `ibr_active_power` (the active power of every IBR at its setpoint; an IBR curtailed by a closed Volt-watt cap does not scale) |
 | `directions[].scaled_active_power_W`, `n_coils`, `reason` | The active power scaled, the coils scaled, and `nothing_to_scale` or `tangent_not_finite` |
-| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`); the bus and terminal or pair, or the line, conductor and end; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `violated` (already past the limit; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
+| `directions[].increase`, `.decrease` | The first limit reached as the scaled quantity grows or shrinks, or `null`. `delta`: the change as a fraction of the solved value; `scale`: ``1 \pm`` `delta`; `beyond_horizon`: `delta` exceeds `horizon`, where the estimate only says the limit is far; `limit_kind` (for example `v_min`, `vpn_max`, `i_max`); the bus and terminal or pair, or the line, conductor and end; the solved `value`, the `limit`, the `sensitivity` ``dm/d\lambda``; `at_limit` (the value meets the limit within the profiler's `bound_violation_rtol`, as a binding OPF bound does; `delta` is 0) and `violated` (past the limit beyond that tolerance; `delta` is 0). A shrinkage above 1 would reverse the quantity and is not reported |
 
 The values are first-order estimates, not certified margins
 (`I.SOL.OPERABILITY_LIMIT_MARGIN`).

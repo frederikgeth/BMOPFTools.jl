@@ -125,7 +125,9 @@ end
 _margin_eval(rows, V) = sum((r == 0 ? 0.0im : w * V[r] for (r, w) in rows); init=0.0im)
 
 # First limit reached in each sense along the tangent dV.
-function _margin_first_limits(mons, V, dV, horizon::Float64)
+# A value within the profiler's violation tolerance of its limit is at the
+# limit (`at_limit`, delta 0), not past it: an OPF solves to that tolerance.
+function _margin_first_limits(mons, V, dV, horizon::Float64, tol)
     best = Dict{String,Tuple{Float64,Any}}("increase" => (Inf, nothing), "decrease" => (Inf, nothing))
     for mon in mons
         x = _margin_eval(mon.rows, V)
@@ -137,7 +139,10 @@ function _margin_first_limits(mons, V, dV, horizon::Float64)
             rate = sgn * dm                          # change of m per unit of Δλ in this sense
             lim, bound = rate > 0 ? (mon.hi, "max") : (mon.lo, "min")
             lim === nothing && continue
-            δ = max((Float64(lim) - m) / rate, 0.0)
+            slack = max(tol["bound_violation_rtol"] * abs(Float64(lim)), tol["bound_violation_abs"])
+            gap = (Float64(lim) - m) * sign(rate)    # > 0 short of the limit, < 0 past it
+            at_limit = abs(gap) <= slack
+            δ = at_limit ? 0.0 : max(gap / abs(rate), 0.0)
             # Shrinking by more than the whole solved quantity reverses it: no limit.
             sense == "decrease" && δ > 1 && continue
             δ < best[sense][1] || continue
@@ -147,7 +152,8 @@ function _margin_first_limits(mons, V, dV, horizon::Float64)
                 "scale" => _json_number(1 + sgn * δ), "beyond_horizon" => δ > horizon,
                 "limit_kind" => unit_kind,
                 "value" => _json_number(m), "limit" => Float64(lim),
-                "sensitivity" => _json_number(dm), "violated" => (Float64(lim) - m) * rate < 0))
+                "sensitivity" => _json_number(dm), "at_limit" => at_limit,
+                "violated" => !at_limit && gap < 0))
             best[sense] = (δ, rec)
         end
     end
@@ -204,7 +210,8 @@ function _operability_tangent(eq::FrozenDispatchEquilibrium, active::AbstractVec
 end
 
 function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{String,Any},
-                                    V::AbstractVector{ComplexF64}, dirs, horizon::Float64)
+                                    V::AbstractVector{ComplexF64}, dirs, horizon::Float64,
+                                    tol=_solution_tolerances())
     mons, n_unassessed = _margin_monitors(eq, net)
     block = Dict{String,Any}("status" => "assessed", "reason" => nothing,
         "n_limits" => length(mons), "n_lines_unassessed" => n_unassessed,
@@ -226,7 +233,7 @@ function _operability_limit_margins(eq::FrozenDispatchEquilibrium, net::Dict{Str
                                "increase" => nothing, "decrease" => nothing, "reason" => d.reason)
         push!(block["directions"], rec)
         d.dV === nothing && continue
-        first_limits = _margin_first_limits(mons, V, d.dV, horizon)
+        first_limits = _margin_first_limits(mons, V, d.dV, horizon, tol)
         rec["increase"] = first_limits["increase"]
         rec["decrease"] = first_limits["decrease"]
     end

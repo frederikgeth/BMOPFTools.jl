@@ -273,7 +273,7 @@ function _operability_summary(block)
             push!(s["first_limits"], Dict{String,Any}("direction" => d["direction"], "sense" => sense,
                 "limit_kind" => r["limit_kind"], "location" => _summary_place(r),
                 "delta" => r["delta"], "scale" => r["scale"], "beyond_horizon" => r["beyond_horizon"],
-                "violated" => r["violated"]))
+                "violated" => r["violated"], "at_limit" => r["at_limit"]))
         end
     end
     cert = block["certificate"]
@@ -315,6 +315,8 @@ function _operability_summary(block)
         what = f["direction"] == "load" ? "the load" : "IBR export"
         push!(parts, f["violated"] ?
             "As $what grows, $(f["limit_kind"]) at $(f["location"]) is already violated." :
+            f["at_limit"] ?
+            "As $what grows, $(f["limit_kind"]) at $(f["location"]) binds already (at its limit)." :
             "First limit as $what grows: $(f["limit_kind"]) at $(f["location"]) after " *
             "$(round(100 * f["delta"]; sigdigits=3)) %" *
             (f["beyond_horizon"] ? " (far; first-order value unreliable)" : "") * ".")
@@ -506,7 +508,8 @@ function _operability_equations_evidence(net::Dict{String,Any}, result::Abstract
     block["tangent"] = _operability_tangent(eq, active, dirs)
     if opts["limit_margins"]
         block["limit_margins"] = _operability_limit_margins(eq, working, V, dirs,
-                                                            Float64(opts["limit_margin_horizon"]))
+                                                            Float64(opts["limit_margin_horizon"]),
+                                                            _solution_tolerances(config))
         _limit_margin_finding!(findings, block["limit_margins"])
     end
     opts["kantorovich"] &&
